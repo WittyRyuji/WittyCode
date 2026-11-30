@@ -5,6 +5,7 @@ import { currentSession, useStore } from "../store";
 import { AGENT_STATE, groupAgents } from "../lib/agentTeam";
 import { dragonIdentity, dragonPalette } from "../lib/dragonSprites";
 import { formatTokens, usageTotal } from "../lib/format";
+import { findModel, unavailablePlanSpeed } from "../lib/models";
 import { AgentFlow } from "./AgentFlow";
 import { DragonSprite } from "./DragonSprite";
 import { TurnView } from "./Transcript";
@@ -174,8 +175,9 @@ export function AgentPanel() {
     { model: session.fusionPolicy.light, role: "light" as const },
   ] : [];
   const transferItems: MenuItem[] = choices.filter((choice) => !hidden.includes(choice.model) && (choice.model !== agent.fusionModel || choice.role !== agent.fusionRole)).map(({ model, role }) => {
-    const name = models.find((item) => item.id === model)?.label ?? model;
-    return { id: `${role}:${model}`, label: `${name} · ${role === "worker" ? "工作专家" : "轻量专家"}`, onSelect: () => openDialog({
+    const unavailable = unavailablePlanSpeed(models, model);
+    const name = findModel(models, model)?.label ?? unavailable ?? model;
+    return { id: `${role}:${model}`, label: `${name} · ${role === "worker" ? "工作专家" : "轻量专家"}`, disabled: !!unavailable, onSelect: () => openDialog({
       title: `把 ${agent.name} 转交给 ${name}？`,
       body: "请先检查工作区和原专家记录。确认后保留原记录，并在新专家首次接任务时转交上下文与证据；不会自动启动任务。",
       confirmLabel: "确认转交", noEnter: true, onConfirm: () => transfer(session.id, agent.id, model, role),

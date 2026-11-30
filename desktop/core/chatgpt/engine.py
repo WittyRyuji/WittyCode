@@ -33,7 +33,7 @@ from desktop.core.chatgpt.accounts import AccountStore, TokenProvider
 from desktop.core.chatgpt.errors import AuthError, ChatGPTError, PlanNotEnabled
 from desktop.core.chatgpt.http import HttpClient, stream_idle_timeout
 from desktop.core.fusion.backends import GUARDED
-from desktop.core.chatgpt.models import FALLBACK_MODELS, ChatGPTModel, models_from_result
+from desktop.core.chatgpt.models import FALLBACK_MODELS, ChatGPTModel, models_from_result, split_speed_model
 from desktop.core.chatgpt.oauth import Endpoints, SignIn
 from desktop.core.chatgpt.responses import BASE_URL, Event, Shape, for_responses, read_events
 from desktop.core.harness.store import SavedRow, SessionStore
@@ -346,6 +346,17 @@ class ChatGPTEngine:
             return TurnServiceTier(model, tier, self._models_for)
         return None
 
+    async def configured_service_tier(self, page_id: str) -> TurnServiceTier:
+        """Resolve a saved selection against the active account, never against a cached desktop catalogue."""
+        speed = split_speed_model(page_id)
+        if speed is not None and self.settings.chatgpt_enabled:
+            model, tier = speed
+            await self.list_models()
+            scope = self.service_tier_scope()
+            if self.supports_service_tier(model, scope, tier) and self._models_for:
+                return TurnServiceTier(model, tier, self._models_for)
+        raise ChatGPTError("当前 ChatGPT 账号不支持所选速度档，请重新选择模型。", code="service_tier_unavailable")
+
     async def list_models(self, *, refresh: bool = False) -> list[ChatGPTModel]:
         """The models the account can run (the documented list; the fallback when it cannot be read)."""
         async with self._models_lock:
@@ -444,7 +455,7 @@ class ChatGPTEngine:
         mode: str | None = None,
         transcript: Transcript | None = None,
         handoff: Handoff | None = None,
-        speed: tuple[str, str] | None = None,
+        speed: tuple[str, str] | str | None = None,
     ) -> ChatGPTController:
         from desktop.core.chatgpt.controller import DEFAULT_LEVEL, PLAN, ChatGPTController, normalize_level
 
@@ -453,8 +464,10 @@ class ChatGPTEngine:
                 raise ChatGPTError("受控模型当前不可用；未选择替代模型。", code="fusion_transport")
         elif not is_api_model(str(model or "")):  # (an API provider's model needs its key, not a ChatGPT sign-in)
             await self.ensure_ready()
-        if speed is not None and await self.turn_service_tier(str(model or ""), *speed) is None:
-            raise ChatGPTError("所选速度档当前不可用，请重新选择模型。", code="service_tier_unavailable")
+        if speed is not None:
+            tier = await self.configured_service_tier(speed) if isinstance(speed, str) else await self.turn_service_tier(str(model or ""), *speed)
+            if tier is None or tier.model != model:
+                raise ChatGPTError("所选速度档当前不可用，请重新选择模型。", code="service_tier_unavailable")
         controller = ChatGPTController(
             manager=self,
             project=Path(normalize_folder(project)),

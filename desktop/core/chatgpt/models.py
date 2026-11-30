@@ -32,6 +32,19 @@ class ChatGPTModel:
 SERVICE_TIER_LABELS = {"priority": "Fast", "ultrafast": "UltraFast"}
 
 
+def speed_model_id(native: str, tier: str) -> str:
+    """A saved Plan model option, independent of any one account's live catalogue scope."""
+    return f"chatgpt:{native}@{tier}"
+
+
+def split_speed_model(page_id: str) -> tuple[str, str] | None:
+    if page_id.startswith("chatgpt:"):
+        model, _, tier = page_id[8:].rpartition("@")
+        if model and ":" not in model and "@" not in model and tier in SERVICE_TIER_LABELS:
+            return model, tier
+    return None
+
+
 def _service_tiers(value: Any) -> tuple[str, ...]:
     if not isinstance(value, list):
         return ()

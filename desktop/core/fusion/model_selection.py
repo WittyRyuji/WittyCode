@@ -34,6 +34,7 @@ from functools import cmp_to_key
 import math
 from typing import Any
 
+from desktop.core.chatgpt.models import split_speed_model
 from desktop.core.fusion.backends import backend_for
 
 SEATS = ("L1", "L2", "L3")
@@ -126,7 +127,8 @@ def actual_model_id(page_id: object, native: object = None) -> str:
         raise ValueError("A model id must use a configured Fusion backend prefix.")
     if backend.name == "api":
         raise ValueError("An API page model id is an alias; pass the provider-native model id.")
-    return model[len(backend.prefix):].strip()
+    speed = split_speed_model(model)
+    return speed[0] if speed is not None else model[len(backend.prefix):].strip()
 
 
 def _explicit_actual(item: Mapping[str, object]) -> object:
@@ -147,7 +149,7 @@ def _model_and_actual(item: Mapping[str, object], owner: str) -> tuple[str, str]
         if actual is None:
             raise ValueError(f"A {owner} API page model id is an alias; pass the provider-native model id.")
         return model, actual
-    encoded = model[len(backend.prefix):].strip()
+    encoded = actual_model_id(model)
     if actual is not None and actual != encoded:
         raise ValueError(f"A {owner} native model id does not match its non-API page model id.")
     return model, encoded

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { useStore } from "../store";
-import { sourceLabel } from "../lib/models";
+import { baseModelForChoice, findModel, planSpeedChoice, sourceLabel, unavailablePlanSpeed } from "../lib/models";
 import { effortLabel, reasoningChoices } from "../lib/vocab";
 import { fusionEffort, withFusionEffort, type FusionRole } from "../lib/fusionReasoning";
 import type { FusionSettingKey, SettingValue } from "../protocol";
@@ -55,11 +55,13 @@ function PreferenceInput({ value, onChange }: { value: number; onChange: (value:
 
 export function FusionSettings() {
   const s = useStore();
-  const name = (id: string) => s.models.find((model) => model.id === id)?.label ?? (id || "请选择");
-  const items = (selected: string[], choose: (id: string) => void, main = false, current = ""): MenuItem[] => fusionChoices(s.models, s.hiddenModels).map((model) => ({
+  const name = (id: string) => findModel(s.models, id)?.label ?? unavailablePlanSpeed(s.models, id) ?? (id || "请选择");
+  const available = fusionChoices(s.models, s.hiddenModels);
+  const items = (selected: string[], choose: (id: string) => void, main = false, current = ""): MenuItem[] => available.map((model) => ({
     id: model.id,
     label: model.label,
-    description: fusionDisabledReason(model, main) || sourceLabel(model.source, s.providers),
+    labelSuffix: model.labelSuffix,
+    description: fusionDisabledReason(model, main) || (model.labelSuffix ? "可能消耗更多套餐额度" : sourceLabel(model.source, s.providers)),
     checked: selected.includes(model.id),
     disabled: model.disabled || (model.id !== current && selected.includes(model.id)),
     onSelect: () => choose(model.id),
@@ -70,7 +72,7 @@ export function FusionSettings() {
   const modelRow = (id: string, role: FusionRole, modelItems: MenuItem[], index = 0, remove?: () => void) => {
     const base = role === "main" ? "主模型" : role === "worker" ? "工作模型" : "轻量模型";
     const label = role === "main" ? base : `${base} ${index + 1}`;
-    const model = s.models.find((item) => item.id === id);
+    const model = baseModelForChoice(s.models, id);
     const effort = fusionEffort(s.fusionReasoning, role, id);
     const choices = model ? reasoningChoices(model) : [];
     const unsupported = !!effort && !choices.some((item) => item.value === effort);
@@ -78,7 +80,7 @@ export function FusionSettings() {
     const removeLabel = `删除${label}：${name(id)}`;
     return <div className="fusion-model-row" key={`${role}:${index}:${id || "empty"}`} data-role={role} data-model={id} role="group" aria-label={`${label} ${name(id)}`}>
       <div className="fusion-model-picker" title={name(id)}>
-        <Select value={id ? name(id) : "请选择"} items={modelItems} ariaLabel={`${label}选择：${name(id)}`} />
+        <Select value={model?.label ?? name(id)} valueSuffix={planSpeedChoice(model, id)?.label} items={modelItems} ariaLabel={`${label}选择：${name(id)}`} />
       </div>
       <div className="fusion-effort-picker" title={`${value}；思考等级按角色和模型独立保存，同一模型的其他角色不受影响。默认保留原有行为。`}>
         <Select value={value} disabled={!id || (!effort && !choices.length)} minWidth={160} ariaLabel={`${label}思考等级：${value}`} items={[
@@ -119,11 +121,12 @@ export function FusionSettings() {
           value={`添加${label}`}
           ariaLabel={`添加${label}`}
           minWidth={180}
-          disabled={!fusionChoices(s.models, s.hiddenModels).some((model) => !pool.includes(model.id) && !model.disabled)}
-          items={fusionChoices(s.models, s.hiddenModels).filter((model) => !pool.includes(model.id)).map((model) => ({
+          disabled={!available.some((model) => !pool.includes(model.id) && !model.disabled)}
+          items={available.filter((model) => !pool.includes(model.id)).map((model) => ({
             id: model.id,
             label: model.label,
-            description: fusionDisabledReason(model) || sourceLabel(model.source, s.providers),
+            labelSuffix: model.labelSuffix,
+            description: fusionDisabledReason(model) || (model.labelSuffix ? "可能消耗更多套餐额度" : sourceLabel(model.source, s.providers)),
             disabled: model.disabled,
             onSelect: () => set(key, [...pool, model.id]),
           }))}
@@ -137,7 +140,7 @@ export function FusionSettings() {
       <h3 className="settings-section-title">自有 Fusion</h3>
       <p className="page-note">在输入框的模型菜单选择 Fusion；已有会话也可在空闲时切换。修改配置后，Fusion 会话在下一轮发送时应用，不打断正在运行的主代理或专家。</p>
       <div className="fusion-seats">
-        <Field label="主模型" hint="主代理负责任务分析、分配和最终验收；L1 固定选择一个模型。更换主模型时，下一轮发送前自动交接上下文，历史记录保留。">
+        <Field label="主模型" hint="主代理负责任务分析、分配和最终验收。更换基础模型时，下轮发送前交接上下文；只换速度档不交接。">
           {modelRow(s.fusionMain, "main", items([s.fusionMain], (id) => set("fusionMain", id), true, s.fusionMain))}
         </Field>
         <Field label="工作模型" hint="供 Sub-Agent 执行工作任务使用；可以添加多位候选，主代理按任务和偏好选择。">

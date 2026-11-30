@@ -86,10 +86,11 @@ test("Fusion efforts are independent by role and legacy defaults split without c
   const model = "chatgpt:visible";
   let values = { [model]: "high", "worker:api:demo:hidden": "off" };
   assert.equal(fusionEffort(values, "worker", model), "high");
-  values = withFusionEffort(values, "light", model, "low");
-  assert.equal(fusionEffort(values, "main", model), "high");
+  values = withFusionEffort(values, "light", `${model}@ultrafast`, "low");
+  assert.equal(fusionEffort(values, "main", `${model}@priority`), "high");
   assert.equal(fusionEffort(values, "worker", model), "high");
   assert.equal(fusionEffort(values, "light", model), "low");
+  assert.equal(fusionEffort(values, "light", `${model}@priority`), "low");
   assert(!Object.hasOwn(values, model));
   values = withFusionEffort(values, "worker", model, "");
   assert.equal(fusionEffort(values, "worker", model), "");

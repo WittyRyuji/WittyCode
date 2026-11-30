@@ -4,7 +4,7 @@ import { Brain, Brush, Cpu, ExternalLink, FolderOpen, HardDrive, Info, KeyRound,
 import { useStore } from "../store";
 import { aboutContact, PROJECT_GITHUB_URL } from "../lib/about";
 import { MODES, effortLabel, permissionsFor, reasoningChoices } from "../lib/vocab";
-import { engineOfSource, findModel } from "../lib/models";
+import { baseModelForChoice, engineOfSource, planSpeedChoice, unavailablePlanSpeed } from "../lib/models";
 import { LIVE } from "../mode";
 import { liveCall } from "../liveBridge";
 import { messageOf } from "../lib/errors";
@@ -73,7 +73,8 @@ function AppearancePage() {
 
 function DefaultsPage() {
   const s = useStore();
-  const model = findModel(s.models, s.defaults.model);
+  const model = baseModelForChoice(s.models, s.defaults.model);
+  const unavailable = unavailablePlanSpeed(s.models, s.defaults.model);
   const engine = engineOfSource(model?.source ?? "chatgpt");
   const levels = permissionsFor(engine);
   const pick = (field: "reasoning" | "autonomy" | "mode", list: { value: string; label: string; hint?: string }[]): MenuItem[] =>
@@ -83,9 +84,10 @@ function DefaultsPage() {
     <>
       <h3 className="settings-section-title">新会话默认值</h3>
       <p className="page-note">保存后供新会话使用，不随单个会话的选择改变。</p>
-      <Field label="模型">
+      <Field label="模型" hint={unavailable ? "当前 ChatGPT 账号不支持此速度档，请重新选择模型。" : undefined}>
         <Select
-          value={model?.label ?? s.defaults.model}
+          value={model?.label ?? unavailable ?? s.defaults.model}
+          valueSuffix={planSpeedChoice(model, s.defaults.model)?.label}
           minWidth={280}
           items={buildModelMenu({
             models: s.models,
@@ -94,6 +96,7 @@ function DefaultsPage() {
             chatgpt: s.chatgpt,
             current: s.defaults.model,
             hidden: s.hiddenModels,
+            planSpeeds: "saved",
             onPick: (id) => s.setDefault("model", id),
             onManage: (edit) => s.openSettings("providers", edit),
             onChatGPTLogin: (forceConsent) => void s.chatgptLogin({ forceConsent }),

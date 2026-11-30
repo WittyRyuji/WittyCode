@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from desktop.core.chatgpt.models import SERVICE_TIER_LABELS
+from desktop.core.chatgpt.models import SERVICE_TIER_LABELS, speed_model_id, split_speed_model
 from desktop.core.fusion.backends import GUARDED, backend_for
 
 
@@ -109,6 +109,8 @@ class Catalog:
             if found.speed is not None and self._speed_available is not None and not self._speed_available(found.model, *found.speed):
                 return Target(OWN_ENGINE, "")
             return found
+        if split_speed_model(page_id):
+            return Target(OWN_ENGINE, "")  # A saved option is not an entitlement or a native model id.
         for engine, prefix in ENGINE_PREFIXES.items():
             if page_id.startswith(prefix):
                 return Target(engine, page_id[len(prefix) :])
@@ -125,8 +127,8 @@ class Catalog:
         return ENGINE_PREFIXES.get(engine, "") + model
 
     def find(self, page_id: str) -> dict[str, Any] | None:
-        if page_id.startswith(SPEED_PREFIX):
-            return self._speed_items.get(page_id) if self.target(page_id).speed else None
+        if page_id in self._speed_items:
+            return self._speed_items[page_id] if self.target(page_id).speed else None
         return next((m for m in self.models if m["id"] == page_id), None)
 
     def source_of(self, page_id: str) -> str:
@@ -218,11 +220,15 @@ def build_catalog(
                     continue
                 speed = (speed_scope, tier)
                 key = speed_choice_id(model.id, speed)
-                item.setdefault("speedChoices", []).append({"id": key, "label": label})
-                catalog._targets[key] = Target(OWN_ENGINE, model.id, speed)
-                catalog._speed_items[key] = {**item, "id": key, "label": f"{item['label']} {label}"}
-                del catalog._speed_items[key]["speedChoices"]
-                catalog._speed_items[key].pop("fusionBackend", None)
+                saved_id = speed_model_id(model.id, tier)
+                if split_speed_model(saved_id) is None:
+                    continue
+                item.setdefault("speedChoices", []).append({"id": key, "modelId": saved_id, "label": label})
+                for option in (key, saved_id):
+                    catalog._targets[option] = Target(OWN_ENGINE, model.id, speed)
+                    catalog._speed_items[option] = {**item, "id": option, "label": f"{item['label']} {label}"}
+                    del catalog._speed_items[option]["speedChoices"]
+                catalog._speed_items[key].pop("fusionBackend", None)  # Session picks cannot be saved as Fusion seats.
 
     for spec in api_models:
         item = {

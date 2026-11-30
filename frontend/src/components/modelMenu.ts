@@ -1,5 +1,5 @@
 import type { ApiProvider, ChatGPTAccount, DevinAccount, Engine, ModelChoice } from "../types";
-import { baseModelForChoice, engineLabel, engineOfSource, GROK_SUBSCRIPTION_SOURCE } from "../lib/models.ts"; // (with the extension: scripts/unit.mjs runs this file in Node)
+import { baseModelForChoice, engineLabel, engineOfSource, GROK_SUBSCRIPTION_SOURCE, savedPlanSpeed } from "../lib/models.ts"; // (with the extension: scripts/unit.mjs runs this file in Node)
 import type { MenuItem } from "./ui";
 
 export interface ModelMenuInput {
@@ -14,12 +14,12 @@ export interface ModelMenuInput {
    *  is handed over, which cannot happen while a turn is running. */
   engine?: Engine;
   running?: boolean;
-  /** Composer only: show live subscription speed choices. */
-  planSpeeds?: boolean;
+  /** Session picks keep their account scope; saved picks are resolved against the current account at use time. */
+  planSpeeds?: "session" | "saved";
   /** the session has no messages yet: changing engine loses nothing */
   fresh?: boolean;
   /** Composer-only mode, selectable in an idle conversation; not a provider's model id. */
-  fusion?: { selected: boolean; disabled?: boolean; onSelect: () => void; onConfigure?: () => void };
+  fusion?: { selected: boolean; disabled?: boolean; onSelect: () => void; onConfigure?: () => void; onChangeMain?: (id: string) => void };
   onPick: (id: string) => void;
   /** open the settings page where accounts and providers are managed */
   onManage: (providerEdit?: string | null) => void;
@@ -80,6 +80,18 @@ export function buildModelMenu(i: ModelMenuInput): MenuItem[] {
     const ready = i.chatgpt.auth === "signed-in" && i.chatgpt.planEnabled;
     const waiting = i.chatgpt.auth === "signing-in";
     const note = ready ? i.chatgpt.email : waiting ? "在浏览器里登录…" : i.chatgpt.auth === "signed-in" ? "没有授权使用套餐" : "未登录";
+    const changeMain = i.fusion?.selected ? i.fusion.onChangeMain : undefined;
+    const savedSpeed = savedPlanSpeed(i.current);
+    const main = changeMain && baseModelForChoice(available, savedSpeed?.baseId ?? i.current);
+    if (ready && changeMain && main && main.source === "chatgpt" && (savedSpeed || main.speedChoices?.length)) {
+      items.push({ id: "h-fusion-speed", heading: true, label: "Fusion 主模型速度" });
+      const rows = [{ id: main.id, suffix: undefined }, ...(main.speedChoices ?? []).map(({ modelId, label }) => ({ id: modelId, suffix: label }))];
+      for (const { id, suffix } of rows) {
+        items.push({ id: `fusion-main:${id}`, label: main.label, labelSuffix: suffix,
+          description: suffix ? "可能消耗更多套餐额度" : "保持 Fusion，使用基础模型", checked: i.current === id,
+          disabled: i.running || i.fusion?.disabled, onSelect: () => changeMain(id) });
+      }
+    }
     items.push({ id: "h-chatgpt", heading: true, label: "CHATGPT PLAN", description: note });
     if (ready) {
       for (const model of usable.filter((m) => m.source === "chatgpt")) {
@@ -92,9 +104,10 @@ export function buildModelMenu(i: ModelMenuInput): MenuItem[] {
         const nextTurn = !!i.running && !foreign(model) && model.id === currentBase;
         items.push({ ...ordinary, disabled: ordinary.disabled && !nextTurn, description: nextTurn ? "下轮生效" : ordinary.description });
         for (const speed of speeds) {
-          items.push({ id: speed.id, label: model.label, labelSuffix: speed.label, checked: i.current === speed.id,
+          const id = i.planSpeeds === "saved" ? speed.modelId : speed.id;
+          items.push({ id, label: model.label, labelSuffix: speed.label, checked: i.current === speed.id || i.current === speed.modelId,
             description: `${nextTurn ? "下轮生效；" : ordinary.disabled ? `${ordinary.description}；` : ""}可能消耗更多套餐额度`,
-            disabled: ordinary.disabled && !nextTurn, onSelect: () => i.onPick(speed.id) });
+            disabled: ordinary.disabled && !nextTurn, onSelect: () => i.onPick(id) });
         }
       }
       if (allHidden("chatgpt")) items.push(noneShown("chatgpt"));

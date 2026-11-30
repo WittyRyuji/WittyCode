@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 from weakref import WeakValueDictionary
 
 from desktop.core.chatgpt.errors import ChatGPTError
+from desktop.core.chatgpt.models import split_speed_model
 from desktop.core.fusion import allocation, dispatch, gates, identity, inject, map as project_map, metrics, observer, review_policy, step_budget
 from desktop.core.fusion import model_selection, planning, profiles, recovery, verification_case
 from desktop.core.fusion.expert_catalog import ExpertCatalog, ExpertCatalogError
@@ -76,7 +77,8 @@ re-seated at L1 is the optional top review — a separate check, never the L2 sa
 
 
 def native_model(page_id: str) -> str:
-    return page_id.removeprefix("chatgpt:") if page_id.startswith("chatgpt:") else page_id
+    speed = split_speed_model(page_id)
+    return speed[0] if speed is not None else page_id.removeprefix("chatgpt:")
 
 
 @dataclass(slots=True)
@@ -558,9 +560,12 @@ class FusionRuntime:
         backend, native = model.split(':', 1)
         if backend == 'chatgpt':
             account = manager.cached_account()
+            speed = split_speed_model(model)
             if (not manager.settings.chatgpt_enabled or account.get('auth') != 'signed-in' or not account.get('planEnabled')
-                    or info.id != native):
+                    or info.id != native_model(model)):
                 raise FusionError('ChatGPT plan or native model is unavailable')
+            if speed is not None and not manager.supports_service_tier(speed[0], manager.service_tier_scope(), speed[1]):
+                raise FusionError('The current ChatGPT account does not support the selected speed; select another model option.')
         elif backend == 'devin':
             engine = manager.devin
             account = engine.cached_account() if engine and manager.settings.devin_enabled else {}
@@ -599,8 +604,10 @@ class FusionRuntime:
                 try:
                     actual = self._actual_model(page)
                     efforts[page, seat] = self.reasoning_for(page, allocation.SEAT_ROLE[seat])
-                    profile = profiles.load(root, page) or {}
-                    offers.append({'id': page, 'actual_model': actual, 'cost': profile.get('cost'), 'score': profile.get('score')})
+                    speed = split_speed_model(page)
+                    profile = profiles.load(root, f'chatgpt:{actual}' if speed else page) or {}
+                    offers.append({'id': page, 'actual_model': actual, 'cost': None if speed else profile.get('cost'),
+                                   'score': profile.get('score')})
                 except (ValueError, TypeError, AttributeError, ProviderError, OSError) as error:
                     excluded.append({'seat': seat, 'model': page, 'reason': str(error) if isinstance(error, FusionError)
                                      else type(error).__name__})
@@ -1469,7 +1476,8 @@ class FusionRuntime:
                                    kind, tuple(dict.fromkeys(written)), time.monotonic(), error, changed))
         if not self.parent.manager.settings.fusion_observer_judgement or run.report is not None or run.judged or not error:
             return
-        model = native_model(self.registry.policy.light)
+        light = self.registry.policy.light
+        model = native_model(light)
         events = tuple(run.events)
         if not observer.precondition(events):
             return
@@ -1482,9 +1490,10 @@ class FusionRuntime:
                 self.check_budget()
                 return await side.ask(self.parent.manager, f"{profile.instructions}\n\n{prompt}", model_id=model,
                                       instructions=observer.JUDGEMENT_CONTRACT, timeout=10, fusion_host=self.parent,
-                                      reasoning=self.reasoning_for(self.registry.policy.light, "light"),
+                                      reasoning=self.reasoning_for(light, "light"),
                                       on_usage=lambda usage, used: self.parent._add_usage(
-                                          usage, measures_context=False, counts_speed=False, model=used))
+                                          usage, measures_context=False, counts_speed=False, model=used),
+                                      **({"speed_model": light} if split_speed_model(light) else {}))
             return None
 
         run.judged = True
@@ -1836,6 +1845,7 @@ class FusionRuntime:
         model = native_model(expert.model)
         child = ChatGPTController(manager=parent.manager, project=parent.project, session_id=expert.id,
                                   requested_model=model, reasoning=reasoning or "", autonomy=parent.autonomy,
+                                  speed=expert.model if split_speed_model(expert.model) else None,
                                   _fusion_parent=parent, _fusion_identity=profile)
         child.saved.origin = {"app": "fusion", "parent": self.owner}
         parent.manager.controllers.append(child)
@@ -2764,6 +2774,13 @@ class FusionRuntime:
         native = native_model(model)
         if self.parent.manager.model_info(native) is None:
             return Outcome("The requested expert model is unavailable; no fallback was selected.", True)
+        if split_speed_model(model):
+            try:
+                await self.parent.manager.configured_service_tier(model)
+            except ChatGPTError as error:
+                return Outcome(str(error), True)
+            if self.parent._turn is not parent_turn or self.parent._fusion is not self:
+                return Outcome("The Fusion turn changed; no expert was started.", True)
         legacy_steps: int | None = None
         plan_seconds: int | None = None
         default_brief = brief is not None and not brief.budget

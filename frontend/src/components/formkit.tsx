@@ -1,6 +1,6 @@
 import type { ReactNode, Ref } from "react";
 import { ChevronDown } from "lucide-react";
-import { MenuButton, type MenuItem } from "./ui";
+import { LabelWithSuffix, MenuButton, type MenuItem } from "./ui";
 
 /** A settings row: the name and a hint on the left, the control on the right. */
 export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
@@ -38,10 +38,10 @@ export function Seg<T extends string>({ value, options, onChange, disabled }: { 
   );
 }
 
-export function Select({ value, items, disabled, minWidth = 220, ariaLabel }: { value: string; items: MenuItem[]; disabled?: boolean; minWidth?: number; ariaLabel?: string }) {
+export function Select({ value, valueSuffix, items, disabled, minWidth = 220, ariaLabel }: { value: string; valueSuffix?: string; items: MenuItem[]; disabled?: boolean; minWidth?: number; ariaLabel?: string }) {
   return (
     <MenuButton className="selectbox" items={items} minWidth={minWidth} disabled={disabled} ariaLabel={ariaLabel}>
-      <span>{value}</span>
+      <span><LabelWithSuffix label={value} suffix={valueSuffix} /></span>
       <ChevronDown size={14} />
     </MenuButton>
   );

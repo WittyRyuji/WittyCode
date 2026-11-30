@@ -661,12 +661,12 @@ test("the model menu: a ChatGPT Plan section with its models, or the way to sign
   assert.ok(!ids(waiting).includes("chatgpt-login"), "no second sign-in while the browser is open");
 });
 
-test("only the composer offers live ChatGPT speeds, and only the current model can change speed while running", () => {
+test("live ChatGPT speeds are scoped in the composer and saved as distinct model options in settings and Fusion", () => {
   const picked = [];
   const model = { id: "chatgpt:demo", label: "Demo", source: "chatgpt", efforts: ["high"], defaultEffort: "high", window: 0 };
-  const fast = { id: "plan-speed:scope:priority:demo", label: "Fast" };
-  const ultra = { id: "plan-speed:scope:ultrafast:demo", label: "UltraFast" };
-  const other = { id: "plan-speed:scope:priority:other", label: "Fast" };
+  const fast = { id: "plan-speed:scope:priority:demo", modelId: "chatgpt:demo@priority", label: "Fast" };
+  const ultra = { id: "plan-speed:scope:ultrafast:demo", modelId: "chatgpt:demo@ultrafast", label: "UltraFast" };
+  const other = { id: "plan-speed:scope:priority:other", modelId: "chatgpt:other@priority", label: "Fast" };
   const models = [
     { ...model, speedChoices: [fast, ultra] },
     { ...model, id: "chatgpt:other", label: "Other", speedChoices: [other] },
@@ -675,10 +675,18 @@ test("only the composer offers live ChatGPT speeds, and only the current model c
   const input = { models, providers: [], devin: { enabled: false }, chatgpt: PLAN, current: ultra.id,
     onPick: (id) => picked.push(id), onManage() {} };
   const menu = (options = {}) => new Map(buildModelMenu({ ...input, ...options }).map((item) => [item.id, item]));
-  assert.ok(!menu().has(fast.id), "settings see the base model only");
-  assert.ok(!menu({ planSpeeds: true, fusion: { selected: true, onSelect() {} } }).has(fast.id));
-  assert.ok(!menu({ planSpeeds: true, chatgpt: { ...PLAN, planEnabled: false } }).has(fast.id));
-  const running = menu({ planSpeeds: true, running: true, engine: "chatgpt", hidden: [model.id] });
+  const defaults = menu({ planSpeeds: "saved", current: ultra.modelId });
+  assert.ok(!defaults.has(fast.id));
+  assert.equal(defaults.get(fast.modelId).labelSuffix, "Fast");
+  assert.equal(defaults.get(ultra.modelId).checked, true);
+  defaults.get(fast.modelId).onSelect();
+  const fusion = menu({ current: ultra.modelId, planSpeeds: "session",
+    fusion: { selected: true, onSelect() {}, onChangeMain: (id) => picked.push(id) } });
+  assert.ok(!fusion.has(fast.id));
+  assert.equal(fusion.get(`fusion-main:${ultra.modelId}`).checked, true);
+  fusion.get(`fusion-main:${model.id}`).onSelect();
+  assert.ok(!menu({ planSpeeds: "session", chatgpt: { ...PLAN, planEnabled: false } }).has(fast.id));
+  const running = menu({ planSpeeds: "session", running: true, engine: "chatgpt", hidden: [model.id] });
   assert.equal(running.get(model.id).label, "Demo");
   assert.equal(running.get(model.id).labelSuffix, undefined);
   assert.equal(running.get(fast.id).label, "Demo");
@@ -691,7 +699,7 @@ test("only the composer offers live ChatGPT speeds, and only the current model c
   assert.equal(running.get(other.id).disabled, true);
   assert.ok(!running.has("not-a-plan-tier"));
   running.get(fast.id).onSelect();
-  assert.deepEqual(picked, [fast.id]);
+  assert.deepEqual(picked, [fast.modelId, model.id, fast.id]);
 });
 
 test("a call that waits for the user has no timeout; any other call gives up after two minutes", async (t) => {

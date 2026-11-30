@@ -3,7 +3,7 @@ import { ArrowUp, ChevronDown, Paperclip, Square } from "lucide-react";
 import type { FollowUp } from "../protocol";
 import { currentSession, landingProjectId, settingsForModel, useStore } from "../store";
 import { MODES, effortLabel, permissionsFor, reasoningChoices } from "../lib/vocab";
-import { baseModelForChoice, engineOfSource, findModel, sourceLabel, sourceTag } from "../lib/models";
+import { baseModelForChoice, engineOfSource, findModel, planSpeedChoice, sourceLabel, sourceTag, unavailablePlanSpeed } from "../lib/models";
 import { fusionEffort } from "../lib/fusionReasoning";
 import { CHATGPT_USAGE_URL, chatgptReady } from "../lib/chatgpt";
 import { LIVE } from "../mode";
@@ -44,7 +44,9 @@ function Controls({ values, disabled, fixedModel, fusion, live, onChoose }: { va
   const openSettings = useStore((s) => s.openSettings);
   const chatgptLogin = useStore((s) => s.chatgptLogin);
   const model = baseModelForChoice(models, values.model);
-  const speed = fusion?.selected ? undefined : model?.speedChoices?.find((choice) => choice.id === values.model)?.label;
+  const speed = planSpeedChoice(model, values.model)?.label;
+  const unavailable = unavailablePlanSpeed(models, values.model);
+  const modelName = model?.label ?? unavailable ?? values.model;
   const billing = model && sourceLabel(model.source, providers);
   // An open session knows its engine even before the model list has arrived.
   const engine = fusion?.selected ? "chatgpt" : live?.engine ?? engineOfSource(model?.source ?? "chatgpt");
@@ -61,10 +63,10 @@ function Controls({ values, disabled, fixedModel, fusion, live, onChoose }: { va
         label="模型"
         bare
         extra="chip-model"
-        value={fusion?.selected ? "Fusion" : model?.label ?? shown(values.model)}
-        valueSuffix={speed}
+        value={fusion?.selected ? "Fusion" : shown(modelName)}
+        valueSuffix={fusion?.selected ? undefined : speed}
         tag={!fusion?.selected && model ? sourceTag(model.source) : undefined}
-        title={fusion?.selected ? `Fusion · 主模型：${model?.label ?? shown(values.model)}` : model ? `${model.label}${speed ? ` ${speed}` : ""}${billing ? ` · ${billing}` : ""}` : undefined}
+        title={fusion?.selected ? `Fusion · 主模型：${shown(modelName)}${speed ? ` ${speed}` : ""}` : model ? `${model.label}${speed ? ` ${speed}` : ""}${billing ? ` · ${billing}` : ""}` : unavailable}
         disabled={disabled || fixedModel}
         items={buildModelMenu({
           models,
@@ -75,7 +77,7 @@ function Controls({ values, disabled, fixedModel, fusion, live, onChoose }: { va
           hidden: hiddenModels,
           engine: live ? engine : undefined,
           running: live?.running,
-          planSpeeds: true,
+          planSpeeds: "session",
           fresh: live?.fresh,
           fusion,
           onPick: (id) => onChoose("model", id),
@@ -201,6 +203,7 @@ export function Composer() {
   const defaults = useStore((s) => s.defaults);
   const landing = useStore((s) => s.landing);
   const fusionMain = useStore((s) => s.fusionMain);
+  const changeFusionMain = useStore((s) => s.changeFusionMain);
   const fusionReasoning = useStore((s) => s.fusionReasoning);
   const fusionReady = useStore((s) => !!s.fusionMain && !!s.fusionLight && s.fusionWorkers.length > 0);
   const models = useStore((s) => s.models);
@@ -447,6 +450,7 @@ export function Composer() {
             fusion={{ selected: fusionSelected, disabled: !!session && (session.mark !== "ready" || !!session.pendingPlan || !!session.queued?.length || !!session.goal),
               onSelect: () => session ? void choose("model", "fusion") : fusionReady ? setLandingFusion(true) : openSettings("fusion"),
               onConfigure: () => openSettings("fusion"),
+              onChangeMain: session?.fusion ? (id) => void changeFusionMain(session.id, id) : undefined,
             }}
             live={session ? { running, fresh: session.turns.length === 0, engine: session.engine } : null}
             onChoose={(field, value) => {

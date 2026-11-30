@@ -7,7 +7,7 @@ import { connectTransport, liveCall } from "./liveBridge";
 import { applyEvent, applyInit, chatgptView, clampCompactAt, selectWhenKnown, settingsFields } from "./liveReducer";
 import { QWebChannelTransport, type Transport } from "./transport";
 import { messageOf } from "./lib/errors";
-import { baseModelForChoice } from "./lib/models";
+import { baseModelForChoice, savedPlanSpeed } from "./lib/models";
 import type { ApiProvider, AttachmentView, ProviderDraft } from "./types";
 import type { AttachmentsResult, FileUpload, HandoffChoice, SendOver, SettingKey, SettingValue, VideoUpdate } from "./protocol";
 
@@ -72,7 +72,7 @@ function onEvent(name: string, payload: unknown): void {
   if (Object.keys(patch).length) {
     const settings = before.landing.settings;
     const base = settings && patch.models && baseModelForChoice(before.models, settings.model);
-    if (base && settings && base.id !== settings.model && !baseModelForChoice(patch.models!, settings.model)) {
+    if (base && settings && base.id !== settings.model && !savedPlanSpeed(settings.model) && !baseModelForChoice(patch.models!, settings.model)) {
       set({ ...patch, landing: { ...before.landing, settings: { ...settings, model: base.id } } });
     } else set(patch);
   }

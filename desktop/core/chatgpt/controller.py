@@ -44,6 +44,7 @@ from desktop.core.attachments import DEFAULT_PROMPT, IMAGE, PDF, TEXT, Attachmen
 from desktop.core.chatgpt import history as saved_history
 from desktop.core.chatgpt.archive_binding import ArchiveBinding, PendingSnapshot
 from desktop.core.chatgpt.errors import AuthError, ChatGPTError, RequestNotSent, friendly_failure, is_transient
+from desktop.core.chatgpt.models import split_speed_model
 from desktop.core.chatgpt.responses import Event, Finished, Started, Usage, build_request
 from desktop.core.engine_errors import EngineRpcError
 from desktop.core.engine_items import attachment_block
@@ -158,7 +159,7 @@ class ChatGPTController:
     context: ContextState = field(default_factory=ContextState)
     handoff: Handoff | None = None
     requested_model: str = ""
-    speed: tuple[str, str] | None = None  # (live catalog scope, service tier); never archived as a model id
+    speed: tuple[str, str] | str | None = None  # A scoped session pick, or a saved Plan option checked for the active account.
     reasoning: str = ""
     autonomy: str = DEFAULT_LEVEL
     """``ask`` | ``code`` | ``full`` (``harness.permissions``)."""
@@ -1266,8 +1267,7 @@ class ChatGPTController:
             self._fusion.start_route_turn()
         self._turn_done = asyncio.Event()
         self.transcript.set_working_state("thinking")
-        speed_choice = self.speed if self._fusion is None and self._fusion_parent is None else None
-        self._turn_task = self._spawn(self._run_turn(turn, sent, outgoing, packed_connections=bool(packed_hooks), speed_choice=speed_choice))
+        self._turn_task = self._spawn(self._run_turn(turn, sent, outgoing, packed_connections=bool(packed_hooks), speed_choice=self.speed_choice()))
         self._notify("state")
         self._changed()
         return True
@@ -1350,8 +1350,14 @@ class ChatGPTController:
         extra = await connections.hooks('UserPromptSubmit', self.project, {'session_id': self.session_id, 'prompt': text})
         return wrap_context(self._connection_context, extra)
 
+    def speed_choice(self) -> tuple[str, str] | str | None:
+        if self._fusion is not None:
+            main = self._fusion.registry.policy.main
+            return main if split_speed_model(main) else None
+        return self.speed
+
     async def _run_turn(self, turn: Turn, sent: str, attachments: Sequence[Attachment], *,
-                        packed_connections: bool = False, speed_choice: tuple[str, str] | None = None) -> None:
+                        packed_connections: bool = False, speed_choice: tuple[str, str] | str | None = None) -> None:
         failure: BaseException | None = None
         end = None
         loop: AgentLoop | None = None
@@ -1359,7 +1365,11 @@ class ChatGPTController:
         plan = (self._turn_mode if self._turn_model else self.mode) == PLAN
         try:
             turn_speed = None
-            if speed_choice is not None:
+            if isinstance(speed_choice, str):
+                turn_speed = await self.manager.configured_service_tier(speed_choice)
+                if turn_speed.model != model:
+                    raise ChatGPTError("所选速度档与当前模型不匹配；未发送请求。", code="service_tier_unavailable")
+            elif speed_choice is not None:
                 turn_speed = await self.manager.turn_service_tier(model, *speed_choice)
                 if turn_speed is None:
                     if self.speed == speed_choice:

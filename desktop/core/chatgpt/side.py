@@ -24,7 +24,8 @@ SECONDS = 90.0
 
 
 async def ask(engine: ChatGPTEngine, prompt: str, *, timeout: float = SECONDS, model_id: str = "", instructions: str = SYSTEM,
-              on_usage: Callable[[Usage, str], None] | None = None, fusion_host=None, reasoning=None) -> str | None:
+              on_usage: Callable[[Usage, str], None] | None = None, fusion_host=None, reasoning=None,
+              speed_model: str = "") -> str | None:
     """The model's answer to ``prompt``, or ``None`` when the plan cannot be used now (not signed in, no permission, an
     error: the reason is only logged, it is not the user's turn that failed)."""
     from desktop.core.llm.backend import is_api_model
@@ -49,7 +50,12 @@ async def ask(engine: ChatGPTEngine, prompt: str, *, timeout: float = SECONDS, m
         effort = reasoning or ("low" if "low" in model.efforts else None)
         request = build_request(model=model_id or model.id, instructions=instructions, items=[user_message(prompt)], tools=[], reasoning=effort, shape=engine.shape)
         text = ""
-        if fusion_host is not None:
+        if speed_model:
+            speed = await engine.configured_service_tier(speed_model)
+            if speed.model != model_id:
+                return None
+            stream = engine.stream(request, speed=speed)
+        elif fusion_host is not None:
             from desktop.core.fusion.summary import seat_stream
             stream = seat_stream(fusion_host, model_id)(request)
         else:

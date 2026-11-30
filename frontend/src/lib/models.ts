@@ -11,16 +11,32 @@ const ENGINE_NAMES: Record<Engine, string> = { devin: "Devin", chatgpt: "ChatGPT
  *  "API" (the word on the model chip). */
 export const engineLabel = (source: string): string => (source === GROK_SUBSCRIPTION_SOURCE ? "Grok 订阅" : source.startsWith("api:") ? "API" : ENGINE_NAMES[engineOfSource(source)]);
 
+export function planSpeedChoice(model: ModelChoice | undefined, id: string) {
+  return model?.source === "chatgpt" ? model.speedChoices?.find((choice) => choice.id === id || choice.modelId === id) : undefined;
+}
+
 export function baseModelForChoice(models: ModelChoice[], id: string): ModelChoice | undefined {
-  return models.find((m) => m.id === id || (m.source === "chatgpt" && m.speedChoices?.some((choice) => choice.id === id)));
+  return models.find((m) => m.id === id || planSpeedChoice(m, id));
 }
 
 export function findModel(models: ModelChoice[], id: string): ModelChoice | undefined {
   const model = baseModelForChoice(models, id);
   if (!model || model.id === id) return model;
-  const { fusionBackend: _backend, speedChoices, ...base } = model;
-  const speed = speedChoices?.find((choice) => choice.id === id);
+  const { speedChoices: _choices, ...base } = model;
+  const speed = planSpeedChoice(model, id);
   return speed && { ...base, id, label: `${base.label} ${speed.label}` };
+}
+
+export function savedPlanSpeed(id: string) {
+  const match = /^(chatgpt:[^:@]+)@(priority|ultrafast)$/.exec(id);
+  return match ? { baseId: match[1]!, label: match[2] === "priority" ? "Fast" : "UltraFast" } : undefined;
+}
+
+export function unavailablePlanSpeed(models: ModelChoice[], id: string): string | undefined {
+  const speed = savedPlanSpeed(id);
+  if (!speed || baseModelForChoice(models, id)) return undefined;
+  const label = models.find((model) => model.id === speed.baseId)?.label ?? speed.baseId.slice(8);
+  return `${label} ${speed.label}（当前不可用）`;
 }
 
 /** The engine a session runs on: what the live app says, otherwise what its model implies. */

@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from desktop.core.chatgpt.models import split_speed_model
 from desktop.core.fusion.backends import backend_for
 
 
@@ -27,7 +28,9 @@ def reasoning_map(value: Any) -> dict[str, str]:
 
 
 def configured_effort(values: Mapping[str, str], model: str, efforts: Iterable[str], *, role: str = "main") -> str | None:
-    """Role-specific values win; old per-model snapshots keep their original behaviour."""
+    """Role-specific values win; all speed variants use their base model's effort."""
+    if speed := split_speed_model(model):
+        model = f"chatgpt:{speed[0]}"
     effort = values.get(f"{role}:{model}", values.get(model))
     if effort is not None and effort not in efforts:
         raise ValueError("The configured Fusion reasoning level is no longer supported by this model.")

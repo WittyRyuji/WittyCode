@@ -58,6 +58,7 @@ from desktop.core.conversation_history import ConversationHistory, prepend as pr
 from desktop.core.fusion.backends import GUARDED, PREFIXES
 from desktop.core.catalog import API_PREFIX, SPEED_PREFIX, Catalog, Target, build_catalog, settings_for_model, speed_choice_id
 from desktop.core.chatgpt.errors import ChatGPTError
+from desktop.core.chatgpt.models import split_speed_model
 from desktop.core.hooks import Hooks
 from desktop.core.llm.backend import is_api_model
 from desktop.core.llm.grok import GrokError, GrokSubscription, PREFIX as GROK_PREFIX
@@ -640,7 +641,10 @@ class AppCore:
     def defaults(self) -> dict[str, str]:
         model = self.settings.default_model
         hidden = set(self.settings.hidden_models)
-        if model and self.catalog.models and (self.catalog.find(model) is None or model in hidden):
+        speed = split_speed_model(model)
+        if speed and (model in hidden or self.catalog.page_id(OWN_ENGINE, speed[0]) in hidden):
+            model = ""
+        if model and not speed and self.catalog.models and (self.catalog.find(model) is None or model in hidden):
             # removed (an API provider), of an engine that is not available now, or hidden by the user from the model
             # menu: not a model to start with (the setting stays, so unhiding it brings it back)
             model = ""
@@ -1760,15 +1764,16 @@ class AppCore:
         """The engine's settings, overlaid by a selection waiting for the next explicit send."""
         if conv.pending_model is not None:
             settings = dict(conv.pending_model["settings"])
-            if (choice := conv.pending_model.get("speed")) and self.catalog.target(choice).speed:
+            if (choice := conv.pending_model.get("speed")) and (split_speed_model(choice) or self.catalog.target(choice).speed):
                 settings["model"] = choice
             return settings
         live = conv.controller.live_settings() if hasattr(conv.controller, "live_settings") else None
         if live is not None and conv.controller.state in (SessionState.READY, SessionState.RUNNING):
             settings = self._settings_of(conv.engine, live)
-            if conv.engine == OWN_ENGINE and (speed := getattr(conv.controller, "speed", None)) is not None:
-                choice = speed_choice_id(live.model, speed)
-                if self.catalog.target(choice).speed:
+            if conv.engine == OWN_ENGINE and (speed := self._speed_choice(conv)) is not None:
+                if isinstance(speed, str):
+                    settings["model"] = speed
+                elif self.catalog.target(choice := speed_choice_id(live.model, speed)).speed:
                     settings["model"] = choice
             return settings
         saved = getattr(conv.controller, "saved_settings", None)
@@ -1843,7 +1848,9 @@ class AppCore:
         cached = conv.cached_meta
         settings = self._shown_settings(conv)
         model_id = settings.get("model", "")
-        if model_id.startswith(SPEED_PREFIX):
+        if saved_speed := split_speed_model(model_id):
+            model_id = self.catalog.page_id(OWN_ENGINE, saved_speed[0])
+        elif model_id.startswith(SPEED_PREFIX):
             target = self.catalog.target(model_id)
             model_id = self.catalog.page_id(target.engine, target.model) if target.speed else self._page_settings(conv).get("model", "")
         model = self.catalog.find(model_id)
@@ -2190,11 +2197,34 @@ class AppCore:
 
     def _session_target(self, page_model: str) -> Target:
         target = self._target(page_model)
-        if page_model.startswith(SPEED_PREFIX) and target.speed is None:
+        if (page_model.startswith(SPEED_PREFIX) or split_speed_model(page_model)) and target.speed is None:
             raise AppError("所选 ChatGPT 速度档已不可用，请重新选择模型。")
         return target
 
+    @staticmethod
+    def _speed_choice(conv: Conversation) -> tuple[str, str] | str | None:
+        choice = getattr(conv.controller, "speed_choice", None)
+        return choice() if choice is not None else None
+
+    @staticmethod
+    def _selected_speed(page_model: str, target: Target) -> tuple[str, str] | str | None:
+        return page_model if split_speed_model(page_model) else target.speed
+
+    async def _check_saved_speed(self, page_model: str) -> None:
+        if split_speed_model(page_model):
+            lookup = getattr(self.chatgpt, "configured_service_tier", None)
+            if lookup is None:
+                raise AppError("当前 ChatGPT 账号不支持所选速度档，请重新选择模型。")
+            try:
+                await lookup(page_model)
+            except ChatGPTError as error:
+                raise AppError(str(error)) from error
+
     async def _verified_session_target(self, page_model: str) -> Target:
+        if split_speed_model(page_model):
+            await self._check_saved_speed(page_model)
+            if self.catalog.target(page_model).speed is None:
+                await self._load_models()
         target = self._session_target(page_model)
         if target.speed and (self.chatgpt is None or await self.chatgpt.turn_service_tier(target.model, *target.speed) is None):
             raise AppError("所选 ChatGPT 速度档已不可用，请重新选择模型。")
@@ -2252,7 +2282,7 @@ class AppCore:
                 mode=settings.get("mode", self.settings.mode),
                 transcript=transcript,
                 handoff=handoff,
-                **({"speed": target.speed} if target.speed is not None else {}),
+                **({"speed": self._selected_speed(page_model, target)} if target.speed is not None else {}),
             )
         except ChatGPTError as error:
             raise AppError(chatgpt_error_text(error)) from error
@@ -2278,8 +2308,11 @@ class AppCore:
             except FusionError as error:
                 raise AppError("请先在设置中配置 Fusion 的主模型、工作模型和轻量模型。") from error
             page_model = policy.main
-            target = self.catalog.target(page_model)
-            if self.chatgpt is None or self.chatgpt.model_info(page_model if page_model.startswith(GUARDED) else target.model) is None:
+        if page_model.startswith(SPEED_PREFIX) or split_speed_model(page_model):
+            await self._verified_session_target(page_model)
+        if policy is not None:
+            from desktop.core.fusion.runtime import native_model
+            if self.chatgpt is None or self.chatgpt.model_info(native_model(page_model)) is None:
                 raise AppError("Fusion 主模型当前不可用；不会自动替换成其他模型。")
         settings = self._open_settings(page_model, base)
         if policy is not None:
@@ -2299,8 +2332,6 @@ class AppCore:
                 settings["autonomy"] = "code"  # Never inherit native Smart auto-approval into the common tool policy.
         if settings.get("mode") not in ("auto", "spec"):
             raise AppError("新会话的模式不合法。")
-        if page_model.startswith(SPEED_PREFIX):
-            await self._verified_session_target(page_model)
         await self._make_room()
         self._select_next = True
         self._opening_meta = settings
@@ -2569,6 +2600,8 @@ class AppCore:
             return {"ok": False, "text": "已保存目标已用完轮数：检查结果后，用 /goal 目标 明确开始新一批。"}
         await self._refresh_fusion_settings(conv)
         controller = conv.controller
+        if isinstance(speed := self._speed_choice(conv), str):
+            await self._check_saved_speed(speed)
         if self._needs_first_title(conv):
             conv.switch_task = asyncio.current_task()
             try:
@@ -2880,6 +2913,8 @@ class AppCore:
             await self._apply_pending_model(conv)
         await self._refresh_fusion_settings(conv)
         controller = conv.controller
+        if isinstance(speed := self._speed_choice(conv), str):
+            await self._check_saved_speed(speed)
         problem = controller.attachment_problem(self._carried_attachments(conv) + tuple(attachments))
         if problem:
             raise AppError(problem)
@@ -2924,6 +2959,7 @@ class AppCore:
         if (fusion is None or conv.switching or conv.queue or conv.controller.state is not SessionState.READY
                 or not all(isinstance(item, str) for item in (agent_id, model, role))):
             raise AppError("会话未就绪，暂时不能转交专家。")
+        await self._check_saved_speed(model)
         try:
             replacement = await fusion.transfer(agent_id, model, role)
         except FusionError as error:
@@ -2937,16 +2973,19 @@ class AppCore:
         if (fusion is None or conv.switching or conv.switch_task is not None or conv.queue
                 or conv.controller.state is not SessionState.READY or not isinstance(model, str)):
             raise AppError("会话未就绪，暂时不能更换 Fusion 主模型。")
+        if split_speed_model(model):
+            await self._verified_session_target(model)
         chosen = self.catalog.find(model)
         target = self.catalog.target(model)
-        if not chosen or chosen.get("disabled") or target.speed or target.engine not in ("chatgpt", "devin"):
+        if not chosen or chosen.get("disabled") or model.startswith(SPEED_PREFIX) or target.engine not in ("chatgpt", "devin"):
             raise AppError("主模型当前不可用；未自动更换其他模型。")
         settings, changed = settings_for_model(self.catalog, self._page_settings(conv), model)
         reasoning = settings.get("reasoning", "") if "reasoning" in changed else None
         self._check_fusion_switch(conv)
         conv.switching = True
         try:
-            if self._page_settings(conv).get("model") != model:
+            from desktop.core.fusion.runtime import native_model
+            if conv.controller.model != native_model(model):
                 await self._compact_model_switch(conv, model)
             changed_main = fusion.change_main(model, reasoning)
             if changed_main:
@@ -2966,6 +3005,7 @@ class AppCore:
         fusion, model = getattr(conv.controller, "_fusion", None), params.get("model")
         if fusion is None or conv.switching or conv.queue or conv.controller.state is not SessionState.READY or not isinstance(model, str):
             raise AppError("会话未就绪，暂时不能授权模型。")
+        await self._check_saved_speed(model)
         try:
             return {"ok": fusion.authorize_worker(model)}
         except FusionError as error:
@@ -3645,8 +3685,10 @@ class AppCore:
             raise AppError("没有这个设置。")
         cid = params.get("id")
         if not cid:
-            if field_name == "model" and value == "fusion":
-                raise AppError("Fusion 是会话模式，不能保存为默认模型。")
+            if field_name == "model":
+                if value == "fusion":
+                    raise AppError("Fusion 是会话模式，不能保存为默认模型。")
+                await self._check_saved_speed(value)
             self._set_default(field_name, value)
             return {"ok": True}
         conv = self._conversation(cid)
@@ -3656,7 +3698,7 @@ class AppCore:
             raise AppError("会话就绪后才能切换 Fusion。")
         if conv.controller.state is SessionState.OPENING:
             # A paid choice is only shown after it has been checked against the live account.
-            if field_name != "model" or not value.startswith(SPEED_PREFIX):
+            if field_name != "model" or not (value.startswith(SPEED_PREFIX) or split_speed_model(value)):
                 conv.requested[field_name] = value
                 conv.dirty = True
                 self._schedule_flush()
@@ -3672,15 +3714,13 @@ class AppCore:
             target = await self._verified_session_target(value)
             controller = conv.controller
             active_fusion = getattr(controller, "_fusion", None) is not None
-            if target.speed and (active_fusion or self._shown_fusion(conv)):
-                raise AppError("请先退出 Fusion，再选择 ChatGPT 速度档。")
             if (target.engine == conv.engine == OWN_ENGINE and target.model == controller.model and not active_fusion
                     and controller.state in (SessionState.READY, SessionState.RUNNING)
                     and (target.speed is not None or getattr(controller, "speed", None) is not None)):
                 # Same native model: this is not a model switch and does not touch reasoning, context or history.
                 if conv.pending_model is not None:
                     self._set_pending_model(conv, None)
-                controller.speed = target.speed
+                controller.speed = self._selected_speed(value, target)
                 conv.dirty = True
                 self._schedule_flush()
                 return {"ok": True}
@@ -3780,7 +3820,7 @@ class AppCore:
                 raise AppError("Fusion 主模型的推理档位不可用。") from error
             if effort is not None:
                 settings["reasoning"] = effort
-        speed = {"speed": page_model} if target.speed else {}
+        speed = {"speed": page_model} if page_model.startswith(SPEED_PREFIX) and target.speed else {}
         if speed:
             page_model = settings["model"] = self.catalog.page_id(target.engine, target.model)
         self._set_pending_model(conv, {"model": page_model, "settings": settings, "attachments": list(carry_ids or ()),
@@ -3862,8 +3902,6 @@ class AppCore:
             return await self._enable_fusion(conv, carry_ids, over_ok)
         target = await self._verified_session_target(page_model)
         active_fusion = getattr(conv.controller, "_fusion", None) is not None
-        if target.speed and active_fusion:
-            raise AppError("请先退出 Fusion，再选择 ChatGPT 速度档。")
         if self._page_settings(conv).get("model") == page_model and not active_fusion:
             return {"ok": True}
         self._check_fusion_switch(conv)
@@ -3879,6 +3917,7 @@ class AppCore:
                     if conv.controller.model != target.model:
                         await self._compact_model_switch(conv, page_model)
                     conv.controller.disable_fusion(target.model, settings.get("reasoning", ""))
+                    conv.controller.speed = self._selected_speed(page_model, target)
                     await conv.controller.release_inactive_acp()
                 except ValueError as error:
                     raise AppError("无法退出 Fusion：所选模型不可用，原会话保持不变。") from error
@@ -3904,7 +3943,7 @@ class AppCore:
             await self._compact_model_switch(conv, page_model)
             ok = await self._update_live(conv, **changes)
             if ok and target.speed:
-                conv.controller.speed = target.speed
+                conv.controller.speed = self._selected_speed(page_model, target)
         finally:
             conv.switching = False
             self._feed_usage(conv)
@@ -3996,7 +4035,10 @@ class AppCore:
                 model = native_ids.get(model, model)
             return fetch(model)
 
-        selected = [model for model in models if model.startswith(PREFIXES)]
+        selected = list(dict.fromkeys(
+            self.catalog.page_id(OWN_ENGINE, speed[0]) if (speed := split_speed_model(model)) else model
+            for model in models if model.startswith(PREFIXES)
+        ))
         root = default_settings_path().parent
         refresh = asyncio.to_thread(profiles.refresh, root, selected, lookup, include_saved=added is None)
         if added is None:
@@ -4007,6 +4049,7 @@ class AppCore:
     async def _refresh_fusion_settings(self, conv: Conversation) -> None:
         """Adopt the global preset at a new-turn boundary, never in a running model/tool step."""
         from desktop.core.fusion.reasoning import configured_effort
+        from desktop.core.fusion.runtime import native_model
         fusion = getattr(conv.controller, "_fusion", None)
         if fusion is None:
             return
@@ -4017,12 +4060,13 @@ class AppCore:
                 return
             if conv.controller.saved.plan.get("status") == "pending":
                 return  # Revising/approving that plan still belongs to its original main agent.
+            await self._check_saved_speed(policy.main)
             prepared = fusion.prepare_settings(policy)
-            info = self.chatgpt.model_info(policy.main.removeprefix("chatgpt:"))
+            info = self.chatgpt.model_info(native_model(policy.main))
             settings = self._open_settings(policy.main, self._page_settings(conv))
             effort = configured_effort(policy.reasoning, policy.main, info.efforts)
             conv.switching, conv.switch_task = True, asyncio.current_task()
-            if policy.main != fusion.registry.policy.main:
+            if native_model(policy.main) != conv.controller.model:
                 await self._compact_model_switch(conv, policy.main)
             fusion.check_budget()  # A source summary may exhaust a legacy limit or make its usage uncertain.
             fusion.apply_settings(prepared, effort if effort is not None else settings.get("reasoning", ""))
@@ -4037,6 +4081,7 @@ class AppCore:
 
     async def _enable_fusion(self, conv: Conversation, carry_ids: Sequence[str] | None, over_ok: bool) -> dict[str, Any]:
         from desktop.core.fusion.registry import FusionError
+        from desktop.core.fusion.runtime import native_model
         self._check_fusion_switch(conv)
         if getattr(conv.controller, "_fusion", None) is not None:
             return {"ok": True}
@@ -4049,7 +4094,9 @@ class AppCore:
             if latest is not None:
                 prepared = paused.prepare_settings(latest)
                 policy = latest
-        model = policy.main.removeprefix("chatgpt:")
+        if split_speed_model(policy.main):
+            await self._verified_session_target(policy.main)
+        model = native_model(policy.main)
         if self.chatgpt is None or self.chatgpt.model_info(model) is None:
             raise AppError("Fusion 主模型当前不可用；不会自动替换模型。")
         settings = self._open_settings(policy.main, self._page_settings(conv))
@@ -4276,7 +4323,8 @@ class AppCore:
         controller: Any = None
         try:
             if fusion_policy is not None:
-                controller = await self.chatgpt.open_new(conv.project, model=page_model.removeprefix("chatgpt:"),
+                from desktop.core.fusion.runtime import native_model
+                controller = await self.chatgpt.open_new(conv.project, model=native_model(page_model),
                                                          reasoning=settings.get("reasoning", ""), autonomy=settings.get("autonomy", "code"),
                                                          mode=settings.get("mode", "auto"), transcript=transcript, handoff=handoff)
                 controller.enable_fusion(fusion_policy, reasoning=settings.get("reasoning", ""), retained=fusion_retained)
@@ -4403,7 +4451,8 @@ class AppCore:
         chatgpt_model = ""
         if self.catalog is not None:
             if model and self.catalog.source_of(model) == "chatgpt":
-                chatgpt_model = model
+                speed = split_speed_model(model)
+                chatgpt_model = self.catalog.page_id(OWN_ENGINE, speed[0]) if speed else model
             else:
                 chatgpt_model = next(
                     (item["id"] for item in self.catalog.models if item["source"] == "chatgpt" and not item.get("disabled")),
@@ -4748,13 +4797,19 @@ class AppCore:
         elif key == "reconnectLimit" and _is_int(value) and RECONNECT_LIMIT_RANGE[0] <= value <= RECONNECT_LIMIT_RANGE[1]:
             s.reconnect_limit = value
         elif key == "fusionMain" and isinstance(value, str) and len(value) <= 512 and (not value or value.startswith(PREFIXES)):
+            await self._check_saved_speed(value)
             s.fusion_main = value
         elif key == "fusionLight" and isinstance(value, str) and len(value) <= 512 and (not value or value.startswith(PREFIXES)):
             # Legacy single-choice bridge: it replaces the whole L3 pool, and the scalar mirror stays the first item.
+            await self._check_saved_speed(value)
             s.fusion_lights = [value] if value else []
             s.fusion_light = value
         elif key in ("fusionWorkers", "fusionLights") and isinstance(value, list) and len(value) <= FUSION_SEAT_MODEL_LIMIT and all(isinstance(item, str) and len(item) <= 512 and item.startswith(PREFIXES) for item in value):
             chosen = list(dict.fromkeys(value))
+            previous = s.fusion_workers if key == "fusionWorkers" else fusion_light_pool(s)
+            for model in chosen:
+                if model not in previous:
+                    await self._check_saved_speed(model)
             if key == "fusionWorkers":
                 s.fusion_workers = chosen
             else:

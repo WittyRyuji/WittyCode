@@ -407,7 +407,7 @@ export interface ModelChoice {
   id: string;
   label: string;
   /** Live ChatGPT subscription choices, scoped to the current account's model directory. */
-  speedChoices?: { id: string; label: string }[];
+  speedChoices?: { id: string; modelId: string; label: string }[];
   note?: string;
   source: SourceId;
   /** the reasoning levels this model supports, weakest first; empty: none. Engines name their own levels, so this is any
