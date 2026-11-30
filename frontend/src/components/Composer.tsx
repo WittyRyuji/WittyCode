@@ -3,7 +3,7 @@ import { ArrowUp, ChevronDown, Paperclip, Square } from "lucide-react";
 import type { FollowUp } from "../protocol";
 import { currentSession, landingProjectId, settingsForModel, useStore } from "../store";
 import { MODES, effortLabel, permissionsFor, reasoningChoices } from "../lib/vocab";
-import { engineOfSource, findModel, sourceLabel, sourceTag } from "../lib/models";
+import { baseModelForChoice, engineOfSource, findModel, sourceLabel, sourceTag } from "../lib/models";
 import { fusionEffort } from "../lib/fusionReasoning";
 import { CHATGPT_USAGE_URL, chatgptReady } from "../lib/chatgpt";
 import { LIVE } from "../mode";
@@ -13,7 +13,7 @@ import { AttachmentCard } from "./Attachments";
 import { buildModelMenu, type ModelMenuInput } from "./modelMenu";
 import { QueueStrip } from "./QueueStrip";
 import { PlanApproval } from "./PlanApproval";
-import { MenuButton, Tip, type MenuItem } from "./ui";
+import { LabelWithSuffix, MenuButton, Tip, type MenuItem } from "./ui";
 
 /** What a message typed while a turn runs can become: held until the turn is over, or given to the turn now. */
 const HOW: Record<FollowUp, { label: string; what: string }> = {
@@ -26,11 +26,12 @@ const READY_PLACEHOLDER = "输入消息…  Enter 发送 · Shift+Enter 换行 �
 const runningPlaceholder = (how: FollowUp) => `本轮运行中…  Enter ${HOW[how].label} · Ctrl+Enter ${HOW[otherHow(how)].label} · Esc 停止`;
 
 /** `bare`: the label is not shown (the value says it: a model, a level, a permission); it stays as the name of the button and its tooltip. */
-function Chip({ label, value, items, disabled, tag, title, extra, bare }: { label: string; value: string; items: MenuItem[]; disabled?: boolean; tag?: string; title?: string; extra?: string; bare?: boolean }) {
+function Chip({ label, value, valueSuffix, items, disabled, tag, title, extra, bare }: { label: string; value: string; valueSuffix?: string; items: MenuItem[]; disabled?: boolean; tag?: string; title?: string; extra?: string; bare?: boolean }) {
+  const accessibleValue = valueSuffix ? `${value} ${valueSuffix}` : value;
   return (
-    <MenuButton className={`chip${extra ? ` ${extra}` : ""}`} items={items} up disabled={disabled} minWidth={250} title={title ?? (bare ? label : undefined)} ariaLabel={`${label}：${value}`}>
+    <MenuButton className={`chip${extra ? ` ${extra}` : ""}`} items={items} up disabled={disabled} minWidth={250} title={title ?? (bare ? label : undefined)} ariaLabel={`${label}：${accessibleValue}`}>
       {!bare && <span className="chip-k">{label}</span>}
-      <span className="chip-v">{value}</span>
+      <span className="chip-v"><LabelWithSuffix label={value} suffix={valueSuffix} /></span>
       {tag && <span className="src-tag">{tag}</span>}
       <ChevronDown size={13} className="chip-c" />
     </MenuButton>
@@ -42,7 +43,9 @@ function Controls({ values, disabled, fixedModel, fusion, live, onChoose }: { va
   const { models, providers, devin, chatgpt, hiddenModels } = useStore();
   const openSettings = useStore((s) => s.openSettings);
   const chatgptLogin = useStore((s) => s.chatgptLogin);
-  const model = findModel(models, values.model);
+  const model = baseModelForChoice(models, values.model);
+  const speed = fusion?.selected ? undefined : model?.speedChoices?.find((choice) => choice.id === values.model)?.label;
+  const billing = model && sourceLabel(model.source, providers);
   // An open session knows its engine even before the model list has arrived.
   const engine = fusion?.selected ? "chatgpt" : live?.engine ?? engineOfSource(model?.source ?? "chatgpt");
   const levels = permissionsFor(engine);
@@ -59,8 +62,9 @@ function Controls({ values, disabled, fixedModel, fusion, live, onChoose }: { va
         bare
         extra="chip-model"
         value={fusion?.selected ? "Fusion" : model?.label ?? shown(values.model)}
+        valueSuffix={speed}
         tag={!fusion?.selected && model ? sourceTag(model.source) : undefined}
-        title={fusion?.selected ? `Fusion · 主模型：${model?.label ?? shown(values.model)}` : model ? `${model.label}${sourceLabel(model.source, providers) ? ` · ${sourceLabel(model.source, providers)}` : ""}` : undefined}
+        title={fusion?.selected ? `Fusion · 主模型：${model?.label ?? shown(values.model)}` : model ? `${model.label}${speed ? ` ${speed}` : ""}${billing ? ` · ${billing}` : ""}` : undefined}
         disabled={disabled || fixedModel}
         items={buildModelMenu({
           models,

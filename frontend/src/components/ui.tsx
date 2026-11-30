@@ -11,9 +11,14 @@ export function StateDot({ mark, size = 9 }: { mark?: SessionMark; size?: number
 
 // ---------------------------------------------------------------------------------------------- menu
 
+export function LabelWithSuffix({ label, suffix }: { label?: string; suffix?: string }) {
+  return <>{label}{suffix && <span className="label-suffix">{`   ${suffix}`}</span>}</>;
+}
+
 export interface MenuItem {
   id: string;
   label?: string;
+  labelSuffix?: string;
   description?: string;
   shortcut?: string;
   icon?: ReactNode;
@@ -132,7 +137,7 @@ export function Menu({ items, anchor, onClose, minWidth = 200 }: { items: MenuIt
       >
         <span className="menu-check">{it.checked ? <Check size={14} /> : it.icon}</span>
         <span className="menu-text">
-          <span className="menu-label">{it.label}</span>
+          <span className="menu-label"><LabelWithSuffix label={it.label} suffix={it.labelSuffix} /></span>
           {it.description && <span className="menu-desc">{it.description}</span>}
         </span>
         {it.shortcut && <kbd className="menu-kbd">{it.shortcut}</kbd>}

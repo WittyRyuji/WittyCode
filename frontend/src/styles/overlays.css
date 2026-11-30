@@ -12,6 +12,7 @@
 .menu-check { width: 16px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
 .menu-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .menu-label { font-weight: 600; }
+.label-suffix { font-weight: 400; font-style: italic; white-space: pre; }
 .menu-desc { font-size: 11.5px; color: var(--muted); }
 .menu-kbd { margin-left: 22px; color: var(--muted); }
 .menu-item.active .menu-desc, .menu-item.active .menu-kbd { color: color-mix(in srgb, var(--paper) 72%, var(--ink)); }

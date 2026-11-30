@@ -680,8 +680,10 @@ test("only the composer offers live ChatGPT speeds, and only the current model c
   assert.ok(!menu({ planSpeeds: true, chatgpt: { ...PLAN, planEnabled: false } }).has(fast.id));
   const running = menu({ planSpeeds: true, running: true, engine: "chatgpt", hidden: [model.id] });
   assert.equal(running.get(model.id).label, "Demo");
-  assert.equal(running.get(fast.id).label, "Demo Fast");
-  assert.equal(running.get(ultra.id).label, "Demo UltraFast");
+  assert.equal(running.get(model.id).labelSuffix, undefined);
+  assert.equal(running.get(fast.id).label, "Demo");
+  assert.equal(running.get(fast.id).labelSuffix, "Fast");
+  assert.equal(running.get(ultra.id).labelSuffix, "UltraFast");
   assert.equal(running.get(model.id).disabled, false);
   assert.equal(running.get(fast.id).disabled, false);
   assert.equal(running.get(ultra.id).checked, true);

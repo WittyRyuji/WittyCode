@@ -184,10 +184,15 @@ class FakeResponses:
                     return
                 if not self._authorized():
                     return
+                from desktop.core.chatgpt.responses import developer_message
                 from desktop.core.session_title import FIRST_SYSTEM, SYSTEM
 
+                items = body.get("input")
+                title = body.get("instructions") in (FIRST_SYSTEM, SYSTEM) or (
+                    isinstance(items, list) and items and items[0] in (developer_message(FIRST_SYSTEM), developer_message(SYSTEM))
+                )
                 with fake._lock:
-                    if body.get("instructions") in (FIRST_SYSTEM, SYSTEM):
+                    if title:
                         # Independent scripts keep a title request from taking a main conversation's held answer.
                         fake.title_requests.append(body)
                         # Accounting scenarios specify title usage; unrelated main-loop tests use a zero-cost title fixture.

@@ -18,41 +18,63 @@ pytestmark = pytest.mark.ui
 def test_the_composer_sends_the_speed_selected_on_the_landing_page_and_in_the_open_session(qapp, loop, tmp_path):
     async def scenario():
         sol, luna, _ = DEFAULT_MODELS
-        with FakeResponses(models=[{**sol, "service_tiers": ["priority", "ultrafast"]}, luna], token=ACCESS_TOKEN) as fake:
+        models = [
+            {**sol, "slug": "gpt-6.2-sol", "display_name": "GPT-6.2-Sol", "service_tiers": ["priority", "ultrafast"]},
+            {"slug": "gpt-6.2-astra", "display_name": "GPT-6.2-Astra", "service_tiers": ["priority"]},
+            {"slug": "gpt-6.1-terra", "display_name": "GPT-6.1-Terra", "service_tiers": ["priority"]},
+            {**luna, "service_tiers": ["priority"]},
+        ]
+        with FakeResponses(models=models, token=ACCESS_TOKEN) as fake:
             fake.script(say("First answer."), say("Second answer."), say("Third answer."))
             engine = make_engine(tmp_path, fake)
             rig = await open_rig(tmp_path, chatgpt_engine=engine)
             try:
+                ultra, fast, ordinary = "GPT-6.2-Sol   UltraFast", "GPT-6.2-Sol   Fast", "GPT-6.2-Sol"
                 await rig.click(".chip-model")
-                await rig.wait_text(".menu-label", "GPT-6.1-Sol UltraFast")
+                await rig.wait_text(".menu-label", ultra)
                 labels = await rig.texts(".menu-label")
                 assert [label for label in labels if label.startswith("GPT-")] == [
-                    "GPT-6.1-Sol", "GPT-6.1-Sol Fast", "GPT-6.1-Sol UltraFast", "GPT-6-Luna",
+                    ordinary, fast, ultra,
+                    "GPT-6.2-Astra", "GPT-6.2-Astra   Fast",
+                    "GPT-6.1-Terra", "GPT-6.1-Terra   Fast",
+                    "GPT-6-Luna", "GPT-6-Luna   Fast",
                 ]
+                assert await rig.count(".menu-label .label-suffix") == 5
+                assert await rig.js("""[...document.querySelectorAll('.menu-label .label-suffix')].every(suffix => {
+                    const style = getComputedStyle(suffix);
+                    return style.fontStyle === 'italic' && style.fontWeight === '400' && style.whiteSpace === 'pre'
+                        && getComputedStyle(suffix.parentElement).fontWeight === '600';
+                })""")
                 await rig.wait_text(".menu-desc", "可能消耗更多套餐额度")
                 if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
                     await rig.shot(".menu", Path(evidence) / "chatgpt-plan-speeds.png")
-                await rig.click_text(".menu-label", "GPT-6.1-Sol UltraFast")
-                await rig.wait_text(".chip-model .chip-v", "GPT-6.1-Sol UltraFast")
+                await rig.click_text(".menu-label", ultra)
+                await rig.wait_text(".chip-model .chip-v", ultra)
+                assert await rig.js("""(() => {
+                    const style = getComputedStyle(document.querySelector('.chip-model .label-suffix'));
+                    return style.fontStyle === 'italic' && style.fontWeight === '400' && style.whiteSpace === 'pre';
+                })()""")
                 await rig.send("First message.")
                 await rig.wait_text(".text-block", "First answer.")
                 await rig.wait_for(".send.stop", 0)
-                await rig.wait_text(".chip-model .chip-v", "GPT-6.1-Sol UltraFast")
+                await rig.wait_text(".chip-model .chip-v", ultra)
 
                 await rig.click(".chip-model")
-                await rig.click_text(".menu-label", "GPT-6.1-Sol Fast")
-                await rig.wait_text(".chip-model .chip-v", "GPT-6.1-Sol Fast")
+                await rig.click_text(".menu-label", fast)
+                await rig.wait_text(".chip-model .chip-v", fast)
                 await rig.send("Second message.")
                 await rig.wait_text(".text-block", "Second answer.")
                 await rig.wait_for(".send.stop", 0)
 
                 await rig.click(".chip-model")
-                await rig.click_text(".menu-label", "GPT-6.1-Sol")
-                assert await rig.text(".chip-model .chip-v") == "GPT-6.1-Sol"
+                await rig.click_text(".menu-label", ordinary)
+                assert await rig.text(".chip-model .chip-v") == ordinary
                 await rig.send("Third message.")
                 await rig.wait_text(".text-block", "Third answer.")
                 await rig.wait_for(".send.stop", 0)
                 assert [request.get("service_tier") for request in fake.requests] == ["ultrafast", "priority", None]
+                assert {request["model"] for request in fake.requests} == {"gpt-6.2-sol"}
+                assert fake.title_requests and all("service_tier" not in request for request in fake.title_requests)
                 assert len({header["session_id"] for header in fake.headers}) == 1
                 assert await rig.count(".tab") == 1
             finally:
