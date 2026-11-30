@@ -20,7 +20,7 @@ export function findModel(models: ModelChoice[], id: string): ModelChoice | unde
   if (!model || model.id === id) return model;
   const { fusionBackend: _backend, speedChoices, ...base } = model;
   const speed = speedChoices?.find((choice) => choice.id === id);
-  return speed && { ...base, id, label: `${base.label} · ${speed.label}` };
+  return speed && { ...base, id, label: `${base.label} ${speed.label}` };
 }
 
 /** The engine a session runs on: what the live app says, otherwise what its model implies. */

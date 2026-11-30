@@ -220,7 +220,7 @@ def build_catalog(
                 key = speed_choice_id(model.id, speed)
                 item.setdefault("speedChoices", []).append({"id": key, "label": label})
                 catalog._targets[key] = Target(OWN_ENGINE, model.id, speed)
-                catalog._speed_items[key] = {**item, "id": key, "label": f"{item['label']} · {label}"}
+                catalog._speed_items[key] = {**item, "id": key, "label": f"{item['label']} {label}"}
                 del catalog._speed_items[key]["speedChoices"]
                 catalog._speed_items[key].pop("fusionBackend", None)
 

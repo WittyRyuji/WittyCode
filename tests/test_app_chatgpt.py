@@ -96,8 +96,9 @@ def test_plan_speed_changes_apply_only_to_the_next_turn_and_not_the_title(tmp_pa
                         say("Read the file."), say("Faster."), say("Ordinary."))
             core, _, events, engine = await chatgpt_core(tmp_path, fake)
             try:
-                fast, ultra = (speed_options(events)[label] for label in ("Fast", "Ultrafast"))
-                assert set(speed_options(events)) == {"Fast", "Ultrafast"}
+                fast, ultra = (speed_options(events)[label] for label in ("Fast", "UltraFast"))
+                assert set(speed_options(events)) == {"Fast", "UltraFast"}
+                assert core.catalog.find(ultra)["label"] == f"{sol['display_name']} UltraFast"
                 assert "speedChoices" not in chatgpt_models(events)[1]
                 cached = core.catalog.cache_items()
                 assert all("speedChoices" not in row for row in cached)
@@ -148,7 +149,7 @@ def test_plan_speed_scope_cannot_move_to_another_account_even_during_a_turn(tmp_
             core, _, events, engine = await chatgpt_core(tmp_path, fake)
             try:
                 old = speed_options(events)
-                cid = await new_chatgpt(core, events, tmp_path, old["Ultrafast"])
+                cid = await new_chatgpt(core, events, tmp_path, old["UltraFast"])
                 controller = core._by_cid[cid].controller
                 second = replace(record(client_id="oaiapp_demo2"), access_token="access-token-2")
                 engine.accounts.save(second)
@@ -161,7 +162,7 @@ def test_plan_speed_scope_cannot_move_to_another_account_even_during_a_turn(tmp_
                 with pytest.raises(AppError, match="速度档已不可用"):
                     await core.call("session.choose", {"id": cid, "field": "model", "value": old["Fast"]})
                 with pytest.raises(AppError, match="速度档已不可用"):
-                    await new_chatgpt(core, events, tmp_path, old["Ultrafast"])
+                    await new_chatgpt(core, events, tmp_path, old["UltraFast"])
                 fake.release("tool")
                 await until(lambda: len(fake.requests) == 2 and controller.state is SessionState.READY)
                 assert (await core.call("session.send", {"id": cid, "text": "Continue on the new account."}))["ok"]

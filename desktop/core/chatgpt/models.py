@@ -29,7 +29,7 @@ class ChatGPTModel:
     service_tiers: tuple[str, ...] = ()
 
 
-SERVICE_TIER_LABELS = {"priority": "Fast", "ultrafast": "Ultrafast"}
+SERVICE_TIER_LABELS = {"priority": "Fast", "ultrafast": "UltraFast"}
 
 
 def _service_tiers(value: Any) -> tuple[str, ...]:

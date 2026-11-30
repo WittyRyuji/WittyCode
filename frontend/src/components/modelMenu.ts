@@ -90,10 +90,9 @@ export function buildModelMenu(i: ModelMenuInput): MenuItem[] {
           continue;
         }
         const nextTurn = !!i.running && !foreign(model) && model.id === currentBase;
-        items.push({ ...ordinary, label: `${model.label} · 普通`,
-          disabled: ordinary.disabled && !nextTurn, description: nextTurn ? "下轮生效" : ordinary.description });
+        items.push({ ...ordinary, disabled: ordinary.disabled && !nextTurn, description: nextTurn ? "下轮生效" : ordinary.description });
         for (const speed of speeds) {
-          items.push({ id: speed.id, label: `${model.label} · ${speed.label}`, checked: i.current === speed.id,
+          items.push({ id: speed.id, label: `${model.label} ${speed.label}`, checked: i.current === speed.id,
             description: `${nextTurn ? "下轮生效；" : ordinary.disabled ? `${ordinary.description}；` : ""}可能消耗更多套餐额度`,
             disabled: ordinary.disabled && !nextTurn, onSelect: () => i.onPick(speed.id) });
         }

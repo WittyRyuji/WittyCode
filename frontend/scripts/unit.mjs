@@ -665,7 +665,7 @@ test("only the composer offers live ChatGPT speeds, and only the current model c
   const picked = [];
   const model = { id: "chatgpt:demo", label: "Demo", source: "chatgpt", efforts: ["high"], defaultEffort: "high", window: 0 };
   const fast = { id: "plan-speed:scope:priority:demo", label: "Fast" };
-  const ultra = { id: "plan-speed:scope:ultrafast:demo", label: "Ultrafast" };
+  const ultra = { id: "plan-speed:scope:ultrafast:demo", label: "UltraFast" };
   const other = { id: "plan-speed:scope:priority:other", label: "Fast" };
   const models = [
     { ...model, speedChoices: [fast, ultra] },
@@ -679,7 +679,9 @@ test("only the composer offers live ChatGPT speeds, and only the current model c
   assert.ok(!menu({ planSpeeds: true, fusion: { selected: true, onSelect() {} } }).has(fast.id));
   assert.ok(!menu({ planSpeeds: true, chatgpt: { ...PLAN, planEnabled: false } }).has(fast.id));
   const running = menu({ planSpeeds: true, running: true, engine: "chatgpt", hidden: [model.id] });
-  assert.equal(running.get(model.id).label, "Demo · 普通");
+  assert.equal(running.get(model.id).label, "Demo");
+  assert.equal(running.get(fast.id).label, "Demo Fast");
+  assert.equal(running.get(ultra.id).label, "Demo UltraFast");
   assert.equal(running.get(model.id).disabled, false);
   assert.equal(running.get(fast.id).disabled, false);
   assert.equal(running.get(ultra.id).checked, true);

@@ -24,30 +24,30 @@ def test_the_composer_sends_the_speed_selected_on_the_landing_page_and_in_the_op
             rig = await open_rig(tmp_path, chatgpt_engine=engine)
             try:
                 await rig.click(".chip-model")
-                await rig.wait_text(".menu-label", "GPT-6.1-Sol · Ultrafast")
+                await rig.wait_text(".menu-label", "GPT-6.1-Sol UltraFast")
                 labels = await rig.texts(".menu-label")
                 assert [label for label in labels if label.startswith("GPT-")] == [
-                    "GPT-6.1-Sol · 普通", "GPT-6.1-Sol · Fast", "GPT-6.1-Sol · Ultrafast", "GPT-6-Luna",
+                    "GPT-6.1-Sol", "GPT-6.1-Sol Fast", "GPT-6.1-Sol UltraFast", "GPT-6-Luna",
                 ]
                 await rig.wait_text(".menu-desc", "可能消耗更多套餐额度")
                 if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
                     await rig.shot(".menu", Path(evidence) / "chatgpt-plan-speeds.png")
-                await rig.click_text(".menu-label", "GPT-6.1-Sol · Ultrafast")
-                await rig.wait_text(".chip-model .chip-v", "GPT-6.1-Sol · Ultrafast")
+                await rig.click_text(".menu-label", "GPT-6.1-Sol UltraFast")
+                await rig.wait_text(".chip-model .chip-v", "GPT-6.1-Sol UltraFast")
                 await rig.send("First message.")
                 await rig.wait_text(".text-block", "First answer.")
                 await rig.wait_for(".send.stop", 0)
-                await rig.wait_text(".chip-model .chip-v", "GPT-6.1-Sol · Ultrafast")
+                await rig.wait_text(".chip-model .chip-v", "GPT-6.1-Sol UltraFast")
 
                 await rig.click(".chip-model")
-                await rig.click_text(".menu-label", "GPT-6.1-Sol · Fast")
-                await rig.wait_text(".chip-model .chip-v", "GPT-6.1-Sol · Fast")
+                await rig.click_text(".menu-label", "GPT-6.1-Sol Fast")
+                await rig.wait_text(".chip-model .chip-v", "GPT-6.1-Sol Fast")
                 await rig.send("Second message.")
                 await rig.wait_text(".text-block", "Second answer.")
                 await rig.wait_for(".send.stop", 0)
 
                 await rig.click(".chip-model")
-                await rig.click_text(".menu-label", "GPT-6.1-Sol · 普通")
+                await rig.click_text(".menu-label", "GPT-6.1-Sol")
                 assert await rig.text(".chip-model .chip-v") == "GPT-6.1-Sol"
                 await rig.send("Third message.")
                 await rig.wait_text(".text-block", "Third answer.")
