@@ -13,7 +13,17 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from desktop.core.chatgpt.models import SERVICE_TIER_LABELS
 from desktop.core.fusion.backends import GUARDED, backend_for
+
+
+SPEED_PREFIX = "plan-speed:"
+
+
+def speed_choice_id(model: str, speed: tuple[str, str]) -> str:
+    scope, tier = speed
+    return f"{SPEED_PREFIX}{scope}:{tier}:{model}"
+
 
 DEVIN_PREFIX = "devin:"
 CHATGPT_PREFIX = "chatgpt:"
@@ -45,6 +55,7 @@ class Target:
 
     engine: str
     model: str
+    speed: tuple[str, str] | None = None
 
 
 @dataclass(slots=True)
@@ -52,6 +63,26 @@ class Catalog:
     models: list[dict[str, Any]] = field(default_factory=list)
     _targets: dict[str, Target] = field(default_factory=dict)
     _page_ids: dict[tuple[str, str], str] = field(default_factory=dict)
+    _speed_items: dict[str, dict[str, Any]] = field(default_factory=dict)
+    _speed_available: Callable[[str, str, str], bool] | None = None
+
+    def cache_items(self) -> list[dict[str, Any]]:
+        return [{key: value for key, value in item.items() if key != "speedChoices"} for item in self.models]
+
+    def prune_speed_choices(self) -> bool:
+        stale = {key for key in self._speed_items if not self.target(key).speed}
+        if not stale:
+            return False
+        for key in stale:
+            del self._speed_items[key], self._targets[key]
+        for item in self.models:
+            if choices := item.get("speedChoices"):
+                kept = [choice for choice in choices if choice["id"] not in stale]
+                if kept:
+                    item["speedChoices"] = kept
+                else:
+                    del item["speedChoices"]
+        return True
 
     @classmethod
     def from_items(cls, items: Sequence[Mapping[str, Any]]) -> Catalog:
@@ -60,6 +91,7 @@ class Catalog:
         catalog = cls()
         for raw in items:
             item = dict(raw)
+            item.pop("speedChoices", None)  # Entitlements are never restored from disk.
             target = catalog.target(item["id"])
             if not target.model:
                 continue
@@ -74,6 +106,8 @@ class Catalog:
         """Ids the list does not know yet (it loads a moment after the start) are translated by their prefix."""
         found = self._targets.get(page_id)
         if found is not None:
+            if found.speed is not None and self._speed_available is not None and not self._speed_available(found.model, *found.speed):
+                return Target(OWN_ENGINE, "")
             return found
         for engine, prefix in ENGINE_PREFIXES.items():
             if page_id.startswith(prefix):
@@ -91,6 +125,8 @@ class Catalog:
         return ENGINE_PREFIXES.get(engine, "") + model
 
     def find(self, page_id: str) -> dict[str, Any] | None:
+        if page_id.startswith(SPEED_PREFIX):
+            return self._speed_items.get(page_id) if self.target(page_id).speed else None
         return next((m for m in self.models if m["id"] == page_id), None)
 
     def source_of(self, page_id: str) -> str:
@@ -120,6 +156,8 @@ def build_catalog(
     factory_models: Sequence[Any] = (),
     devin_models: Sequence[Any] = (),
     chatgpt_models: Sequence[Any] = (),
+    speed_scope: str = "",
+    speed_available: Callable[[str, str, str], bool] | None = None,
     api_models: Sequence[Any] = (),
     provider_of: Callable[[str, str], str | None] | None = None,
     window_of: Callable[[str], int | None] | None = None,
@@ -128,7 +166,7 @@ def build_catalog(
     (the ChatGPT plan, run by the application's own loop). ``api_models``: ``providers.ApiModelSpec`` objects (the API
     providers' models, run by the same loop). ``provider_of`` / ``window_of`` are accepted for the callers' convenience and
     not needed: an API model's spec names its provider and window."""
-    catalog = Catalog()
+    catalog = Catalog(_speed_available=speed_available)
 
     def add(item: dict[str, Any], target: Target, native: str) -> None:
         if backend := backend_for(item["id"]):
@@ -173,6 +211,18 @@ def build_catalog(
         if not model.supports_images:
             item["noImages"] = True
         add(item, Target("chatgpt", model.id), model.id)
+        if speed_scope and not model.id.startswith((API_PREFIX, *GUARDED)):
+            for tier in getattr(model, "service_tiers", ()):
+                label = SERVICE_TIER_LABELS.get(tier)
+                if not label or (speed_available is not None and not speed_available(model.id, speed_scope, tier)):
+                    continue
+                speed = (speed_scope, tier)
+                key = speed_choice_id(model.id, speed)
+                item.setdefault("speedChoices", []).append({"id": key, "label": label})
+                catalog._targets[key] = Target(OWN_ENGINE, model.id, speed)
+                catalog._speed_items[key] = {**item, "id": key, "label": f"{item['label']} · {label}"}
+                del catalog._speed_items[key]["speedChoices"]
+                catalog._speed_items[key].pop("fusionBackend", None)
 
     for spec in api_models:
         item = {

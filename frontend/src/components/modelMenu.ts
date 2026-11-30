@@ -1,5 +1,5 @@
 import type { ApiProvider, ChatGPTAccount, DevinAccount, Engine, ModelChoice } from "../types";
-import { engineLabel, engineOfSource, GROK_SUBSCRIPTION_SOURCE } from "../lib/models.ts"; // (with the extension: scripts/unit.mjs runs this file in Node)
+import { baseModelForChoice, engineLabel, engineOfSource, GROK_SUBSCRIPTION_SOURCE } from "../lib/models.ts"; // (with the extension: scripts/unit.mjs runs this file in Node)
 import type { MenuItem } from "./ui";
 
 export interface ModelMenuInput {
@@ -14,6 +14,8 @@ export interface ModelMenuInput {
    *  is handed over, which cannot happen while a turn is running. */
   engine?: Engine;
   running?: boolean;
+  /** Composer only: show live subscription speed choices. */
+  planSpeeds?: boolean;
   /** the session has no messages yet: changing engine loses nothing */
   fresh?: boolean;
   /** Composer-only mode, selectable in an idle conversation; not a provider's model id. */
@@ -50,7 +52,8 @@ export function buildModelMenu(i: ModelMenuInput): MenuItem[] {
   );
   const hidden = new Set(i.hidden ?? []);
   const available = i.models.filter((m) => !m.disabled);
-  const usable = available.filter((m) => !hidden.has(m.id) || m.id === i.current);
+  const currentBase = baseModelForChoice(available, i.current)?.id;
+  const usable = available.filter((m) => !hidden.has(m.id) || m.id === currentBase);
   /** A group whose models are all hidden still says why it is empty, and where to change that. */
   const allHidden = (source: string) => !usable.some((m) => m.source === source) && available.some((m) => m.source === source);
   const noneShown = (source: string): MenuItem => ({
@@ -79,7 +82,22 @@ export function buildModelMenu(i: ModelMenuInput): MenuItem[] {
     const note = ready ? i.chatgpt.email : waiting ? "在浏览器里登录…" : i.chatgpt.auth === "signed-in" ? "没有授权使用套餐" : "未登录";
     items.push({ id: "h-chatgpt", heading: true, label: "CHATGPT PLAN", description: note });
     if (ready) {
-      items.push(...usable.filter((m) => m.source === "chatgpt").map(modelItem));
+      for (const model of usable.filter((m) => m.source === "chatgpt")) {
+        const speeds = i.planSpeeds && !i.fusion?.selected ? model.speedChoices : undefined;
+        const ordinary = modelItem(model);
+        if (!speeds?.length) {
+          items.push(ordinary);
+          continue;
+        }
+        const nextTurn = !!i.running && !foreign(model) && model.id === currentBase;
+        items.push({ ...ordinary, label: `${model.label} · 普通`,
+          disabled: ordinary.disabled && !nextTurn, description: nextTurn ? "下轮生效" : ordinary.description });
+        for (const speed of speeds) {
+          items.push({ id: speed.id, label: `${model.label} · ${speed.label}`, checked: i.current === speed.id,
+            description: `${nextTurn ? "下轮生效；" : ordinary.disabled ? `${ordinary.description}；` : ""}可能消耗更多套餐额度`,
+            disabled: ordinary.disabled && !nextTurn, onSelect: () => i.onPick(speed.id) });
+        }
+      }
       if (allHidden("chatgpt")) items.push(noneShown("chatgpt"));
     } else if (!waiting) {
       const again = i.chatgpt.auth === "signed-in"; // signed in without the permission to use the plan: ask for it again

@@ -3,7 +3,7 @@ import { ArrowUp, ChevronDown, Paperclip, Square } from "lucide-react";
 import type { FollowUp } from "../protocol";
 import { currentSession, landingProjectId, settingsForModel, useStore } from "../store";
 import { MODES, effortLabel, permissionsFor, reasoningChoices } from "../lib/vocab";
-import { engineOfSource, sourceLabel, sourceTag } from "../lib/models";
+import { engineOfSource, findModel, sourceLabel, sourceTag } from "../lib/models";
 import { fusionEffort } from "../lib/fusionReasoning";
 import { CHATGPT_USAGE_URL, chatgptReady } from "../lib/chatgpt";
 import { LIVE } from "../mode";
@@ -42,7 +42,7 @@ function Controls({ values, disabled, fixedModel, fusion, live, onChoose }: { va
   const { models, providers, devin, chatgpt, hiddenModels } = useStore();
   const openSettings = useStore((s) => s.openSettings);
   const chatgptLogin = useStore((s) => s.chatgptLogin);
-  const model = models.find((m) => m.id === values.model);
+  const model = findModel(models, values.model);
   // An open session knows its engine even before the model list has arrived.
   const engine = fusion?.selected ? "chatgpt" : live?.engine ?? engineOfSource(model?.source ?? "chatgpt");
   const levels = permissionsFor(engine);
@@ -71,6 +71,7 @@ function Controls({ values, disabled, fixedModel, fusion, live, onChoose }: { va
           hidden: hiddenModels,
           engine: live ? engine : undefined,
           running: live?.running,
+          planSpeeds: true,
           fresh: live?.fresh,
           fusion,
           onPick: (id) => onChoose("model", id),
@@ -331,7 +332,7 @@ export function Composer() {
   const fusionSelected = session ? !!session.fusion : !!landing.fusion;
   const chipsDisabled = !!session && dead;
   // An open session knows its engine even before the model list has arrived (the demo's sessions do not say: their model does).
-  const modelSource = useStore((s) => s.models.find((m) => m.id === values.model)?.source);
+  const modelSource = findModel(models, values.model)?.source;
   // (the own loop also runs the API providers' models: the plan's badge and usage are for the plan's models only)
   const onPlan = !!session && (session.engine ?? engineOfSource(modelSource ?? "chatgpt")) === "chatgpt" && !modelSource?.startsWith("api:");
 

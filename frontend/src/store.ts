@@ -16,7 +16,7 @@ import { MOCK_MEMORY_LATEST, MOCK_PENDING } from "./mock/memory";
 import { readFiles } from "./mock/attachments";
 import { cancelRun, runTurn, settlePrompt } from "./mock/simulator";
 import { bridge } from "./bridge-instance";
-import { engineLabel, engineOfSource, findModel } from "./lib/models";
+import { baseModelForChoice, engineLabel, engineOfSource, findModel } from "./lib/models";
 import { appendChatQuestion } from "./lib/copyChat";
 import { fusionEffort } from "./lib/fusionReasoning";
 import { handoffOf } from "./lib/handoff";
@@ -44,7 +44,9 @@ export function settingsForModel(models: ModelChoice[], base: SessionSettings, m
   const m = findModel(models, modelId);
   const settings = { ...base, model: modelId };
   const changed: ("reasoning" | "autonomy")[] = [];
-  if (!m) return { settings, changed };
+  if (!m || (base.model !== modelId && baseModelForChoice(models, base.model) === baseModelForChoice(models, modelId))) {
+    return { settings, changed }; // Changing only the speed keeps the current reasoning and permissions.
+  }
   if (m.efforts.length === 0 ? settings.reasoning !== "" : !m.efforts.includes(settings.reasoning)) {
     settings.reasoning = m.defaultEffort;
     changed.push("reasoning");

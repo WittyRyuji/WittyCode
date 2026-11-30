@@ -25,7 +25,7 @@ import time
 import uuid
 import webbrowser
 from collections.abc import AsyncIterator, Callable
-from dataclasses import fields
+from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -78,6 +78,15 @@ def signed_out_view() -> dict[str, Any]:
     return {"auth": "signed-out", "email": "", "planEnabled": False, "accounts": [], "clientId": ""}
 
 
+@dataclass(frozen=True, slots=True)
+class TurnServiceTier:
+    """An advertised tier bound to one model and paying account for a whole turn."""
+
+    model: str
+    tier: str
+    client_id: str
+
+
 class ChatGPTEngine:
     def __init__(
         self,
@@ -119,6 +128,7 @@ class ChatGPTEngine:
         self._models: list[ChatGPTModel] | None = None
         self._models_at = 0.0
         self._models_for: str | None = None
+        self._models_scope = uuid.uuid4().hex
         self._models_lock = asyncio.Lock()
         self._windows: dict[str, int] = {}
         self._signin: SignIn | None = None
@@ -232,7 +242,7 @@ class ChatGPTEngine:
         finally:
             self._signin = None
         await asyncio.to_thread(self._keep, record)
-        self._models = None
+        self.invalidate_models()
         self._emit_account()
         return self.cached_account()
 
@@ -251,7 +261,7 @@ class ChatGPTEngine:
         if self.accounts.get(client_id) is None:
             raise ChatGPTError("That account is not saved.", code="unknown_account")
         await asyncio.to_thread(self.accounts.set_active, client_id)
-        self._models = None
+        self.invalidate_models()
         self._emit_account()
         return self.cached_account()
 
@@ -262,13 +272,13 @@ class ChatGPTEngine:
             confirmed = await self.tokens.sign_out(target)  # (after a renewal in progress, which must not be cut short)
             if not confirmed:
                 log.warning("OpenAI did not confirm that the sign-in was revoked; the tokens were cleared here")
-        self._models = None
+        self.invalidate_models()
         self._emit_account()
         return self.cached_account()
 
     # ------------------------------------------------------------------ talking to OpenAI
 
-    async def stream(self, request: dict[str, Any]) -> AsyncIterator[Event]:
+    async def stream(self, request: dict[str, Any], *, speed: TurnServiceTier | None = None) -> AsyncIterator[Event]:
         """Ask the model: a fresh access token, the request, the events of the answer. A model of an API provider is asked at the
         provider, with its own key."""
         model = str(request.get("model") or "")
@@ -279,11 +289,14 @@ class ChatGPTEngine:
                 async for event in events:
                     yield event
             return
-        client_id = self.accounts.active_id()
+        speed = speed if speed is not None and speed.model == model else None
+        client_id = speed.client_id if speed is not None else self.accounts.active_id()
         token = await self.tokens.access_token(client_id)
-        info = self.model_info(str(request.get("model") or ""))
+        info = self.model_info(model)
         session_id = request.get("wc_session")
-        body = {key: value for key, value in request.items() if not key.startswith("wc_")}
+        body = {key: value for key, value in request.items() if not key.startswith("wc_") and key != "service_tier"}
+        if speed is not None:
+            body["service_tier"] = speed.tier
         body["input"] = for_responses(request.get("input") or (), supports_images=info is not None and info.supports_images)
         for attempt in range(2):
             headers = {"Authorization": f"Bearer {token}", "Accept": "text/event-stream", "originator": APP_NAME.lower()}
@@ -308,23 +321,58 @@ class ChatGPTEngine:
 
     # ------------------------------------------------------------------ models
 
+    def invalidate_models(self) -> None:
+        self._models = None
+        self._models_for = None
+        self._models_scope = uuid.uuid4().hex
+
+    def service_tier_scope(self) -> str:
+        if not self.settings.chatgpt_enabled or self._models is None or not self._models_for:
+            return ""
+        active = self.accounts.active_id()
+        account = self.accounts.get(active) if active == self._models_for else None
+        return self._models_scope if account and account.signed_in and account.plan_enabled else ""
+
+    def supports_service_tier(self, model: str, scope: str, tier: str) -> bool:
+        info = self.model_info(model) if scope and scope == self.service_tier_scope() and not is_api_model(model) and not model.startswith(GUARDED) else None
+        return info is not None and tier in info.service_tiers
+
+    async def turn_service_tier(self, model: str, scope: str, tier: str) -> TurnServiceTier | None:
+        if not self.supports_service_tier(model, scope, tier):
+            return None
+        if self._clock() - self._models_at >= MODELS_FRESH_SECONDS:
+            await self.list_models()
+        if self.supports_service_tier(model, scope, tier) and self._models_for:
+            return TurnServiceTier(model, tier, self._models_for)
+        return None
+
     async def list_models(self, *, refresh: bool = False) -> list[ChatGPTModel]:
         """The models the account can run (the documented list; the fallback when it cannot be read)."""
-        active = self.accounts.active_id()
         async with self._models_lock:
+            active = self.accounts.active_id()
             fresh = self._models is not None and self._models_for == active and self._clock() - self._models_at < MODELS_FRESH_SECONDS
             if fresh and not refresh:
                 return list(self._models or ())
-            models = await self._read_models()
+            if self._models_for != active:
+                self.invalidate_models()
+            scope = self._models_scope
+            models = await self._read_models(active)
+            if scope != self._models_scope or active != self.accounts.active_id():
+                return []  # Account changed while this request was in flight; never publish its capabilities.
+            old_tiers = {(model.id, tier) for model in self._models or () for tier in model.service_tiers}
             self._models, self._models_at, self._models_for = models, self._clock(), active
             for model in models:
                 if model.context_window:
                     self._windows[model.id] = model.context_window
+            if old_tiers - {(model.id, tier) for model in models for tier in model.service_tiers}:
+                self._emit_account()  # Retire choices shown by the previous directory immediately.
             return list(models)
 
-    async def _read_models(self) -> list[ChatGPTModel]:
+    async def _read_models(self, client_id: str | None) -> list[ChatGPTModel]:
+        if client_id is None:
+            return list(FALLBACK_MODELS)
         try:
-            token = await self.tokens.access_token()
+            token = await self.tokens.access_token(client_id)
             response = await self.http.request("GET", f"{self.base_url}/models", headers={"Authorization": f"Bearer {token}"}, timeout=20.0)
         except ChatGPTError as error:
             log.warning("the ChatGPT model list could not be read: %s", error)
@@ -396,6 +444,7 @@ class ChatGPTEngine:
         mode: str | None = None,
         transcript: Transcript | None = None,
         handoff: Handoff | None = None,
+        speed: tuple[str, str] | None = None,
     ) -> ChatGPTController:
         from desktop.core.chatgpt.controller import DEFAULT_LEVEL, PLAN, ChatGPTController, normalize_level
 
@@ -404,11 +453,14 @@ class ChatGPTEngine:
                 raise ChatGPTError("受控模型当前不可用；未选择替代模型。", code="fusion_transport")
         elif not is_api_model(str(model or "")):  # (an API provider's model needs its key, not a ChatGPT sign-in)
             await self.ensure_ready()
+        if speed is not None and await self.turn_service_tier(str(model or ""), *speed) is None:
+            raise ChatGPTError("所选速度档当前不可用，请重新选择模型。", code="service_tier_unavailable")
         controller = ChatGPTController(
             manager=self,
             project=Path(normalize_folder(project)),
             session_id=uuid.uuid4().hex,
             requested_model=str(model or ""),
+            speed=speed,
             reasoning=str(getattr(reasoning, "value", reasoning) or ""),
             autonomy=normalize_level(autonomy) or normalize_level(self.settings.chatgpt_autonomy) or DEFAULT_LEVEL,
             mode=PLAN if str(getattr(mode, "value", mode) or "") == PLAN else "auto",

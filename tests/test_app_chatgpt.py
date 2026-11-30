@@ -4,12 +4,19 @@ change. The engine is the real one (real agent loop, real tools) talking to the 
 from __future__ import annotations
 
 import asyncio
+import time
+from dataclasses import replace
 
+import pytest
+
+from desktop.core.app_core import AppError
 from desktop.core.cache import Cache
+from desktop.core.catalog import Catalog
+from desktop.core.chatgpt.engine import MODELS_FRESH_SECONDS
 from desktop.core.session_state import SessionState
 from tests.app_support import make_core, ready_core
-from tests.chatgpt_support import ACCESS_TOKEN, make_engine
-from tests.fake_responses import FakeResponses, call, say, usage
+from tests.chatgpt_support import ACCESS_TOKEN, make_engine, record
+from tests.fake_responses import DEFAULT_MODELS, FakeResponses, call, say, usage
 from tests.fakes import until
 
 
@@ -72,6 +79,122 @@ def test_the_chatgpt_plan_models_are_in_the_catalog_under_their_own_prefix(tmp_p
             assert (target.engine, target.model) == ("chatgpt", "gpt-6-luna")
             assert core.catalog.engine_of("chatgpt:gpt-6-luna") == "chatgpt" and core.catalog.source_of("chatgpt:gpt-6-luna") == "chatgpt"
             await core.shutdown()
+
+    run(scenario())
+
+
+def speed_options(events):
+    return {choice["label"]: choice["id"] for choice in chatgpt_models(events)[0].get("speedChoices", ())}
+
+
+def test_plan_speed_changes_apply_only_to_the_next_turn_and_not_the_title(tmp_path):
+    async def scenario():
+        sol, luna, _ = DEFAULT_MODELS
+        models = [{**sol, "service_tiers": [{"id": "priority"}, {"id": "ultrafast"}, {"id": "other"}]}, luna]
+        with FakeResponses(models=models, token=ACCESS_TOKEN) as fake:
+            fake.script([("hold", "tool"), *call("read_file", {"file_path": "sample.txt"})],
+                        say("Read the file."), say("Faster."), say("Ordinary."))
+            core, _, events, engine = await chatgpt_core(tmp_path, fake)
+            try:
+                fast, ultra = (speed_options(events)[label] for label in ("Fast", "Ultrafast"))
+                assert set(speed_options(events)) == {"Fast", "Ultrafast"}
+                assert "speedChoices" not in chatgpt_models(events)[1]
+                cached = core.catalog.cache_items()
+                assert all("speedChoices" not in row for row in cached)
+                assert Catalog.from_items(chatgpt_models(events)).target(fast).speed is None
+                with pytest.raises(AppError, match="不能保存为默认模型"):
+                    await core.call("session.choose", {"field": "model", "value": fast})
+
+                (tmp_path / "proj" / "sample.txt").write_text("Sample contents.", encoding="utf-8")
+                cid = await new_chatgpt(core, events, tmp_path, fast, settings={"reasoning": "high"})
+                conv = core._by_cid[cid]
+                controller = conv.controller
+                native = controller.session_id
+                assert meta(events, cid)["settings"]["model"] == fast
+                assert (await core.call("session.send", {"id": cid, "text": "Read the sample."}))["ok"]
+                await until(lambda: bool(fake.requests))
+                assert (await core.call("session.choose", {"id": cid, "field": "model", "value": ultra}))["ok"]
+                await until(lambda: meta(events, cid)["settings"]["model"] == ultra)
+                assert conv.pending_model is None and controller.state is SessionState.RUNNING
+                fake.release("tool")
+                await until(lambda: len(fake.requests) == 2 and controller.state is SessionState.READY)
+                assert "Sample contents." in fake.requests[1]["input"][-1]["output"]
+                assert (await core.call("session.send", {"id": cid, "text": "Run faster."}))["ok"]
+                await until(lambda: len(fake.requests) == 3 and controller.state is SessionState.READY)
+                assert (await core.call("session.choose", {"id": cid, "field": "model", "value": "chatgpt:" + sol["slug"]}))["ok"]
+                assert (await core.call("session.send", {"id": cid, "text": "Use ordinary speed."}))["ok"]
+                await until(lambda: len(fake.requests) == 4 and controller.state is SessionState.READY)
+                assert [r.get("service_tier") for r in fake.requests] == ["priority", "priority", "ultrafast", None]
+                assert "service_tier" not in fake.requests[-1]
+                assert {r["model"] for r in fake.requests} == {sol["slug"]}
+                assert {r["reasoning"]["effort"] for r in fake.requests} == {"high"}
+                assert {h["session_id"] for h in fake.headers} == {native}
+                assert len(controller.saved.turns) == 3 and not controller.saved.compaction and controller.handoff is None
+                assert controller.saved.model == sol["slug"]
+                await until(lambda: bool(fake.title_requests))
+                assert all("service_tier" not in r for r in fake.title_requests)
+            finally:
+                fake.release("tool")
+                await core.shutdown()
+
+    run(scenario())
+
+
+def test_plan_speed_scope_cannot_move_to_another_account_even_during_a_turn(tmp_path):
+    async def scenario():
+        sol = DEFAULT_MODELS[0]
+        with FakeResponses(models=[{**sol, "service_tiers": ["priority", "ultrafast"]}]) as fake:
+            fake.script([("hold", "tool"), *call("read_file", {"file_path": "sample.txt"})], say("Done."), say("Ordinary."))
+            core, _, events, engine = await chatgpt_core(tmp_path, fake)
+            try:
+                old = speed_options(events)
+                cid = await new_chatgpt(core, events, tmp_path, old["Ultrafast"])
+                controller = core._by_cid[cid].controller
+                second = replace(record(client_id="oaiapp_demo2"), access_token="access-token-2")
+                engine.accounts.save(second)
+                assert (await core.call("session.send", {"id": cid, "text": "Read the sample."}))["ok"]
+                await until(lambda: bool(fake.requests))
+                fake.models = [{**sol, "service_tiers": ["priority"]}]
+                await core.call("chatgpt.use", {"clientId": second.client_id})
+                await until(lambda: set(speed_options(events)) == {"Fast"})
+                assert speed_options(events)["Fast"] != old["Fast"]
+                with pytest.raises(AppError, match="速度档已不可用"):
+                    await core.call("session.choose", {"id": cid, "field": "model", "value": old["Fast"]})
+                with pytest.raises(AppError, match="速度档已不可用"):
+                    await new_chatgpt(core, events, tmp_path, old["Ultrafast"])
+                fake.release("tool")
+                await until(lambda: len(fake.requests) == 2 and controller.state is SessionState.READY)
+                assert (await core.call("session.send", {"id": cid, "text": "Continue on the new account."}))["ok"]
+                await until(lambda: len(fake.requests) == 3 and controller.state is SessionState.READY)
+                assert [r.get("service_tier") for r in fake.requests] == ["ultrafast", "ultrafast", None]
+                assert [h["authorization"] for h in fake.headers] == [f"Bearer {ACCESS_TOKEN}"] * 2 + [f"Bearer {second.access_token}"]
+            finally:
+                fake.release("tool")
+                await core.shutdown()
+
+    run(scenario())
+
+
+def test_expired_plan_directory_cannot_authorize_a_new_speed_choice(tmp_path):
+    async def scenario():
+        now = time.time()
+        elapsed = 0
+        sol = DEFAULT_MODELS[0]
+        with FakeResponses(models=[{**sol, "service_tiers": ["priority"]}], token=ACCESS_TOKEN) as fake:
+            core, _, events, _ = await chatgpt_core(tmp_path, fake, engine={"clock": lambda: now + elapsed})
+            try:
+                fast = speed_options(events)["Fast"]
+                cid = await new_chatgpt(core, events, tmp_path)
+                elapsed = MODELS_FRESH_SECONDS + 1
+                fake.models_status = 503  # The body still advertises priority, but is not an authoritative directory.
+                with pytest.raises(AppError, match="速度档已不可用"):
+                    await core.call("session.choose", {"id": cid, "field": "model", "value": fast})
+                assert fake.model_requests == 2 and not speed_options(events)
+                assert (await core.call("session.send", {"id": cid, "text": "Still use ordinary speed."}))["ok"]
+                await until(lambda: bool(fake.requests))
+                assert "service_tier" not in fake.requests[0]
+            finally:
+                await core.shutdown()
 
     run(scenario())
 

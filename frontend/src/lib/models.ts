@@ -11,8 +11,16 @@ const ENGINE_NAMES: Record<Engine, string> = { devin: "Devin", chatgpt: "ChatGPT
  *  "API" (the word on the model chip). */
 export const engineLabel = (source: string): string => (source === GROK_SUBSCRIPTION_SOURCE ? "Grok 订阅" : source.startsWith("api:") ? "API" : ENGINE_NAMES[engineOfSource(source)]);
 
+export function baseModelForChoice(models: ModelChoice[], id: string): ModelChoice | undefined {
+  return models.find((m) => m.id === id || (m.source === "chatgpt" && m.speedChoices?.some((choice) => choice.id === id)));
+}
+
 export function findModel(models: ModelChoice[], id: string): ModelChoice | undefined {
-  return models.find((m) => m.id === id);
+  const model = baseModelForChoice(models, id);
+  if (!model || model.id === id) return model;
+  const { fusionBackend: _backend, speedChoices, ...base } = model;
+  const speed = speedChoices?.find((choice) => choice.id === id);
+  return speed && { ...base, id, label: `${base.label} · ${speed.label}` };
 }
 
 /** The engine a session runs on: what the live app says, otherwise what its model implies. */

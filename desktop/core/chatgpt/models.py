@@ -26,6 +26,17 @@ class ChatGPTModel:
     context_window: int | None = None
     description: str = ""
     supports_images: bool = True
+    service_tiers: tuple[str, ...] = ()
+
+
+SERVICE_TIER_LABELS = {"priority": "Fast", "ultrafast": "Ultrafast"}
+
+
+def _service_tiers(value: Any) -> tuple[str, ...]:
+    if not isinstance(value, list):
+        return ()
+    ids = {_text(entry.get("id") if isinstance(entry, Mapping) else entry) for entry in value}
+    return tuple(tier for tier in SERVICE_TIER_LABELS if tier in ids)
 
 
 FALLBACK_MODELS: tuple[ChatGPTModel, ...] = (
@@ -72,6 +83,7 @@ def model_from_entry(entry: Any) -> ChatGPTModel | None:
         context_window=_tokens(_first(entry, "context_window", "contextWindow", "max_context_window")),
         description=_text(entry.get("description")),
         supports_images=True if not isinstance(modalities, (list, tuple)) else "image" in modalities,
+        service_tiers=_service_tiers(entry.get("service_tiers")),
     )
 
 

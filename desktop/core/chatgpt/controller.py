@@ -74,7 +74,7 @@ from desktop.core.transcript import PromptStatus, QuestionPrompt, ToolStatus, Tr
 from desktop.core.usage import Tokens
 
 if TYPE_CHECKING:
-    from desktop.core.chatgpt.engine import ChatGPTEngine
+    from desktop.core.chatgpt.engine import ChatGPTEngine, TurnServiceTier
     from desktop.core.fusion.identity import Identity
 
 log = logging.getLogger("desktop.chatgpt")
@@ -158,6 +158,7 @@ class ChatGPTController:
     context: ContextState = field(default_factory=ContextState)
     handoff: Handoff | None = None
     requested_model: str = ""
+    speed: tuple[str, str] | None = None  # (live catalog scope, service tier); never archived as a model id
     reasoning: str = ""
     autonomy: str = DEFAULT_LEVEL
     """``ask`` | ``code`` | ``full`` (``harness.permissions``)."""
@@ -386,6 +387,7 @@ class ChatGPTController:
             (self._fusion, self._paused_fusion, self.requested_model, self.transcript.model, self.reasoning,
              self.saved.model, self.saved.reasoning, self.saved.fusion, self.saved.origin, self.saved.prompt) = before
             raise
+        self.speed = None  # Entering or leaving Fusion does not inherit a paid speed choice.
         if active is None:
             self._fusion_resume_batch = None
         if self._tools is not None:
@@ -1015,6 +1017,8 @@ class ChatGPTController:
                 return False
             self.mode = chosen
         if model:
+            if str(model) != self.model:
+                self.speed = None
             self.requested_model = str(model)
             self.transcript.model = self.requested_model
         if reasoning:
@@ -1262,7 +1266,8 @@ class ChatGPTController:
             self._fusion.start_route_turn()
         self._turn_done = asyncio.Event()
         self.transcript.set_working_state("thinking")
-        self._turn_task = self._spawn(self._run_turn(turn, sent, outgoing, **({'packed_connections': True} if packed_hooks else {})))
+        speed_choice = self.speed if self._fusion is None and self._fusion_parent is None else None
+        self._turn_task = self._spawn(self._run_turn(turn, sent, outgoing, packed_connections=bool(packed_hooks), speed_choice=speed_choice))
         self._notify("state")
         self._changed()
         return True
@@ -1345,13 +1350,22 @@ class ChatGPTController:
         extra = await connections.hooks('UserPromptSubmit', self.project, {'session_id': self.session_id, 'prompt': text})
         return wrap_context(self._connection_context, extra)
 
-    async def _run_turn(self, turn: Turn, sent: str, attachments: Sequence[Attachment], *, packed_connections: bool = False) -> None:
+    async def _run_turn(self, turn: Turn, sent: str, attachments: Sequence[Attachment], *,
+                        packed_connections: bool = False, speed_choice: tuple[str, str] | None = None) -> None:
         failure: BaseException | None = None
         end = None
         loop: AgentLoop | None = None
         model, reasoning = self._turn_model or self.model, self._turn_reasoning if self._turn_model else self.reasoning
         plan = (self._turn_mode if self._turn_model else self.mode) == PLAN
         try:
+            turn_speed = None
+            if speed_choice is not None:
+                turn_speed = await self.manager.turn_service_tier(model, *speed_choice)
+                if turn_speed is None:
+                    if self.speed == speed_choice:
+                        self.speed = None
+                    self.transcript.add_notice("所选 ChatGPT 速度档已不可用；本轮使用普通速度。")
+                    self._changed()
             tools = await self._ensure_tools()
             tools.plan = plan
             tools.connections = getattr(self.manager, "connections", None)
@@ -1425,8 +1439,9 @@ class ChatGPTController:
                 self._prompt_notes = tuple(notes)
                 for note in notes:
                     self.transcript.add_notice(note)
+            stream = self._stream_turn if turn_speed is None else lambda request: self._stream_turn(request, speed=turn_speed)
             loop = AgentLoop(
-                self._stream_turn,
+                stream,
                 tools,
                 _Watch(self, tools, turn, instructions=instructions, candidate=self._fusion is not None),
                 model=model,
@@ -1622,12 +1637,13 @@ class ChatGPTController:
                 self.saved.origin.pop(FIRST_PROMPT, None)
                 raise
 
-    async def _stream_turn(self, request: dict[str, Any]) -> AsyncIterator[Event]:
+    async def _stream_turn(self, request: dict[str, Any], *, speed: TurnServiceTier | None = None) -> AsyncIterator[Event]:
         self._checkpoint_dispatch()
         self._check_fusion_title_source()
         started = False
         try:
-            async with contextlib.aclosing(self.manager.stream(request)) as events:
+            stream = self.manager.stream(request) if speed is None else self.manager.stream(request, speed=speed)
+            async with contextlib.aclosing(stream) as events:
                 async for event in events:
                     if isinstance(event, Started):
                         started = True

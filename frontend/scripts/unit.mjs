@@ -661,6 +661,35 @@ test("the model menu: a ChatGPT Plan section with its models, or the way to sign
   assert.ok(!ids(waiting).includes("chatgpt-login"), "no second sign-in while the browser is open");
 });
 
+test("only the composer offers live ChatGPT speeds, and only the current model can change speed while running", () => {
+  const picked = [];
+  const model = { id: "chatgpt:demo", label: "Demo", source: "chatgpt", efforts: ["high"], defaultEffort: "high", window: 0 };
+  const fast = { id: "plan-speed:scope:priority:demo", label: "Fast" };
+  const ultra = { id: "plan-speed:scope:ultrafast:demo", label: "Ultrafast" };
+  const other = { id: "plan-speed:scope:priority:other", label: "Fast" };
+  const models = [
+    { ...model, speedChoices: [fast, ultra] },
+    { ...model, id: "chatgpt:other", label: "Other", speedChoices: [other] },
+    { ...model, id: "api:demo:demo", source: "api:demo", speedChoices: [{ id: "not-a-plan-tier", label: "Fast" }] },
+  ];
+  const input = { models, providers: [], devin: { enabled: false }, chatgpt: PLAN, current: ultra.id,
+    onPick: (id) => picked.push(id), onManage() {} };
+  const menu = (options = {}) => new Map(buildModelMenu({ ...input, ...options }).map((item) => [item.id, item]));
+  assert.ok(!menu().has(fast.id), "settings see the base model only");
+  assert.ok(!menu({ planSpeeds: true, fusion: { selected: true, onSelect() {} } }).has(fast.id));
+  assert.ok(!menu({ planSpeeds: true, chatgpt: { ...PLAN, planEnabled: false } }).has(fast.id));
+  const running = menu({ planSpeeds: true, running: true, engine: "chatgpt", hidden: [model.id] });
+  assert.equal(running.get(model.id).label, "Demo · 普通");
+  assert.equal(running.get(model.id).disabled, false);
+  assert.equal(running.get(fast.id).disabled, false);
+  assert.equal(running.get(ultra.id).checked, true);
+  assert.match(running.get(fast.id).description, /下轮生效.*可能消耗更多套餐额度/);
+  assert.equal(running.get(other.id).disabled, true);
+  assert.ok(!running.has("not-a-plan-tier"));
+  running.get(fast.id).onSelect();
+  assert.deepEqual(picked, [fast.id]);
+});
+
 test("a call that waits for the user has no timeout; any other call gives up after two minutes", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const calls = [];
