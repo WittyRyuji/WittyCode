@@ -29,15 +29,15 @@ def test_the_composer_sends_the_speed_selected_on_the_landing_page_and_in_the_op
             engine = make_engine(tmp_path, fake)
             rig = await open_rig(tmp_path, chatgpt_engine=engine)
             try:
-                ultra, fast, ordinary = "GPT-6.2-Sol   UltraFast", "GPT-6.2-Sol   Fast", "GPT-6.2-Sol"
+                ultra, fast, ordinary = "GPT-6.2-Sol  UltraFast", "GPT-6.2-Sol  Fast", "GPT-6.2-Sol"
                 await rig.click(".chip-model")
                 await rig.wait_text(".menu-label", ultra)
                 labels = await rig.texts(".menu-label")
                 assert [label for label in labels if label.startswith("GPT-")] == [
                     ordinary, fast, ultra,
-                    "GPT-6.2-Astra", "GPT-6.2-Astra   Fast",
-                    "GPT-6.1-Terra", "GPT-6.1-Terra   Fast",
-                    "GPT-6-Luna", "GPT-6-Luna   Fast",
+                    "GPT-6.2-Astra", "GPT-6.2-Astra  Fast",
+                    "GPT-6.1-Terra", "GPT-6.1-Terra  Fast",
+                    "GPT-6-Luna", "GPT-6-Luna  Fast",
                 ]
                 assert await rig.count(".menu-label .label-suffix") == 5
                 assert await rig.js("""[...document.querySelectorAll('.menu-label .label-suffix')].every(suffix => {

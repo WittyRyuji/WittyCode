@@ -12,7 +12,7 @@ export function StateDot({ mark, size = 9 }: { mark?: SessionMark; size?: number
 // ---------------------------------------------------------------------------------------------- menu
 
 export function LabelWithSuffix({ label, suffix }: { label?: string; suffix?: string }) {
-  return <>{label}{suffix && <span className="label-suffix">{`   ${suffix}`}</span>}</>;
+  return <>{label}{suffix && <span className="label-suffix">{`  ${suffix}`}</span>}</>;
 }
 
 export interface MenuItem {
