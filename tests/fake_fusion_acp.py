@@ -118,6 +118,8 @@ class GuardedFake(Fake):
                     action = 'matrix-evidence'  # The packet's goal may contain the Main marker as data.
                 elif '[fusion-frozen-recheck]' in current:
                     action = 'frozen-recheck'
+                elif '[fusion-slow]' in current:
+                    action = 'slow'
             if action in ("shell-results", "shell-repeat"):
                 target = {"server_name": SERVER, "tool_name": "shell"}
                 # The model flattened command; Devin forwards only the nested arguments object.

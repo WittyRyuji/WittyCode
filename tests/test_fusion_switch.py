@@ -106,6 +106,7 @@ def test_existing_conversation_switches_in_place_and_restores_paused_experts(tmp
     asyncio.run(go())
 
 
+@pytest.mark.fusion_gates
 def test_fusion_mode_refreshes_instructions_even_when_the_underlying_model_stays_the_same(tmp_path):
     async def go():
         core, fake, _, _, _ = await ready_core(tmp_path)
@@ -118,9 +119,16 @@ def test_fusion_mode_refreshes_instructions_even_when_the_underlying_model_stays
                 await choose(core, cid, selected)
                 assert len(fake.requests) == count, "a mode-only change does not need a source-model handoff"
                 fake.script(say("Mode changed."))
-                await core.call("session.send", {"id": cid, "text": "Continue"})
+                await core.call("session.send", {"id": cid, "text": "Describe the current mode."})
                 await finish_turn(main)
-                assert ("Fusion mode: you are the fixed main agent" in fake.requests[-1]["instructions"]) is enabled
+                assert len(fake.requests) == count + 1
+                request = fake.requests[-1]
+                # The initial instructions stay cached; the latest developer update replaces the Fusion section.
+                updates = [part["text"] for item in request["input"] if item.get("role") == "developer"
+                           for part in item["content"] if "[fusion]\n" in part.get("text", "")]
+                context = updates[-1] if updates else request["instructions"]
+                assert ("You are Main. For simple execution" in context) is enabled
+                assert ("declare_topic" in {tool["name"] for tool in request["tools"]}) is enabled
         finally:
             await core.shutdown()
     asyncio.run(go())

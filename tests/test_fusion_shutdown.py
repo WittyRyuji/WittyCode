@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
 import pytest
 
@@ -10,9 +11,13 @@ from tests.app_support import ready_core
 from tests.fake_responses import call
 from tests.fakes import until
 from tests.fusion_acp_support import make_guarded_engine
+from tests.test_fusion_debate_runtime import _declare
+from tests.test_fusion_identity_runtime import DEVIN, LIGHT, MAIN
+from tests.test_fusion_route_runtime import UNIT_GATES
 
 
-@pytest.mark.parametrize("main_model", ["chatgpt:gpt-6.1-sol", "devin:swe-2-high"])
+@pytest.mark.fusion_gates(*UNIT_GATES)
+@pytest.mark.parametrize("main_model", [MAIN, DEVIN])
 def test_shutdown_closes_an_active_acp_expert_and_its_main(tmp_path, main_model):
     async def go():
         harness = make_guarded_engine(tmp_path)
@@ -21,16 +26,22 @@ def test_shutdown_closes_an_active_acp_expert_and_its_main(tmp_path, main_model)
             await until(lambda: any(item["source"] == "devin" for item in core.catalog.models), timeout=20)
             cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj")}))["id"]
             main = core._by_cid[cid].controller
-            main.enable_fusion(Policy(main_model, ("devin:swe-2-high",), "devin:swe-2-high", 0))
-            if not main_model.startswith("devin:"):
-                model.script(call("delegate_task", {"scope": "src", "model": "devin:swe-2-high", "role": "worker",
-                                                   "task": "[fusion-slow] Wait for cancellation."}))
-            assert main.send_prompt("[fusion-delegate-acp-slow] Start the expert.")
+            main.enable_fusion(Policy(main_model, (DEVIN,), LIGHT, 0))
+            unit = {"task": "[fusion-slow] Wait for cancellation.", "paths": [], "acceptance": "Check stock."}
+            if main_model == DEVIN:
+                prompt = "[fusion-frozen-matrix] " + json.dumps(unit)
+            else:
+                prompt = "Start the expert."
+                model.script(_declare(), call("delegate_task", unit))
+            assert main.send_prompt(prompt)
             def expert_running():
                 return any(view.controller is not None and view.controller._acp is not None and view.controller._acp.active
                            for view in main.agents.values())
             await until(expert_running, timeout=30)
-            child = next(iter(main.agents.values())).controller
+            expert, = main.agents.values()
+            child = expert.controller
+            plan = main._fusion.registry.plans[expert.record.plan]
+            assert plan["activated"] and expert.record.stage == "worker" and expert.record.model == DEVIN
             processes = [client._process for client in harness.clients if client.running]
             assert processes
             await asyncio.wait_for(core.shutdown(), timeout=30)

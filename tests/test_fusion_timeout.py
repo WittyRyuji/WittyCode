@@ -11,8 +11,10 @@ from desktop.core.fusion.registry import Policy
 from desktop.core.fusion.step_budget import MAX_SECONDS
 from tests.app_support import ready_core
 from tests.fake_responses import call, say
-from tests.test_fusion_identity_runtime import LIGHT, MAIN, WORKER, _brief, _fusion, _turn
+from tests.test_fusion_debate_runtime import _declare
+from tests.test_fusion_identity_runtime import LIGHT, MAIN, WORKER, _fusion, _output, _turn
 from tests.test_fusion_planned_budget import _brief as budget_brief, _runtime
+from tests.test_fusion_route_runtime import UNIT_GATES, _report
 
 pytestmark = pytest.mark.fusion_gates
 
@@ -62,12 +64,25 @@ def test_adaptive_defaults_scale_but_cannot_override_plan_or_safety_cap(tmp_path
 @pytest.mark.parametrize("adaptive", [False, True])
 def test_remembered_one_second_is_a_real_deadline_only_in_manual_mode(tmp_path, adaptive):
     async def go():
-        async with _fusion(tmp_path, max_seconds=1) as (main, fake):
+        async with _fusion(tmp_path, active=UNIT_GATES, max_seconds=1) as (main, fake):
             rt = main._fusion
             rt.registry.policy = replace(rt.registry.policy, max_seconds_adaptive=adaptive)
-            await _turn(main, fake, call("delegate_task", _brief(budget={"seconds": 5})),
-                        [("sleep", 1.3), *say("Finished the check.")], say("Reviewed."))
-            worker, = main.agents.values()
-            assert worker.record.status == ("done" if adaptive else "interrupted")
-            assert ("5 seconds" if adaptive else "1 second") in worker.record.task
+            dispatch = call("delegate_task", {"task": "Count stock.", "paths": [],
+                                              "acceptance": "Count confirmed."}, call_id="dispatch")
+            report = _report(evidence=["Counted."])
+            delayed = [("sleep", 1.3), *report]
+            responses = (delayed, _report(evidence=["Checked."])) if adaptive else (delayed,)
+            await _turn(main, fake, _declare(), dispatch, *responses, say("Reviewed."))
+            plan, = rt.registry.plans.values()
+            budget = plan["spec"]["units"]["task"]["budget"]
+            case = plan["cases"]["task"]
+            worker = case["history"][0]
+            assert worker["stage"] == "worker" and worker["applied_budget"]["seconds"] == budget["seconds"]
+            if adaptive:
+                assert budget["seconds"] > 1 and case["next"] == "done", _output(main, "dispatch")
+                assert rt.registry.calls == 2
+            else:
+                assert budget["seconds"] == 1 and worker["stop_reason"] == "time limit"
+                assert case["next"] == "worker" and not case["receipts"] and rt.registry.calls == 1
+            assert main.agents[worker["expert"]].record.status == ("done" if adaptive else "interrupted")
     asyncio.run(go())

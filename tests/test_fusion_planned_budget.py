@@ -106,52 +106,52 @@ def test_plan_budget_can_tighten_the_default_brief_budget(tmp_path):
     assert "plan turns 24" in bounded.budget_note and "plan seconds 25" in bounded.budget_note
 
 
-@pytest.mark.parametrize(("budget", "steps"), [(None, 1), ({}, 1), ({"steps": 8}, 20)],
-                         ids=["omitted", "empty", "explicit-keeps-floor"])
-def test_dispatch_default_budget_respects_plan_turns_below_configured_floor(tmp_path, monkeypatch, budget, steps):
+@pytest.mark.parametrize(("bad_budget", "budget", "steps", "ceiling", "seconds"), [
+    (None, None, 5, 9, 12),
+    (None, {}, 5, 9, 12),
+    ({"turns": False, "seconds": 60}, {"turns": 1, "seconds": 6}, 1, 1, 6),
+    ({"turns": 120, "seconds": "many"}, {"turns": 8, "seconds": 6}, 5, 8, 6),
+    ({"turns": 120, "seconds": "many"}, {"turns": 120, "seconds": 60}, 5, 9, 12),
+], ids=["omitted", "empty", "below-floor", "inside-band", "cannot-widen"])
+def test_approved_frozen_plan_enforces_validated_budget(tmp_path, budget, steps, ceiling, seconds, bad_budget):
     import asyncio
 
+    from tests.chatgpt_support import finish_turn
     from tests.fake_responses import call, say
-    from tests.test_fusion_identity_runtime import _brief as task_brief, _fusion, _output, _turn
+    from tests.test_fusion_debate_runtime import _declare
+    from tests.test_fusion_identity_runtime import _fusion, _manual_steps, _output, _turn
+    from tests.test_fusion_route_runtime import UNIT_GATES, _report, _unit
 
     async def go():
-        async with _fusion(tmp_path) as (main, fake):
-            monkeypatch.setattr(main._fusion, "_plan_budget", lambda: {"turns": 1, "seconds": 25, "tokens": "adaptive"})
-            args = task_brief(budget=budget)
-            if budget is None:
-                del args["budget"]
-            await _turn(main, fake, call("delegate_task", args, call_id="delegate"), say("Done."), say("Reviewed."))
-            agent, = main.agents.values()
-            assert agent.record.status == "done" and agent.controller.turn_step_limit() == steps
-            if not budget:
-                assert "Default budget: 1 step, 25 seconds" in _output(main, "delegate")
-    asyncio.run(go())
-
-
-@pytest.mark.parametrize(("budget", "plan", "steps", "seconds"), [
-    (None, None, 9, 12),
-    ({"steps": 120, "seconds": "many"}, None, 9, 12),
-    ({"steps": 120, "seconds": "many"}, {"turns": 2, "seconds": 6}, 2, 6),
-    ({"steps": False, "seconds": 60}, {"turns": 2, "seconds": 6}, 2, 6),
-    ({"steps": False, "seconds": 60}, None, 9, 12),
-])
-def test_malformed_budget_keeps_global_session_and_plan_caps(tmp_path, monkeypatch, budget, plan, steps, seconds):
-    import asyncio
-
-    from tests.fake_responses import call, say
-    from tests.test_fusion_identity_runtime import _brief as task_brief, _fusion, _manual_steps, _output, _turn
-
-    async def go():
-        async with _fusion(tmp_path, max_seconds=12) as (main, fake):
+        async with _fusion(tmp_path, active=UNIT_GATES, max_seconds=12) as (main, fake):
             main.manager.settings.max_steps = 9
             _manual_steps(main, 5, 15)
-            monkeypatch.setattr(main._fusion, "_plan_budget", lambda: plan)
-            await _turn(main, fake, call("delegate_task", task_brief(budget=budget), call_id="delegate"),
-                        say("Done."), say("Reviewed."))
-            agent, = main.agents.values()
-            assert main._fusion.registry.calls == 1 and agent.record.status == "done"
-            assert agent.controller.turn_step_limit() == steps
-            assert f"; using {steps} steps, {seconds} seconds" in _output(main, "delegate")
+            main.mode = "spec"
+            data = {"units": [_unit(paths=[], review_required=True)]}
+            if budget is not None:
+                data["budget"] = budget
+            await _turn(main, fake, _declare("simple", "plan"),
+                        call("submit_work_plan", {"data": {**data, "budget": bad_budget}}, call_id="invalid"),
+                        call("submit_work_plan", {"data": data}, call_id="facts"),
+                        call("submit_plan", {"plan": "Count and verify the stock."}))
+            assert "Work plan refused" in _output(main, "invalid")
+            assert "validated" in _output(main, "facts")
+            plan, = main._fusion.registry.plans.values()
+            frozen = plan["spec"]["units"]["stock"]["budget"]
+            assert (frozen["low"], frozen["high"], frozen["seconds"]) == (steps, ceiling, seconds)
+            assert not plan["activated"] and not main.agents and main._fusion.registry.calls == 0
+
+            fake.script(call("delegate_task", {"unit": "stock"}, call_id="dispatch"),
+                        _report(evidence=["Counted."], call_id="author"),
+                        _report(evidence=["Checked."], call_id="check"),
+                        _report(evidence=["Reviewed."], call_id="review"), say("Verified."))
+            assert main.approve_plan(main.saved.plan["id"])
+            await finish_turn(main)
+            case = plan["cases"]["stock"]
+            assert case["next"] == "done", _output(main, "dispatch")
+            assert [row["stage"] for row in case["history"]] == ["worker", "runner", "review"]
+            assert main._fusion.registry.calls == 3
+            assert all(row["applied_budget"] == {"steps": steps, "seconds": seconds} for row in case["history"])
     asyncio.run(go())
 
 

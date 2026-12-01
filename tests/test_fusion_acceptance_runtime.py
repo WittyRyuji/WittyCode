@@ -408,9 +408,10 @@ def _git(project, *arguments):
 
 @pytest.mark.parametrize("git", [False, True])
 @pytest.mark.parametrize("outside", [False, True])
-def test_workspace_signal_only_counts_changes_during_delegations(tmp_path, git, outside):
+@pytest.mark.fusion_gates(*UNIT_GATES, "drive")
+def test_frozen_scope_ignores_preexisting_changes_and_blocks_outside_writes(tmp_path, git, outside):
     async def go():
-        async with _fusion(tmp_path, active=GATES) as (main, fake):
+        async with _fusion(tmp_path, active=(*UNIT_GATES, "drive")) as (main, fake):
             stale = main.project / "preexisting.txt"
             stale.write_text("Old text", encoding="utf-8")
             if git:
@@ -418,15 +419,28 @@ def test_workspace_signal_only_counts_changes_during_delegations(tmp_path, git, 
                 _git(main.project, "add", "preexisting.txt")
                 _git(main.project, "commit", "-qm", "Fixture baseline")
             stale.write_text("Changed before the turn", encoding="utf-8")
-            written = "spill.txt" if outside else "inventory.txt"
-            continuation = [say("No further checks.")] if outside else []
-            await _turn(main, fake, _route(), _delegate(), call("create_file", {"file_path": written, "content": "New text"}), _report(),
-                        _delegate("Runner", call_id="verify"), _passed_runner_report(), say("Reviewed."), *continuation)
+            target = "spill.txt" if outside else "inventory.txt"
+            write = call("create_file", {"file_path": target, "content": "New text"}, call_id="write")
+            runner = [] if outside else [_report(evidence=["Inventory file verified."])]
+            await _turn(main, fake, _declare(), _unit_delegate(paths=["inventory.txt"], artifacts=["inventory.txt"]),
+                        write, _report(evidence=["Inventory file written."]), *runner, say("Reviewed."),
+                        *([say("No further changes.")] if outside else []))
+            plan, = main._fusion.registry.plans.values()
+            case = plan["cases"]["task"]
+            invocation = case["history"][0]
+            assert stale.read_text(encoding="utf-8") == "Changed before the turn"
+            assert "preexisting.txt" not in case["artifactBaseline"]
             verdict = _verdict(main)
-            assert (main.project / written).is_file()
-            assert ("out_of_scope" in verdict["signals"]) == outside
-            assert verdict["missing"] == (["sampler"] if outside else [])
-            assert "preexisting.txt" not in main._fusion.route_turn.changes
+            if outside:
+                child = main.agents[invocation["expert"]].controller
+                assert "outside frozen unit" in _output(child, "write")
+                assert not (main.project / target).exists() and not (main.project / "inventory.txt").exists()
+                assert case["next"] == "worker" and not case["receipts"] and not case["attempts"].get("runner")
+                assert verdict["status"] == "unverified" and verdict["missing"] == ["task"]
+            else:
+                assert (main.project / target).read_text(encoding="utf-8") == "New text"
+                assert set(case["receipts"]["worker"]["artifacts"]) == {"inventory.txt"}
+                assert case["next"] == "done" and verdict["status"] == "verified" and not verdict["missing"]
     asyncio.run(go())
 
 
