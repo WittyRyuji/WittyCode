@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
+
 from desktop.core.devin import controller as devin_ctl
 from desktop.core.fusion import acp
 from desktop.core.fusion.registry import Policy
@@ -74,7 +76,9 @@ def test_failed_native_load_returns_new_message_without_dispatch(tmp_path, monke
     asyncio.run(go())
 
 
+@pytest.mark.fusion_gates
 def test_fusion_expert_warm_reuse_then_native_load(tmp_path, monkeypatch):
+    from tests.test_fusion_debate_runtime import _declare
     monkeypatch.setattr(acp, "ACP_WARM_SECONDS", 0.4)
 
     async def go():
@@ -86,11 +90,14 @@ def test_fusion_expert_warm_reuse_then_native_load(tmp_path, monkeypatch):
             cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj")}))["id"]
             main = core._by_cid[cid].controller
             main.enable_fusion(Policy("chatgpt:gpt-6.1-sol", (model,), model, 0))
-            brief = {"scope": "src", "model": model, "role": "worker", "task": "[fusion-read] Inspect."}
-            (tmp_path / "proj" / "evidence.txt").write_text("isolated sample", encoding="utf-8")
+            brief = {'task': '[fusion-warm-checkpoint] Inspect.', 'paths': [], 'acceptance': 'Count confirmed.'}
 
             async def delegate(text):
-                fake.script(call("delegate_task", brief), say("Reviewed."))
+                if main.agents:
+                    fake.script(call('submit_route', {}), call('delegate_task', {'unit': 'task', 'resume': True}), say('Waiting.'))
+                    text = '继续'
+                else:
+                    fake.script(_declare('simple', 'execute'), call('delegate_task', brief), say('Waiting.'))
                 assert main.send_prompt(text)
                 await finish_own_turn(main)
                 (view,) = main.agents.values()

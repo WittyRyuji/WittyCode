@@ -47,6 +47,11 @@ def resolve(units, requested, *, policy, settings, pools, catalog, goal, canonic
                       and tags <= {tag.casefold() for tag in entry.tags}
                       and (not item['expert'] or entry == preferred)]
         paths = list(dict.fromkeys(canonical(path) for path in item['paths']))
+        if item.get('artifacts'):
+            artifacts = [canonical(p) for p in item['artifacts']]
+            if any(not any(p == root or p.startswith(root + '/') for root in paths) for p in artifacts):
+                raise ValueError('Required artifacts must be in the frozen write scope.')
+            item = {**item, 'artifacts': artifacts}
         needed = {'read', 'edit'} if paths else {'read'}
         def usable(entry, tools):
             try:
@@ -372,8 +377,8 @@ def handoff(case, unit, stage, *, cause='', expert='', progress=(), detail='', a
     cause = cause or paused
     if binding_failed:
         code, kind, action = 'U07', 'binding', 'Request an explicitly revised plan; no alternate is frozen.'
-    elif cause == 'cancelled':
-        code, kind, action = 'U06', 'cancelled', 'Leave stopped work alone until Main inspects it.'
+    elif cause in ('cancelled', 'permission denied'):
+        code, kind, action = 'U06', cause, 'Do not retry a cancelled or denied action.'
     elif paused in ('hard time limit', 'hard limit', 'repair limit'):
         code, kind, action = 'U05', 'hard_limit', 'Do not retry this dispatch.'
     elif cause == 'repair' or paused == 'repair':

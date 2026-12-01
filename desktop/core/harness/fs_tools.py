@@ -1233,12 +1233,13 @@ def create_file(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
             _refuse_if_stopped(ctx)
             path.parent.mkdir(parents=True, exist_ok=True)
             _write(path, data, ctx)
-            ctx.read_files[_fold(str(path))] = hashlib.sha256(data).hexdigest()
+            written = ctx.read_files[_fold(str(path))] = hashlib.sha256(data).hexdigest()
         except OSError as error:
             raise _io_error("write", path, error) from None
     diff = diff_from_contents(str(path), before, content) if existed else diff_for_new_file(str(path), content)
     verb = "Overwrote" if existed else "Created"
-    return ToolResult(f"{verb} {path} ({len(_split_lines(content))} lines, {_human_size(len(data))}).", diffs=(diff,))
+    return ToolResult(f"{verb} {path} ({len(_split_lines(content))} lines, {_human_size(len(data))}).", diffs=(diff,),
+                      write_receipt=(str(path), hashlib.sha256(original).hexdigest() if existed else 'absent', written))
 
 
 def _existing_text(path: Path) -> str:
@@ -1257,6 +1258,7 @@ class _EditPlan:
     bom: bytes
     crlf: bool
     mixed: bool
+    original_digest: str
 
 
 def _line_of(text: str, index: int) -> int:
@@ -1351,7 +1353,8 @@ def _plan_edit(ctx: ToolContext, args: dict[str, Any]) -> _EditPlan:
         )
     after = text.replace(old_str, new_str) if change_all else text.replace(old_str, new_str, 1)
     return _EditPlan(
-        path, text, after, count if change_all else 1, decoded.codec, decoded.bom, crlf_count > lf_count, crlf_count > 0 and lf_count > 0
+        path, text, after, count if change_all else 1, decoded.codec, decoded.bom, crlf_count > lf_count, crlf_count > 0 and lf_count > 0,
+        hashlib.sha256(data).hexdigest(),
     )
 
 
@@ -1365,13 +1368,14 @@ def edit_file(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
             raise ToolError("new_str has characters that cannot be written back in the file's encoding.") from None
         try:
             _write(plan.path, data, ctx)
-            ctx.read_files[_fold(str(plan.path))] = hashlib.sha256(data).hexdigest()
+            written = ctx.read_files[_fold(str(plan.path))] = hashlib.sha256(data).hexdigest()
         except OSError as error:
             raise _io_error("write", plan.path, error) from None
     diff = diff_from_contents(str(plan.path), plan.before, plan.after)
     note = " The file mixed line endings; all lines now use " + ("CRLF." if plan.crlf else "LF.") if plan.mixed else ""
     plural = "s" if plan.count != 1 else ""
-    return ToolResult(f"Edited {plan.path}: replaced {plan.count} occurrence{plural} (+{diff.added} -{diff.removed} lines).{note}", diffs=(diff,))
+    return ToolResult(f"Edited {plan.path}: replaced {plan.count} occurrence{plural} (+{diff.added} -{diff.removed} lines).{note}",
+                      diffs=(diff,), write_receipt=(str(plan.path), plan.original_digest, written))
 
 
 def preview_diff(ctx: ToolContext, spec: ToolSpec, args: Any) -> FileDiff | None:

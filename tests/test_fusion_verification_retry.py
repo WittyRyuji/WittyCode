@@ -10,11 +10,13 @@ from pathlib import Path
 import pytest
 
 from tests.chatgpt_support import finish_turn
-from tests.fake_responses import call, fail, say
+from tests.fake_responses import call, calls, fail, say
 from tests.fakes import until
 from tests.test_fusion_acceptance_runtime import GATES, _continuations, _declare_rename, _delegate, _l3_rename_route, _verdict
+from tests.test_fusion_debate_runtime import _declare
 from tests.test_fusion_identity_runtime import _fusion, _manual_steps, _output, _turn
-from tests.test_fusion_route_runtime import _report, _route
+from tests.test_fusion_observer_runtime import _records
+from tests.test_fusion_route_runtime import UNIT_GATES, _report, _route, _unit
 
 pytestmark = pytest.mark.fusion_gates(*GATES)
 
@@ -179,4 +181,130 @@ def test_cancel_does_not_start_another_attempt(tmp_path, stop):
             assert main._fusion.registry.calls == 2 + len(sequence)
             assert main.saved.turns[-1].status == "interrupted"
             assert not any(run.has_evidence for run in main._fusion.route_turn.delegations if run.identity == "QualitySampler")
+    asyncio.run(go())
+
+
+@pytest.mark.fusion_gates
+def test_queued_observer_finding_beats_check_deadline(tmp_path, monkeypatch):
+    """An Observer finding recorded before the deadline must pause the same frozen checker."""
+    async def go():
+        async with _fusion(tmp_path, active=(*UNIT_GATES, 'observer', 'drive'), max_seconds=2) as (main, fake):
+            rt = main._fusion
+            (main.project / "inventory.txt").write_text("Stock counted.", encoding="utf-8")
+            stall, held = asyncio.Event(), False
+            real_observe = rt._observe_tool
+
+            async def gated(run, task, call, outcome, kind):
+                nonlocal held
+                await real_observe(run, task, call, outcome, kind)
+                if run.report is not None and not held:
+                    held = True
+                    await stall.wait()  # the fact is logged while this call is still inside run()
+
+            monkeypatch.setattr(rt, "_observe_tool", gated)
+            read = '{"file_path":"inventory.txt"}'
+            batch = calls([("read_file", read, "read-a", "item-a"), ("read_file", read, "read-b", "item-b"),
+                           ("read_file", read, "read-c", "item-c")])
+            check = call('delegate_task', {'task': 'Inspect the stock.', 'paths': [], 'acceptance': 'Stock checked.'}, call_id='check')
+            try:
+                await _turn(main, fake, _declare(), check, _evidence(), batch, say('Paused.'), say('Not verified.'))
+            finally:
+                stall.set()
+            case = next(iter(rt.registry.plans.values()))['cases']['task']
+            assert held and case['next'] == 'runner' and set(case['receipts']) == {'worker'}
+            assert case['history'][-1]['stop_reason'] == 'Observer: repeat'
+            assert 'Observer: repeat. [U08]' in _output(main, 'check')
+            assert rt.registry.calls == 2
+            checker, = [a for a in main.agents.values() if a.record.identity == 'Runner']
+            assert [turn.status for turn in checker.controller.saved.turns] == ['interrupted']
+            finding, = _records(main, 'finding')
+            assert 'Observer [repeat]' in finding.summary
+            assert rt.registry.task_metrics[-1]['observer_reports'] == 1
+    asyncio.run(go())
+
+
+@pytest.mark.fusion_gates
+def test_check_budget_bounds_model_steps_not_tool_calls(tmp_path):
+    """Three calls in one model step still leave the second step available for the report."""
+    async def go():
+        async with _fusion(tmp_path, active=(*UNIT_GATES, 'observer')) as (main, fake):
+            rt = main._fusion
+            _manual_steps(main, 2, 2)
+            main.mode = 'spec'
+            unit = _unit('stock', paths=['inventory.txt'], review_required=True)
+            await _turn(main, fake, _declare('simple', 'plan'), call('submit_work_plan', {'data': {'units': [unit]}}),
+                        call('submit_plan', {'plan': 'Count and verify the inventory.'}))
+            write = call('create_file', {'file_path': 'inventory.txt', 'content': 'Counted.'}, call_id='write')
+            batch = calls([('list_dir', '{"directory_path":"."}', 'scan-a', 'item-a'),
+                           ('glob', '{"patterns":["*.txt"]}', 'scan-b', 'item-b'),
+                           ('read_file', '{"file_path":"inventory.txt"}', 'scan-c', 'item-c')])
+            fake.script(call('delegate_task', {'unit': 'stock'}, call_id='check'), write, _evidence(),
+                        batch, _evidence(), _evidence(), say('Finished.'))
+            assert main.approve_plan(main.saved.plan['id'])
+            await finish_turn(main)
+            case = next(iter(rt.registry.plans.values()))['cases']['stock']
+            assert case['next'] == 'done', _output(main, 'check')
+            assert [row['stage'] for row in case['history']] == ['worker', 'runner', 'review']
+            _, check, _ = case['history']
+            assert check['steps'] == check['applied_budget']['steps'] == 2
+            assert all(check['journal']['calls'][cid]['status'] == 'done' for cid in ('scan-a', 'scan-b', 'scan-c', 'call_1'))
+            checker = main.agents[check['expert']]
+            assert checker.record.identity == 'Runner' and [t.status for t in checker.controller.saved.turns] == ['done']
+            assert rt.registry.calls == 3 and main.saved.turns[-1].fusion_outcome == 'verified'
+    asyncio.run(go())
+
+
+@pytest.mark.fusion_gates(*GATES, "observer")
+def test_check_step_limit_recovers_with_observer(tmp_path):
+    """The delegation's own step limit still recovers a check when the observer is on: a step's batch
+    finishes, the turn ends on the model-step count, and the retry resumes with doubled steps."""
+    async def go():
+        async with _fusion(tmp_path, active=(*GATES, "observer")) as (main, fake):
+            rt = main._fusion
+            _manual_steps(main, 1, 5)
+            write = call("create_file", {"file_path": "inventory.txt", "content": "Counted."})
+            batch = calls([("list_dir", '{"directory_path":"."}', "scan-a", "item-a"),
+                           ("list_dir", '{"directory_path":".."}', "scan-b", "item-b"),
+                           ("read_file", '{"file_path":"inventory.txt"}', "scan-c", "item-c")])
+            check = _delegate("Runner", call_id="check", budget={"steps": 1})
+            read = call("read_file", {"file_path": "inventory.txt"}, call_id="inspect-file")
+            await _turn(main, fake, _route(verification="runner_and_sampler"), _delegate(), write, _report(), check, batch,
+                        read, _evidence(), _delegate("QualitySampler", call_id="sample"), _evidence(), say("Finished."))
+            checker, = [a for a in main.agents.values() if a.record.identity == "Runner"]
+            assert len(checker.controller.saved.turns) == 2
+            assert checker.controller.saved.turns[0].status == "limit"
+            assert "Check attempt 1: step limit" in _output(main, "check")
+            assert "2 steps" in checker.record.task
+            assert rt.registry.calls == 4
+            runs = rt.route_turn.delegations
+            assert [(r.identity, r.status) for r in runs] == [("Coder", "done"), ("Runner", "interrupted"),
+                                                             ("Runner", "done"), ("QualitySampler", "done")]
+            assert not runs[1].has_evidence and runs[2].has_evidence
+            assert rt.registry.task_metrics[-1]["observer_reports"] == 1
+            assert _verdict(main)["status"] == "verified"
+    asyncio.run(go())
+
+
+@pytest.mark.fusion_gates(*GATES, "observer")
+def test_check_timeout_recovers_with_observer(tmp_path):
+    """A check whose own clock runs out still resumes with doubled seconds when the observer is on:
+    the bare deadline fact is the budget, not an observer finding."""
+    async def go():
+        async with _fusion(tmp_path, active=(*GATES, "observer")) as (main, fake):
+            rt = main._fusion
+            _manual_steps(main, 1, 5)
+            write = call("create_file", {"file_path": "inventory.txt", "content": "Counted."})
+            check = _delegate("Runner", call_id="check", budget={"steps": 8, "seconds": 1})
+            try:
+                await _turn(main, fake, _route(verification="runner_and_sampler"), _delegate(), write, _report(), check,
+                            [("hold", "lost"), *say("Late.")], _evidence(),
+                            _delegate("QualitySampler", call_id="sample"), _evidence(), say("Finished."))
+            finally:
+                fake.release("lost")
+            checker, = [a for a in main.agents.values() if a.record.identity == "Runner"]
+            assert len(checker.controller.saved.turns) == 2
+            assert "Check attempt 1: timeout" in _output(main, "check")
+            assert "2 seconds" in checker.record.task
+            assert rt.registry.calls == 4
+            assert _verdict(main)["status"] == "verified"
     asyncio.run(go())

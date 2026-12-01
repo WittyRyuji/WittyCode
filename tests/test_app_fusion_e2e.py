@@ -76,6 +76,39 @@ def test_factory_catalog_model_can_be_picked_for_each_seat(qapp, loop, tmp_path,
     run(loop, scenario())
 
 
+def test_builtin_expert_edit_save_and_reopen_real_settings(qapp, loop, tmp_path, monkeypatch):
+    monkeypatch.setattr(e2e_support, "PAGE_FILE", build_page(tmp_path))
+
+    async def scenario():
+        rig = await open_rig(tmp_path)
+        try:
+            await select_fusion(rig)
+            await rig.wait_text(".expert-editor .pstate", "内置出厂版本")
+            fields = ['[aria-label="专家显示名"]', '[aria-label="专家描述"]', '[aria-label="专家角色提示词"]']
+            for version in (1, 2):
+                values = [f"实现专家 {version}", f"负责库存模块的实现与验证 {version}", f"按验收条件核对库存变更，并报告证据。版本 {version}"]
+                for selector, value in zip(fields, values):
+                    await rig.wait_for(selector + ':enabled')
+                    await rig.click(selector)
+                    await rig.js(f'document.querySelector({json.dumps(selector)}).select()')
+                    await rig.type(value)
+                await rig.click_text('.expert-editor button', '保存新版本')
+                await rig.wait_text('.connection-result', f'已保存版本 {version}。')
+                await rig.click('.settings-body button[aria-label="关闭"]')
+                await rig.press(',', Qt.KeyboardModifier.ControlModifier)
+                await rig.click_text('.snav', 'Fusion')
+                await rig.wait_text('.expert-editor .pstate', f'v{version} · 启用')
+                assert [await rig.js(f'document.querySelector({json.dumps(s)}).value') for s in fields] == values
+                assert not await rig.exists('.expert-editor .danger')
+            if evidence := os.environ.get('WITTYCODE_TEST_EVIDENCE'):
+                await rig.js("document.querySelector('.expert-editor').scrollIntoView({block:'center'})")
+                await rig.shot('.expert-editor', Path(evidence) / 'fusion-builtin-expert.png')
+            assert not rig.plan.requests and not rig.plan.fake.title_requests
+        finally:
+            await rig.finish()
+    run(loop, scenario())
+
+
 def test_fusion_settings_multi_pools_and_expert_editor_use_real_bridge(qapp, loop, tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
@@ -169,7 +202,10 @@ def test_fusion_settings_multi_pools_and_expert_editor_use_real_bridge(qapp, loo
     run(loop, scenario())
 
 
+@pytest.mark.fusion_gates('v3', 'route', 'brief', 'report', 'inject', 'acceptance')
 def test_configure_and_start_fusion_with_a_local_fake(qapp, loop, tmp_path, monkeypatch):
+    from tests.test_fusion_debate_runtime import _declare
+    from tests.test_fusion_route_runtime import _report
     monkeypatch.setattr(e2e_support, "PAGE_FILE", build_page(tmp_path))
     async def scenario():
         rig = await open_rig(tmp_path)
@@ -234,8 +270,9 @@ def test_configure_and_start_fusion_with_a_local_fake(qapp, loop, tmp_path, monk
             await rig.wait_text(".chip-model .chip-v", "Fusion")
             assert not await rig.exists(".chip-reasoning")
             assert not await rig.exists(".hint .fusion-choice, .fusion-badge")
-            rig.plan.script(call("delegate_task", {"scope": "src", "model": "chatgpt:gpt-6-luna", "role": "worker", "task": "Inspect the module."}),
-                            say("专家检查完成。"), say("主代理已检查报告。"))
+            rig.plan.script(_declare(), call('delegate_task', {'task': 'Inspect the module.', 'paths': [], 'acceptance': 'Report findings.'}),
+                            call('submit_report', {'status': 'done', 'summary': '专家检查完成。', 'evidence': ['Inspected src.']}, text='专家检查完成。'),
+                            _report(evidence=['Verified src.']), say('主代理已检查报告。'))
             await rig.send("请检查模块")
             await rig.wait_text(".chip-model .chip-v", "Fusion")
             await rig.wait_text(".transcript", "主代理已检查报告")
@@ -245,12 +282,12 @@ def test_configure_and_start_fusion_with_a_local_fake(qapp, loop, tmp_path, monk
             assert title not in await rig.text(".transcript")
             await rig.wait_for(".agent-history-toggle")
             await rig.click(".agent-history-toggle")
-            await rig.wait_text(".agent-chip", "src")
+            await rig.wait_text('.agentbar', 'Coder-task')
             assert len(rig.core.order) == 1
-            assert [request["model"] for request in rig.plan.requests] == ["gpt-6.1-sol", "gpt-6-luna", "gpt-6.1-sol"]
-            assert [request["reasoning"]["effort"] for request in rig.plan.requests] == ["high", "low", "high"]
+            assert [request["model"] for request in rig.plan.requests] == ['gpt-6.1-sol', 'gpt-6.1-sol', 'gpt-6-luna', 'gpt-6-luna', 'gpt-6.1-sol']
+            assert [request["reasoning"]["effort"] for request in rig.plan.requests] == ['high', 'high', 'low', 'low', 'high']
             assert rig.core.order[0].controller._fusion.registry.policy.reasoning == levels
-            await rig.click(".agent-chip")
+            await rig.click_text('.agent-chip', 'Coder-task')
             await rig.wait_text(".agentpanel", "专家检查完成")
             assert rig.window.grab().save(str(tmp_path / "fusion-expert.png"))
             main = rig.core.order[0].controller
@@ -267,19 +304,11 @@ def test_configure_and_start_fusion_with_a_local_fake(qapp, loop, tmp_path, monk
             assert "chatgpt:gpt-6.1-sol" not in main._fusion.registry.policy.workers
             assert rig.window.grab().save(str(tmp_path / "fusion-settings-shortcut.png"))
             await rig.click('.settings-body button[aria-label="关闭"]')
-            assert len(rig.plan.requests) == 3
-            await rig.wait_for(".agentpanel-actions .btn")
-            await rig.click_text(".agentpanel-actions .btn", "转交专家")
-            await rig.click_text(".menu-item", "轻量专家")
-            await rig.wait_text(".dialog", "确认转交")
-            assert len(main.agents) == 1 and len(rig.plan.requests) == 3
-            await rig.click_text(".dialog button", "确认转交")
-            await until(lambda: len(main.agents) == 2)
-            assert len(rig.plan.requests) == 3 and any(view.record.status == "retired" for view in main.agents.values())
+            assert len(rig.plan.requests) == 5 and len(main.agents) == 2
+            assert all(view.record.plan and view.record.status != 'retired' for view in main.agents.values())
             assert not await rig.exists(".fusion-budget")
             assert (main._fusion.registry.policy.max_calls, main._fusion.registry.policy.max_tokens, main._fusion.registry.policy.preference) == (0, 0, 100)
-            assert "cost x0.50" in rig.plan.requests[0]["instructions"] and "quality x1.50" in rig.plan.requests[0]["instructions"]
-            assert len(rig.plan.requests) == 3
+            assert all('@@FPACK' in str(req['input']) for req in rig.plan.requests[2:4])
             await rig.click(".tab.current .tab-x")
             await rig.wait_text(".srow:not(.open) .stitle", title)
             await rig.click_text(".srow:not(.open)", title)
@@ -358,6 +387,7 @@ def test_submitted_message_leaves_composer_while_fusion_handoff_is_blocked(qapp,
     run(loop, scenario())
 
 
+@pytest.mark.fusion_gates('v3', 'route', 'brief', 'report', 'inject', 'acceptance')
 @pytest.mark.parametrize("preview", [False, True], ids=["no-preview", "cached-preview"])
 def test_devin_fusion_main_and_plan_through_the_real_page(qapp, loop, tmp_path, monkeypatch, preview):
     from tests.fusion_acp_support import make_guarded_engine

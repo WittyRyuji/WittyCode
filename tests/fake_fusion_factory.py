@@ -83,7 +83,28 @@ def serve():
             answer = "线协议验收" if action == "title" else "Factory handoff summary."
         else:
             tool = ""
-            if "delegate_tasks" in names and "[fusion-matrix] " in current:
+            if any(marker in current for marker in ('[fusion-frozen-matrix] ', '[fusion-matrix-evidence]', '[fusion-frozen-recheck]')):
+                def invoke(name, arguments):
+                    assert any(item['name'] == name for item in mcp('tools/list', {})['tools']), name
+                    assert factory_guard._hook({'hook_event_name': 'PreToolUse', 'tool_name': f'{SERVER}___{name}',
+                                                'tool_input': arguments}) == 0
+                    return mcp('tools/call', {'name': name, 'arguments': arguments})['content'][0]['text']
+
+                if '@@FPACK v1' not in current and '[fusion-frozen-matrix] ' in current:
+                    action = 'delegate'
+                    unit = json.loads(current.split('[fusion-frozen-matrix] ', 1)[1].splitlines()[0])
+                    invoke('declare_topic', {'kind': 'simple', 'intent': 'execute', 'topic': 'Check matrix evidence.'})
+                    answer = 'Reviewed both expert reports. ' + invoke('delegate_task', unit)
+                else:
+                    recheck = '[fusion-frozen-recheck]' in current
+                    supplement = recheck and 'Supplement the missing evidence only' in current
+                    action = 'recovered' if supplement else 'expert'
+                    evidence = 'Counted 7 units.' if recheck else 'Matrix evidence from the worktree.'
+                    if not supplement:
+                        assert evidence in invoke('read_file', {'file_path': 'evidence.txt'})
+                    answer = invoke('submit_report', {'status': 'done', 'summary': 'File checked.',
+                                                      'evidence': [evidence] if not recheck or supplement else []})
+            elif "delegate_tasks" in names and "[fusion-matrix] " in current:
                 action = "delegate"
                 tool, args = "delegate_tasks", json.loads(current.split("[fusion-matrix] ", 1)[1].splitlines()[0])
             elif "[fusion-recheck]" in current and "Continue only this incomplete check." in current:
@@ -96,7 +117,7 @@ def serve():
             if tool:
                 assert factory_guard._hook({"hook_event_name": "PreToolUse", "tool_name": f"{SERVER}___{tool}", "tool_input": args}) == 0
                 answer = "Factory report: " + mcp("tools/call", {"name": tool, "arguments": args})["content"][0]["text"]
-            else:
+            elif action == 'answer':
                 answer = "Factory local answer."
         (root / (sid + ".turn")).write_text(json.dumps({"action": action, "prompt": prompt, "model": model, "effort": effort,
                                                         "tools": names}), encoding="utf-8")

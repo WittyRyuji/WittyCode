@@ -53,7 +53,12 @@ UNIT_PARAMETERS = {"type": "object", "properties": {"unit": {"type": "string"},
                        "seconds": {"type": "integer", "minimum": 1, "description": "Estimated seconds still needed for the next run."}},
                        "required": ["review", "action"], "additionalProperties": False}},
                    "required": ["unit"], "additionalProperties": False}
-UNIT_DELEGATE = {"name": "delegate_task", "description": "Run the next frozen stage or record a Main budget decision without running it.", "parameters": UNIT_PARAMETERS}
+SINGLE_UNIT = {"name": "delegate_task", "description": "Freeze and run one simple task, without a separate planning turn.",
+               "parameters": {"type": "object", "properties": {"task": {"type": "string"}, "acceptance": {"type": "string"},
+                              "paths": {"type": "array", "items": {"type": "string"}},
+                              "artifacts": {"type": "array", "items": {"type": "string"}, "description": "Required output files within paths."}},
+                              "required": ["task", "acceptance", "paths"], "additionalProperties": False}}
+UNIT_DELEGATE = {"name": "delegate_task", "description": "Run a frozen unit through authorized checks or return its decision request.", "parameters": UNIT_PARAMETERS}
 UNIT_BATCH = {"name": "delegate_tasks", "description": "Advance or decide on independent frozen units.", "parameters": {
     "type": "object", "properties": {"tasks": {"type": "array", "items": UNIT_PARAMETERS, "minItems": 1, "maxItems": 4}},
     "required": ["tasks"], "additionalProperties": False}}
@@ -131,8 +136,8 @@ DELEGATE_DECLARATION: dict[str, Any] = {
 }
 REPORT_DECLARATION: dict[str, Any] = {
     "name": "submit_report",
-    "description": "End the expert task with results, evidence, proposed notes and record ratings.",
-    "parameters": REPORT_PARAMETERS,
+    "description": "Return status, summary, verifiable evidence and optional notes for Main.",
+    "parameters": {**REPORT_PARAMETERS, "properties": {k: v for k, v in REPORT_PARAMETERS['properties'].items() if k != 'ratings'}},
 }
 ROUTE_DECLARATION: dict[str, Any] = {
     "name": "submit_route",
@@ -157,7 +162,7 @@ UPDATE_MAP_DECLARATION: dict[str, Any] = {
 }
 RATE_PARAMETERS: dict[str, Any] = {
     "type": "object",
-    "properties": {"ratings": {"type": "array", "description": "Rate each supplied record once; use an empty array if none.", "items": {
+    "properties": {"ratings": {"type": "array", "description": "Optional explicit feedback for any subset of the records read this turn; use an empty array for none.", "items": {
         "type": "object", "properties": {
             "record": {"type": "string"},
             "score": {"type": "integer", "enum": [-1, 0, 1]},
@@ -168,7 +173,7 @@ RATE_PARAMETERS: dict[str, Any] = {
 }
 RATE_DECLARATION: dict[str, Any] = {
     "name": "rate_records",
-    "description": "Rate every Fusion Drive record you read in this turn: 1 helped, 0 made no difference, -1 was wrong or harmful.",
+    "description": "Optionally rate any subset of the Fusion Drive records you read in this turn: 1 helped, 0 made no difference, -1 was wrong or harmful.",
     "parameters": RATE_PARAMETERS,
 }
 
@@ -364,7 +369,6 @@ def _ratings(ratings: Any, used: Sequence[str], *, report: bool = False) -> tupl
             problems.append(f"Rating for {record!r} needs a reason string (empty is fine for score 0).")
         else:
             valid[record] = score, reason.strip()
-    problems.extend(f"Missing rating for record {record!r}." for record in eligible if record not in seen)
     return valid, problems
 
 
@@ -446,15 +450,21 @@ def parse_report(args: Mapping[str, Any], used: Sequence[str], *, draft: dict[st
 def settle_ratings(ratings: Any, used: Sequence[str]) -> tuple[dict[str, tuple[int, str]], int]:
     """Settle raw tool ratings or Report.ratings; missing or invalid used records are neutral."""
     valid, _ = _ratings(ratings, used)
-    settled = {record: valid.get(record, (0, "")) for record in used}
-    return settled, len(settled) - len(valid)
+    return valid, len(set(used)) - len(valid)
 
 
 def parse_ratings(args: Mapping[str, Any], used: Sequence[str]) -> tuple[dict[str, tuple[int, str]], tuple[str, ...]]:
     """The main agent's ratings of the records it read, under the same rules as the ratings of a report."""
     if not isinstance(args, Mapping):
         return {}, ("Provide the ratings as an object.",)
-    valid, problems = _ratings(args.get("ratings"), used)
+    raw = args.get("ratings")
+    valid, problems = _ratings(raw, used)
+    if isinstance(raw, (list, tuple)):
+        eligible = set(used)
+        unknown = any(isinstance(item, Mapping) and _nonempty(item.get("record")) and item.get("record") not in eligible
+                      for item in raw)
+        if unknown:
+            problems.append("Only records read in this turn can be rated.")
     return valid, tuple(problems)
 
 

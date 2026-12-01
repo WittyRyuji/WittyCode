@@ -14,6 +14,7 @@ from tests.test_app_api import says
 
 
 MATRIX_GOAL = "Matrix resolver goal: confirm the worktree evidence."
+pytestmark = pytest.mark.fusion_gates
 
 
 def _unit_facts():
@@ -32,7 +33,7 @@ def _activity(tmp_path, plan, api):
 def _assert_unit_binding(key, frozen, models, worker_runner, light_runner, review_runner):
     assert len(key) == 64 and not frozen["activated"]
     unit = frozen["spec"]["units"]["matrix"]
-    assert frozen["spec"]["goal"] == MATRIX_GOAL
+    assert frozen["spec"]["goal"] == "", "a preview outside a turn must not inherit the session goal"
     assert unit["facts"] == {"N": 50, "J": 4, "I": 4, "C": 4,
                              "review_required": True, "risk": False, "force_lead": False}
     assert unit["derived"]["worker_seat"] == "L2"
@@ -68,18 +69,24 @@ def test_fusion_provider_matrix(tmp_path, monkeypatch, main_runner, worker_runne
             await configure(core, models, main_runner, worker_runner, light_runner)
             assert (await core.call("session.choose", {"id": cid, "field": "model", "value": "fusion"}))["ok"]
 
-            experts = {"worker": worker_runner, "light": light_runner}
-            arguments = {"tasks": [{"workstream": f"{role} check", "paths": [f"{role}.txt"], "model": models[runner],
-                "role": role, "task": "[fusion-read] Confirm the worktree evidence."}
-                for role, runner in experts.items()]}
+            arguments = {"task": "[fusion-matrix-evidence] Confirm the worktree evidence.", "paths": [],
+                         "acceptance": "Report the file's evidence exactly."}
             source_reply("Source summary for the Fusion handoff.")
-            run_count = Counter(experts.values())
-            if main_runner == "plan":
-                plan.script(call("delegate_tasks", arguments))
-            if main_runner == "api":
-                api.script(api_call(arguments))
-            plan.script(*(say("Plan expert report.") for _ in range(run_count["plan"])))
-            api.script(*(says("API expert report.") for _ in range(run_count["api"])))
+            run_count = Counter((worker_runner, light_runner))
+
+            def script_tool(runner, name, args, call_id):
+                if runner == "plan":
+                    plan.script(call(name, args, call_id=call_id, item_id=f"fc-{call_id}"))
+                elif runner == "api":
+                    api.script(api_call(args, name, call_id))
+
+            script_tool(main_runner, "declare_topic", {"kind": "simple", "intent": "execute", "topic": "Check matrix evidence."}, "declare")
+            script_tool(main_runner, "delegate_task", arguments, "unit")
+            evidence = "Matrix evidence from the worktree."
+            for stage, backend in (("worker", worker_runner), ("runner", light_runner)):
+                script_tool(backend, "read_file", {"file_path": "evidence.txt"}, f"read-{stage}")
+                script_tool(backend, "submit_report", {"status": "done", "summary": "Matrix evidence checked.",
+                                                       "evidence": [evidence]}, f"report-{stage}")
             if main_runner == "plan":
                 plan.script(say("Reviewed both expert reports."))
             if main_runner == "api":
@@ -87,23 +94,28 @@ def test_fusion_provider_matrix(tmp_path, monkeypatch, main_runner, worker_runne
 
             prompt = "Review both expert reports"
             if main_runner in ("devin", "factory"):
-                prompt = "[fusion-matrix] " + json.dumps(arguments)
+                prompt = "[fusion-frozen-matrix] " + json.dumps(arguments)
             assert (await core.call("session.send", {"id": cid, "text": prompt}))["ok"]
-            await finish_turn(main)
-            assert len(main.transcript.turns) == 2 and [t.status for t in main.saved.turns] == ["done", "done"]
-            assert main._fusion.registry.policy.main == main_id and main.saved.compaction["summary"].startswith("Source summary")
+            await finish_turn(main, timeout=35)
+            assert len(main.transcript.turns) == 2 and [t.status for t in main.saved.turns] == ["done", "done"], [t.error for t in main.saved.turns]
+            rt = main._fusion
+            assert rt.registry.policy.main == main_id and main.saved.compaction["summary"].startswith("Source summary")
+            assert len(rt.registry.plans) == 1, [item.get("output") for item in main.saved.items if item.get("type") == "function_call_output"]
+            key, = rt.registry.plans
+            assert rt.registry.plans[key]["spec"]["goal"] == prompt
+            case = rt.registry.plans[key]["cases"]["task"]
+            assert case["next"] == "done", main.saved.items[-5:]
             assert {view.record.role: view.record.model for view in main.agents.values()} == {"worker": worker_id, "light": light_id}
-            output = next(item["output"] for item in reversed(main.saved.items) if item.get("type") == "function_call_output")
-            reports = {"devin": "Matrix evidence from the worktree.", "plan": "Plan expert report.", "api": "API expert report.", "factory": "Factory report: "}
+            assert set(case["receipts"]) == {"worker", "runner"}
             for expert in main.agents.values():
                 controller = expert.controller
-                assert expert.record.status == "done" and [t.status for t in controller.saved.turns] == ["done"], output
-                assert reports[experts[expert.record.role]] in str(controller.saved.items)
-                assert reports[experts[expert.record.role]] in output
-                if experts[expert.record.role] == "factory":
-                    assert "Matrix evidence from the worktree." in str(controller.saved.items) and "Matrix evidence from the worktree." in output
-            assert [r["model"] for r in plan.requests] == [PROFILES["plan"][0]] * (2 * (source == "plan") + run_count["plan"] + 2 * (main_runner == "plan"))
-            assert [body["model"] for _, _, body in api.posts] == [PROFILES["api"][0]] * (2 * (source == "api") + run_count["api"] + 2 * (main_runner == "api"))
+                assert expert.record.status == "done" and [t.status for t in controller.saved.turns] == ["done"]
+                assert evidence in str(controller.saved.items)
+                receipt = case["receipts"][expert.record.stage]
+                assert receipt["expert"] == expert.record.id and receipt["evidence"] == [evidence]
+                assert evidence in main._outputs.read(receipt["detail"])
+            assert [r["model"] for r in plan.requests] == [PROFILES["plan"][0]] * (2 * (source == "plan") + 2 * run_count["plan"] + 3 * (main_runner == "plan"))
+            assert [body["model"] for _, _, body in api.posts] == [PROFILES["api"][0]] * (2 * (source == "api") + 2 * run_count["api"] + 3 * (main_runner == "api"))
             assert all(r["reasoning"]["effort"] == PROFILES["plan"][1] for r in plan.requests)
             assert all(body["reasoning_effort"] == PROFILES["api"][1] for _, _, body in api.posts)
             turns = factory_turns(tmp_path)
@@ -126,12 +138,12 @@ def test_fusion_provider_matrix(tmp_path, monkeypatch, main_runner, worker_runne
             main.saved.goal = {"text": MATRIX_GOAL}
             reviewable = worker_runner != main_runner or worker_runner != light_runner
             if reviewable:
-                key, frozen = main._fusion._resolve_units(_unit_facts())
+                preview_key, frozen = rt._resolve_units(_unit_facts())
                 expected_review = light_runner if light_runner != worker_runner else main_runner
-                _assert_unit_binding(key, frozen, models, worker_runner, light_runner, expected_review)
-                assert not main._fusion.registry.plans
+                _assert_unit_binding(preview_key, frozen, models, worker_runner, light_runner, expected_review)
             else:
                 with pytest.raises(ValueError, match="no independent L1, L2 or L3 model"):
-                    main._fusion._resolve_units(_unit_facts())
+                    rt._resolve_units(_unit_facts())
+            assert set(rt.registry.plans) == {key}, 'a dry resolver preview must not activate another plan'
             assert _activity(tmp_path, plan, api) == before
     asyncio.run(scenario())

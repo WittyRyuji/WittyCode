@@ -151,6 +151,32 @@ def test_enabled_judgement_uses_two_lightweight_requests_and_requires_agreement(
     asyncio.run(go())
 
 
+def test_observer_dispatch_uses_current_prompt_without_replacing_verdict_contract(tmp_path):
+    from desktop.core.fusion.runtime import ObservedRun
+    from desktop.core.harness.loop import Call, Outcome
+
+    async def go():
+        async with _fusion(tmp_path, active=_ACTIVE) as (main, fake):
+            main.manager.settings.fusion_observer_judgement = True
+            for version in (1, 2):
+                text = f"Inspect repeated errors using protocol {version}."
+                main._fusion.catalog.update("Observer", name="Loop monitor", markdown="---\n---\n" + text)
+                run = ObservedRun(observer.Watch(()))
+                yes = say('{"stuck":true,"confidence":0.95}')
+                fake.script(yes, yes)
+                start = len(fake.requests)
+                for i in range(observer.STALL_ROUNDS):
+                    probe = Call(str(i), str(i), "read_file", "", {"file_path": f"missing-{i}"})
+                    await main._fusion._observe_tool(run, "Check counts.", probe, Outcome("Not found", True), "read")
+                assert run.report and run.report.kind == "stuck"
+                requests = fake.requests[start:]
+                assert len(requests) == 2
+                for request in requests:
+                    assert text in str(request["input"]) and not request.get("tools")
+                    assert observer.JUDGEMENT_CONTRACT in request["instructions"]
+    asyncio.run(go())
+
+
 @pytest.mark.parametrize(("unit", "kind"), [("step", "over_budget"), ("time", "timeout")])
 def test_budget_stops_keep_existing_outcome_and_are_counted_once(tmp_path, unit, kind):
     async def go():

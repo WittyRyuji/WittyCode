@@ -111,6 +111,13 @@ class GuardedFake(Fake):
                 code, result = await self.run_hook(sid, "PreToolUse", tool_name=PREFIX + "read_file", tool_input={})
                 assert code == 2 and result["decision"] == "block"
             action = "summary" if summary else match[1] if match else "report"
+            if not summary and not match and '请执行我刚批准的方案。' in current and '[fusion-batch-run]' in text:
+                action = 'batch-run'
+            if not summary and '@@FPACK v1' in current:
+                if '[fusion-matrix-evidence]' in current:
+                    action = 'matrix-evidence'  # The packet's goal may contain the Main marker as data.
+                elif '[fusion-frozen-recheck]' in current:
+                    action = 'frozen-recheck'
             if action in ("shell-results", "shell-repeat"):
                 target = {"server_name": SERVER, "tool_name": "shell"}
                 # The model flattened command; Devin forwards only the nested arguments object.
@@ -129,7 +136,46 @@ class GuardedFake(Fake):
                     stop = "cancelled"
                     return
             tool, arguments = "", {}
-            if action == "write":
+            if action in ('frozen-matrix', 'matrix-evidence', 'frozen-recheck', 'batch-plan', 'batch-run'):
+                async def invoke(name, arguments):
+                    manifest = (await self.mcp(sid, 'tools/list', {}))['result']['tools']
+                    assert any(item['name'] == name for item in manifest), name
+                    if os.environ.get('FAKE_FUSION_MCP_WRAPPERS') == '1':
+                        await self.approve_tool(sid, MCP_CALL, {'server_name': SERVER, 'tool_name': name, 'arguments': arguments})
+                    else:
+                        await self.approve_tool(sid, PREFIX + name, arguments)
+                    return (await self.mcp(sid, 'tools/call', {'name': name, 'arguments': arguments}))['result']
+
+                if action == 'batch-plan':
+                    units = json.loads(current.split('[fusion-batch-plan] ', 1)[1].splitlines()[0])
+                    await invoke('declare_topic', {'kind': 'simple', 'intent': 'plan', 'topic': 'Plan two deliverables.'})
+                    await invoke('submit_work_plan', {'data': {'units': units}})
+                    await invoke('submit_plan', {'plan': '[fusion-batch-run] Deliver and check both modules.'})
+                    return
+                if action == 'batch-run':
+                    result = await invoke('delegate_tasks', {'tasks': [{'unit': 'login'}, {'unit': 'icons'}]})
+                    answer = json.dumps(result)
+                elif action == 'frozen-matrix':
+                    unit = json.loads(current.split('[fusion-frozen-matrix] ', 1)[1].splitlines()[0])
+                    await invoke('declare_topic', {'kind': 'simple', 'intent': 'execute', 'topic': 'Check matrix evidence.'})
+                    result = await invoke('delegate_task', unit)
+                    answer = 'Reviewed both expert reports. ' + json.dumps(result)
+                else:
+                    recheck = action == 'frozen-recheck'
+                    supplement = recheck and 'Supplement the missing evidence only' in current
+                    evidence = 'Counted 7 units.' if recheck else 'Matrix evidence from the worktree.'
+                    if not supplement:
+                        read = await invoke('read_file', {'file_path': 'evidence.txt'})
+                        assert evidence in json.dumps(read)
+                    result = await invoke('submit_report', {'status': 'done', 'summary': 'File checked.',
+                                                           'evidence': [evidence] if not recheck or supplement else []})
+                    answer = json.dumps(result)
+                self.update(sid, {'sessionUpdate': 'agent_message_chunk', 'content': {'type': 'text', 'text': answer}})
+                self.call(sid, session, turn, 1200, 20, 400)
+                return
+            if action == 'warm-checkpoint':
+                tool, arguments = 'submit_report', {'status': 'needs_context', 'summary': 'Waiting on stock inputs.'}
+            elif action == "write":
                 tool, arguments = "create_file", {"file_path": "marker.txt", "content": "guarded ACP write"}
             elif action == "shell":
                 tool, arguments = "shell", {"command": "New-Item marker.txt"}
@@ -152,6 +198,14 @@ class GuardedFake(Fake):
             elif action in ("read", "recheck", "truncated-tools"):
                 tool, arguments = "read_file", {"file_path": "evidence.txt"}
             elif action == "plan":
+                manifest = (await self.mcp(sid, "tools/list", {}))["result"]["tools"]
+                if any(item["name"] == "declare_topic" for item in manifest):
+                    for name, pre_arguments in (
+                        ("declare_topic", {"kind": "simple", "intent": "plan", "topic": "Inspect module."}),
+                        ("submit_work_plan", {"data": {"units": []}}),
+                    ):
+                        await self.approve_tool(sid, PREFIX + name, pre_arguments)
+                        await self.mcp(sid, "tools/call", {"name": name, "arguments": pre_arguments})
                 tool, arguments = "submit_plan", {"plan": "Inspect the module, implement the change, and run tests."}
             elif action == "delegate":
                 tool, arguments = "delegate_task", {"scope": "src", "model": "chatgpt:gpt-6-luna", "role": "worker", "task": "Review the module."}

@@ -128,7 +128,7 @@ def resume_targets(saved: SavedSession, plans: dict, *, selected_task: str = '')
         seen.add(ident)
         if turn.fusion_outcome in ('cancelled', 'verified'):
             continue
-        if kind == 'complex':
+        if key or kind == 'complex':
             plan = plans.get(key)
             if not plan or not resumable_plan(plan):
                 continue

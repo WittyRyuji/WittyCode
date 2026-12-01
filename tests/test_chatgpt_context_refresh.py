@@ -54,6 +54,7 @@ def developer(text):
 
 def enable_fusion(ctl, model):
     worker = "chatgpt:gpt-6-luna"
+    ctl.manager.settings.fusion_gates = {key: True for key in ("route", "v3", "brief", "report", "inject", "acceptance")}
     ctl.enable_fusion(Policy(main=f"chatgpt:{model}", workers=(worker,), light=worker, max_calls=4))
     assert ctl.model == model and not ctl.saved.prompt
 
@@ -81,7 +82,7 @@ def test_refresh_follows_the_old_update_and_precedes_the_user(tmp_path, model):
             rebuilt, _ = await send(ctl, fake, "Continue in Fusion Auto.")
             assert rebuilt["model"] == model
             refreshed = ctl.saved.prompt["instructions"]
-            assert "Fusion mode: you are the fixed main agent" in refreshed
+            assert "For simple execution, submit_route({}) for Main-only work" in refreshed
             assert "Auto mode is on." in refreshed and "Plan mode is on." not in refreshed
             if model == NEWER:
                 assert "instructions" not in rebuilt
@@ -126,7 +127,7 @@ def test_refresh_checks_the_compacted_view_not_the_log(tmp_path, history):
             log = deepcopy(ctl.saved.items)
             enable_fusion(ctl, OLDER)
             rebuilt, _ = await send(ctl, fake, "Continue in Fusion Auto.")
-            assert "Fusion mode: you are the fixed main agent" in rebuilt["instructions"]
+            assert "For simple execution, submit_route({}) for Main-only work" in rebuilt["instructions"]
             assert rebuilt["input"] == [*expected, user_message("Continue in Fusion Auto.")]
             assert ctl.saved.items[:len(log)] == log
 

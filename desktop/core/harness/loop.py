@@ -110,6 +110,7 @@ class Outcome:
     reference: str = ""
     """Immutable full output, retained separately from the model preview."""
     images: list[dict[str, str]] = field(default_factory=list)
+    write_receipt: tuple[str, str, str] | None = None
 
 
 @dataclass(frozen=True, slots=True)

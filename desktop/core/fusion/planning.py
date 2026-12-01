@@ -222,7 +222,8 @@ UNIT_CONTRACT = (
     'submit_work_plan(data={"units":[{"id":"a","task":"deliverable","J":5,"I":4,"C":2,'
     '"basis":"observed facts","paths":["src"],"acceptance":"check"}]}) once. '
     'J=judgment, I=importance, C=coordination (integers 0..10). Optional deps, expert or tags (author), '
-    'work_type (execute/manage/research/verify/review), review_required/risk/force_lead (hard signals). '
+    'work_type (execute/manage/research/verify/review), review_required/risk/force_lead. List required output files '
+    'in artifacts within paths when delivery requires a file or patch; a report alone cannot prove them. '
     'Optional data.budget {tokens,turns,seconds} caps the whole Plan; Fusion computes unit steps. '
     'Use [] for Main-only delivery. Do not select a model. After approval or submit_route({}), '
     'delegate_task({"unit":"a"}) advances the frozen unit. Read the receipt for its next step.'
@@ -240,7 +241,7 @@ def unit_facts(data: Mapping[str, Any]) -> tuple[list[dict], dict]:
     for item in raw:
         if not isinstance(item, Mapping) or set(item) - {
                 "id", "task", "J", "I", "C", "basis", "acceptance", "paths", "deps", "expert", "tags", "work_type",
-                "risk", "review_required", "force_lead"}:
+                "risk", "review_required", "force_lead", "artifacts"}:
             raise ValueError("Unknown unit field; supply facts, not a model, seat, budget or preference.")
         facts = {key: item.get(key) for key in ("J", "I", "C")}
         if any(type(v) is not int or not 0 <= v <= 10 for v in facts.values()):
@@ -251,7 +252,8 @@ def unit_facts(data: Mapping[str, Any]) -> tuple[list[dict], dict]:
         work_type = item.get('work_type', 'execute')
         if work_type not in ('execute', 'manage', 'research', 'verify', 'review'):
             raise ValueError('Unknown author work type (observe is reserved for the harness).')
-        units.append({"work_type": work_type, "id": _text(item.get("id"), "unit id", _MAX_ID),
+        artifacts = list(_paths(item.get('artifacts')))
+        units.append({**({'artifacts': artifacts} if artifacts else {}), "work_type": work_type, "id": _text(item.get("id"), "unit id", _MAX_ID),
                       "task": _text(item.get("task"), "task", 2000), "basis": _text(item.get("basis"), "basis", 1000),
                       "acceptance": _text(item.get("acceptance"), "acceptance", 2000), "paths": list(_paths(item.get("paths"))),
                       "deps": list(_deps(item.get("deps"))), "expert": _text(item.get("expert", ""), "expert", 128, required=False),

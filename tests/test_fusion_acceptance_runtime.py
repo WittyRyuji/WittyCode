@@ -17,8 +17,9 @@ from tests.chatgpt_support import finish_turn
 from tests.fake_responses import call, say
 from tests.fakes import until
 from tests.fusion_acp_support import make_guarded_engine
+from tests.test_fusion_debate_runtime import _declare
 from tests.test_fusion_identity_runtime import DEVIN, LIGHT, WORKER, _brief, _fusion, _gates, _identity_folder, _output, _turn
-from tests.test_fusion_route_runtime import ROUTE_GATES, _edit, _report, _route
+from tests.test_fusion_route_runtime import ROUTE_GATES, UNIT_GATES, _edit, _report, _route
 
 GATES = (*ROUTE_GATES, "acceptance")
 pytestmark = pytest.mark.fusion_gates("drive", "brief", "report", "route", "acceptance")
@@ -28,6 +29,11 @@ def _delegate(identity="Coder", *, call_id="delegate", **kwargs):
     return call("delegate_task", _brief(identity, **kwargs), call_id=call_id)
 
 
+def _unit_delegate(*, call_id="unit", **overrides):
+    task = {"task": "Count the stock.", "paths": [], "acceptance": "Count confirmed.", **overrides}
+    return call("delegate_task", task, call_id=call_id)
+
+
 def _verdict(main):
     drive = main._fusion.drive
     verdict, = [item.record for item in drive.candidates(shared=False, retention=Retention()) if item.record.kind == "verdict"]
@@ -35,8 +41,9 @@ def _verdict(main):
 
 
 def _continuations(main):
+    prefixes = ("Fusion verification is incomplete.", "Frozen unit checks are incomplete.", "The original user task is not complete.")
     return [block["text"] for item in main.saved.items if item.get("role") == "developer" and isinstance(item.get("content"), list)
-            for block in item["content"] if block.get("text", "").startswith("Fusion verification is incomplete.")]
+            for block in item["content"] if block.get("text", "").startswith(prefixes)]
 
 
 def _notices(main):
@@ -47,33 +54,55 @@ def _notices(main):
 @pytest.mark.parametrize("verify", [True, False])
 def test_missing_runner_continues_once_within_the_same_user_turn(tmp_path, verify):
     async def go():
-        async with _fusion(tmp_path, active=GATES) as (main, fake):
-            continuation = [_delegate("Runner", call_id="verify"), _passed_runner_report()] if verify else []
-            await _turn(main, fake, _route(), _delegate(), _report(), say("First answer."), *continuation, say("Final answer."))
-            assert len(main.saved.turns) == 1 and len(fake.requests) == (7 if verify else 5)
-            message, = _continuations(main)
-            assert "Missing checks: runner" in message and "self_check" in message and "Do not report completion" in message
-            assert message in str(fake.requests[4]["input"])
+        async with _fusion(tmp_path, active=(*UNIT_GATES, "drive")) as (main, fake):
+            runner = _report(evidence=["Independent count confirmed."]) if verify else _report("blocked")
+            first = [say("Initial answer.")] if not verify else []
+            await _turn(main, fake, _declare(), _unit_delegate(), _report(evidence=["Author counted four."]), runner,
+                        *first, say("Final answer."))
+            assert len(main.saved.turns) == 1 and len(fake.requests) == (5 if verify else 6)
+
+            plan, = main._fusion.registry.plans.values()
+            case = plan["cases"]["task"]
+            assert [row["stage"] for row in case["history"]] == ["worker", "runner"]
+            if verify:
+                assert case["next"] == "done" and set(case["receipts"]) == {"worker", "runner"}
+            else:
+                assert case["next"] == "runner" and set(case["receipts"]) == {"worker"} and case["paused"] == "blocked"
+
+            continuations = _continuations(main)
+            if verify:
+                assert not continuations
+            else:
+                message, = continuations
+                assert message.startswith("The original user task is not complete.") and "task" in message
+                assert "Missing checks: runner" not in message and "self_check" not in message
+                assert message in str(fake.requests[-1]["input"])
+
             verdict = _verdict(main)
             assert verdict["status"] == ("verified" if verify else "unverified")
-            assert verdict["checks"] == (["runner"] if verify else [])
-            assert verdict["missing"] == ([] if verify else ["runner"])
+            assert verdict["unit_plan"] is True
+            assert verdict["checks"] == (["task v1"] if verify else [])
+            assert verdict["missing"] == ([] if verify else ["task"])
             assert len(_notices(main)) == (0 if verify else 1)
             assert ("本轮工作未验证" in main.saved.turns[-1].note) is (not verify)
-            if not verify:
-                # The answer is not the program verdict; both are visible and survive reopening.
-                assert main.transcript.turns[-1].fusion_outcome == 'unverified'
-                assert [b.text for b in main.transcript.turns[-1].blocks if isinstance(b, TextBlockView)] == ['First answer.', 'Final answer.']
-                await main.close()
-                reopened = await main.manager.open_saved(main.project, main.session_id)
-                try:
-                    rebuilt = reopened.transcript.turns[-1]
-                    unverified = [b for b in rebuilt.blocks if isinstance(b, NoticeBlock) and "本轮工作未验证" in b.text]
-                    assert len(unverified) == 1
-                    assert [b.text for b in rebuilt.blocks if isinstance(b, TextBlockView)] == ['First answer.', 'Final answer.']
-                    assert rebuilt.fusion_outcome == 'unverified'
-                finally:
-                    await reopened.close()
+            assert ("本轮工作已验证" in main.saved.turns[-1].note) is verify
+
+            # The answer is not the program verdict; both are visible and survive reopening.
+            expected = ["Final answer."] if verify else ["Initial answer.", "Final answer."]
+            outcome = "verified" if verify else "unverified"
+            assert main.transcript.turns[-1].fusion_outcome == outcome
+            assert [b.text for b in main.transcript.turns[-1].blocks if isinstance(b, TextBlockView)] == expected
+            await main.close()
+            reopened = await main.manager.open_saved(main.project, main.session_id)
+            try:
+                rebuilt = reopened.transcript.turns[-1]
+                unverified = [b for b in rebuilt.blocks if isinstance(b, NoticeBlock) and "本轮工作未验证" in b.text]
+                verified = [b for b in rebuilt.blocks if isinstance(b, NoticeBlock) and "本轮工作已验证" in b.text]
+                assert len(unverified) == (0 if verify else 1) and len(verified) == (1 if verify else 0)
+                assert [b.text for b in rebuilt.blocks if isinstance(b, TextBlockView)] == expected
+                assert rebuilt.fusion_outcome == outcome
+            finally:
+                await reopened.close()
     asyncio.run(go())
 
 

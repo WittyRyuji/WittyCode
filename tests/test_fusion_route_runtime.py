@@ -7,12 +7,13 @@ import pytest
 
 from desktop.core.fusion.acp import AcpRun
 from desktop.core.fusion.drive.retention import Retention
-from desktop.core.fusion.protocol import ROUTE_DECLARATION, route_refusal
+from desktop.core.fusion.protocol import UNIT_ROUTE, route_refusal
 from desktop.core.viewmodel import turn_json
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import call, say, usage
 from tests.fakes import until
+from tests.test_fusion_debate_runtime import _declare
 from tests.fusion_acp_support import make_guarded_engine
 from tests.test_fusion_identity_runtime import DEVIN, LEGACY, LIGHT, WORKER, _brief, _fusion, _gates, _identity_folder, _manual_steps, _output, _turn
 
@@ -39,9 +40,9 @@ def _delegate(call_id="delegate", **kwargs):
 @pytest.mark.parametrize("accepts_prompt", [True, False])
 def test_dispatch_feedback_requires_a_child_prompt_and_reopens_in_order(tmp_path, monkeypatch, accepts_prompt):
     async def go():
-        async with _fusion(tmp_path, active=(*ROUTE_GATES, "v3")) as (main, fake):
+        async with _fusion(tmp_path, active=UNIT_GATES) as (main, fake):
             expected_opening = "I’ll check the inventory totals."
-            expected_dispatch = "Coder-Inventory"
+            expected_dispatch = "Coder-task"
             if not accepts_prompt:
                 send = type(main).send_prompt
 
@@ -51,10 +52,12 @@ def test_dispatch_feedback_requires_a_child_prompt_and_reopens_in_order(tmp_path
                 monkeypatch.setattr(type(main), "send_prompt", refuse_child)
             declare = call("declare_topic", {"kind": "simple", "intent": "execute", "topic": "Check the stock",
                                             "next_step": expected_opening})
-            research = dict(read_only=True, paths=[])
-            responses = [declare, _delegate("refused-write"), _delegate("research", **research)]
+            research = {"task": "Count the stock.", "paths": [], "acceptance": "Count confirmed."}
+            responses = [declare, _delegate("refused-write"), call("delegate_task", research, call_id="research")]
             if accepts_prompt:
-                responses += [[("hold", "worker"), *_report()], _delegate("again", **research), _report()]
+                responses += [[("hold", "worker"), *_report(evidence=["count"])], _report(evidence=["check"])]
+            if not accepts_prompt:
+                responses.append(say('Pending inspection.'))  # The one diagnostic pass precedes the final answer.
             fake.script(*responses, say("Reviewed."))
             assert main.send_prompt("Check the inventory.")
             if accepts_prompt:
@@ -65,17 +68,18 @@ def test_dispatch_feedback_requires_a_child_prompt_and_reopens_in_order(tmp_path
                 assert not any(b["kind"] == "text" for b in running["blocks"])
                 fake.release("worker")
             await finish_turn(main)
-            assert "route" in _output(main, "refused-write")
-            assert ("[done]" if accepts_prompt else "not ready") in _output(main, "research")
-            assert len(fake.requests) == (7 if accepts_prompt else 4)
+            assert "Legacy" in _output(main, "refused-write")
+            assert ("next=done" if accepts_prompt else "interrupted") in _output(main, "research")
+            assert len(fake.requests) == (6 if accepts_prompt else 5)
             assert all('已交给' not in json.dumps(request, ensure_ascii=False) for request in fake.requests)
-            expected = {"opening": expected_opening, "dispatches": [expected_dispatch] if accepts_prompt else []}
+            expected = {"opening": expected_opening, "dispatches": [expected_dispatch, "Runner-task"] if accepts_prompt else []}
 
             def shown(controller):
                 turn = turn_json(controller.transcript.turns[-1])
                 blocks = turn["blocks"]
-                assert blocks[0]["kind"] == "user" and blocks[-1]["markdown"] == "Reviewed."
-                assert not any(b["kind"] == "notice" for b in blocks)
+                assert blocks[0]['kind'] == 'user'
+                assert [b['markdown'] for b in blocks if b['kind'] == 'text'][-1] == 'Reviewed.'
+                assert not any('已交给' in str(b) for b in blocks if b['kind'] == 'notice')
                 return turn["fusionFeedback"]
 
             assert shown(main) == expected
@@ -90,92 +94,83 @@ def test_dispatch_feedback_requires_a_child_prompt_and_reopens_in_order(tmp_path
 
 def test_route_blocks_writes_before_routing_but_not_reads_or_research(tmp_path):
     async def go():
-        async with _fusion(tmp_path, active=ROUTE_GATES) as (main, fake):
+        async with _fusion(tmp_path, active=UNIT_GATES) as (main, fake):
             (main.project / "stock.txt").write_text("4 parts", encoding="utf-8")
-            await _turn(main, fake, _edit(), call("shell", {"command": "New-Item shell-marker.txt"}, call_id="shell"),
+            await _turn(main, fake, _declare(), _edit(), call("shell", {"command": "New-Item shell-marker.txt"}, call_id="shell"),
                         call("shell", {"command": "Get-Location"}, call_id="location"),
                         call("read_file", {"file_path": "stock.txt"}, call_id="read"), _delegate(),
                         _delegate("malformed-budget", budget=None),
-                        _delegate("research", read_only=True, paths=[]), _report(), say("Reviewed."))
-            for ident in ("edit", "shell", "delegate", "malformed-budget"):
+                        call("delegate_task", {"task": "Research.", "paths": [], "acceptance": "Check count."}, call_id="research"),
+                        _report(evidence=["count"]), _report(evidence=["checked"]), say("Reviewed."))
+            for ident in ("edit", "shell"):
                 assert route_refusal(None, "edit") in _output(main, ident)
             assert "Refused" not in _output(main, "location") and "4 parts" in _output(main, "read")
-            assert "Coder-Inventory [done]" in _output(main, "research")
+            assert "next=done" in _output(main, "research") and "Legacy" in _output(main, "malformed-budget")
             assert not (main.project / "marker.txt").exists() and not (main.project / "shell-marker.txt").exists()
-            assert next(item for item in fake.requests[0]["tools"] if item["name"] == "submit_route")["parameters"] == ROUTE_DECLARATION["parameters"]
+            assert next(item for item in fake.requests[0]["tools"] if item["name"] == "submit_route")["parameters"] == UNIT_ROUTE["parameters"]
             assert "submit_route" not in {item["name"] for item in fake.requests[-2]["tools"]}
     asyncio.run(go())
 
 
 @pytest.mark.parametrize("destination", ["self", "coder", "split"])
-def test_destinations_enforce_edits_commands_and_distinct_workstreams(tmp_path, destination):
+def test_legacy_destinations_cannot_authorize_edits_or_dispatch(tmp_path, destination):
     async def go():
-        async with _fusion(tmp_path, active=ROUTE_GATES) as (main, fake):
-            replies = [_route(destination), _edit(), call("shell", {"command": "New-Item check.txt"}, call_id="check"), _delegate()]
-            if destination != "self":
-                replies += [_report(), _delegate("again"), _report(), _delegate("other", workstream="Shipping", paths=["shipping.txt"])]
-                if destination == "split":
-                    replies.append(_report())
-            await _turn(main, fake, *replies, say("Reviewed."))
-            assert (main.project / "check.txt").exists()
-            if destination == "self":
-                assert (main.project / "marker.txt").exists() and "assigns writes to you" in _output(main, "delegate")
-                assert not main.agents
-            else:
-                assert not (main.project / "marker.txt").exists() and route_refusal(main._fusion.route_turn.route, "edit") in _output(main, "edit")
-                assert "[done]" in _output(main, "again")
-                assert len(main.agents) == (1 if destination == "coder" else 2)
-                assert ("one write workstream" if destination == "coder" else "Coder-Shipping [done]") in _output(main, "other")
+        async with _fusion(tmp_path, active=UNIT_GATES) as (main, fake):
+            await _turn(main, fake, _declare(), _route(destination), _edit(),
+                        call('shell', {'command': 'New-Item check.txt'}, call_id='check'), _delegate(), say('Refused.'))
+            assert 'Legacy routes cannot execute' in _output(main, 'route')
+            assert not (main.project / 'marker.txt').exists() and not (main.project / 'check.txt').exists()
+            assert not main.agents
     asyncio.run(go())
 
 
 def test_route_resets_next_turn_and_plan_refusal_precedes_it(tmp_path):
     async def go():
-        async with _fusion(tmp_path, active=ROUTE_GATES) as (main, fake):
-            await _turn(main, fake, _route("self"), say("Routed."))
-            await _turn(main, fake, _edit(), say("Needs routing."))
+        async with _fusion(tmp_path, active=UNIT_GATES) as (main, fake):
+            await _turn(main, fake, _declare(), call("submit_route", {}), say("Routed."))
+            await _turn(main, fake, _declare(), _edit(), say("Needs routing."))
             assert "submit a route first" in _output(main, "edit")
             main.mode = "spec"
             await _turn(main, fake, _edit("plan-edit"), _delegate("plan-delegate"), say("Planning."))
-            assert all("Plan mode is on" in _output(main, ident) for ident in ("plan-edit", "plan-delegate"))
+            assert "Refused" in _output(main, "plan-edit") and not main.agents
             assert not (main.project / "marker.txt").exists()
     asyncio.run(go())
 
 
 def test_approved_plan_is_a_route_and_is_recorded(tmp_path):
     async def go():
-        async with _fusion(tmp_path, active=ROUTE_GATES) as (main, fake):
-            main.saved.plan = {"id": "plan", "status": "approved", "text": "Check and repair inventory."}
-            await _turn(main, fake, _edit(), _delegate(), _report(), say("Reviewed."))
-            assert (main.project / "marker.txt").exists() and "[done]" in _output(main, "delegate")
-            turn = main._fusion.route_turn
-            assert turn.from_plan and turn.route.verification == "runner"
+        async with _fusion(tmp_path, active=(*UNIT_GATES, 'drive')) as (main, fake):
+            main.mode = 'spec'
+            await _turn(main, fake, _declare('simple', 'plan'), call('submit_work_plan', {'data': {'units': []}}),
+                        call('submit_plan', {'plan': 'Check and repair inventory.'}))
+            fake.script(_edit(), say('Reviewed.'))
+            assert main.approve_plan(main.saved.plan['id'])
+            await finish_turn(main)
+            assert (main.project / 'marker.txt').is_file() and not main.agents
+            assert main._fusion.route_turn.from_plan and main._fusion.route_turn.route.destination == 'self'
             drive = main._fusion.drive
             route, = [candidate.record for candidate in drive.candidates(shared=False, retention=Retention()) if candidate.record.kind == "route"]
-            assert "approved plan" in route.summary and json.loads(drive.read(route.pointers[0]))["source"] == "plan"
+            assert "self" in route.summary and json.loads(drive.read(route.pointers[0]))["source"] == "plan"
     asyncio.run(go())
 
 
 @pytest.mark.parametrize("over_budget", [False, True])
-def test_next_reroute_counts_once_and_survives_reopening(tmp_path, over_budget):
+def test_reroute_cannot_replace_a_paused_frozen_unit_after_reopening(tmp_path, over_budget):
     async def go():
-        async with _fusion(tmp_path, active=ROUTE_GATES) as (main, fake):
+        async with _fusion(tmp_path, active=UNIT_GATES) as (main, fake):
             if over_budget:
                 _manual_steps(main)
-            delegate = _delegate(budget={"steps": 1}) if over_budget else _delegate()
-            worker = call("list_dir", {"directory_path": "."}) if over_budget else _report("blocked")
-            await _turn(main, fake, _route(), delegate, worker,
-                        _route("split", reason="The expert needed a different split.", call_id="reroute"),
-                        _route("split", reason="The final route.", call_id="same-turn"), say("Reassessed."))
-            assert main._fusion.registry.misroutes == 1
-            assert main.manager.sessions.load(main.session_id).fusion["misroutes"] == 1
-            drive = main._fusion.drive
-            route, = [candidate.record for candidate in drive.candidates(shared=False, retention=Retention()) if candidate.record.kind == "route"]
-            assert route.summary == "split [runner]: The final route."
-            assert json.loads(drive.read(route.pointers[0]))["source"] == "submitted"
+            delegate = call('delegate_task', {'task': 'Count.', 'paths': [], 'acceptance': 'Count reported.'})
+            worker = call('list_dir', {'directory_path': '.'}) if over_budget else _report('blocked')
+            await _turn(main, fake, _declare(), delegate, worker,
+                        _route('split', call_id='reroute'), say('Paused.'))
+            assert 'supplies the whole route' in _output(main, 'reroute')
+            rt = main._fusion
+            key, = rt.registry.plans
+            assert rt.registry.plans[key]['cases']['task']['next'] == 'worker'
             await main.close()
             reopened = await main.manager.open_saved(main.project, main.session_id)
-            assert reopened._fusion.registry.misroutes == 1
+            assert list(reopened._fusion.registry.plans) == [key] and reopened._fusion.registry.calls == 1
     asyncio.run(go())
 
 
@@ -185,21 +180,23 @@ def test_gate_off_and_legacy_writing_delegation(tmp_path, enabled):
         active = ("route",) if enabled else ()
         async with _fusion(tmp_path, active=active) as (main, fake):
             legacy = call("delegate_task", LEGACY, call_id="legacy")
-            await _turn(main, fake, _edit(), legacy, *([] if enabled else [say("Legacy report.")]), say("Reviewed."))
+            await _turn(main, fake, _edit(), legacy, say("Reviewed."))
             assert ("submit_route" in {item["name"] for item in fake.requests[0]["tools"]}) == enabled
-            assert (main.project / "marker.txt").exists() != enabled
-            assert ("submit a route first" if enabled else "Legacy report.") in _output(main, "legacy")
+            assert not (main.project / "marker.txt").exists() and not main.agents
+            assert "no tool named" in _output(main, "legacy")
     asyncio.run(go())
 
 
 def test_devin_main_receives_route_schema_and_cannot_edit_before_routing(tmp_path, monkeypatch):
     original = AcpRun.dispatch
-    manifests = []
+    manifests, write_results = [], []
 
     async def observe(self, method, params):
         result = await original(self, method, params)
         if method == "tools/list":
             manifests.append(result["tools"])
+        elif method == 'tools/call' and params.get('name') == 'create_file':
+            write_results.append(result)
         return result
 
     monkeypatch.setattr(AcpRun, "dispatch", observe)
@@ -210,17 +207,17 @@ def test_devin_main_receives_route_schema_and_cannot_edit_before_routing(tmp_pat
         core, _, _, _, _ = await ready_core(tmp_path, devin_engine=harness.engine)
         try:
             await until(lambda: any(item["source"] == "devin" for item in core.catalog.models), timeout=20)
-            core.settings.fusion_gates = _gates(*ROUTE_GATES)
+            core.settings.fusion_gates = _gates(*UNIT_GATES)
             core.settings.fusion_main, core.settings.fusion_workers, core.settings.fusion_light = DEVIN, [WORKER], LIGHT
             project = tmp_path / "proj"
             cid = (await core.call("session.new", {"projectId": str(project), "fusion": True, "autonomy": "full"}))["id"]
             main = core._by_cid[cid].controller
             assert main.send_prompt("[fusion-write] Check inventory.")
             await finish_turn(main)
-            assert any(item["name"] == "submit_route" and item["inputSchema"] == ROUTE_DECLARATION["parameters"]
+            assert any(item["name"] == "submit_route" and item["inputSchema"] == UNIT_ROUTE["parameters"]
                        for manifest in manifests for item in manifest)
             assert not (project / "marker.txt").exists()
-            assert any("submit a route first" in item.get("output", "") for item in main.saved.items)
+            assert any('declare_topic' in str(result) for result in write_results), (write_results, main.saved.items)
         finally:
             await core.shutdown()
     asyncio.run(go())
@@ -260,21 +257,19 @@ def test_fact_plan_approval_restart_and_unit_tool_roundtrip(tmp_path):
             await manager.close(main)
             manager.settings.fusion_gates['unit_plan'] = False  # Admission changes, the already compiled format does not.
             main = await manager.open_saved(project, session)
-            assert not main._fusion.unit_enabled
+            assert main._fusion.unit_enabled  # Changing the obsolete toggle cannot revive legacy dispatch.
             fake.script(call('submit_route', {'destination': 'self'}, call_id='swap'),
                         call('delegate_task', {'unit': 'stock', 'model': LIGHT}, call_id='wrong'),
                         call('delegate_task', {'unit': 'stock'}, call_id='worker'), _edit('outside'),
-                        _report(evidence=['Inspected stock.txt: four.']),
-                        call('delegate_task', {'unit': 'stock'}, call_id='runner'),
+                        _write('stock.txt', 'delivery'), _report(evidence=['Inspected stock.txt: four.']),
                         call('read_output', {'reference': 'o-' + hashlib.sha256(b'Count equals four.').hexdigest()}, call_id='expand'),
                         _report(evidence=['Stock fixture returns four.']),
-                        call('delegate_task', {'unit': 'stock'}, call_id='qs'), _report(evidence=['Checked the boundary case.']),
+                        _report(evidence=['Checked the boundary case.']),
                         say('Verified.'))
             assert main.approve_plan(main.saved.plan['id'])
             await finish_turn(main)
             assert 'supplies the whole route' in _output(main, 'swap') and 'only a frozen unit' in _output(main, 'wrong')
-            assert 'next=runner' in _output(main, 'worker'), _output(main, 'worker')
-            assert 'next=review' in _output(main, 'runner') and 'next=done' in _output(main, 'qs')
+            assert 'next=done' in _output(main, 'worker'), _output(main, 'worker')
             plan = main._fusion.registry.plans[key]
             assert main._fusion.registry.policy.preference == 99 and plan['spec']['units']['stock']['facts']['N'] == 25
             case = plan['cases']['stock']
@@ -340,10 +335,12 @@ def test_frozen_packet_read_output_bridges_only_bound_evidence(tmp_path):
 
             private_report = call('submit_report', {'status': 'done', 'summary': 'Counted the file.', 'evidence': ['Four rows.'],
                                                     'notes': ['Private author notes.'], 'ratings': []})
-            fake.script(dispatch('author-v1'), private_report, dispatch(), read_index('P7'), read_detail('author-v1'),
-                        _report('concerns', evidence=['One duplicated row.']), dispatch(resume=True), read_index('P8'),
-                        read_detail('finding-v1'), _report(evidence=['Removed duplicate.']), dispatch(), _report(evidence=['Three unique rows.']),
-                        dispatch(), read_index('P7'), read_detail('runner-v2'), read_wrong_author(),
+            fake.script(dispatch('author-v1'), _write('stock.txt', 'write'), private_report, read_index('P7'), read_detail('author-v1'),
+                        _report('concerns', evidence=['One duplicated row.']), read_index('P8'), read_detail('finding-v1'),
+                        call('read_file', {'file_path': 'stock.txt'}),
+                        call('edit_file', {'file_path': 'stock.txt', 'old_str': 'route test', 'new_str': 'three'}, call_id='repair-write'),
+                        _report(evidence=['Removed duplicate.']), _report(evidence=['Three unique rows.']),
+                        read_index('P7'), read_detail('runner-v2'), read_wrong_author(),
                         call('read_output', {'reference': unrelated}, call_id='wrong-parent'), _report(evidence=['Sample passed.']), say('Checked.'))
             assert main.approve_plan(main.saved.plan['id'])
             await finish_turn(main)
@@ -355,7 +352,7 @@ def test_frozen_packet_read_output_bridges_only_bound_evidence(tmp_path):
             assert 'Three unique rows.' in _output(qs, 'detail') and 'Removed duplicate.' not in _output(qs, 'index')
             assert all('unavailable' in _output(qs, ident) for ident in ('wrong-parent', 'wrong-stage'))
             assert all(json.loads(main._outputs.read(ref))['plan'] == key for ref in pointers.values())
-            raw = re.search(r'read_output\((o-[0-9a-f]{64})\)', _output(main, 'author-v1'))[1]
+            raw = case['history'][0]['detail']
             assert 'Private author notes.' in main._outputs.read(raw)
             with pytest.raises(ToolError, match='unavailable'):
                 runner._outputs.read(raw)
@@ -380,7 +377,11 @@ def test_frozen_packet_unavailable_source_does_not_dispatch_checker(tmp_path, da
                 return read(ref)
             monkeypatch.setattr(store, 'read', tracked)
 
-            def break_and_dispatch():
+            build = main._fusion._unit_pack
+
+            def damaged_pack(child, profile, brief, key, plan, current, stage, hooks, sources):
+                if stage != 'runner':
+                    return build(child, profile, brief, key, plan, current, stage, hooks, sources)
                 receipt = case['receipts']['worker']
                 path = store.root / (receipt['detail'] + '.txt')  # Only this test's newly issued credential.
                 if damage == 'substitution':
@@ -393,10 +394,11 @@ def test_frozen_packet_unavailable_source_does_not_dispatch_checker(tmp_path, da
                     path.unlink()
                 else:
                     path.write_bytes(b'changed')
-                yield from call('delegate_task', {'unit': 'stock'}, call_id='check')
+                return build(child, profile, brief, key, plan, current, stage, hooks, sources)
 
-            fake.script(call('delegate_task', {'unit': 'stock'}), _report(evidence=['Checked rows.']),
-                        break_and_dispatch(), say('Evidence unavailable.'), say('Stopped.'))
+            monkeypatch.setattr(main._fusion, '_unit_pack', damaged_pack)
+            fake.script(call('delegate_task', {'unit': 'stock'}), _write('stock.txt', 'delivery'), _report(evidence=['Checked rows.']),
+                        say('Evidence unavailable.'), say('Stopped.'))
             assert main.approve_plan(main.saved.plan['id'])
             await finish_turn(main)
             assert case['next'] == 'runner' and case['paused'] and 'runner' not in case['receipts']
@@ -436,18 +438,19 @@ def test_units_bind_ranked_pool_and_versioned_author_through_repair(tmp_path):
             catalog.update(author.stable_id, markdown='---\n---\nNew version should not run.')
             catalog.set_enabled(author.stable_id, False)
             proof = lambda label: _report(evidence=[label])
-            fake.script(dispatch('doc', 'early'), dispatch('stock', 'first'), proof('checked file'),
-                        dispatch('stock', 'run'), _report(),
+            fake.script(dispatch('doc', 'early'), dispatch('stock', 'first'), _write('stock.txt', 'delivery'), proof('checked file'),
+                        _report(),
                         call('shell', {'command': 'New-Item blocked-check.txt'}, call_id='no-rerun'),
                         _report('concerns', evidence=['count mismatch'], used=usage(97, 13, 7)),
-                        dispatch('stock', 'no-resume'), dispatch('stock', 'repair', True), proof('fixed count'),
-                        dispatch('stock', 'rerun'), proof('rerun passed'), dispatch('stock', 'review'), proof('sample passed'),
-                        dispatch('doc', 'doc'), proof('notes updated'), dispatch('doc', 'doc-run'), proof('notes checked'), say('Verified.'))
+                        call('read_file', {'file_path': 'stock.txt'}),
+                        call('edit_file', {'file_path': 'stock.txt', 'old_str': 'route test', 'new_str': 'four'}, call_id='repair-write'), proof('fixed count'),
+                        proof('rerun passed'), proof('sample passed'), dispatch('doc', 'doc'), _write('doc.txt', 'document'),
+                        proof('notes updated'), proof('notes checked'), say('Verified.'))
             assert main.approve_plan(main.saved.plan['id'])
             await finish_turn(main)
             assert 'unverified dependencies' in _output(main, 'early')
-            assert 'repair' in _output(main, 'run') and 'explicit resume' in _output(main, 'no-resume')
-            assert 'next=done' in _output(main, 'doc-run'), _output(main, 'doc-run')
+            assert 'next=done' in _output(main, 'first'), _output(main, 'first')
+            assert 'next=done' in _output(main, 'doc'), _output(main, 'doc')
             plan = rt.registry.plans[key]
             unit, case = plan['spec']['units']['stock'], plan['cases']['stock']
             assert case['revision'] == 2 and case['attempts'] == {'worker': 2, 'runner': 3, 'review': 1}
@@ -481,9 +484,9 @@ def test_units_bind_ranked_pool_and_versioned_author_through_repair(tmp_path):
             assert groups['planning']['calls'] == 2 and groups['planning']['tokens'] == {'input': 170, 'output': 41, 'cacheRead': 4}
             assert groups['exception']['kinds'] == {'diagnosis': 1, 'supplement': 1}
             assert groups['exception']['calls'] == 2 and groups['exception']['tokens'] == {'input': 210, 'output': 43, 'cacheRead': 7}
-            assert groups['alignment']['kinds'] == {'finding': 1, 'repair': 1} and groups['alignment']['calls'] == 1
+            assert groups['alignment']['kinds'] == {'finding': 1, 'repair': 1} and groups['alignment']['calls'] == 3
             assert groups['review']['kinds'] == {'runner': 3, 'review': 1} and groups['review']['calls'] == 4
-            assert groups['execution']['calls'] == 2
+            assert groups['execution']['calls'] == 4  # Both authors wrote, then reported.
             # Being the first (authorized) pool member is not a substitute for being the selected member.
             next(a for a in saved['agents'] if a['id'] == worker.record.id)['model'] = WORKER
             with pytest.raises(FusionError):
@@ -492,7 +495,7 @@ def test_units_bind_ranked_pool_and_versioned_author_through_repair(tmp_path):
 
 
 @pytest.mark.fusion_gates
-def test_default_gates_keep_simple_execute_and_legacy_approved_tools(tmp_path):
+def test_default_gates_keep_simple_self_route_but_old_approval_cannot_execute(tmp_path):
     from tests.test_fusion_debate_runtime import _declare, _plan
 
     async def go():
@@ -500,21 +503,23 @@ def test_default_gates_keep_simple_execute_and_legacy_approved_tools(tmp_path):
             settings = main.manager.settings
             settings.fusion_gates = {}  # Production defaults, including the new format.
             assert main._fusion.unit_enabled
-            await _turn(main, fake, _declare(), _route('self', 'self_check'), _edit('simple'), say('Done.'))
+            await _turn(main, fake, _declare(), call('submit_route', {}), _edit('simple'), say('Done.'))
             assert (main.project / 'marker.txt').exists() and not main._fusion.registry.plans
             settings.fusion_gates = {'unit_plan': False}
             main.mode = 'spec'
             await _turn(main, fake, _declare('simple', 'plan'),
                         call('submit_work_plan', {'data': _plan('direct')}, call_id='old'),
                         call('submit_plan', {'plan': 'Inspect inventory.'}))
-            assert 'validated' in _output(main, 'old') and not main._fusion.registry.plans
+            assert 'refused' in _output(main, 'old').lower() and not main._fusion.registry.plans
+            main.saved.plan = {'id': 'old-plan', 'status': 'pending', 'text': 'Inspect inventory.'}
+            main.saved.origin['fusionWorkPlan'] = {'plan': 'old-plan', 'workplan': _plan('direct')}
             settings.fusion_gates.clear()
-            fake.script(_route('self', 'self_check'), _write('approved.txt', 'approved'), say('Done.'))
-            assert main.approve_plan(main.saved.plan['id'])
+            fake.script(call('submit_route', {}), _write('approved.txt', 'approved'), say('No execution.'))
+            assert main.approve_plan('old-plan')
             await finish_turn(main)
-            assert (main.project / 'approved.txt').exists()
+            assert not (main.project / 'approved.txt').exists() and not main.agents
             manifest = {t['name']: t['parameters'] for t in fake.requests[-1]['tools']}
-            assert 'workstream' in manifest['delegate_task']['properties'] and 'items' in manifest['submit_route']['properties']
+            assert 'delegate_task' not in manifest and not manifest['submit_route']['properties']
     asyncio.run(go())
 
 
@@ -525,19 +530,31 @@ def test_new_plan_with_production_gate_defaults_uses_frozen_delegations(tmp_path
     async def go():
         async with _fusion(tmp_path) as (main, fake):
             main.manager.settings.fusion_gates = {}
+            catalog = main._fusion.catalog
+            names = ('Coder', 'Runner', 'QualitySampler')
+            for name in names:
+                catalog.update(name, name=f'{name} one', markdown=f'---\n---\nFrozen {name} instructions.')
             main.mode = 'spec'
             await _turn(main, fake, _declare('simple', 'plan'),
                         call('submit_work_plan', {'data': {'units': [_unit(paths=[])]}}, call_id='new'),
                         call('submit_plan', {'plan': 'Audit the inventory without changing it.'}))
-            assert 'worker=Coder@' in _output(main, 'new')
+            assert 'worker=Coder@1' in _output(main, 'new')
+            for name in names:
+                catalog.update(name, name=f'{name} two', markdown=f'---\n---\nLatest {name} instructions.')
             run = lambda i: call('delegate_task', {'unit': 'stock'}, call_id=i)
-            fake.script(run('author'), _report(evidence=['Inspected count.']), run('runner'), _report(evidence=['Checked arithmetic.']),
-                        run('review'), _report(evidence=['Sampled zero count.']), say('Verified.'), say('Verified and reported.'))
+            batch = call('delegate_tasks', {'tasks': [{'unit': 'stock'}]}, call_id='author')
+            fake.script(batch, _report(evidence=['Inspected count.']), _report(evidence=['Checked arithmetic.']),
+                        _report(evidence=['Sampled zero count.']), say('Verified.'))
             assert main.approve_plan(main.saved.plan['id'])
             await finish_turn(main)
             key, = main._fusion.registry.plans
             assert main._fusion.registry.plans[key]['cases']['stock']['next'] == 'done', _output(main, 'author')
             assert all(v.record.plan == key for v in main.agents.values()) and main._fusion.registry.calls == 3
+            for agent in main.agents.values():
+                name = agent.record.identity
+                assert name in names and agent.record.display_name == f'{name} one'
+                assert f'Frozen {name} instructions.' in str(agent.controller.saved.items)
+                assert f'Latest {name} instructions.' not in str(agent.controller.saved.items)
     asyncio.run(go())
 
 
@@ -626,8 +643,9 @@ def test_frozen_limits_and_interruption_never_blindly_replay(tmp_path, mode, mon
                 monkeypatch.setattr(main._outputs, 'read', inaccessible)
                 actions.append(dispatch('approved', resume=True))
             if mode == 'progress':
-                actions.extend([dispatch('approved', resume=True), _report(evidence=['Stock file contains Four.']),
-                                dispatch('check'), _report(evidence=['Count checked.'])])
+                actions.extend([dispatch('approved', resume=True),
+                                call('edit_file', {'file_path': 'stock.txt', 'old_str': 'Four', 'new_str': '4'}),
+                                _report(evidence=['Stock file corrected to 4.']), _report(evidence=['Count checked.'])])
             fake.script(*actions, say('Reviewed.'), say('Pending work acknowledged.'))
             assert main.approve_plan(main.saved.plan['id'])
             await finish_turn(main)
@@ -682,8 +700,8 @@ def test_frozen_metrics_distinguish_missing_usage_mixed_planning_and_local_zero(
             assert planning['knownTokens'] == {'input': 60, 'output': 16, 'cacheRead': 20}
             no_bill = _report(evidence=['Count confirmed.'])
             del no_bill[-1]['response']['usage']
-            fake.script(call('delegate_task', {'unit': 'stock'}), call('list_dir', {'directory_path': '.'}, used=usage(95, 6, 5)),
-                        no_bill, call('delegate_task', {'unit': 'stock'}), _report(evidence=['Count tested.']), say('Checked.'))
+            fake.script(call('delegate_task', {'unit': 'stock'}), call('create_file', {'file_path': 'stock.txt', 'content': '4'}, used=usage(95, 6, 5)),
+                        no_bill, _report(evidence=['Count tested.']), say('Checked.'))
             assert main.approve_plan(main.saved.plan['id'])
             await finish_turn(main)
             groups = rt.metrics_summary()['frozen_units']['groups']
@@ -764,26 +782,31 @@ def _write(name, call_id):
 def test_more_than_two_edits_of_its_own_must_go_to_a_coder(tmp_path):
     # A hard rule from the user after a real model kept a multi-step change for itself by calling it small.
     async def go():
-        async with _fusion(tmp_path, active=ROUTE_GATES) as (main, fake):
+        async with _fusion(tmp_path, active=UNIT_GATES) as (main, fake):
             missed = call("edit_file", {"file_path": "a.txt", "old_str": "absent text", "new_str": "never written"}, call_id="failed")
-            await _turn(main, fake, _route("self", "self_check"), _write("a.txt", "one"), missed, _write("b.txt", "two"),
-                        _write("c.txt", "three"), _route("self", "self_check", call_id="again"), _write("c.txt", "still"),
-                        _route(call_id="coder"), _delegate(), _report(), say("Handed over."))
+            await _turn(main, fake, _declare(), call("submit_route", {}), _write("a.txt", "one"), missed, _write("b.txt", "two"),
+                        _write("c.txt", "three"), call("submit_route", {}, call_id="again"), _write("c.txt", "still"),
+                        call("delegate_task", {"task": "Inspect.", "paths": [], "acceptance": "Reviewed."}, call_id="delegate"),
+                        _report(evidence=["Checked files."]), _report(evidence=["Verified."]), say("Handed over."))
             assert "Refused" not in _output(main, "one") and "Refused" not in _output(main, "two")
             assert "must go to a Coder" not in _output(main, "failed")  # A failed edit is not one of the two.
             assert "must go to a Coder" in _output(main, "three") and "must go to a Coder" in _output(main, "still")
             assert sorted(path.name for path in main.project.iterdir()) == ["a.txt", "b.txt"]
-            assert "Coder-Inventory [done]" in _output(main, "delegate")
+            assert "next=done" in _output(main, "delegate")
             # The count belongs to one user turn.
-            await _turn(main, fake, _route("self", "self_check"), _write("d.txt", "next"), say("Done."))
+            await _turn(main, fake, _declare(), call("submit_route", {}), _write("d.txt", "next"), say("Done."))
             assert "Refused" not in _output(main, "next") and (main.project / "d.txt").is_file()
     asyncio.run(go())
 
 
 def test_an_approved_plan_is_not_held_to_the_two_edit_limit(tmp_path):
     async def go():
-        async with _fusion(tmp_path, active=ROUTE_GATES) as (main, fake):
-            main.saved.plan = {"id": "plan", "status": "approved", "text": "Write three notes."}
-            await _turn(main, fake, _write("a.txt", "one"), _write("b.txt", "two"), _write("c.txt", "three"), say("Done."))
+        async with _fusion(tmp_path, active=UNIT_GATES) as (main, fake):
+            main.mode = 'spec'
+            await _turn(main, fake, _declare('simple', 'plan'), call('submit_work_plan', {'data': {'units': []}}),
+                        call('submit_plan', {'plan': 'Write three notes.'}))
+            fake.script(_write("a.txt", "one"), _write("b.txt", "two"), _write("c.txt", "three"), say("Done."))
+            assert main.approve_plan(main.saved.plan['id'])
+            await finish_turn(main)
             assert len(list(main.project.iterdir())) == 3
     asyncio.run(go())

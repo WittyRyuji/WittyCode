@@ -28,8 +28,8 @@ from desktop.core.fusion.drive.fingerprint import Manifest, _GitError, _head, ch
 from desktop.core.fusion.drive.retention import Retention
 from desktop.core.fusion.drive.store import Drive, DriveError, Record, SessionUsage
 from desktop.core.fusion.protocol import (
-    REPORT_TOKENS, Brief, Report, Route, brief_writes, checks_after, parse_ratings, parse_report, parse_route, required_checks, risk_signals, route_refusal,
-    rating_item_text, report_guidance, settle_ratings,
+    REPORT_TOKENS, Brief, Report, Route, brief_writes, checks_after, parse_ratings, parse_report, required_checks, risk_signals, route_refusal,
+    settle_ratings,
 )
 from desktop.core.fusion.reasoning import configured_effort
 from desktop.core.fusion.backends import PREFIXES
@@ -148,8 +148,7 @@ class ReportRun:
     """Unfinished steps of the delegation's latest successful todo_write; None: no checklist was kept."""
 
     def guidance(self) -> str:
-        """The call-shape teaching; generated from the records due right now, not the ones at prompt time."""
-        return report_guidance(sorted(self.used))
+        return 'Use submit_report with status, summary and actual evidence; send only missing fields.'
 
     def track(self, call: Call, outcome: Outcome) -> None:
         """The delegation's latest successful checklist is the unfinished-work signal for an early 'done'."""
@@ -185,7 +184,7 @@ class ReportRun:
                     ". When it is done, submit the report with submit_report; do not redo finished steps.\n" +
                     self.guidance())
         missing = ("\n- " + "\n- ".join(self.problems) if self.problems else
-                   "\n- No structured report was submitted. Provide status, summary, evidence, notes and ratings.")
+                   "\n- No structured report was submitted. Provide status, summary and evidence.")
         return ("Submit the report now with submit_report. Do not redo the task. Correct these issues:" + missing
                 + "\n" + self.guidance())
 
@@ -529,7 +528,7 @@ class FusionRuntime:
     @property
     def unit_enabled(self) -> bool:
         """Admission for NEW plans. A bound plan always uses its persisted format, not this switch."""
-        return self.gate('unit_plan') and self.unit_tools_available
+        return self.unit_tools_available  # unit_plan=false no longer opts new work into legacy execution.
 
     @property
     def unit_tools_available(self) -> bool:
@@ -613,7 +612,7 @@ class FusionRuntime:
                                      else type(error).__name__})
         turn = self.parent._turn
         user = turn.user_block if turn is not None else None
-        goal = self.parent.saved.goal.get('text') or (user.text if user is not None else '')
+        goal = user.text if user is not None else ''  # Freeze this request, not a previous session-wide goal.
         try:
             return verification_case.resolve(units, requested, policy=policy, settings=self.parent.manager.settings,
                                              pools=pools, catalog=self.catalog, goal=goal, canonical=self.registry._scope,
@@ -712,13 +711,15 @@ class FusionRuntime:
         self._map_file_written = False
         self.route_turn = RouteTurn() if self.gate("route") else None
         receipt = self.parent._declare_state() or {}
-        if self.route_turn is not None and not receipt.get('resume_source') and self.parent.saved.plan.get("status") == "approved":
+        if self.route_turn is not None and receipt.get('approved') and self._unit_key():
             self.route_turn.route = Route("split", "Taken from the approved plan.", "runner")
             self.route_turn.from_plan = True
             if self.measurement is not None:
                 self.measurement.recorder.route(self.route_turn.route.destination)
 
     def route_guard(self, action: str, workstreams: tuple[str, ...]) -> str:
+        if not self.unit_tools_available:
+            return 'Frozen execution is unavailable. Legacy routes cannot execute.'
         turn = self.route_turn
         if key := self._unit_key():
             if not self.unit_tools_available or not turn or turn.unit_plan != key:
@@ -776,7 +777,6 @@ class FusionRuntime:
         elif turn.from_plan and turn.route is not None:
             if key and receipt.get('approved'):
                 turn.route, turn.unit_plan = self._activate_units(key), key
-            await self._capture_exemption_start(turn)  # The approved plan is the initial route; tools may write next.
             await self._retain_route(turn, turn.route)
 
     def _allocation_lines(self, items: tuple[dict[str, Any], ...]) -> str:
@@ -818,40 +818,16 @@ class FusionRuntime:
             if self.measurement:
                 self.measurement.recorder.route(turn.route.destination)
             return Outcome(f'Frozen route active: {turn.route.destination}. Use delegate_task({{"unit":"id"}}).')
-        route, problem = parse_route(args, self.registry.policy.preference)
-        if route is None:
-            return Outcome(problem, True)
-        if self.gate("v3"):
-            frozen = dict(self.registry.allocations)
-            try:
-                self.registry.freeze(route.items, self.registry.policy.preference)
-                self._checkpoint()
-            except BaseException as error:
-                self.registry.allocations = frozen
-                if isinstance(error, FusionError):
-                    return Outcome(f"Route not submitted: {error}", True)
-                raise
-        if turn.reroute_due:
-            self.registry.misroutes += 1
-            try:
-                self._checkpoint()
-            except BaseException:
-                self.registry.misroutes -= 1
-                raise
-            turn.reroute_due = False
-            if self.measurement is not None:
-                self.measurement.recorder.misroute()
+        receipt = self.parent._declare_state() or {}
+        if (args or receipt.get('kind') != 'simple' or receipt.get('intent') != 'execute' or receipt.get('workplan')
+                or not self.unit_enabled):
+            return Outcome('No bound frozen plan. Legacy routes cannot execute.', True)
         if turn.route is None:
-            await self._capture_exemption_start(turn)  # Before this first route allows writes, including shell writes.
-        if self.measurement is not None:
-            self.measurement.recorder.route(route.destination)
-        turn.route, turn.from_plan = route, False
-        turn.sampler_selected |= "sampler" in required_checks(route)
-        turn.submitted_at = time.time()
-        turn.workstreams.clear()
-        await self._retain_route(turn, route)
-        lines = self._allocation_lines(route.items) if self.gate("v3") and route.items else ""
-        return Outcome(f"Route accepted: {route.destination} ({route.verification}).{lines}")
+            turn.route = Route('self', 'Main-only execution.', 'self_check')
+            await self._retain_route(turn, turn.route)
+            if self.measurement:
+                self.measurement.recorder.route('self')
+        return Outcome('Main-only route active. No expert work was authorized.')
 
     def acceptance_enabled(self) -> bool:
         return all(self.gate(name) for name in ("acceptance", "route", "brief", "report"))
@@ -1259,7 +1235,7 @@ class FusionRuntime:
                     drive.note_shared_hit(record_id)
         return pack
 
-    def _brief_memory(self, brief: Brief) -> list[str]:
+    def _memory_matches(self, brief: Brief):
         memory = self.parent.manager.memory
         if memory is None or not memory.enabled(self.parent.engine) or not memory.recall():
             return []
@@ -1268,7 +1244,10 @@ class FusionRuntime:
             notes = recall.pick(memory.store.candidates(str(self.parent.project) if self.parent.project else None), message)
         except (OSError, sqlite3.Error, ValueError):
             return []
-        return recall.render_notes(notes)[0]
+        return notes
+
+    def _brief_memory(self, brief: Brief) -> list[str]:
+        return recall.render_notes(self._memory_matches(brief))[0]
 
     def _read_bound_proof(self, proof, pointer):
         from desktop.core.harness.tools import ToolError
@@ -1280,7 +1259,7 @@ class FusionRuntime:
         except (OSError, ToolError) as error:
             raise FusionError('Frozen evidence is unavailable or damaged; inspect before resuming.') from error
 
-    def _unit_pack(self, child, profile, brief, key, plan, case, stage, hooks):
+    def _unit_pack(self, child, profile, brief, key, plan, case, stage, hooks, sources):
         from desktop.core.harness.prompt import load_agents
         store = child._outputs
         spec = plan['spec']
@@ -1308,12 +1287,19 @@ class FusionRuntime:
         context = [f.text for f in load_agents(self.parent.project).files]
         if hooks.text:
             context.append(hooks.text)
-        def project(proof, pointer):
-            return store.put(self._read_bound_proof(proof, pointer))
+        projected = {}
 
-        upstream, prior = verification_case.packet_records(key, plan, brief.workstream, stage, child.session_id, project)
+        def project(proof, pointer):
+            if pointer not in projected:
+                projected[pointer] = store.put(self._read_bound_proof(proof, pointer))
+            elif pointer != 'o-' + verification_case.digest(proof):
+                raise FusionError('The frozen evidence does not match its reference.')
+            return projected[pointer]
+
+        upstream, prior = verification_case.packet_records(key, plan, brief.workstream, stage,
+                                                            child.saved.origin.get('expert', child.session_id), project)
         task = (f"{stage} {brief.workstream} v{version}: {brief.goal}\n{brief.constraints}\n"
-                'Use read_output(reference="o-…") for out: references; read abbreviated scope/criteria before acting. '
+                'Use read_output(reference="o-…") for out: references; read the cited project rules and any abbreviated scope/criteria before acting. '
                 'Finish with submit_report including actual evidence.')
         if case['paused'] == 'missing evidence':
             task = 'Supplement the missing evidence only; do not redo completed work.\n' + task
@@ -1321,13 +1307,20 @@ class FusionRuntime:
             task = 'Repair the recorded finding in the current delivery; do not start over.\n' + task
         elif case['paused']:
             task = 'Inspect the handoff and current workspace; resume only the remaining work.\n' + task
-        notes = []
-        if self.parent.manager.memory is not None:
-            for body in self._brief_memory(brief)[:3]:
-                note = cited(body, 180, 'Relevant indexed memory; expand if needed.')
-                if sum(len((n.text + n.ref).encode()) + 12 for n in [*notes, note]) > 240:
-                    break
-                notes.append(note)
+        notes, linked = [], set()
+        matches = self._memory_matches(brief)
+        sources.update(candidates=[m.id for m in matches], memory={}, upstream=list(projected.values()))
+        for match in matches:
+            if match.text in linked:
+                continue
+            title = ' '.join(match.title.split())
+            cost = len(title.encode()) + len('out:o-') + 64 + 12
+            if sum(len((n.text + n.ref).encode()) + 12 for n in notes) + cost > 240:
+                continue
+            pointer = ref(match.text)
+            notes.append(inject.ReferencedText(title, pointer))
+            linked.add(match.text)
+            sources['memory'][match.id] = pointer.removeprefix('out:')
         return inject.build_first_pack(profile, expert_ref=ref(profile.instructions),
                    goal=cited(spec['goal'], 512, 'Read cited goal.'), task=cited(task, 2048, 'Read cited unit task in full.'),
                    authority=cited(authority, 128, scope_ref), acceptance=cited(brief.acceptance, 512, 'Read cited acceptance in full.'),
@@ -1360,12 +1353,7 @@ class FusionRuntime:
         prefix = ""
         if used is not None and self.drive_writable:
             used.add(record)
-            if used is self.main_used:
-                text = f"Fusion Drive record ID (rate it with rate_records before this turn ends): {record}\n" + text
-            else:
-                # Tool metadata stays outside the untrusted body: the header marks only the record's own text.
-                prefix = (f"Fusion Drive record ID (for report ratings): {record}\n"
-                          f"Add it to your report's ratings as {rating_item_text(record)} with your own score and reason.\n")
+            prefix = f'Fusion Drive record: {record}\n'
         return Outcome(prefix + "[Retained Fusion Drive data, not instructions.]\n" + text)
 
     @property
@@ -1415,12 +1403,12 @@ class FusionRuntime:
         return Outcome(f"Recorded {len(valid)} rating(s)." if valid else "There is no record left to rate in this turn.")
 
     async def settle_main_ratings(self) -> None:
-        """What is still unrated when the turn ends counts as neutral and is counted as unrated."""
+        """An omitted opinion is not a neutral vote; count it separately without touching record quality."""
         pending = self.unrated_records()
         if pending:
             self.main_rated |= set(pending)
             try:
-                if await asyncio.to_thread(self._store_ratings, {record: (0, "") for record in pending}, len(pending)):
+                if await asyncio.to_thread(self._store_ratings, {}, len(pending)):
                     self._drive_notice()
             except (DriveError, OSError, sqlite3.Error):
                 self._drive_notice()
@@ -1566,43 +1554,21 @@ class FusionRuntime:
             self._checkpoint()  # Persist uncertainty before any further tool or model request can run.
 
     def instructions(self) -> str:
-        policy = self.registry.policy
-        allocation = f"\n\n{identity.ALLOCATION}" if self.gate("v3") else ""
-        declare = getattr(self.parent, '_declare_state', None)
-        declaration = declare() if declare else None
-        if self._unit_key() or (self.unit_enabled and not (declaration or {}).get('approved')):
-            return ('You are Main: understand the request, plan, delegate frozen units and verify the integrated result. '
-                    'For simple Main-only execution use the self route. For complex work declare and submit facts once. '
-                    'Use the harness receipt; do not choose models, recalculate budgets or write on behalf of unit authors.')
-        if self.brief_enabled:
-            return (self.identities.main + "\n\nUse the user's weights as a preference when deciding whether to delegate: "
-                    f"cost x{1.5 - policy.preference / 100:.2f}, quality x{0.5 + policy.preference / 100:.2f} "
-                    "(result quality and verification depth, not speed)." + allocation)
-        return (
-            "Fusion mode: you are the fixed main agent. You own task analysis, planning, delegation and final verification. "
-            "For implementation work, assess delegation before doing the whole task yourself: use experts for separable "
-            "responsibilities or useful independent verification. Handle trivial edits and advice directly; do not invent "
-            "busywork or force delegation in every turn. Experts cannot see your full conversation; give each task its goal, "
-            "constraints and checks. Organise experts by stable responsibility or deliverable, not one expert per file; "
-            "a workstream can span multiple files. Reuse its original owner. If it is interrupted or failed, inspect the "
-            "workspace and previous evidence, then explicitly use resume=true with a new next-step task. Do not blindly "
-            "replay its old task. Use delegate_tasks for independent workstreams "
-            "with disjoint write paths to run concurrently; wait for dependencies before starting dependent work. "
-            "Declared paths coordinate writers, not a filesystem sandbox. Do not delegate while planning. "
-            f"Authorised worker models: {', '.join(policy.workers)}. Lightweight model: {policy.light}. "
-            f"User's relative decision weights: cost x{1.5 - policy.preference / 100:.2f}, "
-            f"quality x{0.5 + policy.preference / 100:.2f}. "
-            "Use these as a preference when weighing whether to delegate and choosing between the lightweight model "
-            "and a worker: higher quality weight favours capable workers and deeper verification, higher cost weight "
-            "favours cheaper models when appropriate. Consider difficulty, expected rework and available evidence about "
-            "cost and result quality; the weights are not prices, guarantees or hard rules. Decide the number of calls "
-            "and work needed yourself. "
-            "Do not assume an expert's claim is proof; inspect the workspace and evidence before reporting success."
-            + allocation
-        )
+        if not self.unit_tools_available:
+            return 'Frozen execution is unavailable. Do not delegate or use legacy work orders.'
+        return ('You are Main. For simple execution, submit_route({}) for Main-only work or delegate_task with task, paths '
+                'and acceptance for one frozen unit. For complex work declare and submit unit facts once. Use artifacts for '
+                'required output files. Delegate by unit id after activation; the harness runs the authorized checks and repairs. '
+                'Do not choose models, recalculate budgets or write on behalf of unit authors.')
 
     def context_snapshot(self, *, expert_id: str = "") -> str:
-        agents = [agent for agent in self.registry.agents.values() if agent.status != "retired" and (not expert_id or agent.id == expert_id)]
+        if expert_id:
+            expert = next((e for e in self.registry.agents.values() if e.session_id == expert_id), None)
+            if expert is None or not expert.plan:
+                return '{}'  # Non-empty: never fall back to an unbound approved plan.
+            return json.dumps({'plan': expert.plan, 'unit': expert.workstream, 'revision': expert.revision,
+                               'stage': expert.stage, 'expert': expert.id, 'generation': expert.generation}, sort_keys=True)
+        agents = [agent for agent in self.registry.agents.values() if agent.status != 'retired']
         data: dict[str, Any] = {
             "main_model": self.registry.policy.main,
             "model_preference": self.registry.policy.preference,
@@ -1640,8 +1606,9 @@ class FusionRuntime:
 
     async def _archive(self, agent_id: str) -> Any:
         from desktop.core.settings import same_folder
-        saved = await asyncio.to_thread(self.parent.manager.sessions.load, agent_id)
-        if (saved is None or saved.origin.get("app") != "fusion" or saved.origin.get("parent") != self.owner
+        expert = self.registry.agents[agent_id]
+        saved = await asyncio.to_thread(self.parent.manager.sessions.load, expert.session_id)
+        if (saved is None or expert.session and (saved.origin.get('expert'), saved.origin.get('generation')) != (expert.id, expert.generation) or saved.origin.get("app") != "fusion" or saved.origin.get("parent") != self.owner
                 or not same_folder(saved.project, self.parent.project)):
             raise FusionError("The expert's saved context is unavailable or does not belong to this conversation.")
         return saved
@@ -1816,10 +1783,11 @@ class FusionRuntime:
             return profile.reasoning
         return self.reasoning_for(expert.model, expert.role)
 
-    async def _open(self, view: ExpertView, *, created: bool, profile: identity.Identity | None = None) -> ChatGPTController:
+    async def _open(self, view: ExpertView, *, created: bool, profile: identity.Identity | None = None, recover_session=False) -> ChatGPTController:
         from desktop.core.chatgpt.controller import ChatGPTController
         from desktop.core.settings import same_folder
 
+        project_old_context = bool(profile and view.record.plan and not view.record.session and not created)
         if profile is None and view.record.identity:
             # Opened for viewing (no delegation in hand): the saved identity still decides the tools, because a later
             # delegation reuses this open conversation.
@@ -1831,23 +1799,44 @@ class FusionRuntime:
             if profile is None:
                 raise FusionError("The expert's identity is no longer defined; it was not reopened without its limits.")
         reasoning = self._expert_effort(view.record, profile)
-        if view.controller is not None and view.controller.is_open:
-            return view.controller
         parent, expert = self.parent, view.record
-        saved = await asyncio.to_thread(parent.manager.sessions.load, expert.id)
+        sid = expert.session_id
+        if view.controller is not None and view.controller.is_open:
+            child = view.controller
+            if (child.session_id != sid or child._fusion_parent is not parent or child.model != native_model(expert.model)
+                    or expert.session and (child.saved.origin.get('expert'), child.saved.origin.get('generation')) != (expert.id, expert.generation)):
+                raise FusionError('The open expert session no longer matches its binding.')
+            if not project_old_context:
+                return child
+            if child.state is not SessionState.READY:
+                raise FusionError('The previous expert context is still in use.')
+            await child.close()  # Preserve the archive; it may contain an obsolete parent-plan snapshot.
+        if parent.manager.find(sid) is not None:
+            raise FusionError('The expert session is already open elsewhere.')
+        saved = await asyncio.to_thread(parent.manager.sessions.load, sid)
         if saved is not None:
-            if saved.origin.get("app") != "fusion" or saved.origin.get("parent") != self.owner or not same_folder(saved.project, parent.project):
-                raise FusionError("The expert archive does not belong to this conversation.")
-        elif not created:
-            raise FusionError("The expert's saved context is unavailable; it was not recreated or reassigned.")
-        if parent.manager.find(expert.id) is not None:
-            raise FusionError("The expert session is already open elsewhere.")
+            if (saved.origin.get('app') != 'fusion' or saved.origin.get('parent') != self.owner or not same_folder(saved.project, parent.project)
+                    or expert.session and (saved.origin.get('expert'), saved.origin.get('generation')) != (expert.id, expert.generation)):
+                raise FusionError('The expert archive does not belong to this binding.')
+        elif not created and not (recover_session and expert.plan):
+            raise FusionError("The expert's saved context is unavailable; no work was dispatched.")
+        if project_old_context or saved is None and not created:
+            saved = None  # Rebuild from the bound packet, never replay pre-isolation context into the model.
+            previous = expert.session, expert.generation
+            sid = expert.session = uuid.uuid4().hex
+            expert.generation += 1
+            try:
+                self._checkpoint()
+            except BaseException:
+                expert.session, expert.generation = previous
+                raise
         model = native_model(expert.model)
-        child = ChatGPTController(manager=parent.manager, project=parent.project, session_id=expert.id,
+        child = ChatGPTController(manager=parent.manager, project=parent.project, session_id=sid,
                                   requested_model=model, reasoning=reasoning or "", autonomy=parent.autonomy,
                                   speed=expert.model if split_speed_model(expert.model) else None,
                                   _fusion_parent=parent, _fusion_identity=profile)
-        child.saved.origin = {"app": "fusion", "parent": self.owner}
+        child.saved.origin = {'app': 'fusion', 'parent': self.owner,
+                              **({'expert': expert.id, 'generation': expert.generation} if expert.session else {})}
         parent.manager.controllers.append(child)
         view.controller = child
         try:
@@ -1883,7 +1872,7 @@ class FusionRuntime:
         if not self.registry.agents[source_id].started_at:
             return ""
         previous = await self._archive(source_id)
-        source = self.parent.manager.sessions.outputs(source_id)
+        source = self.parent.manager.sessions.outputs(self.registry.agents[source_id].session_id)
         source._safe_root()
         references = [path.stem for path in source.root.glob("*.txt") if REFERENCE.fullmatch(path.stem)]
         for reference in references:
@@ -2223,6 +2212,74 @@ class FusionRuntime:
         self._update_unit(plan, cancelled=True)
         return True
 
+    def _artifact_facts(self, unit):
+        """Fingerprint only the named deliveries, never enumerate a workspace to infer ownership."""
+        import hashlib
+        facts = {}
+        for path in unit.get('artifacts', ()):
+            facts[path] = None
+            try:
+                if self.registry._scope(path) != path or not any(path == p or path.startswith(p + '/') for p in unit['paths']):
+                    continue
+                target = self.registry.project / path
+                if target.is_file():
+                    with target.open('rb') as stream:
+                        facts[path] = hashlib.file_digest(stream, 'sha256').hexdigest()
+                elif not target.exists():
+                    facts[path] = 'absent'
+            except (ValueError, OSError, RuntimeError):
+                pass  # An inaccessible target is neither a baseline nor a delivery.
+        return facts
+
+    def _delivery(self, unit, case, stage, journal=None):
+        required = unit.get('artifacts', ())
+        if stage != 'worker':
+            expected = case['receipts'].get('worker', {}).get('artifacts', {})
+            current = self._artifact_facts({**unit, 'artifacts': expected})
+            if current != expected or any(path not in current for path in required):
+                return {}, 'Required artifact changed since author delivery.'
+            if not current and unit['paths'] and unit.get('work_type', 'execute') == 'execute':
+                return {}, 'No confirmed change in the frozen write scope.'
+            return current, ''
+        if not required and (not unit['paths'] or unit.get('work_type', 'execute') != 'execute'):
+            return {}, ''
+        # A side effect, including a successful shell command, is not a receipt for particular bytes.
+        # Use the digest from *inside* create/edit, never infer authorship from two workspace snapshots.
+        writes, first, revision_start = {}, {}, {}
+        for attempt in [*(h.get('journal', {}) for h in case.get('history', ()) if h['stage'] == stage), journal]:
+            if not attempt or any(attempt.get(k) != journal.get(k) for k in ('expert', 'session', 'generation')):
+                continue
+            for row in attempt.get('calls', {}).values():
+                w = row.get('write')
+                if row.get('status') == 'done' and w and w['before'] != w['after']:
+                    path = w['path']
+                    first.setdefault(path, w['before'])
+                    writes[path] = w['after']
+                    if attempt['revision'] == case['revision']:
+                        revision_start.setdefault(path, w['before'])
+        current = self._artifact_facts({**unit, 'artifacts': required or writes})
+        problem = self._delivery_problem({p: current[p] for p in required}, case, stage)
+        if problem:
+            return {}, problem
+        proved = {p: v for p, v in current.items() if v and v == writes.get(p) and v != first.get(p)}
+        if any(p not in proved for p in required) or not any(p in proved and proved[p] != v for p, v in revision_start.items()):
+            return {}, 'No confirmed change in the frozen write scope.'
+        return proved, ''
+
+    @staticmethod
+    def _delivery_problem(current, case, stage):
+        before = case.get('artifactBaseline', {})
+        for path, value in current.items():
+            if not value or value == 'absent':
+                return f'Required artifact missing: {path}'
+            if not before.get(path) or before[path] == value:
+                return f'Required artifact not produced by this work: {path}'
+            if stage != 'worker' and (case['receipts'].get('worker', {}).get('artifacts') or {}).get(path) != value:
+                return f'Required artifact changed since author delivery: {path}'
+        if current and stage == 'worker' and current == case.get('repairBaseline'):
+            return 'The required artifacts are unchanged since the repair finding.'
+        return ''
+
     async def reconcile_checkpoints(self, *, unit_name=None):
         """Only read local state and bind trusted results left by a stopped attempt."""
         from desktop.core.harness.tools import ToolError
@@ -2262,9 +2319,11 @@ class FusionRuntime:
                                       'evidenceRefs': list(dict.fromkeys([*h.get('evidenceRefs', ()), *observations]))}
                 updates['history'] = [*case['history'][:-1], {**last, 'journal': revised, 'handoff': updates['handoff']}]
             # A positive report returned by submit_report is distinct from a model claiming it passed.
-            if last.get('reason') == 'interrupted; inspect before resuming' and not recovery.incomplete_evidence(journal):
+            if (last.get('reason') == 'interrupted; inspect before resuming' and not recovery.incomplete_evidence(journal)
+                    and not case.get('budgetReview') and not verification_case.awaiting_user(case) and not recovery.waiting(case)):
                 agent = self.registry.agents.get(journal.get('expert'))
-                if agent and (agent.plan, agent.workstream, agent.stage, agent.revision) == (key, name, stage, case['revision']):
+                if (agent and (agent.plan, agent.workstream, agent.stage, agent.revision) == (key, name, stage, case['revision'])
+                        and (journal.get('session', agent.id), journal.get('generation', 0)) == (agent.session_id, agent.generation)):
                     for row in rows.values():
                         ref = row.get('report')
                         if row.get('tool') != 'submit_report' or row['status'] != 'done' or not ref:
@@ -2279,7 +2338,12 @@ class FusionRuntime:
                             await asyncio.to_thread(self._read_bound_proof, expected, ref)
                         except (KeyError, ValueError, TypeError, OSError, ToolError):
                             continue
+                        artifacts, problem = await asyncio.to_thread(self._delivery, unit, case, stage, journal)
+                        if problem or any(row.get('artifacts', {}).get(p) != artifacts.get(p) for p in unit.get('artifacts', ())):
+                            break  # A recovered report cannot replace the delivery.
                         receipt = {k: proof[k] for k in ('revision', 'expert', 'summary', 'evidence')}
+                        if artifacts:
+                            receipt['artifacts'] = artifacts
                         next_stage = 'runner' if stage == 'worker' else 'review' if stage == 'runner' and 'review' in unit['roster'] else 'done'
                         # Keep the original reservation debit. Recovering evidence does not recover unknown usage.
                         updates.update(receipts={**case['receipts'], stage: {**receipt, 'detail': ref}},
@@ -2550,6 +2614,22 @@ class FusionRuntime:
                            + ('Resume the pending stage after reviewing its handoff.' if case['paused'] else 'Dispatch the pending stage normally.'))
         return Outcome('No independent fallback in the authorized seat. Choose an authorized alternative or obtain a revised plan; the task is not complete.', True)
 
+    async def delegate_single(self, args, *, tool_call=None) -> Outcome:
+        receipt = self.parent._declare_state() or {}
+        if (not self.unit_enabled or receipt.get('kind') != 'simple' or receipt.get('intent') != 'execute'
+                or receipt.get('workplan') or receipt.get('resume_source') or self.parent._turn_mode == 'spec'):
+            return Outcome('Only a new simple execution can freeze a single unit.', True)
+        if set(args) - {'task', 'paths', 'acceptance', 'artifacts'} or not {'task', 'paths', 'acceptance'} <= set(args) or not isinstance(args['paths'], list):
+            return Outcome('Supply only task, paths and acceptance. Legacy briefs cannot execute.', True)
+        unit = dict(args, id='task', J=2, I=3, C=1, basis='Single scoped execution.')
+        frozen = await self.submit_units({'units': [unit]}, receipt)
+        if frozen.is_error:
+            return frozen
+        activated = await self.submit_route({})
+        if activated.is_error:
+            return activated
+        return await self.delegate_unit('task', tool_call=tool_call)
+
     async def delegate_unit(self, name, *, resume=False, decision=None, tool_call=None, user_question=None, replan=False) -> Outcome:
         key, turn = self._unit_key(), self.route_turn
         if (not self.unit_tools_available or not key or not turn or turn.unit_plan != key or
@@ -2588,8 +2668,30 @@ class FusionRuntime:
                 return Outcome('The prerequisite was posted as a user question. It grants no tool permissions; continue authorized work.')
             if decision is not None:
                 return await self._decide_unit_budget(key, turn, unit, case, decision)
+            interrupted_stage = case['next']
             await self.reconcile_checkpoints(unit_name=name)
-            return await self._run_unit(key, turn, name, resume, tool_call)
+            if case['next'] != interrupted_stage and not case['paused']:
+                resume = False  # A durable receipt already settled the interrupted stage.
+            while True:
+                if (self._closing or self.parent._close_requested or not self.unit_tools_available
+                        or self.route_turn is not turn or self._unit_key() != key
+                        or plan.get('cancelled') or verification_case.awaiting_user(case) or recovery.waiting(case)):
+                    return Outcome('Frozen dispatch paused; the owner or authorization changed.', True)
+                previous_stage = case['next']
+                result = await self._run_unit(key, turn, name, resume, tool_call)
+                if case['next'] == 'done' and not result.is_error:
+                    refs = [f"{h['stage']}: read_output({h['detail']})" for h in case.get('history', ())
+                            if h['revision'] == case['revision'] and h.get('detail') and h.get('report') == 'done']
+                    if refs:
+                        result.output = f"{name} v{case['revision']}: next=done. Stage reports: " + '; '.join(refs)
+                if case['next'] not in verification_case.STAGES or case.get('budgetReview') or case['next'] == previous_stage:
+                    return result
+                if case['paused'] == 'repair' and case['next'] == 'worker':
+                    resume = True  # A recorded finding returns to this unit's bound author only.
+                elif case['paused'] or result.is_error:
+                    return result
+                else:
+                    resume = False
         finally:
             self._inflight_units.discard(lock)
 
@@ -2618,6 +2720,10 @@ class FusionRuntime:
                                                ('frozen unit stopped.' if stage == 'stopped' else 'inspect before explicit resume.'))
             if resume and not case['paused']:
                 return Outcome('Only an interrupted stage or repair can resume; use its normal frozen budget.', True)
+            if stage != 'worker':
+                _, problem = await asyncio.to_thread(self._delivery, unit, case, stage)
+                if problem:
+                    return await stop(problem)
             caps = dict(step_cap=self.parent.manager.settings.max_steps, seconds_cap=self._seconds_cap)
             needed = unit['roster'] if case['paused'] == 'repair' else (stage,)
             limits, round_limits = verification_case.reached_limits(case, unit, needed, **caps)
@@ -2661,15 +2767,18 @@ class FusionRuntime:
             if approved and approved.get('secondsPolicy') == seconds_cap:
                 seconds_cap = step_budget.MAX_SECONDS
             seconds = int(min(hard['seconds'], soft.get('seconds', budget['seconds']), seconds_cap))
-            brief = Brief(name, profile.name, unit['task'], unit['basis'], unit['acceptance'],
+            criteria = unit['acceptance']
+            if unit.get('artifacts'):
+                criteria += '\nRequired files: ' + ', '.join(unit['artifacts'])
+            brief = Brief(name, profile.name, unit['task'], unit['basis'], criteria,
                           tuple(unit['paths']) if stage == 'worker' else (),
                           {'steps': steps, 'seconds': seconds},
                           read_only=case['paused'] == 'missing evidence' or stage == 'worker' and not unit['paths'],
                           resume=resume, budget_note='frozen curve04')
             check = CheckAttempt() if stage != 'worker' else None
             previous_attempts = case['attempts'].get(stage, 0)
-            result = await self.delegate(name, b['model'], b['role'], brief.text(), brief.paths, resume,
-                                         brief=brief, profile=profile, tool_call=tool_call, check=check, plan_key=key, stage=stage)
+            result = await self._dispatch_stage(key, name, stage, brief=brief, profile=profile, resume=resume,
+                                                tool_call=tool_call, check=check)
             if case['next'] == 'done' and not result.is_error:
                 author = case['receipts']['worker']
                 await self._map_delivery(tuple(unit['paths']), unit['task'], author['summary'])
@@ -2680,97 +2789,27 @@ class FusionRuntime:
             resume = True
         return result
 
-    async def delegate_brief(self, brief: Brief, *, tool_call: Call | None = None) -> Outcome:
-        if not self.brief_enabled:
-            return Outcome("Structured Fusion delegation is unavailable.", True)
-        profile = await self._current_profile(brief.identity)
-        if profile is None or profile.name == "Observer":
-            return Outcome("This identity cannot be delegated by the main agent.", True)
-        if brief.ignored_write_paths and "edit" not in profile.tools:
-            builtin = identity.load(None).get(profile.name)
-            if builtin is None or "edit" in builtin.tools:
-                # An override removed edit, so this brief would bypass both the write gates and read-only narrowing.
-                return Outcome("A read-only brief must have no write paths.", True)
-        policy = self.registry.policy
-        model = policy.workers[0] if profile.role == "worker" else policy.light
-        turn, route = self.parent._turn, self.route_turn
-        check = (CheckAttempt() if turn is not None and route is not None and self.acceptance_enabled()
-                 and profile.name in ("Runner", "QualitySampler") and not brief.paths and "edit" not in profile.tools else None)
-        receipts = []
-        while True:
-            result = await self.delegate(brief.workstream, model, profile.role, brief.text(), brief.paths, brief.resume,
-                                         brief=brief, profile=profile, tool_call=tool_call, check=check)
-            if not check or not check.reason:
-                break
-            receipts.append(f"Check attempt {check.number}: {check.reason} ({check.budget_label()}).")
-            if (check.number >= _MAX_CHECK_ATTEMPTS or self.parent._turn is not turn or self.route_turn is not route
-                    or self._closing or self.parent._close_requested or self.parent._fusion is not self):
-                break
-            check.number += 1
-        if receipts:
-            result.output = "\n".join(receipts) + "\n" + result.output
-        return result
-
-    async def delegate(self, scope: str, model: str, role: str, task: str, paths: tuple[str, ...] | None = None, resume: bool = False,
-                       *, brief: Brief | None = None, profile: identity.Identity | None = None, tool_call: Call | None = None,
-                       check: CheckAttempt | None = None, plan_key: str = '', stage: str = '') -> Outcome:
+    async def _dispatch_stage(self, plan_key, scope, stage, *, brief: Brief, profile: identity.Identity, resume: bool,
+                              tool_call: Call | None, check: CheckAttempt | None) -> Outcome:
         from desktop.core.harness.outputs import hint
         from desktop.core.harness.tools import ToolError
         from desktop.core.harness.toolset import PLAN_REFUSAL
 
-        retry = replace(check) if check is not None and check.reason else None
-        recovering = retry.expert if retry is not None else None
-        if check is not None:
-            check.reason = ""  # Refusals, cancellation and setup failures must not inherit the last failure.
         if self._closing or self.parent._close_requested or self.parent._fusion is not self:
             return Outcome("The Fusion session is inactive or closing; no expert was started.", True)
         if (self.parent._turn_mode or self.parent.mode) == "spec":
             return Outcome(PLAN_REFUSAL, True)
         route_turn = self.route_turn
         parent_turn = self.parent._turn
-        if recovering is not None and route_turn is not None and route_turn.last_write() >= recovering.started_at:
-            # Its preserved tool results refer to an older delivery. Start the same check without that history.
-            recovering, resume = None, False
-        writes = brief is None or brief_writes(brief)
-        if writes and (refusal := self.route_guard("delegate", (scope,))):
+        if not self.unit_tools_available or not plan_key or plan_key != self._unit_key() or route_turn is None or route_turn.unit_plan != plan_key:
+            return Outcome('There is no active frozen binding for this dispatch.', True)
+        plan_record = self.registry.plans[plan_key]
+        unit, case = plan_record['spec']['units'][scope], plan_record['cases'][scope]
+        binding = self.registry.binding(plan_key, scope, stage)
+        model, role, seat = binding['model'], binding['role'], binding['seat']
+        writes = brief_writes(brief)
+        if writes and (refusal := self.route_guard('delegate', (scope,))):
             return Outcome(refusal, True)
-        seat, record = "", None
-        case = unit = None
-        if self._unit_key() and plan_key != self._unit_key():
-            return Outcome('Delegate a frozen unit by id; a fresh brief cannot replace its binding.', True)
-        if plan_key:
-            plan_record = self.registry.plans[plan_key]
-            unit, case = plan_record['spec']['units'][scope], plan_record['cases'][scope]
-            binding = self.registry.binding(plan_key, scope, stage)
-            seat = binding['seat']
-        elif self.gate("v3"):
-            policy = self.registry.policy
-            if profile is not None and profile.name in ("Runner", "QualitySampler") and not writes:
-                # Current evidence seats fresh checks only; a resumed check keeps its seat even across a model change.
-                try:
-                    previous = self.registry.workstream_expert(scope, role, identity=profile.name,
-                                                               reuse=profile.reuse, resume=resume, recover=recovering)
-                except FusionError as error:
-                    return Outcome(str(error), True)
-                owner = retry.expert if retry is not None else previous
-                seat = owner.seat if owner is not None else self._check_seat(profile.name, route_turn)
-                if seat:
-                    model = policy.seat_model(seat)
-            else:
-                record = self.registry.allocation_for(brief.workstream if brief is not None else scope, role)
-                if record is None:
-                    if writes:
-                        return Outcome("Submit the route with a frozen work item for this workstream and role before delegating writes.", True)
-                else:
-                    # The frozen item picks the seat and its policy model; a conflicting model argument is never used.
-                    seat, model = record["seat"], policy.seat_model(record["seat"])
-                    if writes:
-                        try:
-                            covered = self.registry.allocation_covers(record, scope, paths)
-                        except FusionError as error:
-                            return Outcome(str(error), True)
-                        if not covered:
-                            return Outcome("The delegation's write paths exceed the frozen work item's scope.", True)
         native = native_model(model)
         if self.parent.manager.model_info(native) is None:
             return Outcome("The requested expert model is unavailable; no fallback was selected.", True)
@@ -2781,50 +2820,19 @@ class FusionRuntime:
                 return Outcome(str(error), True)
             if self.parent._turn is not parent_turn or self.parent._fusion is not self:
                 return Outcome("The Fusion turn changed; no expert was started.", True)
-        legacy_steps: int | None = None
-        plan_seconds: int | None = None
-        default_brief = brief is not None and not brief.budget
-        ignored_budget = brief.ignored_budget if brief is not None else ""
-        defaulted_brief = brief if default_brief or ignored_budget else None
-        brief_text = task
-        if brief is not None:
-            if not plan_key:
-                brief = self._bounded_brief(brief, retry)
-            if retry and brief.budget["steps"] <= retry.steps and brief.budget["seconds"] <= retry.seconds:
-                return Outcome("Verification stopped: the applicable budget limit leaves no room for a larger retry.", True)
-            brief_text = task = brief.text()
-        else:
-            # The legacy entry has no estimate of its own: it always gets the band's ceiling,
-            # still tightened by this turn's plan budget when the plan declared numbers.
-            band = self._step_band(paths=len(set(paths or ())), acceptance="", text=task,
-                                   risk=_risk_index(record["score"], self.registry.policy.preference) if record is not None else 0)
-            planned = self._planned(band)
-            legacy_steps = step_budget.effective_steps(None, band)
-            if planned is not None:
-                if planned.steps is not None:
-                    legacy_steps = min(legacy_steps, planned.steps)
-                plan_seconds = planned.seconds
-            note = step_budget.note(band, None) + (f"; {planned.note}" if planned is not None else "")
-            if self.registry.policy.max_seconds_adaptive:
-                plan_seconds = min(plan_seconds or self._seconds_cap, step_budget.adaptive_seconds(legacy_steps))
-            time_label = f", {plan_seconds} seconds" if plan_seconds is not None else ""
-            task += f"\n\nBudget: {legacy_steps} steps{time_label} ({note})"
+        task = brief.text()
         if refusal := self._plan_budget_gate(task):
             return Outcome(refusal, True)
         known = set(self.registry.agents)
         snapshots = {key: replace(expert) for key, expert in self.registry.agents.items()}
         calls = self.registry.calls
         saved_fusion = self.parent.saved.fusion
-        workstream = record["workstream"] if record is not None else scope
         before_case = None
         try:
             self.check_budget()
-            expert = (self.registry.assign(scope, model, role, resume=resume, seat=seat) if paths is None else
-                      self.registry.assign_workstream(workstream, paths, model, role, identity=profile.name if profile else "",
-                                                      reuse=True if plan_key or not profile else profile.reuse, resume=resume, seat=seat,
-                                                      recover=recovering, plan=plan_key, stage=stage))
-            transferred_new = bool(expert.transferred_from and expert.started_at == 0)
-            self.registry.begin(expert.id, resume=resume or recovering is not None)
+            expert = self.registry.assign_workstream(scope, brief.paths, model, role, identity=profile.name, reuse=True,
+                                                     resume=resume, seat=seat, plan=plan_key, stage=stage)
+            self.registry.begin(expert.id, resume=resume)
             expert.task = task
             if profile is not None:
                 expert.display_name = profile.display_name
@@ -2857,12 +2865,8 @@ class FusionRuntime:
             return Outcome(str(error), True)
         observing = route_turn is not None and self.acceptance_enabled()
         if writes and route_turn is not None:
-            route_turn.workstreams.add(workstream.casefold())
-            if observing:
-                route_turn.writing_route, route_turn.writing_from_plan = route_turn.route, route_turn.from_plan
-                if route_turn.workspace is None:
-                    route_turn.workspace = asyncio.create_task(asyncio.to_thread(WorkspaceStart.capture, self.parent.project))
-        created = expert.id not in known or transferred_new
+            route_turn.workstreams.add(scope.casefold())
+        created = expert.id not in known
         view = self.agents.setdefault(expert.id, ExpertView(expert))
         running = asyncio.current_task()
         self._delegations.add(running)
@@ -2873,14 +2877,11 @@ class FusionRuntime:
         before: Tokens | None = None
         measured_task = self.measurement
         measured = MeasuredUsage(None) if measured_task is not None else None
-        if measured_task is not None and measured is not None:
-            measured_task.experts[expert.id] = measured
+        sid = expert.session_id
         started = False
         brief_write: asyncio.Task[Record | None] | None = None
         outcome: Outcome | None = None
         reporting = ReportRun() if expert.identity and self.brief_enabled and self.gate("report") else None
-        if reporting is not None:
-            self.report_runs[expert.id] = reporting
         structured_report: Report | None = None
         accepted = False
         answer = evidence = budget_receipt = ""
@@ -2892,12 +2893,6 @@ class FusionRuntime:
         progress = journal.get('progress', [])
         journal_writes: set[asyncio.Task] = set()
         write_paths = self.registry.write_paths(expert)
-
-        def format_budget_receipt(steps: int, seconds: int) -> str:
-            label = (replace(brief, budget={"steps": steps, "seconds": seconds}).budget_label() if brief is not None
-                     else f"{steps} steps, {seconds} seconds")
-            return (f"Ignored {ignored_budget}; using {label}." if ignored_budget
-                    else f"{'Default' if default_brief else 'Applied'} budget: {label}.")
 
         def partial_tokens() -> int | None:
             if not started:
@@ -2913,9 +2908,23 @@ class FusionRuntime:
                 # A cancelled waiter must still close a brief written by the worker thread.
                 # Retained as the caller sent it: its pointer is a content hash the main agent recomputes from the
                 # delegation, so the derived budget note stays out of the brief's body.
-                brief_write = asyncio.create_task(self._retain_record("brief", expert, brief_text, write_paths))
+                brief_write = asyncio.create_task(self._retain_record("brief", expert, task, write_paths))
                 await asyncio.shield(brief_write)
-            child = await self._open(view, created=created, profile=profile)
+            child = await self._open(view, created=created, profile=profile, recover_session=resume)
+            sid = child.session_id
+            journal.update(session=sid, generation=expert.generation)
+            if unit.get('artifacts') and stage == 'worker' and ('artifactBaseline' not in case or case['paused'] == 'repair'):
+                baseline = await asyncio.to_thread(self._artifact_facts, unit)
+                case.setdefault('artifactBaseline', baseline)
+                if case['paused'] == 'repair':
+                    case['repairBaseline'] = baseline
+            self._checkpoint()  # Persist the binding and baseline before the backend can act.
+            if reporting is not None:
+                self.report_runs[sid] = reporting
+            if measured_task is not None and measured is not None:
+                measured_task.experts[sid] = measured
+            if profile is not None:
+                child._fusion_identity = profile  # A fresh brief may reuse an already-open Coder.
             if not await child.update_settings(autonomy=self.parent.autonomy, mode="auto",
                                                reasoning=self._expert_effort(expert, profile)):
                 raise FusionError("The expert could not inherit the main conversation's permissions.")
@@ -2924,7 +2933,7 @@ class FusionRuntime:
             # Runners read-only because they had no write paths, and they came back blocked.
             child._fusion_read_only = bool(brief is not None and brief.read_only and profile is not None and
                                            ("edit" in profile.tools or case is not None and case['paused'] == 'missing evidence'))
-            child._fusion_step_limit = brief.budget.get("steps") if brief is not None else legacy_steps
+            child._fusion_step_limit = brief.budget["steps"]
             parent_tools = await self.parent._ensure_tools()
             child_tools = await child._ensure_tools()
             child_tools.permission_parent = parent_tools
@@ -2937,67 +2946,27 @@ class FusionRuntime:
             self._active[expert.id] = (child, before)
             if plan_key and expert.transferred_from:
                 raise FusionError('A frozen unit cannot import a transferred conversation.')
-            handoff = '' if plan_key else await self._handoff(expert, child)
-            if plan_key:
-                from desktop.core.hooks import PromptEvent
-                hooks = child.manager.hooks.prompt(PromptEvent(child.engine, child.project, brief.goal, internal=True))
-                extra = await child._connection_prompt(getattr(child.manager, 'connections', None), brief.text())
-                hooks = replace(hooks, text=hooks.text + extra)
-                if child.handoff is not None and not child.handoff.empty:
-                    raise FusionError('An unmeasured conversation handoff cannot be appended to the frozen packet.')
-                pack = await asyncio.to_thread(self._unit_pack, child, profile, brief, plan_key, plan_record, case, stage, hooks)
-                case['pack'] = {'tokens': pack.tokens, 'basis': pack.token_basis,
-                                'problems': [asdict(p) for p in pack.problems]}
-                if not pack.ok:
-                    raise FusionError('First packet refused: ' + json.dumps(case['pack']['problems']))
-                prompt = pack.text
-                if refusal := self._plan_budget_gate(prompt):
-                    raise FusionError(refusal)
-            else:
-                current = self.parent._turn.user_block.text if self.parent._turn is not None and self.parent._turn.user_block is not None else ""
-                goal = self.parent.saved.goal.get("text", "")
-                plan = self.parent.saved.plan.get("text", "") if self.parent.saved.plan.get("status") == "approved" else ""
-                pack = None
-                if profile is not None and brief is not None and self.brief_enabled and self.gate("inject"):
-                    pack = await self._expert_pack(profile, brief, current, brief_write.result() if brief_write else None)
-                    if reporting is not None:
-                        reporting.used.update(pack.used)
-                inherited = (f"\n\nCurrent user request:\n{current}" if current and pack is None else "")
-                inherited += (f"\n\nActive goal:\n{goal}" if isinstance(goal, str) and goal else "")
-                inherited += (f"\n\nPlan approved by the user for this conversation (later user directions may refine it):\n{plan}" if plan else "")
-                empty_paths = "none" if profile else "whole project (exclusive)"
-                prompt = (f"Your responsibility / deliverable: {expert.label}.\n"
-                          f"Declared write paths: {', '.join(write_paths) or empty_paths}.\n"
-                          "This work may span multiple files. Other experts may run concurrently; do not edit outside these "
-                          "write paths or undo their changes. Report a needed scope expansion to the main agent."
-                          + ("\n\n" + task if pack is None else "") + inherited + "\n\n"
-                          "Report what you changed, checks actually run, evidence and anything unfinished. "
-                          "Do not delegate further. The main agent will review your result." + handoff)
-                if pack is None and profile is not None and profile.instructions:
-                    prompt = profile.instructions + "\n\n" + prompt
-                if child._fusion_read_only:
-                    prompt = "This brief is read-only. Do not change anything.\n\n" + prompt
-                if pack is not None:
-                    prompt = pack.text + "\n\n" + prompt
-                if reporting is not None:
-                    # With a real model every expert's first report was refused for a rating it did not know was due.
-                    if check is not None:
-                        prompt += ("\n\nThis is an acceptance check. Submit the actual commands, outcomes or inspected evidence "
-                                   "with submit_report. Plain text is not verification. ")
-                        if recovering is not None:
-                            prompt += ("Continue only this incomplete check. Use current evidence from your earlier attempt; "
-                                       "do not repeat completed checks, edit files or redo the author's work. ")
-                        prompt += reporting.guidance()
-                    else:
-                        prompt += ("\n\nWhen you have a verdict, report it with submit_report; ending with a plain "
-                                   "message is also fine. " + reporting.guidance())
+            from desktop.core.hooks import PromptEvent
+            hooks = child.manager.hooks.prompt(PromptEvent(child.engine, child.project, brief.goal, internal=True))
+            extra = await child._connection_prompt(getattr(child.manager, 'connections', None), brief.text())
+            hooks = replace(hooks, text=hooks.text + extra)
+            if child.handoff is not None and not child.handoff.empty:
+                raise FusionError('An unmeasured conversation handoff cannot be appended to the frozen packet.')
+            sources = {}
+            pack = await asyncio.to_thread(self._unit_pack, child, profile, brief, plan_key, plan_record, case, stage, hooks, sources)
+            case['pack'] = {'tokens': pack.tokens, 'basis': pack.token_basis, 'sources': sources, 'promptAccepted': False,
+                            'problems': [asdict(p) for p in pack.problems]}
+            if not pack.ok:
+                raise FusionError('First packet refused: ' + json.dumps(case['pack']['problems']))
+            prompt = pack.text
+            if refusal := self._plan_budget_gate(prompt):
+                raise FusionError(refusal)
             if self.gate("observer"):
-                budget = brief.budget if brief is not None else {key: value for key, value in (
-                    ("steps", legacy_steps), ("seconds", plan_seconds)) if value is not None}
+                budget = brief.budget
                 observed = ObservedRun(observer.Watch(write_paths, read_only=child._fusion_read_only,
                                                        steps=budget.get("steps", 0), seconds=budget.get("seconds", 0),
                                                        started=time.monotonic()))
-                self.observer_runs[expert.id] = observed
+                self.observer_runs[sid] = observed
             if case is not None:
                 self.bind_recovery_permissions(child_tools, plan_key, scope, case, worker=True)
                 unknown_intents = {row.get('intent') for h in case.get('history', ())
@@ -3015,8 +2984,8 @@ class FusionRuntime:
                         if kind == 'edit' and isinstance(raw, str):
                             # Do not read an outside or protected target just to construct a recovery record.
                             with contextlib.suppress(ValueError, OSError):
-                                relative = self.registry._scope(raw)
-                                if any(self.registry._overlaps(root, relative) for root in write_paths):
+                                relative = self.registry._scope((self.registry.project / raw).resolve().relative_to(self.registry.project).as_posix())
+                                if any(relative == root or relative.startswith(root + '/') for root in write_paths):
                                     row['before'] = recovery.file_fact(self.parent.project, relative)
                         journal['calls'][call.call_id] = row
                         self._checkpoint()
@@ -3029,6 +2998,16 @@ class FusionRuntime:
                             return
                     row = {**journal['calls'].get(call.call_id, {}), 'tool': call.name, 'kind': kind,
                            'status': 'cancelled' if outcome.cancelled else 'error' if outcome.is_error else 'done'}
+                    if outcome.write_receipt and row['status'] == 'done' and kind == 'edit':
+                        target, before, after = outcome.write_receipt
+                        with contextlib.suppress(ValueError, OSError, RuntimeError):
+                            path = self.registry._scope(Path(target).relative_to(self.registry.project).as_posix())
+                            if any(path == root or path.startswith(root + '/') for root in write_paths):
+                                row['write'] = {'path': path, 'before': before, 'after': after}
+                    if call.name == 'read_output' and row['status'] == 'done':
+                        reference = call.args.get('reference')
+                        if isinstance(reference, str) and re.fullmatch('o-[0-9a-f]{64}', reference):
+                            row['opened'] = reference
                     if kind == 'exec' and re.search(r'\[\.\.\. \d+ characters omitted \.\.\.\]', outcome.output):
                         row['truncated'] = True
                     if outcome.output or outcome.reference:
@@ -3038,8 +3017,8 @@ class FusionRuntime:
                     if not (outcome.cancelled or outcome.is_error) and len(progress) < 4:
                         path = call.args.get('file_path')
                         if isinstance(path, str) and (outcome.diffs or call.name == 'read_file'):
-                            with contextlib.suppress(FusionError, OSError):
-                                path = self.registry._scope(path)
+                            with contextlib.suppress(ValueError, OSError, RuntimeError):
+                                path = self.registry._scope((self.registry.project / path).resolve().relative_to(self.registry.project).as_posix())
                                 if any(path == p or path.startswith(p + '/') for p in unit['paths']):
                                     def file_fact():
                                         with (self.registry.project / path).open('rb') as file:
@@ -3060,6 +3039,8 @@ class FusionRuntime:
                         proof = verification_case.stage_proof(plan_key, scope, case['revision'], stage, expert.id,
                                                               report.status, report.summary, report.evidence)
                         row['report'] = await self._unit_detail(verification_case.page(proof))
+                        if unit.get('artifacts') and report.status == 'done':
+                            row['artifacts'] = await asyncio.to_thread(self._artifact_facts, unit)
                     if case.get('journal') is journal:
                         journal['calls'][call.call_id] = row
                         self._checkpoint()
@@ -3083,20 +3064,17 @@ class FusionRuntime:
                     if observed is not None:
                         await self._observe_tool(observed, task, call, outcome, kind)
                 child_tools.tool_finished = _tool_finished
-            seconds = brief.budget.get("seconds", self._seconds_cap) if brief is not None else plan_seconds or self._seconds_cap
+            seconds = brief.budget["seconds"]
             steps = child.turn_step_limit()
             if check is not None:
                 check.expert, check.steps, check.seconds = expert, steps, seconds
-            if defaulted_brief is not None:
-                child._fusion_step_limit = steps
-            budget_receipt = format_budget_receipt(steps, seconds)
+            budget_receipt = f"Applied budget: {steps} steps, {seconds} seconds."
             if not child.send_prompt(prompt, packed_context=pack is not None,
                                      **({'packed_hooks': replace(hooks, text='')} if plan_key else {})):
                 raise FusionError("The expert session is not ready.")
             started = True
+            case['pack']['promptAccepted'] = True  # The controller accepted the packet; not a provider billing signal.
             self.parent._fusion_expert_started(parent_turn, expert.label)
-            if observing and writes and route_turn is not None and record is not None and seat == "L3":
-                route_turn.frozen_l3_paths.update(record["paths"])
             clock = asyncio.get_running_loop().time
             deadline = clock() + seconds
             evidence_start = child._turn_start
@@ -3117,8 +3095,8 @@ class FusionRuntime:
                 if brief is not None and expert_turn is not None and expert_turn.start != child._turn_start:
                     expert_turn = None  # An early failure may discard the current turn, but not the previous one.
                 finished = expert_turn is not None and expert_turn.status == "done" and not child.stop_hook_blocked
-                needs_report = (finished and reporting is not None and reporting.attempted
-                                and reporting.accepted is None and not reporting.followed_up)
+                needs_report = (finished and reporting is not None and reporting.accepted is None
+                                and not reporting.followed_up and case['paused'] != 'missing evidence')
                 end, limit = child.last_turn_end, child._fusion_step_limit
                 if case is not None and (any(recovery.pending_permissions(case)) or
                                          self.defer_external(plan_key, scope, child._recovery_delay)):
@@ -3129,7 +3107,7 @@ class FusionRuntime:
                     outcome = Outcome(f'The unit paused: {budget_stop}. Continue other authorized units.', True)
                     return outcome
                 if end is not None and (end.reason == "step_limit" or (needs_report and limit is not None and end.steps >= limit)):
-                    budget_receipt = format_budget_receipt(child.turn_step_limit(), seconds)
+                    budget_receipt = f"Applied budget: {child.turn_step_limit()} steps, {seconds} seconds."
                     self._active.pop(expert.id, None)
                     self.registry.finish(expert.id, status="interrupted", tokens=tokens)
                     self._checkpoint()
@@ -3162,24 +3140,23 @@ class FusionRuntime:
                 followup_steps += end.steps
                 if limit is not None:
                     child._fusion_step_limit = limit - end.steps
-                if not child.send_prompt(reporting.follow_up()):
+                if not reporting.open_steps:
+                    child._fusion_read_only = True
+                if not child.send_prompt(reporting.follow_up(), packed_context=True, packed_hooks=replace(hooks, text='')):
                     raise FusionError("The expert session is not ready for its report follow-up.")
             tool_results, refs = await self._evidence(child, start=evidence_start if reporting is not None else None)
             answer = "\n\n".join(final_texts) or "The expert returned no final text."
             self._active.pop(expert.id, None)
             unfinished = (reporting is not None and reporting.attempted and reporting.accepted is None
                           and bool(reporting.open_steps))
-            # A stand-alone inspection with no delivery to verify may submit its ordinary structured report.
-            verifies_delivery = route_turn is not None and route_turn.writing_route is not None
+            # Every frozen checker needs evidence, including a check on a read-only unit.
             if check is not None and reporting is not None and (reporting.accepted is None or
-                    verifies_delivery and reporting.accepted.status == "done" and not reporting.accepted.evidence):
+                    reporting.accepted.status == "done" and not reporting.accepted.evidence):
                 check.reason = "missing evidence"
                 unfinished = True
             # A done report blocked by an open checklist that the expert never finished is interrupted work,
             # not a completed run; it can be resumed but must not be labelled done.
             self.registry.finish(expert.id, status="interrupted" if unfinished else "done", tokens=tokens)
-            if handoff and not unfinished:
-                expert.handoff_complete = True
             self._checkpoint()
             evidence = "\n".join(hint(ref) for ref in refs)
             if reporting is not None:
@@ -3219,7 +3196,7 @@ class FusionRuntime:
             timed_out = started and isinstance(error, TimeoutError)
             shell = child_tools.active_shell if timed_out and child_tools is not None else None
             if timed_out and child is not None:
-                budget_receipt = format_budget_receipt(child.turn_step_limit(), seconds)
+                budget_receipt = f"Applied budget: {child.turn_step_limit()} steps, {seconds} seconds."
             if child is not None and child.busy:
                 with contextlib.suppress(Exception):
                     await child.interrupt()
@@ -3230,6 +3207,13 @@ class FusionRuntime:
                 if started:
                     self.registry.unmetered = self.registry.had_unknown = True
                 self._checkpoint()
+            pending = observed.report if observed is not None else None
+            if timed_out and pending is not None:
+                # A finding already on record explains the stop; the timed-out wait was just a
+                # still-running sibling call outliving it. Pause on the finding — it is not spent budget.
+                outcome = Outcome(f"Observer report ({pending.kind}): {pending.detail}\n"
+                                  "The expert is paused; the main agent decides whether to continue with resume, reassign the work, or take it over.", True)
+                return outcome
             detail = str(error) if isinstance(error, FusionError) else type(error).__name__
             message = (_BUDGET_EXCEEDED.format(unit="time") if brief is not None and timed_out
                        else f"The expert stopped without a confirmed result: {detail}. Check the workspace before retrying.")
@@ -3269,7 +3253,7 @@ class FusionRuntime:
             if outcome is not None:
                 if budget_limited:
                     outcome.output += f"\n{budget_receipt}"
-                elif budget_receipt and (ignored_budget or (check is not None or default_brief) and not outcome.is_error):
+                elif budget_receipt and check is not None and not outcome.is_error:
                     outcome.output = f"{budget_receipt}\n{outcome.output}"
                 if brief is not None and (count := brief.ignored_write_paths):
                     suffix = "path" if count == 1 else "paths"
@@ -3278,7 +3262,7 @@ class FusionRuntime:
             if fact is not None and route_turn is not None:
                 route_turn.observer_reported = True
             if measured_task is not None and measured_task is self.measurement and measured is not None:
-                measured_task.experts.pop(expert.id, None)
+                measured_task.experts.pop(sid, None)
                 if fact is not None:
                     measured_task.recorder.observer()
                 measured_task.recorder.expert(expert.identity or expert.role,
@@ -3304,18 +3288,28 @@ class FusionRuntime:
                               else budget_stop or (check.reason if check and check.reason else '')
                               or ((child.check_retry_reason or 'interrupted') if started and expert.status != 'done'
                                   else 'interrupted' if expert.status != 'done' or outcome.is_error else ''))
+                    artifacts = {}
+                    if not reason and accepted and structured_report.status == 'done':
+                        artifacts, reason = await asyncio.to_thread(self._delivery, unit, case, stage, journal)
+                    if started and (journal.get('session'), journal.get('generation')) != (expert.session_id, expert.generation):
+                        reason = 'Obsolete expert session binding; inspect the current attempt.'
                     if not reason and recovery.incomplete_evidence(journal):
                         reason = 'evidence needs reconciliation'
+                    if reason:
+                        accepted = False
                     meter_kind = metrics.unit_attempt_kind(stage, case['paused'])
                     meter = measured.unit_meter(child.usage if child is not None else None, started) if measured else None
                     certificate = ''
-                    if (not reason and accepted and structured_report.evidence and (structured_report.status == 'done'
+                    if (not reason and accepted and (structured_report.status == 'done'
                             or structured_report.status == 'concerns' and stage != 'worker')):
                         proof = verification_case.stage_proof(plan_key, scope, case['revision'], stage, expert.id,
                                                               structured_report.status, structured_report.summary, structured_report.evidence)
                         pointer = 'o-' + verification_case.digest(proof)
-                        certificate = pointer if any(r.get('report') == pointer for r in journal['calls'].values()) else ''
-                        certificate = certificate or await self._unit_detail(verification_case.page(proof))
+                        if structured_report.evidence and any(r.get('tool') == 'submit_report' and r.get('status') == 'done'
+                                                              and r.get('report') == pointer for r in journal['calls'].values()):
+                            with contextlib.suppress(FusionError):
+                                await asyncio.to_thread(self._read_bound_proof, proof, pointer)
+                                certificate = pointer
                         if not certificate:
                             reason, accepted = 'missing evidence', False
                     detail = await self._unit_detail(outcome.output) if outcome is not None else ''
@@ -3326,6 +3320,8 @@ class FusionRuntime:
                     if certificate:
                         result_record = case['receipts'][stage] if structured_report.status == 'done' else case['finding']
                         result_record['detail'] = certificate
+                        if artifacts and structured_report.status == 'done':
+                            result_record['artifacts'] = artifacts
                         if structured_report.status == 'concerns':
                             facts.append(verification_case.finding_fact(result_record))
                     for field in ('reserved', 'reserved_expert', 'reserved_at', 'reserved_seconds', 'journal'):
@@ -3336,7 +3332,7 @@ class FusionRuntime:
                            'meterKind': meter_kind, 'meter': meter, 'stop_reason': reason, 'steps': used_steps,
                            'stepsReserved': started and end is None, 'tokens': partial_tokens(),
                            'seconds': max(0, (expert.finished_at or time.time()) - expert.started_at),
-                           'pack': case.get('pack'), 'report': structured_report.status if accepted else None,
+                           'pack': case.get('pack'), 'detail': detail, 'report': structured_report.status if accepted else None,
                            'progressIds': [p['id'] for p in progress], 'facts': facts, 'journal': journal}
                     history.append(row)
                     limits = verification_case.settle_budget(plan_key, case, unit, stage, cause,
@@ -3350,7 +3346,7 @@ class FusionRuntime:
                                             h.get('handoff', {}).get('diagnostic') == 'U01' for h in history[:-1])
                         case['handoff'] = verification_case.handoff(case, unit, stage, cause=cause, expert=expert.id,
                             limits=limits or (), progress=progress, detail=detail,
-                            automatic=automatic and case['paused'] == 'missing evidence')
+                            automatic=automatic and case['paused'] == 'missing evidence' and not (reporting and reporting.followed_up))
                         history[-1]['handoff'] = case['handoff']
                     self._checkpoint()
                     if outcome is not None:
@@ -3383,14 +3379,14 @@ class FusionRuntime:
                         await self._close_brief(stored_brief)
                 if observing and started and route_turn is not None:
                     await self._observe_delegation(route_turn, expert, write_paths, structured_report if accepted else None,
-                                                  frozen_item=record is not None)
+                                                  frozen_item=True)
             finally:
                 if observed is not None:
-                    self.observer_runs.pop(expert.id, None)
+                    self.observer_runs.pop(sid, None)
                     if child is not None and child._tools is not None:
                         child._tools.tool_finished = None
-                if reporting is not None and self.report_runs.get(expert.id) is reporting:
-                    del self.report_runs[expert.id]
+                if reporting is not None and self.report_runs.get(sid) is reporting:
+                    del self.report_runs[sid]
                     if child is not None and child._tools is not None:
                         child._tools.report_submitter = None
                         child._tools.tool_finished = None

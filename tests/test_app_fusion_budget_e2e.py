@@ -38,9 +38,9 @@ def test_budget_pause_and_dependency_render_in_real_qt(qapp, loop, tmp_path, mon
                 yield from call('delegate_task', {'unit': 'stock', 'budget_decision': {'review': review, 'action': 'pause'}})
 
             rig.plan.script(_declare('complex', 'execute'), call('submit_work_plan', {'data': {'units': [
-                                _unit(review_required=False), _unit('notes', paths=['notes.txt'], deps=['stock'], review_required=False)]}}),
+                                _unit(paths=[], task='Inspect stock.', review_required=False), _unit('notes', paths=['notes.txt'], deps=['stock'], review_required=False)]}}),
                             call('submit_route', {}), call('delegate_task', {'unit': 'stock'}), _report(evidence=['Count inspected.']),
-                            call('delegate_task', {'unit': 'stock'}), _report('concerns', evidence=['Fixture reports three.']),
+                            _report('concerns', evidence=['Fixture reports three.']),
                             pause(), say('Paused for review.'))
             assert main.send_prompt('核对库存，再更新说明。')
             await rig.wait_text('.block.notice', '本轮工作未验证')

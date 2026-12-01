@@ -1,16 +1,14 @@
 """The fixed gates reject malformed model calls before runtime work begins."""
-import json
-
 import pytest
 
 from desktop.core.fusion.protocol import (
     BRIEF_PARAMETERS, DELEGATE_DECLARATION, RATE_DECLARATION, REPORT_DECLARATION, REPORT_PARAMETERS, REPORT_TOKENS,
     ROUTE_DECLARATION, ROUTE_PARAMETERS, Route, brief_writes, checks_after, parse_brief, parse_ratings, parse_report,
-    parse_route, rating_item_text, report_guidance, report_template, required_checks, risk_signals, route_refusal,
-    settle_ratings,
+    parse_route, required_checks, risk_signals, route_refusal, settle_ratings,
 )
+from desktop.core.fusion.runtime import ReportRun
 from desktop.core.harness.compact import estimate_text
-from desktop.core.harness.tools import validate_arguments
+from desktop.core.harness.tools import ToolError, validate_arguments
 
 
 BRIEF = {
@@ -177,7 +175,7 @@ def test_report_explicit_null_is_invalid_not_defaulted(key):
 
 def test_report_explicit_null_ratings_is_invalid_not_defaulted():
     report, problems = parse_report({**REPORT, "ratings": None}, ("clock",))
-    assert "ratings array" in problems[0] and "Missing rating" in problems[-1]
+    assert "ratings array" in problems[0]
 
 
 def test_omitted_notes_does_not_skip_the_token_limit():
@@ -220,14 +218,18 @@ def test_rate_records_schema_and_parser_stay_strict():
     assert REPORT_PARAMETERS["properties"]["ratings"]["items"]["required"] == ["record"]
     valid, problems = parse_ratings({"ratings": [{"record": "clock", "score": 0}]}, ("clock",))
     assert valid == {} and "reason" in problems[0]
+    valid, problems = parse_ratings({"ratings": [{"record": "not-read", "score": 1, "reason": "Wrong."}]}, ("clock",))
+    assert valid == {} and problems == ("Only records read in this turn can be rated.",)
+    assert "not-read" not in problems[0]
 
 
-def test_report_schema_allows_patch_only_calls():
+def test_report_schema_rejects_ratings_but_legacy_parser_still_validates():
     parameters = REPORT_DECLARATION["parameters"]
     patch = {"ratings": [{"record": "clock", "reason": "helped"}]}
-    assert validate_arguments(parameters, patch) == patch
+    with pytest.raises(ToolError, match="ratings"):
+        validate_arguments(parameters, patch)
     assert validate_arguments(parameters, {"summary": "Counted."}) == {"summary": "Counted."}
-    # The parser still enforces the pieces a schema-valid patch leaves out.
+    # The legacy parser still enforces the pieces a patch leaves out.
     report, problems = parse_report(patch, ("clock",))
     assert report is None and any("score" in problem for problem in problems)
 
@@ -264,7 +266,7 @@ def test_report_draft_same_call_duplicate_stays_rejected_after_an_empty_patch():
                                     ("clock",), draft=draft)
     assert report is not None and any("only once" in problem for problem in problems)
     report, problems = parse_report({**REPORT, "ratings": []}, ("clock",), draft=draft)
-    assert report is not None and any("Missing rating for record 'clock'" in problem for problem in problems)
+    assert report is not None and not report.ratings and not problems
 
 
 def test_report_draft_invalid_patch_replaces_the_older_valid_entry():
@@ -298,14 +300,13 @@ def test_invalid_report_body(changes, field):
 
 def test_report_lists_all_body_and_rating_problems():
     report, problems = parse_report({}, ["clock"])
-    assert report is None and len(problems) == 3
-    assert "status" in problems[0] and "summary" in problems[1] and "Missing rating" in problems[-1]
+    assert report is None and len(problems) == 2
+    assert "status" in problems[0] and "summary" in problems[1]
 
 
 @pytest.mark.parametrize("ratings, problem_text", [
     (None, "ratings array"),
     ({"clock": 0}, "ratings array"),
-    ([], "Missing rating"),
     (["clock"], "record string"),
     ([{"record": []}], "record string"),
     ([{"score": 0, "reason": ""}], "record string"),
@@ -324,7 +325,11 @@ def test_rating_problems_keep_the_report_body_for_retry(ratings, problem_text):
     report, problems = parse_report({**REPORT, "ratings": ratings}, used)
     assert report is not None and report.summary == REPORT["summary"]
     assert any(problem_text in problem for problem in problems)
-    assert settle_ratings(report.ratings, used) == settle_ratings(ratings, used) == ({"clock": (0, "")}, 1)
+    assert settle_ratings(report.ratings, used) == settle_ratings(ratings, used) == ({}, 1)
+
+
+def test_report_without_ratings_is_accepted():
+    assert parse_report({"status": "done", "summary": "Checked."}, ["clock"])[1] == ()
 
 
 def test_settle_ratings_keeps_explicit_zero_and_counts_defaulted_records_once():
@@ -339,58 +344,21 @@ def test_settle_ratings_keeps_explicit_zero_and_counts_defaulted_records_once():
     ]
     assert settle_ratings(ratings, used) == ({
         "helpful": (1, "Saved time."), "harmful": (-1, "Stale."), "neutral": (0, ""),
-        "missing": (0, ""), "invalid": (0, ""), "no-reason": (0, ""),
     }, 3)
     assert settle_ratings(ratings, ()) == ({}, 0)
+    assert parse_report({'status': 'done', 'summary': 'Checked.'}, ('clock',))[1] == ()
 
 
 @pytest.mark.parametrize("records", [(), ("clock",), ("clock", "map")])
-def test_report_template_is_one_legal_json_line_with_required_fields(records):
-    line = report_template(records)
-    assert "\n" not in line
-    argument = json.loads(line)
-    assert set(argument) == {"status", "summary", "evidence", "notes", "ratings"}
-    assert set(REPORT_PARAMETERS["required"]) <= set(argument) and "evidence" not in REPORT_PARAMETERS["required"]
-    assert argument["status"] in REPORT_PARAMETERS["properties"]["status"]["enum"]
-    assert isinstance(argument["summary"], str)
-    assert all(isinstance(item, str) for item in [*argument["evidence"], *argument["notes"]])
-    for index, item in enumerate(argument["ratings"]):
-        assert set(item) == {"record", "score", "reason"} and item["record"] == records[index]
-        assert type(item["score"]) is int and item["score"] in (-1, 0, 1)
-        assert isinstance(item["reason"], str)
-    # The template stays acceptable to the tool schema and the parser once the real record IDs stand in it.
-    assert validate_arguments(REPORT_DECLARATION["parameters"], argument) == argument
-    report, problems = parse_report(argument, records)
-    assert report is not None and not problems
-
-
-def test_rating_item_text_prefills_the_real_record_id():
-    assert rating_item_text("clock") == '{"record":"clock","score":0,"reason":""}'
-    assert json.loads(rating_item_text("map"))["record"] == "map"
-
-
-def test_report_guidance_restates_the_template_and_every_rule():
-    guidance = report_guidance(("clock", "map"))
-    assert json.loads(guidance.splitlines()[1]) == json.loads(report_template(("clock", "map")))
-    for snippet in ("done", "concerns", "needs_context", "blocked", "summary is a string", "arrays of strings",
-                    "score is the integer", "reason is one sentence for 1 or -1", "your own judgement",
-                    "left out and become []", "kept as a draft", "send only those next",
-                    "Every record supplied above is due for a rating, whether or not it helped.",
-                    "marks for report ratings is due once", "not writable",
-                    "Keep ratings [] only while nothing is due."):
-        assert snippet in guidance
-    # The real IDs appear once, inside the legal JSON; the prose does not list them again.
-    assert all("clock" not in line and "map" not in line for line in guidance.splitlines()[2:])
-
-
-def test_report_guidance_without_records_still_teaches_the_rating_item():
-    guidance = report_guidance(())
-    assert json.loads(guidance.splitlines()[1])["ratings"] == []
-    assert '{"record":"<record ID>","score":0,"reason":""}' in guidance
-    assert "No records were supplied with the brief." in guidance
-    assert "read_record" in guidance and "not writable" in guidance
-    assert "Keep ratings [] only while nothing is due." in guidance
-    assert "due for a rating" not in guidance
+def test_report_run_accepts_a_report_without_ratings(records):
+    run = ReportRun(used=set(records))
+    for text in (run.guidance(), run.follow_up()):
+        assert '{"status":' not in text and "rating" not in text.lower()
+        assert all(record not in text for record in records)
+    outcome = run.submit({"status": "done", "summary": "Checked.", "evidence": ["parser contract exercised"]})
+    assert not outcome.is_error and "accepted" in outcome.output
+    report, accepted, unrated = run.settle("Checked.")
+    assert accepted and report is not None and report.ratings == () and unrated == len(set(records))
 
 
 @pytest.mark.parametrize("changes, writes", [({}, True), ({"read_only": True, "paths": []}, False),
@@ -467,7 +435,8 @@ def test_checks_after_risk(destination, verification, checks):
 
 @pytest.mark.parametrize("declaration, name, parameters, args", [
     (DELEGATE_DECLARATION, "delegate_task", BRIEF_PARAMETERS, BRIEF),
-    (REPORT_DECLARATION, "submit_report", REPORT_PARAMETERS, REPORT),
+    (REPORT_DECLARATION, "submit_report", REPORT_DECLARATION["parameters"],
+     {key: value for key, value in REPORT.items() if key != "ratings"}),
     (ROUTE_DECLARATION, "submit_route", ROUTE_PARAMETERS, ROUTE),
 ])
 def test_declarations_validate_with_harness(declaration, name, parameters, args):

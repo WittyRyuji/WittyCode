@@ -63,41 +63,51 @@ def test_single_backend_lifecycle(tmp_path, monkeypatch, runner):
     asyncio.run(scenario())
 
 
-@pytest.mark.fusion_gates("drive", "brief", "report", "route", "acceptance")
+@pytest.mark.fusion_gates
 @pytest.mark.parametrize("runner", RUNNERS)
 def test_incomplete_check_retries_on_its_original_backend(tmp_path, monkeypatch, runner):
-    from tests.test_fusion_acceptance_runtime import _delegate
-    from tests.test_fusion_identity_runtime import _output
     from tests.fusion_backend_support import api_call
     from tests.fake_responses import call
+    from tests.test_fusion_debate_runtime import _declare
+    from tests.test_fusion_identity_runtime import _output
+    from tests.test_fusion_route_runtime import _report
 
     async def scenario():
         async with peers(tmp_path, monkeypatch) as (core, models, plan, api):
             project = tmp_path / "proj"
-            (project / "evidence.txt").write_text("Counted 7 units.", encoding="utf-8")
-            await configure(core, models, "plan", runner, runner)
+            evidence = "Counted 7 units."
+            (project / "evidence.txt").write_text(evidence, encoding="utf-8")
+            await configure(core, models, "plan", "plan", runner)
             cid = (await core.call("session.new", {"projectId": str(project), "fusion": True}))["id"]
             main = core._by_cid[cid].controller
-            plan.script(_delegate("Runner", call_id="check", goal="[fusion-recheck] Check count.", budget={"steps": 16, "seconds": 20}))
-            read = {"file_path": "evidence.txt"}
-            report = {"status": "done", "summary": "Count confirmed.", "evidence": ["evidence.txt: Counted 7 units."]}
+            plan.script(_declare(), call("delegate_task", {"task": "[fusion-frozen-recheck] Check count.",
+                        "paths": [], "acceptance": "Verify the file's count."}, call_id="check"), _report(evidence=[evidence]))
+            steps = [("read_file", {"file_path": "evidence.txt"}, "inspect"),
+                     ("submit_report", {"status": "done", "summary": "Count checked.", "evidence": []}, "unproved"),
+                     ("submit_report", {"status": "done", "summary": "Count confirmed.", "evidence": [evidence]}, "checked")]
             if runner == "plan":
-                plan.script(call("read_file", read), say("Count inspected; no report."), call("submit_report", report))
+                plan.script(*(call(name, args, call_id=ident, item_id=f"fc-{ident}") for name, args, ident in steps))
             elif runner == "api":
-                api.script(api_call(read, "read_file", "inspect"), says("Count inspected; no report."), api_call(report, "submit_report", "checked"))
+                api.script(*(api_call(args, name, ident) for name, args, ident in steps))
             plan.script(say("Verified the report."))
             assert (await core.call("session.send", {"id": cid, "text": "Check evidence"}))["ok"]
-            await finish_turn(main)
-            receipt = _output(main, "check")
-            assert "Check attempt 1: missing evidence" in receipt and "16 steps, 20 seconds" in receipt, receipt
-            assert "32 steps, 40 seconds" in receipt and "evidence.txt: Counted 7 units." in receipt
-            expert, = main.agents.values()
-            assert expert.record.status == "done" and main._fusion.registry.calls == 2
-            child = expert.controller
-            assert len(main.saved.turns) == 1 and len(child.saved.turns) == 2
-            assert [t.model for t in child.saved.turns] == [child.model] * 2 and expert.record.model == models[runner]
-            assert [i['name'] for i in child.saved.items if i.get('type') == 'function_call'] == ['read_file', 'submit_report']
-            assert len(plan.requests) == 2 + 3 * (runner == "plan") and len(api.posts) == 3 * (runner == "api")
+            await finish_turn(main, timeout=35)
+            rt = main._fusion
+            frozen, = rt.registry.plans.values()
+            case = frozen['cases']['task']
+            assert case['next'] == 'done', _output(main, 'check')
+            author, first, recovered = case['history']
+            assert author['stage'] == 'worker' and author['report'] == 'done'
+            assert first['stop_reason'] == 'missing evidence' and first['report'] is None
+            assert first['expert'] == recovered['expert'] and first['stage'] == recovered['stage'] == 'runner'
+            assert first['journal']['session'] == recovered['journal']['session']
+            assert case['receipts']['runner']['evidence'] == [evidence] and rt.registry.calls == 3
+            checker = main.agents[recovered['expert']]
+            child = checker.controller
+            assert checker.record.status == 'done' and checker.record.model == models[runner]
+            assert len(main.saved.turns) == 1 and [t.model for t in child.saved.turns] == [child.model] * 2
+            assert [i['name'] for i in child.saved.items if i.get('type') == 'function_call'] == [step[0] for step in steps]
+            assert len(plan.requests) == 4 + 3 * (runner == 'plan') and len(api.posts) == 3 * (runner == 'api')
             assert Counter(t['action'] for t in factory_turns(tmp_path)) == ({'expert': 1, 'recovered': 1} if runner == 'factory' else {})
             logs = (p.read_text(encoding='utf-8') for p in (tmp_path / 'guarded').rglob('received.jsonl'))
             assert sum(entry.count('"session/prompt"') for entry in logs) == 2 * (runner == 'devin')
@@ -126,9 +136,11 @@ def test_working_factory_debate_seat_uses_its_own_tool_free_connection(tmp_path,
     asyncio.run(scenario())
 
 
-@pytest.mark.fusion_gates("drive", "brief", "report", "observer")
+@pytest.mark.fusion_gates
 def test_light_factory_observer_has_no_tools_or_plan_fallback(tmp_path, monkeypatch):
-    from tests.test_fusion_observer_runtime import _delegate, _failed_reads, _output
+    from tests.fake_responses import call
+    from tests.test_fusion_debate_runtime import _declare
+    from tests.test_fusion_observer_runtime import _failed_reads, _output
 
     async def scenario():
         async with peers(tmp_path, monkeypatch) as (core, models, plan, api):
@@ -137,12 +149,18 @@ def test_light_factory_observer_has_no_tools_or_plan_fallback(tmp_path, monkeypa
             cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}))["id"]
             main = core._by_cid[cid].controller
             reads = _failed_reads()
-            plan.script(_delegate(), *reads, say("Paused."))
+            plan.script(_declare(), call('delegate_task', {'task': 'Check the available inventory evidence.',
+                        'paths': [], 'acceptance': 'Report confirmed stock or pause.'}, call_id='delegate'),
+                        *reads, say('Check paused.'), say('No delivery claimed.'))
             assert (await core.call("session.send", {"id": cid, "text": "Review progress"}))["ok"]
             await finish_turn(main)
-            assert _output(main, "delegate").startswith("Observer report (stuck)")
+            frozen, = main._fusion.registry.plans.values()
+            case = frozen['cases']['task']
+            assert case['next'] == 'worker' and not case['receipts'], _output(main, 'delegate')
+            assert case['history'][0]['stop_reason'] == 'Observer: stuck'
+            assert 'Observer: stuck. [U08]' in _output(main, 'delegate')
             assert [(t['action'], t['tools'], t['effort']) for t in factory_turns(tmp_path)] == [('observer', [], 'low')] * 2
-            assert len(plan.requests) == len(reads) + 2 and not api.posts
+            assert len(plan.requests) == len(reads) + 4 and not api.posts
     asyncio.run(scenario())
 
 

@@ -125,6 +125,14 @@ class Expert:
     revision: int = 0  # Checks for a new author revision never inherit stale check history.
 
     display_name: str = ""  # Saved label, never an authorization or ownership key.
+
+    session: str = ''  # Physical controller; older archives used the logical expert id.
+    generation: int = 0
+
+    @property
+    def session_id(self) -> str:
+        return self.session or self.id
+
     @property
     def label(self) -> str:
         workstream = self.workstream or self.scope
@@ -136,6 +144,7 @@ class Expert:
                 "transferredFrom": self.transferred_from, "handoffComplete": self.handoff_complete, "aliases": list(self.aliases),
                 "workstream": self.workstream, "paths": list(self.paths), "identity": self.identity, "seat": self.seat,
                 **({"plan": self.plan, "stage": self.stage, "revision": self.revision} if self.plan else {}),
+                **({'session': self.session, 'generation': self.generation} if self.session else {}),
                 **({"displayName": self.display_name} if self.display_name else {}),
                 **({"replacedStatus": self.replaced_status} if self.replaced_status else {}),
                 **({"allocationWorkstream": self.allocation_workstream} if self.allocation_workstream else {})}
@@ -240,6 +249,7 @@ class FusionRegistry:
         expert = Expert(uuid.uuid4().hex, canonical[0] if canonical else "__project__", model, role,
                         workstream=label, paths=canonical, identity=identity, seat=seat, plan=plan, stage=stage)
         if plan:
+            expert.session, expert.generation = uuid.uuid4().hex, 1
             expert.revision = self.plans[plan]['cases'][label]['revision']
         self._link_replacement(expert, previous)
         self.agents[expert.id] = expert
@@ -643,12 +653,19 @@ class FusionRegistry:
                     or not math.isfinite(started) or started < 0 or not isinstance(source, str) or (source and (len(source) != 32 or any(c not in "0123456789abcdef" for c in source)))
                     or (finished is not None and (isinstance(finished, bool) or not isinstance(finished, (int, float)) or not math.isfinite(finished) or finished < 0))):
                 raise FusionError("The expert task record is invalid.")
+            session, generation = item.get('session', ''), item.get('generation', 0)
+            if (not isinstance(session, str) or type(generation) is not int or
+                    (not session and generation != 0) or (session and (not plan or generation < 1 or
+                    len(session) != 32 or any(c not in '0123456789abcdef' for c in session))) or
+                    any(a.session_id == (session or ident) for a in result.agents.values())):
+                raise FusionError('Invalid expert session binding.')
             if status == "running":
                 result.unmetered = result.had_unknown = True
             result.agents[ident] = Expert(ident, canonical, model, role, "interrupted" if status == "running" else status,
                                           task, float(started), float(finished) if finished is not None else None,
                                           source, handoff, aliases, workstream, paths, identity,
-                                          seat=seat, replaced_status=replaced, allocation_workstream=frozen_label, plan=plan, stage=stage, revision=item.get('revision', 0), display_name=name)
+                                          seat=seat, replaced_status=replaced, allocation_workstream=frozen_label, plan=plan, stage=stage,
+                                          revision=item.get('revision', 0), display_name=name, session=session, generation=generation)
         for expert in result.agents.values():
             seen = {expert.id}
             source = expert.transferred_from

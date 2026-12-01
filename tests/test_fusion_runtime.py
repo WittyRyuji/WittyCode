@@ -403,31 +403,39 @@ def test_explicit_transfer_keeps_prior_evidence_and_does_not_run_by_itself(tmp_p
     asyncio.run(go())
 
 
-def test_compaction_rebuilds_owner_and_full_approved_plan(tmp_path):
+@pytest.mark.fusion_gates
+def test_compaction_keeps_main_plan_out_of_expert_model_inputs(tmp_path):
+    from tests.test_fusion_debate_runtime import _declare
+    from tests.test_fusion_identity_runtime import _fusion, _turn
+    from tests.test_fusion_route_runtime import _report
+
     async def go():
-        with FakeResponses() as fake:
-            engine = make_engine(tmp_path, fake)
-            main = await engine.open_new(tmp_path / "project", model="gpt-6.1-sol")
-            main.enable_fusion(Policy("chatgpt:gpt-6.1-sol", ("chatgpt:gpt-6-luna",), "chatgpt:gpt-6-luna", 5))
-            plan = "Approved important steps: " + "verify every boundary. " * 20
-            main.saved.plan = {"id": "approved-1", "status": "approved", "text": plan}
-            fake.script(call("delegate_task", {"scope": "src/module", "model": "chatgpt:gpt-6-luna", "role": "worker", "task": "Inspect."}),
-                        say("Expert evidence."), say("Long initial report " + "details " * 1000), say("Summary of the work."), say("Continued."))
-            try:
-                assert main.send_prompt("Inspect")
-                await finish_turn(main)
-                assert any(plan in part.get("text", "") for item in fake.requests[1]["input"]
-                           for part in item.get("content", []) if isinstance(part, dict))
-                assert main.start_compaction() is None
-                await finish_turn(main)
-                continuity = main.saved.compaction["continuity"]
-                assert "src/module" in continuity and plan in continuity
-                assert main.send_prompt("Continue")
-                await finish_turn(main)
-                next_input = str(fake.requests[-1]["input"])
-                assert "src/module" in next_input and plan in next_input
-            finally:
-                await engine.close_all()
+        async with _fusion(tmp_path) as (main, fake):
+            main.manager.settings.fusion_gates = {}
+            marker = 'Unrelated approved UI redesign.'
+            main.saved.plan = {'id': 'ui-approval', 'status': 'approved', 'text': marker}
+            await _turn(main, fake, _declare('simple', 'execute'),
+                        call('delegate_task', {'task': 'Count stock.', 'acceptance': 'Confirmed count.', 'paths': []}),
+                        _report('blocked', evidence=['Waiting for input.']), say('Waiting.'))
+            author, = main.agents.values()
+            child = author.controller
+            def child_inputs():
+                return [r['input'] for r in fake.requests if r['model'] == child.model]
+            assert child_inputs() and marker not in str(child_inputs())
+            fake.script(say('Stock count is pending.'))
+            assert child.start_compaction() is None
+            await finish_turn(child)
+            assert marker not in child.saved.compaction['continuity'] and author.record.id in child.saved.compaction['continuity']
+            fake.script(call('delegate_task', {'unit': 'task', 'resume': True}),
+                        _report(evidence=['Four rows.']), _report(evidence=['Confirmed.']), say('Done.'))
+            assert main.send_prompt('继续')
+            await finish_turn(main)
+            case = next(iter(main._fusion.registry.plans.values()))['cases']['task']
+            assert case['next'] == 'done' and marker not in str(child_inputs())
+            fake.script(say('The inventory work is complete.'))
+            assert main.start_compaction() is None
+            await finish_turn(main)
+            assert marker in main.saved.compaction['continuity']
     asyncio.run(go())
 
 

@@ -138,6 +138,7 @@ class ToolResult:
     diffs: tuple[FileDiff, ...] = ()
     data: dict[str, Any] = field(default_factory=dict)  # the page's ToolItem input, i.e. ``ui_input``'s result
     images: list[dict[str, str]] = field(default_factory=list)  # media_type and base64 data
+    write_receipt: tuple[str, str, str] | None = None  # local-only (target, before digest or 'absent', written digest)
 
 
 Handler = Callable[[dict[str, Any], ToolContext], "ToolResult | Awaitable[ToolResult]"]

@@ -44,8 +44,9 @@ def test_manual_resume_keeps_the_complex_task_even_after_a_misrouted_follow_up(t
                 main._save_now(required=True)
             main = await _reopen(main)
             fake.script(_declare('simple', 'execute', call_id='try-reclassify'), _run('author', 'collect'),
-                        _report(evidence=['Collection rebuilt.']), _run('runner', 'collect'),
-                        _report(evidence=['Collection verified.']), say('Other work pending.'), say('Still pending.'))
+                        call('create_file', {'file_path': 'collect.txt', 'content': 'Collection rebuilt.'}, call_id='collect-write'),
+                        _report(evidence=['Collection rebuilt.']), _report(evidence=['Collection verified.']),
+                        say('Other work pending.'), say('Still pending.'))
             assert main.send_prompt('继续，上次没返回。')
             assert not main.send_prompt('继续'), 'a double send must not launch a second turn'
             await finish_turn(main)
@@ -150,8 +151,8 @@ def test_resume_all_respects_waiting_authority_and_user_stop(tmp_path, stop):
                 orders['recoveryRequest'] = {'id': 'fusion-prerequisite-orders', 'status': 'pending',
                                              'question': 'Confirm the fixture.', 'revision': 0, 'stage': 'worker'}
                 main._fusion._checkpoint()
-                fake.script(_run('stock-author'), _report(evidence=['Stock ready.']), _run('stock-runner'),
-                            _report(evidence=['Stock verified.']), say('Stock done.'))
+                fake.script(_run('stock-author'), call('create_file', {'file_path': 'stock.txt', 'content': 'Stock ready.'}, call_id='stock-write'),
+                            _report(evidence=['Stock ready.']), _report(evidence=['Stock verified.']), say('Stock done.'))
             try:
                 assert main.send_prompt('继续')
                 card, = [p for p in main.transcript.pending_prompts() if p.id.startswith('fusion-resume-')]
@@ -167,8 +168,8 @@ def test_resume_all_respects_waiting_authority_and_user_stop(tmp_path, stop):
                             any(p.id == 'fusion-prerequisite-orders' for p in main.transcript.pending_prompts()))
                 assert not orders['attempts']
                 assert not main.answer_question('fusion-prerequisite-orders', ['全部续作'])
-                fake.script(_run('orders-author', 'orders'), _report(evidence=['Orders ready.']), _run('orders-runner', 'orders'),
-                            _report(evidence=['Orders verified.']), say('Orders done.'))
+                fake.script(_run('orders-author', 'orders'), call('create_file', {'file_path': 'orders.txt', 'content': 'Orders ready.'}, call_id='orders-write'),
+                            _report(evidence=['Orders ready.']), _report(evidence=['Orders verified.']), say('Orders done.'))
                 assert main.answer_question('fusion-prerequisite-orders', ['已完成必要操作'])
                 await until(lambda: orders['next'] == 'done' and not main.busy)
                 assert orders['attempts'] == stock['attempts'] == {'worker': 1, 'runner': 1}
@@ -196,7 +197,9 @@ def test_fixed_request_survives_reopen_and_does_not_block_independent_unit(tmp_p
     async def go():
         async with _fusion(tmp_path, active=UNIT_GATES) as (main, fake):
             _manual_steps(main, 1, 1)
-            key, plan = await _plan(main, fake, _unit(review_required=False), _unit('notes', paths=['notes.txt'], review_required=False))
+            key, plan = await _plan(main, fake, _unit(review_required=False),
+                                    _unit('notes', task='Inspect the stock notes.', paths=[], acceptance='Notes inspection reported.',
+                                          review_required=False))
             case = plan['cases']['stock']
             (main.project / 'stock.txt').write_text('Four', encoding='utf-8')
 
@@ -204,8 +207,8 @@ def test_fixed_request_survives_reopen_and_does_not_block_independent_unit(tmp_p
                 yield from _decision('fixed-increase', case['budgetReview'], 'continue', steps=2)
 
             fake.script(_run('first'), call('read_file', {'file_path': 'stock.txt'}), request(),
-                        _run('notes-work', 'notes'), _report(evidence=['Notes updated.']),
-                        _run('notes-verify', 'notes'), _report(evidence=['Notes verified.']), say('Notes are ready; stock remains.'))
+                        _run('notes-work', 'notes'), _report(evidence=['Notes inspected.']),
+                        _report(evidence=['Notes verified.']), say('Notes are ready; stock remains.'))
             _approve(main)
             await finish_turn(main)
             assert plan['cases']['notes']['next'] == 'done'
@@ -229,8 +232,9 @@ def test_fixed_request_survives_reopen_and_does_not_block_independent_unit(tmp_p
                 assert main.saved.turns[-1].fusion_outcome == 'cancelled'
                 return
             if approved:
-                fake.script(call('submit_route', {}), _run('author', resume=True), _report(evidence=['Stock ready.']),
-                            _run('runner'), _report(evidence=['Stock verified.']), say('Both verified.'))
+                fake.script(call('submit_route', {}), _run('author', resume=True),
+                            call('edit_file', {'file_path': 'stock.txt', 'old_str': 'Four', 'new_str': 'four'}, call_id='stock-fix'),
+                            _report(evidence=['Stock ready.']), _report(evidence=['Stock verified.']), say('Both verified.'))
             else:
                 fake.script(call('submit_route', {}), request(), say('No funded substitute.'), say('Stock stays unverified.'))
             assert main.answer_question(prompt['id'], ['批准此次额度' if approved else '不增加，改用其他方案'])
@@ -280,7 +284,9 @@ def test_abnormal_main_exit_has_body_and_local_receipt_after_reopen(tmp_path):
             _, plan = await _plan(main, fake, _unit(review_required=False))
             case = plan['cases']['stock']
             body_then_disconnect = [*say('Author delivered; independent check still pending.')[:-1], fail('invalid_request_error')[-1]]
-            fake.script(_run('author'), _report(evidence=['Stock value ready.']), body_then_disconnect)
+            fake.script(_run('author'), call('create_file', {'file_path': 'stock.txt', 'content': 'Four'}, call_id='stock-write'),
+                        _report(evidence=['Stock value ready.']), _report('blocked', evidence=['Independent check cannot start.']),
+                        body_then_disconnect)
             _approve(main)
             await finish_turn(main)
             assert case['next'] == 'runner' and 'worker' in case['receipts']
@@ -388,8 +394,9 @@ def test_retry_after_waits_locally_then_resumes_without_user_input(tmp_path, mon
             main = await _reopen(main)
             case = main._fusion.registry.plans[key]['cases']['stock']
             assert case['externalWait']['status'] == 'waiting' and len(fake.requests) == count
-            fake.script(call('submit_route', {}), _run('resume', resume=True), _report(evidence=['Delivery ready.']),
-                        _run('runner'), _report(evidence=['Independent check passed.']), say('Done.'))
+            fake.script(call('submit_route', {}), _run('resume', resume=True),
+                        call('create_file', {'file_path': 'stock.txt', 'content': 'Four'}, call_id='stock-write'),
+                        _report(evidence=['Delivery ready.']), _report(evidence=['Independent check passed.']), say('Done.'))
             await until(lambda: main.busy)
             await finish_turn(main)
             assert case['externalWait']['status'] == 'released' and case['next'] == 'done'
@@ -420,8 +427,9 @@ def test_replan_failed_runner_binding_retains_author_and_frozen_scope(tmp_path, 
             actual_model = rt._actual_model
             monkeypatch.setattr(rt, '_actual_model', lambda model: ('gpt-6.1-nano' if model == alternative else actual_model(model)))
             rt.registry.policy = replace(rt.registry.policy, light=alternative, lights=(alternative,))
-            fake.script(_run('author'), _report(evidence=['Delivery ready.']), _run('unavailable-runner'),
-                        _run('replan', replan=True), say('Replanned.'), say('Still waiting for independent check.'))
+            fake.script(_run('author'), call('create_file', {'file_path': 'stock.txt', 'content': 'Four'}, call_id='stock-write'),
+                        _report(evidence=['Delivery ready.']), _run('replan', replan=True),
+                        say('Replanned.'), say('Still waiting for independent check.'))
             _approve(main)
             await finish_turn(main)
             assert 'same work' in _output(main, 'replan')
@@ -433,11 +441,11 @@ def test_replan_failed_runner_binding_retains_author_and_frozen_scope(tmp_path, 
     asyncio.run(go())
 
 
-@pytest.mark.parametrize('checkpoint_kind', ['unknown-write', 'accepted-report'])
-def test_local_crash_reconciliation_preserves_facts_without_replaying(tmp_path, monkeypatch, checkpoint_kind):
+@pytest.mark.parametrize('checkpoint_kind,step_high', [('unknown-write', 5), ('accepted-report', 5), ('accepted-report', 8)])
+def test_local_crash_reconciliation_preserves_facts_without_replaying(tmp_path, monkeypatch, checkpoint_kind, step_high):
     async def go():
         async with _fusion(tmp_path, active=UNIT_GATES) as (main, fake):
-            _manual_steps(main, 5, 5)
+            _manual_steps(main, 5, step_high)
             key, _ = await _plan(main, fake, _unit(review_required=False))
             rt = main._fusion
             original_checkpoint = rt._checkpoint
@@ -479,8 +487,12 @@ def test_local_crash_reconciliation_preserves_facts_without_replaying(tmp_path, 
                 assert row['observation'] and row['observedAfter']['fingerprint'] != 'absent'
                 assert case['next'] == 'worker' and not case['receipts']
                 assert case['handoff']['evidencePending']
+            elif step_high == 5:
+                assert case['next'] == 'worker' and not case['receipts']
+                assert case['budgetReview']['stage'] == 'worker' and case['attempts'] == {'worker': 1}
             else:
+                assert not case.get('budgetReview')
                 assert case['next'] == 'runner' and case['receipts']['worker']['detail']
-                assert 'runner' not in case['receipts']
+                assert 'runner' not in case['receipts'] and case['attempts'] == {'worker': 1}
             FusionRegistry.from_json(main.project, rt.registry.to_json())
     asyncio.run(go())

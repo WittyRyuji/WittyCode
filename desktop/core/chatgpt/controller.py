@@ -53,7 +53,7 @@ from desktop.core.context import ContextState, format_tokens
 from desktop.core.context_envelope import wrap as wrap_context
 from desktop.core.fusion import recovery as fusion_recovery, verification_case
 from desktop.core.fusion.backends import GUARDED
-from desktop.core.fusion.candidate import MERGE_CLAUSE, Staging, mark_candidates, unflag
+from desktop.core.fusion.candidate import Staging, mark_candidates, unflag
 from desktop.core.handoff import Handoff
 from desktop.core.harness import asking, compact, recall_tool, skills
 from desktop.core.harness.history import prune_tool_images
@@ -391,8 +391,6 @@ class ChatGPTController:
         self.speed = None  # Entering or leaving Fusion does not inherit a paid speed choice.
         if active is None:
             self._fusion_resume_batch = None
-        if self._tools is not None:
-            self._tools.fusion_runner = active.delegate if active is not None else None
         self.refresh_context()
         self._notify("settings")
         self._changed()
@@ -705,8 +703,6 @@ class ChatGPTController:
             self._tools.plan_submitter = self._submit_plan
             if self._fusion_identity is not None:
                 self._tools.identity_tools = self._fusion_identity.tools
-            if self._fusion is not None:
-                self._tools.fusion_runner = self._fusion.delegate
         # The offered manifest is fixed for this open session. A first-time server that misses startup can be used
         # after reopening (its contract is cached), rather than invalidating every previous request's cache prefix.
         self._tools.level = self.autonomy
@@ -716,14 +712,16 @@ class ChatGPTController:
         self._tools.report_submitter = reporting.submit if reporting is not None else None
         reader = fusion.read_record if fusion is not None and fusion.drive_enabled else None
         rating = self._fusion if self._fusion is not None and self._fusion.rating_enabled else None
-        used = reporting.used if reporting is not None else rating.main_used if rating is not None else None
+        if self._fusion_parent is not None:
+            reader = None  # Frozen experts expand only pages projected into their own output store.
+        used = rating.main_used if rating is not None else None
         self._tools.record_reader = partial(reader, used=used) if reader is not None and used is not None else reader
         self._tools.rating_submitter = rating.rate_records if rating is not None else None
-        self._tools.fusion_brief_runner = self._fusion.delegate_brief if self._fusion is not None and self._fusion.brief_enabled else None
+        self._tools.single_unit_runner = self._fusion.delegate_single if self._fusion is not None and self._fusion.unit_enabled else None
         routing = self._fusion if self._fusion is not None and self._fusion.gate("route") else None
-        self._tools.route_submitter = partial(self._submit_route, routing.submit_route) if routing is not None else None
+        self._tools.route_submitter = routing.submit_route if routing is not None else None
         self._tools.unit_runner = routing.delegate_unit if routing is not None and routing.unit_tools_available else None
-        self._tools.route_guard = routing.route_guard if routing is not None else None
+        self._tools.route_guard = self._fusion.route_guard if self._fusion is not None else None
         self._tools.route_edit = routing.note_edit if routing is not None else None
         mapping = self._fusion if self._fusion is not None and self._fusion.map_available else None
         self._tools.map_reader = mapping.read_project_map if mapping is not None else None
@@ -733,7 +731,7 @@ class ChatGPTController:
         self._tools.read_only_brief = self._fusion_read_only
         debating = self._fusion if self._fusion is not None and self._fusion_identity is None and self._fusion.gate("v3") else None
         self._tools.topic_declarer = self._declare_topic if debating is not None else None
-        self._tools.declare_state = self._declare_state if debating is not None else None
+        self._tools.declare_state = self._declare_state if self._fusion is not None else None
         self._tools.work_plan_submitter = self._submit_work_plan if debating is not None else None
         return self._tools
 
@@ -786,12 +784,6 @@ class ChatGPTController:
             except Exception as error:
                 return Outcome(f"Declare failed: {type(error).__name__}.", True)
         turn = self._turn
-        if (intent == 'execute' and self._fusion is not None and self._fusion.unit_tools_available
-                and (binding := self._fusion.pending_approved_units())):
-            outcome = Outcome('Continue the approved frozen plan; activate it with submit_route({}). No units were reselected.')
-            self._declare_receipt = {'turn': turn, 'kind': 'complex', 'intent': intent, 'workplan': binding, 'outcome': outcome}
-            self._fusion_opening(turn, next_step)
-            return self._record_fusion_declaration(self._declare_receipt)
         task = asyncio.ensure_future(self._route_topic(kind, intent, topic))
         self._declare_receipt = {"turn": turn, "task": task}
         self._fusion_opening(turn, next_step)
@@ -823,7 +815,10 @@ class ChatGPTController:
         if self._fusion is None:
             return Outcome("Fusion mode is not active; answer directly.", True)
         if kind == "simple":
-            text = "Declared simple: no debate. Follow the declared intent; execution can still delegate to Coder."
+            text = 'Declared simple: no debate.'
+            if intent == 'execute':
+                text += (' Use submit_route({}) for Main-only work, or delegate_task(task, paths, acceptance) for one frozen unit.'
+                         if self._fusion.unit_enabled else ' Frozen execution is unavailable.')
         else:
             try:
                 result = await debate_bridge.discuss(self, topic)
@@ -837,24 +832,10 @@ class ChatGPTController:
 
     async def _team_snapshot(self) -> str:
         """Local model profiles of the Fusion seats, read-only, for planning and work split."""
-        from desktop.core.fusion import profiles
-        from desktop.core.fusion.registry import FusionError
-        from desktop.core.settings import default_settings_path
+        from desktop.core.fusion.planning import UNIT_CONTRACT
         if self._fusion.unit_enabled:
-            from desktop.core.fusion.planning import UNIT_CONTRACT
             return UNIT_CONTRACT + await self._frontiercode_reference()
-        policy = self._fusion.registry.policy
-
-        def effort(model: str, role: str) -> str:
-            try:
-                return self._fusion.reasoning_for(model, role) or ""
-            except FusionError:
-                return ""
-
-        seats = {"main": (policy.main, effort(policy.main, "main")),
-                 "worker": (policy.workers[0], effort(policy.workers[0], "worker")),
-                 "light": (policy.light, effort(policy.light, "light"))}
-        return await asyncio.to_thread(profiles.team_snapshot, default_settings_path().parent, seats)
+        return 'Frozen execution is unavailable; do not delegate.'
 
     async def _frontiercode_reference(self) -> str:
         from desktop.core.fusion import cognition_benchmark, profiles
@@ -878,7 +859,6 @@ class ChatGPTController:
 
     async def _submit_work_plan(self, data: Mapping[str, Any]) -> Outcome:
         """Validate the turn's V3 work plan into the receipt that gates routing, delegation and writes."""
-        from desktop.core.fusion import planning
         receipt = self._declare_state()
         if not isinstance(receipt, dict) or receipt.get("failed"):
             return Outcome("The turn's declaration failed, so it may not plan, route, delegate or change anything.", True)
@@ -888,26 +868,7 @@ class ChatGPTController:
             return Outcome("This turn already has a fixed work plan; it cannot be replaced.", True)
         if self._fusion.unit_enabled or (set(data) == {'continue'} and self._fusion.unit_tools_available):
             return await self._fusion.submit_units(data, receipt)
-        try:
-            workplan = planning.check(data)
-        except ValueError as error:
-            return Outcome(f"Work plan refused: {error}", True)
-        receipt["workplan"] = workplan
-        return Outcome("Work plan validated and recorded for this turn; a route's items now come from it, not from "
-                       "the model a second time. The JSON is internal planning data — answer the user in prose.")
-
-    async def _submit_route(self, submit: Callable[[Mapping[str, Any]], Awaitable[Outcome]],
-                            args: Mapping[str, Any]) -> Outcome:
-        """A frozen route's items come from the turn's validated work plan, never re-scored by the model."""
-        receipt = self._declare_state()
-        workplan = receipt.get("workplan") if isinstance(receipt, dict) else None
-        if isinstance(workplan, dict) and 'frozen' not in workplan:
-            items = [{"id": item["id"], "workstream": item["workstream"], "role": "worker",
-                      "score": item["n"], "reason": item["evidence"], "paths": list(item["paths"]),
-                      "deps": list(item["deps"]), "acceptance": item["acceptance"]}
-                     for item in workplan["items"]]
-            args = {**args, "items": items}
-        return await submit(args)
+        return Outcome('Frozen execution is unavailable; no legacy plan was accepted.', True)
 
     def _claim_session(self) -> None:
         try:
@@ -1219,6 +1180,8 @@ class ChatGPTController:
         approval = "The user explicitly approved this plan for execution:\n\n" + approved_plan if approved_plan else ""
         resume_context = self._resume_notice(resume_target) if resume_target is not None and not recovery else ""
         sent += wrap_context(preface, context.text, approval, resume_context)  # (after the message: see core/context_envelope)
+        if packed_hooks is not None and (sent != text or outgoing):
+            return False  # Never send an unmetered suffix or attachment as part of a frozen dispatch.
         self._proposed_plan = ""
         self._pending_fusion_title = None
         self._first_prompt_retained = False
@@ -1253,7 +1216,8 @@ class ChatGPTController:
             # The user's approval is this turn's execute declaration; the model cannot mint one itself. It carries
             # the work plan bound to the approved version — an older file or a reopened plan has none, so that
             # approval may answer in this turn but never executes.
-            if isinstance(approved_workplan, Mapping):
+            if (rt and rt.unit_tools_available and isinstance(approved_workplan, Mapping)
+                    and isinstance(approved_workplan.get('frozen'), str) and approved_workplan['frozen'] in rt.registry.plans):
                 self._declare_receipt = {"turn": turn, "kind": "complex", "intent": "execute", "approved": True,
                                          "workplan": dict(approved_workplan),
                                          "outcome": Outcome("The approved plan is this turn's declared intent: execute it.")}
@@ -1272,10 +1236,17 @@ class ChatGPTController:
         self._changed()
         return True
 
+    def _fusion_sections(self, tools) -> dict[str, str]:
+        if self._fusion is None:
+            return {}
+        extra = {'fusion': self._fusion.instructions()}
+        if tools.topic_declarer is not None:
+            from desktop.core.fusion import debate_bridge
+            extra['debate'] = debate_bridge.DECLARE_TOPIC_GUIDANCE
+        return extra
+
     def _include_project_rules(self) -> bool:
-        parent_fusion = getattr(self._fusion_parent, "_fusion", None)
-        return not (self._fusion_identity is not None and self._fusion_identity.name in ("Runner", "Observer")
-                    and parent_fusion is not None and parent_fusion.brief_enabled and parent_fusion.gate("inject"))
+        return self._fusion_parent is None  # The frozen packet supplies the expert's project rules via P6.
 
     @property
     def fusion_title_attempted(self) -> bool:
@@ -1403,14 +1374,9 @@ class ChatGPTController:
                 sections=sections,
                 include_project_rules=self._include_project_rules(),
             )
-            if self._fusion is not None:
-                fusion_instructions = self._fusion.instructions()
-                sections["fusion"] = fusion_instructions
-                instructions += "\n\n" + fusion_instructions
-                if tools.topic_declarer is not None:
-                    from desktop.core.fusion import debate_bridge
-                    sections["debate"] = debate_bridge.DECLARE_TOPIC_GUIDANCE
-                    instructions += "\n\n" + debate_bridge.DECLARE_TOPIC_GUIDANCE
+            for key, value in self._fusion_sections(tools).items():
+                sections[key] = value
+                instructions += '\n\n' + value
             snapshot = self.saved.prompt
             if not snapshot.get("instructions"):
                 snapshot.update(instructions=instructions, current=instructions, sections=sections)
@@ -1485,17 +1451,12 @@ class ChatGPTController:
                 end = await loop.run(compact.view_of(self.saved.items, self.saved.compaction))
             fusion = self._fusion
             verdict = fusion.acceptance_verdict() if fusion is not None and not plan else None
-            unrated = fusion.unrated_records() if fusion is not None else ()
-            if fusion is not None and (verdict is not None or unrated):
+            if fusion is not None and verdict is not None:
                 # One diagnostic pass is always possible. Further passes require new retained facts.
                 seen = set()
                 while end.reason == 'done' and end.steps < self.turn_step_limit():
                     continuation = verdict.continuation() if verdict is not None and verdict.missing else ''
-                    asks = [continuation] if continuation else []
-                    if unrated:
-                        asks.append(fusion.rating_request(unrated))
-                        unrated = ()
-                    if not asks:
+                    if not continuation:
                         break
                     _, bound = fusion.recovery_plan()
                     stamp = fusion_recovery.progress_stamp(bound) if bound is not None and verdict and verdict.unit_plan else ''
@@ -1503,13 +1464,8 @@ class ChatGPTController:
                         break
                     seen.add(stamp)
                     # Actual user-facing progress is not hidden just because checks still have to run.
-                    if verdict is not None and verdict.missing:
-                        loop.observer.preserve_answer()
-                        held = False
-                    else:
-                        held = loop.observer.hold_answer()
-                    continuation = "\n\n".join(asks) + (MERGE_CLAUSE if held else
-                        " Then end with the answer to the user request, not with a report of these steps.")
+                    loop.observer.preserve_answer()
+                    continuation += " Then end with the answer to the user request, not with a report of these steps."
                     loop.observer.history_grew([{"type": "message", "role": "developer", "content": [{"type": "input_text", "text": continuation}]}])
                     await self._save_durable(required=True)
                     history = compact.view_of(self.saved.items, self.saved.compaction)
@@ -1522,10 +1478,10 @@ class ChatGPTController:
                 loop.observer.release_answer()
                 if verdict is not None:
                     await fusion.retain_verdict(verdict)
-                await fusion.settle_main_ratings()
             else:
-                # Nothing more owed: the turn settled on its own — the last words are the answer.
                 loop.observer.release_answer()
+            if fusion is not None:
+                await fusion.settle_main_ratings()  # Local bookkeeping only, never a reason to wake Main.
             if tools.connections is not None and end.reason != "observer":
                 try:
                     await tools.connections.hooks("Stop", self.project, {"session_id": self.session_id, "stop_hook_active": True})
@@ -3100,10 +3056,9 @@ class _Watch(Observer):
             answer_language=settings.answer_language, thinking_language=settings.thinking_language, sections=sections,
             include_project_rules=ctl._include_project_rules(),
         )
-        if ctl._fusion is not None:
-            own = ctl._fusion.instructions()
-            sections["fusion"] = own
-            current += "\n\n" + own
+        for key, value in ctl._fusion_sections(self.tools).items():
+            sections[key] = value
+            current += '\n\n' + value
         return current, sections, notes, found
 
     async def before_tools(self) -> bool:

@@ -84,9 +84,8 @@ class HarnessTools:
         self.tool_recorded: Callable[[Call, Outcome, str], Awaitable[None]] | None = None
         self.tool_finished: Callable[[Call, Outcome, str], Awaitable[None]] | None = None
         self.plan_submitter: Callable[[str], None] | None = None
-        self.fusion_runner: Callable[..., Awaitable[Outcome]] | None = None
         self.unit_runner: Callable[..., Awaitable[Outcome]] | None = None
-        self.fusion_brief_runner: Callable[..., Awaitable[Outcome]] | None = None
+        self.single_unit_runner: Callable[..., Awaitable[Outcome]] | None = None
         self.identity_tools: frozenset[str] | None = None
         self.read_only_brief = False
         self.frozen_paths: tuple[str, ...] | None = None
@@ -136,6 +135,11 @@ class HarnessTools:
         state = self.declare_state() if self.declare_state else None
         return bool(self.unit_runner and state and (state.get('workplan') or {}).get('frozen'))
 
+    def _simple_unit(self) -> bool:
+        state = self.declare_state() if self.declare_state else None
+        return bool(self.single_unit_runner and state and state.get('kind') == 'simple' and state.get('intent') == 'execute'
+                    and not state.get('workplan') and not state.get('resume_source') and not state.get('failed'))
+
     def declarations(self) -> list[dict[str, Any]]:
         declared = [{"name": spec.name, "description": spec.description, "parameters": spec.parameters} for spec in self.registry.specs()]
         if self.runner_shell:
@@ -152,10 +156,9 @@ class HarnessTools:
         if self._frozen_units():
             from desktop.core.fusion.protocol import UNIT_BATCH, UNIT_DELEGATE
             declared.extend((UNIT_DELEGATE, UNIT_BATCH))
-        elif self.fusion_brief_runner is not None:
-            declared.extend((dict(fusion_tools.DELEGATE_DECLARATION), dict(fusion_tools.BRIEF_BATCH_DECLARATION)))
-        elif self.fusion_runner is not None:
-            declared.extend((dict(fusion_tools.DECLARATION), dict(fusion_tools.BATCH_DECLARATION)))
+        elif self._simple_unit():
+            from desktop.core.fusion.protocol import SINGLE_UNIT
+            declared.append(SINGLE_UNIT)
         if self.record_reader is not None:
             declared.append(dict(fusion_tools.READ_RECORD_DECLARATION))
         if self.journal_reader is not None:
@@ -164,7 +167,7 @@ class HarnessTools:
             declared.append(dict(fusion_tools.REPORT_DECLARATION))
         if self.route_submitter is not None:
             from desktop.core.fusion.protocol import UNIT_ROUTE
-            declared.append(dict(UNIT_ROUTE if self._frozen_units() else fusion_tools.ROUTE_DECLARATION))
+            declared.append(dict(UNIT_ROUTE))
         if self.rating_submitter is not None:
             declared.append(dict(fusion_tools.RATE_DECLARATION))
         if self.map_reader is not None:
@@ -217,7 +220,8 @@ class HarnessTools:
         return not self.identity_refusal(name) and (self.registry.get(name) is not None or name in self._mcp
                 or (name == asking.NAME and self.asker is not None)
                 or (name == plan_approval.NAME and self.plan_submitter is not None)
-                or (name in (fusion_tools.NAME, fusion_tools.BATCH_NAME) and (self.fusion_runner is not None or self.fusion_brief_runner is not None))
+                or (name in (fusion_tools.NAME, fusion_tools.BATCH_NAME) and self._frozen_units())
+                or (name == fusion_tools.NAME and self._simple_unit())
                 or (name == fusion_tools.READ_RECORD and self.record_reader is not None)
                 or (name == READ_JOURNAL['name'] and self.journal_reader is not None)
                 or (name == fusion_tools.SUBMIT_REPORT and self.report_submitter is not None)
@@ -311,8 +315,7 @@ class HarnessTools:
         if guard is None or self.plan or self.permission_parent is not None and self.permission_parent.plan:
             return ""
         if call.name in (fusion_tools.NAME, fusion_tools.BATCH_NAME):
-            workstreams = fusion_tools.writing_workstreams(call.name, call.args, structured=self.fusion_brief_runner is not None)
-            return guard("delegate", workstreams) if workstreams else ""
+            return ''  # delegate_unit checks the frozen route and scope; the simple entry must freeze first.
         spec = self.registry.get(call.name)
         if spec is not None and spec.kind in ("edit", "exec"):
             refusal = guard(spec.kind, ())
@@ -330,8 +333,10 @@ class HarnessTools:
         plan = self.plan or parent is not None and parent.plan
         level = parent.level if parent is not None else self.level
         remembered = self.remembered | parent.remembered if parent is not None else self.remembered
-        if call.name in (fusion_tools.NAME, fusion_tools.BATCH_NAME) and (self.fusion_runner is not None or self.fusion_brief_runner is not None):
-            return Verdict(DENY, PLAN_REFUSAL) if plan else Verdict(ALLOW)
+        if call.name in (fusion_tools.NAME, fusion_tools.BATCH_NAME):
+            if plan or not (self._frozen_units() or call.name == fusion_tools.NAME and self._simple_unit()):
+                return Verdict(DENY, PLAN_REFUSAL if plan else 'No executable frozen unit.')
+            return Verdict(ALLOW)
         if call.name == plan_approval.NAME and self.plan_submitter is not None:
             return Verdict(ALLOW) if plan else Verdict(DENY, "Plans can only be submitted in Plan mode.")
         if call.name == asking.NAME:
@@ -402,7 +407,7 @@ class HarnessTools:
 
     def parallel_safe(self, call: Call) -> bool:
         """Reads or guarded delegations; do not mix these groups or parallelise arbitrary writes/hooks."""
-        delegate = call.name == fusion_tools.NAME and (self.fusion_runner is not None or self.fusion_brief_runner is not None)
+        delegate = call.name == fusion_tools.NAME and self._frozen_units()
         if self.strict_context and not delegate:
             return False
         if self.connections is not None:
@@ -522,8 +527,10 @@ class HarnessTools:
             if not isinstance(pointer, str):
                 return Outcome("Provide a Fusion Drive page pointer.", True)
             return await self.record_reader(pointer)
-        runner = self.fusion_brief_runner or self.fusion_runner
-        structured = self.fusion_brief_runner is not None
+        if call.name == fusion_tools.NAME and self._simple_unit():
+            verdict = self.check(call)
+            return (await self.single_unit_runner(call.args, tool_call=call) if verdict.verdict == ALLOW
+                    else Outcome(verdict.reason, True))
         if self._frozen_units() and call.name in (fusion_tools.NAME, fusion_tools.BATCH_NAME):
             verdict = self.check(call)
             if verdict.verdict != ALLOW:
@@ -560,27 +567,8 @@ class HarnessTools:
                 except (OSError, ToolError):
                     pass
             return Outcome(output, any(r.is_error for r in results), reference=reference)
-        if call.name == fusion_tools.BATCH_NAME and self.check(call).verdict == ALLOW and runner is not None:
-            values, problem = fusion_tools.parse_batch(call.args, structured=structured)
-            if problem or values is None:
-                return Outcome(problem, True)
-            tasks = [asyncio.create_task(runner(*args, tool_call=call)) for args in values]
-            try:
-                results = await asyncio.gather(*tasks)
-            except BaseException:
-                for task in tasks:
-                    # A cancelled gather already signalled its tasks; let them finish stopping their expert.
-                    if not task.done() and not task.cancelling():
-                        task.cancel()
-                await asyncio.gather(*tasks, return_exceptions=True)
-                raise
-            return Outcome("\n\n".join(f"Workstream {args[0].workstream if structured else args[0]}:\n{result.output}"
-                                       for args, result in zip(values, results)), any(result.is_error for result in results))
-        if call.name == fusion_tools.NAME and not self.plan and runner is not None:
-            values, problem = fusion_tools.parse_delegation(call.args, structured=structured)
-            if problem or values is None:
-                return Outcome(problem, True)
-            return await runner(*values, tool_call=call)
+        if call.name in (fusion_tools.NAME, fusion_tools.BATCH_NAME):
+            return Outcome('No executable frozen unit. Legacy delegation is unavailable.', True)
         if call.name == plan_approval.NAME and self.plan and self.plan_submitter is not None:
             text, problem = plan_approval.parse(call.args)
             if problem:
@@ -631,7 +619,7 @@ class HarnessTools:
                     self.active_shell = None
             else:
                 result = await self.registry.run(call.name, call.args, self.context)
-            return Outcome(result.output, result.is_error, tuple(result.diffs), images=result.images)
+            return Outcome(result.output, result.is_error, tuple(result.diffs), images=result.images, write_receipt=result.write_receipt)
         client, tool = self._mcp[call.name]
         result_ = await client.call(tool.name, call.args)
         return Outcome(result_.text, result_.is_error)

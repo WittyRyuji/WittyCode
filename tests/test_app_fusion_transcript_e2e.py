@@ -13,7 +13,8 @@ from tests.e2e_support import open_rig
 from tests.fake_responses import call, calls, say
 from tests.test_app_fusion_e2e import build_page
 from tests.test_fusion_debate_runtime import _declare
-from tests.test_fusion_identity_runtime import LIGHT, MAIN, WORKER, _brief, _gates
+from tests.test_fusion_identity_runtime import LIGHT, MAIN, WORKER, _gates
+from tests.test_fusion_route_runtime import UNIT_GATES, _report
 from tests.test_fusion_shell_watch import python_command
 from tests.ui_support import run, wait_for
 
@@ -123,17 +124,18 @@ print('check complete')
         release = rig.project / 'release'
         try:
             settings = rig.core.settings
-            settings.fusion_gates = _gates('brief')
+            settings.fusion_gates = _gates(*UNIT_GATES)
             settings.fusion_main, settings.fusion_workers, settings.fusion_light = MAIN, [WORKER], LIGHT
-            result = await rig.core.call('session.new', {'projectId': str(rig.project), 'fusion': True, 'autonomy': 'full'})
+            result = await rig.core.call('session.new', {'projectId': str(rig.project), 'fusion': True,
+                                                         'settings': {'autonomy': 'full'}})
             main = rig.core._by_cid[result['id']].controller
-            rig.plan.script(call('delegate_task', _brief('Runner')),
-                            call('shell', {'command': 'run tests'}), say('检查通过。'), say('已查看检查结果。'))
+            frozen = {'task': 'Check inventory.', 'paths': [], 'acceptance': 'Run fixture.'}
+            rig.plan.script(_declare(), call('delegate_task', frozen),
+                            _report(evidence=['Ready.']), call('shell', {'command': 'run tests'}),
+                            _report(evidence=['Checked.']), say('检查通过。'))
             assert main.send_prompt('请跑验收。')
-            await rig.wait_text('.agent-chip', 'Runner-Inventory')
-            await rig.click_text('.agent-chip', 'Runner-Inventory')
-            await rig.wait_text('.agentpanel .prompt.perm', '允许（仅此一次）')
-            await rig.click_text('.agentpanel .prompt.perm button', '允许（仅此一次）')
+            await rig.wait_text('.agent-chip', 'Runner-task')
+            await rig.click_text('.agent-chip', 'Runner-task')
             activity = '.agentpanel-run .activity'
             await rig.wait_for(activity + ' .gsum')
             if await rig.exists(activity + ' .gsum[aria-expanded="false"]'):
@@ -141,7 +143,7 @@ print('check complete')
             await rig.wait_for(activity + ' .st-running .irow', timeout=6)
             await rig.click(activity + ' .st-running .irow')
             await rig.wait_text(activity + ' .idetail', '暂未收到输出')
-            assert len(rig.plan.requests) == 2
+            assert len(rig.plan.requests) == 4
             if evidence := os.environ.get('WITTYCODE_TEST_EVIDENCE'):
                 await rig.shot('.agentpanel-run', Path(evidence) / 'runner-heartbeat.png')
             release.touch()

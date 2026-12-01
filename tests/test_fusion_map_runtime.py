@@ -11,11 +11,12 @@ from desktop.core.transcript import NoticeBlock
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import call, say
 from tests.fakes import until
+from tests.test_fusion_debate_runtime import _declare
 from tests.test_fusion_identity_runtime import LEGACY, _brief, _fusion, _output, _turn
 from tests.test_fusion_inject_runtime import _prompt
 from tests.test_fusion_route_runtime import UNIT_GATES, _report, _route, _unit
 
-_ACTIVE = ("drive", "brief", "report", "inject", "map")
+_ACTIVE = ("drive", "brief", "report", "inject", "v3", "map")
 pytestmark = pytest.mark.fusion_gates(*_ACTIVE)
 
 
@@ -28,7 +29,7 @@ def _delegate(identity="Coder", *, call_id="delegate", **overrides):
 
 
 async def _choose_turn(main, fake, selection, *responses):
-    fake.script(_choose(), *responses, say("Ready."))
+    fake.script(_declare(), _choose(), *responses, say("Ready."))
     assert main.send_prompt("Choose how to store the project map.")
     await until(lambda: main.transcript.pending_prompts())
     prompt, = main.transcript.pending_prompts()
@@ -66,7 +67,7 @@ def _update(module, *, call_id="update", **fields):
 
 def test_plan_reads_map_on_demand_but_worker_does_not_receive_it(tmp_path):
     async def go():
-        async with _fusion(tmp_path, active=_ACTIVE) as (main, fake):
+        async with _fusion(tmp_path, active=(*_ACTIVE, *UNIT_GATES)) as (main, fake):
             await _choose_turn(main, fake, 1, _update("stock", paths=["stock"], role="Counts items.", method="Totals rows."),
                                _update("other", paths=["other"], call_id="other"))
             before = _records(main)
@@ -76,9 +77,11 @@ def test_plan_reads_map_on_demand_but_worker_does_not_receive_it(tmp_path):
             assert _records(main) == before
             main.mode = "auto"
             first = len(fake.requests)
-            await _turn(main, fake, _delegate(paths=["stock/counts.py"]), _report(), say("Reviewed."))
-            prompt = _prompt(fake.requests[first + 1])
-            assert "## Map entries" not in prompt and "Counts items." not in prompt
+            dispatch = call('delegate_task', {'task': 'Inspect stock paths.', 'paths': [], 'acceptance': 'Report the findings.'})
+            await _turn(main, fake, _declare(), dispatch, _report(evidence=['Inspected stock paths.']),
+                        _report(evidence=['Checked the inspection.']), say('Reviewed.'))
+            prompt = _prompt(fake.requests[first + 2])
+            assert prompt.startswith('@@FPACK') and '## Map entries' not in prompt and 'Counts items.' not in prompt
             assert not (main.project / ".witty_map.md").exists()
     asyncio.run(go())
 
@@ -119,7 +122,7 @@ def test_existing_file_wins_then_updates_one_entry_and_imports_hand_edit(tmp_pat
             before = _records(main)
             assert set(before) == {"map:counts", "map:other", "map:traits"}
             # (a model fills every field: an empty traits beside a module's fields means "not given", not an error)
-            await _turn(main, fake, _update("counts", role="Counts boxes.", traits="", paths=[]),
+            await _turn(main, fake, _declare(), _update("counts", role="Counts boxes.", traits="", paths=[]),
                         _update("counts", paths=["C:/outside.txt"], call_id="bad-path"), say("Updated."))
             updated = project_map.read(main.project)
             assert updated.entries[0].role == "Counts boxes." and updated.entries[1] == original.entries[1]
@@ -215,8 +218,6 @@ def test_missing_route_still_refuses_without_asking_for_map_location(tmp_path):
 
 
 def test_frozen_unit_writes_map_after_acceptance_using_author_receipt_not_runner_or_reviewer(tmp_path):
-    from tests.test_fusion_debate_runtime import _declare
-
     async def go():
         async with _fusion(tmp_path, active=_ACTIVE) as (main, fake):
             await _choose_turn(main, fake, 0, _update("stock", paths=["stock.txt"], role="Old role.", method="Old method."))
@@ -232,23 +233,23 @@ def test_frozen_unit_writes_map_after_acceptance_using_author_receipt_not_runner
                         call("delegate_task", {"unit": "stock"}, call_id="worker"),
                         call("create_file", {"file_path": "stock.txt", "content": "4"}, call_id="write"),
                         call("submit_report", {"status": "done", "summary": author, "evidence": ["Wrote stock.txt."]}),
-                        [("hold", "before-checks"), *call("delegate_task", {"unit": "stock"}, call_id="runner")],
-                        _report(evidence=["Count is four."]), call("delegate_task", {"unit": "stock"}, call_id="review"),
+                        [("hold", "before-checks"), *_report(evidence=["Count is four."])],
                         _report(evidence=["Reviewed stock.txt."]), say("Verified."))
             assert main.approve_plan(main.saved.plan["id"])
             try:
                 await until(lambda: len(fake.requests) >= first + 5)
-                assert "next=runner" in _output(main, "worker")
+                plan, = main._fusion.registry.plans.values()
+                assert plan['cases']['stock']['next'] == 'runner'
                 assert project_map.read(main.project) == before
                 assert "Old method." not in _prompt(fake.requests[first + 2])
             finally:
                 fake.release("before-checks")
             await finish_turn(main)
-            assert "next=done" in _output(main, "review")
+            assert "next=done" in _output(main, "worker")
             assert project_map.read(main.project).entries == (
                 project_map.MapEntry("stock", ("stock.txt",), "Repair the stock count.", author),)
             assert "Describe the involved project map" not in str(fake.requests[-1]["input"])
-            assert len(fake.requests) == first + 9  # No extra model call to describe the map.
+            assert len(fake.requests) == first + 7  # No extra Main call to dispatch checks or describe the map.
     asyncio.run(go())
 
 
@@ -309,7 +310,7 @@ def test_map_needs_both_gates(tmp_path, active):
 
 def test_portable_map_write_failure_does_not_lose_delivery_or_update_only_the_mirror(tmp_path, monkeypatch):
     async def go():
-        async with _fusion(tmp_path, active=_ACTIVE) as (main, fake):
+        async with _fusion(tmp_path, active=(*_ACTIVE, *UNIT_GATES)) as (main, fake):
             await _choose_turn(main, fake, 0, _update("stock", paths=["inventory.txt"], role="Counts items.", method="Totals rows."))
             before, file = _records(main), project_map.read(main.project)
 
@@ -317,9 +318,14 @@ def test_portable_map_write_failure_does_not_lose_delivery_or_update_only_the_mi
                 raise PermissionError("The test file is locked.")
 
             monkeypatch.setattr(project_map, "write", unavailable)
-            await _turn(main, fake, _delegate(), _report(evidence=["Updated inventory.txt."]), say("Reviewed."))
+            dispatch = call('delegate_task', {'task': 'Update inventory.', 'paths': ['inventory.txt'], 'acceptance': 'Count is four.'})
+            await _turn(main, fake, _declare(), dispatch,
+                        call('create_file', {'file_path': 'inventory.txt', 'content': '4'}, call_id='write-inventory'),
+                        _report(evidence=['Updated inventory.txt.']), _report(evidence=['Count confirmed.']), say('Reviewed.'))
             assert _records(main) == before and project_map.read(main.project) == file
-            assert next(iter(main.agents.values())).record.status == "done"
+            assert (main.project / 'inventory.txt').read_text() == '4'
+            assert main.saved.turns[-1].fusion_outcome == 'verified' and len(main.agents) == 2
+            assert all(view.record.status == 'done' for view in main.agents.values())
             notices = [block.text for turn in main.transcript.turns for block in turn.blocks if isinstance(block, NoticeBlock)]
             assert sum("项目地图更新失败" in text for text in notices) == 1
     asyncio.run(go())

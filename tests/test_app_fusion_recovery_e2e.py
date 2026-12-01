@@ -32,7 +32,7 @@ def test_desktop_resume_selects_the_original_task_before_requesting_a_model(qapp
             main = conv.controller
             await wait_for(lambda: not main.busy)
             for name, goal in [('stock', '核对库存'), ('orders', '核对订单')]:
-                unit = _unit(name, paths=[name + '.txt'], review_required=False)
+                unit = _unit(name, paths=[], review_required=False)
                 rig.plan.script(_declare('complex', 'execute', call_id=f'declare-{name}'),
                                 call('submit_work_plan', {'data': {'units': [unit]}}), call('submit_route', {}),
                                 say('工作尚未完成。'), say('等待下一步。'))
@@ -56,8 +56,8 @@ def test_desktop_resume_selects_the_original_task_before_requesting_a_model(qapp
             await rig.wait_text(TURN + ' .prompt.ask', '请选择要继续的原任务')
             if resume_all:
                 rig.plan.script(_run('chosen-orders', 'orders'), _report(evidence=['Orders ready.']),
-                                _run('checked-orders', 'orders'), _report(evidence=['Orders verified.']), say('订单已通过。'))
-            rig.plan.script(_run('chosen'), _report(evidence=['Stock ready.']), _run('checked'),
+                                _report(evidence=['Orders verified.']), say('订单已通过。'))
+            rig.plan.script(_run('chosen'), _report(evidence=['Stock ready.']),
                             _report(evidence=['Stock verified.']), say('原工单已通过。'))
             await rig.click_text(TURN + ' .prompt.ask label', '全部续作' if resume_all else '核对库存')
             await rig.click_text(TURN + ' .prompt.ask button', '提交回答')
@@ -139,8 +139,10 @@ def test_desktop_recovery_question_keeps_body_and_only_notifies_after_acceptance
             if evidence := os.environ.get('WITTYCODE_TEST_EVIDENCE'):
                 await rig.shot(TURN, Path(evidence) / 'fusion-fixed-budget-waiting.png')
 
-            rig.plan.script(call('submit_route', {}), _run('author-resume', resume=True), _report(evidence=['Stock value ready.']),
-                            _run('runner'), _report(evidence=['Fixture passed.']), say('独立检查通过。'))
+            rig.plan.script(call('submit_route', {}), _run('author-resume', resume=True),
+                            call('edit_file', {'file_path': 'stock.txt', 'old_str': 'Four', 'new_str': 'Count: four'}, call_id='deliver-stock'),
+                            _report(evidence=['Stock value ready.']),
+                            _report(evidence=['Fixture passed.']), say('独立检查通过。'))
             await rig.click_text(TURN + ' .prompt.ask label', '批准此次额度')
             await rig.click_text(TURN + ' .prompt.ask button', '提交回答')
             await rig.wait_text(TURN + ' .text-block', '独立检查通过。')
@@ -184,7 +186,7 @@ def test_desktop_tool_permission_shows_exact_diff_and_can_resume(qapp, loop, tmp
                 await rig.shot(TURN, Path(evidence) / 'fusion-tool-permission.png')
 
             rig.plan.script(call('submit_route', {}), _run('author-resume', resume=True), call('create_file', args),
-                            _report(evidence=['Stock value ready.']), _run('runner'), _report(evidence=['Fixture passed.']),
+                            _report(evidence=['Stock value ready.']), _report(evidence=['Fixture passed.']),
                             say('检查完成。'))
             await rig.click_text(TURN + ' .prompt.perm button', '允许（仅此一次）')
             await rig.wait_text(TURN + ' .text-block', '检查完成。')
