@@ -747,6 +747,14 @@ class Transcript:
         self._append_block(turn, NoticeBlock(id=self.new_id("b"), text=message))
         self.finish_turn(turn, TurnStatus.INTERRUPTED)
 
+    def binding_draft(self) -> Transcript:
+        """Create an isolated opening transcript with the same id allocator."""
+
+        draft = Transcript(clock=self._clock)
+        draft.title = self.title
+        draft._counter = self._counter
+        return draft
+
     def snapshot(self) -> list[tuple[Turn, int]]:
         """How many blocks each turn has now, for ``restore`` (an attempt that adds blocks and then fails)."""
         return [(turn, len(turn.blocks)) for turn in self.turns]

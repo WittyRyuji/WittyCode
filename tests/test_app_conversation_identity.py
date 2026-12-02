@@ -7,6 +7,7 @@ import asyncio
 import pytest
 
 from desktop.app_core import AppError
+from desktop.core.prompt.attachment import text_attachment
 from desktop.setting.profile import settings_from_dict, settings_to_dict
 from tests.app_support import MODEL, make_core
 from tests.devin_support import make_engine
@@ -114,6 +115,58 @@ def test_history_write_failure_rolls_back_without_hiding_the_source(tmp_path, mo
             assert not core.settings.session_links and not conv.hidden
             assert conv.sidebar_key == core._row_of(conv)
         finally:
+            await core.shutdown()
+
+    asyncio.run(scenario())
+
+
+def test_failed_candidate_never_owns_the_old_tab_while_another_session_opens(tmp_path, monkeypatch):
+    """Pause the replacement after it emits readiness and fail it before publication."""
+
+    async def scenario():
+        core, plan, events, _, _ = await devin_core(tmp_path)
+        opened, release = asyncio.Event(), asyncio.Event()
+        task = None
+        candidate = None
+        try:
+            project = str(tmp_path / "proj")
+            cid = await new_session(core, events, project)
+            await talk(core, plan, cid, "Check inventory", "Original response")
+            old = core._by_cid[cid].controller
+            before = list(old.transcript.turns)
+            conv = core._by_cid[cid]
+            attachment = text_attachment("draft.txt", "Draft content")
+            await core.call("session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"})
+            conv.drafts.append(attachment)
+            # The attachment needs no carry decision: it has never been sent.
+            open_new = core.devin.open_new
+
+            async def rejected(*args, **kwargs):
+                nonlocal candidate
+                candidate = await open_new(*args, **kwargs)
+                candidate.transcript.add_notice("Detached candidate notice")
+                opened.set()
+                await release.wait()
+                raise OSError("replacement preparation failed")
+
+            monkeypatch.setattr(core.devin, "open_new", rejected)
+            plan.script(say("Summary of the original response."))
+            task = asyncio.create_task(core.call("session.send", {"id": cid, "text": "Keep this unsent"}))
+            await asyncio.wait_for(opened.wait(), 10)
+            assert conv.controller is old and old.transcript.turns == before
+            assert candidate is not None and candidate.transcript is not old.transcript
+            other = await new_session(core, events, project)
+            assert other != cid and core._by_cid[other].controller is not candidate
+            release.set()
+            with pytest.raises(AppError, match="replacement preparation failed"):
+                await task
+            assert conv.controller is old and old.transcript.turns == before
+            assert conv.drafts == [attachment] and conv.pending_model is not None
+            assert core._conv_of(candidate) is None
+        finally:
+            release.set()
+            if task is not None:
+                await asyncio.gather(task, return_exceptions=True)
             await core.shutdown()
 
     asyncio.run(scenario())
