@@ -29,9 +29,10 @@ import logging
 import random
 import re
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Protocol, TypeVar
 
 from desktop.core.chatgpt.errors import ChatGPTError, is_transient
 from desktop.core.chatgpt.responses import (
@@ -222,6 +223,40 @@ class Observer:
 
 
 Stream = Callable[[dict[str, Any]], AsyncIterator[Any]]
+_Result = TypeVar("_Result")
+_OWNER: ContextVar[asyncio.Task[Any] | None] = ContextVar("harness_turn_owner", default=None)
+
+
+async def execute_turn(work: Callable[[], Awaitable[_Result]]) -> _Result:
+    """Execute the selected binding in the existing turn task, never in a second task."""
+
+    owner = _OWNER.get()
+    if owner is not None and owner is not asyncio.current_task():
+        raise RuntimeError("Turn execution must run in its start task")
+    return await work()
+
+
+def start_turn(
+    spawn: Callable[[Coroutine[Any, Any, _Result]], asyncio.Task[_Result]],
+    work: Callable[[], Awaitable[_Result]],
+) -> asyncio.Task[_Result]:
+    """Schedule one turn, constructing provider work only if the task actually runs."""
+
+    async def run() -> _Result:
+        """Bind the executor to this task, including under inherited context."""
+
+        token = _OWNER.set(asyncio.current_task())
+        try:
+            return await execute_turn(work)
+        finally:
+            _OWNER.reset(token)
+
+    execution = run()
+    try:
+        return spawn(execution)
+    except BaseException:
+        execution.close()
+        raise
 
 
 @dataclass(slots=True)
@@ -308,7 +343,212 @@ def parse_call(done: CallDone) -> Call:
     return call
 
 
-class AgentLoop:
+class ToolDispatcher:
+    """Apply one tool policy to own-loop calls and to delegated native callbacks."""
+
+    def __init__(self, tools: Tools, observer: Observer, *, instructions: str = "") -> None:
+        """Bind the current turn's tool policy, history observer and instruction text."""
+
+        self.tools = tools
+        self.observer = observer
+        self.instructions = instructions
+        self._last_call = ""
+        self._repeats = 0
+
+    def estimate(self, history: Sequence[dict[str, Any]]) -> int:
+        """Estimate native tool context without an own-loop model request."""
+
+        return estimate_items(history) + fixed_tokens(self.instructions, self.tools.declarations())
+
+    def answer_size(self) -> int:
+        """Native callbacks do not have a measured own-loop answer prefix."""
+
+        return 0
+
+    def _image_prefix_changed(self, first: int) -> None:
+        """Native callbacks have no model measurement to invalidate."""
+
+    async def run_calls(self, history: list[dict[str, Any]], calls: list[Call], *, incomplete: bool = False) -> None:
+        """Settle ordered tool results before returning control to the same turn."""
+
+        answered: set[str] = set()
+        # (the results of one step share the room the next request has: one long result must not crowd out the others,
+        # nor all of them together make a request that cannot be sent)
+        room = self.observer.tool_room(self.estimate(history), self.answer_size())
+        share, released = divmod(room, len(calls)) if room is not None else (0, 0)
+        outcomes: dict[int, Outcome] = {}
+        attempted: set[int] = set()
+        notified: set[int] = set()
+        tasks: list[asyncio.Task[Any]] = []
+        safe = getattr(self.tools, "parallel_safe", lambda call: False)
+        group = getattr(self.tools, "parallel_group", lambda call: "safe" if safe(call) else "")
+
+        async def commit(index: int, call: Call, outcome: Outcome) -> None:
+            nonlocal room, released
+            attempted.add(index)
+            await self.observer.retain_output(call, outcome)
+            notified.add(index)
+            self.observer.call_done(call, outcome)
+            from desktop.core.harness.outputs import hint
+            reference_note = "\n" + hint(outcome.reference) if outcome.reference else ""
+            output = clip_output(outcome.output) + self.reminder(call, outcome)
+            if room is not None:
+                extra = released // (len(calls) - index)
+                released -= extra
+                quota = min(room, share + extra)
+                budget = max(OUTPUT_FLOOR, quota) - _OUTPUT_ITEM - estimate_text(reference_note)
+                fits = estimate_text(output) <= budget
+                clip = clip_read_output if call.name == "read_file" and not outcome.is_error else clip_tokens
+                output = clip(output, budget)
+            item = call_output(call.call_id, output + reference_note)
+            if outcome.images:
+                item["wc_images"] = outcome.images
+            if outcome.reference:
+                item["wc_output_ref"] = outcome.reference
+            if room is not None:
+                used = estimate_item(item)
+                room = max(0, room - used)
+                if fits:
+                    released += max(0, quota - used)  # Redistribute genuinely short results, not line-rounding slack.
+            history.append(item)
+            if outcome.images:
+                first = prune_tool_images(history)
+                if first is not None:
+                    self._image_prefix_changed(first)
+            answered.add(call.call_id)
+            self.observer.history_grew([item])
+
+        async def execute(index: int) -> None:
+            outcomes[index] = await self._execute(calls[index])
+
+        try:
+            index = 0
+            while index < len(calls):
+                if incomplete:
+                    for position in range(index, len(calls)):
+                        await commit(position, calls[position], Outcome("Not run: the model response was incomplete.", True, cancelled=True))
+                    break
+                if reason := self.observer.finish_requested():
+                    message = ("Not run: Observer paused the expert." if reason == "observer" else
+                               f"Not run: this turn ended after the {reason} was submitted.")
+                    for position in range(index, len(calls)):
+                        await commit(position, calls[position], Outcome(message, True, cancelled=True))
+                    break
+                ending = getattr(self.tools, "finish_call", None)
+                if len(calls) > 1 and ending is not None and (reason := ending(calls[index])):
+                    # Accepting a bundled submission would drop the rest of the step; the other calls still ran.
+                    await commit(index, calls[index], Outcome(
+                        f"Not submitted: the {reason} must be the only call of its step, not bundled with other calls. "
+                        f"The other calls of this step will be processed normally; submit the {reason} alone once their results are in.", True))
+                    index += 1
+                    continue
+                if getattr(self.tools, "strict_context", False):
+                    check = getattr(self.observer, "before_tools", None)
+                    if check is None or not await check():
+                        for position in range(index, len(calls)):
+                            await commit(position, calls[position], Outcome("Not run: session rules changed; review the updated context before retrying.", True, cancelled=True))
+                        break
+                end = index + 1
+                category = group(calls[index])
+                if category:
+                    while end < min(index + MAX_PARALLEL_READS, len(calls)) and group(calls[end]) == category:
+                        end += 1
+                tasks = [asyncio.create_task(execute(position)) for position in range(index, end)]
+                await asyncio.gather(*tasks)
+                for position in range(index, end):
+                    await commit(position, calls[position], outcomes[position])
+                    outcomes.pop(position)
+                tasks = []
+                index = end
+        except BaseException:
+            for task in tasks:
+                # A cancelled gather has already signalled its children. Don't interrupt their durable stop cleanup.
+                if not task.done() and not task.cancelling():
+                    task.cancel()
+            if tasks:
+                await asyncio.gather(*tasks, return_exceptions=True)
+            # Keep completed concurrent reads, and pair every unfinished call without executing it again. A failed
+            # commit must not be retried: retention may still be unavailable, and cleanup must pair the other calls too.
+            for index, call in enumerate(calls):
+                if call.call_id in answered:
+                    continue
+                outcome = outcomes.get(index)
+                if outcome is not None and index not in attempted:
+                    try:
+                        await commit(index, call, outcome)
+                    except (Exception, asyncio.CancelledError):
+                        pass  # Preserve the original failure, then record a bounded fallback for this result.
+                if call.call_id in answered:
+                    continue
+                if outcome is None:
+                    item = call_output(call.call_id, INTERRUPTED)
+                else:
+                    if index not in notified:
+                        with contextlib.suppress(Exception):
+                            self.observer.call_done(call, outcome)
+                    note = "The tool finished, but its result could not be committed normally. "
+                    if not outcome.reference:
+                        note += "A full retained artifact is not available; the preview may be incomplete. "
+                    note += "Inspect the state before repeating any side effect.\n"
+                    item = call_output(call.call_id, note + clip_output(outcome.output))
+                    if outcome.reference:
+                        from desktop.core.harness.outputs import hint
+                        item["output"] += "\n" + hint(outcome.reference)
+                        item["wc_output_ref"] = outcome.reference
+                history.append(item)
+                answered.add(call.call_id)
+                self.observer.history_grew([item])
+            raise
+
+    def reminder(self, call: Call, outcome: Outcome) -> str:
+        """What is added to a result when the model has made exactly this call ``REPEAT_AFTER`` times in a row (advisory: the call
+        was made, and the reminder only asks the model to change course). A stuck loop spends time and tokens for nothing; the
+        idea is that of DeepSeek Harness's repeat-tool reminder. A call the user declined says so already."""
+        key = f"{call.name}\0{json.dumps(call.args, sort_keys=True, default=str)}"
+        if key == self._last_call:
+            self._repeats += 1
+        else:
+            self._last_call, self._repeats = key, 1
+        if self._repeats < REPEAT_AFTER or outcome.cancelled:
+            return ""
+        return REPEATED.format(name=call.name, count=self._repeats)
+
+    async def _execute(self, call: Call) -> Outcome:
+        if call.problem:
+            return Outcome(call.problem, True)
+        if not self.tools.known(call.name):
+            refusal = getattr(self.tools, "identity_refusal", None)
+            if refusal is not None and (reason := refusal(call.name)):
+                return Outcome(f"Refused: {reason}", True)
+            return Outcome(f"There is no tool named {call.name!r}. Use one of: {', '.join(d['name'] for d in self.tools.declarations())}.", True)
+        verdict = self.tools.check(call)
+        if verdict.verdict == DENY:
+            return Outcome(f"Refused: {verdict.reason}" if verdict.reason else "Refused.", True, cancelled=True)
+        if verdict.verdict == ASK:
+            self.observer.working("waiting_for_tool_confirmation")
+            answer = await self.observer.ask(call, verdict)
+            if answer == 'deferred':
+                return Outcome('Not executed. This exact action is waiting for a durable user decision. Continue other authorized work.', True)
+            if answer not in ("proceed_once", "proceed_always"):
+                return Outcome(DECLINED, True, cancelled=True)
+            if answer == "proceed_always":
+                self.tools.remember(call)
+        self.observer.working("running_tool")
+        checkpoint = self.observer.call_running(call)
+        if inspect.isawaitable(checkpoint):
+            await checkpoint
+        try:
+            return await self.tools.run(call)
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:  # a tool's bug is the model's information, not the end of the conversation
+            log.exception("tool %s failed", call.name)
+            return Outcome(f"The tool failed unexpectedly: {type(error).__name__}: {error}", True)
+
+
+class AgentLoop(ToolDispatcher):
+    """Run the single own-model tool loop inside the caller's turn task."""
+
     def __init__(
         self,
         stream: Stream,
@@ -330,17 +570,15 @@ class AgentLoop:
         jitter: Callable[[], float] | None = None,
         max_continuations: int = 0,
     ) -> None:
+        super().__init__(tools, observer, instructions=instructions)
         self.stream = stream
         self._retry_delays = tuple(RETRY_DELAYS if retry_delays is None else retry_delays)
         self._reconnect_interval = reconnect_interval
         self._reconnect_limit = reconnect_limit
         self._pause = pause or asyncio.sleep
         self._jitter = jitter or random.random
-        self.tools = tools
-        self.observer = observer
         self.model = model
         self.reasoning = reasoning
-        self.instructions = instructions
         self.shape = shape
         self.conversation = conversation
         self.max_steps = max_steps
@@ -354,11 +592,21 @@ class AgentLoop:
         self._acknowledged = False
         self._answer = 0
         """Tokens of the items the last response added to the history."""
-        self._last_call = ""
-        self._repeats = 0
         self._continuations = 0
         self._max_continuations = max_continuations
         """How many calls in a row were exactly the one before (``reminder``)."""
+
+    def answer_size(self) -> int:
+        """The size of the last model answer before its tools ran."""
+
+        return self._answer
+
+    def _image_prefix_changed(self, first: int) -> None:
+        """Invalidate measurements that include an evicted image."""
+
+        if self._measured is not None and first < self._measured[0]:
+            self._measured = None
+        self._floor = 0
 
     @property
     def measured(self) -> tuple[int, int] | None:
@@ -410,7 +658,7 @@ class AgentLoop:
                     self.observer.history_grew([update])
                     continue
                 return TurnEnd("incomplete" if incomplete else "done", incomplete, step)
-            await self._run_calls(history, calls, incomplete=bool(incomplete))
+            await self.run_calls(history, calls, incomplete=bool(incomplete))
             if incomplete:
                 return TurnEnd("incomplete", incomplete, step)
             if reason := self.observer.finish_requested():
@@ -577,185 +825,3 @@ class AgentLoop:
                     with contextlib.suppress(Exception):
                         await close()
         return calls, incomplete
-
-    # ------------------------------------------------------------------ tools
-
-    async def _run_calls(self, history: list[dict[str, Any]], calls: list[Call], *, incomplete: bool = False) -> None:
-        answered: set[str] = set()
-        # (the results of one step share the room the next request has: one long result must not crowd out the others,
-        # nor all of them together make a request that cannot be sent)
-        room = self.observer.tool_room(self.estimate(history), self._answer)
-        share, released = divmod(room, len(calls)) if room is not None else (0, 0)
-        outcomes: dict[int, Outcome] = {}
-        attempted: set[int] = set()
-        notified: set[int] = set()
-        tasks: list[asyncio.Task[Any]] = []
-        safe = getattr(self.tools, "parallel_safe", lambda call: False)
-        group = getattr(self.tools, "parallel_group", lambda call: "safe" if safe(call) else "")
-
-        async def commit(index: int, call: Call, outcome: Outcome) -> None:
-            nonlocal room, released
-            attempted.add(index)
-            await self.observer.retain_output(call, outcome)
-            notified.add(index)
-            self.observer.call_done(call, outcome)
-            from desktop.core.harness.outputs import hint
-            reference_note = "\n" + hint(outcome.reference) if outcome.reference else ""
-            output = clip_output(outcome.output) + self.reminder(call, outcome)
-            if room is not None:
-                extra = released // (len(calls) - index)
-                released -= extra
-                quota = min(room, share + extra)
-                budget = max(OUTPUT_FLOOR, quota) - _OUTPUT_ITEM - estimate_text(reference_note)
-                fits = estimate_text(output) <= budget
-                clip = clip_read_output if call.name == "read_file" and not outcome.is_error else clip_tokens
-                output = clip(output, budget)
-            item = call_output(call.call_id, output + reference_note)
-            if outcome.images:
-                item["wc_images"] = outcome.images
-            if outcome.reference:
-                item["wc_output_ref"] = outcome.reference
-            if room is not None:
-                used = estimate_item(item)
-                room = max(0, room - used)
-                if fits:
-                    released += max(0, quota - used)  # Redistribute genuinely short results, not line-rounding slack.
-            history.append(item)
-            if outcome.images:
-                first = prune_tool_images(history)
-                if first is not None:
-                    # An eviction can change a prefix whose size was measured before the latest tool step.
-                    if self._measured is not None and first < self._measured[0]:
-                        self._measured = None
-                    self._floor = 0
-            answered.add(call.call_id)
-            self.observer.history_grew([item])
-
-        async def execute(index: int) -> None:
-            outcomes[index] = await self._execute(calls[index])
-
-        try:
-            index = 0
-            while index < len(calls):
-                if incomplete:
-                    for position in range(index, len(calls)):
-                        await commit(position, calls[position], Outcome("Not run: the model response was incomplete.", True, cancelled=True))
-                    break
-                if reason := self.observer.finish_requested():
-                    message = ("Not run: Observer paused the expert." if reason == "observer" else
-                               f"Not run: this turn ended after the {reason} was submitted.")
-                    for position in range(index, len(calls)):
-                        await commit(position, calls[position], Outcome(message, True, cancelled=True))
-                    break
-                ending = getattr(self.tools, "finish_call", None)
-                if len(calls) > 1 and ending is not None and (reason := ending(calls[index])):
-                    # Accepting a bundled submission would drop the rest of the step; the other calls still ran.
-                    await commit(index, calls[index], Outcome(
-                        f"Not submitted: the {reason} must be the only call of its step, not bundled with other calls. "
-                        f"The other calls of this step will be processed normally; submit the {reason} alone once their results are in.", True))
-                    index += 1
-                    continue
-                if getattr(self.tools, "strict_context", False):
-                    check = getattr(self.observer, "before_tools", None)
-                    if check is None or not await check():
-                        for position in range(index, len(calls)):
-                            await commit(position, calls[position], Outcome("Not run: session rules changed; review the updated context before retrying.", True, cancelled=True))
-                        break
-                end = index + 1
-                category = group(calls[index])
-                if category:
-                    while end < min(index + MAX_PARALLEL_READS, len(calls)) and group(calls[end]) == category:
-                        end += 1
-                tasks = [asyncio.create_task(execute(position)) for position in range(index, end)]
-                await asyncio.gather(*tasks)
-                for position in range(index, end):
-                    await commit(position, calls[position], outcomes[position])
-                    outcomes.pop(position)
-                tasks = []
-                index = end
-        except BaseException:
-            for task in tasks:
-                # A cancelled gather has already signalled its children. Don't interrupt their durable stop cleanup.
-                if not task.done() and not task.cancelling():
-                    task.cancel()
-            if tasks:
-                await asyncio.gather(*tasks, return_exceptions=True)
-            # Keep completed concurrent reads, and pair every unfinished call without executing it again. A failed
-            # commit must not be retried: retention may still be unavailable, and cleanup must pair the other calls too.
-            for index, call in enumerate(calls):
-                if call.call_id in answered:
-                    continue
-                outcome = outcomes.get(index)
-                if outcome is not None and index not in attempted:
-                    try:
-                        await commit(index, call, outcome)
-                    except (Exception, asyncio.CancelledError):
-                        pass  # Preserve the original failure, then record a bounded fallback for this result.
-                if call.call_id in answered:
-                    continue
-                if outcome is None:
-                    item = call_output(call.call_id, INTERRUPTED)
-                else:
-                    if index not in notified:
-                        with contextlib.suppress(Exception):
-                            self.observer.call_done(call, outcome)
-                    note = "The tool finished, but its result could not be committed normally. "
-                    if not outcome.reference:
-                        note += "A full retained artifact is not available; the preview may be incomplete. "
-                    note += "Inspect the state before repeating any side effect.\n"
-                    item = call_output(call.call_id, note + clip_output(outcome.output))
-                    if outcome.reference:
-                        from desktop.core.harness.outputs import hint
-                        item["output"] += "\n" + hint(outcome.reference)
-                        item["wc_output_ref"] = outcome.reference
-                history.append(item)
-                answered.add(call.call_id)
-                self.observer.history_grew([item])
-            raise
-
-    def reminder(self, call: Call, outcome: Outcome) -> str:
-        """What is added to a result when the model has made exactly this call ``REPEAT_AFTER`` times in a row (advisory: the call
-        was made, and the reminder only asks the model to change course). A stuck loop spends time and tokens for nothing; the
-        idea is that of DeepSeek Harness's repeat-tool reminder. A call the user declined says so already."""
-        key = f"{call.name}\0{json.dumps(call.args, sort_keys=True, default=str)}"
-        if key == self._last_call:
-            self._repeats += 1
-        else:
-            self._last_call, self._repeats = key, 1
-        if self._repeats < REPEAT_AFTER or outcome.cancelled:
-            return ""
-        return REPEATED.format(name=call.name, count=self._repeats)
-
-    async def _execute(self, call: Call) -> Outcome:
-        if call.problem:
-            return Outcome(call.problem, True)
-        if not self.tools.known(call.name):
-            refusal = getattr(self.tools, "identity_refusal", None)
-            if refusal is not None and (reason := refusal(call.name)):
-                return Outcome(f"Refused: {reason}", True)
-            return Outcome(f"There is no tool named {call.name!r}. Use one of: {', '.join(d['name'] for d in self.tools.declarations())}.", True)
-        verdict = self.tools.check(call)
-        if verdict.verdict == DENY:
-            return Outcome(f"Refused: {verdict.reason}" if verdict.reason else "Refused.", True, cancelled=True)
-        if verdict.verdict == ASK:
-            self.observer.working("waiting_for_tool_confirmation")
-            answer = await self.observer.ask(call, verdict)
-            if answer == 'deferred':
-                return Outcome('Not executed. This exact action is waiting for a durable user decision. Continue other authorized work.', True)
-            if answer not in ("proceed_once", "proceed_always"):
-                return Outcome(DECLINED, True, cancelled=True)
-            if answer == "proceed_always":
-                self.tools.remember(call)
-        self.observer.working("running_tool")
-        checkpoint = self.observer.call_running(call)
-        if inspect.isawaitable(checkpoint):
-            await checkpoint
-        try:
-            return await self.tools.run(call)
-        except asyncio.CancelledError:
-            raise
-        except Exception as error:  # a tool's bug is the model's information, not the end of the conversation
-            log.exception("tool %s failed", call.name)
-            return Outcome(f"The tool failed unexpectedly: {type(error).__name__}: {error}", True)
-
-

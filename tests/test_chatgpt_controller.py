@@ -697,7 +697,7 @@ def test_a_wrong_permission_name_is_refused_and_nothing_changes(tmp_path):
 
 
 def test_a_server_that_is_busy_for_a_moment_does_not_end_the_turn(tmp_path, monkeypatch):
-    from desktop.core.harness import loop as loop_module
+    from desktop.core.harness import runtime as loop_module
     from tests.fake_responses import http_error
 
     monkeypatch.setattr(loop_module, "RETRY_DELAYS", (0.0, 0.0))

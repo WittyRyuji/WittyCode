@@ -9,7 +9,7 @@ import subprocess
 import pytest
 
 from desktop.core.harness import fs_tools
-from desktop.core.harness.loop import AgentLoop, Observer
+from desktop.core.harness.runtime import AgentLoop, Observer
 from desktop.core.harness.tools import ToolContext, ToolRegistry, ToolResult, ToolSpec
 from desktop.core.harness.toolset import HarnessTools
 from tests.fake_responses import calls, say

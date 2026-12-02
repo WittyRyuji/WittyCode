@@ -27,6 +27,7 @@ from desktop.core.devin.rpc import AcpClient
 from desktop.core.engine_errors import EngineRpcError
 from desktop.core.engine_items import split_handoff
 from desktop.core.factory_guard import guarded_factory_client
+from desktop.core.harness.runtime import start_turn
 from desktop.core.hooks import Hooks, PromptContext, PromptEvent
 from desktop.core.prompts import ActionView, OptionView, QuestionView, OPTION_LABELS, UNSUPPORTED_OPTIONS
 from desktop.core.session.state import LiveSettings, SessionState, SESSION_STATE_LABELS, SteerOutcome
@@ -492,7 +493,7 @@ class FactoryController:
         handoff = (self.handoff.carried, self.handoff.truncated) if self.handoff is not None else None
         turn = self.transcript.start_turn("/compact" if getattr(self, "_switch_summary", False) else text, attachments, handoff=handoff)
         self._message_id = ""
-        self._submit_task = self._spawn(self._send(turn, text, attachments))
+        self._submit_task = start_turn(self._spawn, lambda: self._send(turn, text, attachments))
         self._changed("state")
         return True
 

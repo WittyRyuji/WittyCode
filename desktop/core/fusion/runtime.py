@@ -36,7 +36,7 @@ from desktop.core.fusion.backends import PREFIXES
 from desktop.core.fusion.registry import Expert, FusionError, FusionRegistry, Policy
 from desktop.core.harness import asking
 from desktop.core.harness import todo
-from desktop.core.harness.loop import Call, Outcome, clip_tokens
+from desktop.core.harness.runtime import Call, Outcome, clip_tokens
 from desktop.core.memory import recall
 from desktop.core.plugin_http import PluginError
 from desktop.core.providers import ProviderError
@@ -2456,7 +2456,7 @@ class FusionRuntime:
                         self._closing or self.parent._close_requested):
                     return 'The previous authorization is not available. Do not repeat this exact action.'
                 # This is the current Harness, not the rules from the earlier approval. DENY is never overridable.
-                from desktop.core.harness.loop import DENY
+                from desktop.core.harness.runtime import DENY
                 if tools.check(call).verdict == DENY:
                     return 'Current policy no longer allows the action.'
                 if verification_case.digest(recovery.permission_scope(call, tools)) != row['scope']:

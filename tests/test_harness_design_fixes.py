@@ -11,7 +11,7 @@ import pytest
 from desktop.core.chatgpt.errors import ChatGPTError
 from desktop.core.chatgpt.responses import Finished, ItemDone, Started, user_message, for_responses
 from desktop.core.harness import compact
-from desktop.core.harness.loop import AgentLoop, Call, Observer
+from desktop.core.harness.runtime import AgentLoop, Call, Observer
 from desktop.core.harness.mcp import McpTool
 from desktop.core.harness.permissions import decide, remember_key
 from desktop.core.harness.store import SavedSession, SavedTurn, recover

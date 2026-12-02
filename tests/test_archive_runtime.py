@@ -15,7 +15,7 @@ from desktop.core.chatgpt.archive_binding import ArchiveBinding
 from desktop.core.chatgpt.controller import ARCHIVE_ORIGIN
 from desktop.core.chatgpt.responses import user_message
 from desktop.core.harness import compact, recall_tool
-from desktop.core.harness.loop import Call
+from desktop.core.harness.runtime import Call
 from desktop.core.harness.store import SavedTurn
 from desktop.core.session.archive import ArchiveError
 from desktop.core.transcript import Turn, TurnStatus

@@ -12,7 +12,7 @@ import pytest
 from desktop.core.chatgpt.errors import ChatGPTError
 from desktop.core.chatgpt.responses import Finished, ItemDone, Started, TextDelta, user_message
 from desktop.core.harness import compact
-from desktop.core.harness.loop import AgentLoop, Observer, Outcome
+from desktop.core.harness.runtime import AgentLoop, Observer, Outcome
 from desktop.core.harness.permissions import decide
 from desktop.core.harness.tools import ToolContext, ToolRegistry
 from desktop.core.harness.toolset import HarnessTools

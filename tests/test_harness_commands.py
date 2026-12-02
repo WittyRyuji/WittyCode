@@ -12,7 +12,7 @@ import pytest
 from desktop.core.chatgpt.errors import ChatGPTError
 from desktop.core.chatgpt.responses import user_message
 from desktop.core.harness import compact, goal as goals
-from desktop.core.harness.loop import ALLOW, ASK, DENY, Call
+from desktop.core.harness.runtime import ALLOW, ASK, DENY, Call
 from desktop.core.harness.mcp import McpResult, McpTool
 from desktop.core.harness.prompt import PLAN_RULES, build_instructions
 from desktop.core.harness.store import SavedSession, SavedTurn, SessionStore

@@ -3,7 +3,7 @@ from desktop.core.chatgpt.errors import ChatGPTError, RequestNotSent
 from desktop.core.chatgpt.responses import Finished, Started, TextDone, Usage
 from desktop.core.factory_guard import FactoryGuardUnavailable, FactoryTurnDisconnected, factory_bridge
 from desktop.core.harness.compact import render_parts
-from desktop.core.harness.loop import TurnEnd
+from desktop.core.harness.runtime import TurnEnd
 from desktop.core.usage import Tokens
 
 

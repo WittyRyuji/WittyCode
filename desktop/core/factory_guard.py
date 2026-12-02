@@ -185,12 +185,12 @@ class _EmptyManifest:
 def factory_bridge(host, tools, watcher, history, instructions, *, steps_used=0, tool_free=False):
     """Prepare the same host permission, budget, evidence and tool dispatch used by Fusion ACP."""
     from desktop.core.fusion.acp import AcpRun
-    from desktop.core.harness.loop import AgentLoop
+    from desktop.core.harness.runtime import ToolDispatcher
 
     bridge = AcpRun(host)
     bridge.tools, bridge.watcher, bridge.history = tools, watcher, history
     bridge.steps, bridge.tool_free = steps_used, tool_free
-    bridge.loop = AgentLoop(None, tools, watcher, model=host.model, reasoning=None, instructions=instructions)
+    bridge.dispatcher = ToolDispatcher(tools, watcher, instructions=instructions)
     return bridge
 
 
@@ -380,7 +380,8 @@ class _Seat:
             _check_site()
             if not await self._manifest_ready() or self.closed:
                 raise FactoryGuardUnavailable("Factory 工具清单或席位状态已改变；未发送请求。")
-            if self.names and (self.bridge.loop is None or self.bridge.watcher is None or not self.bridge.watcher.current):
+            if self.names and (self.bridge.dispatcher is None or self.bridge.watcher is None
+                               or not self.bridge.watcher.current):
                 raise FactoryGuardUnavailable("Fusion 席位的工具权限与证据观察器未就绪。")
             if self.bridge.watcher:
                 self.bridge.watcher.begin_step()

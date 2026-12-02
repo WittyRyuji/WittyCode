@@ -141,7 +141,7 @@ def test_long_result_survives_model_preview_and_reopening(tmp_path):
             engine = make_engine(tmp_path, fake)
             engine.registry.register(ToolSpec("demo_output", "demo", {"type": "object", "properties": {}}, "Demo", "read"), lambda args, ctx: ToolResult(full), ui_input=dict)
             ctl = await engine.open_new(tmp_path / "project", model="gpt-6.1-sol")
-            from desktop.core.harness.loop import Verdict
+            from desktop.core.harness.runtime import Verdict
             tools = await ctl._ensure_tools()
             tools.check = lambda call: Verdict("allow")
             ctl.send_prompt("Inspect demo output")
@@ -257,7 +257,7 @@ def test_parallel_retention_failures_pair_every_completed_result(tmp_path, monke
 
 
 def test_retention_failure_does_not_repeat_a_completed_write(tmp_path, monkeypatch):
-    from desktop.core.harness.loop import Verdict
+    from desktop.core.harness.runtime import Verdict
     async def go():
         with FakeResponses() as fake:
             fake.script(call("demo_write", {}), say("Continued."))
@@ -330,7 +330,7 @@ def test_cancel_during_retention_keeps_the_completed_reference(tmp_path, monkeyp
 
 @pytest.mark.parametrize("legacy_preview", [False, True])
 def test_output_preview_is_stable_across_repeated_save_and_load(tmp_path, legacy_preview):
-    from desktop.core.harness.loop import clip_output
+    from desktop.core.harness.runtime import clip_output
     from desktop.core.harness.store import SessionStore, SavedSession
     store = SessionStore(tmp_path)
     session = SavedSession(id="a" * 32, project="demo")

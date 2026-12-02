@@ -5,7 +5,7 @@ import asyncio
 
 import pytest
 
-from desktop.core.harness.loop import AgentLoop, Call, Observer
+from desktop.core.harness.runtime import AgentLoop, Call, Observer
 from desktop.core.harness.tools import ToolContext, ToolRegistry
 from desktop.core.harness.toolset import HarnessTools
 from tests.app_support import ready_core

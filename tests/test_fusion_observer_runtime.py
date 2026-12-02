@@ -153,7 +153,7 @@ def test_enabled_judgement_uses_two_lightweight_requests_and_requires_agreement(
 
 def test_observer_dispatch_uses_current_prompt_without_replacing_verdict_contract(tmp_path):
     from desktop.core.fusion.runtime import ObservedRun
-    from desktop.core.harness.loop import Call, Outcome
+    from desktop.core.harness.runtime import Call, Outcome
 
     async def go():
         async with _fusion(tmp_path, active=_ACTIVE) as (main, fake):

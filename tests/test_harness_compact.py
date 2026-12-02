@@ -11,7 +11,7 @@ import pytest
 from desktop.core.chatgpt.errors import ChatGPTError
 from desktop.core.chatgpt.responses import call_output, user_message
 from desktop.core.harness import compact
-from desktop.core.harness.loop import AgentLoop, Observer
+from desktop.core.harness.runtime import AgentLoop, Observer
 from tests.fake_responses import call, fail, say, usage
 from tests.test_harness_loop import FakeTools, Recorder, Script
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from desktop.core.harness.loop import ALLOW, ASK, Call
+from desktop.core.harness.runtime import ALLOW, ASK, Call
 from desktop.core.harness.mcp import McpResult, McpTool
 from desktop.core.harness.tools import ToolContext, ToolRegistry
 from desktop.core.harness.toolset import NAME_LIMIT, HarnessTools, mcp_name, ui_call

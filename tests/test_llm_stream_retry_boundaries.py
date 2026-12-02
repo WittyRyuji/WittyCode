@@ -7,7 +7,7 @@ import pytest
 
 from desktop.core.chatgpt.errors import ChatGPTError
 from desktop.core.chatgpt.responses import user_message
-from desktop.core.harness.loop import AgentLoop, Observer
+from desktop.core.harness.runtime import AgentLoop, Observer
 from desktop.core.llm.bedrock import read_converse
 from desktop.core.llm.chat import read_chat
 from tests.llm_support import event_frame, lines_of

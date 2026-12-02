@@ -12,7 +12,7 @@ import pytest
 
 from desktop.core.context_envelope import OPEN as ENVELOPE
 from desktop.core.harness import skills
-from desktop.core.harness.loop import ALLOW, ASK, Call
+from desktop.core.harness.runtime import ALLOW, ASK, Call
 from desktop.core.harness.permissions import decide
 from desktop.core.harness.prompt import build_instructions
 from desktop.core.harness.tools import ToolContext, ToolRegistry

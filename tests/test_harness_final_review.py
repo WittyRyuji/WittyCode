@@ -188,7 +188,7 @@ def test_goal_does_not_declare_success_when_stop_hook_rejects_it(tmp_path):
 
 
 def test_responses_refusal_is_visible_without_empty_response_retries():
-    from desktop.core.harness.loop import AgentLoop
+    from desktop.core.harness.runtime import AgentLoop
     from desktop.core.chatgpt.history import _assistant_text
     from tests.test_harness_loop import FakeTools, Recorder, Script
     refusal = {"type": "message", "id": "demo", "role": "assistant", "content": [{"type": "refusal", "refusal": "I cannot do that."}]}

@@ -63,6 +63,7 @@ from desktop.core.prompts import ActionView
 from desktop.core.session.state import SESSION_STATE_LABELS, LiveSettings, SessionState, SteerOutcome
 from desktop.core.toolinfo import working_label as label_for_working_state
 from desktop.core.harness.asking import answer_text
+from desktop.core.harness.runtime import start_turn
 from desktop.core.transcript import PromptStatus, ToolItem, ToolStatus, Transcript, Turn, TurnStatus, UserBlock
 from desktop.core.usage import Tokens, own_output
 
@@ -770,7 +771,7 @@ class DevinController:
         self._calls.clear()
         self._block = ""
         self.transcript.set_working_state("thinking")
-        self._spawn(self._run_prompt(turn, sent, outgoing, None))
+        start_turn(self._spawn, lambda: self._run_prompt(turn, sent, outgoing, None))
         self._notify("state")
         self._changed()
         return True

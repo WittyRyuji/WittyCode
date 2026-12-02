@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.harness.loop import ASK, REPEAT_AFTER, Verdict
+from desktop.core.harness.runtime import ASK, REPEAT_AFTER, Verdict
 from desktop.core.harness.permissions import LEVELS, decide
 from desktop.core.harness.todo import MAX_ITEMS, NAME, read_todos, todo_write
 from desktop.core.harness.toolset import HarnessTools, ui_call

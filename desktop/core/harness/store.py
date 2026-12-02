@@ -198,7 +198,7 @@ def _turn_from(raw: Mapping[str, Any]) -> SavedTurn:
 
 def _session_json(session: SavedSession) -> dict[str, Any]:
     from desktop.core.harness.outputs import RETAIN_CHARS, hint
-    from desktop.core.harness.loop import clip_output
+    from desktop.core.harness.runtime import clip_output
     # Full results are immutable sidecars written once, not re-encoded at every checkpoint. Remove the reference
     # before clipping so it cannot displace the tail; leave room for clip_output's omission marker on later saves.
     def preview(item: dict[str, Any]) -> dict[str, Any]:

@@ -12,7 +12,7 @@ import pytest
 from desktop.core.fusion.main_journal import MainJournal, PAGE_SIZE, READ_JOURNAL
 from desktop.core.fusion.registry import FusionError, FusionRegistry, Policy
 from desktop.core.fusion.runtime import FusionRuntime
-from desktop.core.harness.loop import Call, Outcome
+from desktop.core.harness.runtime import Call, Outcome
 from desktop.core.harness.outputs import OutputStore
 from desktop.core.harness.tools import ToolContext, ToolRegistry
 from desktop.core.harness.toolset import HarnessTools

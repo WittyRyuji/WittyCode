@@ -17,7 +17,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from weakref import WeakValueDictionary
 
-from desktop.core.harness.loop import clip_tokens
+from desktop.core.harness.runtime import clip_tokens
 from desktop.core.plugin_lock import lock_file
 
 from .drive.filter import scrub

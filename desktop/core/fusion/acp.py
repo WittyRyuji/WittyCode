@@ -27,7 +27,7 @@ from desktop.core.engine_errors import EngineRpcError
 from desktop.core.fusion.acp_server import (ADDRESS, AUTH, MCP_CALL, MCP_LIST, MCP_WRAPPERS, NATIVE_IO, PREFIX, SERVER,
                                             private_mcp_name, tool_label)
 from desktop.core.fusion.tools import CHOOSE_MAP, RATE_RECORDS, READ_MAP, READ_RECORD, SUBMIT_REPORT, SUBMIT_ROUTE, UPDATE_MAP
-from desktop.core.harness.loop import AgentLoop, Call, TurnEnd
+from desktop.core.harness.runtime import Call, ToolDispatcher, TurnEnd
 from desktop.core.memory.launch import PACKAGE_ROOT, console_python
 
 log = logging.getLogger(__name__)
@@ -71,7 +71,7 @@ class AcpRun:
         self.session = ""
         self.watcher: Any = None
         self.tools: Any = None
-        self.loop: Any = None
+        self.dispatcher: ToolDispatcher | None = None
         self.history: list[dict[str, Any]] = []
         self.lock = asyncio.Lock()
         self.steps = 0
@@ -146,7 +146,9 @@ class AcpRun:
         if method != "tools/call" or not isinstance(params, dict):
             raise ValueError("Unsupported bridge request.")
         async with self.lock:
-            if not self.active or self.watcher is None or not self.watcher.current or self.boundary or self.violation:
+            dispatcher = self.dispatcher
+            if (not self.active or self.watcher is None or not self.watcher.current
+                    or dispatcher is None or self.boundary or self.violation):
                 raise ValueError("No active ACP turn.")
             self._flush()
             invocation = params.get("bridgeCallId")
@@ -178,7 +180,7 @@ class AcpRun:
             self.history.append(item)
             self.watcher.history_grew([item])
             try:
-                await self.loop._run_calls(self.history, [call])
+                await dispatcher.run_calls(self.history, [call])
                 await self.host._save_durable(required=True)  # Retain the result before it is returned to ACP.
             except Exception:
                 self.violation = "The Fusion tool or evidence checkpoint failed; the ACP turn was stopped."
@@ -478,7 +480,7 @@ class AcpRun:
         from desktop.core.usage import Tokens
         from desktop.core.chatgpt.responses import Usage
         self.tools, self.watcher, self.history = tools, watcher, history
-        self.loop = AgentLoop(None, tools, watcher, model=self.host.model, reasoning=None, instructions=instructions)
+        self.dispatcher = ToolDispatcher(tools, watcher, instructions=instructions)
         self.steps, self.boundary, self.violation = steps_used, "", ""
         self.reported = False
         watcher.begin_step()  # A new prompt: per-request answer staging resets (item ids are per run).

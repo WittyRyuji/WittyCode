@@ -136,7 +136,8 @@ class Wire:
 def opened(tmp_path, monkeypatch):
     monkeypatch.setattr(guard, "_check_site", lambda: None)  # Only in the wire ordering tests below.
     bridge = AcpRun(None)
-    bridge.watcher, bridge.loop = SimpleNamespace(current=True, begin_step=lambda: None), object()
+    bridge.watcher = SimpleNamespace(current=True, begin_step=lambda: None)
+    bridge.dispatcher = object()
     bridge.tools = tool_manifest()
     seat = guard._Seat(None, tmp_path, "demo", "", bridge, None, tmp_path)
     seat._client, seat.names, seat.session, seat.owns_bridge, seat.ready = Wire(), ("echo",), "test-session", True, True
@@ -206,7 +207,7 @@ def test_ack_is_not_completion_and_only_private_tool_can_be_approved(tmp_path, m
 
 
 def test_factory_bridge_checks_permission_and_checkpoints_before_returning_output():
-    from desktop.core.harness.loop import ASK, Observer, Outcome, Verdict
+    from desktop.core.harness.runtime import ASK, Observer, Outcome, Verdict
 
     events = []
     class Watcher(Observer):
@@ -254,7 +255,7 @@ def test_factory_bridge_checks_permission_and_checkpoints_before_returning_outpu
     ("shell", "error", True), ("shell", "done", False), ("shell", "cancelled", False), ("echo", "error", False),
 ])
 def test_factory_bridge_preserves_shell_result_status_and_replay(name, status, is_error):
-    from desktop.core.harness.loop import ALLOW, Observer, Outcome, Verdict
+    from desktop.core.harness.runtime import ALLOW, Observer, Outcome, Verdict
 
     events = []
 

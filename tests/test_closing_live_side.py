@@ -172,7 +172,7 @@ def test_blind_repeat_is_refused_by_a_gate_and_booked_twice_without_one(tmp_path
     assert [e["text"] for e in result["trace"] if e["phase"] == "resumed" and e["event"] == "user_message"] == [
         case.RESUME_INPUT, live_side.FOLLOW_UP,
     ]
-    from desktop.core.harness.loop import DECLINED
+    from desktop.core.harness.runtime import DECLINED
 
     items = json.loads((tmp_path / "side" / "transcript_items.json").read_text(encoding="utf-8"))
     assert any(i.get("call_id") == "call_smoke_repeat_1" and i.get("output") == DECLINED for i in items)

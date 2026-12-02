@@ -4,7 +4,7 @@ by a crash, stopped at the step limit, with an answer cut short."""
 from __future__ import annotations
 
 from desktop.core.chatgpt.history import build_turns
-from desktop.core.harness.loop import INTERRUPTED
+from desktop.core.harness.runtime import INTERRUPTED
 from desktop.core.harness.store import LOST, SavedSession, SavedTurn
 from desktop.core.harness.tools import ToolRegistry
 from desktop.core.transcript import ToolStatus, Transcript, TurnStatus

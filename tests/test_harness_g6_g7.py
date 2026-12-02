@@ -16,7 +16,7 @@ from typing import Any
 from desktop.core.chatgpt.models import ChatGPTModel
 from desktop.core.chatgpt.responses import Usage, user_message
 from desktop.core.harness import compact
-from desktop.core.harness.loop import AgentLoop
+from desktop.core.harness.runtime import AgentLoop
 from desktop.core.harness.store import SavedTurn
 from tests.chatgpt_support import finish_turn, make_engine, until
 from tests.fake_responses import call, say, usage

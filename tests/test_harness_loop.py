@@ -12,7 +12,7 @@ import pytest
 
 from desktop.core.chatgpt.errors import ChatGPTError
 from desktop.core.chatgpt.responses import read_events
-from desktop.core.harness.loop import (
+from desktop.core.harness.runtime import (
     ALLOW,
     ASK,
     DECLINED,

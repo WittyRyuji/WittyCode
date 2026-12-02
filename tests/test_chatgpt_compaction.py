@@ -10,7 +10,7 @@ from desktop.core.chatgpt import controller as controller_module
 from desktop.core.chatgpt.responses import user_message
 from desktop.core.context import format_tokens
 from desktop.core.harness import compact
-from desktop.core.harness.loop import INTERRUPTED
+from desktop.core.harness.runtime import INTERRUPTED
 from desktop.core.harness.prompt import build_instructions
 from desktop.core.harness.store import SavedTurn
 from desktop.core.harness.toolset import HarnessTools

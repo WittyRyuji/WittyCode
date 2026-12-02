@@ -19,7 +19,7 @@ from typing import Any
 
 from desktop.core.chatgpt import controller as controller_module
 from desktop.core.harness import toolset
-from desktop.core.harness.loop import DECLINED
+from desktop.core.harness.runtime import DECLINED
 from desktop.core.harness.store import LOST
 from desktop.core.transcript import ToolStatus, TurnStatus
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine, until

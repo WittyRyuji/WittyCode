@@ -29,7 +29,7 @@ import pytest
 from desktop.core.chatgpt.errors import ChatGPTError
 from desktop.core.chatgpt.responses import call_output, history_item, read_events, user_message
 from desktop.core.harness import compact
-from desktop.core.harness.loop import AgentLoop, Outcome
+from desktop.core.harness.runtime import AgentLoop, Outcome
 from desktop.core.harness.prompt import build_instructions
 from desktop.core.harness.store import SavedSession, SavedTurn
 from desktop.core.transcript import TurnStatus

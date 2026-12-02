@@ -10,7 +10,7 @@ import pytest
 from desktop.core.chatgpt.controller import _Watch
 from desktop.core.chatgpt.errors import ChatGPTError
 from desktop.core.chatgpt.responses import ItemDone, Started, user_message
-from desktop.core.harness.loop import Call
+from desktop.core.harness.runtime import Call
 from desktop.core.harness.mcp import McpClient, McpTool
 from desktop.core.harness.toolset import mcp_name
 from desktop.core.memory.launch import McpCommand

@@ -28,7 +28,7 @@ from desktop.core.fusion import debate_bridge
 from desktop.core.fusion import tools as fusion_tools
 from desktop.core.fusion.main_journal import READ_JOURNAL
 from desktop.core.harness import asking, outputs, plan_approval, recall_tool
-from desktop.core.harness.loop import ALLOW, ASK, DENY, Call, Outcome, Verdict
+from desktop.core.harness.runtime import ALLOW, ASK, DENY, Call, Outcome, Verdict
 from desktop.core.harness.mcp import McpClient, McpTool
 from desktop.core.harness.permissions import _rememberable_command, action_view, decide, remember_key
 from desktop.core.harness.shell import RUNNER_SHELL_DESCRIPTION, ShellStatus, ShellWatch
@@ -549,7 +549,8 @@ class HarnessTools:
                 results = await asyncio.gather(*pending)
             finally:
                 for task in pending:
-                    if not task.done():
+                    # A cancelled gather already signalled its children; let their stop checkpoints finish.
+                    if not task.done() and not task.cancelling():
                         task.cancel()
                 await asyncio.gather(*pending, return_exceptions=True)
             if len(results) == 1:

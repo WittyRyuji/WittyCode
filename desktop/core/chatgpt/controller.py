@@ -58,7 +58,9 @@ from desktop.core.fusion.candidate import Staging, mark_candidates, unflag
 from desktop.core.handoff import Handoff
 from desktop.core.harness import asking, compact, recall_tool, skills
 from desktop.core.harness.history import prune_tool_images
-from desktop.core.harness.loop import INTERRUPTED, AgentLoop, Call, Observer, Outcome, Steer, TurnEnd, Verdict
+from desktop.core.harness.runtime import (
+    INTERRUPTED, AgentLoop, Call, Observer, Outcome, Steer, TurnEnd, Verdict, execute_turn, start_turn,
+)
 from desktop.core.harness.mcp import McpClient, McpError, McpTool, parse_tools
 from desktop.core.harness.permissions import LEVELS
 from desktop.core.harness.diagnostics import MAX_RECORDS, RequestTrace
@@ -1233,7 +1235,10 @@ class ChatGPTController:
             self._fusion.start_route_turn()
         self._turn_done = asyncio.Event()
         self.transcript.set_working_state("thinking")
-        self._turn_task = self._spawn(self._run_turn(turn, sent, outgoing, packed_connections=bool(packed_hooks), speed_choice=self.speed_choice()))
+        speed = self.speed_choice()
+        self._turn_task = start_turn(self._spawn, lambda: self._run_turn(
+            turn, sent, outgoing, packed_connections=bool(packed_hooks), speed_choice=speed,
+        ))
         self._notify("state")
         self._changed()
         return True
@@ -1334,6 +1339,7 @@ class ChatGPTController:
         failure: BaseException | None = None
         end = None
         loop: AgentLoop | None = None
+        watch: _Watch | None = None
         model, reasoning = self._turn_model or self.model, self._turn_reasoning if self._turn_model else self.reasoning
         plan = (self._turn_mode if self._turn_model else self.mode) == PLAN
         try:
@@ -1419,23 +1425,7 @@ class ChatGPTController:
                 for note in notes:
                     self.transcript.add_notice(note)
             stream = self._stream_turn if turn_speed is None else lambda request: self._stream_turn(request, speed=turn_speed)
-            loop = AgentLoop(
-                stream,
-                tools,
-                _Watch(self, tools, turn, instructions=instructions, candidate=self._fusion is not None),
-                model=model,
-                reasoning=reasoning or None,
-                instructions=instructions,
-                shape=self.manager.shape,
-                conversation=self.session_id,
-                max_steps=self.turn_step_limit,
-                reconnect_interval=self.manager.settings.reconnect_interval,
-                reconnect_limit=self.manager.settings.reconnect_limit,
-                max_continuations=2,
-                **self._carried_measure(model),
-            )
-            # The loop works on the view (what the model reads: the summary of the early part, then the rest); what it adds
-            # reaches the log (``saved.items``) through ``_Watch.history_grew``.
+            watch = _Watch(self, tools, turn, instructions=instructions, candidate=self._fusion is not None)
             native_run = None
             if model.startswith(GUARDED):
                 if self._fusion is None and self._fusion_parent is None:
@@ -1448,10 +1438,30 @@ class ChatGPTController:
                     from desktop.core.fusion.acp import AcpRun
                     self._acp = self._acp or AcpRun(self)
                     native_run = self._acp.run
-                end = await native_run(tools, loop.observer, compact.view_of(self.saved.items, self.saved.compaction), sent, attachments, snapshot.get("current", instructions))
+                end = await execute_turn(lambda: native_run(
+                    tools, watch, compact.view_of(self.saved.items, self.saved.compaction),
+                    sent, attachments, snapshot.get("current", instructions),
+                ))
                 self._keep_first_prompt()
             else:
-                end = await loop.run(compact.view_of(self.saved.items, self.saved.compaction))
+                loop = AgentLoop(
+                    stream,
+                    tools,
+                    watch,
+                    model=model,
+                    reasoning=reasoning or None,
+                    instructions=instructions,
+                    shape=self.manager.shape,
+                    conversation=self.session_id,
+                    max_steps=self.turn_step_limit,
+                    reconnect_interval=self.manager.settings.reconnect_interval,
+                    reconnect_limit=self.manager.settings.reconnect_limit,
+                    max_continuations=2,
+                    **self._carried_measure(model),
+                )
+                end = await execute_turn(lambda: loop.run(
+                    compact.view_of(self.saved.items, self.saved.compaction)
+                ))
             fusion = self._fusion
             verdict = fusion.acceptance_verdict() if fusion is not None and not plan else None
             if fusion is not None and verdict is not None:
@@ -1467,22 +1477,25 @@ class ChatGPTController:
                         break
                     seen.add(stamp)
                     # Actual user-facing progress is not hidden just because checks still have to run.
-                    loop.observer.preserve_answer()
+                    watch.preserve_answer()
                     continuation += " Then end with the answer to the user request, not with a report of these steps."
-                    loop.observer.history_grew([{"type": "message", "role": "developer", "content": [{"type": "input_text", "text": continuation}]}])
+                    watch.history_grew([{"type": "message", "role": "developer", "content": [{"type": "input_text", "text": continuation}]}])
                     await self._save_durable(required=True)
                     history = compact.view_of(self.saved.items, self.saved.compaction)
                     if native_run is not None:
-                        end = await native_run(tools, loop.observer, history, continuation, (),
-                                                  snapshot.get("current", instructions), steps_used=end.steps)
+                        end = await execute_turn(lambda: native_run(
+                            tools, watch, history, continuation, (),
+                            snapshot.get("current", instructions), steps_used=end.steps,
+                        ))
                     else:
-                        end = await loop.run(history, steps_used=end.steps)
+                        assert loop is not None
+                        end = await execute_turn(lambda: loop.run(history, steps_used=end.steps))
                     verdict = fusion.acceptance_verdict()
-                loop.observer.release_answer()
+                watch.release_answer()
                 if verdict is not None:
                     await fusion.retain_verdict(verdict)
             else:
-                loop.observer.release_answer()
+                watch.release_answer()
             if fusion is not None:
                 await fusion.settle_main_ratings()  # Local bookkeeping only, never a reason to wake Main.
             if tools.connections is not None and end.reason != "observer":
@@ -1498,8 +1511,8 @@ class ChatGPTController:
             if self._turn is turn:
                 if self._fusion is not None:
                     await self._fusion.sample_metrics(turn)
-                if loop is not None and self._fusion is not None and self._fusion.acceptance_verdict() is not None:
-                    loop.observer.release_answer()
+                if watch is not None and self._fusion is not None and self._fusion.acceptance_verdict() is not None:
+                    watch.release_answer()
                 note = self._fusion_turn_receipt(turn, 'interrupted' if self._close_requested else 'cancelled')
                 if note:
                     self.transcript.add_notice(note)
@@ -1511,15 +1524,18 @@ class ChatGPTController:
         except Exception as error:  # the session must survive anything
             failure = error
         finally:
-            if loop is not None and (self._turn is None or self._turn is turn):  # (not while a later turn runs: this loop was left behind)
-                self._keep_measure(loop, model)
+            if self._turn is None or self._turn is turn:  # A later turn owns its own estimate.
+                if loop is not None:
+                    self._keep_measure(loop, model)
+                elif watch is not None:
+                    self._measure = None  # Native execution has no own-loop measurement.
         if self._turn is not turn:
             return
         if failure is not None:
             if loop is not None and loop.observer.defer_retry(failure) and hasattr(loop, 'completed_steps'):
                 self.last_turn_end = TurnEnd('retry_after', steps=loop.completed_steps)
-            if loop is not None and self._fusion is not None and self._fusion.acceptance_verdict() is not None:
-                loop.observer.release_answer()
+            if watch is not None and self._fusion is not None and self._fusion.acceptance_verdict() is not None:
+                watch.release_answer()
             await self._turn_failed(turn, failure)
             return
         assert end is not None
