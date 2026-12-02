@@ -1,0 +1,109 @@
+# --------------------------------------------------------------------------
+# Info      :   Read and settle the formal result for an exact task turn.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-02
+# Guide     :   Keep historical results immutable and independent of acceptance.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""The only owner of formal task turn results."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
+
+from desktop.core.fusion.job_store import DomainError, Ticket, dispatch_of, encode, key, task_of
+
+if TYPE_CHECKING:
+    from desktop.core.fusion.protocol import FusionProtocol
+
+_OUTCOMES = frozenset({"completed", "paused", "failed", "cancelled"})
+
+
+def latest_result(db: sqlite3.Connection, task_id: str) -> dict[str, Any] | None:
+    """Return the most recent settled record without waiting for a newer attempt."""
+
+    row = db.execute("SELECT facts FROM results WHERE task=? ORDER BY run_turn DESC LIMIT 1",
+                     (task_id,)).fetchone()
+    return json.loads(row[0]) if row is not None else None
+
+
+def total_usage(db: sqlite3.Connection, task_id: str) -> dict[str, int]:
+    """Accumulate all settled turns; a new estimate or binding cannot reset usage."""
+
+    total: dict[str, int] = {}
+    for (data,) in db.execute("SELECT facts FROM results WHERE task=?", (task_id,)):
+        for dimension, amount in json.loads(data)["usage"].items():
+            total[dimension] = total.get(dimension, 0) + amount
+    return total
+
+
+def task_get_result(api: FusionProtocol, task_id: str, run_turn: int) -> list[Any]:
+    """Read an existing formal result, including failed and cancelled execution outcomes."""
+
+    key(task_id, "task_id")
+    if type(run_turn) is not int or not 0 <= run_turn < 2**53:
+        raise DomainError(400, "run_turn must be a nonnegative integer")
+    with api.store.transaction() as db:
+        task_of(db, api.owner, task_id)
+        row = db.execute("SELECT facts FROM results WHERE task=? AND run_turn=?",
+                         (task_id, run_turn)).fetchone()
+        if row is not None:
+            return [0, json.loads(row[0])]
+        started = db.execute("SELECT 1 FROM dispatch WHERE task=? AND run_turn=?",
+                             (task_id, run_turn)).fetchone()
+        if started:
+            raise DomainError(409, f"Turn {run_turn} is still running")
+    raise DomainError(404, f"Turn {run_turn} not found for task {task_id}")
+
+
+def settle(db: sqlite3.Connection, ticket: Ticket, task: sqlite3.Row,
+           facts: Mapping[str, Any]) -> tuple[int, bool]:
+    """Commit the result and status together, and reconcile duplicates without rewriting."""
+
+    record = dispatch_of(db, ticket)
+    if record is None or record["run_turn"] is None:
+        raise DomainError(409, "This batch has no committed execution turn")
+    run_turn = record["run_turn"]
+    data = dict(facts)
+    if set(data) - {"outcome", "reason", "usage", "completed", "remaining", "artifacts", "checkpoint"}:
+        raise DomainError(400, "Formal result has unsupported fields")
+    outcome, reason, usage = (data.get(k) for k in ("outcome", "reason", "usage"))
+    if not isinstance(outcome, str) or outcome not in _OUTCOMES or not isinstance(reason, str) or not reason.strip():
+        raise DomainError(400, "Formal result requires an execution outcome and concrete reason")
+    if not isinstance(usage, dict) or any(not isinstance(k, str) or type(v) is not int or v < 0
+                                         for k, v in usage.items()):
+        raise DomainError(400, "Formal result usage must have nonnegative integer amounts")
+    for field in ("completed", "remaining"):
+        if not isinstance(data.get(field), list) or not all(isinstance(v, str) for v in data[field]):
+            raise DomainError(400, f"Formal result requires a string list for {field}")
+    encoded = encode({"task_id": task["id"], "run_turn": run_turn, **data})
+    if len(encoded) > 32_000:
+        raise DomainError(400, "Formal result is too large; retain large evidence by reference")
+    prior = db.execute("SELECT facts FROM results WHERE task=? AND run_turn=?",
+                       (ticket.task, run_turn)).fetchone()
+    if prior is not None:
+        if prior[0] != encoded:
+            raise DomainError(409, f"Formal result for turn {run_turn} has already been committed")
+        return run_turn, False
+    if task["generation"] != ticket.generation or task["state"] != "running":
+        raise DomainError(409, "This task is not running in the supplied execution batch")
+    db.execute("INSERT INTO results(task,run_turn,facts) VALUES(?,?,?)", (ticket.task, run_turn, encoded))
+    db.execute("UPDATE tasks SET state=?, estimate=NULL WHERE id=?", (outcome, ticket.task))
+    db.execute("UPDATE dispatch SET phase='ended' WHERE task=? AND generation=?",
+               (ticket.task, ticket.generation))
+    return run_turn, True
+
+
+def record_result(api: FusionProtocol, ticket: Ticket, facts: Mapping[str, Any]) -> int:
+    """Accept a terminal observation only from the internal execution adapter."""
+
+    with api.store.transaction(write=True) as db:
+        task = task_of(db, api.owner, ticket.task)
+        turn, changed = settle(db, ticket, task, facts)
+    if changed:
+        api._notice("turn_ended", task["plan"], ticket.task, turn)
+    return 0

@@ -154,10 +154,10 @@ class HarnessTools:
         if self.plan_submitter is not None:
             declared.append(dict(plan_approval.DECLARATION))
         if self._frozen_units():
-            from desktop.core.fusion.protocol import UNIT_BATCH, UNIT_DELEGATE
+            from desktop.core.fusion.tool_contract import UNIT_BATCH, UNIT_DELEGATE
             declared.extend((UNIT_DELEGATE, UNIT_BATCH))
         elif self._simple_unit():
-            from desktop.core.fusion.protocol import SINGLE_UNIT
+            from desktop.core.fusion.tool_contract import SINGLE_UNIT
             declared.append(SINGLE_UNIT)
         if self.record_reader is not None:
             declared.append(dict(fusion_tools.READ_RECORD_DECLARATION))
@@ -166,7 +166,7 @@ class HarnessTools:
         if self.report_submitter is not None:
             declared.append(dict(fusion_tools.REPORT_DECLARATION))
         if self.route_submitter is not None:
-            from desktop.core.fusion.protocol import UNIT_ROUTE
+            from desktop.core.fusion.tool_contract import UNIT_ROUTE
             declared.append(dict(UNIT_ROUTE))
         if self.rating_submitter is not None:
             declared.append(dict(fusion_tools.RATE_DECLARATION))
@@ -535,7 +535,7 @@ class HarnessTools:
             verdict = self.check(call)
             if verdict.verdict != ALLOW:
                 return Outcome(verdict.reason, True)
-            from desktop.core.fusion.protocol import valid_unit_action
+            from desktop.core.fusion.tool_contract import valid_unit_action
             tasks = call.args.get('tasks') if call.name == fusion_tools.BATCH_NAME else [call.args]
             if (not isinstance(tasks, list) or not 1 <= len(tasks) <= fusion_tools.MAX_PARALLEL
                     or not all(valid_unit_action(t) for t in tasks)):

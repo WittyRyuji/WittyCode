@@ -15,7 +15,7 @@ from dataclasses import replace
 import pytest
 
 from desktop.core.fusion import allocation, identity
-from desktop.core.fusion.protocol import ROUTE_DECLARATION, parse_route
+from desktop.core.fusion.tool_contract import ROUTE_DECLARATION, parse_route
 from desktop.core.fusion.registry import FusionError, FusionRegistry, Policy
 from desktop.core.harness.tools import validate_arguments
 from desktop.setting.profile import AppSettings

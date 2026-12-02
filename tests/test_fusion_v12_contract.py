@@ -1,0 +1,253 @@
+# --------------------------------------------------------------------------
+# Info      :   Exercise the Fusion V1.2 work-order contract independently.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-02
+# Guide     :   Native requests are counted by a fixture, never sent to a model.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""Work-order contracts measured through public receipts and durable native counts."""
+
+from __future__ import annotations
+
+import asyncio
+import inspect
+import re
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from desktop.core.fusion.job_store import Binding, JobStore, Observation, Ticket
+from desktop.core.fusion.plan_init import plan_view
+from desktop.core.fusion.protocol import FusionProtocol
+from desktop.core.fusion.task_budget import approved_first_estimate
+from desktop.core.fusion.task_get_result import record_result
+from desktop.core.fusion.task_push import capture
+
+
+class _Driver:
+    """Count each dispatch and independently simulate authoritative native observations."""
+
+    def __init__(self) -> None:
+        self.allowance = 80
+        self.input_version = 0
+        self.starts: list[Ticket] = []
+        self.usages: list[dict[str, int]] = []
+        self.observations: dict[Ticket, Observation] = {}
+        self.crash_after_send = False
+        self.ids = ("a", "b")
+
+    async def draft(self, goal: str, constraints: Any) -> object:
+        return {"tasks": [{"id": name, "goal": goal} for name in self.ids]}
+
+    def estimate(self, task, previous, used):
+        self.usages.append(dict(used))
+        return {"seconds": 30 + self.input_version, "tokens": 0}
+
+    def conditions(self, task):
+        return self.input_version
+
+    def authorize(self, task, estimated):
+        return estimated["seconds"] <= self.allowance
+
+    def checkpoint_valid(self, result):
+        return result.get("checkpoint") == "native-checkpoint"
+
+    async def start(self, ticket, task):
+        assert ticket not in self.starts
+        self.starts.append(ticket)
+        binding = Binding("demo-expert", f"demo-{ticket.task}")
+        self.observations[ticket] = Observation("running", binding)
+        if self.crash_after_send:
+            raise TimeoutError
+        return binding
+
+    async def observe(self, ticket, binding):
+        return self.observations.get(ticket, Observation("unknown"))
+
+
+def _api(path: Path, driver: _Driver, *, turn="first", notify=None) -> FusionProtocol:
+    return FusionProtocol(JobStore(path), driver, owner="synthetic-session", user_turn=turn, notify=notify)
+
+
+async def _plan(api: FusionProtocol) -> tuple[str, str, str]:
+    code, plan = await api.plan_init("Inspect a synthetic inventory")
+    assert code == 0 and plan["state"] == "planning"
+    one, two = [task["task_id"] for task in plan["tasks"]]
+    assert re.fullmatch(r"[A-Za-z0-9]{16}", plan["plan_id"])
+    return plan["plan_id"], one, two
+
+
+def _get_plan(api: FusionProtocol, plan_id: str) -> dict[str, Any]:
+    with api.store.transaction() as db:
+        return plan_view(db, api.owner, plan_id)
+
+
+def _error(receipt: Any, code: int) -> None:
+    assert isinstance(receipt, list) and receipt[0] == code
+    assert isinstance(receipt[1], str) and receipt[1].strip()
+
+
+def _formal(outcome: str, *, checkpoint: str | None = "native-checkpoint") -> dict[str, Any]:
+    return {"outcome": outcome, "reason": "Synthetic observation", "usage": {"tokens": 7},
+            "completed": ["inventory read"], "remaining": ["compare totals"], "checkpoint": checkpoint}
+
+
+def _queue(api: FusionProtocol, task: str) -> Ticket:
+    assert api.task_join(task) == 0
+    assert api.task_budget(task, 1, {"not used": "ignored for an initial run"})[0] == 0
+    return capture(api, task)
+
+
+def test_v12_public_signatures_independent_join_and_notification_levels(tmp_path) -> None:
+    required = {
+        "plan_init": ["goal", "constraints", "plan_id"], "task_join": ["task_id"],
+        "task_budget": ["task_id", "is_newrun", "last_run_result"], "task_push": ["task_id"],
+        "resume": ["typeid", "id"], "task_get_result": ["task_id", "run_turn"],
+    }
+
+    async def scenario() -> None:
+        notices: list[dict] = []
+        driver = _Driver()
+        api = _api(tmp_path / "ledger.sqlite", driver, notify=notices.append)
+        methods = {n: list(inspect.signature(getattr(api, n)).parameters) for n in dir(api)
+                   if not n.startswith("_") and inspect.ismethod(getattr(api, n))}
+        assert methods == required
+        plan, a, b = await _plan(api)
+        assert driver.starts == []
+        code, changed = await api.plan_init("Inspect the same inventory again", plan_id=plan)
+        assert code == 0 and changed["plan_id"] == plan
+        assert [t["task_id"] for t in changed["tasks"]] == [a, b]
+        _error(await api.task_push(a), 409)
+        _error(api.task_join("bad"), 400)
+        _error(api.task_join("X" * 16), 404)
+        _error(api.task_budget(a, 3), 400)
+        _error(api.task_get_result(a, True), 400)
+        _error(await api.resume(2, plan), 400)
+        # A failed B enqueue does not make A wait. Inject a real SQL refusal for B only.
+        with api.store.transaction(write=True) as db:
+            db.execute(f"""CREATE TRIGGER fail_b BEFORE INSERT ON dispatch WHEN new.task='{b}'
+                            BEGIN SELECT RAISE(ABORT, 'fixture refusal'); END;""")
+        _error(api.task_join(b), 500)
+        first = _queue(api, a)
+        assert await api.task_push(a) == 0
+        _error(api.task_get_result(a, 0), 409)
+        with api.store.transaction(write=True) as db:
+            db.execute("DROP TRIGGER fail_b")
+        second = _queue(api, b)
+        assert await api.task_push(b) == 0 and await api.task_push(a) == 0
+        assert driver.starts == [first, second]
+        assert record_result(api, first, _formal("failed")) == 0
+        assert api.task_get_result(a, 0) == [0, {"task_id": a, "run_turn": 0, **_formal("failed")}]
+        assert _get_plan(api, plan)["state"] == "active", "execution is not acceptance"
+        assert [p["event"] for p in notices].count("plan_active") == 1
+        for event in notices:
+            expected_ids = {"plan_id"}
+            if event["event"].startswith(("task_", "turn_")):
+                expected_ids.add("task_id")
+            if event["event"].startswith("turn_"):
+                expected_ids.add("run_turn")
+            assert set(event) - {"event"} == expected_ids
+
+    asyncio.run(scenario())
+
+
+def test_initial_budget_approval_does_not_start_and_only_recalculates_as_required(tmp_path) -> None:
+    async def scenario() -> None:
+        driver = _Driver()
+        driver.allowance = 5
+        api = _api(tmp_path / "ledger.sqlite", driver)
+        _, task, _ = await _plan(api)
+        ticket = _queue(api, task)
+        assert api.task_join(task) == 0
+        assert len(driver.usages) == 1
+        _error(await api.task_push(task), 409)
+        _error(await api.resume(1, task), 409)
+        approved_first_estimate(api, task, recalculate=True)
+        assert len(driver.usages) == 2 and not driver.starts
+        driver.allowance = 80
+        approved_first_estimate(api, task, recalculate=False)
+        assert len(driver.usages) == 2 and not driver.starts
+        driver.input_version = 2
+        approved_first_estimate(api, task, recalculate=False)
+        assert len(driver.usages) == 3 and not driver.starts
+        _error(api.task_get_result(task, 0), 404)
+        assert await api.task_push(task) == 0 and driver.starts == [ticket]
+
+    asyncio.run(scenario())
+
+
+def test_takeover_blocks_all_dispatch_and_discards_an_unstarted_old_batch(tmp_path) -> None:
+    async def scenario() -> None:
+        driver = _Driver()
+        path = tmp_path / "ledger.sqlite"
+        old = _api(path, driver)
+        plan, a, b = await _plan(old)
+        initial = _queue(old, a)
+        unused = _queue(old, b)
+        driver.crash_after_send = True
+        _error(await old.task_push(a), 1)
+        # A new service instance cannot assume its internal memory knows what reached the provider.
+        new = _api(path, driver, turn="continued")
+        driver.observations[initial] = Observation("unknown")
+        _error(await new.resume(0, plan), 409)
+        _error(await new.task_push(b), 409)
+        assert driver.starts == [initial]
+        assert _get_plan(new, plan)["successor"] is None and _get_plan(new, plan)["held"]
+        driver.observations[initial] = Observation("running", Binding("demo-expert", f"demo-{a}"))
+        assert await new.resume(0, plan) == 0
+        successor = _get_plan(new, plan)["successor"]
+        assert _get_plan(new, plan)["state"] == "superseded" and successor != plan
+        assert await new.resume(0, plan) == 0 and _get_plan(new, plan)["successor"] == successor
+        assert {t["task_id"] for t in _get_plan(new, successor)["tasks"]} == {a, b}
+        assert driver.starts == [initial], "running execution was reattached, not repeated"
+        assert await new._deliver(initial) == 0
+        _error(await new._deliver(unused), 409)
+        driver.crash_after_send = False
+        assert await new.task_push(b) == 0 and await new.task_push(b) == 0
+        assert driver.starts == [initial, capture(new, b)]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("crash", ["before_send", "after_send", "after_commit"])
+def test_real_process_restart_never_replays_the_native_start(tmp_path, crash: str) -> None:
+    """Kill the fixture on each side of native and ledger acceptance, then restart it."""
+
+    prefix = [sys.executable, "-B", "-m", "tests.fusion_v12_restart_peer", str(tmp_path)]
+    initial = subprocess.run([*prefix, crash], capture_output=True, timeout=20)
+    assert initial.returncode == 23, initial.stderr.decode(errors="replace")
+    resumed = subprocess.run([*prefix, "recover"], capture_output=True, timeout=20)
+    assert resumed.returncode == 0, resumed.stderr.decode(errors="replace")
+    assert len(list(tmp_path.glob("native-*.json"))) == 1
+
+
+def test_resume_rejects_stale_or_foreign_result_and_keeps_historical_turns(tmp_path) -> None:
+    async def scenario() -> None:
+        driver = _Driver()
+        api = _api(tmp_path / "ledger.sqlite", driver)
+        _, a, b = await _plan(api)
+        first, wrong = _queue(api, a), _queue(api, b)
+        for task, ticket in ((a, first), (b, wrong)):
+            assert await api.task_push(task) == 0
+            assert record_result(api, ticket, _formal("paused")) == 0
+        _, paused = api.task_get_result(a, 0)
+        _error(api.task_budget(a, 0), 400)
+        _error(api.task_budget(a, 0, api.task_get_result(b, 0)[1]), 409)
+        _error(api.task_budget(a, 0, {**paused, "reason": "changed"}), 409)
+        assert api.task_budget(a, 0, paused)[0] == 0
+        assert driver.usages[-1] == {"tokens": 7}
+        assert await api.resume(1, a) == 0
+        latest = capture(api, a)
+        assert latest != first
+        assert record_result(api, latest, _formal("paused", checkpoint="invalid")) == 0
+        assert api.task_get_result(a, 0) == [0, paused]
+        _error(api.task_budget(a, 0, paused), 409)
+        _error(await api.resume(1, a), 409)
+        assert driver.starts == [first, wrong, latest]
+        assert api.task_get_result(a, 1)[1]["checkpoint"] == "invalid"
+
+    asyncio.run(scenario())

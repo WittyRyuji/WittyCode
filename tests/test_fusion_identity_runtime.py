@@ -11,7 +11,7 @@ from desktop.core.fusion.acp import AcpRun
 from desktop.core.fusion.drive.retention import Retention
 from desktop.core.fusion.gates import GATES
 from desktop.core.fusion.identity import DECOMPOSITION
-from desktop.core.fusion.protocol import BRIEF_PARAMETERS, parse_brief
+from desktop.core.fusion.tool_contract import BRIEF_PARAMETERS, parse_brief
 from desktop.core.fusion.registry import Policy
 from desktop.core.fusion.tools import parse
 from desktop.setting.profile import AppSettings, default_settings_path

@@ -1,0 +1,44 @@
+# --------------------------------------------------------------------------
+# Info      :   Check readiness, dependency evidence and fixed authorization.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-02
+# Guide     :   An estimate is never a grant and a read is never a dispatch.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""Read-only authorization checks immediately before claiming a task push."""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
+
+from desktop.core.fusion.job_store import DomainError, task_view
+
+if TYPE_CHECKING:
+    from desktop.core.fusion.protocol import FusionProtocol
+
+
+def verify(db: sqlite3.Connection, api: FusionProtocol, task: sqlite3.Row,
+           estimate: Mapping[str, int], previous: Mapping[str, Any] | None) -> None:
+    """Refuse any new dispatch that lacks plan membership, scope, budget or evidence."""
+
+    if task["held"] or task["user_turn"] != api.user_turn or task["plan_state"] not in ("planning", "active"):
+        raise DomainError(409, "This plan must be reconciled and writable before dispatch")
+    if not db.execute("SELECT 1 FROM members WHERE plan=? AND task=?",
+                      (task["plan"], task["id"])).fetchone():
+        raise DomainError(409, "Task is not joined to its plan")
+    view = task_view(task)
+    for dependency in view["deps"]:
+        row = db.execute("SELECT state FROM tasks WHERE id=? AND plan=?",
+                         (dependency, task["plan"])).fetchone()
+        if row is None or row["state"] != "completed":
+            raise DomainError(409, f"Dependency {dependency} has not completed")
+    if previous is not None:
+        if previous["outcome"] != "paused" or not previous.get("checkpoint"):
+            raise DomainError(409, "Only a paused task with a valid checkpoint may continue")
+        if not api.driver.checkpoint_valid(previous):
+            raise DomainError(409, "The paused task checkpoint is not valid for dispatch")
+    if not api.driver.authorize(view, estimate):
+        raise DomainError(409, "Task exceeds the current authorization or execution allowance")

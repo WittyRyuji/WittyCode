@@ -8,7 +8,7 @@ import pytest
 from desktop.core.fusion.acp import AcpRun
 from desktop.core.fusion.acp_server import PREFIX
 from desktop.core.fusion.drive.retention import Retention
-from desktop.core.fusion.protocol import REPORT_DECLARATION, REPORT_TOKENS, parse_report
+from desktop.core.fusion.tool_contract import REPORT_DECLARATION, REPORT_TOKENS, parse_report
 from tests.app_support import ready_core
 from tests.fake_responses import call, calls, fail, say
 from tests.fakes import until

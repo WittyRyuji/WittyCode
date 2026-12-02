@@ -7,7 +7,7 @@ import pytest
 
 from desktop.core.fusion.acp import AcpRun
 from desktop.core.fusion.drive.retention import Retention
-from desktop.core.fusion.protocol import UNIT_ROUTE, route_refusal
+from desktop.core.fusion.tool_contract import UNIT_ROUTE, route_refusal
 from desktop.core.viewmodel import turn_json
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn

@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.core.fusion.protocol import Route, parse_route
+from desktop.core.fusion.tool_contract import Route, parse_route
 from desktop.core.fusion.registry import FusionRegistry, Policy
 from desktop.core.fusion.runtime import DelegationResult, FusionRuntime, RouteTurn
 

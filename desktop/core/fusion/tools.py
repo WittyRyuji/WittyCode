@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from desktop.core.fusion.protocol import (
+from desktop.core.fusion.tool_contract import (
     BRIEF_PARAMETERS, CHOOSE_MAP_DECLARATION, DELEGATE_DECLARATION, RATE_DECLARATION, REPORT_DECLARATION,
     ROUTE_DECLARATION, UPDATE_MAP_DECLARATION, brief_writes, parse_brief,
 )

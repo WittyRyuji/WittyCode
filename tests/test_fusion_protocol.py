@@ -1,7 +1,7 @@
 """The fixed gates reject malformed model calls before runtime work begins."""
 import pytest
 
-from desktop.core.fusion.protocol import (
+from desktop.core.fusion.tool_contract import (
     BRIEF_PARAMETERS, DELEGATE_DECLARATION, RATE_DECLARATION, REPORT_DECLARATION, REPORT_PARAMETERS, REPORT_TOKENS,
     ROUTE_DECLARATION, ROUTE_PARAMETERS, Route, brief_writes, checks_after, parse_brief, parse_ratings, parse_report,
     parse_route, required_checks, risk_signals, route_refusal, settle_ratings,
@@ -446,7 +446,7 @@ def test_declarations_validate_with_harness(declaration, name, parameters, args)
 
 
 def test_route_self_allows_two_edits_and_sends_the_rest_to_a_coder():
-    from desktop.core.fusion.protocol import SELF_EDITS
+    from desktop.core.fusion.tool_contract import SELF_EDITS
 
     own = Route("self", "Small.", "self_check")
     assert SELF_EDITS == 2

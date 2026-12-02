@@ -1,0 +1,125 @@
+# --------------------------------------------------------------------------
+# Info      :   Initialize or amend a plan without enqueuing any task.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-02
+# Guide     :   Share parsing with Harness; retain plan identity within its turn.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""The plan_init operation and its read projection."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
+
+from desktop.core.fusion.allocation import check_deps
+from desktop.core.fusion.job_store import DomainError, encode, identifier, key, plan_of, task_view
+from desktop.core.harness.planning import parse_plan
+
+if TYPE_CHECKING:
+    from desktop.core.fusion.protocol import FusionProtocol
+
+
+def _proposal(raw: object) -> list[dict[str, Any]]:
+    """Validate proposed task facts and dependency topology, never model-supplied authority."""
+
+    if not isinstance(raw, Mapping) or set(raw) != {"tasks"}:
+        raise ValueError("Plan proposal must contain only tasks")
+    tasks = raw["tasks"]
+    fields = {"id", "goal", "paths", "constraints", "acceptance", "deps"}
+    if not isinstance(tasks, list) or not 1 <= len(tasks) <= 128:
+        raise ValueError("Plan proposal must describe between 1 and 128 tasks")
+    clean = []
+    for task in tasks:
+        if not isinstance(task, dict) or task.keys() - fields:
+            raise ValueError("Plan task contains an unknown field")
+        if any(not isinstance(task.get(k), str) or not task[k].strip() for k in ("id", "goal")):
+            raise ValueError("Every proposed task requires a local id and a goal")
+        for field in ("deps", "paths"):
+            values = task.get(field, [])
+            if not isinstance(values, list) or not all(isinstance(v, str) and v for v in values):
+                raise ValueError(f"Task {field} must be an array of nonempty strings")
+        clean.append({**task, "deps": list(task.get("deps", [])), "paths": list(task.get("paths", []))})
+    if len({task["id"] for task in clean}) != len(clean):
+        raise ValueError("Task local ids must be unique")
+    if problem := check_deps(clean):
+        raise ValueError(problem)
+    return clean
+
+
+def plan_view(db: sqlite3.Connection, owner: str, plan_id: str) -> dict[str, Any]:
+    """Read a plan including the stable task ids of historical or current members."""
+
+    plan = plan_of(db, owner, plan_id)
+    tasks = db.execute("""SELECT * FROM tasks WHERE plan=? OR id IN
+                          (SELECT task FROM members WHERE plan=?) ORDER BY name""", (plan_id, plan_id))
+    return {"plan_id": plan_id, "goal": plan["goal"], "constraints": json.loads(plan["constraints_json"]),
+            "state": plan["state"], "successor": plan["successor"], "held": bool(plan["held"]),
+            "tasks": [{**task_view(t), "plan_id": plan_id} for t in tasks]}
+
+
+async def plan_init(api: FusionProtocol, goal: str, constraints: Any = None,
+                    plan_id: str | None = None) -> list[Any]:
+    """Prepare a proposal and commit it only to a still-writable plan of this user turn."""
+
+    if not isinstance(goal, str) or not goal.strip() or len(goal) > 32_000:
+        raise DomainError(400, "goal must be nonempty text of at most 32000 characters")
+    encoded = encode(constraints)
+    if len(encoded) > 32_000:
+        raise DomainError(400, "constraints are too long")
+    if plan_id is not None:
+        key(plan_id, "plan_id")
+        with api.store.transaction() as db:
+            existing = plan_of(db, api.owner, plan_id)
+            _amendable(existing, api.user_turn)
+    try:
+        tasks = parse_plan(await api.driver.draft(goal, constraints), validate=_proposal, structured=True)
+    except ValueError as error:
+        raise DomainError(400, str(error)) from error
+    with api.store.transaction(write=True) as db:
+        if plan_id is None:
+            plan_id = identifier()
+            db.execute("INSERT INTO plans(id,owner,user_turn,goal,constraints_json,state) VALUES(?,?,?,?,?,'planning')",
+                       (plan_id, api.owner, api.user_turn, goal.strip(), encoded))
+        else:
+            _amendable(plan_of(db, api.owner, plan_id), api.user_turn)
+            db.execute("UPDATE plans SET goal=?, constraints_json=? WHERE id=?",
+                       (goal.strip(), encoded, plan_id))
+        old = {r["name"]: r for r in db.execute("SELECT * FROM tasks WHERE plan=?", (plan_id,))}
+        ids = {spec["id"]: (old[spec["id"]]["id"] if spec["id"] in old else identifier()) for spec in tasks}
+        for spec in tasks:
+            name = spec["id"]
+            facts = encode({k: v for k, v in spec.items() if k not in ("id", "deps")} |
+                           {"deps": [ids[dep] for dep in spec["deps"]]})
+            if name in old:
+                prior = old[name]
+                if prior["specification"] != facts:
+                    if prior["state"] != "planned":
+                        raise DomainError(409, f"Task {prior['id']} already has an execution binding")
+                    db.execute("UPDATE tasks SET specification=?, estimate=NULL WHERE id=?",
+                               (facts, ids[name]))
+            else:
+                db.execute("INSERT INTO tasks(id,plan,name,specification,state) VALUES(?,?,?,?,'planned')",
+                           (ids[name], plan_id, name, facts))
+        for name in old.keys() - ids.keys():
+            prior = old[name]
+            if prior["state"] == "running" or db.execute(
+                "SELECT 1 FROM dispatch WHERE task=? AND phase='claimed'", (prior["id"],),
+            ).fetchone():
+                raise DomainError(409, f"Task {prior['id']} is still in flight")
+            if prior["state"] not in ("completed", "failed", "cancelled"):
+                db.execute("UPDATE tasks SET state='cancelled' WHERE id=?", (prior["id"],))
+        plan = plan_view(db, api.owner, plan_id)
+        # Planned additions are visible immediately; only task_join may make them dispatchable.
+    api._notice("plan_ready", plan_id)
+    return [0, plan]
+
+
+def _amendable(plan: sqlite3.Row, user_turn: str) -> None:
+    """Prevent a stale planning response from taking over another user turn."""
+
+    if plan["user_turn"] != user_turn or plan["state"] not in ("planning", "active") or plan["held"]:
+        raise DomainError(409, "Plan is not writable in this user turn; reconcile or resume it first")

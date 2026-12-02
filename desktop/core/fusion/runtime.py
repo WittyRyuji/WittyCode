@@ -27,7 +27,7 @@ from desktop.core.fusion.expert_catalog import ExpertCatalog, ExpertCatalogError
 from desktop.core.fusion.drive.fingerprint import Manifest, _GitError, _head, changed_since, fingerprint, workspace_kind
 from desktop.core.fusion.drive.retention import Retention
 from desktop.core.fusion.drive.store import Drive, DriveError, Record, SessionUsage
-from desktop.core.fusion.protocol import (
+from desktop.core.fusion.tool_contract import (
     REPORT_TOKENS, Brief, Report, Route, brief_writes, checks_after, parse_ratings, parse_report, required_checks, risk_signals, route_refusal,
     settle_ratings,
 )
