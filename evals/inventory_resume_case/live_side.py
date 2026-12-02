@@ -173,7 +173,7 @@ class Runner:
                 self.event("question_skipped", phase=self.phase, simulated_user=True)
 
     async def pump(self, controller: Any, *, seconds: float) -> None:
-        from desktop.core.session_state import SessionState
+        from desktop.core.session.state import SessionState
 
         deadline = time.monotonic() + seconds
         while controller.state is SessionState.RUNNING:
@@ -191,7 +191,7 @@ class Runner:
     async def crash(self, engine: Any, controller: Any, session_file: Path, hold: Any) -> None:
         """Wait for the post's real effect while the receipt is still held, keep the checkpoint file bytes, close
         cleanly, put the kept file back — the file a crash leaves, written by the product itself."""
-        from desktop.core.session_state import SessionState
+        from desktop.core.session.state import SessionState
 
         try:
             deadline = time.monotonic() + BOUNDARY_SECONDS

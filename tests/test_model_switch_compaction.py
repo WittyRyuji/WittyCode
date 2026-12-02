@@ -155,7 +155,7 @@ def test_summary_failure_or_stop_keeps_original_model_history_and_mode(tmp_path,
 @pytest.mark.parametrize("outcome", ["success", "permission", "cancel"])
 def test_native_source_summary_restores_permissions_and_does_not_run_prompt_hooks(tmp_path, monkeypatch, engine_name, outcome):
     from desktop.core import model_switch
-    from desktop.core.session_state import SessionState
+    from desktop.core.session.state import SessionState
     from tests.devin_support import make_engine
     from tests.test_factory import engine_for
 

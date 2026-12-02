@@ -29,7 +29,7 @@ from desktop.core.engine_items import split_handoff
 from desktop.core.factory_guard import guarded_factory_client
 from desktop.core.hooks import Hooks, PromptContext, PromptEvent
 from desktop.core.prompts import ActionView, OptionView, QuestionView, OPTION_LABELS, UNSUPPORTED_OPTIONS
-from desktop.core.session_state import LiveSettings, SessionState, SESSION_STATE_LABELS, SteerOutcome
+from desktop.core.session.state import LiveSettings, SessionState, SESSION_STATE_LABELS, SteerOutcome
 from workspace.project import normalize_folder
 from desktop.core.transcript import Transcript, Turn, TurnStatus
 from desktop.core.usage import Tokens

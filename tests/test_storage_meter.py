@@ -18,9 +18,9 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core import session_archive_io as io
+from desktop.core.session import archive_io as io
 from desktop.core import storage_meter, storage_policy
-from desktop.core.session_archive import SessionArchive
+from desktop.core.session.archive import SessionArchive
 from desktop.core.storage_meter import ArchiveMeter, QuotaExceeded
 from desktop.core.storage_policy import StoragePolicy, check_write
 
@@ -316,7 +316,7 @@ def test_the_ledger_is_consistent_across_processes(root: Path):
     script = (
         "import sys; sys.path.insert(0, sys.argv[1]);"
         "from desktop.core.storage_meter import ArchiveMeter;"
-        "from desktop.core.session_archive import SessionArchive;"
+        "from desktop.core.session.archive import SessionArchive;"
         "a = SessionArchive.create(sys.argv[2], meter=ArchiveMeter(sys.argv[2]));"
         "i = a.enter('gpt', 'conn-sub', 'native-sub');"
         "a.append_event(i, {'type': 'user', 'text': 'from-subprocess'});"

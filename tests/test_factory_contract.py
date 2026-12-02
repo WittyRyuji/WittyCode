@@ -14,7 +14,7 @@ from desktop.core.prompt.attachment import Attachment
 from desktop.core.factory import EXEC_ARGS, FactoryClient, FactoryEngine
 from desktop.core.handoff import Handoff
 from desktop.core.memory.launch import McpCommand
-from desktop.core.session_state import SessionState
+from desktop.core.session.state import SessionState
 from desktop.core.transcript import TurnStatus
 from tests.fakes import until
 from tests.support import tiny_png

@@ -10,7 +10,7 @@ import pytest
 
 from desktop.core.chatgpt.responses import Usage, history_item
 from desktop.core.harness import prompt
-from desktop.core.usage import UsageLedger
+from desktop.core.session.usage import UsageLedger
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import FakeResponses, call, say, usage
 

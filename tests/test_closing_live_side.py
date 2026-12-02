@@ -214,7 +214,7 @@ def test_resumed_turn_failure_stops_and_reports_saved_error(tmp_path, monkeypatc
 @pytest.mark.parametrize("limit", ["timeout", "request_cap"])
 @pytest.mark.parametrize("running", [False, True])
 def test_pump_only_interrupts_running_turns(tmp_path, trial_usage, limit, running):
-    from desktop.core.session_state import SessionState
+    from desktop.core.session.state import SessionState
     from desktop.core.transcript import TurnStatus
     from evals.closing_resume_case import live_trial
 
@@ -247,7 +247,7 @@ def test_pump_only_interrupts_running_turns(tmp_path, trial_usage, limit, runnin
 
 @pytest.mark.parametrize("limit", ["timeout", "request_cap", ""])
 def test_resume_checks_shared_limits_before_followup(tmp_path, monkeypatch, limit):
-    from desktop.core.session_state import SessionState
+    from desktop.core.session.state import SessionState
     from desktop.core.transcript import TurnStatus
 
     clock = 0.0

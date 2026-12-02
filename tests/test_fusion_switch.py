@@ -11,8 +11,8 @@ import pytest
 from desktop.app_core import AppCore, AppError
 from desktop.core.chatgpt.errors import ChatGPTError
 from desktop.core.fusion.registry import Policy
-from desktop.core.session_archive import INDEX_NAME, SessionArchive
-from desktop.core.session_archive_io import ArchiveIOError
+from desktop.core.session.archive import INDEX_NAME, SessionArchive
+from desktop.core.session.archive_io import ArchiveIOError
 from desktop.core.usage import Tokens
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn

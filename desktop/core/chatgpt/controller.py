@@ -70,7 +70,7 @@ from desktop.core.harness.toolset import HarnessTools
 from desktop.core.hooks import PromptContext, PromptEvent
 from desktop.core.memory.launch import new_run
 from desktop.core.prompts import APPROVAL_OPTIONS, QuestionView
-from desktop.core.session_state import SESSION_STATE_LABELS, LiveSettings, SessionState, SteerOutcome
+from desktop.core.session.state import SESSION_STATE_LABELS, LiveSettings, SessionState, SteerOutcome
 from desktop.core.toolinfo import working_label as label_for_working_state
 from desktop.core.transcript import PromptStatus, QuestionPrompt, ToolStatus, Transcript, Turn, TurnStatus, UserBlock
 from desktop.core.usage import Tokens

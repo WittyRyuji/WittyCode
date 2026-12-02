@@ -194,7 +194,7 @@ def test_storage_rpc_and_capacity_gate(tmp_path):
         assert verdict["allowed"] and verdict["reason"] == "ok", "fully metered usage no longer blocks the gate"
 
         # A real archive write shows up as real occupancy on the next view — evidence, not a demo.
-        from desktop.core.session_archive import SessionArchive
+        from desktop.core.session.archive import SessionArchive
 
         archive = SessionArchive.create(core.session_archive_root(), meter=core.archive_meter())
         view = asyncio.run(core.call("storage.get", {}))

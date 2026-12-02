@@ -43,8 +43,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from desktop.core import session_archive
-from desktop.core import session_archive_io as io
+from desktop.core.session import archive as session_archive
+from desktop.core.session import archive_io as io
 
 if TYPE_CHECKING:
     from desktop.core import storage_meter

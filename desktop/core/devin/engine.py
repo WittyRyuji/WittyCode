@@ -53,7 +53,7 @@ from desktop.core.devin.rpc import AcpClient
 from desktop.core.handoff import Handoff
 from desktop.core.hooks import Hooks
 from desktop.core.memory.launch import MemoryLaunch
-from desktop.core.session_state import SessionState
+from desktop.core.session.state import SessionState
 from workspace.project import normalize_folder
 from desktop.core.transcript import Transcript
 

@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 
 from desktop.app_core import SavedRow
 from desktop.core.cache import Cache
-from desktop.core.session_state import SessionState
+from desktop.core.session.state import SessionState
 from tests.app_support import ready_core, save_conversation
 from tests.devin_support import make_engine as make_devin
 from tests.fake_responses import say

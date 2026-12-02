@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from desktop.core.connections import ConnectionError
-from desktop.core.session_state import SessionState
+from desktop.core.session.state import SessionState
 from tests.fakes import until
 from tests.test_connections import rig, trust
 from tests.test_factory import engine_for

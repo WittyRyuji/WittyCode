@@ -34,8 +34,8 @@ from pathlib import Path
 from typing import Any
 
 from desktop.core.harness import compact
-from desktop.core.harness.recall_budget import FILENAME, RecallLedger
-from desktop.core.harness.session_recall import _asks_verbatim, _content_terms, _declines_verbatim, recall_history
+from desktop.core.session.recall_budget import FILENAME, RecallLedger
+from desktop.core.session.recall import _asks_verbatim, _content_terms, _declines_verbatim, recall_history
 from desktop.core.harness.tools import ToolContext, ToolError, ToolResult
 
 NAME = "recall_history"

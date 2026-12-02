@@ -13,7 +13,7 @@ import pytest
 from PySide6.QtCore import QRect, Qt
 
 from desktop.core.cache import Cache
-from desktop.core.session_state import SessionState
+from desktop.core.session.state import SessionState
 from tests import e2e_support
 from tests.e2e_support import open_rig
 from tests.fake_responses import call, fail, say

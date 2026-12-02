@@ -10,7 +10,7 @@ from desktop.core.context_envelope import wrap
 from desktop.core.handoff import Handoff, attachment_text, budget_for_window, clip_message, conversation_messages
 from desktop.core.harness import compact
 from desktop.core.harness.prompt import load_agents
-from desktop.core.session_state import SessionState
+from desktop.core.session.state import SessionState
 from desktop.core.transcript import ActivityBlock, TextBlockView, TurnStatus, UserBlock
 
 

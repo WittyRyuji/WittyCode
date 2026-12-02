@@ -26,6 +26,7 @@ class ExecutionLimits:
     default_reconnect_interval: int
     maximum_reconnect_interval: int
     maximum_reconnect_attempts: int
+    maximum_recall_tokens: int
 
 
 def load_limits(path: Path) -> ExecutionLimits:
@@ -40,6 +41,7 @@ def load_limits(path: Path) -> ExecutionLimits:
         reconnect["default_interval_seconds"],
         reconnect["maximum_interval_seconds"],
         reconnect["maximum_attempts"],
+        config["recall"]["maximum_tokens_per_turn"],
     )
     if not all(type(value) is int and value >= 1 for value in numbers):
         raise ValueError("Execution limits must be positive integers")
@@ -47,6 +49,8 @@ def load_limits(path: Path) -> ExecutionLimits:
         raise ValueError("An execution default exceeds its maximum")
     if numbers[1] > 2**53 - 1:
         raise ValueError("The step bound must survive the JSON command boundary exactly")
+    if numbers[5] > 8192:
+        raise ValueError("Recall may not exceed 8192 tokens per user turn")
     return ExecutionLimits(*numbers)
 
 

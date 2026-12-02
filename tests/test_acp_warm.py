@@ -8,7 +8,7 @@ import pytest
 from desktop.core.devin import controller as devin_ctl
 from desktop.core.fusion import acp
 from desktop.core.fusion.registry import Policy
-from desktop.core.session_state import SessionState
+from desktop.core.session.state import SessionState
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn as finish_own_turn
 from tests.devin_support import finish_turn, make_engine, until

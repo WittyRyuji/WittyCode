@@ -18,7 +18,7 @@ from typing import Any
 from desktop.core.harness import outputs, recall_tool
 from desktop.core.harness.loop import Call
 from desktop.core.harness.outputs import OutputStore
-from desktop.core.harness.recall_budget import FILENAME, LIMIT, RecallLedger
+from desktop.core.session.recall_budget import FILENAME, LIMIT, RecallLedger
 from desktop.core.harness.tools import ToolContext, ToolRegistry
 from desktop.core.harness.toolset import HarnessTools
 

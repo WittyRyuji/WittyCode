@@ -60,7 +60,7 @@ from desktop.core.handoff import Handoff
 from desktop.core.hooks import PromptContext, PromptEvent
 from desktop.core.memory.launch import new_run
 from desktop.core.prompts import ActionView
-from desktop.core.session_state import SESSION_STATE_LABELS, LiveSettings, SessionState, SteerOutcome
+from desktop.core.session.state import SESSION_STATE_LABELS, LiveSettings, SessionState, SteerOutcome
 from desktop.core.toolinfo import working_label as label_for_working_state
 from desktop.core.harness.asking import answer_text
 from desktop.core.transcript import PromptStatus, ToolItem, ToolStatus, Transcript, Turn, TurnStatus, UserBlock

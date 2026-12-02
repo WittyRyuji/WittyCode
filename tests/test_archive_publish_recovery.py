@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core import session_archive as archive_mod
+from desktop.core.session import archive as archive_mod
 from desktop.core.chatgpt.archive_binding import ArchiveBinding
-from desktop.core.session_archive import ArchiveError, SessionArchive
+from desktop.core.session.archive import ArchiveError, SessionArchive
 from desktop.core.storage_meter import ArchiveMeter
 
 

@@ -18,7 +18,7 @@ from desktop.core import secret_protection
 from desktop.core.chatgpt.errors import ChatGPTError, RequestNotSent
 from desktop.core.chatgpt.http import HttpClient
 from desktop.core.providers import ApiModelSpec, _NO_KEY
-from desktop.core.session_archive_io import atomic_write
+from desktop.core.session.archive_io import atomic_write
 
 AUTH_ORIGIN = "https://auth.x.ai"
 DEVICE_URL = f"{AUTH_ORIGIN}/oauth2/device/code"

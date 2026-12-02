@@ -11,7 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from desktop.core.harness.recall_budget import FILENAME, LIMIT, RecallLedger
+from desktop.core.session.recall_budget import FILENAME, LIMIT, RecallLedger
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 _WORKER = (
     "import json, sys\n"
     "sys.path.insert(0, sys.argv[3])\n"
-    "from desktop.core.harness.recall_budget import RecallLedger\n"
+    "from desktop.core.session.recall_budget import RecallLedger\n"
     "print(json.dumps(RecallLedger(sys.argv[1], 't7').spend(sys.argv[2], 'x' * 5000)))\n"
 )
 

@@ -69,7 +69,7 @@ def test_serial_compaction_still_counts_towards_turn_speed(tmp_path):
 
 
 def test_title_usage_never_enters_main_turn_speed_even_after_reopening(tmp_path):
-    from desktop.core.session_state import SessionState
+    from desktop.core.session.state import SessionState
     from tests.app_support import ready_core
     from tests.chatgpt_support import finish_turn, until
     from tests.test_app_usage_models import meta, new

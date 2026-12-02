@@ -24,8 +24,8 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core import session_archive_io as io
-from desktop.core.session_archive import GapError, SessionArchive, read_manifest
+from desktop.core.session import archive_io as io
+from desktop.core.session.archive import GapError, SessionArchive, read_manifest
 from desktop.core.storage_meter import ArchiveMeter, QuotaExceeded
 from desktop.core.storage_policy import StoragePolicy, check_write
 

@@ -29,7 +29,9 @@ from collections.abc import Callable, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 
-LIMIT = 8192
+from desktop.core.limits import LIMITS
+
+LIMIT = LIMITS.maximum_recall_tokens
 FILENAME = "turn-budget.json"
 
 _LOCK_WAIT = 10.0     # seconds a charge may queue on the cross-process lock before the book closes

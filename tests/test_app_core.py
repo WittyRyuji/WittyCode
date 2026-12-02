@@ -13,7 +13,7 @@ from desktop.app_core import AppError
 from desktop.core.cache import Cache
 from desktop.core.context_envelope import strip as strip_context
 from desktop.core.fusion.registry import FusionRegistry, Policy
-from desktop.core.session_state import SessionLimitError, SessionState
+from desktop.core.session.state import SessionLimitError, SessionState
 from tests.app_support import MODEL, OTHER_MODEL, make_core, ready_core, save_conversation
 from tests.devin_support import make_engine as make_devin
 from tests.fake_responses import call, fail, say

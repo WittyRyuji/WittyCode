@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.session_state import SessionState
+from desktop.core.session.state import SessionState
 from tests.e2e_support import open_rig
 from tests.fake_responses import say
 from tests.fakes import until

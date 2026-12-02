@@ -18,7 +18,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication, QImage
 
 from desktop.core.context_envelope import strip as strip_context
-from desktop.core.session_state import SessionState
+from desktop.core.session.state import SessionState
 from tests.app_support import without_numbered_reply
 from tests.devin_support import make_engine as make_devin
 from tests.e2e_support import open_rig

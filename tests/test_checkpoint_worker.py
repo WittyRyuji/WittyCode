@@ -8,7 +8,7 @@ import pytest
 from desktop.core.chatgpt.controller import ChatGPTController, user_item
 from desktop.core.chatgpt.errors import ChatGPTError
 from desktop.core.harness.store import SavedTurn, SessionStore
-from desktop.core.session_state import SessionState
+from desktop.core.session.state import SessionState
 
 
 def controller(tmp_path):

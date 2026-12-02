@@ -41,7 +41,7 @@ from pathlib import Path
 from typing import Any
 
 from desktop.core.harness.outputs import OutputStore
-from desktop.core import session_archive_io as io
+from desktop.core.session import archive_io as io
 from desktop.core import storage_meter
 
 SID_LEN = 16

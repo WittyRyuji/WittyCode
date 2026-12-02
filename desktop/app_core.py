@@ -80,7 +80,8 @@ from desktop.core.memory.curator import Curator, Exchange
 from desktop.core.memory.review import migrate_proposals
 from desktop.core.memory.launch import MemoryLaunch
 from desktop.core.memory.store import MemoryRejected
-from desktop.core.session_state import SessionLimitError, SessionState, eviction_message
+from desktop.core.session.messages import EmptyMessage, MessageQueue, QueuedMessage, restored_draft
+from desktop.core.session.state import SessionLimitError, SessionState, eviction_message
 from desktop.setting.profile import (
     CHATGPT_PERMISSIONS,
     DEVIN_PERMISSIONS,
@@ -106,7 +107,8 @@ from desktop.core.timefmt import format_relative
 from desktop.core.sidebar_order import move_relative, pin_mirror
 from desktop.core.transcript import Transcript, Turn, TurnStatus
 from desktop.core.speed import speed_of
-from desktop.core.usage import Tokens, UsageLedger
+from desktop.core.session.usage import UsageLedger
+from desktop.core.usage import Tokens
 from desktop.core.viewmodel import attachment_json, context_json, turn_json, usage_json
 from desktop.core.turn_delta import changed_blocks
 from desktop.core.turn_window import TurnWindow, view_window
@@ -260,14 +262,6 @@ class Platform(Protocol):
     def window_is_maximized(self) -> bool: ...
 
 
-@dataclass(frozen=True, slots=True)
-class QueuedMessage:
-    id: str
-    text: str
-    attachments: tuple[Attachment, ...] = ()
-    raw_text: str | None = None
-
-
 @dataclass(eq=False)
 class Conversation:
     cid: str
@@ -322,7 +316,7 @@ class Conversation:
     json_cache: dict[str, tuple[int, dict[str, Any]]] = field(default_factory=dict)
     cache_dirty: bool = False
     cache_handle: asyncio.TimerHandle | None = None
-    queue: list[QueuedMessage] = field(default_factory=list)
+    queue: MessageQueue = field(default_factory=MessageQueue)
     """Messages typed while the session was connecting or a turn was running: each goes out as a turn of its own, in
     order, once the one before it is over."""
     ran: bool = False
@@ -1664,7 +1658,7 @@ class AppCore:
                 self.say(f"没有连上，这条消息没有发出：{conv.queue[0].text or '（只有附件）'}")
             else:
                 self.say("没有连上，这些消息没有发出：" + "；".join(m.text or "（只有附件）" for m in conv.queue))
-            conv.queue = []
+            conv.queue.clear()
         self._remove(conv)
         self._schedule_sidebar(conv.project, reload=True)
 
@@ -2418,7 +2412,7 @@ class AppCore:
         controller = conv.controller
         if conv.queue:  # closed by the user: they are not lost without a word
             self.say(f"已关闭会话，{len(conv.queue)} 条排队的消息没有发出。")
-            conv.queue = []
+            conv.queue.clear()
         self._retired.add(controller)
         self._remove(conv)
         self._schedule_sidebar(conv.project, reload=True)
@@ -3101,8 +3095,7 @@ class AppCore:
 
     def _restore(self, conv: Conversation, items: Sequence[tuple[str, Sequence[Attachment]]], notice: str = "") -> None:
         """Messages that did not go out are put back into the composer (words in order, attachments in front)."""
-        text = "\n\n".join(words for words, _ in items if words)
-        conv.drafts = [*(a for _, attached in items for a in attached), *conv.drafts]
+        text, conv.drafts = restored_draft(items, conv.drafts)
         self.emit("restore", {"id": conv.cid, "text": text, "attachments": [self._attachment_view(a) for a in conv.drafts]})
         if notice:
             self.say(notice)
@@ -3111,7 +3104,7 @@ class AppCore:
 
     @staticmethod
     def _take_queue(conv: Conversation) -> list[tuple[str, Sequence[Attachment]]]:
-        items, conv.queue = [(m.text, m.attachments) for m in conv.queue], []
+        items = conv.queue.drain()
         if conv.queue_task is not None and conv.queue_task is not asyncio.current_task():
             conv.queue_task.cancel()
         return items
@@ -3194,7 +3187,7 @@ class AppCore:
             self._discard_draft_title(conv)
             self._unqueue_all(conv, "会话没有就绪，排队消息已放回输入框。")
             return
-        conv.queue.pop(0)
+        conv.queue.take(head)
         if not getattr(controller, 'fusion_resume_waiting', False):
             self._start_title(conv, head.text)
             if head.attachments or not conv.in_history or conv.engine == "devin" or fusion is not None:
@@ -3249,13 +3242,15 @@ class AppCore:
         wanted = params.get("queueId")
         if wanted is not None and not isinstance(wanted, str):
             raise AppError("撤回的消息编号不合法。")
-        if not conv.queue or (wanted is not None and all(m.id != wanted for m in conv.queue)):
+        if not conv.queue:
             return {"ok": False}
         if wanted is None:
             self._unqueue_all(conv)
             return {"ok": True}
-        taken = next(m for m in conv.queue if m.id == wanted)
-        conv.queue = [m for m in conv.queue if m is not taken]
+        taken = conv.queue.find(wanted)
+        if taken is None:
+            return {"ok": False}
+        conv.queue.take(taken)
         if not conv.queue and conv.queue_task is not None:
             conv.queue_task.cancel()
         self._restore(conv, [(taken.text, taken.attachments)])
@@ -3267,14 +3262,12 @@ class AppCore:
         wanted, text = params.get("queueId"), params.get("text")
         if not isinstance(wanted, str) or not isinstance(text, str):
             raise AppError("排队的消息或它的内容不合法。")
-        index = next((i for i, m in enumerate(conv.queue) if m.id == wanted), None)
-        if index is None:
-            return {"ok": False}  # (it went out, or was taken back, while the user was typing)
-        item = conv.queue[index]
-        trimmed = text.strip()
-        if not trimmed and not item.attachments:
-            raise AppError("消息不能是空的：不想发这条，请点取消。")
-        conv.queue[index] = dataclasses.replace(item, text=trimmed, raw_text=text)
+        try:
+            changed = conv.queue.edit(wanted, text)
+        except EmptyMessage:
+            raise AppError("消息不能是空的：不想发这条，请点取消。") from None
+        if not changed:
+            return {"ok": False}  # It went out, or was taken back, while the user was typing.
         conv.dirty = True
         self._schedule_flush()
         return {"ok": True}
@@ -3286,27 +3279,31 @@ class AppCore:
         wanted = params.get("queueId")
         if not isinstance(wanted, str):
             raise AppError("排队的消息编号不合法。")
-        item = next((m for m in conv.queue if m.id == wanted), None)
+        item = conv.queue.find(wanted)
         if item is None:
             return {"ok": False}
         controller = conv.controller
         state = controller.state
         if state is SessionState.RUNNING:
             steer = getattr(controller, "steer", None)
-            index = conv.queue.index(item)
-            conv.queue.remove(item)  # (out of the queue first: the turn may end while the engine takes it in, and it must not go twice)
+            # Take it before the await so the queue pump cannot send the same message a second time.
+            index = conv.queue.take(item)
+            if index is None:
+                return {"ok": False}
             outcome = await steer(item.text, item.attachments) if steer is not None else None
+            if self._by_cid.get(conv.cid) is not conv:
+                return {"ok": False}
             if outcome is not None and outcome.ok:
                 conv.dirty = True
                 self._schedule_flush()
                 return {"ok": True, "steered": True}
             if outcome is not None and outcome.over:
-                conv.queue.insert(0, item)  # (the turn ended on the way: it is the next message now)
+                conv.queue.restore(item, position=0)  # The turn ended on the way; this goes next.
                 self._pump(conv)
                 conv.dirty = True
                 self._schedule_flush()
                 return {"ok": True}
-            conv.queue.insert(min(index, len(conv.queue)), item)
+            conv.queue.restore(item, position=index)
             self.say(f"没能引导本轮：{outcome.message if outcome else '这个会话不支持'}。这条还在排队，本轮结束后发出。")
             if controller.state is SessionState.READY:  # (the turn ended meanwhile: nothing else would send it)
                 self._pump(conv)
@@ -3314,8 +3311,8 @@ class AppCore:
             self._schedule_flush()
             return {"ok": False}
         if state is SessionState.READY:
-            conv.queue.remove(item)
-            conv.queue.insert(0, item)
+            conv.queue.take(item)
+            conv.queue.restore(item, position=0)
             self._pump(conv)
             return {"ok": True}
         self.say("会话还没连上：连上之后这条会自动发出。")
@@ -4176,7 +4173,7 @@ class AppCore:
         native = getattr(controller, "session_id", None)
         if getattr(controller, "engine", "") != "devin" or not isinstance(native, str) or not native:
             return None
-        from desktop.core.session_archive import resolve_local
+        from desktop.core.session.archive import resolve_local
 
         # The endpoint returned this native id; the page cannot supply a lookup identity.
         owner = await asyncio.to_thread(resolve_local, self.session_archive_root(), "devin", native)
@@ -4191,7 +4188,7 @@ class AppCore:
         if sid is None:
             return
         if new.engine == "devin":
-            from desktop.core.session_archive import SessionArchive
+            from desktop.core.session.archive import SessionArchive
 
             archive = SessionArchive.open(self.session_archive_root(), sid, meter=self.archive_meter())
             archive.enter("devin", "devin", new.session_id)

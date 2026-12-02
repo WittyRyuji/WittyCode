@@ -9,7 +9,7 @@ from bisect import bisect_right
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Sequence
 
-from desktop.core.session_archive import ArchiveError, Instance, PreparedDump, SessionArchive
+from desktop.core.session.archive import ArchiveError, Instance, PreparedDump, SessionArchive
 
 
 @dataclass(frozen=True)

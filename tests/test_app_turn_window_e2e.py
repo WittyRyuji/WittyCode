@@ -6,7 +6,7 @@ import pytest
 
 from desktop.core.chatgpt.controller import user_item
 from desktop.core.harness.store import SavedTurn
-from desktop.core.session_state import SessionState
+from desktop.core.session.state import SessionState
 from tests.e2e_support import open_rig
 from tests.ui_support import run, wait_for
 

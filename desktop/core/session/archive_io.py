@@ -1,4 +1,4 @@
-"""Verified filesystem primitives for the session archive (``desktop.core.session_archive``).
+"""Verified filesystem primitives for the session archive (``desktop.core.session.archive``).
 
 No archive concepts live here: this module only answers "is this path legal and really mine" and "did this write
 become durable as one piece". Every name is checked segment by segment (Windows reserved names and illegal

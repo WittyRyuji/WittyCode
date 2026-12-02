@@ -35,7 +35,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from desktop.core import session_archive_io as io
+from desktop.core.session import archive_io as io
 
 USAGE_NAME = "usage.json"
 USAGE_FORMAT = "wittycode-session-usage/1"

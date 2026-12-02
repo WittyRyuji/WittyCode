@@ -53,7 +53,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from desktop.core.harness import compact, history
-from desktop.core.harness.recall_budget import RecallLedger, utf8_bound
+from desktop.core.session.recall_budget import RecallLedger, utf8_bound
 
 EXCERPT_PAD = 160
 """Context characters kept either side of the matched terms in an excerpt."""

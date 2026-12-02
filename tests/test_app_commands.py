@@ -51,7 +51,7 @@ async def plan_core(tmp_path: Path):
 
 
 async def ready_again(core, cid: str) -> None:
-    from desktop.core.session_state import SessionState
+    from desktop.core.session.state import SessionState
 
     await until(lambda: core._by_cid[cid].controller.state is SessionState.READY)
 
@@ -423,8 +423,13 @@ def test_a_custom_command_runs_with_its_arguments_on_any_engine(tmp_path, monkey
 
 
 def test_the_skills_list_is_for_the_conversations_project_else_the_one_asked_for_else_the_last_one_used_else_home(tmp_path, monkeypatch):
-    seen: list[str] = []
-    monkeypatch.setattr(skills, "listing", lambda project, home=None: seen.append(str(project)) or [])
+    seen = []
+
+    def listing(project, *, connections):
+        seen.append((str(project), connections))
+        return []
+
+    monkeypatch.setattr(skills, "listing", listing)
 
     async def scenario():
         with FakeApi() as api:
@@ -436,7 +441,10 @@ def test_the_skills_list_is_for_the_conversations_project_else_the_one_asked_for
             await core.call("skills.list", {})
             core.settings.last_project = ""
             await core.call("skills.list", {})
-            assert seen == [str(tmp_path / "proj"), str(tmp_path / "asked"), str(tmp_path / "last"), str(Path.home())]
+            assert [project for project, _ in seen] == [
+                str(tmp_path / "proj"), str(tmp_path / "asked"), str(tmp_path / "last"), str(Path.home()),
+            ]
+            assert all(connections is core.connections for _, connections in seen)
             await core.shutdown()
 
     run(scenario())

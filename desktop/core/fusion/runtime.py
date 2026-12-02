@@ -40,7 +40,7 @@ from desktop.core.harness.loop import Call, Outcome, clip_tokens
 from desktop.core.memory import recall
 from desktop.core.plugin_http import PluginError
 from desktop.core.providers import ProviderError
-from desktop.core.session_state import SessionState
+from desktop.core.session.state import SessionState
 from desktop.core.transcript import TextBlockView, Transcript
 from desktop.core.usage import Tokens
 

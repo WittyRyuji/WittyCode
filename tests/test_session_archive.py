@@ -1,4 +1,4 @@
-"""The new session archive (``desktop.core.session_archive``, final spec §1–§4): synthetic sessions only.
+"""The new session archive (``desktop.core.session.archive``, final spec §1–§4): synthetic sessions only.
 
 Covered: identity bind/recover and the instance timeline, the case-insensitive atomic claim of ids, per-session
 event ownership, committed generation chains with verified snapshots, publish rollback on failure, the thin
@@ -17,9 +17,9 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core import session_archive as archive_mod
-from desktop.core.session_archive import ArchiveError, GapError, SessionArchive
-from desktop.core import session_archive_io as io
+from desktop.core.session import archive as archive_mod
+from desktop.core.session.archive import ArchiveError, GapError, SessionArchive
+from desktop.core.session import archive_io as io
 
 
 @pytest.fixture

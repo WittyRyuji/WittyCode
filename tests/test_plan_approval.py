@@ -7,7 +7,7 @@ import pytest
 
 from desktop.app_core import AppError
 from desktop.core.chatgpt.errors import ChatGPTError
-from desktop.core.session_state import SessionState
+from desktop.core.session.state import SessionState
 from tests.app_support import ready_core
 from tests.fake_responses import call, say
 from tests.fakes import until
