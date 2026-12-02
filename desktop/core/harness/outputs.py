@@ -68,11 +68,14 @@ class OutputStore:
             raise OSError("Tool output exceeds the 16 MiB retention limit; narrow the command or query before continuing.")
         reference = "o-" + hashlib.sha256(data).hexdigest()
         with self._lock:
+            self._safe_root()
+            # Resolve existing parents. On Windows a concurrent first writer can otherwise
+            # change realpath's spelling between the two containment checks.
+            self.root.mkdir(parents=True, exist_ok=True)
             path = self._path(reference)
             if path.exists():
                 self.read(reference)
                 return reference
-            self.root.mkdir(parents=True, exist_ok=True)
             files = list(self.root.glob("*.txt"))
             if len(files) >= MAX_OUTPUTS or sum(p.stat().st_size for p in files) + len(data) > MAX_SESSION_BYTES:
                 raise OSError("This session's retained output quota is full; existing evidence has not been deleted.")

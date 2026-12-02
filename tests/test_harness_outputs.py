@@ -36,6 +36,47 @@ def test_outputs_are_immutable_scoped_paged_and_checked(tmp_path):
         store.read(ref)
 
 
+def test_first_write_resolves_only_after_creating_its_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A shared parent appearing between Windows path lookups is not a link escape."""
+
+    root = tmp_path / "shared" / "outputs"
+    real_resolve = Path.resolve
+
+    def resolve(path: Path, *, strict: bool = False) -> Path:
+        """Mimic the mixed resolved and unresolved parent spellings before first creation."""
+
+        if path == root and not root.exists():
+            return root.parent.with_name("unresolved") / root.name
+        return real_resolve(path, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", resolve)
+    store = OutputStore(root)
+    reference = store.put("first retained output")
+    assert store.read(reference) == "first retained output"
+
+
+def test_a_linked_parent_is_refused_before_first_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A first write still checks the root and parent before creating directories."""
+
+    parent = tmp_path / "linked"
+    root = parent / "outputs"
+    real_is_symlink = Path.is_symlink
+
+    def is_symlink(path: Path) -> bool:
+        """Report a linked parent without requiring Windows symlink privileges."""
+
+        return path == parent or real_is_symlink(path)
+
+    monkeypatch.setattr(Path, "is_symlink", is_symlink)
+    with pytest.raises(ToolError, match="links"):
+        OutputStore(root).put("refuse")
+    assert not parent.exists()
+
+
 def test_reopening_shares_repeated_output_but_checks_it_again_next_time(tmp_path, monkeypatch):
     store = OutputStore(tmp_path)
     full = "a" * (2 * 1024 * 1024) + "EVIDENCE"
