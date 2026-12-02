@@ -10,10 +10,10 @@
 - 构建页面（改 `frontend/` 后必须做，否则应用和 e2e 跑的是旧页面）：`cd frontend; npm run build:app`。界面检查在 `frontend/` 里运行：`node scripts/check-page-readiness.mjs`、`node scripts/check.mjs`（模拟数据与新连接页）、`node scripts/check-live.mjs`（真 QWebChannel 客户端接假后端，不调用模型）、`npm run unit`、`npm run typecheck`。统一入口会强制使用选定 Python 的真实 Qt 客户端，不静默换成 stand-in。
 - 启动：`.\.venv\Scripts\python.exe -m desktop`；无控制台：`.\.venv\Scripts\pythonw.exe WittyCode.pyw`。
 - 自己开窗口试用时把设置指到 `sandbox/`：`.\.venv\Scripts\python.exe -m desktop --settings sandbox/try/settings.json --project .`（不动 `%APPDATA%\WittyCode\`）。
-- 发布包冒烟（离屏，不调用模型，设置在临时目录）：`$env:PYTHONPATH='.'; .\.venv\Scripts\python.exe scripts\smoke_release.py`。
+- 发布包预检：在托管运行中执行 `python scripts/smoke_release.py <发布目录>`。使用包内 Python，验证私有管道 `app.init` 和正常退出；不用 Qt，也不代替安装后的 G9。
 - 真实窗口冒烟（不调用模型，会在屏幕上开一个窗口再自己关掉）：`.\.venv\Scripts\python.exe sandbox\real_window_smoke.py`
 - README 截图重拍（演示数据，不含真实对话）：`cd frontend; npm run build; node scripts/readme-shots.mjs`
-- 发布包：先 `cd frontend; npm run build:app`，再 `.\.venv\Scripts\python.exe scripts\build_release.py`（`--no-smoke` / `--no-zip` / `--keep-work`），产物在 `dist/`。包的结构和验证见 `docs/project.md`「发布包」。
+- 发布候选：在 `frontend/` 执行 `npm ci` 和 `npm run build:app`；在 `desktop/ui/` 执行 `npm ci`、`node node_modules/electron/install.js` 和 `npm run build`。回到仓库根运行 `.\.venv\Scripts\python.exe scripts\build_release.py`（`--no-smoke` / `--no-zip` / `--keep-work`）。产物在 `dist/`，包结构见 [项目概况](project.md)。安装及窗口验收都用隔离的合成数据根；安装器 `--install-only` 只安装，不启动 Electron。
 - 实机探针用便宜的模型，轮数按任务给的上限。
 - **评测集**（`evals/`：衡量自有循环的任务通过率、Token 和用时；设计和读法见 `docs/knowledge.md`「Harness 评测集」）：
   - 不调用模型：`.\.venv\Scripts\python.exe -m evals list`（任务和套件）、`-m evals verify`（每个任务原样必须不通过、套上参考解必须通过）、`-m evals compare <运行 A> <运行 B>`（两次运行逐任务对比）。
