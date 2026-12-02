@@ -98,7 +98,7 @@ for (const live of [false, true]) for (const theme of ["light", "dark"]) {
     if (live) assert.deepEqual(await page.eval("__fake.callsOf('factory.configure').at(-1)"), { enabled: true });
     assert.equal(page.consoleErrors().length, 0);
     assert.equal(page.cspViolations().length, 0);
-    console.log(`PASS Connections and optional Factory UI: ${live ? "real QWebChannel" : "design"}, ${theme}, consent, edit, MCP test and switches`);
+    console.log(`PASS Connections and optional Factory UI: ${live ? "scripted preload" : "design"}, ${theme}, consent, edit, MCP test and switches`);
   } finally { await page.close(); }
 }
 

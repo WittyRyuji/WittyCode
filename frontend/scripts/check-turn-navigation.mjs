@@ -1,4 +1,4 @@
-// Real Chromium input and QWebChannel payloads, with visible scrollbars (not the driver's usual screenshot shortcut).
+// Real Chromium input and desktop preload payloads, with visible scrollbars (not the driver's usual screenshot shortcut).
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";

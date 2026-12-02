@@ -884,10 +884,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const work = process.env.WITTYCODE_TEST_WORK;
   if (!work || !process.argv[2]) throw new Error("Use test_runs.py -- node frontend/scripts/check-agents-team.mjs <built index.html>");
   const url = pathToFileURL(resolve(process.argv[2])).href;
-  process.chdir(work);  // Qt client extraction and the browser profile are disposable.
+  process.chdir(work);  // The browser profile and generated evidence are disposable.
   const { fakeBackendScripts } = await import("./fake-backend.mjs");
   const { scripts, client } = fakeBackendScripts({ initHold: true });
-  console.log(`QWebChannel client: ${client}`);
+  console.log(`Renderer fixture: ${client}`);
   let failed = 0;
   await checkAgentsTeam({ url, scripts, ok: (name, pass, detail) => {
     if (!pass) failed++;

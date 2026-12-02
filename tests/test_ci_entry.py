@@ -36,7 +36,12 @@ def test_ci_and_release_invoke_the_shared_entry_point():
 def test_check_list_builds_before_tests_and_checks_both_real_pages():
     frontend = commands("frontend", "python")
     assert frontend[:3] == [("frontend", ["npm", "ci"]), ("frontend", ["npm", "run", "build:app"]), ("frontend", ["npm", "run", "unit"])]
-    assert [args[-1] for _, args in frontend[3:]] == ["scripts/check-page-readiness.mjs", "scripts/check.mjs", "scripts/check-live.mjs"]
+    assert frontend[3:6] == [
+        ("desktop/ui", ["npm", "ci"]),
+        ("desktop/ui", ["node", "node_modules/electron/install.js"]),
+        ("desktop/ui", ["npm", "run", "build"]),
+    ]
+    assert [args[-1] for _, args in frontend[6:]] == ["scripts/check-page-readiness.mjs", "scripts/check.mjs", "scripts/check-live.mjs"]
     python = commands("python", "python")
     assert "--ignore-glob=tests/test_app*e2e*.py" in python[0][1]
     assert "--ignore=tests/test_shell.py" in python[0][1]
@@ -67,8 +72,26 @@ def test_clean_copy_leaves_out_ignored_build_and_dependency_directories(tmp_path
     assert all(not (target / folder).exists() for folder in ("node_modules", "dist", "sandbox", ".git"))
 
 
+def test_clean_frontend_validation_does_not_install_python_runtime_packages(tmp_path, monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    import scripts.check_ci as entry
+
+    managed = SimpleNamespace(work=tmp_path, environment=dict)
+    monkeypatch.setattr(entry, "ManagedTestRun", lambda *a, **kw: nullcontext(managed))
+    monkeypatch.setattr(entry.sys, "argv", ["check_ci.py", "--clean", "--part", "frontend"])
+    monkeypatch.setattr(entry.subprocess, "check_output", lambda *a, **kw: NODE_VERSION)
+    monkeypatch.setattr(entry, "clean_copy", lambda _src, target: target.mkdir())
+    invoked = []
+    monkeypatch.setattr(entry, "run", lambda argv, _cwd, _env: invoked.append(argv))
+    assert entry.main() == 0
+    assert invoked[1:] == [argv for _, argv in commands("frontend")]
+    assert not any("venv" in argv or "pip" in argv for argv in invoked)
+
+
 @pytest.mark.usefixtures("independent_runner")
-def test_clean_entry_uses_an_isolated_git_root_and_the_same_python_for_qt(tmp_path, monkeypatch):
+def test_clean_entry_uses_an_isolated_git_root_and_the_selected_python(tmp_path, monkeypatch):
     import scripts.check_ci as entry
 
     source = tmp_path / "source"
@@ -85,9 +108,8 @@ def test_clean_entry_uses_an_isolated_git_root_and_the_same_python_for_qt(tmp_pa
     checks = called[-1]
     assert checks[0][1:3] == ["-m", "pytest"]
     assert checks[2]["WITTYCODE_TEST_PYTHON"] == checks[0][0]
-    assert checks[2]["WITTYCODE_REQUIRE_QT"] == "1"
     assert "ci-profile" in checks[2]["WITTYCODE_SETTINGS"]
-    assert any("requirements-dev.txt" in args for args, _, _ in called), "frontend parity also needs Qt's real client"
+    assert any("requirements-dev.txt" in args for args, _, _ in called), "the Python job installs its pinned test dependencies"
     workspace = Path(checks[2]["WITTYCODE_TEST_WORK"])
     assert checks[1] == workspace / "repo" and not workspace.is_relative_to(source)
     assert checks[0][-2:] == ["--basetemp", str(workspace / "p")]

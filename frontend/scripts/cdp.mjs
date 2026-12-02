@@ -10,11 +10,15 @@
 //   await page.close();
 
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const EDGE = process.env.EDGE_PATH ?? "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
+const HOST = fileURLToPath(new URL("../../desktop/ui/", import.meta.url));
+const ELECTRON = join(HOST, "node_modules", "electron", "dist", "electron.exe");
+const RENDERER = join(HOST, "build", "tests", "renderer.js");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ownedBrowsers = new Set();
 // A check can throw before its page.close(). Never leave that check's own browser tree behind on an error exit.
@@ -34,29 +38,61 @@ export function writeScreenshot(file, data) {
  *  "nothing was blocked". */
 const CSP_WATCH = `document.addEventListener("securitypolicyviolation", (e) => console.error("CSP violation: " + e.violatedDirective + " " + (e.blockedURI || "")));`;
 
+function allocatePort() {
+  return new Promise((resolve, reject) => {
+    const socket = createServer();
+    socket.once("error", reject);
+    socket.listen(0, "127.0.0.1", () => {
+      const { port } = socket.address();
+      socket.close((error) => error ? reject(error) : resolve(port));
+    });
+  });
+}
+
 /** `init`: script sources evaluated in every new document before the page's own scripts. */
 export async function openPage(url, { width = 1500, height = 960, port = 0, init = [], hideScrollbars = true } = {}) {
+  if (!existsSync(ELECTRON) || !existsSync(RENDERER)) throw new Error("Build the pinned desktop/ui Electron host before checking the renderer");
+  const activePort = port || await allocatePort();
   const profile = mkdtempSync(join(tmpdir(), "wc-cdp-"));
-  const proc = spawn(
-    EDGE,
-    ["--headless=new", "--disable-gpu", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", ...(hideScrollbars ? ["--hide-scrollbars"] : []), "--no-first-run", `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, `--window-size=${width},${height}`, "about:blank"],
-    { stdio: "ignore" },
-  );
+  const proc = spawn(ELECTRON, [RENDERER, "--profile", profile, "--width", String(width), "--height", String(height),
+    "--port", String(activePort), ...(hideScrollbars ? ["--hide-scrollbars"] : [])], { stdio: ["ignore", "ignore", "pipe"] });
   ownedBrowsers.add(proc);
-  proc.once("exit", () => ownedBrowsers.delete(proc));
-  let targets;
-  for (let i = 0; i < 80; i++) {
-    try {
-      const activePort = port || Number(readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0]);
-      targets = await (await fetch(`http://127.0.0.1:${activePort}/json`)).json();
-      if (targets.some((t) => t.type === "page")) break;
-    } catch {
-      /* not up yet */
+  let started = false, failed;
+  const diagnostics = [];
+  proc.once("error", (error) => { failed = error; });
+  proc.stderr.on("data", (chunk) => {
+    if (diagnostics.length < 16) diagnostics.push(String(chunk));
+    if (diagnostics.join("").includes(`DevTools listening on ws://127.0.0.1:${activePort}/`)) started = true;
+  });
+  const exited = new Promise((resolve) => proc.once("close", () => {
+    ownedBrowsers.delete(proc);
+    resolve();
+  }));
+  async function stop() {
+    if (proc.pid && ownedBrowsers.has(proc)) {
+      spawnSync("taskkill", ["/PID", String(proc.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+      await Promise.race([exited, sleep(3000)]);
     }
-    await sleep(150);
+    rmSync(profile, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 });
   }
-  const target = targets?.find((t) => t.type === "page");
-  if (!target) throw new Error("the browser did not start");
+  let target;
+  for (let i = 0; i < 150 && !failed && proc.exitCode === null; i++) {
+    if (started) {
+      try {
+        const endpoint = `http://127.0.0.1:${activePort}/json/list`;
+        const targets = await (await fetch(endpoint, { signal: AbortSignal.timeout(400) })).json();
+        target = targets.find((item) => item.type === "page" && item.url === "about:blank");
+        if (target) break;
+      } catch {
+        /* The Electron-owned debugging endpoint is still starting. */
+      }
+    }
+    await sleep(50);
+  }
+  if (!target) {
+    await stop();
+    throw new Error("The test Electron window did not start: " + (failed?.message ?? diagnostics.join("").trim()));
+  }
 
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
@@ -65,6 +101,10 @@ export async function openPage(url, { width = 1500, height = 960, port = 0, init
   });
   let id = 0;
   const waiting = new Map();
+  ws.onclose = () => {
+    for (const { reject } of waiting.values()) reject(new Error("The Electron test window disconnected"));
+    waiting.clear();
+  };
   const events = [];
   const contexts = new Map();
   ws.onmessage = (m) => {
@@ -123,8 +163,13 @@ export async function openPage(url, { width = 1500, height = 960, port = 0, init
     const e = document.querySelectorAll(selector)[index];
     if (!e) return null;
     if (scroll) e.scrollIntoView({ block: "center" });
-    const r = e.getBoundingClientRect();
-    return { x: r.left, y: r.top, w: r.width, h: r.height };
+    const rect = e.getBoundingClientRect();
+    let moving = false;
+    for (let node = e; node && !moving; node = node.parentElement) {
+      moving = node.getAnimations().some((animation) => (animation.pending || animation.playState === "running")
+        && Number.isFinite(animation.effect?.getComputedTiming().endTime));
+    }
+    return { rect: { x: rect.left, y: rect.top, w: rect.width, h: rect.height }, moving };
   };
 
   const page = {
@@ -162,14 +207,16 @@ export async function openPage(url, { width = 1500, height = 960, port = 0, init
       await this.waitForCall((css, i) => !!document.querySelectorAll(css)[i], [selector, index]);
       const r = await call(elementRect, selector, index, true);
       if (!r) throw new Error(`no element for ${selector}[${index}]`);
-      let previous = r, stable = 0;
+      let previous = r.rect, stable = 0;
       const end = Date.now() + 2500;
       while (Date.now() < end) {
-        // Do not await renderer rAF here: an occluded headless window can stop emitting frames.
         await sleep(25);
-        const current = await call(elementRect, selector, index, false);
-        if (!current) throw new Error(`no element for ${selector}[${index}]`);
-        stable = Object.keys(current).every(k => Math.abs(current[k] - previous[k]) < 0.1) ? stable + 1 : 0;
+        const sample = await call(elementRect, selector, index, false);
+        if (!sample) throw new Error(`no element for ${selector}[${index}]`);
+        const current = sample.rect;
+        const unchanged = Object.keys(current).every(k => Math.abs(current[k] - previous[k]) < 0.1);
+        // An occluded window can return the same sampled rect while an animation is still active.
+        stable = unchanged && !sample.moving ? stable + 1 : 0;
         if (stable >= 2 && current.w > 0 && current.h > 0) return current;
         previous = current;
       }
@@ -228,19 +275,10 @@ export async function openPage(url, { width = 1500, height = 960, port = 0, init
       writeScreenshot(file, r.data);
     },
     async close() {
-      try {
-        await send("Browser.close");
-      } catch {
-        /* closing */
-      }
+      await Promise.race([send("Browser.close").catch(() => {}), exited, sleep(1200)]);
       ws.close();
-      proc.kill();
-      await sleep(300);
-      try {
-        rmSync(profile, { recursive: true, force: true });
-      } catch {
-        /* still locked: the temp folder is cleaned by the system */
-      }
+      await Promise.race([exited, sleep(1000)]);
+      await stop();
     },
   };
   try {

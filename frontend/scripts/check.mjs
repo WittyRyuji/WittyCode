@@ -1,5 +1,5 @@
 // Behaviour check of the design page with real mouse / keyboard events: `node scripts/check.mjs` (after `npm run build`).
-// The live app (Python behind QWebChannel) has its own check: scripts/check-live.mjs.
+// The live app (desktop preload) has its own check: scripts/check-live.mjs.
 import { mkdirSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
@@ -14,7 +14,7 @@ const ok = (name, v) => {
 };
 const READY = "document.querySelector('.statusbar .st-left').textContent.includes('就绪')";
 
-// the built file itself: it must open from disk inside Qt WebEngine with nothing else around it
+// the built file itself: it must open from disk inside the desktop host with nothing else around it
 const built = readFileSync(resolve("dist/index.html"), "utf8");
 ok("the built page refers to nothing outside itself (src / href / url() are data: only)", externalReferences(built).length === 0);
 ok("the built page carries its Content-Security-Policy, ahead of every script and style", declaredCsp(built) === EXPECTED_CSP && cspComesFirst(built));

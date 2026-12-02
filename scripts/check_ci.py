@@ -34,6 +34,11 @@ def commands(part: str, python: str = sys.executable, root: Path = ROOT) -> list
         return [("frontend", ["npm", "ci"]), ("frontend", ["npm", "run", "build:app"]), (".", [python, "-m", "pytest", *files, "-q", "-p", "no:cacheprovider"])]
     if part in ("frontend", "all"):
         rows += [("frontend", ["npm", "ci"]), ("frontend", ["npm", "run", "build:app"]), ("frontend", ["npm", "run", "unit"])]
+        rows += [
+            ("desktop/ui", ["npm", "ci"]),
+            ("desktop/ui", ["node", "node_modules/electron/install.js"]),
+            ("desktop/ui", ["npm", "run", "build"]),
+        ]
         rows += [("frontend", ["node", "scripts/" + name]) for name in ("check-page-readiness.mjs", "check.mjs", "check-live.mjs")]
     if part in ("python", "all"):
         rows.append((".", [python, "-m", "pytest", "tests", "-q", "-p", "no:cacheprovider", "--ignore-glob=tests/test_app*e2e*.py", "--ignore=tests/test_shell.py"]))
@@ -78,17 +83,18 @@ def main() -> int:
     root, python = ROOT, sys.executable
     with ManagedTestRun(ROOT, part=options.part, clean=options.clean) as managed:
         env = {**os.environ, **managed.environment(), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+        env["ELECTRON_CACHE"] = str(managed.work / "electron-cache")
         if options.clean:
             destination = managed.work
             root = destination / "repo"
             clean_copy(ROOT, root)
             run(["git", "init", "--quiet", str(root)], ROOT, env)
-            run([sys.executable, "-m", "venv", str(destination / "venv")], ROOT, env)
-            python = str(destination / "venv" / "Scripts" / "python.exe")
-            run([python, "-m", "pip", "install", "-r", "requirements-dev.txt", "-c", "constraints.txt"], root, env)
+            if options.part != "frontend":
+                run([sys.executable, "-m", "venv", str(destination / "venv")], ROOT, env)
+                python = str(destination / "venv" / "Scripts" / "python.exe")
+                run([python, "-m", "pip", "install", "-r", "requirements-dev.txt", "-c", "constraints.txt"], root, env)
             print("Clean checkout:", root, flush=True)
         env["WITTYCODE_TEST_PYTHON"] = python
-        env["WITTYCODE_REQUIRE_QT"] = "1"
         env["WITTYCODE_SETTINGS"] = str(managed.work / "ci-profile" / "settings.json")
         for folder, argv in commands(options.part, python, root):
             if argv[1:3] == ["-m", "pytest"]:

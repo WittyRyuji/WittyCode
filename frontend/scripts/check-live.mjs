@@ -1,5 +1,5 @@
-// The live app in a browser, the way WittyCode's Qt window runs it: Qt's qwebchannel.js and a scripted fake of the
-// Python side behind qt.webChannelTransport (scripts/fake-backend.mjs), real mouse and keyboard events (scripts/cdp.mjs).
+// The live renderer in Chromium with the preload facade backed by a scripted fixture.
+// Actual framing and Electron window isolation are covered separately by the desktop integration tests.
 // `node scripts/check-live.mjs` after `npm run build`. Screenshots go to shots/live-*.png.
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
@@ -27,7 +27,7 @@ const MOCK = ["File operations task", "重构 session_manager", "订单库存查
 const CTRL = 2;
 
 const { scripts, client } = fakeBackendScripts({ initHold: true, carryFiles: 1, office: await officeFixtures(), pictures: pictureFixtures(), video: true });
-console.log(`QWebChannel client: ${client}`);
+console.log(`Renderer fixture: ${client}`);
 const page = await openPage(pageUrl, { init: scripts, width: 1440, height: 900 });
 
 const js = (expression) => page.eval(expression);
@@ -66,8 +66,8 @@ const paste = (fixture) => page.call(async ({ name, type = '', text, size, png }
 const PNG = { name: 'shot.png', type: 'image/png', png: true };
 
 // ------------------------------------------------------------------------------------- 1. before app.init answers
-ok("the page talks QWebChannel: app.init is its first call", (await js("__fake.calls[0]?.method")) === "app.init");
-ok("Qt's client connected to backend.reply and backend.event first", await js("__fake.wire.filter(([who, type]) => who === 'page' && type === 7).length === 2"));
+ok("the page uses the preload facade: app.init is its first call", (await js("__fake.calls[0]?.method")) === "app.init");
+ok("the renderer subscribes before requesting the initial snapshot", await js("__fake.wire[0]?.[1] === 'subscribe' && __fake.wire[1]?.[1] === 'call'"));
 ok("while it connects there is only the title bar", await js("!!document.querySelector('.titlebar') && !document.querySelector('.sidebar, .statusbar, .composer, .tabbar')"));
 ok("…without the app menu (nothing to offer yet)", await js("!document.querySelector('.titlebar .tb-menu') && document.querySelectorAll('.titlebar .tb-btn').length === 3"));
 ok("no demo data while connecting", (await noMock()).length === 0, await noMock());

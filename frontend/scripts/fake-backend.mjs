@@ -1,95 +1,7 @@
-// A stand-in for WittyCode's Python side, for scripts/check-live.mjs: the page runs in a plain browser exactly as it would
-// in Qt WebEngine. Injected before the page's own scripts (Page.addScriptToEvaluateOnNewDocument):
-//   1. a QWebChannel client: Qt's own qwebchannel.js when PySide6 is around (read out of Qt's resources the way
-//      desktop/ui/shell.py does), otherwise a small stand-in that speaks the same protocol;
-//   2. `qt.webChannelTransport` with the server side of the QWebChannel protocol behind it (init, invokeMethod,
-//      connectToSignal, signals, responses) and one object `backend` with the slot `call` and the signals `reply` and
-//      `event`, answering like desktop/app_core.py (same payload shapes, same order of events and replies) and
-//      playing a short scripted conversation.
-// The check reads what the page asked for from `window.__fake.calls` and plays events with `window.__fake.emit(...)`.
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
-
-const DUMP = [
-  "import sys",
-  "from PySide6.QtCore import QFile, QIODevice",
-  "import PySide6.QtWebChannel",
-  "f = QFile(':/qtwebchannel/qwebchannel.js')",
-  "assert f.open(QIODevice.OpenModeFlag.ReadOnly)",
-  "open(sys.argv[1], 'wb').write(bytes(f.readAll().data()))",
-].join("\n");
-
-/** Always extract from the selected interpreter: an old global temp cache must not make local checks differ from CI. */
-export function qtWebChannelClient() {
-  const python = process.env.WITTYCODE_TEST_PYTHON || resolve("../.venv/Scripts/python.exe");
-  const unavailable = () => {
-    if (process.env.WITTYCODE_REQUIRE_QT === "1") throw new Error("CI parity requires the pinned Python and PySide6 for Qt's real QWebChannel client");
-    return null;
-  };
-  if (!existsSync(python)) return unavailable();
-  const cache = resolve("shots/qwebchannel.js");
-  mkdirSync(resolve("shots"), { recursive: true });
-  const r = spawnSync(python, ["-c", DUMP, cache], { encoding: "utf8", timeout: 60_000, windowsHide: true });
-  if (r.status !== 0 || !existsSync(cache)) return unavailable();
-  const source = readFileSync(cache, "utf8");
-  return source.includes("var QWebChannel") ? source : unavailable();
-}
-
-/** The scripts to inject, in order, and which QWebChannel client they use. */
+// A scripted renderer-facing preload facade for browser checks. It is never bundled into the live app.
+// The actual Electron host and Python private pipe are tested separately.
 export function fakeBackendScripts(config = {}) {
-  const qt = qtWebChannelClient();
-  return {
-    client: qt ? "Qt qwebchannel.js (PySide6)" : "built-in stand-in (no PySide6 found)",
-    scripts: [qt ?? `(${standInClient.toString()})();`, `(${fakeBackend.toString()})(${JSON.stringify(config)});`],
-  };
-}
-
-// ----------------------------------------------------------------------------------------------- runs in the page
-
-/** The same wire protocol as qwebchannel.js, much less of it: enough for one object with methods and signals. */
-function standInClient() {
-  window.QWebChannel = function QWebChannel(transport, ready) {
-    const channel = this;
-    const callbacks = {};
-    const connections = {};
-    let next = 0;
-    channel.objects = {};
-    const exec = (message, callback) => {
-      if (callback) {
-        message.id = next++;
-        callbacks[message.id] = callback;
-      }
-      transport.send(JSON.stringify(message));
-    };
-    transport.onmessage = (event) => {
-      const message = JSON.parse(event.data);
-      if (message.type === 10) {
-        callbacks[message.id]?.(message.data);
-        delete callbacks[message.id];
-      } else if (message.type === 1) (connections[message.signal] ?? []).forEach((cb) => cb(...message.args));
-    };
-    exec({ type: 3 }, (data) => {
-      for (const [name, meta] of Object.entries(data)) {
-        const object = {};
-        for (const [method, index] of meta.methods)
-          object[method] = (...args) => {
-            const callback = typeof args[args.length - 1] === "function" ? args.pop() : undefined;
-            exec({ type: 6, object: name, method: method.endsWith(")") ? index : method, args }, callback ?? (() => {}));
-          };
-        for (const [signal, index] of meta.signals)
-          object[signal] = {
-            connect(callback) {
-              (connections[index] ??= []).push(callback);
-              if (connections[index].length === 1) exec({ type: 7, object: name, signal: index });
-            },
-          };
-        channel.objects[name] = object;
-      }
-      ready(channel);
-      exec({ type: 4 });
-    });
-  };
+  return { client: "scripted Electron preload facade", scripts: [`(${fakeBackend.toString()})(${JSON.stringify(config)});`] };
 }
 
 function fakeBackend(config) {
@@ -97,58 +9,8 @@ function fakeBackend(config) {
   const later = (ms, fn) => setTimeout(fn, ms);
   const clone = (v) => JSON.parse(JSON.stringify(v));
 
-  // ------------------------------------------------------------------ the QWebChannel server side
-  const REPLY = 3;
-  const EVENT = 4;
-  const connected = new Set();
+  const listeners = new Set();
   const wire = [];
-  const transport = {
-    onmessage: null,
-    send(raw) {
-      const message = JSON.parse(raw);
-      wire.push(["page", message.type]);
-      setTimeout(() => receive(message), 0);
-    },
-  };
-  const deliver = (message) =>
-    setTimeout(() => {
-      wire.push(["python", message.type]);
-      transport.onmessage?.({ data: JSON.stringify(message) });
-    }, 0);
-  function receive(message) {
-    if (message.type === 3) {
-      // what Qt's QMetaObjectPublisher sends for Backend(QObject) of desktop/ui/shell.py
-      deliver({
-        type: 10,
-        id: message.id,
-        data: {
-          backend: {
-            methods: [
-              ["deleteLater", 4],
-              ["deleteLater()", 4],
-              ["call", 5],
-              ["call(QString,QString,QString)", 5],
-            ],
-            properties: [[0, "objectName", [1, 2], "backend"]],
-            signals: [
-              ["destroyed", 0],
-              ["destroyed(QObject*)", 0],
-              ["reply", REPLY],
-              ["reply(QString,bool,QString)", REPLY],
-              ["event", EVENT],
-              ["event(QString,QString)", EVENT],
-            ],
-            enums: {},
-          },
-        },
-      });
-    } else if (message.type === 7 && message.object === "backend") connected.add(message.signal);
-    else if (message.type === 6 && message.object === "backend" && (message.method === "call" || message.method === 5)) {
-      deliver({ type: 10, id: message.id, data: null });
-      call(...message.args);
-    }
-  }
-  const signal = (index, args) => connected.has(index) && deliver({ type: 1, object: "backend", signal: index, args });
 
   // ------------------------------------------------------------------ AppCore, scripted
   const PROJECT = "D:\\Work\\demo-project";
@@ -268,42 +130,32 @@ function fakeBackend(config) {
     marketPreview: null,
   };
   const nid = (prefix) => `${prefix}${++S.id}`;
-  const reply = (callId, ok, payload) => signal(REPLY, [callId, ok, JSON.stringify(payload === undefined ? null : payload)]);
   const emit = (name, payload) => {
-    S.events.push([name, clone(payload)]);
-    signal(EVENT, [name, JSON.stringify(payload)]);
+    const event = clone(payload);
+    S.events.push([name, event]);
+    later(0, () => {
+      wire.push(["desktop", "event"]);
+      for (const listener of listeners) listener(name, clone(event));
+    });
   };
 
-  function call(method, paramsJson, callId) {
-    let params;
-    try {
-      params = paramsJson ? JSON.parse(paramsJson) : {};
-    } catch {
-      return reply(callId, false, "参数不是合法的 JSON。");
-    }
+  async function call(method, request) {
+    const params = clone(request ?? {});
+    wire.push(["page", "call"]);
     S.calls.push({ method, params });
     const failure = S.failNext[method];
     if (failure) {
       delete S.failNext[method];
-      return reply(callId, false, failure);
+      throw new Error(failure);
     }
-    const handler = H[method];
-    if (!handler) return reply(callId, false, `没有这个操作：${method}`);
-    Promise.resolve()
-      .then(() => handler(params))
-      .then(async (result) => {
-        // a slow call (an engine's process takes a second or two to start): what it does is done, the answer comes late
-        const wait = S.replyDelay[method];
-        if (wait) {
-          delete S.replyDelay[method];
-          await sleep(wait);
-        }
-        return result;
-      })
-      .then(
-        (result) => reply(callId, true, result),
-        (error) => reply(callId, false, error instanceof Error ? error.message : String(error)),
-      );
+    const result = await H[method](params);
+    const wait = S.replyDelay[method];
+    if (wait) {
+      delete S.replyDelay[method];
+      await sleep(wait);
+    }
+    await sleep(0); // A host can publish events for this operation before completing its reply.
+    return result === undefined ? null : clone(result);
   }
 
   // ------------------------------------------------------------------ sidebar and conversations
@@ -1245,5 +1097,13 @@ function fakeBackend(config) {
     PROJECT,
     OTHER,
   };
-  window.qt = { webChannelTransport: transport };
+  // Model only what the renderer sees. The real host and pipe are covered by Electron window tests.
+  window.wittycode = Object.freeze({
+    commands: Object.freeze(Object.fromEntries(Object.keys(H).map((method) => [method, (params) => call(method, params)]))),
+    onEvent(listener) {
+      wire.push(["page", "subscribe"]);
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  });
 }
