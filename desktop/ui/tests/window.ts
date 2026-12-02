@@ -12,7 +12,8 @@ const workspace = process.env.WITTYCODE_TEST_WORK!;
 const evidence = process.env.WITTYCODE_TEST_EVIDENCE!;
 const started = Number(process.env.WITTYCODE_WINDOW_STARTED);
 const [python, page] = process.argv.slice(2);
-const mode = process.env.WITTYCODE_WINDOW_MODE === "idle" ? "idle" : "interaction";
+const mode = process.env.WITTYCODE_WINDOW_MODE === "review" ? "review"
+  : process.env.WITTYCODE_WINDOW_MODE === "idle" ? "idle" : "interaction";
 const profile = join(workspace, `electron-${mode}`);
 const fixture = join(workspace, "home", `window-${mode}`);
 
@@ -73,7 +74,8 @@ async function main() {
   app.setPath("sessionData", profile);
   app.on("window-all-closed", () => {});
   await app.whenReady();
-  const child = spawn(python, ["-B", "-m", "tests.electron_window_fixture", fixture], { stdio: "pipe", windowsHide: true });
+  const child = spawn(python, ["-B", "-m", "tests.electron_window_fixture", fixture,
+    ...(mode === "review" ? ["--review"] : [])], { stdio: "pipe", windowsHide: true });
   const { win, loaded, finished } = desktopWindow(page, resolve(__dirname, "../preload.js"), child);
   const facts: Record<string, unknown> = {};
   const screenshot = async (name: string) => {
@@ -93,6 +95,23 @@ async function main() {
     await loaded;
     win.focus();
     await waitFor(() => visible(win, ".input:enabled"), "app ready with an enabled composer");
+    if (mode === "review") {
+      win.setTitle("WittyCode · 隔离手测");
+      if (process.env.WITTYCODE_REVIEW_SMOKE === "1") {
+        await waitFor(() => visible(win, ".srow"), "review fixture sidebar row");
+        await click(win, ".srow");
+        await history(win, 5);
+        await send(win, "Try the test window");
+        await waitFor(() => runJS<boolean>(win,
+          "document.querySelector('.transcript .text.streaming')?.textContent.includes('本地合成回复')"), "scripted review reply streamed");
+        await waitFor(() => visible(win, ".transcript .pathref:not(.streaming *)"), "review reply delivered with a file link");
+        await waitFor(() => runJS<boolean>(win, "document.querySelector('.st-left')?.textContent.includes('就绪')"), "review reply settled");
+        await click(win, ".tb-btn.close");
+        facts.review_smoke = true;
+      }
+      await finished;
+      return;
+    }
     await type(win, "probe");
     const readyMs = Date.now() - started;
     facts.ready_ms = readyMs;

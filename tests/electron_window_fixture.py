@@ -28,7 +28,7 @@ from tests.app_support import make_core, save_conversation
 from tests.fake_responses import say
 
 
-async def _run(root: Path) -> None:
+async def _run(root: Path, *, review: bool = False) -> None:
     """Serve one fresh test project and timestamp the first marked stream event."""
 
     root.mkdir(parents=True, exist_ok=False)
@@ -60,11 +60,21 @@ async def _run(root: Path) -> None:
 
     marker = "window-stream-marker"
     events = say(marker + " · `notes/guide.txt`", chunks=1)
-    plan.script(
-        events[:3] + [("hold", "stream")] + events[3:],
-        say("cancel this reply", chunks=1)[:3] + [("hold", "cancel")],
-        say("pending reply", chunks=1)[:3] + [("hold", "disconnect")],
-    )
+    if review:
+        reply = say(
+            "这是本地合成回复，不会联网请求模型。点击 `notes/guide.txt` 可打开侧栏文件，"
+            "也可以在回复时按停止键。",
+            chunks=3,
+        )
+        # Script the visible pause so a person has time to try cancellation.
+        slow = reply[:3] + [("sleep", 1.6)] + reply[3:4] + [("sleep", 1.6)] + reply[4:]
+        plan.script(*([slow] * 40))
+    else:
+        plan.script(
+            events[:3] + [("hold", "stream")] + events[3:],
+            say("cancel this reply", chunks=1)[:3] + [("hold", "cancel")],
+            say("pending reply", chunks=1)[:3] + [("hold", "disconnect")],
+        )
     measured = False
     release_task: asyncio.Task[None] | None = None
 
@@ -89,7 +99,7 @@ async def _run(root: Path) -> None:
 
         nonlocal release_task
         if method == "session.send":
-            if release_task is None:
+            if not review and release_task is None:
                 release_task = asyncio.create_task(release_stream())
             with (root / "sends.txt").open("ab") as ledger:
                 ledger.write(b"send\n")
@@ -115,7 +125,7 @@ def main() -> int:
     root = Path(sys.argv[1]).resolve()
     if not root.is_relative_to(workspace) or root == workspace:
         raise ValueError("Fixture directory must belong to this test run")
-    asyncio.run(_run(root))
+    asyncio.run(_run(root, review="--review" in sys.argv[2:]))
     return 0
 
 
