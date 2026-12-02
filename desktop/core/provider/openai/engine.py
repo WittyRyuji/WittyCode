@@ -110,6 +110,8 @@ class ChatGPTEngine:
         root: str | os.PathLike[str],
         *,
         profile_root: Path | None = None,
+        professors_dir: Path | None = None,
+        expert_overrides: Path | None = None,
         http: HttpClient | None = None,
         endpoints: Endpoints | None = None,
         base_url: str = BASE_URL,
@@ -126,6 +128,8 @@ class ChatGPTEngine:
         """The API providers' models (``core/llm``): a request for one of them goes there, to the provider itself, and needs no sign-in."""
         self.root = Path(root)
         self.profile_root = profile_root if profile_root is not None else self.root.parent
+        self.professors_dir = professors_dir
+        self.expert_overrides = expert_overrides
         self.http = http or HttpClient()
         self.endpoints = endpoints or Endpoints.default()
         self.base_url = base_url.rstrip("/")

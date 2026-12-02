@@ -86,6 +86,20 @@ def test_legacy_flat_professor_markdown_is_retained_and_wins_over_install_defaul
     assert (legacy / "coder.md").read_bytes() == edited
 
 
+def test_assembly_injects_the_selected_paths_without_a_core_dependency(tmp_path, monkeypatch):
+    from desktop.assembly import make_core
+    from desktop.setting.profile import AppSettings, SETTINGS_ENV
+    from tests.app_support import FakePlatform
+
+    root = tmp_path / "app"
+    monkeypatch.setenv(SETTINGS_ENV, str(root / "settings.json"))
+    selected = install_profile(root)
+    app = make_core(AppSettings(), FakePlatform())
+    assert app.chatgpt.professors_dir == selected.professors
+    assert app.chatgpt.expert_overrides == selected.professors
+    assert app.connections.extensions == selected.extensions
+
+
 def test_bilingual_messages_share_all_format_fields():
     assert EN.keys() == ZH.keys()
     for key in EN:

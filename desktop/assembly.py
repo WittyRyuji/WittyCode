@@ -18,7 +18,7 @@ from desktop.app_core import AppCore, Platform
 from desktop.core.cache import Cache
 from desktop.core.hooks import MANAGED_TEST_HOOK
 from desktop.core.memory.launch import MemoryLaunch
-from desktop.setting.data_layout import active_paths
+from desktop.setting.data_layout import DataPaths, active_paths, layout
 from desktop.setting.profile import AppSettings, default_settings_path, load_settings, migrate_legacy_settings
 from workspace.project import Workspace
 
@@ -45,7 +45,8 @@ def _make_devin(settings: AppSettings, root: Path) -> Any:
 
 
 def _make_chatgpt(
-    settings: AppSettings, root: Path, open_url: Callable[[str], None], providers: Any
+    settings: AppSettings, root: Path, open_url: Callable[[str], None], providers: Any,
+    storage: DataPaths,
 ) -> Any:
     """Build the existing own-harness engine with its plan and API-backed models."""
 
@@ -57,7 +58,11 @@ def _make_chatgpt(
         return None
     subscription = GrokSubscription(root / "grok-subscription.bin", open_browser=open_url)
     api = ApiBackend(providers, grok_subscription=subscription)
-    return ChatGPTEngine(settings, root / "chatgpt", profile_root=root, open_browser=open_url, api=api)
+    overrides = storage.professors if storage == layout(root, modern=True) else root / "configs" / "agents"
+    return ChatGPTEngine(
+        settings, root / "chatgpt", profile_root=root, open_browser=open_url, api=api,
+        professors_dir=storage.professors, expert_overrides=overrides,
+    )
 
 
 def _make_factory(settings: AppSettings, root: Path) -> Any:
@@ -80,9 +85,10 @@ def make_core(
 
     path = default_settings_path()
     root = path.parent
+    storage = active_paths(root)
     providers = ProviderStore(profile_root=root)
     memory = MemoryLaunch(
-        active_paths(root).memories,
+        storage.memories,
         enabled=lambda engine: settings.memory_enabled and engine in settings.memory_engines,
         recall=lambda: settings.memory_recall,
         capture=lambda: settings.memory_capture,
@@ -93,7 +99,7 @@ def make_core(
         platform,
         factory=_make_factory(settings, root),
         devin=_make_devin(settings, root),
-        chatgpt=_make_chatgpt(settings, root, platform.open_url, providers),
+        chatgpt=_make_chatgpt(settings, root, platform.open_url, providers, storage),
         providers=providers,
         cache=Cache(root / "cache"),
         memory=memory,

@@ -535,9 +535,8 @@ class FusionRuntime:
 
     @cached_property
     def catalog(self) -> ExpertCatalog:
-        from desktop.setting.data_layout import active_paths
-
-        return ExpertCatalog(active_paths(self.parent.manager.profile_root).professors)
+        manager = self.parent.manager
+        return ExpertCatalog(manager.professors_dir or manager.profile_root / "fusion-experts")
 
     def _actual_model(self, model: str) -> str:
         """Local-only capability check. A page label/fallback model list is not proof of identity or access."""
@@ -973,12 +972,8 @@ class FusionRuntime:
 
     @cached_property
     def identities(self) -> identity.Identities:
-        from desktop.setting.data_layout import active_paths, layout
-
-        root = self.parent.manager.profile_root
-        paths = active_paths(root)
-        folder = paths.professors if paths == layout(root, modern=True) else root / "configs" / "agents"
-        loaded = identity.load(folder)
+        manager = self.parent.manager
+        loaded = identity.load(manager.expert_overrides or manager.profile_root / "configs" / "agents")
         if loaded.problems:
             self.parent.transcript.add_notice("Fusion identity configuration:\n" + "\n".join(loaded.problems))
             self.parent._changed()
