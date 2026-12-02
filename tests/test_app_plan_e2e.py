@@ -141,7 +141,8 @@ def test_native_plan_and_tool_input_updates_reach_the_open_panel_without_waiting
             await rig.send("[slow] keep the demo turn running")
             await rig.wait_for(".send.stop")
             controller = rig.core.order[0].controller
-            turn = controller.transcript.turns[-1]
+            await wait_for(lambda: controller.transcript.active_turn, 10, "the native turn to start")
+            turn = controller.transcript.active_turn
 
             def notify(update):
                 controller._on_notification("session/update", {"sessionId": controller.session_id, "update": update})

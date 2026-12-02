@@ -1470,7 +1470,14 @@ def test_a_devin_conversation_goes_from_the_model_menu_to_the_answer_and_an_appr
             assert await rig.text(".controls .chip-v", 0) == "SWE-2" and await rig.text(".controls .src-tag") == "订阅"
             await rig.wait_for(".srow", 0)
 
-            await rig.send("hello devin")
+            await rig.wait_for(".input:enabled")
+            await rig.focus_composer()
+            await wait_for(lambda: rig.js("document.activeElement.matches('.input')"), 10, "composer focus")
+            await rig.type("hello devin")
+            await rig.wait_for(".send:not(.stop):enabled")
+            await rig.press("Enter")
+            await wait_for(lambda: any(p.get("sessionId") == rig.core.order[0].controller.session_id
+                                       for p in harness.requests("session/prompt")), 15, "Devin to receive the message")
             await rig.wait_text(".transcript .text-block", "echo: hello devin")
             await rig.wait_text(".statusbar .st-left", "就绪")
             await rig.wait_text(".srow.open .ssub", "· Devin")
@@ -1656,7 +1663,8 @@ def test_while_a_devin_turn_runs_ctrl_enter_gives_the_message_to_the_turn(qapp, 
             await rig.wait_text(".statusbar .st-left", "就绪")
             await rig.send("[slow] long job")
             await rig.wait_for(".send.stop")
-            await wait_for(lambda: rig.core._by_cid[cid].controller.transcript.turns[-1].tools, 10, "the command to start")
+            turns = rig.core._by_cid[cid].controller.transcript.turns
+            await wait_for(lambda: turns and turns[-1].tools, 10, "the command to start")
             await rig.focus_composer()
             await rig.type("actually, stop at the docs")
             await rig.press("Enter", Qt.KeyboardModifier.ControlModifier)
@@ -2058,19 +2066,23 @@ def test_the_slash_menu_offers_the_users_skills_and_a_skill_named_in_a_message_r
 def test_typing_slash_compact_in_the_message_box_compacts_the_conversation(qapp, loop, tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
-        model = await new_conversation(rig)
-        model.next(say("Hi."), hold=False)
-        model.next(say("SUMMARY: the user said hello.", item_id="msg_s"), hold=False)
-        await rig.send("hello " + "background " * 300)
-        await rig.wait_text(".statusbar .st-left", "就绪")
-        await rig.focus_composer()
-        await rig.type("/compact")
-        await rig.wait_for(".slash-item", 1)
-        await rig.press("Enter")
-        await model.asked(2)
-        await rig.wait_text(".block.notice", "已按你的要求压缩", timeout=15)
-        assert await rig.js("document.querySelector('.input').value") == "", "the command is taken out of the box once it runs"
-        await rig.wait_text(".statusbar .st-left", "就绪")
-        await rig.finish()
+        try:
+            model = await new_conversation(rig)
+            model.next(say("Hi."), hold=False)
+            model.next(say("SUMMARY: the user said hello.", item_id="msg_s"), hold=False)
+            await rig.send("hello " + "background " * 300)
+            # Ready is also the state before sending. Wait for this answer, not the previous label.
+            await rig.wait_text(".transcript .text-block", "Hi.")
+            await rig.wait_text(".statusbar .st-left", "就绪")
+            await rig.focus_composer()
+            await rig.type("/compact")
+            await rig.wait_for(".slash-item", 1)
+            await rig.press("Enter")
+            await model.asked(2)
+            await rig.wait_text(".block.notice", "已按你的要求压缩", timeout=15)
+            assert await rig.js("document.querySelector('.input').value") == "", "the command is taken out of the box once it runs"
+            await rig.wait_text(".statusbar .st-left", "就绪")
+        finally:
+            await rig.finish()
 
     run(loop, scenario())
