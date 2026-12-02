@@ -82,7 +82,7 @@ from desktop.core.memory.launch import MemoryLaunch
 from desktop.core.memory.store import MemoryRejected
 from desktop.core.session.messages import EmptyMessage, MessageQueue, QueuedMessage, restored_draft
 from desktop.core.session.state import SessionLimitError, SessionState, eviction_message
-from desktop.core.session.switcher import BindingSwitch
+from desktop.core.harness.switcher import BindingSwitch
 from desktop.setting.profile import (
     CHATGPT_PERMISSIONS,
     DEVIN_PERMISSIONS,

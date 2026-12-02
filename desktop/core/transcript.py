@@ -806,6 +806,12 @@ class Transcript:
         turn.fusion_dispatches.append(label)
         self._touch(turn)
 
+    def add_turn_notice(self, turn: Turn, text: str) -> None:
+        """Append an asynchronous advisory to its specific turn, not the current turn."""
+
+        if any(entry is turn for entry in self.turns):
+            self._append_block(turn, NoticeBlock(id=self.new_id("b"), text=text))
+
     def add_notice(self, text: str) -> NoticeBlock:
         block = NoticeBlock(id=self.new_id("b"), text=text)
         turn = self.active_turn

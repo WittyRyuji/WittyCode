@@ -46,7 +46,7 @@ from desktop.core.chatgpt.archive_binding import ArchiveBinding, PendingSnapshot
 from desktop.core.chatgpt.errors import AuthError, ChatGPTError, RequestNotSent, friendly_failure, is_transient
 from desktop.core.chatgpt.models import split_speed_model
 from desktop.core.chatgpt.responses import build_request, declare_tools
-from desktop.core.provider.inference import Event, Finished, Started, Usage
+from desktop.core.provider.inference import CallBegun, CallDone, Event, Finished, Started, TextDone, Usage
 from desktop.core.engine_errors import EngineRpcError
 from desktop.core.engine_items import attachment_block
 from desktop.core.connections import ConnectionError as ExtensionError
@@ -57,7 +57,7 @@ from desktop.core.fusion import recovery as fusion_recovery, verification_case
 from desktop.core.fusion.backends import GUARDED
 from desktop.core.fusion.candidate import Staging, mark_candidates, unflag
 from desktop.core.handoff import Handoff
-from desktop.core.harness import asking, compact, recall_tool, skills
+from desktop.core.harness import asking, compact, rating, recall_tool, skills
 from desktop.core.harness.history import prune_tool_images
 from desktop.core.harness.runtime import (
     INTERRUPTED, AgentLoop, Call, Observer, Outcome, Steer, TurnEnd, Verdict, execute_turn, start_turn,
@@ -75,7 +75,9 @@ from desktop.core.memory.launch import new_run
 from desktop.core.prompts import APPROVAL_OPTIONS, QuestionView
 from desktop.core.session.state import SESSION_STATE_LABELS, LiveSettings, SessionState, SteerOutcome
 from desktop.core.toolinfo import working_label as label_for_working_state
-from desktop.core.transcript import PromptStatus, QuestionPrompt, ToolStatus, Transcript, Turn, TurnStatus, UserBlock
+from desktop.core.transcript import (
+    PromptStatus, QuestionPrompt, TextBlockView, ToolStatus, Transcript, Turn, TurnStatus, UserBlock,
+)
 from desktop.core.usage import Tokens
 
 if TYPE_CHECKING:
@@ -1343,6 +1345,10 @@ class ChatGPTController:
         watch: _Watch | None = None
         model, reasoning = self._turn_model or self.model, self._turn_reasoning if self._turn_model else self.reasoning
         plan = (self._turn_mode if self._turn_model else self.mode) == PLAN
+        approved_design = self.saved.plan.get("text", "") if (
+            self.saved.plan.get("status") == "approved"
+            and self.saved.plan.get("execution") == "starting"
+        ) else ""
         try:
             turn_speed = None
             if isinstance(speed_choice, str):
@@ -1601,6 +1607,16 @@ class ChatGPTController:
         pending = turn.fusion_outcome in ('waiting_user', 'unverified')
         self.transcript.finish_turn(turn, TurnStatus.INTERRUPTED if pending else TurnStatus.DONE)
         self._record_turn('interrupted' if pending else {"step_limit": "limit", "incomplete": "incomplete"}.get(end.reason, "done"), note=note)
+        advisory = (
+            end.reason == "done" and not pending and self._fusion is None and self._fusion_parent is None
+            and turn.user_block is not None
+            and rating.requested(turn.user_block.text, approved_design=bool(approved_design))
+        )
+        record = self.saved.turns[-1] if advisory and self.saved.turns else None
+        evidence = tuple(
+            str(item["output"])[:2_000] for item in self.saved.items[self._turn_start:]
+            if item.get("type") == "function_call_output" and item.get("output")
+        )[-20:] if record is not None else ()
         try:
             if self._pending_fusion_title is not None and self._fusion is not None and end.reason in ("done", "plan"):
                 self._keep_first_prompt()
@@ -1613,6 +1629,49 @@ class ChatGPTController:
         finally:
             await self._end_turn(turn)
             self.refresh_context()
+        if record is not None and turn.user_block is not None and not self._close_requested:
+            # The completed response is already visible and durable before the advisory starts.
+            answer = "\n\n".join(block.text for block in turn.blocks if isinstance(block, TextBlockView))
+            if answer.strip():
+                self._spawn(self._rate_answer(
+                    turn, record, model, approved_design or turn.user_block.text, answer, evidence,
+                ))
+
+    async def _rate_answer(
+        self, turn: Turn, record: SavedTurn, model: str, goal: str,
+        deliverable: str, evidence: Sequence[str],
+    ) -> None:
+        """Perform a tool-free advisory after the turn has been committed."""
+
+        async def infer(instructions: str, payload: str) -> str:
+            """Collect only a complete, tool-free response from the selected binding."""
+
+            request = build_request(model=model, instructions=instructions,
+                                    items=[user_item(payload, ())], tools=(), reasoning=None)
+            texts: dict[str, str] = {}
+            async with contextlib.aclosing(self.manager.stream(request)) as events:
+                async for event in events:
+                    if isinstance(event, (CallBegun, CallDone)):
+                        raise ValueError("Rating attempted to call a tool")
+                    if isinstance(event, TextDone):
+                        texts[event.item_id] = event.text
+                    if isinstance(event, Finished):
+                        if event.usage is not None and not self._close_requested:
+                            self._add_usage(event.usage, measures_context=False, counts_speed=False, model=model)
+                        if not event.incomplete:
+                            return "\n".join(texts.values())
+                        break
+            raise ValueError("Incomplete rating response")
+
+        result = await rating.evaluate(infer, goal=goal, deliverable=deliverable, evidence=evidence)
+        if self._close_requested or not any(entry is record for entry in self.saved.turns):
+            return
+        note = (f"参考评分：目标完成 {result.goal}/10，证据支持 {result.evidence}/10。{result.reason}"
+                if result is not None else "参考评分未生成；原回答不受影响。")
+        record.note += ("\n" if record.note else "") + note
+        self.transcript.add_turn_notice(turn, note)
+        self._changed()
+        await self._save_durable()
 
     def _checkpoint_dispatch(self) -> None:
         if not self._checkpoint_written:

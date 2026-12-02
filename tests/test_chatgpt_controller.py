@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from desktop.core.chatgpt.controller import PLAN
 from desktop.core.chatgpt.errors import AuthError, PlanNotEnabled
 from desktop.core.memory.launch import MemoryLaunch
 from desktop.core.memory.store import MemoryStore
@@ -47,6 +48,43 @@ async def opened(tmp_path: Path, fake: FakeResponses, *, autonomy: str = "code",
         engine.memory = memory
     controller = await engine.open_new(project(tmp_path) if not (tmp_path / "project").exists() else tmp_path / "project", model="gpt-6.1-sol", reasoning="medium", autonomy=autonomy)
     return engine, controller
+
+
+@pytest.mark.parametrize("approved", [False, True])
+def test_advisory_rating_never_blocks_or_replaces_the_finished_answer(tmp_path, approved):
+    """Exercise both ordinary rating triggers and finish a later turn while the rating waits."""
+
+    async def scenario():
+        with FakeResponses(token=ACCESS_TOKEN) as fake:
+            engine, controller = await opened(tmp_path, fake)
+            try:
+                if approved:
+                    controller.mode = PLAN
+                    controller.saved.plan = {"id": "draft", "text": "List the constraints", "status": "pending"}
+                fake.script(say("Original deliverable"), [("hold", "rating"), *say("invalid rating")])
+                assert (controller.approve_plan("draft") if approved
+                        else controller.send_prompt("List the constraints, then score the result."))
+                await finish_turn(controller)
+                await until(lambda: len(fake.requests) >= 2)
+                assert texts(controller) == ["Original deliverable"]
+                first = controller.transcript.turns[0]
+                request = fake.requests[1]
+                assert not request.get("tools")
+                assert "evidence support" in request["instructions"]
+                assert "Original deliverable" in str(request["input"])
+                fake.script(say("Later deliverable"))
+                assert controller.send_prompt("Explain the constraint.")
+                await finish_turn(controller)
+                fake.release("rating")
+                await until(lambda: "参考评分未生成" in controller.saved.turns[0].note)
+                assert first.status is TurnStatus.DONE
+                assert not controller.saved.turns[-1].note
+                assert texts(controller) == ["Original deliverable", "Later deliverable"]
+            finally:
+                fake.release("rating")
+                await engine.close_all()
+
+    run(scenario())
 
 
 # ----------------------------------------------------------------------------------------------- opening

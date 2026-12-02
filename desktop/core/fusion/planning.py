@@ -32,13 +32,13 @@ Pure: no I/O, no Qt, no knowledge of the models; every validator here is local a
 """
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from decimal import Decimal
 from typing import Any
 
 from desktop.core.fusion.allocation import check_deps
 from desktop.core.fusion.dispatch import check_score
+from desktop.core.harness.planning import generation_prompt, parse_plan
 
 DELIVERIES = ("direct", "candidates")
 """Direct delivery by one owner versus a split into candidate workstreams."""
@@ -218,7 +218,7 @@ def check(plan: object) -> dict[str, Any]:
     }
 
 
-UNIT_CONTRACT = (
+UNIT_CONTRACT = generation_prompt(
     'submit_work_plan(data={"units":[{"id":"a","task":"deliverable","J":5,"I":4,"C":2,'
     '"basis":"observed facts","paths":["src"],"acceptance":"check"}]}) once. '
     'J=judgment, I=importance, C=coordination (integers 0..10). Optional deps, expert or tags (author), '
@@ -231,7 +231,14 @@ UNIT_CONTRACT = (
 
 
 def unit_facts(data: Mapping[str, Any]) -> tuple[list[dict], dict]:
-    """Untrusted tool boundary. Never accept derived fields or a model-supplied roster."""
+    """Validate a structured plan submitted by Main without joining or approving it."""
+
+    return parse_plan(dict(data), validate=_unit_facts, structured=True)
+
+
+def _unit_facts(data: Mapping[str, Any]) -> tuple[list[dict], dict]:
+    """Reject derived fields and a model-supplied roster at the tool boundary."""
+
     if set(data) - {"units", "budget"}:
         raise ValueError("Submit only units and an optional budget, not selection results.")
     raw = data.get("units")
@@ -271,6 +278,6 @@ def parse(text: object) -> tuple[dict[str, Any] | None, str]:
     if not isinstance(text, str):
         return None, "A Fusion plan must be a JSON text."
     try:
-        return check(json.loads(text)), ""
-    except ValueError as error:  # JSONDecodeError is a ValueError too: malformed text and a broken rule land here.
+        return parse_plan(text, validate=check, structured=True), ""
+    except ValueError as error:
         return None, str(error)
