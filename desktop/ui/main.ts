@@ -2,10 +2,14 @@
 // not values received from the renderer. A preview must never inherit this window's preload or IPC handlers.
 import { BrowserWindow, session } from "electron";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { commands } from "./commands";
 import { nativeActions } from "./nativeActions";
 import { ServiceClient } from "./serviceClient";
+
+// Resolve the checked-in desktop icon from the compiled host, not from the page or working directory.
+const WINDOW_ICON = resolve(__dirname, "../../assets/icon.ico");
 
 function createWindow(preload?: string): BrowserWindow {
   const profile = session.fromPartition(preload ? "wittycode-desktop" : "wittycode-preview");
@@ -13,6 +17,7 @@ function createWindow(preload?: string): BrowserWindow {
   profile.setPermissionCheckHandler(() => false);
   const win = new BrowserWindow({
     title: preload ? "WittyCode" : "WittyCode · 设计预览", width: 1320, height: 860, show: false,
+    icon: WINDOW_ICON,
     frame: !preload,
     webPreferences: { preload, session: profile, sandbox: true, contextIsolation: true,
       nodeIntegration: false, webviewTag: false, webSecurity: true,

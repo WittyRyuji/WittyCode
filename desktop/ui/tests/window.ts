@@ -1,11 +1,12 @@
 // Real Electron window regression: host and preload are production code; only the model is scripted.
 import assert from "node:assert/strict";
 import { app, type BrowserWindow } from "electron";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { promisify } from "node:util";
 import { desktopWindow, previewWindow } from "../main";
 
 const workspace = process.env.WITTYCODE_TEST_WORK!;
@@ -59,6 +60,15 @@ function invoke<T>(win: BrowserWindow, name: string, params: object = {}) {
   return runJS<T>(win, `window.wittycode.commands[${JSON.stringify(name)}](${JSON.stringify(params)})`);
 }
 
+// Query the OS handle instead of inspecting the favicon or the drawing inside the page.
+async function assertWindowIcon(win: BrowserWindow, capture = false) {
+  if (process.platform !== "win32") return;
+  const handle = win.getNativeWindowHandle();
+  const hwnd = handle.length === 8 ? handle.readBigUInt64LE() : handle.readUInt32LE();
+  await promisify(execFile)(python, ["-B", "-m", "tests.electron_window_icon", String(hwnd),
+    ...(capture ? ["--capture"] : [])], { windowsHide: true, timeout: 6000 });
+}
+
 async function history(win: BrowserWindow, count: number) {
   return waitFor(() => runJS<string[] | null>(win, `(() => {
     const turns = [...document.querySelectorAll('.transcript > .turn .body')];
@@ -98,6 +108,8 @@ async function main() {
     if (mode === "review") {
       win.setTitle("WittyCode · 隔离手测");
       if (process.env.WITTYCODE_REVIEW_SMOKE === "1") {
+        await assertWindowIcon(win, true);
+        facts.native_window_icon = true;
         await waitFor(() => visible(win, ".srow"), "review fixture sidebar row");
         await click(win, ".srow");
         await history(win, 5);
@@ -134,10 +146,13 @@ async function main() {
       return;
     }
 
+    await assertWindowIcon(win, true);
+    facts.native_window_icon = true;
     const preview = previewWindow(page);
     try {
       await preview.loaded;
       await waitFor(() => visible(preview.win, ".titlebar"), "preview rendered without startup bridge");
+      await assertWindowIcon(preview.win);
       assert.equal(await runJS(preview.win, "typeof wittycode + ':' + typeof qt + ':' + typeof require"),
         "undefined:undefined:undefined");
       facts.preview_no_app_bridge = true;
