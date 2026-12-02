@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from desktop.app_core import error_text
-from desktop.core.session.conversation import user_item
+from desktop.core.provider.openai.input import user_item
 from desktop.core.harness.store import SavedTurn
 from desktop.setting.profile import SETTINGS_ENV
 from desktop.ui.electron_platform import ElectronPlatform

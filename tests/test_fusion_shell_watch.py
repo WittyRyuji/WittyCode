@@ -10,7 +10,7 @@ import sys
 import pytest
 
 from desktop.core.harness import shell
-from desktop.core.harness.runtime import Call
+from desktop.core.harness.command_call import Call
 from desktop.core.harness.tools import ToolContext, ToolRegistry
 from desktop.core.harness.toolset import HarnessTools
 from desktop.core.viewmodel import tool_json

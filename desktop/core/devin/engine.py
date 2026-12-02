@@ -31,6 +31,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Protocol
 
 from desktop.core.version import __version__
@@ -53,6 +54,7 @@ from desktop.core.devin.rpc import AcpClient
 from desktop.core.handoff import Handoff
 from desktop.core.hooks import Hooks
 from desktop.core.memory.launch import MemoryLaunch
+from desktop.core.provider.inference import Event
 from desktop.core.session.state import SessionState
 from workspace.project import normalize_folder
 from desktop.core.transcript import Transcript
@@ -278,6 +280,14 @@ class DevinEngine:
             self._retired.append(client)
             await client.close()
         return True
+
+    def rating_stream(self, request: dict[str, Any]) -> AsyncIterator[Event]:
+        """Assess using an isolated, tool-free seat of the same configured Devin engine."""
+
+        from desktop.core.fusion.summary import AcpSummary
+
+        binding = SimpleNamespace(devin=self, root=self._draft_root.parent)
+        return AcpSummary(binding, advisory=True).stream(request)
 
     async def connection(self) -> AcpClient:
         """``devin acp``, started and initialized on first use (and again after it died)."""

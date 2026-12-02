@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from desktop.core.harness import asking
-from desktop.core.harness.runtime import ALLOW, Call
+from desktop.core.harness.command_call import ALLOW, Call
 from desktop.core.harness.prompt import BASE
 from desktop.core.harness.tools import ToolContext, ToolRegistry
 from desktop.core.harness.toolset import HarnessTools, ui_call

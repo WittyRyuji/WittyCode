@@ -29,7 +29,8 @@ import pytest
 from desktop.core.provider.openai.errors import ChatGPTError
 from desktop.core.provider.openai.responses import call_output, history_item, read_events, user_message
 from desktop.core.harness import compact
-from desktop.core.harness.runtime import AgentLoop, Outcome
+from desktop.core.harness.command_call import Outcome
+from desktop.core.harness.runtime import AgentLoop
 from desktop.core.harness.prompt import build_instructions
 from desktop.core.harness.store import SavedSession, SavedTurn
 from desktop.core.transcript import TurnStatus

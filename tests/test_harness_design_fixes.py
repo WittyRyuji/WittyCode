@@ -11,7 +11,8 @@ import pytest
 from desktop.core.provider.openai.errors import ChatGPTError
 from desktop.core.provider.openai.responses import Finished, ItemDone, Started, user_message, for_responses
 from desktop.core.harness import compact
-from desktop.core.harness.runtime import AgentLoop, Call, Observer
+from desktop.core.harness.command_call import Call
+from desktop.core.harness.runtime import AgentLoop, Observer
 from desktop.core.harness.mcp import McpTool
 from desktop.core.harness.permissions import decide, remember_key
 from desktop.core.harness.store import SavedSession, SavedTurn, recover

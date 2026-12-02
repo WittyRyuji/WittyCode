@@ -4190,7 +4190,7 @@ class AppCore:
         if new.engine != "chatgpt":
             return
         from desktop.core.session.archive_binding import ArchiveBinding
-        from desktop.core.session.conversation import ARCHIVE_ORIGIN
+        from desktop.core.session.archive_binding import ARCHIVE_ORIGIN
 
         binding = ArchiveBinding.restore(new.manager, sid, new.session_id)
         new._archive_adopt(binding)

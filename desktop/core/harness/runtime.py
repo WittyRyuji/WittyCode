@@ -23,16 +23,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import inspect
-import json
 import logging
 import random
-import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass, field
-from typing import Any, Protocol, TypeVar
+from dataclasses import dataclass
+from typing import Any, Generic, TypeVar
 
 from desktop.core.provider.errors import is_transient
 from desktop.core.provider.inference import (
@@ -55,8 +52,11 @@ from desktop.core.provider.inference import (
     user_message,
 )
 
-from desktop.core.harness.compact import estimate_item, estimate_items, estimate_text, fixed_tokens, is_overflow
-from desktop.core.harness.history import prune_tool_images, replayable
+from desktop.core.harness.command_call import (
+    INTERRUPTED, Call, Outcome, ToolDispatcher, Tools, Verdict, parse_call,
+)
+from desktop.core.harness.compact import estimate_items, fixed_tokens, is_overflow
+from desktop.core.harness.history import replayable
 from desktop.core.limits import DEFAULT_RECONNECT_INTERVAL, DEFAULT_RECONNECT_LIMIT
 
 log = logging.getLogger("desktop.harness")
@@ -66,54 +66,6 @@ RETRY_DELAYS = (1.5, 4.0, 10.0, 25.0)
 """Default backoff and retry limit for transient failures other than HTTP 502."""
 RETRY_LONGEST = 60.0
 """The longest pause a server's ``Retry-After`` is obeyed for (a turn that waits longer is better stopped and said so)."""
-OUTPUT_LIMIT = 60_000
-"""A tool result longer than this is cut (head and tail kept) before the model sees it."""
-MAX_PARALLEL_READS = 4
-OUTPUT_FLOOR = 1_000
-"""Tokens one tool result keeps however little room the next request has left (``Observer.tool_room``)."""
-REPEAT_AFTER = 3
-"""The call that is the same as the one before it this many times in a row gets a reminder with its result."""
-REPEATED = (
-    "\n\n[Reminder: you have now called {name} with exactly these arguments {count} times in a row. Repeating it will not give a "
-    "different result. Change your approach (other arguments, another tool, a closer look at the error), or stop and tell the user "
-    "what is blocking you.]"
-)
-INTERRUPTED = "The user interrupted this turn before the tool ran or finished; its result is unknown."
-DECLINED = "The user declined this action. Do not try again unless they ask; say what you could not do and why."
-
-ALLOW, ASK, DENY = "allow", "ask", "deny"
-
-
-@dataclass(slots=True)
-class Call:
-    """One tool call the model made."""
-
-    item_id: str
-    call_id: str
-    name: str
-    raw: str
-    args: dict[str, Any] = field(default_factory=dict)
-    problem: str = ""
-    """Why the arguments are unusable (not JSON, not an object); the model is told and nothing runs."""
-
-
-@dataclass(frozen=True, slots=True)
-class Verdict:
-    verdict: str
-    reason: str = ""
-
-
-@dataclass(slots=True)
-class Outcome:
-    output: str
-    is_error: bool = False
-    diffs: tuple[Any, ...] = ()
-    cancelled: bool = False
-    """The user said no (or the turn was stopped): shown as cancelled rather than failed."""
-    reference: str = ""
-    """Immutable full output, retained separately from the model preview."""
-    images: list[dict[str, str]] = field(default_factory=list)
-    write_receipt: tuple[str, str, str] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,21 +78,6 @@ class Steer:
     """The caller's handle on it (the block in the page)."""
     item: dict[str, Any] | None = None
     """The message as an item, when the caller built it (with files and pictures); else made from ``text`` and ``images``."""
-
-
-class Tools(Protocol):
-    def declarations(self) -> list[dict[str, Any]]:
-        """``{name, description, parameters}`` of every tool the model may call."""
-
-    def known(self, name: str) -> bool: ...
-
-    def check(self, call: Call) -> Verdict:
-        """May the call run now, must the user be asked, or is it refused outright."""
-
-    def remember(self, call: Call) -> None:
-        """The user allowed this kind of call for the rest of the conversation."""
-
-    async def run(self, call: Call) -> Outcome: ...
 
 
 class Observer:
@@ -226,14 +163,131 @@ class Observer:
 
 Stream = Callable[[dict[str, Any]], AsyncIterator[Any]]
 _Result = TypeVar("_Result")
-_OWNER: ContextVar[asyncio.Task[Any] | None] = ContextVar("harness_turn_owner", default=None)
+Status = tuple[int, str]
+_OWNER: ContextVar[RunHandle[Any] | None] = ContextVar("harness_turn_owner", default=None)
+
+
+@dataclass(frozen=True, slots=True)
+class TurnEvent:
+    """An ordered observation, not permission or proof of delivery."""
+
+    kind: str
+    value: object
+
+
+class RunHandle(Generic[_Result]):
+    """Observe, cancel, and wait for one task without starting another execution."""
+
+    def __init__(self, *, status: Callable[[], Status] | None, cancel: Callable[[], None] | None) -> None:
+        """Bind optional session status and native cancellation callbacks."""
+
+        self.task: asyncio.Task[_Result]
+        self._status = status
+        self._cancel = cancel
+        self._cancel_sent = False
+        self._started = False
+        self._completion: asyncio.Future[Status] = asyncio.get_running_loop().create_future()
+        self._subscribers: set[asyncio.Queue[TurnEvent]] = set()
+
+    @property
+    def started(self) -> bool:
+        """Tell whether the start task entered its body."""
+
+        return self._started
+
+    @property
+    def cancellation_requested(self) -> bool:
+        """Tell whether this handle issued a cancellation request."""
+
+        return self._cancel_sent
+
+    def done(self) -> bool:
+        """Return whether the task has left its execution body."""
+
+        return self.task.done()
+
+    def cancel(self) -> bool:
+        """Signal cancellation once; native adapters may wait for their own stop reply."""
+
+        if self.done() or self._cancel_sent:
+            return False
+        self._cancel_sent = True
+        if self.started:
+            if self._cancel is None:
+                self.task.cancel()
+            else:
+                self._cancel()
+        return True
+
+    async def wait(self) -> Status:
+        """Read the settled status without cancelling the provider if the waiter is cancelled."""
+
+        return await asyncio.shield(self._completion)
+
+    async def events(self) -> AsyncIterator[TurnEvent]:
+        """Read live observations; if too slow, re-read the session instead of blocking it."""
+
+        if self._completion.done():
+            yield TurnEvent("terminal", self._completion.result())
+            return
+        queue: asyncio.Queue[TurnEvent] = asyncio.Queue(maxsize=256)
+        self._subscribers.add(queue)
+        try:
+            while True:
+                event = await queue.get()
+                yield event
+                if event.kind in ("terminal", "resync"):
+                    return
+        finally:
+            self._subscribers.discard(queue)
+
+    def emit(self, kind: str, value: object) -> None:
+        """Publish a fact to active subscribers without awaiting them."""
+
+        if not self._completion.done():
+            self._publish(TurnEvent(kind, value))
+
+    def _publish(self, event: TurnEvent) -> None:
+        """Bound buffering independently for each observer."""
+
+        for queue in tuple(self._subscribers):
+            if queue.full():
+                self._subscribers.discard(queue)
+                while not queue.empty():
+                    queue.get_nowait()
+                queue.put_nowait(TurnEvent("resync", None))
+            else:
+                queue.put_nowait(event)
+
+    def _finish(self, task: asyncio.Task[_Result]) -> None:
+        """Settle exactly once, even when cancelled before entering the body."""
+
+        if task.cancelled():
+            status = (2, "cancelled")
+        elif task.exception() is not None:
+            status = (1, "failed")
+        else:
+            try:
+                status = self._status() if self._status is not None else (0, "done")
+            except Exception:
+                log.exception("Could not determine the settled turn status")
+                status = (1, "failed")
+        self._completion.set_result(status)
+        self._publish(TurnEvent("terminal", status))
+
+
+def report_event(kind: str, value: object) -> None:
+    """Publish observations from the active execution and its tool callbacks."""
+
+    if (handle := _OWNER.get()) is not None:
+        handle.emit(kind, value)
 
 
 async def execute_turn(work: Callable[[], Awaitable[_Result]]) -> _Result:
     """Execute the selected binding in the existing turn task, never in a second task."""
 
     owner = _OWNER.get()
-    if owner is not None and owner is not asyncio.current_task():
+    if owner is not None and owner.task is not asyncio.current_task():
         raise RuntimeError("Turn execution must run in its start task")
     return await work()
 
@@ -241,13 +295,22 @@ async def execute_turn(work: Callable[[], Awaitable[_Result]]) -> _Result:
 def start_turn(
     spawn: Callable[[Coroutine[Any, Any, _Result]], asyncio.Task[_Result]],
     work: Callable[[], Awaitable[_Result]],
-) -> asyncio.Task[_Result]:
-    """Schedule one turn, constructing provider work only if the task actually runs."""
+    *, status: Callable[[], Status] | None = None, cancel: Callable[[], None] | None = None,
+    discard: Callable[[], Awaitable[None]] | None = None,
+) -> RunHandle[_Result]:
+    """Schedule one attempt and return its handle without awaiting the provider."""
+
+    handle: RunHandle[_Result] = RunHandle(status=status, cancel=cancel)
 
     async def run() -> _Result:
         """Bind the executor to this task, including under inherited context."""
 
-        token = _OWNER.set(asyncio.current_task())
+        if handle._cancel_sent:
+            if discard is not None:
+                await discard()
+            raise asyncio.CancelledError
+        handle._started = True
+        token = _OWNER.set(handle)
         try:
             return await execute_turn(work)
         finally:
@@ -255,13 +318,15 @@ def start_turn(
 
     execution = run()
     try:
-        return spawn(execution)
+        handle.task = spawn(execution)
     except BaseException:
         execution.close()
         raise
+    handle.task.add_done_callback(handle._finish)
+    return handle
 
 
-@dataclass(slots=True)
+@dataclass(frozen=True, slots=True)
 class TurnEnd:
     reason: str
     """``done`` | ``incomplete`` | ``step_limit`` | ``plan`` | ``report``."""
@@ -269,283 +334,26 @@ class TurnEnd:
     steps: int = 0
 
 
-def clip_output(text: str, limit: int = OUTPUT_LIMIT) -> str:
-    if len(text) <= limit:
-        return text
-    head = limit * 2 // 3
-    tail = limit - head
-    return f"{text[:head]}\n[... {len(text) - limit} characters omitted ...]\n{text[-tail:]}"
+class BoundTurn:
+    """Select one execution strategy and keep it bound throughout this attempt."""
 
+    def __init__(self, model: Callable[[], AgentLoop], *, native: Callable[..., Awaitable[TurnEnd]] | None = None) -> None:
+        """A native binding must not construct the local model loop."""
 
-_SHARED = (
-    "\n[... {omitted} characters omitted: the results of this step had to share what is left of the context window. Ask "
-    "for a smaller part to see more ...]\n"
-)
+        self._native = native
+        self.loop = None if native is not None else model()
 
+    async def run(
+        self, history: list[dict[str, Any]], *, native_input: str, attachments: Sequence[Any] = (),
+        steps_used: int = 0,
+    ) -> TurnEnd:
+        """Run an entire native turn or advance the local loop in the start task."""
 
-def clip_tokens(text: str, tokens: int) -> str:
-    """``text`` cut in the middle (head and tail kept) to at most about ``tokens`` (``estimate_text``), saying why: the
-    results of one step share the room the next request has (``Observer.tool_room``)."""
-    if estimate_text(text) <= tokens:
-        return text
-
-    def kept(keep: int) -> str:
-        head = keep * 2 // 3
-        tail = text[len(text) - (keep - head) :] if keep > head else ""
-        return text[:head] + _SHARED.format(omitted=len(text) - keep) + tail
-
-    low, high = 0, len(text) - 1
-    while low < high:  # (the most characters that fit: the head and the tail may be denser than the text on the whole)
-        middle = (low + high + 1) // 2
-        if estimate_text(kept(middle)) <= tokens:
-            low = middle
-        else:
-            high = middle - 1
-    return kept(low)
-
-
-def clip_read_output(text: str, tokens: int) -> str:
-    """A read page is a consecutive line range, never a head/tail splice with a misleading EOF footer."""
-    if estimate_text(text) <= tokens:
-        return text
-    numbered = [(int(match[1]), line) for line in text.splitlines() if (match := re.match(r"^\s*(\d+)\t", line))]
-    if not numbered:
-        return clip_tokens(text, tokens)
-    kept: list[str] = []
-    used = 0
-    last = numbered[0][0] - 1
-    for number, line in numbered:
-        cost = estimate_text(line + "\n")
-        if used + cost > max(tokens - 120, 0):
-            break
-        kept.append(line)
-        used += cost
-        last = number
-    if not kept:
-        return f"No file lines fit in this step's remaining context. Read a smaller part with offset={last + 1}, limit=1, or use grep; a very long single line may need a shell command."
-    return "\n".join(kept) + f"\n[Showing lines {numbered[0][0]}-{last} only: the results of this step had to share what is left of the context window. Later lines were not shown. Call read_file again with offset={last + 1} to continue.]"
-
-
-_OUTPUT_ITEM = estimate_item(call_output("", "")) - estimate_text("")
-"""What a ``function_call_output`` costs besides its text."""
-
-
-def parse_call(done: CallDone) -> Call:
-    call = Call(done.item_id, done.call_id, done.name, done.arguments)
-    text = done.arguments.strip() or "{}"
-    try:
-        parsed = json.loads(text)
-    except ValueError as error:
-        call.problem = f"The arguments are not valid JSON ({error}). Send a JSON object."
-        return call
-    if not isinstance(parsed, dict):
-        call.problem = "The arguments must be a JSON object."
-        return call
-    call.args = parsed
-    return call
-
-
-class ToolDispatcher:
-    """Apply one tool policy to own-loop calls and to delegated native callbacks."""
-
-    def __init__(self, tools: Tools, observer: Observer, *, instructions: str = "") -> None:
-        """Bind the current turn's tool policy, history observer and instruction text."""
-
-        self.tools = tools
-        self.observer = observer
-        self.instructions = instructions
-        self._last_call = ""
-        self._repeats = 0
-
-    def estimate(self, history: Sequence[dict[str, Any]]) -> int:
-        """Estimate native tool context without an own-loop model request."""
-
-        return estimate_items(history) + fixed_tokens(self.instructions, self.tools.declarations())
-
-    def answer_size(self) -> int:
-        """Native callbacks do not have a measured own-loop answer prefix."""
-
-        return 0
-
-    def _image_prefix_changed(self, first: int) -> None:
-        """Native callbacks have no model measurement to invalidate."""
-
-    async def run_calls(self, history: list[dict[str, Any]], calls: list[Call], *, incomplete: bool = False) -> None:
-        """Settle ordered tool results before returning control to the same turn."""
-
-        answered: set[str] = set()
-        # (the results of one step share the room the next request has: one long result must not crowd out the others,
-        # nor all of them together make a request that cannot be sent)
-        room = self.observer.tool_room(self.estimate(history), self.answer_size())
-        share, released = divmod(room, len(calls)) if room is not None else (0, 0)
-        outcomes: dict[int, Outcome] = {}
-        attempted: set[int] = set()
-        notified: set[int] = set()
-        tasks: list[asyncio.Task[Any]] = []
-        safe = getattr(self.tools, "parallel_safe", lambda call: False)
-        group = getattr(self.tools, "parallel_group", lambda call: "safe" if safe(call) else "")
-
-        async def commit(index: int, call: Call, outcome: Outcome) -> None:
-            nonlocal room, released
-            attempted.add(index)
-            await self.observer.retain_output(call, outcome)
-            notified.add(index)
-            self.observer.call_done(call, outcome)
-            from desktop.core.harness.outputs import hint
-            reference_note = "\n" + hint(outcome.reference) if outcome.reference else ""
-            output = clip_output(outcome.output) + self.reminder(call, outcome)
-            if room is not None:
-                extra = released // (len(calls) - index)
-                released -= extra
-                quota = min(room, share + extra)
-                budget = max(OUTPUT_FLOOR, quota) - _OUTPUT_ITEM - estimate_text(reference_note)
-                fits = estimate_text(output) <= budget
-                clip = clip_read_output if call.name == "read_file" and not outcome.is_error else clip_tokens
-                output = clip(output, budget)
-            item = call_output(call.call_id, output + reference_note)
-            if outcome.images:
-                item["wc_images"] = outcome.images
-            if outcome.reference:
-                item["wc_output_ref"] = outcome.reference
-            if room is not None:
-                used = estimate_item(item)
-                room = max(0, room - used)
-                if fits:
-                    released += max(0, quota - used)  # Redistribute genuinely short results, not line-rounding slack.
-            history.append(item)
-            if outcome.images:
-                first = prune_tool_images(history)
-                if first is not None:
-                    self._image_prefix_changed(first)
-            answered.add(call.call_id)
-            self.observer.history_grew([item])
-
-        async def execute(index: int) -> None:
-            outcomes[index] = await self._execute(calls[index])
-
-        try:
-            index = 0
-            while index < len(calls):
-                if incomplete:
-                    for position in range(index, len(calls)):
-                        await commit(position, calls[position], Outcome("Not run: the model response was incomplete.", True, cancelled=True))
-                    break
-                if reason := self.observer.finish_requested():
-                    message = ("Not run: Observer paused the expert." if reason == "observer" else
-                               f"Not run: this turn ended after the {reason} was submitted.")
-                    for position in range(index, len(calls)):
-                        await commit(position, calls[position], Outcome(message, True, cancelled=True))
-                    break
-                ending = getattr(self.tools, "finish_call", None)
-                if len(calls) > 1 and ending is not None and (reason := ending(calls[index])):
-                    # Accepting a bundled submission would drop the rest of the step; the other calls still ran.
-                    await commit(index, calls[index], Outcome(
-                        f"Not submitted: the {reason} must be the only call of its step, not bundled with other calls. "
-                        f"The other calls of this step will be processed normally; submit the {reason} alone once their results are in.", True))
-                    index += 1
-                    continue
-                if getattr(self.tools, "strict_context", False):
-                    check = getattr(self.observer, "before_tools", None)
-                    if check is None or not await check():
-                        for position in range(index, len(calls)):
-                            await commit(position, calls[position], Outcome("Not run: session rules changed; review the updated context before retrying.", True, cancelled=True))
-                        break
-                end = index + 1
-                category = group(calls[index])
-                if category:
-                    while end < min(index + MAX_PARALLEL_READS, len(calls)) and group(calls[end]) == category:
-                        end += 1
-                tasks = [asyncio.create_task(execute(position)) for position in range(index, end)]
-                await asyncio.gather(*tasks)
-                for position in range(index, end):
-                    await commit(position, calls[position], outcomes[position])
-                    outcomes.pop(position)
-                tasks = []
-                index = end
-        except BaseException:
-            for task in tasks:
-                # A cancelled gather has already signalled its children. Don't interrupt their durable stop cleanup.
-                if not task.done() and not task.cancelling():
-                    task.cancel()
-            if tasks:
-                await asyncio.gather(*tasks, return_exceptions=True)
-            # Keep completed concurrent reads, and pair every unfinished call without executing it again. A failed
-            # commit must not be retried: retention may still be unavailable, and cleanup must pair the other calls too.
-            for index, call in enumerate(calls):
-                if call.call_id in answered:
-                    continue
-                outcome = outcomes.get(index)
-                if outcome is not None and index not in attempted:
-                    try:
-                        await commit(index, call, outcome)
-                    except (Exception, asyncio.CancelledError):
-                        pass  # Preserve the original failure, then record a bounded fallback for this result.
-                if call.call_id in answered:
-                    continue
-                if outcome is None:
-                    item = call_output(call.call_id, INTERRUPTED)
-                else:
-                    if index not in notified:
-                        with contextlib.suppress(Exception):
-                            self.observer.call_done(call, outcome)
-                    note = "The tool finished, but its result could not be committed normally. "
-                    if not outcome.reference:
-                        note += "A full retained artifact is not available; the preview may be incomplete. "
-                    note += "Inspect the state before repeating any side effect.\n"
-                    item = call_output(call.call_id, note + clip_output(outcome.output))
-                    if outcome.reference:
-                        from desktop.core.harness.outputs import hint
-                        item["output"] += "\n" + hint(outcome.reference)
-                        item["wc_output_ref"] = outcome.reference
-                history.append(item)
-                answered.add(call.call_id)
-                self.observer.history_grew([item])
-            raise
-
-    def reminder(self, call: Call, outcome: Outcome) -> str:
-        """What is added to a result when the model has made exactly this call ``REPEAT_AFTER`` times in a row (advisory: the call
-        was made, and the reminder only asks the model to change course). A stuck loop spends time and tokens for nothing; the
-        idea is that of DeepSeek Harness's repeat-tool reminder. A call the user declined says so already."""
-        key = f"{call.name}\0{json.dumps(call.args, sort_keys=True, default=str)}"
-        if key == self._last_call:
-            self._repeats += 1
-        else:
-            self._last_call, self._repeats = key, 1
-        if self._repeats < REPEAT_AFTER or outcome.cancelled:
-            return ""
-        return REPEATED.format(name=call.name, count=self._repeats)
-
-    async def _execute(self, call: Call) -> Outcome:
-        if call.problem:
-            return Outcome(call.problem, True)
-        if not self.tools.known(call.name):
-            refusal = getattr(self.tools, "identity_refusal", None)
-            if refusal is not None and (reason := refusal(call.name)):
-                return Outcome(f"Refused: {reason}", True)
-            return Outcome(f"There is no tool named {call.name!r}. Use one of: {', '.join(d['name'] for d in self.tools.declarations())}.", True)
-        verdict = self.tools.check(call)
-        if verdict.verdict == DENY:
-            return Outcome(f"Refused: {verdict.reason}" if verdict.reason else "Refused.", True, cancelled=True)
-        if verdict.verdict == ASK:
-            self.observer.working("waiting_for_tool_confirmation")
-            answer = await self.observer.ask(call, verdict)
-            if answer == 'deferred':
-                return Outcome('Not executed. This exact action is waiting for a durable user decision. Continue other authorized work.', True)
-            if answer not in ("proceed_once", "proceed_always"):
-                return Outcome(DECLINED, True, cancelled=True)
-            if answer == "proceed_always":
-                self.tools.remember(call)
-        self.observer.working("running_tool")
-        checkpoint = self.observer.call_running(call)
-        if inspect.isawaitable(checkpoint):
-            await checkpoint
-        try:
-            return await self.tools.run(call)
-        except asyncio.CancelledError:
-            raise
-        except Exception as error:  # a tool's bug is the model's information, not the end of the conversation
-            log.exception("tool %s failed", call.name)
-            return Outcome(f"The tool failed unexpectedly: {type(error).__name__}: {error}", True)
+        if self._native is not None:
+            return await execute_turn(lambda: self._native(history, native_input, attachments, steps_used=steps_used))
+        loop = self.loop
+        assert loop is not None
+        return await execute_turn(lambda: loop.run(history, steps_used=steps_used))
 
 
 class AgentLoop(ToolDispatcher):

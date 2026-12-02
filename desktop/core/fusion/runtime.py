@@ -36,7 +36,7 @@ from desktop.core.fusion.backends import PREFIXES
 from desktop.core.fusion.registry import Expert, FusionError, FusionRegistry, Policy
 from desktop.core.harness import asking
 from desktop.core.harness import todo
-from desktop.core.harness.runtime import Call, Outcome, clip_tokens
+from desktop.core.harness.command_call import Call, Outcome, clip_tokens
 from desktop.core.memory import recall
 from desktop.core.plugin_http import PluginError
 from desktop.core.providers import ProviderError
@@ -2456,7 +2456,7 @@ class FusionRuntime:
                         self._closing or self.parent._close_requested):
                     return 'The previous authorization is not available. Do not repeat this exact action.'
                 # This is the current Harness, not the rules from the earlier approval. DENY is never overridable.
-                from desktop.core.harness.runtime import DENY
+                from desktop.core.harness.command_call import DENY
                 if tools.check(call).verdict == DENY:
                     return 'Current policy no longer allows the action.'
                 if verification_case.digest(recovery.permission_scope(call, tools)) != row['scope']:
@@ -3076,8 +3076,10 @@ class FusionRuntime:
             evidence_start = child._turn_start
             final_texts: list[str] = []
             while True:
-                assert child._turn_done is not None
-                await asyncio.wait_for(child._turn_done.wait(), timeout=deadline - clock())
+                execution = child.execution
+                if execution is None:
+                    raise FusionError("The expert has no accepted execution handle.")
+                await asyncio.wait_for(execution.wait(), timeout=deadline - clock())
                 tokens = partial_tokens()
                 if observed is not None and observed.report is not None:
                     fact = observed.report
@@ -3216,7 +3218,7 @@ class FusionRuntime:
             budget_limited = timed_out
             if timed_out:
                 budget_stop = 'time limit'
-            if check is not None and timed_out and child is not None and not child.busy and not (child._turn_task and not child._turn_task.done()):
+            if check is not None and timed_out and child is not None and not child.busy and not (child.execution and not child.execution.done()):
                 check.reason = "timeout"
             if shell is not None:
                 message = f"Runner reached its {seconds}-second round limit while running a command. {shell.cleanup_note()}"

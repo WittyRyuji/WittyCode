@@ -413,7 +413,7 @@ class Runner:
                 "unpaired_after": _unpaired(list(saved.items))}
 
     async def run(self) -> dict[str, Any]:
-        from desktop.core.session import conversation as controller_module
+        from desktop.core.session import checkpoint as controller_module
         from desktop.setting.profile import AppSettings
         from tests.chatgpt_support import ACCESS_TOKEN, make_engine as make_fake_engine
         from tests.fake_responses import DEFAULT_MODELS, FakeResponses

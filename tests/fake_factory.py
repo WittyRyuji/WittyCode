@@ -23,8 +23,7 @@ def notify(kind, **data):
     write({"method": "droid.session_notification", "params": {"sessionId": native, "notification": {"type": kind, **data}}})
 
 
-def finish():
-    text = "Factory local answer."
+def finish(*, reason="completed", text="Factory local answer."):
     session["title"] = "Factory demo task"
     notify("session_title_updated", title=session["title"])
     session["messages"].append({"id": "assistant-demo", "role": "assistant", "content": [{"type": "text", "text": text}]})
@@ -34,7 +33,7 @@ def finish():
     for key, value in use.items():
         session["tokenUsage"][key] += value
     notify("session_token_usage_changed", tokenUsage=session["tokenUsage"], lastCallTokenUsage=use)
-    notify("agent_turn_completed", reason="completed", tokenUsage=use, cumulativeTokenUsage=session["tokenUsage"])
+    notify("agent_turn_completed", reason=reason, tokenUsage=use, cumulativeTokenUsage=session["tokenUsage"])
     (ROOT / (native + ".json")).write_text(json.dumps({"session": session, "settings": settings}), encoding="utf-8")
 
 
@@ -115,6 +114,8 @@ for line in sys.stdin:
         if "[permission]" in params["text"]:
             pending = "permission"
             write({"id": "permission-demo", "method": "droid.request_permission", "params": {"toolUses": [{"toolUse": {"type": "tool_use", "id": "tool-demo", "name": "Execute", "input": {"command": "python --version"}}}], "options": [{"value": "proceed_once", "label": "Allow once"}, {"value": "cancel", "label": "Reject"}]}})
+        elif "[design]" in params["text"]:
+            finish(reason="spec_handoff", text="Check inventory before saving the report.")
         elif "[question]" in params["text"]:
             pending = "question"
             write({"id": "question-demo", "method": "droid.ask_user", "params": {"toolCallId": "question-tool", "questions": [{"index": 1, "topic": "Layout", "question": "Which layout?", "options": ["Compact", "Wide"]}]}})

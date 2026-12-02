@@ -17,9 +17,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from desktop.core.session import conversation as controller_module
+from desktop.core.session import checkpoint as controller_module
 from desktop.core.harness import toolset
-from desktop.core.harness.runtime import DECLINED
+from desktop.core.harness.command_call import DECLINED
 from desktop.core.harness.store import LOST
 from desktop.core.transcript import ToolStatus, TurnStatus
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine, until

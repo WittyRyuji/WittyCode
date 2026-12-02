@@ -317,7 +317,7 @@ def test_read_only_brief_with_paths_is_refused_for_coder_override_without_edit(t
 def test_identity_file_sets_its_own_compaction_point(tmp_path):
     from types import SimpleNamespace
 
-    from desktop.core.session.conversation import _Watch
+    from desktop.core.session.observe import TurnObserver as _Watch
 
     (_identity_folder() / "Coder.md").write_text("---\nname: Coder\ncompact_at: 40\n---\nImplement the brief.", encoding="utf-8")
 

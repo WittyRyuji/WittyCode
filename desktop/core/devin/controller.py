@@ -37,35 +37,27 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
-
 from desktop.core.prompt.attachment import DEFAULT_PROMPT, IMAGE, PDF, Attachment
-from desktop.core.elicit import plan_of, reply_for
-from desktop.core.engine_items import command_result
 from desktop.core.context import ContextState
 from desktop.core.devin import items
 from desktop.core.devin.errors import DevinError, DevinProcessError, DevinRpcError, friendly_failure
 from desktop.core.devin.history import Replay
 from desktop.core.devin.models import current_value, thought_levels
-from desktop.core.devin.policy import (
-    CANCELLED,
-    DEFAULT_LEVEL,
-    level_of,
-    mode_of,
-    normalize_level,
-    option_views,
-    outcome_for,
-)
+from desktop.core.devin.policy import DEFAULT_LEVEL, level_of, mode_of, normalize_level
 from desktop.core.context_envelope import wrap as wrap_context
 from desktop.core.handoff import Handoff
 from desktop.core.hooks import PromptContext, PromptEvent
 from desktop.core.memory.launch import new_run
-from desktop.core.prompts import ActionView
 from desktop.core.session.state import SESSION_STATE_LABELS, LiveSettings, SessionState, SteerOutcome
 from desktop.core.toolinfo import working_label as label_for_working_state
-from desktop.core.harness.asking import answer_text
-from desktop.core.harness.runtime import start_turn
-from desktop.core.transcript import PromptStatus, ToolItem, ToolStatus, Transcript, Turn, TurnStatus, UserBlock
+from desktop.core.harness import rating
+from desktop.core.harness.runtime import RunHandle, start_turn
+from desktop.core.provider.inference import Usage
+from desktop.core.transcript import Transcript, Turn, TurnStatus, UserBlock
 from desktop.core.usage import Tokens, own_output
+from desktop.core.devin.events import DevinEvents
+from desktop.core.devin.interaction import DevinInteraction
+from desktop.core.devin.wire_values import _text
 
 if TYPE_CHECKING:
     from desktop.core.devin.engine import DevinEngine
@@ -79,8 +71,6 @@ CONFIG_SECONDS = 20.0
 CLOSE_SECONDS = 5.0
 INTERRUPT_GRACE_SECONDS = 8.0
 OPEN_CLOSE_WAIT_SECONDS = 10.0
-OUTPUT_KEEP_CHARS = 64 * 1024
-METHOD_NOT_FOUND = -32601
 STOP_NOTES = {
     "max_tokens": "Devin 因为达到输出上限而停止了这一轮。",
     "max_turn_requests": "Devin 因为这一轮的模型调用次数到了上限而停止。",
@@ -88,16 +78,12 @@ STOP_NOTES = {
 }
 
 
-def _text(value: Any) -> str:
-    return value if isinstance(value, str) else ""
-
-
 def _enum_value(value: Any) -> str:
     return str(getattr(value, "value", value) or "")
 
 
 @dataclass(eq=False)
-class DevinController:
+class DevinController(DevinEvents, DevinInteraction):
     """Owns one Devin session: its transcript, the running turn and the pending approvals."""
 
     manager: DevinEngine
@@ -144,6 +130,9 @@ class DevinController:
     _unsent_prompt: str = ""
     _turn: Turn | None = None
     _turn_done: asyncio.Event | None = None
+    execution: RunHandle[None] | None = None
+    _pending_native: dict[Turn, int] = field(default_factory=dict)
+    _approved_design: str = ""
     _handoff_turn: Turn | None = None
     _outstanding: int = 0
     _stop: Mapping[str, Any] | None = None
@@ -184,6 +173,8 @@ class DevinController:
             self._listeners.remove(callback)
 
     def _notify(self, kind: str) -> None:
+        if kind == "state" and self.execution is not None:
+            self.execution.emit("state", self.state.value)
         if kind == "state":
             if self.state is SessionState.READY:
                 self._arm_idle()
@@ -743,10 +734,21 @@ class DevinController:
         if (not text or self.state is not SessionState.READY or not self.session_id
                 or (self._client is None and not self._parked) or self._close_requested):
             return False
+        if self._pending_native:
+            # ACP notifications carry the native session ID, not the originating prompt. A late
+            # update from an unconfirmed stop must never be recorded against a new writable turn.
+            self.transcript.add_notice("Devin 尚未确认上一轮结束；新消息没有发出。")
+            self._changed()
+            return False
         self._cancel_idle()
         self.used_at = self.active_at = time.time()
         self.state = SessionState.RUNNING
         summary = getattr(self, "_switch_summary", False)
+        self._approved_design = ""
+        if not summary and rating.confirms_design(text) and self.transcript.turns:
+            prior = self.transcript.turns[-1]
+            if prior.status is TurnStatus.DONE and prior.plan is not None and prior.plan.steps:
+                self._approved_design = "\n".join(step.text for step in prior.plan.steps)
         context = PromptContext() if summary else self.manager.hooks.prompt(PromptEvent(self.engine, self.project, text, frozenset(self.recalled), first=bool(self.preface)))
         sent, carried, outgoing = text, None, attachments
         handoff = self.handoff if self.handoff is not None and not self.handoff.empty else None
@@ -771,10 +773,37 @@ class DevinController:
         self._calls.clear()
         self._block = ""
         self.transcript.set_working_state("thinking")
-        start_turn(self._spawn, lambda: self._run_prompt(turn, sent, outgoing, None))
+        done = self._turn_done
+        self.execution = start_turn(
+            self._spawn, lambda: self._drive_turn(turn, sent, outgoing, done),
+            status=turn.result_status,
+            cancel=lambda: self._request_turn_stop(turn),
+            discard=lambda: self._discard_unstarted(turn),
+        )
         self._notify("state")
         self._changed()
         return True
+
+    async def _drive_turn(
+        self, turn: Turn, sent: str, attachments: Sequence[Attachment], done: asyncio.Event,
+    ) -> None:
+        """Submit the native turn once and wait for all adopted inputs to settle."""
+
+        await self._run_prompt(turn, sent, attachments, None)
+        await done.wait()
+
+    def _request_turn_stop(self, turn: Turn) -> None:
+        """Route handle cancellation only to the native turn it owns."""
+
+        if self._turn is turn and not turn.stopping:
+            self._spawn(self.interrupt())
+
+    async def _discard_unstarted(self, turn: Turn) -> None:
+        """Return to ready without sending an ACP stop or prompt."""
+
+        if self._turn is turn:
+            self.transcript.abort_turn("本轮未发送，已停止。")
+            self._end_turn(turn)
 
     async def _run_prompt(self, turn: Turn, sent: str, attachments: Sequence[Attachment], steer: UserBlock | None) -> None:
         """One ``session/prompt``: it is answered when the turn is over (all prompts sent to a turn are answered together)."""
@@ -813,7 +842,15 @@ class DevinController:
                 # Stop suppressing this ID before a prompt could reach ACP. A crash or a lost reply must not hide it.
                 self.manager._set_new_draft(native, False)
                 first = self._draft_dispatch = True
-            result = await client.request("session/prompt", {"sessionId": native, "prompt": prompt}, timeout=None)
+            self._pending_native[turn] = self._pending_native.get(turn, 0) + 1
+            try:
+                result = await client.request("session/prompt", {"sessionId": native, "prompt": prompt}, timeout=None)
+            finally:
+                remaining = self._pending_native[turn] - 1
+                if remaining:
+                    self._pending_native[turn] = remaining
+                else:
+                    del self._pending_native[turn]
         except asyncio.CancelledError:
             if self._turn is turn:
                 self._keep_possible_delivery()
@@ -881,8 +918,28 @@ class DevinController:
             self.transcript.add_notice(note)
         # (a turn that was stopped reports no figures of its own: what its model calls said is all there is)
         self.transcript.finish_turn(turn, TurnStatus.INTERRUPTED if reason == "cancelled" else TurnStatus.DONE)
+        model, design = self._usage_model, self._approved_design
         self._end_turn(turn)
         self.refresh_context()
+        if reason == "end_turn" and model and not self._close_requested:
+            if delivery := rating.native_deliverable(turn, approved_design=design):
+                self._spawn(self._rate_answer(turn, model, delivery))
+
+    async def _rate_answer(self, turn: Turn, model: str, delivery: rating.Deliverable) -> None:
+        """Keep the original ACP session idle or available while a guarded review runs."""
+
+        def account(usage: Usage) -> None:
+            """Attribute auxiliary usage without changing the native session's context."""
+
+            key = f"rating-{self.run}-{turn.id}"
+            self._turn_usage[key] = usage.tokens()
+            self._turn_models[key] = model
+
+        result = await rating.evaluate_stream(self.manager.rating_stream, model=model, delivery=delivery,
+                                              on_usage=account)
+        if not self._close_requested:
+            self.transcript.add_turn_notice(turn, rating.render_note(result))
+            self._changed()
 
     def _end_turn(self, turn: Turn, *, quiet: bool = False) -> None:
         """The running turn is over (finished, failed, stopped or abandoned): back to READY."""
@@ -953,6 +1010,10 @@ class DevinController:
         turn, client = self._turn, self._client
         if self.state is not SessionState.RUNNING or turn is None:
             return
+        if self.execution is not None and not self.execution.started:
+            self.execution.cancel()
+            await self.execution.wait()
+            return
         self.transcript.mark_stopping()
         self._changed()
         if self._parked:
@@ -980,346 +1041,3 @@ class DevinController:
             log.warning("Devin did not end the turn within %.0f s of the stop request", INTERRUPT_GRACE_SECONDS)
             self.transcript.abort_turn("停止超时：Devin 没有及时结束这一轮，这里先停止显示。")
             self._end_turn(turn)
-
-    # ------------------------------------------------------------------ context
-
-    def refresh_context(self) -> None:
-        """Devin pushes its figures (``usage_update``); this only keeps the window in step with the model."""
-        model = self.model
-        known = self.manager.model_window(model)
-        window = known or (self.context.window if self.context.model in ("", model) else None)
-        if window != self.context.window or model != self.context.model:
-            self._publish_context(replace(self.context, window=window, model=model))
-
-    def _publish_context(self, state: ContextState) -> None:
-        if state != self.context:
-            self.context = state
-            self._notify("context")
-
-    # ------------------------------------------------------------------ notifications
-
-    def _on_notification(self, method: str, params: Mapping[str, Any]) -> None:
-        replay = self._replay
-        if replay is not None:
-            replay.feed(method, params)
-            return
-        try:
-            if method == "session/update":
-                update = params.get("update")
-                if isinstance(update, Mapping):
-                    self._on_update(update)
-            elif method == "_cognition.ai/thinking_complete":
-                self._on_thinking_complete(params)
-            elif method == "_cognition.ai/turn_stats":
-                self._on_stats(params)
-        except Exception:
-            log.exception("handling %s for session %s failed", method, self.session_id)
-
-    def _live(self) -> Turn | None:
-        turn = self._turn
-        return turn if turn is not None and turn.status is TurnStatus.RUNNING else None
-
-    def _on_update(self, update: Mapping[str, Any]) -> None:
-        kind = update.get("sessionUpdate")
-        if kind in ("user_message_chunk", "agent_message_chunk", "agent_thought_chunk", "tool_call", "plan") and self._live():
-            self._keep_possible_delivery()
-        if kind == "agent_message_chunk":
-            self._on_words("text", update)
-        elif kind == "agent_thought_chunk":
-            self._on_words("thinking", update)
-        elif kind == "tool_call":
-            self._on_tool_call(update)
-        elif kind == "tool_call_update":
-            self._on_tool_update(update)
-        elif kind == "plan":
-            turn = self._live()
-            if turn is not None and self.transcript.set_plan(turn, update.get("entries")):
-                self._changed()
-        elif kind == "session_info_update":
-            title = _text(update.get("title")).strip()
-            if title and title != self.transcript.title:
-                self.transcript.title = title
-                self._changed()
-        elif kind == "usage_update":
-            self._on_usage(update)
-        elif kind == "config_option_update":
-            before = (self._model, self.reasoning, self.autonomy)
-            self._learn(update.get("configOptions"))
-            if (self._model, self.reasoning, self.autonomy) != before:
-                self.transcript.model = self._model or self.transcript.model
-                self._changed()
-                self._notify("settings")
-        elif kind == "current_mode_update":
-            level = level_of(update.get("currentModeId"))
-            if level and level != self.autonomy:
-                self.autonomy = level
-                self._changed()
-                self._notify("settings")
-
-    def _switch(self, turn: Turn, to: str) -> None:
-        """What the turn writes next is of another kind than the last: the last block is complete."""
-        if self._block == to:
-            return
-        key = f"devin-{self._block}-{self._blocks}"
-        if self._block == "text":
-            self.transcript.end_text(turn, key, 0)
-        elif self._block == "thinking":
-            self.transcript.end_thinking(turn, key, 0)
-        if to in ("text", "thinking"):
-            self._blocks += 1
-        self._block = to
-
-    def _on_words(self, kind: str, update: Mapping[str, Any]) -> None:
-        turn = self._live()
-        content = update.get("content")
-        text = _text(content.get("text")) if isinstance(content, Mapping) else ""
-        if turn is None or not text:
-            return
-        self._switch(turn, kind)
-        key = f"devin-{kind}-{self._blocks}"
-        if kind == "text":
-            self.transcript.append_text(turn, key, 0, text)
-            self.transcript.set_working_state("streaming_assistant_message")
-        else:
-            self.transcript.append_thinking(turn, key, 0, text)
-            self.transcript.set_working_state("thinking")
-        self._changed()
-
-    def _on_thinking_complete(self, params: Mapping[str, Any]) -> None:
-        turn = self._live()
-        if turn is None or self._block != "thinking":
-            return
-        milliseconds = params.get("durationMs")
-        duration = milliseconds / 1000.0 if isinstance(milliseconds, (int, float)) and not isinstance(milliseconds, bool) else None
-        self.transcript.end_thinking(turn, f"devin-thinking-{self._blocks}", 0, duration=duration)
-        self._block = ""
-        self._changed()
-
-    def _prompting(self, turn: Turn, call_id: str) -> bool:
-        return any(prompt.status is PromptStatus.PENDING and call_id in getattr(prompt, "tool_use_ids", ()) for prompt in turn.prompts)
-
-    def _on_tool_call(self, update: Mapping[str, Any]) -> None:
-        turn, call_id = self._live(), _text(update.get("toolCallId"))
-        if turn is None or not call_id:
-            return
-        self._switch(turn, "tool")
-        name, data = items.tool_spec(update)
-        tool = self.transcript.ensure_tool(turn, call_id, name)
-        self.transcript.set_tool_input(turn, tool, data, final=True)
-        diffs = items.call_diffs(update.get("content"))
-        if diffs:
-            self.transcript.set_tool_diffs(turn, tool, diffs)
-        status = items.call_status(update.get("status"))
-        if tool.name == "TodoWrite" and status is not None:
-            self.transcript.finish_tool(turn, tool, items.content_text(update.get("content")), status=status)
-        elif not self._prompting(turn, call_id):
-            self.transcript.tool_running(turn, tool)
-        self.transcript.set_working_state("executing_tool")
-        self._changed()
-
-    def _on_tool_update(self, update: Mapping[str, Any]) -> None:
-        turn, call_id = self._live(), _text(update.get("toolCallId"))
-        if turn is None or not call_id:
-            return
-        tool = turn.tools.get(call_id)
-        if tool is None:  # (an update for a call that was never announced)
-            name, data = items.tool_spec(update)
-            tool = self.transcript.ensure_tool(turn, call_id, name)
-            self.transcript.set_tool_input(turn, tool, data, final=False)
-        if tool.name == "TodoWrite" and isinstance(update.get("rawInput"), Mapping):
-            self.transcript.set_tool_input(
-                turn, tool, {**tool.input, **update["rawInput"]}, final=True, accept_plan=items.call_status(update.get("status")) is not ToolStatus.ERROR
-            )
-        shown = items.content_text([c for c in update.get("content") or () if not (isinstance(c, Mapping) and c.get("type") == "diff")])
-        if shown:
-            # (the output arrives as ever longer snapshots of the whole text: the latest one replaces the rest)
-            self._outputs[call_id] = shown[-OUTPUT_KEEP_CHARS:]
-            if not self._prompting(turn, call_id):
-                self.transcript.tool_running(turn, tool, self._outputs[call_id])
-        diffs = items.call_diffs(update.get("content"))
-        if diffs:
-            self.transcript.set_tool_diffs(turn, tool, diffs)
-        meta = update.get("_meta") if isinstance(update.get("_meta"), Mapping) else {}
-        exit_info = meta.get("terminal_exit")
-        code = exit_info.get("exit_code") if isinstance(exit_info, Mapping) else None
-        if isinstance(code, int) and not isinstance(code, bool):
-            self._exits[call_id] = code
-        status = items.call_status(update.get("status"))
-        if status is not None:
-            result = self._outputs.pop(call_id, "")
-            if tool.name == items.EXECUTE and call_id in self._exits:
-                result = command_result({"exitCode": self._exits.pop(call_id)}, result)
-            self.transcript.finish_tool(turn, tool, result, status=status)
-            self.transcript.set_working_state("thinking")
-        elif update.get("status") == "in_progress" and not self._prompting(turn, call_id):
-            self.transcript.tool_running(turn, tool)
-        self._changed()
-
-    def _on_usage(self, update: Mapping[str, Any]) -> None:
-        meta = update.get("_meta") if isinstance(update.get("_meta"), Mapping) else {}
-        if items.SUBAGENT_META in meta:
-            return  # (each model call is reported twice, the second time as the root agent's: the first is the one)
-        tokens, used, size = items.usage_call(update)
-        if tokens is not None and self._turn is not None:
-            self._calls.append(tokens)
-        if size:
-            self.manager._learn_window(self.model, size)
-        context = self.context
-        self._publish_context(
-            replace(context, used=used if used is not None else context.used, window=size or context.window, model=self.model, compacted=False)
-        )
-        self._changed()
-
-    def _on_stats(self, params: Mapping[str, Any]) -> None:
-        message_id = _text(params.get("turnClientMessageId"))
-        if not message_id:
-            return
-        tokens = items.stats_tokens(params)
-        if tokens is None and self._calls:
-            tokens = self._calls[0]
-            for more in self._calls[1:]:
-                tokens = tokens.plus(more)
-        self._calls.clear()  # (covered by this figure now: they must not stay in what is shown as still counting)
-        if tokens is not None:
-            self._turn_usage[message_id] = tokens
-            if self._turn is not None and self._usage_model and message_id not in self._turn_models:
-                self._turn_models[message_id] = self._usage_model
-            self._changed()
-
-    # ------------------------------------------------------------------ requests (approvals)
-
-    async def _on_server_request(self, method: str, params: Mapping[str, Any], request_id: Any) -> Any:
-        if getattr(self, "_switch_summary", False):
-            return CANCELLED if method == "session/request_permission" else {"action": "decline"}
-        if method == "session/request_permission":
-            return await self._permission(params, request_id)
-        if method == "elicitation/create":
-            return await self._elicitation(params, request_id)
-        raise DevinRpcError(METHOD_NOT_FOUND, f"WittyCode does not handle {method}")
-
-    async def _elicitation(self, params: Mapping[str, Any], request_id: Any) -> dict[str, Any]:
-        """Devin asks the user something (its ``ask_user_question``): ACP's ``elicitation/create``, the MCP data model (a
-        ``form`` with a flat schema, or a ``url`` to open). Shown with the question cards; answered ``accept`` (with the
-        values), ``decline`` or ``cancel``. What cannot be shown is declined, and the user is told."""
-        plan = plan_of({**params, "serverName": "Devin"})
-        if plan is None:
-            self.transcript.add_notice(f"Devin 发来一种 WittyCode 不会显示的提问（{_text(params.get('mode')) or '未知'}），已拒绝。")
-            self._changed()
-            return {"action": "decline"}
-        turn = self._live()
-        if turn is None:
-            return {"action": "decline"}
-        # (a question tied to one of Devin's tool calls sits on that call's row, and Devin reports how the call ended)
-        call_id = _text(params.get("toolCallId"))
-        item_id = call_id or f"elicitation-{request_id}"
-        prompt = self.transcript.add_question_prompt(item_id, plan.views, who="Devin")
-        self._changed()
-        if prompt is None or prompt.status is not PromptStatus.PENDING:
-            return {"action": "cancel"}
-        value = await self._wait(prompt.id, request_id)
-        reply = {key: value for key, value in reply_for(plan, value).items() if value is not None}
-        if plan.mode == "url" and reply["action"] == "accept":
-            self.manager.open_external(plan.url)
-        tool = turn.tools.get(item_id)
-        if tool is not None and not call_id and not tool.terminal:
-            done = {"accept": "已回答。", "decline": "已拒绝。", "cancel": "已跳过。"}[reply["action"]]
-            self.transcript.finish_tool(turn, tool, done, status=ToolStatus.DONE if reply["action"] == "accept" else ToolStatus.CANCELLED)
-            self._changed()
-        return reply
-
-    def _action(self, call_id: str, call: Mapping[str, Any], tool: ToolItem) -> ActionView:
-        meta = call.get("_meta") if isinstance(call.get("_meta"), Mapping) else {}
-        rule = _text(meta.get("cognition.ai/permissionRule"))
-        path = _text(tool.input.get("file_path")) or (tool.diffs[0].path if tool.diffs else "")
-        name = path.replace("\\", "/").rsplit("/", 1)[-1] if path else ""
-        if tool.name == items.EXECUTE:
-            command = _text(meta.get("cognition.ai/editableCommand")) or _text(tool.input.get("command"))
-            return ActionView(kind="execute", tool_use_id=call_id, tool_name=tool.name, title="运行命令", command=command, reason=rule or None)
-        if tool.name == "Create":
-            return ActionView(kind="create", tool_use_id=call_id, tool_name=tool.name, title=f"创建文件 {name}", path=path or None, diffs=tool.diffs, reason=rule or None)
-        if tool.name == "Edit":
-            return ActionView(kind="edit", tool_use_id=call_id, tool_name=tool.name, title=f"编辑文件 {name}", path=path or None, diffs=tool.diffs, reason=rule or None)
-        return ActionView(kind="other", tool_use_id=call_id, tool_name=tool.name, title=f"使用工具 {tool.name}", path=path or None, diffs=tool.diffs, reason=rule or None)
-
-    async def _permission(self, params: Mapping[str, Any], request_id: Any) -> dict[str, Any]:
-        turn = self._live()
-        call = params.get("toolCall") if isinstance(params.get("toolCall"), Mapping) else {}
-        call_id = _text(call.get("toolCallId"))
-        options = [option for option in params.get("options") or () if isinstance(option, Mapping)]
-        if turn is None or not call_id:
-            return outcome_for("cancel", options)
-        tool = turn.tools.get(call_id)
-        if tool is None:
-            name, data = items.tool_spec(call)
-            tool = self.transcript.ensure_tool(turn, call_id, name)
-            if not tool.input_final and data:
-                self.transcript.set_tool_input(turn, tool, data, final=False)
-        prompt = self.transcript.add_permission_prompt([call_id], [self._action(call_id, call, tool)], option_views(options))
-        self._changed()
-        if prompt is None or prompt.status is not PromptStatus.PENDING:
-            return CANCELLED
-        self._options[prompt.id] = options
-        try:
-            value = await self._wait(prompt.id, request_id)
-        finally:
-            self._options.pop(prompt.id, None)
-        return outcome_for(value, options)
-
-    async def _wait(self, prompt_id: str, request_id: Any) -> Any:
-        future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
-        self._pending[prompt_id] = future
-        self._requests[request_id] = prompt_id
-        try:
-            return await future
-        except asyncio.CancelledError:
-            self._expire_prompt(prompt_id)
-            raise
-        finally:
-            self._pending.pop(prompt_id, None)
-            if self._requests.get(request_id) == prompt_id:
-                del self._requests[request_id]
-            self._changed()
-
-    def answer_permission(self, prompt_id: str, value: str) -> bool:
-        """Answer a pending approval; ``False`` when it is no longer open (late click)."""
-        future = self._pending.get(prompt_id)
-        if future is None or not self.transcript.answer_permission(prompt_id, value):
-            return False
-        if not future.done():
-            future.set_result(value)
-        return True
-
-    def answer_question(self, prompt_id: str, answers: Sequence[str | Sequence[str]] | None) -> bool:
-        """Answer (or, with ``None``, skip) a question Devin asked (``elicitation/create``); each answer is a string or a list."""
-        future = self._pending.get(prompt_id)
-        if future is None:
-            return False
-        texts = None if answers is None else [answer_text(answer) for answer in answers]
-        if not self.transcript.answer_question(prompt_id, texts):
-            return False
-        if not future.done():
-            future.set_result(None if answers is None else [[answer] if isinstance(answer, str) else list(answer) for answer in answers])
-        return True
-
-    def _expire_prompt(self, prompt_id: str) -> None:
-        self.transcript.expire_prompt(prompt_id)
-        future = self._pending.pop(prompt_id, None)
-        if future is not None and not future.done():
-            future.set_result(None)  # answered "cancelled": the request handler returns to Devin normally
-
-    def _expire_pending(self) -> None:
-        for prompt_id in list(self._pending):
-            self._expire_prompt(prompt_id)
-        self.transcript.expire_prompts()
-
-    def _settle_expired(self) -> None:
-        # The turn ended or the process died while a prompt was open: release the waiting handler.
-        for prompt_id, future in list(self._pending.items()):
-            prompt = self.transcript.prompt(prompt_id)
-            if prompt is None or prompt.status is not PromptStatus.PENDING:
-                self._pending.pop(prompt_id, None)
-                if not future.done():
-                    future.set_result(None)
-
-
-__all__ = ["DevinController"]

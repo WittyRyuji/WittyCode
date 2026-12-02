@@ -376,6 +376,15 @@ class Turn:
     def running(self) -> bool:
         return self.status is TurnStatus.RUNNING
 
+    def result_status(self) -> tuple[int, str]:
+        """Describe the settled session turn without assigning a Fusion verdict."""
+
+        if self.status is TurnStatus.DONE:
+            return 0, self.status.value
+        if self.status is TurnStatus.INTERRUPTED:
+            return 2, self.status.value
+        return 1, self.status.value
+
     @property
     def user_block(self) -> UserBlock | None:
         first = self.blocks[0] if self.blocks else None

@@ -27,7 +27,8 @@ from desktop.core.engine_errors import EngineRpcError
 from desktop.core.fusion.acp_server import (ADDRESS, AUTH, MCP_CALL, MCP_LIST, MCP_WRAPPERS, NATIVE_IO, PREFIX, SERVER,
                                             private_mcp_name, tool_label)
 from desktop.core.fusion.tools import CHOOSE_MAP, RATE_RECORDS, READ_MAP, READ_RECORD, SUBMIT_REPORT, SUBMIT_ROUTE, UPDATE_MAP
-from desktop.core.harness.runtime import Call, ToolDispatcher, TurnEnd
+from desktop.core.harness.command_call import Call, ToolDispatcher
+from desktop.core.harness.runtime import TurnEnd
 from desktop.core.memory.launch import PACKAGE_ROOT, console_python
 
 log = logging.getLogger(__name__)

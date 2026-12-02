@@ -6,11 +6,12 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from desktop.core.session import conversation as controller_module
+from desktop.core.session import turn_flow
+from desktop.core.session.observe import TurnObserver
 from desktop.core.provider.openai.responses import user_message
 from desktop.core.context import format_tokens
 from desktop.core.harness import compact
-from desktop.core.harness.runtime import INTERRUPTED
+from desktop.core.harness.command_call import INTERRUPTED
 from desktop.core.harness.prompt import build_instructions
 from desktop.core.harness.store import SavedTurn
 from desktop.core.harness.toolset import HarnessTools
@@ -456,13 +457,13 @@ async def long_conversation_turn(root: Any, *, window: int | None, auto: bool = 
 
 def spy_on_estimates(monkeypatch) -> list[tuple[int, bool]]:
     seen: list[tuple[int, bool]] = []
-    original = controller_module._Watch.prepare
+    original = TurnObserver.prepare
 
     async def spy(self, history, estimate, overflow):
         seen.append((estimate, overflow))
         return await original(self, history, estimate, overflow)
 
-    monkeypatch.setattr(controller_module._Watch, "prepare", spy)
+    monkeypatch.setattr(TurnObserver, "prepare", spy)
     return seen
 
 
@@ -538,14 +539,15 @@ def test_a_turn_stopped_late_leaves_the_next_turn_and_the_log_alone(tmp_path, mo
                 await asyncio.sleep(0.8)
                 raise
 
-        monkeypatch.setattr(controller_module, "INTERRUPT_GRACE_SECONDS", 0.15)
+        monkeypatch.setattr(turn_flow, "INTERRUPT_GRACE_SECONDS", 0.15)
         monkeypatch.setattr(HarnessTools, "run", slow_run)
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             fake.script(call("read_file", {"file_path": "a.txt"}, call_id="old-call"), say("second answer"))
             engine, controller = await opened(tmp_path, fake)
             controller.send_prompt("first")
             await asyncio.wait_for(started.wait(), 10)
-            old = controller._turn_task
+            old = controller.execution
+            assert old is not None
             await controller.interrupt()
             assert controller.state is SessionState.READY and not old.done(), "the old loop is still winding down"
 
@@ -557,7 +559,7 @@ def test_a_turn_stopped_late_leaves_the_next_turn_and_the_log_alone(tmp_path, mo
             ]
             assert request[2] == {"type": "function_call_output", "call_id": "old-call", "output": INTERRUPTED}
 
-            await asyncio.wait({old}, timeout=10)
+            assert (await asyncio.wait_for(old.wait(), 10))[0] == 2
             assert old.done()
             items = controller.saved.items
             assert [item["type"] for item in items] == ["message", "function_call", "function_call_output", "message", "message"], "nothing from the old loop was added"
@@ -583,7 +585,7 @@ def test_what_was_said_to_a_turn_stopped_late_goes_back_to_the_user_not_into_the
                 await asyncio.sleep(0.8)
                 raise
 
-        monkeypatch.setattr(controller_module, "INTERRUPT_GRACE_SECONDS", 0.15)
+        monkeypatch.setattr(turn_flow, "INTERRUPT_GRACE_SECONDS", 0.15)
         monkeypatch.setattr(HarnessTools, "run", slow_run)
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             fake.script(call("read_file", {"file_path": "a.txt"}, call_id="old-call"), say("second answer"))
@@ -591,7 +593,8 @@ def test_what_was_said_to_a_turn_stopped_late_goes_back_to_the_user_not_into_the
             controller.send_prompt("first")
             await asyncio.wait_for(started.wait(), 10)
             assert (await controller.steer("also check the tests")).ok
-            old = controller._turn_task
+            old = controller.execution
+            assert old is not None
             await controller.interrupt()
             assert controller.state is SessionState.READY and not old.done(), "the stop ran out of patience"
             assert controller.take_unadopted() == [("also check the tests", ())], "the words go back to the composer"
@@ -602,7 +605,7 @@ def test_what_was_said_to_a_turn_stopped_late_goes_back_to_the_user_not_into_the
             controller.send_prompt("second")
             await finish_turn(controller)
             assert "also check the tests" not in str(inputs(fake.requests[1])), "an old instruction must not follow the new message"
-            await asyncio.wait({old}, timeout=10)
+            assert (await asyncio.wait_for(old.wait(), 10))[0] == 2
             await engine.close_all()
 
     run(go())

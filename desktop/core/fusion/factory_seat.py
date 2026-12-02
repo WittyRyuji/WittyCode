@@ -1,4 +1,6 @@
 """Factory has no guarded native resume. Each prompt carries the host's current compacted view."""
+from contextlib import aclosing
+
 from desktop.core.provider.openai.errors import ChatGPTError, RequestNotSent
 from desktop.core.provider.openai.responses import Finished, Started, TextDone, Usage
 from desktop.core.factory_guard import FactoryGuardUnavailable, FactoryTurnDisconnected, factory_bridge
@@ -89,15 +91,32 @@ async def run(host, tools, watcher, history, sent, attachments, instructions, *,
 
 
 async def summary(host, request, before_prompt):
+    """Use the guarded tool-free path while preserving the Fusion budget guard."""
+
+    reasoning = request.get("reasoning", {}).get("effort", "")
+
+    def bind(bridge, observe):
+        return _seat(host, request["model"], reasoning, bridge, observe)
+
+    async with aclosing(tool_free_stream(host, request, bind=bind, before_prompt=before_prompt)) as events:
+        async for event in events:
+            yield event
+
+
+async def tool_free_stream(host, request, *, bind, before_prompt=None):
+    """Read a complete auxiliary answer in a guarded seat with an empty tool manifest."""
+
     instructions = request.get("instructions", "")
     prompt = instructions + "\n\n" + "\n\n".join(render_parts(request["input"]))
     bridge = factory_bridge(host, None, None, [], instructions, tool_free=True)
     answer = []
+
     def observe(block, text):
         if block == "text" and isinstance(text, str):
             answer.append(text)
+
     try:
-        async with _seat(host, request["model"], request.get("reasoning", {}).get("effort", ""), bridge, observe) as seat:
+        async with bind(bridge, observe) as seat:
             if before_prompt and not before_prompt():
                 return
             yield Started()

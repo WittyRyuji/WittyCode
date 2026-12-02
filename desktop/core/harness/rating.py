@@ -14,8 +14,15 @@ import asyncio
 import json
 import logging
 import re
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from contextlib import aclosing
 from dataclasses import dataclass
+from typing import Any
+
+from desktop.core.provider.inference import (
+    CallBegun, CallDone, Event, Finished, TextDelta, TextDone, Usage, build_request, user_message,
+)
+from desktop.core.transcript import TextBlockView, Turn, TurnStatus
 
 _LOG = logging.getLogger(__name__)
 _MAX_INPUT = 12_000
@@ -23,7 +30,14 @@ _MAX_EVIDENCE = 20
 _MAX_JSON = 8_000
 _TIMEOUT = 20
 _REQUEST = re.compile(
-    r"(?:\b(?:please\s+)?(?:rate|score)\s+(?:the|this|your|my|it)\b|请[^。！？\n]{0,28}(?:评分|打分))",
+    r"(?:^|[,.;!?]\s*|\band\s+|\bthen\s+)(?:please\s+)?(?:rate|score)\s+"
+    r"(?:the|this|your|my|it)\b|(?:^|[，。；！？]\s*)请(?:(?!不要|不必|无需)[^。！？\n]){0,28}(?:评分|打分)",
+    re.IGNORECASE,
+)
+_APPROVAL = re.compile(
+    r"^(?:我(?:已)?确认(?:这个|这份|该)?(?:设计|方案)|批准(?:这个|这份|该)?(?:设计|方案)|"
+    r"按(?:这个|这份|该)(?:设计|方案)执行|(?:i\s+)?(?:approve|confirm)\s+(?:the|this)\s+(?:design|plan))"
+    r"(?:$|[\s,.;!，。；！])",
     re.IGNORECASE,
 )
 
@@ -51,6 +65,47 @@ def requested(text: str, *, approved_design: bool = False, fusion: bool = False)
     """Recognize affirmative triggers without treating incidental mentions as requests."""
 
     return approved_design or fusion or bool(_REQUEST.search(text))
+
+
+def confirms_design(text: str) -> bool:
+    """Recognize affirmative text when the caller already has a prior staged design."""
+
+    return bool(_APPROVAL.match(text.strip()))
+
+
+def render_note(result: Rating | None) -> str:
+    """Format an advisory distinctly from delivery and acceptance status."""
+
+    if result is None:
+        return "参考评分未生成；原回答不受影响。"
+    return f"参考评分：目标完成 {result.goal}/10，证据支持 {result.evidence}/10。{result.reason}"
+
+
+@dataclass(frozen=True, slots=True)
+class Deliverable:
+    """A snapshot of the settled text and tool evidence suitable for advisory review."""
+
+    goal: str
+    answer: str
+    evidence: tuple[str, ...]
+
+
+def text_of(turn: Turn) -> str:
+    """Read the user-facing answer without including reasoning or prompts."""
+
+    return "\n\n".join(block.text for block in turn.blocks if isinstance(block, TextBlockView)).strip()
+
+
+def native_deliverable(turn: Turn, *, approved_design: str = "") -> Deliverable | None:
+    """Take a finished native answer only when its user opted in to assessment."""
+
+    user = turn.user_block
+    if turn.status is not TurnStatus.DONE or user is None:
+        return None
+    if not requested(user.text, approved_design=bool(approved_design)) or not (answer := text_of(turn)):
+        return None
+    evidence = tuple((tool.result or "")[:2_000] for tool in turn.tools.values() if tool.result)[-20:]
+    return Deliverable(approved_design or user.text, answer, evidence)
 
 
 def parse(text: str, *, evidence_count: int) -> Rating:
@@ -93,3 +148,40 @@ async def evaluate(
         # Do not log the supplied goal, deliverable, response or evidence.
         _LOG.warning("Advisory rating unavailable")
         return None
+
+
+async def evaluate_stream(
+    stream: Callable[[dict[str, Any]], AsyncIterator[Event]],
+    *, model: str, delivery: Deliverable, on_usage: Callable[[Usage], None] | None = None,
+) -> Rating | None:
+    """Call only the supplied tool-free binding; malformed output remains advisory failure."""
+
+    async def infer(instructions: str, payload: str) -> str:
+        """Read one complete response without giving any tool invocation a dispatcher."""
+
+        request = build_request(model=model, instructions=instructions, items=[user_message(payload)],
+                                tools=(), reasoning=None)
+        texts: dict[str, str] = {}
+        size = 0
+        async with aclosing(stream(request)) as events:
+            async for event in events:
+                if isinstance(event, (CallBegun, CallDone)):
+                    raise ValueError("Rating attempted to call a tool")
+                if isinstance(event, (TextDelta, TextDone)):
+                    value = event.text
+                    if isinstance(event, TextDelta):
+                        value = texts.get(event.item_id, "") + value
+                    size += len(value) - len(texts.get(event.item_id, ""))
+                    if size > _MAX_JSON:
+                        raise ValueError("Rating response is too long")
+                    texts[event.item_id] = value
+                if isinstance(event, Finished):
+                    if event.usage is not None and on_usage is not None:
+                        on_usage(event.usage)
+                    if not event.incomplete:
+                        return "\n".join(texts.values())
+                    break
+        raise ValueError("Incomplete rating response")
+
+    return await evaluate(infer, goal=delivery.goal, deliverable=delivery.answer,
+                          evidence=delivery.evidence)

@@ -10,6 +10,9 @@ from desktop.core.transcript import Transcript
 from desktop.core.usage import Tokens
 
 
+PLAN = "spec"
+
+
 class SessionState(str, Enum):
     OPENING = "opening"
     READY = "ready"

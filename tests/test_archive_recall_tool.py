@@ -15,7 +15,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from desktop.core.harness import outputs, recall_tool
-from desktop.core.harness.runtime import ALLOW, DENY, Call
+from desktop.core.harness.command_call import ALLOW, DENY, Call
 from desktop.core.session.recall_budget import FILENAME, RecallLedger
 from desktop.core.harness.tools import ToolContext, ToolRegistry
 from desktop.core.harness.toolset import IDENTITY_REFUSAL, HarnessTools

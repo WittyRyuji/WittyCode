@@ -12,7 +12,7 @@ import pytest
 from desktop.core.provider.openai.errors import ChatGPTError
 from desktop.core.provider.openai.responses import user_message
 from desktop.core.harness import compact, goal as goals
-from desktop.core.harness.runtime import ALLOW, ASK, DENY, Call
+from desktop.core.harness.command_call import ALLOW, ASK, DENY, Call
 from desktop.core.harness.mcp import McpResult, McpTool
 from desktop.core.harness.prompt import PLAN_RULES, build_instructions
 from desktop.core.harness.store import SavedSession, SavedTurn, SessionStore

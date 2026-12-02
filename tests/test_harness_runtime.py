@@ -17,16 +17,9 @@ from typing import Any
 
 import pytest
 
+from desktop.core.harness.command_call import ALLOW, ASK, Call, Outcome, ToolDispatcher, Verdict
 from desktop.core.harness.runtime import (
-    ALLOW,
-    ASK,
-    Call,
-    Observer,
-    Outcome,
-    ToolDispatcher,
-    Verdict,
-    execute_turn,
-    start_turn,
+    BoundTurn, Observer, TurnEnd, TurnEvent, execute_turn, report_event, start_turn,
 )
 
 
@@ -118,12 +111,12 @@ def test_one_binding_waits_while_another_finishes_and_cancel_never_dispatches() 
         await asyncio.wait_for(approval.waiting.wait(), 5)
         b = start_turn(asyncio.create_task, lambda: second.run_calls(history_b, [Call("b", "b", "demo", "{}")]))
         try:
-            await asyncio.wait_for(b, 5)
+            assert await asyncio.wait_for(b.wait(), 5) == (0, "done")
             assert other.calls == ["b"] and not a.done()
         finally:
-            a.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await a
+            assert a.cancel()
+            assert not a.cancel()
+            assert await asyncio.wait_for(a.wait(), 5) == (2, "cancelled")
         approval.release.set()  # A late answer cannot revive the already cancelled call.
         assert waiting.calls == []
         assert [item["call_id"] for item in history_a] == ["a"]
@@ -151,6 +144,76 @@ def test_execute_reuses_start_task_and_refuses_an_inherited_child_task() -> None
             return asyncio.current_task()
 
         handle = start_turn(asyncio.create_task, invoke)
-        assert await handle is handle
+        assert await handle.wait() == (0, "done")
+        assert handle.task.result() is handle.task
+
+    asyncio.run(scenario())
+
+
+def test_native_binding_runs_in_owner_without_constructing_a_model_loop() -> None:
+    """Choose the native capability before allocating any local model-loop state."""
+
+    async def scenario() -> None:
+        """Collect a native result from the same task created by start."""
+
+        async def native(history, text, attachments, *, steps_used):
+            assert history == [] and text == "request" and attachments == () and steps_used == 0
+            assert asyncio.current_task() is handle.task
+            return TurnEnd("done", steps=1)
+
+        bound = BoundTurn(lambda: pytest.fail("native must not create a loop"), native=native)
+        handle = start_turn(asyncio.create_task, lambda: bound.run([], native_input="request"))
+        assert await handle.wait() == (0, "done")
+        assert handle.task.result() == TurnEnd("done", steps=1)
+
+    asyncio.run(scenario())
+
+
+def test_cancelled_waiter_does_not_stop_execution_or_duplicate_terminal() -> None:
+    """Publish ordered events and one terminal even when a separate waiter is cancelled."""
+
+    async def scenario() -> None:
+        """Drive the provider with barriers, without wall-clock sleeps."""
+
+        release, started = asyncio.Event(), asyncio.Event()
+
+        async def run() -> None:
+            """Emit two facts in the same execution."""
+
+            started.set()
+            await release.wait()
+            report_event("text_delta", "A")
+            report_event("usage", 4)
+
+        handle = start_turn(asyncio.create_task, run)
+        await started.wait()
+        reading, waiting = asyncio.Event(), asyncio.Event()
+
+        async def collect() -> list[TurnEvent]:
+            """Register before releasing the producer."""
+
+            reading.set()
+            return [event async for event in handle.events()]
+
+        async def wait_for_terminal() -> tuple[int, str]:
+            """Make sure the cancelled observer was actually waiting."""
+
+            waiting.set()
+            return await handle.wait()
+
+        reader = asyncio.create_task(collect())
+        waiter = asyncio.create_task(wait_for_terminal())
+        await reading.wait()
+        await waiting.wait()
+        waiter.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiter
+        assert not handle.done()
+        release.set()
+        assert await reader == [
+            TurnEvent("text_delta", "A"), TurnEvent("usage", 4), TurnEvent("terminal", (0, "done")),
+        ]
+        assert await handle.wait() == (0, "done")
+        assert not handle.cancel()
 
     asyncio.run(scenario())

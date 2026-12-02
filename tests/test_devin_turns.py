@@ -522,6 +522,10 @@ def test_a_stop_that_is_not_honoured_ends_the_turn_here(tmp_path, monkeypatch):
         turn = controller.transcript.turns[-1]
         assert controller.state is SessionState.READY and turn.status is TurnStatus.INTERRUPTED
         assert any("停止超时" in b.text for b in turn.blocks if isinstance(b, NoticeBlock))
+        assert not controller.send_prompt("Do not mix with late notifications")
+        other = await opened(harness, tmp_path)
+        assert text_of(await finish_turn(other, "Independent binding")) == "echo: Independent binding"
+        assert len(harness.requests("session/prompt")) == 2
 
     run(scenario())
 

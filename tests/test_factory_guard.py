@@ -207,7 +207,8 @@ def test_ack_is_not_completion_and_only_private_tool_can_be_approved(tmp_path, m
 
 
 def test_factory_bridge_checks_permission_and_checkpoints_before_returning_output():
-    from desktop.core.harness.runtime import ASK, Observer, Outcome, Verdict
+    from desktop.core.harness.command_call import ASK, Outcome, Verdict
+    from desktop.core.harness.runtime import Observer
 
     events = []
     class Watcher(Observer):
@@ -255,7 +256,8 @@ def test_factory_bridge_checks_permission_and_checkpoints_before_returning_outpu
     ("shell", "error", True), ("shell", "done", False), ("shell", "cancelled", False), ("echo", "error", False),
 ])
 def test_factory_bridge_preserves_shell_result_status_and_replay(name, status, is_error):
-    from desktop.core.harness.runtime import ALLOW, Observer, Outcome, Verdict
+    from desktop.core.harness.command_call import ALLOW, Outcome, Verdict
+    from desktop.core.harness.runtime import Observer
 
     events = []
 

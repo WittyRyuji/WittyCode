@@ -21,8 +21,9 @@ class AcpSummary(AcpRun):
     tool_free = True
     persist_session = False
 
-    def __init__(self, manager, *, before_prompt=None):
+    def __init__(self, manager, *, before_prompt=None, advisory: bool = False):
         self.before_prompt = before_prompt
+        self.advisory = advisory
         host = SimpleNamespace(manager=manager, session_id="summary-" + uuid.uuid4().hex,
                                saved=SimpleNamespace(origin={}))
         super().__init__(host)
@@ -66,7 +67,10 @@ class AcpSummary(AcpRun):
                 }, timeout=30)
                 if current_value(options.get("configOptions"), "thought_level") != effort:
                     raise ChatGPTError("ACP 未确认摘要思考档位，未切换。", code="compaction")
-            prompt = request.get("instructions", "") + "\n\nDo not call any tools. Return only the summary.\n\n" + "\n\n".join(render_parts(request.get("input", [])))
+            suffix = ("Do not call any tools. Respect the response format above." if self.advisory
+                      else "Do not call any tools. Return only the summary.")
+            supplied = "\n\n".join(render_parts(request.get("input", [])))
+            prompt = request.get("instructions", "") + "\n\n" + suffix + "\n\n" + supplied
             if self.before_prompt is not None and not self.before_prompt():
                 return
             self.summary_active = True

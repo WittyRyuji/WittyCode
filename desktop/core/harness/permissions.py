@@ -52,6 +52,11 @@ from desktop.core.prompts import OPTION_LABELS, ActionView, OptionView
 LEVELS = ("ask", "code", "full")
 
 
+def normalize_level(value: Any) -> str | None:
+    text = str(getattr(value, "value", value) or "")
+    return text if text in LEVELS else None
+
+
 @dataclass(frozen=True)
 class Decision:
     verdict: str  # "allow" | "ask" | "deny"

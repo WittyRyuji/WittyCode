@@ -185,12 +185,13 @@ class _EmptyManifest:
 def factory_bridge(host, tools, watcher, history, instructions, *, steps_used=0, tool_free=False):
     """Prepare the same host permission, budget, evidence and tool dispatch used by Fusion ACP."""
     from desktop.core.fusion.acp import AcpRun
-    from desktop.core.harness.runtime import ToolDispatcher
+    from desktop.core.harness.command_call import ToolDispatcher
 
     bridge = AcpRun(host)
     bridge.tools, bridge.watcher, bridge.history = tools, watcher, history
     bridge.steps, bridge.tool_free = steps_used, tool_free
-    bridge.dispatcher = ToolDispatcher(tools, watcher, instructions=instructions)
+    if not tool_free:
+        bridge.dispatcher = ToolDispatcher(tools, watcher, instructions=instructions)
     return bridge
 
 

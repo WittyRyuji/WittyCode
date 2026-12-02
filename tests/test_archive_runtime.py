@@ -12,10 +12,10 @@ from typing import Any
 
 from desktop.core.session import archive as session_archive
 from desktop.core.session.archive_binding import ArchiveBinding
-from desktop.core.session.conversation import ARCHIVE_ORIGIN
+from desktop.core.session.archive_binding import ARCHIVE_ORIGIN
 from desktop.core.provider.openai.responses import user_message
 from desktop.core.harness import compact, recall_tool
-from desktop.core.harness.runtime import Call
+from desktop.core.harness.command_call import Call
 from desktop.core.harness.store import SavedTurn
 from desktop.core.session.archive import ArchiveError
 from desktop.core.transcript import Turn, TurnStatus

@@ -28,7 +28,7 @@ from desktop.core.fusion import debate_bridge
 from desktop.core.fusion import tools as fusion_tools
 from desktop.core.fusion.main_journal import READ_JOURNAL
 from desktop.core.harness import asking, outputs, plan_approval, recall_tool
-from desktop.core.harness.runtime import ALLOW, ASK, DENY, Call, Outcome, Verdict
+from desktop.core.harness.command_call import ALLOW, ASK, DENY, Call, Outcome, Verdict
 from desktop.core.harness.mcp import McpClient, McpTool
 from desktop.core.harness.permissions import _rememberable_command, action_view, decide, remember_key
 from desktop.core.harness.shell import RUNNER_SHELL_DESCRIPTION, ShellStatus, ShellWatch

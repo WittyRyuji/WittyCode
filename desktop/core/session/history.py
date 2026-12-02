@@ -18,7 +18,7 @@ from typing import Any
 
 from desktop.core.engine_items import user_message_parts
 from desktop.core.fusion.candidate import CANDIDATE
-from desktop.core.harness.runtime import DECLINED, INTERRUPTED
+from desktop.core.harness.command_call import DECLINED, INTERRUPTED
 from desktop.core.harness.store import LOST, SavedSession, SavedTurn, diff_from_json
 from desktop.core.harness.tools import ToolRegistry
 from desktop.core.harness.toolset import ui_call

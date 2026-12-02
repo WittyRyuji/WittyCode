@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from desktop.core.fusion.identity import Identity
 from desktop.core.harness.compact import estimate_text
-from desktop.core.harness.runtime import clip_tokens
+from desktop.core.harness.command_call import clip_tokens
 
 PACK_TOKENS = 16_000
 ENTRY_TOKENS = 512

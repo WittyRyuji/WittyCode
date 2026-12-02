@@ -7,10 +7,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.core.session.conversation import _Watch
+from desktop.core.session.observe import TurnObserver as _Watch
 from desktop.core.provider.openai.errors import ChatGPTError
 from desktop.core.provider.openai.responses import ItemDone, Started, user_message
-from desktop.core.harness.runtime import Call
+from desktop.core.harness.command_call import Call
 from desktop.core.harness.mcp import McpClient, McpTool
 from desktop.core.harness.toolset import mcp_name
 from desktop.core.memory.launch import McpCommand

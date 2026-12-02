@@ -12,6 +12,9 @@ from typing import Any, Callable, Mapping, Sequence
 from desktop.core.session.archive import ArchiveError, Instance, PreparedDump, SessionArchive
 
 
+ARCHIVE_ORIGIN = "sessionArchive"
+
+
 @dataclass(frozen=True)
 class PendingSnapshot:
     staged: PreparedDump

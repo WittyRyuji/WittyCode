@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
+from types import SimpleNamespace
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import json
@@ -27,7 +28,9 @@ from desktop.core.devin.rpc import AcpClient
 from desktop.core.engine_errors import EngineRpcError
 from desktop.core.engine_items import split_handoff
 from desktop.core.factory_guard import guarded_factory_client
-from desktop.core.harness.runtime import start_turn
+from desktop.core.harness import rating
+from desktop.core.harness.runtime import RunHandle, start_turn
+from desktop.core.provider.inference import Event, Usage
 from desktop.core.hooks import Hooks, PromptContext, PromptEvent
 from desktop.core.prompts import ActionView, OptionView, QuestionView, OPTION_LABELS, UNSUPPORTED_OPTIONS
 from desktop.core.session.state import LiveSettings, SessionState, SESSION_STATE_LABELS, SteerOutcome
@@ -157,8 +160,24 @@ class FactoryEngine:
             callback(controller, kind)
 
     def guarded_client(self, project, **handlers):
-        """Fusion-only factory; a guard refusal must never retry via client()."""
+        """Open a guarded seat without retrying through the ordinary client on refusal."""
+
         return guarded_factory_client(self, project, **handlers)
+
+    def rating_stream(self, project: Path, request: dict[str, Any]) -> AsyncIterator[Event]:
+        """Use the selected Factory model in a separate guarded tool-free seat."""
+
+        from desktop.core.fusion.factory_seat import _Output, tool_free_stream
+
+        model = str(request["model"]).removeprefix("factory:")
+
+        def bind(bridge: Any, observe: Any) -> Any:
+            """Connect the empty manifest, not the user's live Factory session."""
+
+            return self.guarded_client(project, model=model, bridge=bridge,
+                                       on_notification=_Output(observe))
+
+        return tool_free_stream(SimpleNamespace(), request, bind=bind)
 
     def client(self, project, **handlers):
         if self._client_factory is not None:
@@ -242,6 +261,9 @@ class FactoryController:
     run: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     _usage: Tokens | None = None
     _usage_models: dict = field(default_factory=dict)
+    _rating_usage: Tokens | None = None
+    _offered_design: str = ""
+    _approved_design: str = ""
     _pending: dict = field(default_factory=dict)
     _tasks: set = field(default_factory=set)
     _client: Any = None
@@ -251,7 +273,9 @@ class FactoryController:
     _turn_usage: Tokens | None = None
     history_ready: bool = False
     _submitted_turn: Turn | None = None
-    _submit_task: asyncio.Task | None = None
+    execution: RunHandle[None] | None = None
+    _submitted: asyncio.Event | None = None
+    _terminal: asyncio.Event | None = None
     _message_id: str = ""
     engine = "factory"
 
@@ -278,13 +302,20 @@ class FactoryController:
         return task
 
     def _changed(self, kind="transcript"):
+        if self._terminal is not None and not self.busy:
+            self._terminal.set()
+        if self.execution is not None:
+            self.execution.emit(kind, self.state.value if kind == "state" else None)
         self.manager._notify(self, kind)
 
     def live_settings(self):
         return LiveSettings(self.model, self.reasoning, self.autonomy, self.mode)
 
     def usage_series(self):
-        return {"self": self._usage} if self._usage is not None else {}
+        series = {"self": self._usage} if self._usage is not None else {}
+        if self._rating_usage is not None:
+            series["rating"] = self._rating_usage
+        return series
 
     def usage_model_series(self):
         return {f"model:{model}": (model, tokens) for model, tokens in self._usage_models.items()}
@@ -417,13 +448,19 @@ class FactoryController:
             message = _text(event.get("messageId")) or "answer"
             index = event.get("blockIndex", 0)
             if kind == "assistant_text_delta":
-                self.transcript.append_text(turn, message, index, _text(event.get("textDelta")))
+                text = _text(event.get("textDelta"))
+                if self.execution is not None:
+                    self.execution.emit("text_delta", ((message, index), text))
+                self.transcript.append_text(turn, message, index, text)
             elif kind == "thinking_text_delta":
                 self.transcript.append_thinking(turn, message, index, _text(event.get("textDelta")))
             elif kind == "assistant_text_complete":
                 self.transcript.end_text(turn, message, index)
             elif kind == "tool_call":
-                self._content(turn, message, [event.get("toolUse")])
+                tool = _mapping(event.get("toolUse"))
+                if self.execution is not None:
+                    self.execution.emit("tool_started", (_text(tool.get("id")), _text(tool.get("name"))))
+                self._content(turn, message, [tool])
             elif kind == "create_message":
                 raw = _mapping(event.get("message"))
                 message_body = _mapping(raw.get("message")) or raw
@@ -439,6 +476,8 @@ class FactoryController:
             elif kind == "agent_turn_completed":
                 self._usage = Tokens.of(event.get("cumulativeTokenUsage")) or self._usage
                 counted = Tokens.of(event.get("tokenUsage"))
+                if counted is not None and self.execution is not None:
+                    self.execution.emit("usage", counted)
                 if counted is not None and self._turn_model:
                     self._usage_models[self._turn_model] = self._usage_models.get(self._turn_model, Tokens()).plus(counted)
                 reason = event.get("reason")
@@ -448,6 +487,10 @@ class FactoryController:
                 self.transcript.finish_turn(turn, status, usage=counted)
                 if status is TurnStatus.DONE:
                     self.handoff = None
+                    if reason == "spec_handoff":
+                        self._offered_design = rating.text_of(turn)
+                    else:
+                        self._schedule_rating(turn)
                 self.state = SessionState.READY
                 self.active_at = time.time()
                 self._expire()
@@ -490,12 +533,73 @@ class FactoryController:
         self.state = SessionState.RUNNING
         self.used_at = self.active_at = time.time()
         self._turn_model, self._turn_usage = self.model, self._usage
+        self._approved_design = self._offered_design if rating.confirms_design(text) else ""
         handoff = (self.handoff.carried, self.handoff.truncated) if self.handoff is not None else None
         turn = self.transcript.start_turn("/compact" if getattr(self, "_switch_summary", False) else text, attachments, handoff=handoff)
         self._message_id = ""
-        self._submit_task = start_turn(self._spawn, lambda: self._send(turn, text, attachments))
+        submitted, terminal = asyncio.Event(), asyncio.Event()
+        self._submitted, self._terminal = submitted, terminal
+        self.execution = start_turn(
+            self._spawn, lambda: self._drive_turn(turn, text, attachments, submitted, terminal),
+            status=turn.result_status,
+            cancel=lambda: self._request_turn_stop(turn),
+            discard=lambda: self._discard_unstarted(turn),
+        )
         self._changed("state")
         return True
+
+    async def _drive_turn(self, turn: Turn, text: str, attachments: Any,
+                          submitted: asyncio.Event, terminal: asyncio.Event) -> None:
+        """Keep the handle alive after the message receipt and until the native terminal event."""
+
+        try:
+            await self._send(turn, text, attachments)
+        finally:
+            submitted.set()
+        await terminal.wait()
+
+    def _request_turn_stop(self, turn: Turn) -> None:
+        """Cancel only when the captured turn still owns the native session."""
+
+        if self.transcript.active_turn is turn and not turn.stopping:
+            self._spawn(self.interrupt())
+
+    async def _discard_unstarted(self, turn: Turn) -> None:
+        """Settle a stop before submission without sending anything to the CLI."""
+
+        if self.transcript.active_turn is turn:
+            self.transcript.abort_turn("本轮未发送，已停止。")
+            self.state = SessionState.READY
+            self._changed("state")
+
+    def _schedule_rating(self, turn: Turn) -> None:
+        """Schedule assessment only after a finished response, not at submission or Plan handoff."""
+
+        if getattr(self, "_switch_summary", False) or self._close_requested:
+            return
+        delivery = rating.native_deliverable(turn, approved_design=self._approved_design)
+        if delivery is not None and self._turn_model:
+            self._spawn(self._rate_answer(turn, self._turn_model, delivery))
+        if self._approved_design and delivery is not None:
+            self._offered_design = ""
+
+    async def _rate_answer(self, turn: Turn, model: str, delivery: rating.Deliverable) -> None:
+        """Attach a late or failed rating only to the Factory turn that requested it."""
+
+        def account(usage: Usage) -> None:
+            """Keep auxiliary spend separate from Factory's native cumulative counter."""
+
+            tokens = usage.tokens()
+            self._rating_usage = (self._rating_usage or Tokens()).plus(tokens)
+            self._usage_models[model] = self._usage_models.get(model, Tokens()).plus(tokens)
+
+        result = await rating.evaluate_stream(
+            lambda request: self.manager.rating_stream(self.project, request),
+            model=model, delivery=delivery, on_usage=account,
+        )
+        if not self._close_requested:
+            self.transcript.add_turn_notice(turn, rating.render_note(result))
+            self._changed()
 
     def prompt_submitted(self, turn: Turn | None) -> bool:
         return turn is not None and self._submitted_turn is turn
@@ -639,30 +743,34 @@ class FactoryController:
                 future.set_result(None)
 
     async def interrupt(self):
-        if not self.busy:
+        turn, handle = self.transcript.active_turn, self.execution
+        if not self.busy or turn is None:
+            return
+        if handle is not None and not handle.started:
+            handle.cancel()
+            await handle.wait()
             return
         self.transcript.mark_stopping()
         self._changed()
+        submitted, terminal = self._submitted, self._terminal
         try:
-            # Do not interrupt an idle native session while our first message is still being prepared/rejected.
-            task = self._submit_task
-            if task is not None and not task.done() and not self.prompt_submitted(self.transcript.active_turn):
-                await asyncio.wait_for(asyncio.shield(task), 10)
-            if not self.busy:
+            # A submission receipt is not a terminal event. Wait only for the receipt before requesting stop.
+            if submitted is not None and not self.prompt_submitted(turn):
+                await asyncio.wait_for(submitted.wait(), 10)
+            if self.transcript.active_turn is not turn:
                 return
             await self._client.request("droid.interrupt_session", {}, timeout=10)
-            deadline = time.monotonic() + 10
-            while self.busy and time.monotonic() < deadline:
-                await asyncio.sleep(0.02)
-            if self.busy:
-                raise TimeoutError("Factory did not confirm the turn ended")
+            if terminal is not None:
+                await asyncio.wait_for(terminal.wait(), 10)
         except Exception:
+            if self.transcript.active_turn is not turn:
+                return
             self.last_error = "Factory 未能确认停止，连接已关闭，请重新连接后继续。"
             self.state = SessionState.DEAD
             await self._client.close()
             self.transcript.fail_turn(self.last_error, recoverable=True)
-        self._expire()
-        self._changed("state")
+            self._expire()
+            self._changed("state")
 
     def _lost(self, error):
         if not self._close_requested:

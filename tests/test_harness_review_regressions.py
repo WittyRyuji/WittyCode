@@ -7,7 +7,7 @@ import os
 
 import pytest
 
-from desktop.core.session import conversation as controller_module
+from desktop.core.session import turn_flow as controller_module
 from desktop.core.provider.openai.responses import Usage, user_message
 from desktop.core.harness import compact
 from desktop.core.harness.permissions import decide
