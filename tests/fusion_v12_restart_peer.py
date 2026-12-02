@@ -20,7 +20,7 @@ from desktop.core.fusion.job_store import Binding, JobStore, Observation, Ticket
 from desktop.core.fusion.plan_init import plan_view
 from desktop.core.fusion.protocol import FusionProtocol
 from desktop.core.fusion.task_get_result import record_result
-from desktop.core.fusion.task_push import capture
+from desktop.core.fusion.task_push import Delivery, capture
 from tests.test_fusion_v12_contract import _Driver, _formal
 
 
@@ -34,11 +34,14 @@ class _Peer(_Driver):
     def _receipt(self, ticket: Ticket) -> Path:
         return self.folder / f"native-{ticket.task}-{ticket.generation}.json"
 
-    async def start(self, ticket, task):
+    async def start(self, delivery: Delivery, task):
         if self.crash == "before_send":
             os._exit(23)
-        binding = await super().start(ticket, task)
-        with self._receipt(ticket).open("x", encoding="utf-8") as handle:
+        if self.crash == "after_fence":
+            delivery.begin(Binding("demo-expert", f"demo-{delivery.ticket.task}"))
+            os._exit(23)
+        binding = await super().start(delivery, task)
+        with self._receipt(delivery.ticket).open("x", encoding="utf-8") as handle:
             json.dump([binding.professor_id, binding.session_id], handle)
             handle.flush()
             os.fsync(handle.fileno())
@@ -49,8 +52,10 @@ class _Peer(_Driver):
     async def observe(self, ticket, binding):
         path = self._receipt(ticket)
         if not path.exists():
-            return Observation("absent")
-        return Observation("running", Binding(*json.loads(path.read_bytes())))
+            return Observation("unknown")
+        observed = Binding(*json.loads(path.read_bytes()))
+        assert binding == observed, "the native destination was durable before delivery"
+        return Observation("running", observed)
 
 
 async def _scenario(folder: Path, action: str) -> int:
@@ -64,7 +69,8 @@ async def _scenario(folder: Path, action: str) -> int:
         task = plan["tasks"][0]["task_id"]
         assert api.task_join(task) == 0 and api.task_budget(task, 1)[0] == 0
         ticket = capture(api, task)
-        manifest.write_text(json.dumps([plan["plan_id"], task, ticket.generation]), encoding="utf-8")
+        manifest.write_text(json.dumps([plan["plan_id"], task, ticket.generation, action]),
+                            encoding="utf-8")
         assert await api.task_push(task) == 0
         if action == "paused_requeued":
             assert record_result(api, ticket, _formal("paused")) == 0
@@ -72,8 +78,16 @@ async def _scenario(folder: Path, action: str) -> int:
             assert api.task_budget(task, 0, api.task_get_result(task, 0)[1])[0] == 0
             return 24
         return 23  # This path exits after committing the start, before settlement.
-    plan_id, task, generation = json.loads(manifest.read_bytes())
+    plan_id, task, generation, interruption = json.loads(manifest.read_bytes())
     prior = Ticket(task, generation)
+    if interruption == "after_fence":
+        assert (await api.resume(0, plan_id))[0] == 409
+        assert (await api._deliver(prior))[0] == 409
+        assert api.task_get_result(task, 0)[0] == 404
+        assert not driver.starts
+        with ledger.transaction() as db:
+            assert plan_view(db, "demo", plan_id)["held"]
+        return 0
     paused = api.task_get_result(task, 0)
     assert await api.resume(0, plan_id) == 0
     with ledger.transaction() as db:

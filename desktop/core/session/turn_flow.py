@@ -78,7 +78,8 @@ class SessionTurns:
     def send_prompt(self, text: str, attachments: Sequence[Attachment] = (), *, approved_plan: str = "",
                     approved_workplan: Mapping[str, Any] | None = None, packed_context: bool = False,
                     packed_hooks: PromptContext | None = None, recovery: bool = False,
-                    resume_target: fusion_recovery.ResumeTarget | None = None) -> bool:
+                    resume_target: fusion_recovery.ResumeTarget | None = None,
+                    on_provider_accept: Callable[[], None] | None = None) -> bool:
         text = text.strip()
         attachments = tuple(attachments)
         if attachments and not text:
@@ -204,6 +205,7 @@ class SessionTurns:
             ),
             status=turn.result_status,
             discard=lambda: self._discard_unstarted(turn),
+            on_accept=on_provider_accept,
         )
         self._notify("state")
         self._changed()

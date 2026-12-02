@@ -178,14 +178,16 @@ class TurnEvent:
 class RunHandle(Generic[_Result]):
     """Observe, cancel, and wait for one task without starting another execution."""
 
-    def __init__(self, *, status: Callable[[], Status] | None, cancel: Callable[[], None] | None) -> None:
-        """Bind optional session status and native cancellation callbacks."""
+    def __init__(self, *, status: Callable[[], Status] | None, cancel: Callable[[], None] | None,
+                 on_accept: Callable[[], None] | None = None) -> None:
+        """Bind status, cancellation and a durable receipt writer to this attempt only."""
 
         self.task: asyncio.Task[_Result]
         self._status = status
         self._cancel = cancel
         self._cancel_sent = False
         self._started = False
+        self._on_accept = on_accept
         self._acceptance: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
         self._completion: asyncio.Future[Status] = asyncio.get_running_loop().create_future()
         self._subscribers: set[asyncio.Queue[TurnEvent]] = set()
@@ -219,6 +221,12 @@ class RunHandle(Generic[_Result]):
             else:
                 self._cancel()
         return True
+
+    @property
+    def accepted(self) -> bool:
+        """Expose positive evidence without treating an unknown turn as unsent."""
+
+        return self._acceptance.done() and self._acceptance.result()
 
     async def wait_for_acceptance(self) -> bool:
         """Wait for provider evidence; False means an unconfirmed terminal, not proven absence."""
@@ -289,6 +297,8 @@ def report_acceptance() -> None:
 
     owner = _OWNER.get()
     if owner is not None and owner.task is asyncio.current_task() and not owner._acceptance.done():
+        if owner._on_accept is not None:
+            owner._on_accept()
         owner._acceptance.set_result(True)
 
 
@@ -313,10 +323,11 @@ def start_turn(
     work: Callable[[], Awaitable[_Result]],
     *, status: Callable[[], Status] | None = None, cancel: Callable[[], None] | None = None,
     discard: Callable[[], Awaitable[None]] | None = None,
+    on_accept: Callable[[], None] | None = None,
 ) -> RunHandle[_Result]:
     """Schedule one attempt and return its handle without awaiting the provider."""
 
-    handle: RunHandle[_Result] = RunHandle(status=status, cancel=cancel)
+    handle: RunHandle[_Result] = RunHandle(status=status, cancel=cancel, on_accept=on_accept)
 
     async def run() -> _Result:
         """Bind the executor to this task, including under inherited context."""

@@ -19,7 +19,10 @@ from collections.abc import Iterator, Mapping
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
+
+if TYPE_CHECKING:
+    from desktop.core.fusion.task_push import Delivery
 
 _SQL = """
 CREATE TABLE IF NOT EXISTS plans (
@@ -39,6 +42,11 @@ CREATE TABLE IF NOT EXISTS members (
 CREATE TABLE IF NOT EXISTS dispatch (
     task TEXT NOT NULL REFERENCES tasks(id), generation INTEGER NOT NULL, phase TEXT NOT NULL,
     run_turn INTEGER, PRIMARY KEY(task, generation), UNIQUE(task, run_turn)
+);
+CREATE TABLE IF NOT EXISTS delivery_bindings (
+    task TEXT NOT NULL, generation INTEGER NOT NULL, professor TEXT NOT NULL, session TEXT NOT NULL,
+    PRIMARY KEY(task, generation),
+    FOREIGN KEY(task, generation) REFERENCES dispatch(task, generation)
 );
 CREATE TABLE IF NOT EXISTS results (
     task TEXT NOT NULL REFERENCES tasks(id), run_turn INTEGER NOT NULL, facts TEXT NOT NULL,
@@ -110,8 +118,8 @@ class Observation:
     result: Mapping[str, Any] | None = None
 
 
-class Driver(Protocol):
-    """Separate planning, budgeting, authority and native dispatch from the durable ledger."""
+class WorkPolicy(Protocol):
+    """Planning and authority are independent of native dispatch."""
 
     async def draft(self, goal: str, constraints: Any) -> object:
         """Generate proposed task facts without running a task."""
@@ -130,12 +138,16 @@ class Driver(Protocol):
         """Validate that a paused task has a restorable native checkpoint."""
         ...
 
-    async def start(self, ticket: Ticket, task: Mapping[str, Any]) -> Binding:
-        """Start once, using a provider receipt that can be probed with the same ticket."""
+
+class Driver(WorkPolicy, Protocol):
+    """Use the same work policy while starting and observing an actual execution binding."""
+
+    async def start(self, delivery: Delivery, task: Mapping[str, Any]) -> Binding:
+        """Call delivery.begin before submitting, then return the acknowledged binding."""
         ...
 
     async def observe(self, ticket: Ticket, binding: Binding | None) -> Observation:
-        """Read the original execution; never start, retry or cancel it."""
+        """Read this delivery. Absence requires proof the original sender can no longer act."""
         ...
 
 

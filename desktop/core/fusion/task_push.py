@@ -12,12 +12,15 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
-from typing import TYPE_CHECKING
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
 
 from desktop.core.fusion.authorize import verify
-from desktop.core.fusion.job_store import Binding, DomainError, Ticket, dispatch_of, key, task_of, task_view
+from desktop.core.fusion.job_store import (
+    Binding, DomainError, Ticket, dispatch_of, key, task_of, task_view,
+)
 from desktop.core.fusion.task_budget import existing_estimate
-from desktop.core.fusion.task_get_result import latest_result
+from desktop.core.fusion.task_get_result import latest_result, record_result
 
 if TYPE_CHECKING:
     from desktop.core.fusion.protocol import FusionProtocol
@@ -38,21 +41,123 @@ def capture(api: FusionProtocol, task_id: str) -> Ticket:
         return Ticket(task_id, task["generation"])
 
 
+def pending_binding(db: sqlite3.Connection, ticket: Ticket) -> Binding | None:
+    """Read the exact destination fixed before bytes could go to a provider."""
+
+    row = db.execute(
+        "SELECT professor, session FROM delivery_bindings WHERE task=? AND generation=?",
+        (ticket.task, ticket.generation),
+    ).fetchone()
+    return Binding(*row) if row is not None else None
+
+
+def _check_binding(task: sqlite3.Row, binding: Binding) -> None:
+    """A resumed task may not silently change its expert or native session."""
+
+    if (not isinstance(binding, Binding) or not isinstance(binding.professor_id, str)
+            or not isinstance(binding.session_id, str) or not binding.professor_id.strip()
+            or not binding.session_id.strip()
+            or task["professor"] not in (None, binding.professor_id)
+            or task["session"] not in (None, binding.session_id)):
+        raise DomainError(409, "The adapter could not confirm the existing expert and session")
+
+
+class Delivery:
+    """Bind a single durable claim to the transport boundary and formal result writer."""
+
+    def __init__(self, api: FusionProtocol, ticket: Ticket) -> None:
+        self._api = api
+        self.ticket = ticket
+
+    @property
+    def owner(self) -> str:
+        """Identify the Main session independently of any model-supplied task data."""
+
+        return self._api.owner
+
+    def previous(self) -> dict[str, Any] | None:
+        """Read the authenticated last result for the attempt's frozen resume packet."""
+
+        api, ticket = self._api, self.ticket
+        with api.store.transaction() as db:
+            task = task_of(db, api.owner, ticket.task)
+            record = dispatch_of(db, ticket)
+            if (record is None or record["phase"] != "reserved"
+                    or task["generation"] != ticket.generation
+                    or task["user_turn"] != api.user_turn):
+                raise DomainError(409, "The enqueue batch no longer owns this task")
+            return latest_result(db, ticket.task)
+
+    def begin(self, binding: Binding) -> dict[str, int]:
+        """Commit the delivery fence and return its authorized resource estimate."""
+
+        api, ticket = self._api, self.ticket
+        with api.store.transaction(write=True) as db:
+            task = task_of(db, api.owner, ticket.task)
+            record = dispatch_of(db, ticket)
+            if (record is None or record["phase"] != "reserved"
+                    or task["generation"] != ticket.generation or task["state"] != "queued"):
+                raise DomainError(409, "The reserved enqueue batch is no longer available")
+            previous = latest_result(db, ticket.task)
+            estimate = existing_estimate(api, task, previous)
+            verify(db, api, task, estimate, previous)
+            _check_binding(task, binding)
+            occupied = db.execute("""SELECT 1 FROM delivery_bindings b JOIN dispatch d
+                                      ON d.task=b.task AND d.generation=b.generation
+                                      WHERE b.session=? AND d.phase IN ('claimed','started')""",
+                                  (binding.session_id,)).fetchone()
+            if occupied is not None:
+                raise DomainError(409, "The native session still owns a different delivery")
+            db.execute(
+                "INSERT INTO delivery_bindings(task,generation,professor,session) VALUES(?,?,?,?)",
+                (ticket.task, ticket.generation, binding.professor_id, binding.session_id),
+            )
+            db.execute("UPDATE dispatch SET phase='claimed' WHERE task=? AND generation=?",
+                       (ticket.task, ticket.generation))
+        return estimate
+
+    def accept(self, binding: Binding) -> None:
+        """Commit positive evidence exactly once, before the adapter publishes a result."""
+
+        api, ticket = self._api, self.ticket
+        with api.store.transaction(write=True) as db:
+            current = task_of(db, api.owner, ticket.task)
+            run_turn, activated, started = commit_start(db, current, ticket, binding)
+        if activated:
+            api._notice("plan_active", current["plan"])
+        if started:
+            api._notice("turn_started", current["plan"], ticket.task, run_turn)
+
+    def finish(self, facts: Mapping[str, Any]) -> None:
+        """Persist the outcome of this delivery without granting another attempt."""
+
+        record_result(self._api, self.ticket, facts)
+
+    def hold_unsettled(self) -> None:
+        """Freeze new dispatch if an owned native attempt cannot provide its final record."""
+
+        api, ticket = self._api, self.ticket
+        with api.store.transaction(write=True) as db:
+            task = task_of(db, api.owner, ticket.task)
+            record = dispatch_of(db, ticket)
+            if record is not None and record["phase"] in ("claimed", "started"):
+                db.execute("UPDATE plans SET held=1 WHERE id=?", (task["plan"],))
+
+
 def commit_start(db: sqlite3.Connection, task: sqlite3.Row, ticket: Ticket,
-                 binding: Binding) -> tuple[int, bool]:
+                 binding: Binding) -> tuple[int, bool, bool]:
     """Commit native identity and the next task turn in the same transaction."""
 
     record = dispatch_of(db, ticket)
     if record is None:
         raise DomainError(409, "Dispatch ticket no longer exists")
-    # Reconciliation may have committed this ticket while its start acknowledgement was in flight.
-    # Only a matching receipt is idempotent; a conflict must hold the plan for reconciliation.
-    if (not isinstance(binding, Binding) or not binding.professor_id or not binding.session_id
-            or task["professor"] not in (None, binding.professor_id)
-            or task["session"] not in (None, binding.session_id)):
-        raise DomainError(409, "The adapter could not confirm the existing expert and session")
+    # Reconciliation may have committed this ticket while its acknowledgement was in flight.
+    _check_binding(task, binding)
+    fixed = pending_binding(db, ticket)
+    if fixed is not None and fixed != binding:
+        raise DomainError(409, "The acknowledgement does not match the reserved native binding")
     if record["run_turn"] is not None:
-        return record["run_turn"], False
+        return record["run_turn"], False, False
     if task["generation"] != ticket.generation or record["phase"] != "claimed":
         raise DomainError(409, "An inactive enqueue generation cannot acquire a new task turn")
     run_turn = db.execute("SELECT COALESCE(MAX(run_turn),-1)+1 FROM dispatch WHERE task=?",
@@ -63,13 +168,14 @@ def commit_start(db: sqlite3.Connection, task: sqlite3.Row, ticket: Ticket,
                (binding.professor_id, binding.session_id, ticket.task))
     active = db.execute("UPDATE plans SET state='active' WHERE id=? AND state='planning'",
                         (task["plan"],)).rowcount == 1
-    return run_turn, active
+    return run_turn, active, True
 
 
 def void_claim(db: sqlite3.Connection, ticket: Ticket) -> None:
     """Retire a provably unsent ticket; retry requires another enqueue generation."""
 
-    changed = db.execute("UPDATE dispatch SET phase='void' WHERE task=? AND generation=? AND phase='claimed'",
+    changed = db.execute("""UPDATE dispatch SET phase='void' WHERE task=? AND generation=?
+                           AND phase IN ('reserved','claimed')""",
                          (ticket.task, ticket.generation)).rowcount
     if changed:
         state = "paused" if latest_result(db, ticket.task) is not None else "planned"
@@ -90,24 +196,21 @@ async def task_push(api: FusionProtocol, ticket: Ticket) -> int:
             raise DomainError(409, "Only queued tasks may be pushed")
         previous = latest_result(db, ticket.task)
         verify(db, api, task, existing_estimate(api, task, previous), previous)
-        db.execute("UPDATE dispatch SET phase='claimed' WHERE task=? AND generation=?",
+        db.execute("UPDATE dispatch SET phase='reserved' WHERE task=? AND generation=?",
                    (ticket.task, ticket.generation))
+    delivery = Delivery(api, ticket)
     try:
-        binding = await api.driver.start(ticket, task_view(task))
+        binding = await api.driver.start(delivery, task_view(task))
+        delivery.accept(binding)
+    except (Exception, asyncio.CancelledError) as error:
         with api.store.transaction(write=True) as db:
-            current = task_of(db, api.owner, ticket.task)
-            run_turn, activated = commit_start(db, current, ticket, binding)
-    except StartRefused:
-        with api.store.transaction(write=True) as db:
-            void_claim(db, ticket)
+            record = dispatch_of(db, ticket)
+            phase = record["phase"] if record is not None else "void"
+            if phase == "reserved" or phase == "claimed" and isinstance(error, StartRefused):
+                void_claim(db, ticket)
+            elif phase in ("claimed", "started", "ended"):
+                # The provider may own the request. Reconciliation, never a retry, clears the hold.
+                db.execute("UPDATE plans SET held=1 WHERE id=(SELECT plan FROM tasks WHERE id=?)",
+                           (ticket.task,))
         raise
-    except (Exception, asyncio.CancelledError):
-        # Even if the caller timed out, the provider may own the request. The durable
-        # claim is not released until a read-only reconciliation proves what happened.
-        with api.store.transaction(write=True) as db:
-            db.execute("UPDATE plans SET held=1 WHERE id=(SELECT plan FROM tasks WHERE id=?)", (ticket.task,))
-        raise
-    if activated:
-        api._notice("plan_active", current["plan"])
-    api._notice("turn_started", current["plan"], ticket.task, run_turn)
     return 0

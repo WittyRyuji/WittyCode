@@ -63,6 +63,13 @@ async def _resume_plan(api: FusionProtocol, plan_id: str) -> int:
         if source["state"] not in ("planning", "active"):
             raise DomainError(409, "Only a planning or active plan can be taken over")
         db.execute("UPDATE plans SET held=1 WHERE id=?", (plan_id,))
+        # Reserving a batch does not let it cross the transport boundary. Fence reservations in
+        # this same transaction so their preparing senders cannot act after an absence check.
+        reserved = db.execute("""SELECT d.task, d.generation FROM dispatch d
+                                 JOIN tasks t ON t.id=d.task AND t.generation=d.generation
+                                 WHERE t.plan=? AND d.phase='reserved'""", (plan_id,)).fetchall()
+        for row in reserved:
+            void_claim(db, Ticket(*row))
         active = _in_flight(db, plan_id)
     seen = {}
     for row in active:
@@ -93,9 +100,9 @@ async def _resume_plan(api: FusionProtocol, plan_id: str) -> int:
             binding = observation.binding or attached
             if binding is None or attached is not None and binding != attached:
                 raise DomainError(409, "The existing expert binding could not be verified")
-            turn, activated_now = commit_start(db, task, ticket, binding)
+            turn, activated_now, started = commit_start(db, task, ticket, binding)
             activated |= activated_now
-            if row["run_turn"] is None:
+            if started:
                 notices.append(("turn_started", plan_id, ticket.task, turn))
             if observation.state == "ended":
                 if observation.result is None:
@@ -123,8 +130,10 @@ async def _resume_plan(api: FusionProtocol, plan_id: str) -> int:
 def _in_flight(db: sqlite3.Connection, plan_id: str) -> list[sqlite3.Row]:
     """List the claimed and started batches whose delivery must be verified."""
 
-    return db.execute("""SELECT d.*, t.professor, t.session FROM dispatch d
+    return db.execute("""SELECT d.*, COALESCE(b.professor,t.professor) AS professor,
+                               COALESCE(b.session,t.session) AS session FROM dispatch d
                         JOIN tasks t ON t.id=d.task AND t.generation=d.generation
+                        LEFT JOIN delivery_bindings b ON b.task=d.task AND b.generation=d.generation
                         WHERE t.plan=? AND d.phase IN ('claimed','started') ORDER BY d.task""",
                       (plan_id,)).fetchall()
 

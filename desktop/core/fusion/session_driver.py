@@ -1,0 +1,136 @@
+# --------------------------------------------------------------------------
+# Info      :   Bind V1.2 delivery to a Harness Session attempt.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-03
+# Guide     :   Start only an explicitly prepared expert, never the Main session.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""Use the existing Session executor for an authorized work-order delivery."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from desktop.core.fusion.job_store import Binding, DomainError, Observation, Ticket, WorkPolicy
+from desktop.core.fusion.task_push import Delivery, StartRefused
+from desktop.core.harness.runtime import RunHandle, Status
+from desktop.core.hooks import PromptContext
+from desktop.core.session.state import PLAN
+
+if TYPE_CHECKING:
+    from desktop.core.session.conversation import HarnessSession
+    from desktop.core.session.turn_flow import ExecutionFacts
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedOrder:
+    """A private expert, its frozen packet and a formatter for its settled facts."""
+
+    professor_id: str
+    session: HarnessSession
+    packet: str
+    formal: Callable[[ExecutionFacts, Status], Mapping[str, Any]]
+
+
+@dataclass(frozen=True, slots=True)
+class _LiveOrder:
+    binding: Binding
+    handle: RunHandle[None]
+
+
+class SessionDriver:
+    """Adapt an existing expert Session; policy and packet preparation cannot start it."""
+
+    def __init__(
+        self,
+        policy: WorkPolicy,
+        *,
+        prepare: Callable[[Mapping[str, Any], Mapping[str, Any] | None], Awaitable[PreparedOrder]],
+    ) -> None:
+        """Share the existing workspace, tool permissions and Session supervisor."""
+
+        self._policy = policy
+        self._prepare = prepare
+        self._live: dict[Ticket, _LiveOrder] = {}
+
+    async def draft(self, goal: str, constraints: Any) -> object:
+        return await self._policy.draft(goal, constraints)
+
+    def estimate(self, task: Mapping[str, Any], previous: Mapping[str, Any] | None,
+                 used: Mapping[str, int]) -> Mapping[str, int]:
+        return self._policy.estimate(task, previous, used)
+
+    def conditions(self, task: Mapping[str, Any]) -> Any:
+        revision = getattr(self._policy, "conditions", None)
+        return revision(task) if revision is not None else None
+
+    def authorize(self, task: Mapping[str, Any], estimated: Mapping[str, int]) -> bool:
+        return estimated.get("seconds", 0) > 0 and self._policy.authorize(task, estimated)
+
+    def checkpoint_valid(self, result: Mapping[str, Any]) -> bool:
+        return self._policy.checkpoint_valid(result)
+
+    async def start(self, delivery: Delivery, task: Mapping[str, Any]) -> Binding:
+        """Tie the native acknowledgement to this exact persistent enqueue generation."""
+
+        work = await self._prepare(task, delivery.previous())
+        child = work.session
+        parent = child._fusion_parent
+        origin = child.saved.origin
+        if (
+            parent is None or parent is child or parent.session_id != delivery.owner
+            or child.project != parent.project or child.manager is not parent.manager
+            or child._fusion is not None or (parent._turn_mode or parent.mode) == PLAN
+            or child.mode != "auto" or origin.get("app") != "fusion"
+            or origin.get("parent") != delivery.owner or origin.get("expert") != work.professor_id
+        ):
+            raise StartRefused(409, "The prepared expert does not belong to the Main session")
+        binding = Binding(work.professor_id, child.session_id)
+        budget = delivery.begin(binding)
+        if "steps" in budget:
+            child._fusion_step_limit = budget["steps"]
+        if not child.send_prompt(work.packet, packed_context=True, packed_hooks=PromptContext(),
+                                 on_provider_accept=lambda: delivery.accept(binding)):
+            raise StartRefused(409, "The expert session did not submit the work-order prompt")
+        handle = child.execution
+        if handle is None:
+            raise DomainError(409, "The submitted expert did not expose its execution handle")
+        deadline = asyncio.get_running_loop().time() + budget["seconds"]
+        self._live[delivery.ticket] = _LiveOrder(binding, handle)
+        child._spawn(self._settle(delivery, work, handle, deadline))
+        if not await handle.wait_for_acceptance():
+            raise DomainError(409, "The expert ended without an authoritative start receipt")
+        return binding
+
+    async def observe(self, ticket: Ticket, binding: Binding | None) -> Observation:
+        """After loss of the original live handle, never infer that the request was unsent."""
+
+        live = self._live.get(ticket)
+        if (live is not None and live.binding == binding and live.handle.accepted
+                and not live.handle.done()):
+            return Observation("running", live.binding)
+        return Observation("unknown")
+
+    async def _settle(self, delivery: Delivery, work: PreparedOrder, handle: RunHandle[None],
+                      deadline: float) -> None:
+        """Observe the exact attempt after its Session has settled; do not retry failures."""
+
+        try:
+            try:
+                async with asyncio.timeout_at(deadline):
+                    status = await handle.wait()
+            except TimeoutError:
+                handle.cancel()
+                status = await handle.wait()
+            if handle.accepted:
+                facts = work.session.execution_facts(handle)
+                delivery.finish(work.formal(facts, status))
+        except (Exception, asyncio.CancelledError):
+            delivery.hold_unsettled()
+            raise
+        finally:
+            self._live.pop(delivery.ticket, None)

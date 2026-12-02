@@ -1,0 +1,189 @@
+# --------------------------------------------------------------------------
+# Info      :   Exercise work-order deliveries through the real Session executor.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-03
+# Guide     :   Use only the scripted loopback provider and a disposable ledger.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""Prove that schedule, provider receipt and formal checkpoint are separate facts."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+from desktop.core.fusion.job_store import Binding, JobStore
+from desktop.core.fusion.protocol import FusionProtocol
+from desktop.core.fusion.session_driver import PreparedOrder, SessionDriver
+from desktop.core.fusion.task_push import capture
+from desktop.core.harness.runtime import Status
+from desktop.core.session.conversation import HarnessSession
+from desktop.core.session.turn_flow import ExecutionFacts
+from tests.fake_responses import cut, say, usage
+from tests.fakes import until
+from tests.test_fusion_identity_runtime import _fusion
+from tests.test_fusion_v12_contract import _Driver, _error, _get_plan, _queue
+
+
+def test_work_order_accepts_and_commits_a_real_harness_attempt_through_the_ledger(
+    tmp_path: Path,
+) -> None:
+    async def scenario() -> None:
+        async with _fusion(tmp_path) as (main, fake):
+            professor = "synthetic-expert"
+            child = HarnessSession(main.manager, main.project, requested_model="gpt-6.1-sol",
+                                   _fusion_parent=main, _fusion_read_only=True)
+            child.saved.origin = {"app": "fusion", "parent": main.session_id, "expert": professor}
+            main.manager.controllers.append(child)
+            await child.open_new()
+            await child._save_durable(required=True)
+            policy = _Driver()
+            facts_seen: list[ExecutionFacts] = []
+            notifications: list[dict[str, Any]] = []
+
+            def formal(facts: ExecutionFacts, status: Status) -> Mapping[str, Any]:
+                facts_seen.append(facts)
+                assert facts.committed and status[0] == 0
+                tokens = child.usage
+                assert tokens is not None
+                return {"outcome": "completed", "reason": "The expert checkpoint was committed",
+                        "usage": {"tokens": tokens.total}, "completed": ["Expert answer retained"],
+                        "remaining": ["Review acceptance criteria"]}
+
+            async def prepare(
+                task: Mapping[str, Any], previous: Mapping[str, Any] | None,
+            ) -> PreparedOrder:
+                assert previous is None
+                return PreparedOrder(professor, child, task["goal"], formal)
+
+            path = tmp_path / "jobs.sqlite"
+            driver = SessionDriver(policy, prepare=prepare)
+            api = FusionProtocol(JobStore(path), driver, owner=main.session_id, user_turn="first",
+                                 notify=notifications.append)
+            code, proposal = await api.plan_init("Read the synthetic inventory")
+            assert code == 0
+            plan = proposal["plan_id"]
+            task, independent = (item["task_id"] for item in proposal["tasks"])
+            ticket = _queue(api, task)
+            _queue(api, independent)
+            policy.allowance = 0
+            _error(await api.task_push(task), 409)
+            assert not fake.requests and child.execution is None
+            policy.allowance = 80
+
+            start, *answer = say("The synthetic inventory has two items.", used=usage(10, 4))
+            fake.script([("hold", "accept"), start, ("hold", "finish"), *answer])
+            sending = asyncio.create_task(api.task_push(task))
+            try:
+                await until(lambda: len(fake.requests) == 1)
+                assert not sending.done()
+                _error(api.task_get_result(task, 0), 404)
+                assert _get_plan(api, plan)["state"] == "planning"
+                binding = Binding(professor, child.session_id)
+                assert (await driver.observe(ticket, binding)).state == "unknown"
+
+                fake.release("accept")
+                assert await asyncio.wait_for(sending, 5) == 0
+                _error(api.task_get_result(task, 0), 409)
+                assert (await driver.observe(ticket, binding)).state == "running"
+                _error(await api.task_push(independent), 409)
+                assert len(fake.requests) == 1
+
+                # A driver restarted without the original live handle cannot guess absence.
+                reopened = FusionProtocol(JobStore(path), SessionDriver(policy, prepare=prepare),
+                                          owner=main.session_id, user_turn="next")
+                _error(await reopened.resume(0, plan), 409)
+                assert _get_plan(api, plan)["held"]
+                assert child.execution is not None and not child.execution.cancellation_requested
+                _error(await api.task_push(independent), 409)
+                assert capture(api, task) == ticket
+            finally:
+                fake.release("accept")
+                fake.release("finish")
+                await asyncio.wait_for(sending, 5)
+
+            await until(lambda: api.task_get_result(task, 0)[0] == 0)
+            code, result = api.task_get_result(task, 0)
+            assert code == 0 and result["usage"] == {"tokens": 14}
+            assert result["task_id"] == task and result["run_turn"] == 0
+            assert reopened.task_get_result(task, 0) == [0, result]
+            assert len(facts_seen) == 1 and len(fake.requests) == 1
+            assert [note["event"] for note in notifications].count("turn_started") == 1
+            assert [note["event"] for note in notifications].count("turn_ended") == 1
+            assert await reopened.resume(0, plan) == 0 and not _get_plan(api, plan)["held"]
+            assert len(fake.requests) == 1
+
+    asyncio.run(scenario())
+
+
+def test_resume_uses_a_real_checkpoint_and_keeps_both_results(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        async with _fusion(tmp_path) as (main, fake):
+            professor = "synthetic-expert"
+            child = HarnessSession(main.manager, main.project, requested_model="gpt-6.1-sol",
+                                   _fusion_parent=main, _fusion_read_only=True)
+            child.saved.origin = {"app": "fusion", "parent": main.session_id, "expert": professor}
+            main.manager.controllers.append(child)
+            await child.open_new()
+            await child._save_durable(required=True)
+            previous_inputs: list[Mapping[str, Any] | None] = []
+            checkpoint = {"session": child.session_id, "start": 0}
+            accounted = 0
+
+            class Policy(_Driver):
+                def checkpoint_valid(self, result: Mapping[str, Any]) -> bool:
+                    archive = main.manager.sessions.load(child.session_id)
+                    return bool(result.get("checkpoint") == checkpoint and archive is not None
+                                and archive.turns and archive.turns[-1].status == "incomplete"
+                                and archive.turns[-1].start == checkpoint["start"])
+
+            policy = Policy()
+
+            def formal(facts: ExecutionFacts, status: Status) -> Mapping[str, Any]:
+                nonlocal accounted
+                assert status[0] == 0 and facts.end is not None
+                assert child.usage is not None
+                measure = {"tokens": child.usage.total - accounted}
+                accounted = child.usage.total
+                if facts.end.reason == "incomplete":
+                    checkpoint["start"] = child.execution_log_start
+                    return {"outcome": "paused", "reason": "The reply ended at its output ceiling",
+                            "usage": measure, "completed": ["First item inspected"],
+                            "remaining": ["Inspect the second item"], "checkpoint": checkpoint}
+                assert facts.committed
+                return {"outcome": "completed", "reason": "The second reply was retained",
+                        "usage": measure, "completed": ["Second item inspected"],
+                        "remaining": []}
+
+            async def prepare(
+                task: Mapping[str, Any], previous: Mapping[str, Any] | None,
+            ) -> PreparedOrder:
+                previous_inputs.append(previous)
+                request = task["goal"] if previous is None else previous["remaining"][0]
+                return PreparedOrder(professor, child, request, formal)
+
+            driver = SessionDriver(policy, prepare=prepare)
+            api = FusionProtocol(JobStore(tmp_path / "jobs.sqlite"), driver, owner=main.session_id,
+                                 user_turn="first")
+            code, proposal = await api.plan_init("Inspect both inventory items")
+            assert code == 0
+            task = proposal["tasks"][0]["task_id"]
+            _queue(api, task)
+            fake.script(cut("Inspected the first item."),
+                        say("Second item inspected.", used=usage(10, 4)))
+            assert await asyncio.wait_for(api.task_push(task), 5) == 0
+            await until(lambda: api.task_get_result(task, 0)[0] == 0)
+            original = api.task_get_result(task, 0)
+            assert original[1]["outcome"] == "paused"
+            assert await asyncio.wait_for(api.resume(1, task), 5) == 0
+            await until(lambda: api.task_get_result(task, 1)[0] == 0)
+            assert api.task_get_result(task, 1)[1]["outcome"] == "completed"
+            assert api.task_get_result(task, 0) == original
+            assert previous_inputs == [None, original[1]] and len(fake.requests) == 2
+            assert "Inspect the second item" in str(fake.requests[1]["input"])
+            assert policy.usages[-1] == {"tokens": 150}
+
+    asyncio.run(scenario())

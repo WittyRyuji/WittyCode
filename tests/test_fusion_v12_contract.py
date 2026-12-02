@@ -25,7 +25,7 @@ from desktop.core.fusion.plan_init import plan_view
 from desktop.core.fusion.protocol import FusionProtocol
 from desktop.core.fusion.task_budget import approved_first_estimate
 from desktop.core.fusion.task_get_result import record_result
-from desktop.core.fusion.task_push import capture
+from desktop.core.fusion.task_push import Delivery, capture
 
 
 class _Driver:
@@ -56,10 +56,13 @@ class _Driver:
     def checkpoint_valid(self, result):
         return result.get("checkpoint") == "native-checkpoint"
 
-    async def start(self, ticket, task):
+    async def start(self, delivery: Delivery, task: dict[str, Any]) -> Binding:
+        ticket = delivery.ticket
         assert ticket not in self.starts
-        self.starts.append(ticket)
+        assert task["task_id"] == ticket.task
         binding = Binding("demo-expert", f"demo-{ticket.task}")
+        delivery.begin(binding)
+        self.starts.append(ticket)
         self.observations[ticket] = Observation("running", binding)
         if self.crash_after_send:
             raise TimeoutError
@@ -213,7 +216,9 @@ def test_takeover_blocks_all_dispatch_and_discards_an_unstarted_old_batch(tmp_pa
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("crash", ["before_send", "after_send", "after_commit", "paused_requeued"])
+@pytest.mark.parametrize(
+    "crash", ["before_send", "after_fence", "after_send", "after_commit", "paused_requeued"],
+)
 def test_real_process_restart_never_replays_the_native_start(tmp_path, crash: str) -> None:
     """Kill the fixture on each side of native and ledger acceptance, then restart it."""
 
@@ -223,7 +228,8 @@ def test_real_process_restart_never_replays_the_native_start(tmp_path, crash: st
     assert initial.returncode == (24 if paused else 23), initial.stderr.decode(errors="replace")
     resumed = subprocess.run([*prefix, "recover"], capture_output=True, timeout=20)
     assert resumed.returncode == 0, resumed.stderr.decode(errors="replace")
-    assert len(list(tmp_path.glob("native-*.json"))) == (2 if paused else 1)
+    starts = {"after_fence": 0, "paused_requeued": 2}.get(crash, 1)
+    assert len(list(tmp_path.glob("native-*.json"))) == starts
 
 
 def test_late_start_receipt_cannot_confirm_a_different_binding_after_reconciliation(
@@ -233,8 +239,8 @@ def test_late_start_receipt_cannot_confirm_a_different_binding_after_reconciliat
         delivered, release = asyncio.Event(), asyncio.Event()
 
         class ConflictingDriver(_Driver):
-            async def start(self, ticket: Ticket, task: dict[str, Any]) -> Binding:
-                await super().start(ticket, task)
+            async def start(self, delivery: Delivery, task: dict[str, Any]) -> Binding:
+                await super().start(delivery, task)
                 delivered.set()
                 await release.wait()
                 return Binding("demo-expert", "different-native-session")
@@ -259,28 +265,82 @@ def test_late_start_receipt_cannot_confirm_a_different_binding_after_reconciliat
     asyncio.run(scenario())
 
 
+def test_takeover_fences_an_old_sender_that_has_not_entered_native_delivery(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        preparing, release = asyncio.Event(), asyncio.Event()
+
+        class DelayedDriver(_Driver):
+            async def start(self, delivery, task):
+                preparing.set()
+                await release.wait()
+                return await super().start(delivery, task)
+
+            async def observe(self, ticket, binding):
+                pytest.fail("an attempt fenced before delivery does not require a provider query")
+
+        ledger = tmp_path / "ledger.sqlite"
+        driver = DelayedDriver()
+        old = _api(ledger, driver)
+        plan, task, _ = await _plan(old)
+        previous = _queue(old, task)
+        send = asyncio.create_task(old.task_push(task))
+        try:
+            await asyncio.wait_for(preparing.wait(), 2)
+            new = _api(ledger, driver, turn="next")
+            assert await new.resume(0, plan) == 0
+            assert _get_plan(new, plan)["state"] == "superseded"
+            assert not driver.starts
+        finally:
+            release.set()
+            refused = await asyncio.wait_for(send, 2)
+        _error(refused, 409)
+        assert not driver.starts
+        assert new.task_get_result(task, 0)[0] == 404
+        current = _queue(new, task)
+        assert current.generation > previous.generation
+        assert await new.task_push(task) == 0 and driver.starts == [current]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("reserved", [False, True])
 def test_same_turn_replan_can_restore_an_unstarted_task_without_reviving_old_delivery(
-    tmp_path: Path,
+    tmp_path: Path, *, reserved: bool,
 ) -> None:
     async def scenario() -> None:
-        driver = _Driver()
+        preparing, release = asyncio.Event(), asyncio.Event()
+
+        class DelayedDriver(_Driver):
+            async def start(self, delivery: Delivery, task: dict[str, Any]) -> Binding:
+                if delivery.ticket == old:
+                    preparing.set()
+                    await release.wait()
+                return await super().start(delivery, task)
+
+        driver = DelayedDriver()
         api = _api(tmp_path / "ledger.sqlite", driver)
         plan, a, b = await _plan(api)
         old = _queue(api, b)
         deliver_old = api.task_push(b)
+        sending = asyncio.create_task(deliver_old) if reserved else None
+        try:
+            if reserved:
+                await asyncio.wait_for(preparing.wait(), 2)
+            driver.ids = ("a",)
+            code, removed = await api.plan_init("Only inspect the first item", plan_id=plan)
+            assert code == 0 and removed["plan_id"] == plan
+            _error(api.task_join(b), 409)
 
-        driver.ids = ("a",)
-        code, removed = await api.plan_init("Only inspect the first item", plan_id=plan)
-        assert code == 0 and removed["plan_id"] == plan
-        _error(api.task_join(b), 409)
-
-        driver.ids = ("a", "b")
-        code, added = await api.plan_init("Inspect both items with updated scope", plan_id=plan)
-        assert code == 0 and added["plan_id"] == plan
-        assert [item["task_id"] for item in added["tasks"]] == [a, b]
-        updated = _queue(api, b)
-        assert updated.generation > old.generation
-        _error(await deliver_old, 409)
+            driver.ids = ("a", "b")
+            code, added = await api.plan_init("Inspect both items with updated scope", plan_id=plan)
+            assert code == 0 and added["plan_id"] == plan
+            assert [item["task_id"] for item in added["tasks"]] == [a, b]
+            updated = _queue(api, b)
+            assert updated.generation > old.generation
+        finally:
+            release.set()
+            refused = await asyncio.wait_for(sending if sending is not None else deliver_old, 2)
+        _error(refused, 409)
         assert not driver.starts
         assert await api.task_push(b) == 0 and driver.starts == [updated]
         record_result(api, updated, _formal("cancelled"))

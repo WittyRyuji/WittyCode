@@ -117,7 +117,7 @@ async def plan_init(api: FusionProtocol, goal: str, constraints: Any = None,
                 raise DomainError(409, f"Task {prior['id']} is still in flight")
             if prior["state"] not in ("completed", "failed", "cancelled"):
                 db.execute("""UPDATE dispatch SET phase='void'
-                              WHERE task=? AND generation=? AND phase='queued'""",
+                              WHERE task=? AND generation=? AND phase IN ('queued','reserved')""",
                            (prior["id"], prior["generation"]))
                 db.execute("UPDATE tasks SET state='cancelled', estimate=NULL WHERE id=?",
                            (prior["id"],))
