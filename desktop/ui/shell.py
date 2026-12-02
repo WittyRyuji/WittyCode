@@ -314,7 +314,7 @@ class QtPlatform:
     # ---- PDFs in the side panel
     def _pdf_reader(self) -> Any:
         if self._pdf is None:
-            from desktop.ui.pdfview import PdfReader  # (the whole PDF engine comes with it: only when a PDF is opened)
+            from desktop.ui.documents import PdfReader
 
             self._pdf = PdfReader()
         return self._pdf
@@ -326,9 +326,9 @@ class QtPlatform:
         return self._pdf_reader().page_image(path, page, width)
 
     def converted_picture(self, path: str) -> str:
-        from desktop.ui.imageview import picture_png
+        from desktop.ui.pictures import converted_picture
 
-        return picture_png(path)
+        return converted_picture(path)
 
     async def video_poster(self, path: str, width: int) -> dict[str, Any]:
         from desktop.ui.videoview import VideoView

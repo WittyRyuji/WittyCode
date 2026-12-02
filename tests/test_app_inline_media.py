@@ -12,7 +12,7 @@ import pytest
 
 from desktop.core import files
 from desktop.app_core import AppError
-from desktop.ui.imaging import gif_poster_png
+from desktop.ui.pictures import gif_poster_png
 from tests.app_support import ready_core
 
 

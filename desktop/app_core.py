@@ -3481,7 +3481,7 @@ class AppCore:
     async def _m_files_inlineImage(self, params: dict[str, Any]) -> dict[str, Any]:
         """Automatic reads always use the message's own project and the restricted media reader."""
 
-        from desktop.ui.imaging import gif_poster_png
+        from desktop.ui.pictures import gif_poster_png
 
         cid = params.get("id")
         if not isinstance(cid, str):

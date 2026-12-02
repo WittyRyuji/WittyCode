@@ -16,6 +16,7 @@ from typing import Any, Never
 
 from desktop.app_core import AppError
 from desktop.core.prompt.attachment import Attachment, Thumbnail
+from desktop.ui import pictures
 from desktop.core.files import InlineVideoSource
 from desktop.ui.service import Service
 
@@ -103,9 +104,7 @@ class ElectronPlatform:
     def thumbnail(self, attachment: Attachment) -> Thumbnail | None:
         """Make a bounded thumbnail for an admitted image."""
 
-        from desktop.ui.imaging import thumbnail
-
-        return thumbnail(attachment.data) if attachment.kind == "image" and attachment.data else None
+        return pictures.thumbnail(attachment.data) if attachment.kind == "image" and attachment.data else None
 
     def full_picture(self, attachment: Attachment) -> str | None:
         """Return image bytes, never a renderer-visible filesystem URL."""
@@ -118,15 +117,13 @@ class ElectronPlatform:
     def converted_picture(self, path: str) -> str:
         """Decode an image format Chromium cannot display directly."""
 
-        from desktop.ui.imageview import picture_png
-
-        return picture_png(path)
+        return pictures.converted_picture(path)
 
     def _pdf_reader(self) -> Any:
         """Reuse one reader for an open PDF instead of retaining every file."""
 
         if self._pdf is None:
-            from desktop.ui.pdfview import PdfReader
+            from desktop.ui.documents import PdfReader
 
             self._pdf = PdfReader()
         return self._pdf

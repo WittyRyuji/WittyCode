@@ -1,48 +1,41 @@
-"""The PDF pages of the side panel, drawn by the real QtPdf (a PDF written by Qt itself, offscreen)."""
+"""Render actual synthetic PDF pages without importing a window toolkit."""
 
 from __future__ import annotations
 
 import base64
+import io
 import os
+from pathlib import Path
 
 import pytest
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-pytest.importorskip("PySide6.QtPdf")
-
-from PySide6.QtCore import QMarginsF
-from PySide6.QtGui import QFont, QImage, QPageLayout, QPageSize, QPainter, QPdfWriter
+from PIL import Image
+from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, NameObject
 
 from desktop.core.files import FileProblem
-from desktop.ui.pdfview import MAX_PIXELS, MAX_WIDTH, MIN_WIDTH, PdfReader
+from desktop.ui.documents import MAX_PIXELS, MAX_WIDTH, MIN_WIDTH, PdfReader
 
 
-def write_pdf(path, pages: int, *, size: QPageSize.PageSizeId = QPageSize.PageSizeId.A4) -> None:
-    writer = QPdfWriter(str(path))
-    writer.setPageSize(QPageSize(size))
-    writer.setPageMargins(QMarginsF(0, 0, 0, 0), QPageLayout.Unit.Millimeter)
-    painter = QPainter(writer)
-    painter.setFont(QFont("Arial", 40))
+def write_pdf(path: Path, pages: int) -> None:
+    """Write deterministic A4 pages with visibly distinct vector graphics."""
+
+    writer = PdfWriter()
     for number in range(pages):
-        if number:
-            writer.newPage()
-        painter.drawText(400, 1200, f"PAGE {number + 1}")
-    painter.end()
+        page = writer.add_blank_page(width=595, height=842)
+        graphics = DecodedStreamObject()
+        graphics.set_data(f"0 0 0 rg {30 + number * 5} 400 160 30 re f\n".encode())
+        page[NameObject("/Contents")] = writer._add_object(graphics)
+    writer.write(path)
 
 
-def decode(url: str) -> QImage:
+def decode(url: str) -> Image.Image:
     assert url.startswith("data:image/png;base64,")
-    image = QImage.fromData(base64.b64decode(url.split(",", 1)[1]), "PNG")
-    assert not image.isNull()
-    return image
-
-
-def dark_pixels(image: QImage) -> int:
-    return sum(1 for y in range(0, image.height(), 3) for x in range(0, image.width(), 3) if image.pixelColor(x, y).lightness() < 128)
+    with Image.open(io.BytesIO(base64.b64decode(url.split(",", 1)[1]))) as image:
+        return image.convert("RGBA")
 
 
 @pytest.fixture
-def reader(qapp):
+def reader():
     found = PdfReader()
     yield found
     found.close()
@@ -50,29 +43,32 @@ def reader(qapp):
 
 def test_the_pages_have_the_sizes_of_the_document(tmp_path, reader):
     write_pdf(tmp_path / "a.pdf", 3)
-    sizes = reader.pages(str(tmp_path / "a.pdf"))
-    assert len(sizes) == 3
-    for width, height in sizes:
-        assert (round(width), round(height)) == (595, 842), "A4 in points"
+    assert reader.pages(str(tmp_path / "a.pdf")) == [(595, 842)] * 3
 
 
 def test_a_page_is_drawn_on_white_at_the_width_asked_for(tmp_path, reader):
     write_pdf(tmp_path / "a.pdf", 2)
     image = decode(reader.page_image(str(tmp_path / "a.pdf"), 0, 600))
-    assert image.width() == 600 and abs(image.height() - round(600 * 842 / 595)) <= 1
-    assert image.pixelColor(2, 2).name() == "#ffffff" and image.pixelColor(2, 2).alpha() == 255, "paper is white and opaque"
-    assert dark_pixels(image) > 20, "the text of the page is drawn"
+    assert image.width == 600 and abs(image.height - round(600 * 842 / 595)) <= 1
+    assert image.getpixel((2, 2)) == (255, 255, 255, 255)
+    assert image.convert("L").getextrema() == (0, 255), "the graphics on the page are drawn"
     other = decode(reader.page_image(str(tmp_path / "a.pdf"), 1, 600))
-    assert other.size() == image.size()
+    assert other.size == image.size and other.tobytes() != image.tobytes()
+    if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+        image.save(Path(evidence) / "pdf-preview-page.png")
 
 
 def test_the_width_is_kept_between_the_limits_and_the_pixels_under_the_ceiling(tmp_path, reader):
     write_pdf(tmp_path / "a.pdf", 1)
     path = str(tmp_path / "a.pdf")
-    assert decode(reader.page_image(path, 0, 10)).width() == MIN_WIDTH
-    assert decode(reader.page_image(path, 0, 100_000)).width() <= MAX_WIDTH
+    assert decode(reader.page_image(path, 0, 10)).width == MIN_WIDTH
     big = decode(reader.page_image(path, 0, 100_000))
-    assert big.width() * big.height() <= MAX_PIXELS
+    assert big.width <= MAX_WIDTH and big.width * big.height <= MAX_PIXELS
+    writer = PdfWriter()
+    writer.add_blank_page(width=1000, height=14_000)
+    writer.write(tmp_path / "poster.pdf")
+    poster = decode(reader.page_image(str(tmp_path / "poster.pdf"), 0, MAX_WIDTH))
+    assert poster.width < MAX_WIDTH and poster.width * poster.height <= MAX_PIXELS
 
 
 def test_a_page_that_is_not_there_and_a_file_that_is_not_a_pdf_are_sentences(tmp_path, reader):
@@ -90,13 +86,23 @@ def test_a_page_that_is_not_there_and_a_file_that_is_not_a_pdf_are_sentences(tmp
         reader.pages(str(tmp_path / "gone.pdf"))
 
 
+def test_pdf_password_is_reported_without_a_crash(tmp_path, reader):
+    writer = PdfWriter()
+    writer.add_blank_page(width=595, height=842)
+    writer.encrypt("synthetic fixture")
+    path = tmp_path / "encrypted.pdf"
+    writer.write(path)
+    with pytest.raises(FileProblem, match="有密码"):
+        reader.pages(str(path))
+
+
 def test_a_changed_file_is_read_again_and_an_open_one_can_still_be_replaced(tmp_path, reader):
     path = tmp_path / "a.pdf"
     write_pdf(path, 1)
     assert len(reader.pages(str(path))) == 1
-    write_pdf(path, 4)  # the document is read from memory: nothing holds the file on disk
+    write_pdf(path, 4)
     os.utime(path, ns=(1, path.stat().st_mtime_ns + 5_000_000_000))
-    assert len(reader.pages(str(path))) == 4, "the cached document is not used after the file changed"
+    assert len(reader.pages(str(path))) == 4
     path.unlink()
     assert not path.exists()
 

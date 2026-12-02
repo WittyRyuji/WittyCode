@@ -259,7 +259,8 @@ def test_public_clients_are_injected_into_the_release_copy_only(tmp_path, monkey
     (root / "config/agents/professors").mkdir(parents=True)
     (root / "config/agents/professors/coder.md").write_text("Synthetic expert", encoding="utf-8")
     (root / "desktop/ui").mkdir()
-    (root / "desktop/ui/service_entry.py").write_text("pass\n", encoding="utf-8")
+    for module in ("service_entry", "pictures", "documents"):
+        (root / f"desktop/ui/{module}.py").write_text("pass\n", encoding="utf-8")
     (root / "desktop/ui/app.py").write_text("legacy Qt entry", encoding="utf-8")
     monkeypatch.setattr(build_release, "ROOT", root)
     monkeypatch.setenv(connector_clients.CLIENT_ENV["github"], "demo-client")
@@ -270,8 +271,9 @@ def test_public_clients_are_injected_into_the_release_copy_only(tmp_path, monkey
     assert (target / "workspace/project.py").read_text(encoding="utf-8") == "pass\n"
     assert (target / "core/config.toml").read_bytes() == (root / "core/config.toml").read_bytes()
     assert (target / "config/agents/professors/coder.md").is_file()
-    assert (target / "desktop/ui/service_entry.py").is_file()
-    assert not (target / "desktop/ui/app.py").exists()
+    assert {p.name for p in (target / "desktop/ui").iterdir()} == {
+        "service_entry.py", "pictures.py", "documents.py",
+    }
     bundled = target / "desktop/core/connector-clients.json"
     assert json.loads(bundled.read_text(encoding="utf-8")) == {"github": "demo-client", "google-workspace": "demo.apps.googleusercontent.com"}
     assert not (root / "desktop/core/connector-clients.json").exists()

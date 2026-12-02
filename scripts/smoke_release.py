@@ -20,6 +20,36 @@ import threading
 from pathlib import Path
 from typing import Any
 
+_MEDIA_PROBE = """
+import sys
+from io import BytesIO
+from pathlib import Path
+from PIL import Image
+from pypdf import PdfWriter
+from desktop.core.prompt.attachment import Attachment
+from desktop.ui.electron_platform import ElectronPlatform
+from desktop.ui.service import Service
+
+folder = Path(sys.argv[1])
+platform = ElectronPlatform(Service(BytesIO()))
+try:
+    image = BytesIO()
+    Image.new('RGBA', (480, 240), (24, 42, 86, 144)).save(image, 'PNG')
+    thumb = platform.thumbnail(Attachment('image', 'sample.png', data=image.getvalue(), media_type='image/png'))
+    if not thumb or not thumb.uri.startswith('data:image/png;') or thumb.width != 320:
+        raise RuntimeError('Packaged image thumbnail did not preserve its expected size and alpha format')
+    file = folder / 'inventory.pdf'
+    writer = PdfWriter()
+    writer.add_blank_page(width=595, height=842)
+    writer.write(file)
+    if platform.pdf_pages(str(file)) != [(595, 842)]:
+        raise RuntimeError('Packaged PDF preview returned an unexpected page size')
+    if not platform.pdf_page(str(file), 0, 600).startswith('data:image/png;'):
+        raise RuntimeError('Packaged PDF preview did not return a PNG')
+finally:
+    platform.close()
+"""
+
 
 def smoke(folder: Path, profile: Path) -> None:
     """Open the bundled service, complete app.init and confirm normal EOF shutdown."""
@@ -40,6 +70,8 @@ def smoke(folder: Path, profile: Path) -> None:
         directory = profile / key.lower()
         directory.mkdir(exist_ok=True)
         environment[key] = str(directory)
+    subprocess.run([str(python), "-B", "-c", _MEDIA_PROBE, str(project)],
+                   cwd=folder, env=environment, timeout=20, check=True)
     with (profile / "service.log").open("w+b") as error_log:
         proc = subprocess.Popen(
             [str(python), "-B", "-m", "desktop.ui.service_entry", "--settings",
@@ -92,7 +124,7 @@ def main() -> int:
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="release-smoke-") as temporary:
         smoke(args.folder.resolve(), Path(temporary))
-    print("Packaged Electron files and embedded Python app.init / EOF: OK")
+    print("Packaged Electron files, PDF/image previews, and embedded Python app.init / EOF: OK")
     return 0
 
 

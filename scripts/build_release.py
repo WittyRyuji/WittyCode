@@ -22,7 +22,7 @@ PYTHON_VERSION = "3.11.9"
 EMBED_URL = f"https://www.python.org/ftp/python/{PYTHON_VERSION}/python-{PYTHON_VERSION}-embed-amd64.zip"
 EMBED_MD5 = "6d9aa08531d48fcc261ba667e2df17c4"
 """From https://www.python.org/downloads/release/python-3119/ (the embeddable package, 64-bit)."""
-RUNTIME_ROOTS = ("Pillow", "pypdf")
+RUNTIME_ROOTS = ("Pillow", "pypdf", "pypdfium2")
 
 
 def normalized(name: str) -> str:
@@ -99,7 +99,10 @@ def copy_app(target: Path) -> None:
 
     def exclude(folder: str, names: list[str]) -> set[str]:
         if Path(folder) == ROOT / "desktop" / "ui":
-            return set(names) - {"__init__.py", "electron_platform.py", "service.py", "service_entry.py"}
+            return set(names) - {
+                "__init__.py", "documents.py", "electron_platform.py", "pictures.py",
+                "service.py", "service_entry.py",
+            }
         if Path(folder) == ROOT / "desktop":
             return set(ignore(folder, names)) | {"__main__.py"}
         return set(ignore(folder, names))
