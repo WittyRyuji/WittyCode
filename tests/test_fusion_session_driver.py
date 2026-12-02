@@ -15,6 +15,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from desktop.core.fusion.job_store import Binding, JobStore
 from desktop.core.fusion.protocol import FusionProtocol
 from desktop.core.fusion.session_driver import PreparedOrder, SessionDriver
@@ -22,7 +24,7 @@ from desktop.core.fusion.task_push import capture
 from desktop.core.harness.runtime import Status
 from desktop.core.session.conversation import HarnessSession
 from desktop.core.session.turn_flow import ExecutionFacts
-from tests.fake_responses import cut, say, usage
+from tests.fake_responses import call, cut, say, usage
 from tests.fakes import until
 from tests.test_fusion_identity_runtime import _fusion
 from tests.test_fusion_v12_contract import _Driver, _error, _get_plan, _queue
@@ -115,6 +117,68 @@ def test_work_order_accepts_and_commits_a_real_harness_attempt_through_the_ledge
             assert [note["event"] for note in notifications].count("turn_ended") == 1
             assert await reopened.resume(0, plan) == 0 and not _get_plan(api, plan)["held"]
             assert len(fake.requests) == 1
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("grant", [(), ("inventory",), ("other",), ("inventory/../other",)])
+def test_work_order_uses_only_trusted_write_paths(tmp_path: Path, grant: tuple[str, ...]) -> None:
+    async def scenario() -> None:
+        async with _fusion(tmp_path) as (main, fake):
+            professor = "synthetic-expert"
+            child = HarnessSession(main.manager, main.project, requested_model="gpt-6.1-sol",
+                                   _fusion_parent=main, autonomy="full")
+            child.saved.origin = {"app": "fusion", "parent": main.session_id, "expert": professor}
+            main.manager.controllers.append(child)
+            await child.open_new()
+            await child._save_durable(required=True)
+            (main.project / "inventory").mkdir()
+            (main.project / "other").mkdir()
+
+            class Policy(_Driver):
+                async def draft(self, goal: str, constraints: Any) -> object:
+                    return {"tasks": [{"id": "a", "goal": goal, "paths": ["inventory"]}]}
+
+            def formal(facts: ExecutionFacts, status: Status) -> Mapping[str, Any]:
+                assert facts.committed and status[0] == 0
+                return {"outcome": "completed", "reason": "The session settled", "usage": {},
+                        "completed": [], "remaining": []}
+
+            async def prepare(
+                task: Mapping[str, Any], previous: Mapping[str, Any] | None,
+            ) -> PreparedOrder:
+                return PreparedOrder(professor, child, task["goal"], formal, write_paths=grant)
+
+            driver = SessionDriver(Policy(), prepare=prepare)
+            api = FusionProtocol(JobStore(tmp_path / "jobs.sqlite"), driver,
+                                 owner=main.session_id, user_turn="first")
+            code, proposal = await api.plan_init("Record inventory")
+            assert code == 0
+            task = proposal["tasks"][0]["task_id"]
+            _queue(api, task)
+            fake.script(
+                call("create_file", {"file_path": "other/sibling.txt", "content": "ungranted"},
+                     call_id="outside"),
+                call("create_file", {"file_path": "inventory/note.txt", "content": "recorded"},
+                     call_id="inside"),
+                call("shell", {"command": "Set-Content inventory/shell.txt 'not a scoped edit'"},
+                     call_id="shell"),
+                say("Done."),
+            )
+            if grant and grant != ("inventory",):
+                _error(await api.task_push(task), 409)
+                assert not fake.requests and child.execution is None
+                return
+            assert await api.task_push(task) == 0
+            await until(lambda: api.task_get_result(task, 0)[0] == 0)
+            assert not (main.project / "other" / "sibling.txt").exists()
+            assert (main.project / "inventory" / "note.txt").exists() is bool(grant)
+            assert not (main.project / "inventory" / "shell.txt").exists()
+            outputs = {item["call_id"]: item["output"] for item in child.saved.items
+                       if item.get("type") == "function_call_output"}
+            assert "outside frozen" in outputs["outside"].lower()
+            assert "read-only" in outputs["shell"].lower()
+            assert len(fake.requests) == 4
 
     asyncio.run(scenario())
 

@@ -48,6 +48,11 @@ CREATE TABLE IF NOT EXISTS delivery_bindings (
     PRIMARY KEY(task, generation),
     FOREIGN KEY(task, generation) REFERENCES dispatch(task, generation)
 );
+CREATE TABLE IF NOT EXISTS delivery_writes (
+    task TEXT NOT NULL, generation INTEGER NOT NULL, path TEXT NOT NULL,
+    PRIMARY KEY(task, generation, path),
+    FOREIGN KEY(task, generation) REFERENCES dispatch(task, generation)
+);
 CREATE TABLE IF NOT EXISTS results (
     task TEXT NOT NULL REFERENCES tasks(id), run_turn INTEGER NOT NULL, facts TEXT NOT NULL,
     PRIMARY KEY(task, run_turn)

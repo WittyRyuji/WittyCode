@@ -89,6 +89,7 @@ class HarnessTools:
         self.identity_tools: frozenset[str] | None = None
         self.read_only_brief = False
         self.frozen_paths: tuple[str, ...] | None = None
+        self.read_only_commands = False
         self.record_reader: Callable[[str], Awaitable[Outcome]] | None = None
         self.journal_reader: Callable[[Mapping[str, Any]], Awaitable[Outcome]] | None = None
         self.report_submitter: Callable[[Mapping[str, Any]], Outcome] | None = None
@@ -254,12 +255,17 @@ class HarnessTools:
             mcp = self._mcp.get(call.name)
             if mcp and not (getattr(mcp[0], 'trusted_annotations', False) and mcp[1].read_only):
                 return Verdict(DENY, 'This server tool cannot establish the frozen write scope.')
-        spec = self.registry.get(call.name) if self.read_only_brief else None
-        if spec is not None and spec.kind == "exec":
-            verdict = self._planned(spec, call)
-            if verdict.verdict != ALLOW:
-                return Verdict(DENY, READ_ONLY_REFUSAL if verdict.reason == PLAN_REFUSAL else f"{READ_ONLY_REFUSAL} {verdict.reason}")
-            return verdict
+        if self.read_only_brief or self.read_only_commands:
+            spec = self.registry.get(call.name)
+            if spec is not None and spec.kind == "exec":
+                verdict = self._planned(spec, call)
+                if verdict.verdict != ALLOW:
+                    reason = READ_ONLY_REFUSAL
+                    if verdict.reason != PLAN_REFUSAL:
+                        reason += f" {verdict.reason}"
+                    return Verdict(DENY, reason)
+                if not self.read_only_commands:
+                    return verdict  # Work orders still check live grants.
         return None
 
     def _intent_check(self, call: Call) -> str:

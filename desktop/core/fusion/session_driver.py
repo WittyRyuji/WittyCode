@@ -15,11 +15,12 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from desktop.core.fusion.authorize import resolve_write_paths
 from desktop.core.fusion.job_store import Binding, DomainError, Observation, Ticket, WorkPolicy
 from desktop.core.fusion.task_push import Delivery, StartRefused
 from desktop.core.harness.runtime import RunHandle, Status
 from desktop.core.hooks import PromptContext
-from desktop.core.session.state import PLAN
+from desktop.core.session.state import PLAN, SessionState
 
 if TYPE_CHECKING:
     from desktop.core.session.conversation import HarnessSession
@@ -34,6 +35,27 @@ class PreparedOrder:
     session: HarnessSession
     packet: str
     formal: Callable[[ExecutionFacts, Status], Mapping[str, Any]]
+    # Derived by trusted preparation from an existing grant, never copied from a plan proposal.
+    write_paths: tuple[str, ...] = ()
+
+
+def _main_for(delivery: Delivery, work: PreparedOrder) -> HarnessSession:
+    """Reject stale or mismatched experts before opening the delivery fence."""
+
+    child = work.session
+    parent = child._fusion_parent
+    origin = child.saved.origin
+    if (
+        parent is None or parent is child or parent.session_id != delivery.owner
+        or child.project != parent.project or child.manager is not parent.manager
+        or child.state is not SessionState.READY
+        or parent._close_requested or child._close_requested
+        or child._fusion is not None or (parent._turn_mode or parent.mode) == PLAN
+        or child.mode != "auto" or origin.get("app") != "fusion"
+        or origin.get("parent") != delivery.owner or origin.get("expert") != work.professor_id
+    ):
+        raise StartRefused(409, "The prepared expert is not available to this Main session")
+    return parent
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,22 +99,26 @@ class SessionDriver:
     async def start(self, delivery: Delivery, task: Mapping[str, Any]) -> Binding:
         """Tie the native acknowledgement to this exact persistent enqueue generation."""
 
+        requested = tuple(task["paths"])
         work = await self._prepare(task, delivery.previous())
         child = work.session
-        parent = child._fusion_parent
-        origin = child.saved.origin
-        if (
-            parent is None or parent is child or parent.session_id != delivery.owner
-            or child.project != parent.project or child.manager is not parent.manager
-            or child._fusion is not None or (parent._turn_mode or parent.mode) == PLAN
-            or child.mode != "auto" or origin.get("app") != "fusion"
-            or origin.get("parent") != delivery.owner or origin.get("expert") != work.professor_id
-        ):
-            raise StartRefused(409, "The prepared expert does not belong to the Main session")
+        parent = _main_for(delivery, work)
+        parent_tools = await parent._ensure_tools()
+        tools = await child._ensure_tools()
+        if _main_for(delivery, work) is not parent:
+            raise StartRefused(409, "The expert's Main session changed during setup")
+        project = parent.project.resolve(strict=True)
+        proposed = resolve_write_paths(project, requested)
+        writes = resolve_write_paths(project, work.write_paths)
+        if any(not any(path.is_relative_to(root) for root in proposed) for path in writes):
+            raise StartRefused(409, "The authorized write paths exceed the proposed task scope")
         binding = Binding(work.professor_id, child.session_id)
-        budget = delivery.begin(binding)
-        if "steps" in budget:
-            child._fusion_step_limit = budget["steps"]
+        budget = delivery.begin(binding, writes=writes)
+        tools.permission_parent = parent_tools
+        tools.frozen_paths = tuple(path.relative_to(project).as_posix() for path in writes)
+        tools.read_only_commands = True
+        tools.runner_shell = False
+        child._fusion_step_limit = budget.get("steps")
         if not child.send_prompt(work.packet, packed_context=True, packed_hooks=PromptContext(),
                                  on_provider_accept=lambda: delivery.accept(binding)):
             raise StartRefused(409, "The expert session did not submit the work-order prompt")

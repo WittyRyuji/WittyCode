@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 from collections.abc import Mapping
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from desktop.core.fusion.authorize import verify
@@ -62,6 +63,22 @@ def _check_binding(task: sqlite3.Row, binding: Binding) -> None:
         raise DomainError(409, "The adapter could not confirm the existing expert and session")
 
 
+def _lease_writes(db: sqlite3.Connection, ticket: Ticket, writes: tuple[Path, ...]) -> None:
+    """Exclude overlapping active writers in this ledger, even after process restart."""
+
+    if not writes:
+        return
+    rows = db.execute("""SELECT w.path FROM delivery_writes w JOIN dispatch d
+                         ON d.task=w.task AND d.generation=w.generation
+                         WHERE d.phase IN ('claimed','started')""")
+    for row in rows:
+        active = Path(row[0])
+        if any(path.is_relative_to(active) or active.is_relative_to(path) for path in writes):
+            raise DomainError(409, "A different delivery still owns an overlapping write path")
+    db.executemany("INSERT INTO delivery_writes(task,generation,path) VALUES(?,?,?)",
+                   ((ticket.task, ticket.generation, str(path)) for path in writes))
+
+
 class Delivery:
     """Bind a single durable claim to the transport boundary and formal result writer."""
 
@@ -88,8 +105,8 @@ class Delivery:
                 raise DomainError(409, "The enqueue batch no longer owns this task")
             return latest_result(db, ticket.task)
 
-    def begin(self, binding: Binding) -> dict[str, int]:
-        """Commit the delivery fence and return its authorized resource estimate."""
+    def begin(self, binding: Binding, *, writes: tuple[Path, ...] = ()) -> dict[str, int]:
+        """Fence the exact adapter binding and its canonical absolute write paths."""
 
         api, ticket = self._api, self.ticket
         with api.store.transaction(write=True) as db:
@@ -112,6 +129,7 @@ class Delivery:
                 "INSERT INTO delivery_bindings(task,generation,professor,session) VALUES(?,?,?,?)",
                 (ticket.task, ticket.generation, binding.professor_id, binding.session_id),
             )
+            _lease_writes(db, ticket, writes)
             db.execute("UPDATE dispatch SET phase='claimed' WHERE task=? AND generation=?",
                        (ticket.task, ticket.generation))
         return estimate

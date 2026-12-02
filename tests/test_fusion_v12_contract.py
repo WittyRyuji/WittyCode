@@ -265,6 +265,44 @@ def test_late_start_receipt_cannot_confirm_a_different_binding_after_reconciliat
     asyncio.run(scenario())
 
 
+def test_overlapping_write_leases_survive_reopen_until_the_original_delivery_settles(
+    tmp_path: Path,
+) -> None:
+    async def scenario() -> None:
+        root = tmp_path.resolve()
+        ledger = root / "ledger.sqlite"
+
+        class Writer(_Driver):
+            async def start(self, delivery: Delivery, task: dict[str, Any]) -> Binding:
+                ticket = delivery.ticket
+                binding = Binding("demo-expert", f"demo-{ticket.task}")
+                delivery.begin(binding, writes=(scopes[ticket.task],))
+                self.starts.append(ticket)
+                return binding
+
+        driver = Writer()
+        left = _api(ledger, driver)
+        _, a, _ = await _plan(left)
+        first = _queue(left, a)
+        scopes = {a: root / "inventory"}
+        assert await left.task_push(a) == 0
+
+        reopened = FusionProtocol(JobStore(ledger), driver, owner="other-main", user_turn="first")
+        _, b, c = await _plan(reopened)
+        second, separate = _queue(reopened, b), _queue(reopened, c)
+        scopes.update({b: root / "inventory" / "item", c: root / "inventory-other"})
+        _error(await reopened.task_push(b), 409)
+        assert driver.starts == [first]
+        assert reopened.task_get_result(b, 0)[0] == 404
+        assert await reopened.task_push(c) == 0
+        assert record_result(left, first, _formal("completed")) == 0
+        retry = _queue(reopened, b)
+        assert retry.generation > second.generation
+        assert await reopened.task_push(b) == 0 and driver.starts == [first, separate, retry]
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize("acknowledged", [False, True])
 def test_cancelling_the_push_waiter_holds_only_an_unconfirmed_delivery(
     tmp_path: Path, *, acknowledged: bool,
