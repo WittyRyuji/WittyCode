@@ -1,32 +1,32 @@
-"""Real Qt WebEngine/QWebChannel regression, with generated media and a loopback fake model."""
+"""Drive Chromium's real image and video decoders with synthetic media and model replies."""
 from __future__ import annotations
 
 import asyncio
 import json
 import os
+from io import BytesIO
 from pathlib import Path
+from shutil import copyfile
+from typing import Any
 
 import pytest
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QColor, QImage, QPainter
-from PySide6.QtMultimedia import QMediaPlayer
-from PySide6.QtTest import QTest
+from PIL import Image, ImageDraw
 
-from tests.e2e_support import open_rig
+from tests.e2e_models import Model, new_conversation
+from tests.electron_support import Rig, open_rig, run
 from tests.fake_responses import call, say
-from tests.test_app_e2e import Model, new_conversation
-from tests.test_app_inline_media import gif, png
-from tests.test_videoview import make_clip
-from tests.ui_support import outside_task, run, wait_for
+from tests.test_app_inline_media import BMFF, gif, png
+from tests.ui_support import wait_for
 
 pytestmark = pytest.mark.ui
+_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
 
-def record_file_calls(rig, monkeypatch):
+def record_file_calls(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict[str, Any]]]:
     original = rig.core.call
-    calls = []
+    calls: list[tuple[str, dict[str, Any]]] = []
 
-    async def record(method, params=None):
+    async def record(method: str, params: dict[str, Any] | None = None) -> Any:
         if method.startswith("files.") or method == "shell.openExternal":
             calls.append((method, dict(params or {})))
         return await original(method, params)
@@ -35,13 +35,15 @@ def record_file_calls(rig, monkeypatch):
     return calls
 
 
-async def natural_width(rig, selector, width):
+async def natural_width(rig: Rig, selector: str, width: int) -> None:
     await wait_for(lambda: rig.js(f"document.querySelector({json.dumps(selector)})?.naturalWidth === {width}"),
                    10, f"{selector} decoded at {width}px")
 
 
-def test_inline_images_and_missing_refs_use_the_message_project(qapp, loop, tmp_path, monkeypatch):
-    async def scenario():
+def test_inline_images_and_missing_refs_use_the_message_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def scenario() -> None:
         rig = await open_rig(tmp_path, size=(1450, 900))
         try:
             calls = record_file_calls(rig, monkeypatch)
@@ -116,11 +118,11 @@ def test_inline_images_and_missing_refs_use_the_message_project(qapp, loop, tmp_
             await natural_width(rig, ".inline-picture img[alt='PNG']", 1200)
         finally:
             await rig.finish()
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_plan_markdown_does_not_auto_load_media(qapp, loop, tmp_path, monkeypatch):
-    async def scenario():
+def test_plan_markdown_does_not_auto_load_media(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def scenario() -> None:
         rig = await open_rig(tmp_path)
         try:
             calls = record_file_calls(rig, monkeypatch)
@@ -136,41 +138,40 @@ def test_plan_markdown_does_not_auto_load_media(qapp, loop, tmp_path, monkeypatc
             assert calls == []
         finally:
             await rig.finish()
-    run(loop, scenario())
+    run(scenario())
 
 
-async def painted_media(rig, expected, filename=None):
+async def painted_media(rig: Rig, expected: dict[str, tuple[int, int, int]], filename: str = "") -> None:
     selectors = json.dumps(list(expected))
-    raw = await rig.js(f"""JSON.stringify({selectors}.map(selector => {{
+    points = await rig.js(f"""{selectors}.map(selector => {{
         const r = document.querySelector(selector).getBoundingClientRect();
         return [r.x + r.width * 0.2, r.y + r.height / 2];
-    }}))""")
-    points = json.loads(raw)
-    zoom = rig.window.view.zoomFactor()
+    }})""")
+    width = await rig.js("innerWidth")
     evidence = os.environ.get("WITTYCODE_TEST_EVIDENCE")
 
-    def painted():
-        shot = rig.window.view.grab()
-        image = shot.toImage()
-        scale = zoom * shot.devicePixelRatio()
+    async def painted() -> bool:
+        shot = await rig.capture_png()
+        with Image.open(BytesIO(shot)) as png_image:
+            image = png_image.convert("RGB")
+        scale = image.width / width
         for (x, y), target in zip(points, expected.values(), strict=True):
             x, y = round(x * scale), round(y * scale)
-            if not image.valid(x, y):
+            if not (0 <= x < image.width and 0 <= y < image.height):
                 return False
-            got = image.pixelColor(x, y).getRgb()[:3]
-            if max(abs(actual - wanted) for actual, wanted in zip(got, target)) > 24:
+            got = image.getpixel((x, y))
+            if max(abs(actual - wanted) for actual, wanted in zip(got, target, strict=True)) > 24:
                 return False
         if filename and evidence:
-            assert shot.save(str(Path(evidence) / filename))
+            (Path(evidence) / filename).write_bytes(shot)
         return True
 
-    # QWebEngine can update the DOM before its offscreen compositor presents the frame.
     await wait_for(painted, 5, f"{list(expected)} showing the expected pixels")
 
 
 @pytest.mark.parametrize("activation", ["mouse", "keyboard"])
-def test_gif_is_a_centered_still_until_started_then_removes_play_button(qapp, loop, tmp_path, activation):
-    async def scenario():
+def test_gif_is_a_centered_still_until_started_then_removes_play_button(tmp_path: Path, activation: str) -> None:
+    async def scenario() -> None:
         rig = await open_rig(tmp_path, size=(1320, 900))
         image, button = ".inline-gif img", ".inline-gif-toggle"
         first, second = (36, 156, 146), (224, 112, 55)
@@ -228,15 +229,17 @@ def test_gif_is_a_centered_still_until_started_then_removes_play_button(qapp, lo
             assert await rig.js("document.querySelector('.filepanel img').src") == animation
         finally:
             await rig.finish()
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_offscreen_video_loads_on_scroll_without_interrupting_sidebar(qapp, loop, tmp_path, monkeypatch):
-    async def scenario():
+def test_offscreen_video_loads_on_scroll_without_interrupting_sidebar(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def scenario() -> None:
         rig = await open_rig(tmp_path, size=(1350, 900))
         try:
             calls = record_file_calls(rig, monkeypatch)
-            await make_clip(rig.project / "on-scroll.mp4")
+            copyfile(_FIXTURES / "inline-colors-1.mp4", rig.project / "on-scroll.mp4")
             model = await new_conversation(rig)
             # Keep the middle embed outside the viewport whether the transcript starts at the top or the bottom.
             spacer = "\n\n".join(f"Spacer paragraph {i}." for i in range(40))
@@ -247,60 +250,59 @@ def test_offscreen_video_loads_on_scroll_without_interrupting_sidebar(qapp, loop
             assert not any(m == "files.inlineVideoPoster" for m, _ in calls)
 
             await rig.click(".text-block code.pathref")
-            await natural_width(rig, ".filepanel .fp-video-stage img", 64)
-            playing = rig.window.platform._video
+            await wait_for(lambda: rig.js("document.querySelector('.filepanel video')?.videoWidth === 192"))
             lease = rig.core._video_preview
-            playing.player.setPlaybackRate(0.25)
+            await rig.js("window.playingSidebar = document.querySelector('.filepanel video'); playingSidebar.playbackRate = 0.25")
             await rig.click(".filepanel .fp-video-play")
             await rig.wait_for(".filepanel .fp-video-play[aria-label='暂停']", 1)
             await rig.js("document.querySelector('.inline-video').scrollIntoView({block: 'center'})")
-            await natural_width(rig, ".inline-video .fp-video-stage img", 64)
+            await natural_width(rig, ".inline-video .fp-video-stage img", 192)
             await rig.wait_for(".inline-video .fp-video-play[aria-label='播放']", 1)
-            assert rig.core._video_preview == lease and rig.window.platform._video is playing
-            assert playing.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+            assert rig.core._video_preview == lease and lease is not None
+            assert await rig.js("playingSidebar === document.querySelector('.filepanel video') && !playingSidebar.paused")
             assert [p["path"] for m, p in calls if m == "files.inlineVideoPoster"] == ["on-scroll.mp4"]
         finally:
             await rig.finish()
-    run(loop, scenario())
+    run(scenario())
 
 
-async def drag_progress(rig, selector, fraction):
-    assert await rig._center(selector, 0) is not None  # scroll the input into the real viewport
-    raw = await rig.js(f"""(() => {{
+async def drag_progress(rig: Rig, selector: str, fraction: float) -> None:
+    await rig.center(selector)  # Scroll the input into the real viewport.
+    start, finish, y = await rig.js(f"""(() => {{
         const el = document.querySelector({json.dumps(selector)}), r = el.getBoundingClientRect();
         const track = r.width - 16;
-        return JSON.stringify([r.left + 8 + track * (el.valueAsNumber / Number(el.max)),
-                               r.left + 8 + track * {fraction}, r.top + r.height / 2]);
+        return [r.left + 8 + track * (el.valueAsNumber / Number(el.max)),
+                r.left + 8 + track * {fraction}, r.top + r.height / 2];
     }})()""")
-    start, finish, y = json.loads(raw)
-    zoom = rig.window.view.zoomFactor()
-    first, last = [QPoint(round(x * zoom), round(y * zoom)) for x in (start, finish)]
-    widget = rig._target()
-    await outside_task(lambda: QTest.mousePress(widget, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, first))
-    await outside_task(lambda: QTest.mouseMove(widget, last))
-    await outside_task(lambda: QTest.mouseRelease(widget, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, last))
+    await rig.mouse("mouseMoved", (start, y))
+    await rig.mouse("mousePressed", (start, y), button="left", buttons=1, clicks=1)
+    await rig.mouse("mouseMoved", (finish, y), button="left", buttons=1)
+    await rig.mouse("mouseReleased", (finish, y), button="left", clicks=1)
 
 
 def make_preview_chart(path: Path) -> None:
-    image = QImage(384, 144, QImage.Format.Format_RGB32)
-    image.fill(QColor("#162635"))
-    with QPainter(image) as painter:
-        for y in (32, 55, 78, 101, 124):
-            painter.fillRect(20, y, 344, 1, QColor("#3b5369"))
-        for i, height in enumerate((24, 46, 35, 59, 50, 72, 62, 80)):
-            painter.fillRect(24 + i * 42, 124 - height, 30, height, QColor("#46d5ba" if i % 2 else "#65a9f8"))
-    assert image.save(str(path))
+    image = Image.new("RGB", (384, 144), "#162635")
+    painter = ImageDraw.Draw(image)
+    for y in (32, 55, 78, 101, 124):
+        painter.line((20, y, 363, y), fill="#3b5369")
+    for i, height in enumerate((24, 46, 35, 59, 50, 72, 62, 80)):
+        x = 24 + i * 42
+        painter.rectangle((x, 124 - height, x + 29, 123), fill="#46d5ba" if i % 2 else "#65a9f8")
+    image.save(path)
 
 
-def test_inline_mp4_plays_pauses_seeks_and_releases_its_decoder(qapp, loop, tmp_path, monkeypatch):
-    async def scenario():
+def test_inline_mp4_plays_pauses_seeks_and_releases_its_decoder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def scenario() -> None:
         rig = await open_rig(tmp_path, size=(1450, 1000))
         try:
             calls = record_file_calls(rig, monkeypatch)
             directory = rig.project / "outputs"
             directory.mkdir()
-            await make_clip(directory / "first.mp4", size=(192, 96))
-            await make_clip(directory / "second.mp4", (0xFF8452A8, 0xFF489064), size=(192, 96))
+            # One second each at 25 fps, with a different solid RGB color after the first 12 frames.
+            copyfile(_FIXTURES / "inline-colors-1.mp4", directory / "first.mp4")
+            copyfile(_FIXTURES / "inline-colors-2.mp4", directory / "second.mp4")
             make_preview_chart(directory / "signal.png")
             (rig.project / "notes.txt").write_text("This is still a text file.\n", encoding="utf-8")
             model = await new_conversation(rig)
@@ -322,7 +324,7 @@ def test_inline_mp4_plays_pauses_seeks_and_releases_its_decoder(qapp, loop, tmp_
                 await natural_width(rig, img, 192)
             await rig.wait_text(".inline-video .inline-media-error", "找不到")
             assert await rig.text(".text-block .img-link") == "Outside clip"
-            assert rig.core._video_preview is None and rig.window.platform._video is None
+            assert rig.core._video_preview is None and not await rig.exists("video")
             assert not any(m == "files.video" for m, _ in calls), "passive posters never acquire the playback lease"
             assert sorted(p["path"] for m, p in calls if m == "files.inlineVideoPoster") == [
                 "outputs/first.mp4", "outputs/missing.mp4", "outputs/second.mp4",
@@ -331,6 +333,7 @@ def test_inline_mp4_plays_pauses_seeks_and_releases_its_decoder(qapp, loop, tmp_
             assert poster.startswith("data:image/jpeg;base64,")
             assert await rig.js(f"!document.querySelector({json.dumps(slider)}).disabled")
             await rig.wait_for(".inline-video .fp-video-play[aria-label='播放']", 2)
+            assert not await rig.exists(".inline-video .fp-video-mute, .inline-video .fp-video-volume")
             assert not await rig.exists(".sidebar, .filepanel, .conversation-rail")
             assert await rig.js(f"""(() => {{
                 const reply = document.querySelector('.conversation-column .text-block');
@@ -345,59 +348,105 @@ def test_inline_mp4_plays_pauses_seeks_and_releases_its_decoder(qapp, loop, tmp_
             await rig.click(play)
             await rig.wait_for(f"{play}[aria-label='暂停']", 1)
             first_lease = rig.core._video_preview
-            first = rig.window.platform._video
-            assert first_lease[0] == cid and first is not None
-            await wait_for(lambda: first.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
-                           and first.player.position() > 100, 3, "first click plays and advances the MP4")
-            await rig.wait_for(f"{play}[aria-label='暂停']", 1)
+            assert first_lease is not None and first_lease[0] == cid
+            video_selector = f"{first_box} video"
+            first_key = await rig.js(f"""(() => {{
+                const video = window.firstVideo = document.querySelector({json.dumps(video_selector)});
+                video.playbackRate = 0.5;
+                return video.src.split('/').pop();
+            }})()""")
+            await wait_for(lambda: rig.js("!firstVideo.paused && firstVideo.currentTime > 0.1"),
+                           3, "first click plays and advances the MP4")
             await rig.click(play)
             await rig.wait_for(f"{play}[aria-label='播放']", 1)
-            assert first.player.playbackState() == QMediaPlayer.PlaybackState.PausedState
-            paused = first.player.position()
+            assert await rig.js("firstVideo.paused")
+            paused = await rig.js("firstVideo.currentTime")
             await asyncio.sleep(0.15)
-            assert first.player.position() == paused
+            assert await rig.js("firstVideo.currentTime") == paused
 
             await drag_progress(rig, slider, 0.78)
-            await wait_for(lambda: first.player.position() >= 650, 4, "Qt position after dragging the progress thumb")
-            await wait_for(lambda: rig.js(f"document.querySelector('{picture}').src !== {json.dumps(poster)}"),
-                           4, "a frame from the second half of the video")
-            assert first.player.playbackState() == QMediaPlayer.PlaybackState.PausedState
-            assert any(m == "files.video" and p["action"] == "seek" and p["position"] >= 650 for m, p in calls)
+            await wait_for(lambda: rig.js("!firstVideo.seeking && firstVideo.currentTime >= 0.65"),
+                           4, "Chromium position after dragging the progress thumb")
+            await painted_media(rig, {video_selector: (185, 122, 57)}, "inline-video-sought.png")
+            assert await rig.js("firstVideo.paused")
+            assert not await rig.exists(f"{first_box} .fp-video-mute, {first_box} .fp-video-volume")
 
             await rig.click_text(".text-block code.pathref", "notes.txt")
             await rig.wait_text(".fp-text", "still a text file")
-            assert rig.core._video_preview == first_lease and rig.window.platform._video is first
+            assert rig.core._video_preview == first_lease and await rig.js("firstVideo.isConnected")
             await rig.click(".filepanel [aria-label='关闭文件面板']")
             await rig.click(play_second)
             await rig.wait_for(f"{play_second}[aria-label='暂停']", 1)
-            assert rig.core._video_preview != first_lease and first._closed and first._source_fd is None
+            assert rig.core._video_preview != first_lease
+            assert not await rig.platform.video_files.call("media.describe", {"key": first_key})
+            assert await rig.js("!firstVideo.isConnected && !firstVideo.hasAttribute('src')")
             await rig.wait_for(f"{play}[aria-label='播放']", 1)
-            assert await rig.js(f"document.querySelector('{picture}').src") == poster
-            assert await rig.count(".inline-video .fp-video-stage img") == 2
+            assert await rig.js(f"document.querySelector({json.dumps(picture)}).src") == poster
+            await rig.wait_for(".inline-video .fp-video-stage img", 1)
+            assert await rig.count("video") == 1
 
-            # The same interactive decoder is shared with the pre-existing, explicitly opened file panel.
+            # Opening the file panel replaces the interactive decoder but not either poster.
             await rig.click_text(".text-block code.pathref", "outputs/second.mp4")
-            await natural_width(rig, ".filepanel .fp-video-stage img", 192)
-            assert await rig.count(".inline-video .fp-video-stage img") == 2
+            await wait_for(lambda: rig.js("document.querySelector('.filepanel video')?.videoWidth === 192"))
+            await rig.wait_for(".inline-video .fp-video-stage img", 2)
             assert await rig.count(".inline-video .fp-video-play[aria-label='播放']") == 2
+            assert await rig.count("video") == 1
             await rig.click(".filepanel [aria-label='关闭文件面板']")
-            await wait_for(lambda: rig.window.platform._video is None)
+            await wait_for(lambda: rig.core._video_preview is None)
+            await rig.wait_for("video", 0)
 
             await rig.click(play)
             await rig.wait_for(f"{play}[aria-label='暂停']", 1)
             await new_conversation(rig, tab_count=2)
-            await wait_for(lambda: rig.core._video_preview is None and rig.window.platform._video is None)
+            await wait_for(lambda: rig.core._video_preview is None)
+            await rig.wait_for("video", 0)
             await rig.click(".tab", 0)
             await rig.wait_for(".inline-video .fp-video-play[aria-label='播放']", 2)
-            assert rig.core._video_preview is None and rig.window.platform._video is None
+            assert rig.core._video_preview is None and not await rig.exists("video")
 
             opens = [p for m, p in calls if m == "files.video" and p["action"] == "open"]
             assert [p["path"] for p in opens if p.get("inline")] == [
                 "outputs/first.mp4", "outputs/second.mp4", "outputs/first.mp4",
             ]
-            assert len([p for m, p in calls if m == "files.video" and p["action"] == "play"]) == 3
+            assert all(p["action"] in {"open", "close"} for m, p in calls if m == "files.video")
             assert all(p["id"] == cid for p in opens)
             assert not any(m == "files.page" for m, _ in calls), "videos are never sent as file bytes"
         finally:
             await rig.finish()
-    run(loop, scenario())
+    run(scenario())
+
+
+def test_broken_video_reports_the_fallback_and_aac_controls_use_the_native_player(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        rig = await open_rig(tmp_path)
+        try:
+            (rig.project / "broken.mp4").write_bytes(BMFF)
+            copyfile(_FIXTURES / "video-colors.mp4", rig.project / "sound.mp4")
+            model = await new_conversation(rig)
+            model.next(say("![Broken clip](broken.mp4)\n\n`broken.mp4` and `sound.mp4`"), hold=False)
+            await rig.send("Show both video files")
+            await rig.wait_text(".inline-video .inline-media-error", "用默认程序打开")
+            assert rig.core._video_preview is None and not await rig.exists("video")
+            await rig.click_text(".text-block code.pathref", "broken.mp4")
+            await rig.wait_text(".filepanel .fp-error", "用默认程序打开")
+            await rig.wait_text(".filepanel .fp-error button", "用默认程序打开")
+            await wait_for(lambda: rig.core._video_preview is None)
+            await rig.click_text(".text-block code.pathref", "sound.mp4")
+            await wait_for(lambda: rig.js("document.querySelector('.filepanel video')?.videoWidth === 96"))
+            assert await rig.is_audio_muted()
+            await rig.click(".filepanel .fp-video-play")
+            await wait_for(lambda: rig.js("document.querySelector('.filepanel video').webkitAudioDecodedByteCount > 0"),
+                           5, "Chromium decoded AAC while the Electron window was muted")
+            await rig.click(".filepanel .fp-video-mute")
+            assert await rig.js("document.querySelector('.filepanel video').muted")
+            await rig.click(".filepanel .fp-video-volume")
+            await rig.press("Home")
+            assert await rig.js("document.querySelector('.filepanel video').volume === 0")
+            await rig.click(".filepanel .fp-video-mute")
+            assert not await rig.js("document.querySelector('.filepanel video').muted")
+            await rig.click(".filepanel [aria-label='关闭文件面板']")
+            await wait_for(lambda: rig.core._video_preview is None)
+            await rig.wait_for("video", 0)
+        finally:
+            await rig.finish()
+    run(scenario())

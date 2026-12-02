@@ -100,7 +100,10 @@ class Rig:
 
     async def _serve(self, service: Service) -> None:
         try:
-            await service.serve_frames(self._incoming.get, self.platform.with_media_reads(self.core.call), error_text)
+            async def dispatch(method: str, params: dict[str, Any]) -> Any:
+                return await self.core.call(method, params)
+
+            await service.serve_frames(self._incoming.get, self.platform.with_media_reads(dispatch), error_text)
         finally:
             try:
                 await self.core.shutdown()
@@ -183,7 +186,11 @@ class Rig:
         virtual = _KEYS.get(key, ord(key.upper()) if len(key) == 1 else 0)
         code = key if len(key) != 1 else f"Key{key.upper()}" if key.isalpha() else {" ": "Space", ",": "Comma"}.get(key, "")
         params = {"key": key, "code": code, "windowsVirtualKeyCode": virtual, "modifiers": modifiers}
-        await self._call("Input.dispatchKeyEvent", type="rawKeyDown", **params)
+        if key == "Enter" and not modifiers & 7:
+            # Buttons need Chromium's keypress/default action, not just a raw keydown.
+            await self._call("Input.dispatchKeyEvent", type="keyDown", text="\r", unmodifiedText="\r", **params)
+        else:
+            await self._call("Input.dispatchKeyEvent", type="rawKeyDown", **params)
         await self._call("Input.dispatchKeyEvent", type="keyUp", **params)
 
     async def send(self, text: str) -> None:
@@ -210,8 +217,11 @@ class Rig:
         await self._call("reload")
         await self.ready()
 
+    async def capture_png(self) -> bytes:
+        return base64.b64decode(await self._call("capture"))
+
     async def capture(self, path: Path) -> None:
-        path.write_bytes(base64.b64decode(await self._call("capture")))
+        path.write_bytes(await self.capture_png())
 
     async def shot(self, selector: str, path: Path) -> None:
         """Capture a rendered element after its finite animations settle."""

@@ -6,6 +6,8 @@ Fusion 固定路由的分支交接见 [handoff-fusion-dev.md](handoff-fusion-dev
 
 ## 当前状态
 
+- 2026-12-03（`newgate`，**累计迁到 Electron 真窗 22 个旧用例，新增 1 个媒体回归**）：`ffd27d3` 已提交提示音、侧栏拖动和运行中步数设置；本批把正文图片、GIF 和 MP4 测试换到真实 Chromium，校验滚动后才请求首帧、海报不抢播放、暂停时拖动进度能刷新画面、旧播放器及文件权限回收。实测损坏 MP4 给出默认程序入口、AAC 能解码且音量控制生效；修复无音轨视频误显示静音与音量。用两个小型合成片段替掉整机夹具的 Qt 编码器；原 Qt 解码单测尚未移除。[托管复测](../outputs/test-runs/wittycode-test-us3pd4bj/result.json) 78 过／1 跳（Windows 未授予创建符号链接权限），8 项管道和前端单测通过，清理 `done`；[拖动进度后的真窗截图](../outputs/test-runs/wittycode-test-us3pd4bj/inline-video-sought.png) 已看。下一步迁剪贴板、原生拖放与其余 Qt 用例，覆盖旧容器兼容性，移除 Qt 路径。Fusion V1.2 生产接线、267 项历史失败、最终安装 G9 仍阻断；无真实模型调用，未推送、未发布。
+
 - 2026-12-03（`newgate`，**已迁 16 个 Electron 真窗用例，Qt 退役仍未完成**）：`f46dd4f` 将历史、侧栏、Office、MathML 和 Harness 共 9 项换到生产 Electron 宿主、preload 和私有帧协议，修复 renderer reload 时早到的会话缓存事件丢失；[托管证据](../outputs/test-runs/wittycode-test-y53qxpgh/result.json) 的 23 项与 8 项管道测试通过。随后迁入窄／宽窗口侧栏拖动与键盘、运行中修改步数，以及 WAV／MP3 的预听和通知（选择器返回合成文件，Chromium 实际解码至结束，整窗静音）；[托管复跑](../outputs/test-runs/wittycode-test-yh971ij4/result.json) 30 项和 8 项管道测试通过，前端单测无失败，两次清理 `done`。下一步迁移仍走 Qt 的剪贴板、拖放、媒体及其余整机用例，删旧宿主与依赖；Fusion V1.2 还未接生产，历史 267 败未关闭，最终安装 G9 待重测。未调用真实模型、未推送。
 
 - 2026-12-03（`newgate`，**源码和安装包已用 Electron；Qt 整机覆盖和 Fusion 生产入口还未迁完**）：`1bbbace` 删除 Qt 图片／PDF 预览实现；`c17fdf6` 用 Chromium 接通 MP4 首帧、播放、暂停与进度，Python 只通过私有管道按范围读取已获准的文件，正文复制验证过的文件描述符，不按路径重开。`7c18994` 把 `python -m desktop`、`WittyCode.pyw` 切到同一个 Electron 主机；[源码启动验收](../outputs/test-runs/wittycode-test-niif00mw/result.json) 实开实关两个窗口，隔离验证默认设置只复制、不改旧文件，显式目录不迁入旧设置。源码启动相关 3 项单测及管道 8 项通过。

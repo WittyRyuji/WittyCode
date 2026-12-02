@@ -53,8 +53,13 @@ export async function prepareVideo(source: string, width: number,
       frame = canvas.toDataURL("image/jpeg", 0.85);
     }
     const duration = Number.isFinite(element.duration) ? Math.round(element.duration * 1000) : 0;
+    // Read the selected audio track without starting playback or retaining capture tracks.
+    const media = element as HTMLVideoElement & { captureStream?: () => MediaStream };
+    const captured = media.captureStream?.();
+    const hasAudio = captured ? captured.getAudioTracks().length > 0 : true;
+    captured?.getTracks().forEach(track => track.stop());
     const info = { duration, width: videoWidth, height: videoHeight, frame,
-      videoCodec: "", audioCodec: "", hasAudio: true, seekable: duration > 0 };
+      videoCodec: "", audioCodec: "", hasAudio, seekable: duration > 0 };
     if (poster) close();
     return { element, info, close };
   } catch {
