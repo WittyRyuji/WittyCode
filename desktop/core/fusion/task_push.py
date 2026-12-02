@@ -45,14 +45,16 @@ def commit_start(db: sqlite3.Connection, task: sqlite3.Row, ticket: Ticket,
     record = dispatch_of(db, ticket)
     if record is None:
         raise DomainError(409, "Dispatch ticket no longer exists")
+    # Reconciliation may have committed this ticket while its start acknowledgement was in flight.
+    # Only a matching receipt is idempotent; a conflict must hold the plan for reconciliation.
+    if (not isinstance(binding, Binding) or not binding.professor_id or not binding.session_id
+            or task["professor"] not in (None, binding.professor_id)
+            or task["session"] not in (None, binding.session_id)):
+        raise DomainError(409, "The adapter could not confirm the existing expert and session")
     if record["run_turn"] is not None:
         return record["run_turn"], False
     if task["generation"] != ticket.generation or record["phase"] != "claimed":
         raise DomainError(409, "An inactive enqueue generation cannot acquire a new task turn")
-    if (not isinstance(binding, Binding) or not binding.professor_id or not binding.session_id
-            or task["professor"] not in (None, binding.professor_id)
-            or task["session"] not in (None, binding.session_id)):
-        raise DomainError(409, "The adapter could not confirm the existing expert and session binding")
     run_turn = db.execute("SELECT COALESCE(MAX(run_turn),-1)+1 FROM dispatch WHERE task=?",
                           (ticket.task,)).fetchone()[0]
     db.execute("UPDATE dispatch SET phase='started', run_turn=? WHERE task=? AND generation=?",

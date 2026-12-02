@@ -96,10 +96,15 @@ async def plan_init(api: FusionProtocol, goal: str, constraints: Any = None,
                            {"deps": [ids[dep] for dep in spec["deps"]]})
             if name in old:
                 prior = old[name]
-                if prior["specification"] != facts:
-                    if prior["state"] != "planned":
+                # A withdrawn task that never ran may return in the same plan under its old id.
+                # A formally cancelled execution is history, not a new dispatch opportunity.
+                withdrawn = prior["state"] == "cancelled" and not db.execute(
+                    "SELECT 1 FROM dispatch WHERE task=? AND run_turn IS NOT NULL", (prior["id"],),
+                ).fetchone()
+                if withdrawn or prior["specification"] != facts:
+                    if not withdrawn and prior["state"] != "planned":
                         raise DomainError(409, f"Task {prior['id']} already has an execution binding")
-                    db.execute("UPDATE tasks SET specification=?, estimate=NULL WHERE id=?",
+                    db.execute("UPDATE tasks SET specification=?, state='planned', estimate=NULL WHERE id=?",
                                (facts, ids[name]))
             else:
                 db.execute("INSERT INTO tasks(id,plan,name,specification,state) VALUES(?,?,?,?,'planned')",
@@ -111,7 +116,11 @@ async def plan_init(api: FusionProtocol, goal: str, constraints: Any = None,
             ).fetchone():
                 raise DomainError(409, f"Task {prior['id']} is still in flight")
             if prior["state"] not in ("completed", "failed", "cancelled"):
-                db.execute("UPDATE tasks SET state='cancelled' WHERE id=?", (prior["id"],))
+                db.execute("""UPDATE dispatch SET phase='void'
+                              WHERE task=? AND generation=? AND phase='queued'""",
+                           (prior["id"], prior["generation"]))
+                db.execute("UPDATE tasks SET state='cancelled', estimate=NULL WHERE id=?",
+                           (prior["id"],))
         plan = plan_view(db, api.owner, plan_id)
         # Planned additions are visible immediately; only task_join may make them dispatchable.
     api._notice("plan_ready", plan_id)

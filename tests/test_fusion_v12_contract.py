@@ -226,6 +226,72 @@ def test_real_process_restart_never_replays_the_native_start(tmp_path, crash: st
     assert len(list(tmp_path.glob("native-*.json"))) == (2 if paused else 1)
 
 
+def test_late_start_receipt_cannot_confirm_a_different_binding_after_reconciliation(
+    tmp_path: Path,
+) -> None:
+    async def scenario() -> None:
+        delivered, release = asyncio.Event(), asyncio.Event()
+
+        class ConflictingDriver(_Driver):
+            async def start(self, ticket: Ticket, task: dict[str, Any]) -> Binding:
+                await super().start(ticket, task)
+                delivered.set()
+                await release.wait()
+                return Binding("demo-expert", "different-native-session")
+
+        driver = ConflictingDriver()
+        api = _api(tmp_path / "ledger.sqlite", driver)
+        plan, a, b = await _plan(api)
+        first = _queue(api, a)
+        _queue(api, b)
+        sending = asyncio.create_task(api.task_push(a))
+        try:
+            await asyncio.wait_for(delivered.wait(), 2)
+            assert await api.resume(0, plan) == 0
+        finally:
+            release.set()
+        _error(await sending, 409)
+        assert _get_plan(api, plan)["held"]
+        _error(await api.task_push(b), 409)
+        assert driver.starts == [first]
+        assert _get_plan(api, plan)["tasks"][0]["session_id"] == f"demo-{a}"
+
+    asyncio.run(scenario())
+
+
+def test_same_turn_replan_can_restore_an_unstarted_task_without_reviving_old_delivery(
+    tmp_path: Path,
+) -> None:
+    async def scenario() -> None:
+        driver = _Driver()
+        api = _api(tmp_path / "ledger.sqlite", driver)
+        plan, a, b = await _plan(api)
+        old = _queue(api, b)
+        deliver_old = api.task_push(b)
+
+        driver.ids = ("a",)
+        code, removed = await api.plan_init("Only inspect the first item", plan_id=plan)
+        assert code == 0 and removed["plan_id"] == plan
+        _error(api.task_join(b), 409)
+
+        driver.ids = ("a", "b")
+        code, added = await api.plan_init("Inspect both items with updated scope", plan_id=plan)
+        assert code == 0 and added["plan_id"] == plan
+        assert [item["task_id"] for item in added["tasks"]] == [a, b]
+        updated = _queue(api, b)
+        assert updated.generation > old.generation
+        _error(await deliver_old, 409)
+        assert not driver.starts
+        assert await api.task_push(b) == 0 and driver.starts == [updated]
+        record_result(api, updated, _formal("cancelled"))
+
+        # A formal cancellation is not ordinary replanning; its execution cannot be reused.
+        _error(await api.plan_init("Change an executed task", plan_id=plan), 409)
+        assert api.task_get_result(b, 0)[1]["outcome"] == "cancelled"
+
+    asyncio.run(scenario())
+
+
 def test_resume_rejects_stale_or_foreign_result_and_keeps_historical_turns(tmp_path) -> None:
     async def scenario() -> None:
         driver = _Driver()
