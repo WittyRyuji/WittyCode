@@ -157,7 +157,7 @@ def test_invalid_update_preserves_existing_files_and_invalid_manual_mapping_fail
 def test_chatgpt_plan_and_bedrock_do_not_gain_provider_specific_overrides():
     from dataclasses import replace
     from desktop.core.providers import BedrockSettings
-    from desktop.core.chatgpt.responses import build_request, user_message
+    from desktop.core.provider.openai.responses import build_request, user_message
 
     request = build_request(model="gpt-6.1-sol", instructions="", items=[user_message("Hi")], tools=[], reasoning="off")
     assert "wc_reasoning_effort" not in request and "reasoningArgs" not in request

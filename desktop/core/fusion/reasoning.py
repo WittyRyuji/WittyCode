@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from desktop.core.chatgpt.models import split_speed_model
+from desktop.core.provider.openai.models import split_speed_model
 from desktop.core.fusion.backends import backend_for
 
 

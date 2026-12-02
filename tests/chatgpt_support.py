@@ -8,10 +8,10 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from desktop.core.chatgpt.accounts import AccountRecord, AccountStore
-from desktop.core.chatgpt.engine import ChatGPTEngine
-from desktop.core.chatgpt.http import HttpClient
-from desktop.core.chatgpt.oauth import PLAN_SCOPE, Endpoints
+from desktop.core.provider.openai.accounts import AccountRecord, AccountStore
+from desktop.core.provider.openai.engine import ChatGPTEngine
+from desktop.core.provider.openai.http import HttpClient
+from desktop.core.provider.openai.oauth import PLAN_SCOPE, Endpoints
 from desktop.core.session.state import SessionState
 from desktop.setting.profile import AppSettings, default_settings_path
 from tests.fake_responses import FakeResponses

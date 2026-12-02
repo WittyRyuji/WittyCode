@@ -10,8 +10,8 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from desktop.core import session_title
-from desktop.core.chatgpt.errors import ChatGPTError, RequestNotSent
-from desktop.core.chatgpt.responses import CallBegun, CallDone, Finished, Started, TextDelta, TextDone, build_request, user_message
+from desktop.core.provider.openai.errors import ChatGPTError, RequestNotSent
+from desktop.core.provider.openai.responses import CallBegun, CallDone, Finished, Started, TextDelta, TextDone, build_request, user_message
 from desktop.core.fusion.backends import GUARDED
 from desktop.core.fusion.summary import seat_stream
 from desktop.core.fusion.registry import FusionError
@@ -20,7 +20,7 @@ from desktop.core.harness.diagnostics import MAX_RECORDS
 from desktop.core.usage import Tokens
 
 if TYPE_CHECKING:
-    from desktop.core.chatgpt.controller import ChatGPTController
+    from desktop.core.session.conversation import HarnessSession
 
 log = logging.getLogger(__name__)
 LEGACY_TIMEOUT = 12.0
@@ -42,7 +42,7 @@ class _FactoryCredentialSnapshot:
         raise TypeError("Factory title credentials cannot be serialized.")
 
 
-def source(controller: ChatGPTController, model: str) -> Any:
+def source(controller: HarnessSession, model: str) -> Any:
     """Only compare in memory; never persist an account or provider configuration with the title."""
     manager = controller.manager
     if model.startswith("factory:"):
@@ -60,7 +60,7 @@ def source(controller: ChatGPTController, model: str) -> Any:
     return manager.accounts.active_id()
 
 
-async def generate(controller: ChatGPTController, question: str, model: str, account: Any,
+async def generate(controller: HarnessSession, question: str, model: str, account: Any,
                    allowed: Callable[[], bool], *, draft: bool = False) -> str | None:
     fusion = controller._fusion
     origin = controller.saved.origin

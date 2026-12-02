@@ -5,7 +5,7 @@ import asyncio
 import json
 from pathlib import Path
 
-from desktop.core.chatgpt.errors import ChatGPTError
+from desktop.core.provider.openai.errors import ChatGPTError
 from desktop.core.context_envelope import wrap
 from desktop.core.handoff import Handoff, attachment_text, budget_for_window, clip_message, conversation_messages
 from desktop.core.harness import compact

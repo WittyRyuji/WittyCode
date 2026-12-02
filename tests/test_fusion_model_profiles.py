@@ -284,7 +284,7 @@ def test_frontiercode_download_is_bounded_and_not_redirected(monkeypatch):
 
 
 def test_frontiercode_is_read_only_at_plan_time_and_separate_from_rankings(tmp_path, monkeypatch):
-    from desktop.core.chatgpt.controller import ChatGPTController
+    from desktop.core.session.conversation import HarnessSession
     from desktop.core.fusion.registry import FusionRegistry, Policy
     from desktop.core.fusion.runtime import FusionRuntime
 
@@ -316,14 +316,14 @@ def test_frontiercode_is_read_only_at_plan_time_and_separate_from_rankings(tmp_p
         fusion = SimpleNamespace(registry=FusionRegistry(tmp_path, policy), unit_enabled=True, parent=parent)
         fusion.reasoning_for = FusionRuntime.reasoning_for.__get__(fusion)
         ctl = SimpleNamespace(_fusion=fusion, manager=manager)
-        ctl._frontiercode_reference = ChatGPTController._frontiercode_reference.__get__(ctl)
-        plan = await ChatGPTController._team_snapshot(ctl)
+        ctl._frontiercode_reference = HarnessSession._frontiercode_reference.__get__(ctl)
+        plan = await HarnessSession._team_snapshot(ctl)
         assert "submit_work_plan" in plan and "Cognition FrontierCode 2.0" in plan
         assert f"L2: {SWE} @ max — 41.3%, $4.44" in plan and "26.1%" not in plan
         assert "not used for automatic ranking" in plan and cognition_benchmark.URL in plan
         for effort, expected in (("medium", "26.1%, $0.77"), (None, None), ("high", None)):
             fusion.registry.policy = Policy(MODEL, (SWE,), MODEL, 0, reasoning={f"worker:{SWE}": effort} if effort else {})
-            plan = await ChatGPTController._team_snapshot(ctl)
+            plan = await HarnessSession._team_snapshot(ctl)
             if expected:
                 assert expected in plan
             else:

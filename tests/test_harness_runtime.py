@@ -35,7 +35,7 @@ def test_harness_does_not_import_specific_providers() -> None:
 
     core = Path(__file__).resolve().parents[1] / "desktop" / "core"
     prefixes = tuple(f"desktop.core.{part}" for part in (
-        "chatgpt", "devin", "factory", "factory_guard", "llm", "providers",
+        "chatgpt", "devin", "factory", "factory_guard", "llm", "providers", "provider.openai",
     ))
     for file in [*(core / "harness").glob("*.py"), *(core / "provider").glob("*.py")]:
         for node in ast.walk(ast.parse(file.read_bytes())):

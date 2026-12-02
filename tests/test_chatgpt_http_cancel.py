@@ -16,9 +16,9 @@ from collections.abc import Callable
 
 import pytest
 
-from desktop.core.chatgpt import http as http_module
-from desktop.core.chatgpt.errors import ChatGPTError
-from desktop.core.chatgpt.http import HttpClient
+from desktop.core.provider.openai import http as http_module
+from desktop.core.provider.openai.errors import ChatGPTError
+from desktop.core.provider.openai.http import HttpClient
 from tests.test_chatgpt_http import _Handler, client, server  # noqa: F401  (fixtures)
 
 URL = "http://stream.invalid/responses"

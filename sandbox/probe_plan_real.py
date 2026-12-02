@@ -11,8 +11,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from desktop.core.chatgpt.engine import ChatGPTEngine  # noqa: E402
-from desktop.core.chatgpt.responses import user_message  # noqa: E402
+from desktop.core.provider.openai.engine import ChatGPTEngine  # noqa: E402
+from desktop.core.provider.openai.responses import user_message  # noqa: E402
 from desktop.core.harness import compact  # noqa: E402
 from desktop.core.harness.store import SavedTurn, SessionStore  # noqa: E402
 from desktop.core.session_manager import SessionState  # noqa: E402

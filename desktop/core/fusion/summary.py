@@ -4,8 +4,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 import uuid
 
-from desktop.core.chatgpt.errors import ChatGPTError
-from desktop.core.chatgpt.responses import Finished, Started, TextDone, Usage
+from desktop.core.provider.openai.errors import ChatGPTError
+from desktop.core.provider.openai.responses import Finished, Started, TextDone, Usage
 from desktop.core.devin.items import prompt_blocks, stats_tokens
 from desktop.core.devin.models import current_value
 from desktop.core.devin.policy import CANCELLED

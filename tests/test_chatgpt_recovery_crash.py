@@ -17,7 +17,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from desktop.core.chatgpt import controller as controller_module
+from desktop.core.session import conversation as controller_module
 from desktop.core.harness import toolset
 from desktop.core.harness.runtime import DECLINED
 from desktop.core.harness.store import LOST

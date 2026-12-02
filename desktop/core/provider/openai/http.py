@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Any
 
-from desktop.core.chatgpt.errors import ChatGPTError, error_from_body
+from desktop.core.provider.openai.errors import ChatGPTError, error_from_body
 
 USER_AGENT = "WittyCode"
 DEFAULT_TIMEOUT = 30.0

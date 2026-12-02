@@ -40,12 +40,12 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, TypeVar
 
-from desktop.core.chatgpt import jwt
-from desktop.core.chatgpt.errors import REFRESH_TERMINAL_CODES, AuthError, ChatGPTError, error_from_body
-from desktop.core.chatgpt.http import HttpClient, HttpResponse
+from desktop.core.provider.openai import jwt
+from desktop.core.provider.openai.errors import REFRESH_TERMINAL_CODES, AuthError, ChatGPTError, error_from_body
+from desktop.core.provider.openai.http import HttpClient, HttpResponse
 
 if TYPE_CHECKING:
-    from desktop.core.chatgpt.accounts import AccountRecord, AccountStore
+    from desktop.core.provider.openai.accounts import AccountRecord, AccountStore
 
 log = logging.getLogger("desktop.chatgpt")
 
@@ -436,7 +436,7 @@ class SignIn:
         return _Callback(code=code, client_id=client_id, scopes=_scopes(params.get("scope")))
 
     async def _exchange(self, callback: _Callback, redirect_uri: str) -> AccountRecord:
-        from desktop.core.chatgpt.accounts import AccountRecord
+        from desktop.core.provider.openai.accounts import AccountRecord
 
         endpoints = self._endpoints
         started = self._clock()

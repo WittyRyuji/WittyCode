@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from desktop.core.chatgpt.models import FALLBACK_MODELS, ChatGPTModel, model_from_entry, models_from_entries, models_from_result
+from desktop.core.provider.openai.models import FALLBACK_MODELS, ChatGPTModel, model_from_entry, models_from_entries, models_from_result
 
 
 def entry(slug: str = "gpt-x", **more):

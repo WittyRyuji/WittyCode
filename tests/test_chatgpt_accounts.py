@@ -15,10 +15,10 @@ from datetime import datetime, timezone
 
 import pytest
 
-from desktop.core.chatgpt import accounts as accounts_module
-from desktop.core.chatgpt.accounts import AccountRecord, AccountStore, TokenProvider, sign_out
-from desktop.core.chatgpt.errors import AuthError, ChatGPTError, PlanNotEnabled
-from desktop.core.chatgpt.oauth import SCOPES
+from desktop.core.provider.openai import accounts as accounts_module
+from desktop.core.provider.openai.accounts import AccountRecord, AccountStore, TokenProvider, sign_out
+from desktop.core.provider.openai.errors import AuthError, ChatGPTError, PlanNotEnabled
+from desktop.core.provider.openai.oauth import SCOPES
 from tests.fake_openai_auth import HOST_ID, FakeOpenAIAuth, no_proxy_client, signed_in
 
 

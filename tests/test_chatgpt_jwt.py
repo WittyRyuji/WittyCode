@@ -7,8 +7,8 @@ import time
 
 import pytest
 
-from desktop.core.chatgpt import jwt
-from desktop.core.chatgpt.errors import AuthError
+from desktop.core.provider.openai import jwt
+from desktop.core.provider.openai.errors import AuthError
 from tests.fake_openai_auth import RsaKey, b64url, make_jwt, rsa_key, sign_hs256, sign_rs256, swap_payload, unsigned_jwt
 
 # RFC 7515 appendix A.2: a JWS signed with RS256 by another implementation, with its key (lines as printed there).

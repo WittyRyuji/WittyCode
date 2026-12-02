@@ -19,8 +19,8 @@ import logging
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from desktop.core.chatgpt.errors import ChatGPTError, RequestNotSent
-from desktop.core.chatgpt.responses import CallBegun, CallDone, Finished, Started, TextDelta, TextDone, build_request, user_message
+from desktop.core.provider.openai.errors import ChatGPTError, RequestNotSent
+from desktop.core.provider.openai.responses import CallBegun, CallDone, Finished, Started, TextDelta, TextDone, build_request, user_message
 from desktop.core.fusion.allocation import SEAT_ROLE
 from desktop.core.fusion.debate import STATUS_CONCLUDED, DebateError, DebateResult, run_debate
 from desktop.core.fusion.registry import FusionError
@@ -28,7 +28,7 @@ from desktop.core.harness import compact
 from desktop.core.harness.diagnostics import MAX_RECORDS
 
 if TYPE_CHECKING:
-    from desktop.core.chatgpt.controller import ChatGPTController
+    from desktop.core.session.conversation import HarnessSession
 
 log = logging.getLogger(__name__)
 SEAT_SECONDS = 120.0
@@ -54,7 +54,7 @@ _LEDGER_ISSUES = 8    # Remembered open-issue keys per entry.
 _LEDGER_TEXT = 400    # Stored issue keys and the declared topic stay short — never user input.
 
 
-def _ledger(controller: ChatGPTController) -> dict[str, dict[str, Any]]:
+def _ledger(controller: HarnessSession) -> dict[str, dict[str, Any]]:
     """The session's bounded durable ledger in ``saved.origin``: fingerprints and short fields only.
 
     Entries keyed ``u:<hash>`` belong to a real user request (its text is hashed, never stored); keyed ``t:<norm>``
@@ -82,7 +82,7 @@ def _ledger(controller: ChatGPTController) -> dict[str, dict[str, Any]]:
     return clean
 
 
-def _request_key(controller: ChatGPTController) -> str | None:
+def _request_key(controller: HarnessSession) -> str | None:
     """The trusted ledger key: a fingerprint of this turn's real user request — not of any model-chosen string."""
     block = getattr(getattr(controller, "_turn", None), "user_block", None)
     text = getattr(block, "text", None)
@@ -99,7 +99,7 @@ def _pending_key(entries: dict[str, dict[str, Any]]) -> str | None:
     return None
 
 
-def _turn_cache(controller: ChatGPTController) -> dict[str, DebateResult]:
+def _turn_cache(controller: HarnessSession) -> dict[str, DebateResult]:
     """Repeat declares inside one turn get the stored result; only the turn's id is kept, never the Turn."""
     state = getattr(controller, "_fusion_debate", None)
     turn_id = getattr(getattr(controller, "_turn", None), "id", None)
@@ -179,7 +179,7 @@ def parse_topic(args: Mapping[str, Any]) -> tuple[tuple[str, str, str, str] | No
     return (kind, intent, " ".join(topic.split()), next_step), ""
 
 
-async def discuss(controller: ChatGPTController, topic: str) -> DebateResult:
+async def discuss(controller: HarnessSession, topic: str) -> DebateResult:
     """Run the read-only L1–L2 debate for one declared complex topic and charge its real usage.
 
     Raises ``FusionError`` outside Fusion mode or without a usable seat model; a stopped controller, a seat that

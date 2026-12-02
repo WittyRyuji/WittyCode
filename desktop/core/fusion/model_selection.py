@@ -34,7 +34,7 @@ from functools import cmp_to_key
 import math
 from typing import Any
 
-from desktop.core.chatgpt.models import split_speed_model
+from desktop.core.provider.openai.models import split_speed_model
 from desktop.core.fusion.backends import backend_for
 
 SEATS = ("L1", "L2", "L3")

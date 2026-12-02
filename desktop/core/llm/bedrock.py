@@ -33,8 +33,8 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import quote
 
-from desktop.core.chatgpt.errors import ChatGPTError
-from desktop.core.chatgpt.responses import (
+from desktop.core.provider.openai.errors import ChatGPTError
+from desktop.core.provider.openai.responses import (
     CallBegun,
     CallDone,
     Event,

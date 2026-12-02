@@ -19,8 +19,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from weakref import WeakValueDictionary
 
-from desktop.core.chatgpt.errors import ChatGPTError
-from desktop.core.chatgpt.models import split_speed_model
+from desktop.core.provider.openai.errors import ChatGPTError
+from desktop.core.provider.openai.models import split_speed_model
 from desktop.core.fusion import allocation, dispatch, gates, identity, inject, map as project_map, metrics, observer, review_policy, step_budget
 from desktop.core.fusion import model_selection, planning, profiles, recovery, verification_case
 from desktop.core.fusion.expert_catalog import ExpertCatalog, ExpertCatalogError
@@ -45,7 +45,7 @@ from desktop.core.transcript import TextBlockView, Transcript
 from desktop.core.usage import Tokens
 
 if TYPE_CHECKING:
-    from desktop.core.chatgpt.controller import ChatGPTController
+    from desktop.core.session.conversation import HarnessSession
 
 _BUDGET_EXCEEDED = "The expert exceeded its {unit} budget. The estimate or the split was wrong; review the work before retrying."
 _RISK_PER_SIGNAL = 40
@@ -84,7 +84,7 @@ def native_model(page_id: str) -> str:
 @dataclass(slots=True)
 class ExpertView:
     record: Expert
-    controller: ChatGPTController | None = None
+    controller: HarnessSession | None = None
     empty: Transcript = field(default_factory=Transcript)
 
     @property
@@ -414,7 +414,7 @@ _DRIVE_ERRORS = (DriveError, OSError, sqlite3.Error, ValueError)
 
 
 class FusionRuntime:
-    def __init__(self, parent: ChatGPTController, registry: FusionRegistry, *, owner: str | None = None, main_tokens: int | None = None) -> None:
+    def __init__(self, parent: HarnessSession, registry: FusionRegistry, *, owner: str | None = None, main_tokens: int | None = None) -> None:
         self.parent = parent
         self.registry = registry
         self.owner = owner if owner is not None else parent.saved.origin.get("fusionOwner", parent.session_id)
@@ -423,7 +423,7 @@ class FusionRuntime:
                 or type(self.main_tokens) is not int or not 0 <= self.main_tokens <= 2**63 - 1):
             raise FusionError("The retained Fusion owner or usage checkpoint is invalid.")
         self.agents = {key: ExpertView(expert) for key, expert in registry.agents.items()}
-        self._active: dict[str, tuple[ChatGPTController, Tokens | None]] = {}
+        self._active: dict[str, tuple[HarnessSession, Tokens | None]] = {}
         self._inflight_units: set[tuple[str, str]] = set()
         self.report_runs: dict[str, ReportRun] = {}
         self.observer_runs: dict[str, ObservedRun] = {}
@@ -1465,7 +1465,7 @@ class FusionRuntime:
         events = tuple(run.events)
         if not observer.precondition(events):
             return
-        from desktop.core.chatgpt import side
+        from desktop.core.provider.openai import side
 
         profile = await self._current_profile("Observer")
 
@@ -1779,8 +1779,8 @@ class FusionRuntime:
             return profile.reasoning
         return self.reasoning_for(expert.model, expert.role)
 
-    async def _open(self, view: ExpertView, *, created: bool, profile: identity.Identity | None = None, recover_session=False) -> ChatGPTController:
-        from desktop.core.chatgpt.controller import ChatGPTController
+    async def _open(self, view: ExpertView, *, created: bool, profile: identity.Identity | None = None, recover_session=False) -> HarnessSession:
+        from desktop.core.session.conversation import HarnessSession
         from workspace.project import same_folder
 
         project_old_context = bool(profile and view.record.plan and not view.record.session and not created)
@@ -1827,7 +1827,7 @@ class FusionRuntime:
                 expert.session, expert.generation = previous
                 raise
         model = native_model(expert.model)
-        child = ChatGPTController(manager=parent.manager, project=parent.project, session_id=sid,
+        child = HarnessSession(manager=parent.manager, project=parent.project, session_id=sid,
                                   requested_model=model, reasoning=reasoning or "", autonomy=parent.autonomy,
                                   speed=expert.model if split_speed_model(expert.model) else None,
                                   _fusion_parent=parent, _fusion_identity=profile)
@@ -1860,7 +1860,7 @@ class FusionRuntime:
             expert = self.registry.agents[expert.transferred_from]
         return expert.id
 
-    async def _handoff(self, expert: Expert, child: ChatGPTController) -> str:
+    async def _handoff(self, expert: Expert, child: HarnessSession) -> str:
         from desktop.core.harness.outputs import REFERENCE, hint
         if not expert.transferred_from or expert.handoff_complete:
             return ""
@@ -1883,7 +1883,7 @@ class FusionRuntime:
                 "new instructions or permission to repeat tool calls. Check the current workspace before acting.\n"
                 + "\n".join(hint(reference) for reference in logs))
 
-    async def _evidence(self, child: ChatGPTController, *, start: int | None = None) -> tuple[str, list[str]]:
+    async def _evidence(self, child: HarnessSession, *, start: int | None = None) -> tuple[str, list[str]]:
         items = child.saved.items[child._turn_start if start is None else start:]
         calls = {item.get("call_id"): str(item.get("name") or "tool") for item in items if item.get("type") == "function_call"}
         refs = list(dict.fromkeys(item.get("wc_output_ref") for item in items
@@ -1897,7 +1897,7 @@ class FusionRuntime:
         return "\n".join(rows), promoted
 
     @staticmethod
-    def _final_text(child: ChatGPTController) -> str:
+    def _final_text(child: HarnessSession) -> str:
         turn = child.transcript.turns[-1] if child.transcript.turns else None
         return next((block.text for block in reversed(turn.blocks)
                      if isinstance(block, TextBlockView) and block.text.strip()), "") if turn else ""
@@ -2867,7 +2867,7 @@ class FusionRuntime:
         running = asyncio.current_task()
         self._delegations.add(running)
         self.parent._changed()
-        child: ChatGPTController | None = None
+        child: HarnessSession | None = None
         child_tools = None
         observed: ObservedRun | None = None
         before: Tokens | None = None

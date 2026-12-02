@@ -184,7 +184,7 @@ class FakeResponses:
                     return
                 if not self._authorized():
                     return
-                from desktop.core.chatgpt.responses import developer_message
+                from desktop.core.provider.openai.responses import developer_message
                 from desktop.core.session_title import FIRST_SYSTEM, SYSTEM
 
                 items = body.get("input")

@@ -24,7 +24,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from desktop.core.chatgpt.errors import AuthError
+from desktop.core.provider.openai.errors import AuthError
 
 MIN_RSA_BITS = 2048
 CLOCK_SKEW = 60.0

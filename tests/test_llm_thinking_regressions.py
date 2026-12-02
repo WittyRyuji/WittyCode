@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import pytest
 
-from desktop.core.chatgpt.responses import history_item
+from desktop.core.provider.openai.responses import history_item
 from desktop.core.llm.anthropic import anthropic_body, anthropic_messages, read_anthropic
 from desktop.core.llm.bedrock import converse_body, converse_messages, invoke_body
 from desktop.core.llm.wire import ANTHROPIC, Route
@@ -26,7 +26,7 @@ def test_modern_claude_uses_adaptive_thinking_in_every_adapter(model):
 @pytest.mark.parametrize("model", ["claude-opus-4-6", "claude-sonnet-4-6", "claude-mythos-preview"])
 @pytest.mark.parametrize("effort", ["minimal", "xhigh"])
 def test_unsupported_adaptive_effort_is_refused_instead_of_silently_changed(model, effort):
-    from desktop.core.chatgpt.errors import ChatGPTError
+    from desktop.core.provider.openai.errors import ChatGPTError
     request = {"input": [], "reasoning": {"effort": effort}}
     with pytest.raises(ChatGPTError, match=effort):
         anthropic_body(request, Route(ANTHROPIC, "https://example.com", model))
@@ -41,7 +41,7 @@ def test_the_direct_anthropic_route_preserves_explicit_enable_thinking():
 
 
 def test_off_survives_the_internal_request_but_is_not_sent_as_an_openai_parameter():
-    from desktop.core.chatgpt.responses import build_request
+    from desktop.core.provider.openai.responses import build_request
     from desktop.core.llm.responses_api import responses_body
     request = build_request(model="api:demo:model", instructions="", items=[], tools=[], reasoning="off")
     route = Route(ANTHROPIC, "https://example.com", "claude-opus-4-7", thinking=4096)
@@ -52,7 +52,7 @@ def test_off_survives_the_internal_request_but_is_not_sent_as_an_openai_paramete
 
 @pytest.mark.parametrize("model", ["claude-fable-5-2", "claude-mythos-preview", "claude-opus-5-5", "claude-sonnet-5-5"])
 def test_off_is_refused_locally_when_a_model_cannot_disable_thinking(model):
-    from desktop.core.chatgpt.errors import ChatGPTError
+    from desktop.core.provider.openai.errors import ChatGPTError
     request = {"input": [], "reasoning": {"effort": "off"}}
     with pytest.raises(ChatGPTError, match="low"):
         anthropic_body(request, Route(ANTHROPIC, "https://example.com", model))
@@ -74,7 +74,7 @@ def test_signature_only_thinking_survives_parse_history_and_both_replay_formats(
         {"type": "content_block_stop", "index": 0},
         {"type": "message_stop"},
     ]
-    from desktop.core.chatgpt.responses import ItemDone
+    from desktop.core.provider.openai.responses import ItemDone
     parsed = collect(read_anthropic(lines_of(events), route.origin))
     item = history_item(next(e.item for e in parsed if isinstance(e, ItemDone)))
     assert item["wc_signature"] == "demo-signature"

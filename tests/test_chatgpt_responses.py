@@ -8,10 +8,10 @@ import urllib.request
 
 import pytest
 
-from desktop.core.chatgpt.errors import ChatGPTError, friendly_failure
-from desktop.core.chatgpt.http import HttpClient
-from desktop.core.chatgpt.models import FALLBACK_MODELS, models_from_result
-from desktop.core.chatgpt.responses import (
+from desktop.core.provider.openai.errors import ChatGPTError, friendly_failure
+from desktop.core.provider.openai.http import HttpClient
+from desktop.core.provider.openai.models import FALLBACK_MODELS, models_from_result
+from desktop.core.provider.openai.responses import (
     CallBegun,
     CallDone,
     Finished,

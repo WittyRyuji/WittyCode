@@ -7,7 +7,7 @@ import pytest
 
 from desktop.app_core import AppError
 from desktop.core.cache import Cache
-from desktop.core.chatgpt.errors import ChatGPTError
+from desktop.core.provider.openai.errors import ChatGPTError
 from desktop.core.fusion.registry import Policy
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn, make_engine

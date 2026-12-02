@@ -3,7 +3,7 @@ import asyncio
 import base64
 import json
 
-from desktop.core.chatgpt.responses import call_output, for_responses, user_message
+from desktop.core.provider.openai.responses import call_output, for_responses, user_message
 from desktop.core.harness import compact
 from desktop.core.harness.history import EXPIRED_TOOL_IMAGES, NO_TOOL_IMAGES
 from desktop.core.harness.store import SavedSession, SavedTurn, SessionStore

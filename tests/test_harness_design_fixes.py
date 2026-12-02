@@ -8,8 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.core.chatgpt.errors import ChatGPTError
-from desktop.core.chatgpt.responses import Finished, ItemDone, Started, user_message, for_responses
+from desktop.core.provider.openai.errors import ChatGPTError
+from desktop.core.provider.openai.responses import Finished, ItemDone, Started, user_message, for_responses
 from desktop.core.harness import compact
 from desktop.core.harness.runtime import AgentLoop, Call, Observer
 from desktop.core.harness.mcp import McpTool
@@ -46,7 +46,7 @@ def test_loop_does_not_keep_orphan_reasoning(ending):
                 raise asyncio.CancelledError
             yield Finished(None)
         else:
-            from desktop.core.chatgpt.responses import TextDone
+            from desktop.core.provider.openai.responses import TextDone
             yield TextDone("a", "answer")
             yield ItemDone(answer())
             yield Finished(None)
@@ -163,7 +163,7 @@ def test_stop_hook_failure_does_not_fail_completed_turn(tmp_path):
 
 def test_controller_continues_partial_network_answer_with_a_new_request(tmp_path):
     async def go():
-        from desktop.core.chatgpt.responses import TextDelta, TextDone
+        from desktop.core.provider.openai.responses import TextDelta, TextDone
         requests = []
         async def stream(request):
             requests.append(copy.deepcopy(request))

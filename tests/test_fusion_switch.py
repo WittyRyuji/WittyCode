@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from desktop.app_core import AppCore, AppError
-from desktop.core.chatgpt.errors import ChatGPTError
+from desktop.core.provider.openai.errors import ChatGPTError
 from desktop.core.fusion.registry import Policy
 from desktop.core.session.archive import INDEX_NAME, SessionArchive
 from desktop.core.session.archive_io import ArchiveIOError

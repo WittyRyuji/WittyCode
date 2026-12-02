@@ -25,7 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from desktop.core.chatgpt.responses import CallDone, Finished, ReasoningDone, TextDone, build_request, user_message  # noqa: E402
+from desktop.core.provider.openai.responses import CallDone, Finished, ReasoningDone, TextDone, build_request, user_message  # noqa: E402
 from desktop.core.llm.backend import ApiBackend  # noqa: E402
 from desktop.core.providers import ProviderStore  # noqa: E402
 

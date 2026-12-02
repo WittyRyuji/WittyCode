@@ -41,11 +41,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from desktop.core.prompt.attachment import DEFAULT_PROMPT, IMAGE, PDF, TEXT, Attachment, sniff_image
-from desktop.core.chatgpt import history as saved_history
-from desktop.core.chatgpt.archive_binding import ArchiveBinding, PendingSnapshot
-from desktop.core.chatgpt.errors import AuthError, ChatGPTError, RequestNotSent, friendly_failure, is_transient
-from desktop.core.chatgpt.models import split_speed_model
-from desktop.core.chatgpt.responses import build_request, declare_tools
+from desktop.core.session import history as saved_history
+from desktop.core.session.archive_binding import ArchiveBinding, PendingSnapshot
+from desktop.core.provider.openai.errors import AuthError, ChatGPTError, RequestNotSent, friendly_failure, is_transient
+from desktop.core.provider.openai.models import split_speed_model
+from desktop.core.provider.openai.responses import build_request, declare_tools
 from desktop.core.provider.inference import CallBegun, CallDone, Event, Finished, Started, TextDone, Usage
 from desktop.core.engine_errors import EngineRpcError
 from desktop.core.engine_items import attachment_block
@@ -81,7 +81,7 @@ from desktop.core.transcript import (
 from desktop.core.usage import Tokens
 
 if TYPE_CHECKING:
-    from desktop.core.chatgpt.engine import ChatGPTEngine, TurnServiceTier
+    from desktop.core.provider.openai.engine import ChatGPTEngine, TurnServiceTier
     from desktop.core.fusion.identity import Identity
 
 log = logging.getLogger("desktop.chatgpt")
@@ -147,7 +147,7 @@ class _Checkpoint:
 
 
 @dataclass(eq=False)
-class ChatGPTController:
+class HarnessSession:
     """Owns one conversation: its transcript, the running turn and the pending approvals."""
 
     manager: ChatGPTEngine
@@ -213,7 +213,7 @@ class ChatGPTController:
     _tools: HarnessTools | None = None
     _context: ToolContext | None = None
     _pending: dict[str, asyncio.Future[Any]] = field(default_factory=dict)
-    _listeners: list[Callable[[ChatGPTController, str], None]] = field(default_factory=list)
+    _listeners: list[Callable[[HarnessSession, str], None]] = field(default_factory=list)
     _background: set[asyncio.Task[Any]] = field(default_factory=set)
     _save_handle: asyncio.TimerHandle | None = None
     _checkpoint: _Checkpoint | None = None
@@ -256,10 +256,10 @@ class ChatGPTController:
 
     # ------------------------------------------------------------------ plumbing
 
-    def add_listener(self, callback: Callable[[ChatGPTController, str], None]) -> None:
+    def add_listener(self, callback: Callable[[HarnessSession, str], None]) -> None:
         self._listeners.append(callback)
 
-    def remove_listener(self, callback: Callable[[ChatGPTController, str], None]) -> None:
+    def remove_listener(self, callback: Callable[[HarnessSession, str], None]) -> None:
         if callback in self._listeners:
             self._listeners.remove(callback)
 
@@ -2863,7 +2863,7 @@ class _Watch(Observer):
     down; that loop goes on reporting, and none of it may reach the turn that follows (its text, its tool results, its
     token counts, the steers waiting for it) or the log: once ``owner`` is not the controller's turn, every report is dropped."""
 
-    def __init__(self, controller: ChatGPTController, tools: HarnessTools, owner: Turn, *, instructions: str = "",
+    def __init__(self, controller: HarnessSession, tools: HarnessTools, owner: Turn, *, instructions: str = "",
                  candidate: bool = False) -> None:
         self.ctl = controller
         self.tools = tools
@@ -3244,4 +3244,4 @@ class _Watch(Observer):
             self.ctl._changed()
 
 
-__all__ = ["DEFAULT_LEVEL", "ChatGPTController", "normalize_level", "user_item"]
+__all__ = ["DEFAULT_LEVEL", "HarnessSession", "normalize_level", "user_item"]

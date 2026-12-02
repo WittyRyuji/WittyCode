@@ -19,7 +19,7 @@ import uuid
 from dataclasses import replace
 from typing import Any
 
-from desktop.core.chatgpt.errors import ChatGPTError
+from desktop.core.provider.openai.errors import ChatGPTError
 from desktop.core.devin.items import call_status, native_name
 from desktop.core.devin.models import current_value
 from desktop.core.devin.policy import CANCELLED
@@ -478,7 +478,7 @@ class AcpRun:
                   *, steps_used: int = 0) -> TurnEnd:
         from desktop.core.devin.items import prompt_blocks
         from desktop.core.usage import Tokens
-        from desktop.core.chatgpt.responses import Usage
+        from desktop.core.provider.openai.responses import Usage
         self.tools, self.watcher, self.history = tools, watcher, history
         self.dispatcher = ToolDispatcher(tools, watcher, instructions=instructions)
         self.steps, self.boundary, self.violation = steps_used, "", ""

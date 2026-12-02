@@ -7,9 +7,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.core.chatgpt.controller import _Watch
-from desktop.core.chatgpt.errors import ChatGPTError
-from desktop.core.chatgpt.responses import ItemDone, Started, user_message
+from desktop.core.session.conversation import _Watch
+from desktop.core.provider.openai.errors import ChatGPTError
+from desktop.core.provider.openai.responses import ItemDone, Started, user_message
 from desktop.core.harness.runtime import Call
 from desktop.core.harness.mcp import McpClient, McpTool
 from desktop.core.harness.toolset import mcp_name
@@ -28,7 +28,7 @@ def test_late_mcp_starts_in_parallel_and_contract_is_fixed_until_reopen(tmp_path
             client.tools = [McpTool(client.name, "look", "Read demo", {"type": "object"}, {"readOnlyHint": True})]
             client.instructions = "Demo server notes"
         monkeypatch.setattr(McpClient, "start", start)
-        monkeypatch.setattr("desktop.core.chatgpt.controller.MCP_WAIT_SECONDS", .03)
+        monkeypatch.setattr("desktop.core.session.conversation.MCP_WAIT_SECONDS", .03)
         project = tmp_path / "project"; project.mkdir()
         with FakeResponses() as fake:
             fake.script(say("first"), say("second"), say("reopened"))
@@ -76,8 +76,8 @@ def test_two_engines_cannot_write_the_same_open_conversation(tmp_path):
 @pytest.mark.parametrize("host,model,expected", [("api.openai.com", "gpt-6.1-sol", 272000), ("demo.example.com", "gpt-6.1-sol", 1050000), ("api.openai.com.example.com", "gpt-6.1-sol", 1050000), ("api.openai.com", "unknown", 1050000)])
 def test_economic_window_only_applies_to_known_direct_api_pricing(tmp_path, host, model, expected):
     engine = make_engine(tmp_path, None)
-    from desktop.core.chatgpt.controller import ChatGPTController
-    ctl = ChatGPTController(engine, tmp_path, requested_model="api:demo:model")
+    from desktop.core.session.conversation import HarnessSession
+    ctl = HarnessSession(engine, tmp_path, requested_model="api:demo:model")
     engine.api = SimpleNamespace(spec=lambda _: SimpleNamespace(base_url="https://" + host, native=model))
     assert ctl._economic_window(1050000) == expected
     watch = _Watch(ctl, SimpleNamespace(), None)

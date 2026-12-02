@@ -14,9 +14,9 @@ from dataclasses import replace
 
 import pytest
 
-from desktop.core.chatgpt.accounts import AccountRecord, AccountStore, TokenProvider
-from desktop.core.chatgpt.errors import REFRESH_TERMINAL_CODES, AuthError, ChatGPTError, PlanNotEnabled, friendly_failure
-from desktop.core.chatgpt.oauth import (
+from desktop.core.provider.openai.accounts import AccountRecord, AccountStore, TokenProvider
+from desktop.core.provider.openai.errors import REFRESH_TERMINAL_CODES, AuthError, ChatGPTError, PlanNotEnabled, friendly_failure
+from desktop.core.provider.openai.oauth import (
     PLAN_SCOPE,
     SCOPES,
     Endpoints,

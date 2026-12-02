@@ -22,7 +22,7 @@ import re
 from collections.abc import AsyncIterator, Mapping, Sequence
 from typing import Any
 
-from desktop.core.chatgpt.errors import ChatGPTError
+from desktop.core.provider.openai.errors import ChatGPTError
 from desktop.core.provider.inference import (
     CallBegun, CallDone, Event, Finished, ItemDone, ReasoningDelta, ReasoningDone, Shape,
     Started, TextDelta, TextDone, Usage, call_output, developer_message, history_item, user_message,

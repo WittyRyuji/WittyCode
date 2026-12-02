@@ -7,9 +7,9 @@ import uuid
 
 import pytest
 
-from desktop.core.chatgpt import side
-from desktop.core.chatgpt.engine import SHAPE_ENV
-from desktop.core.chatgpt.responses import Finished, Shape, build_request, user_message
+from desktop.core.provider.openai import side
+from desktop.core.provider.openai.engine import SHAPE_ENV
+from desktop.core.provider.openai.responses import Finished, Shape, build_request, user_message
 from desktop.core.harness.compact import prefix_summary_request
 from desktop.core.importers.base import saved_id
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine

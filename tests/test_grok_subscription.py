@@ -10,9 +10,9 @@ from pathlib import Path
 import pytest
 
 from desktop.core.catalog import build_catalog
-from desktop.core.chatgpt.errors import ChatGPTError, friendly_failure
-from desktop.core.chatgpt.http import HttpClient, HttpResponse
-from desktop.core.chatgpt.responses import Shape, TextDone, build_request
+from desktop.core.provider.openai.errors import ChatGPTError, friendly_failure
+from desktop.core.provider.openai.http import HttpClient, HttpResponse
+from desktop.core.provider.openai.responses import Shape, TextDone, build_request
 from desktop.core.llm import grok
 from desktop.core.llm.backend import ApiBackend
 from desktop.core.providers import ProviderStore

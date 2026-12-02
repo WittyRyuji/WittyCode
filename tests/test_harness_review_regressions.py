@@ -7,8 +7,8 @@ import os
 
 import pytest
 
-from desktop.core.chatgpt import controller as controller_module
-from desktop.core.chatgpt.responses import Usage, user_message
+from desktop.core.session import conversation as controller_module
+from desktop.core.provider.openai.responses import Usage, user_message
 from desktop.core.harness import compact
 from desktop.core.harness.permissions import decide
 from desktop.core.harness.store import SavedTurn

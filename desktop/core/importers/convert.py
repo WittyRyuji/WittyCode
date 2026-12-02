@@ -12,7 +12,7 @@ from __future__ import annotations
 import time
 from collections.abc import Sequence
 
-from desktop.core.chatgpt.responses import user_message
+from desktop.core.provider.openai.responses import user_message
 from desktop.core.harness.store import SavedSession, SavedTurn
 from desktop.core.importers.base import LABELS, Message, SessionInfo, saved_id
 

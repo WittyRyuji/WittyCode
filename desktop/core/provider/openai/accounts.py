@@ -43,9 +43,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from desktop.core.chatgpt.errors import AuthError, ChatGPTError, PlanNotEnabled
-from desktop.core.chatgpt.http import HttpClient
-from desktop.core.chatgpt.oauth import PLAN_SCOPE, Endpoints, refresh, revoke
+from desktop.core.provider.openai.errors import AuthError, ChatGPTError, PlanNotEnabled
+from desktop.core.provider.openai.http import HttpClient
+from desktop.core.provider.openai.oauth import PLAN_SCOPE, Endpoints, refresh, revoke
 from desktop.core.file_lock import try_lock as _try_lock, unlock as _unlock
 
 log = logging.getLogger("desktop.chatgpt")

@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
-from desktop.core.chatgpt.responses import Usage
+from desktop.core.provider.openai.responses import Usage
 
 CHAT = "chat"
 ANTHROPIC = "anthropic"

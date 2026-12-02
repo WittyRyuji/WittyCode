@@ -8,7 +8,7 @@ import zipfile
 
 import pytest
 
-from desktop.core.chatgpt.http import HttpResponse
+from desktop.core.provider.openai.http import HttpResponse
 from desktop.core.connections import ConnectionStore
 from desktop.core.harness import skills
 from desktop.core.plugin_http import PluginError

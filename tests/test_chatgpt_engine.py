@@ -9,9 +9,9 @@ from typing import Any
 
 import pytest
 
-from desktop.core.chatgpt.errors import AuthError, ChatGPTError
-from desktop.core.chatgpt.models import FALLBACK_MODELS
-from desktop.core.chatgpt.responses import Finished, TextDone, build_request, user_message
+from desktop.core.provider.openai.errors import AuthError, ChatGPTError
+from desktop.core.provider.openai.models import FALLBACK_MODELS
+from desktop.core.provider.openai.responses import Finished, TextDone, build_request, user_message
 from tests.chatgpt_support import ACCESS_TOKEN, CLIENT_ID, make_engine, sign_in
 from tests.fake_openai_auth import FakeBrowser, FakeOpenAIAuth
 from tests.fake_responses import FakeResponses, say

@@ -16,10 +16,10 @@ from dataclasses import replace
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
-from desktop.core.chatgpt.errors import ChatGPTError, RequestNotSent
-from desktop.core.chatgpt.http import HttpClient, stream_idle_timeout
-from desktop.core.chatgpt.models import ChatGPTModel
-from desktop.core.chatgpt.responses import (
+from desktop.core.provider.openai.errors import ChatGPTError, RequestNotSent
+from desktop.core.provider.openai.http import HttpClient, stream_idle_timeout
+from desktop.core.provider.openai.models import ChatGPTModel
+from desktop.core.provider.openai.responses import (
     CallBegun, CallDone, Event, Finished, ItemDone, ReasoningDelta, ReasoningDone, TextDelta, TextDone, read_events,
 )
 from desktop.core.llm import aws, bedrock, grok

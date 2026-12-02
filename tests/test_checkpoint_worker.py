@@ -5,15 +5,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.core.chatgpt.controller import ChatGPTController, user_item
-from desktop.core.chatgpt.errors import ChatGPTError
+from desktop.core.session.conversation import HarnessSession, user_item
+from desktop.core.provider.openai.errors import ChatGPTError
 from desktop.core.harness.store import SavedTurn, SessionStore
 from desktop.core.session.state import SessionState
 
 
 def controller(tmp_path):
     manager = SimpleNamespace(sessions=SessionStore(tmp_path / 'archive'), _notify=lambda *_: None)
-    ctl = ChatGPTController(manager, tmp_path / 'project', state=SessionState.READY, session_id='demo')
+    ctl = HarnessSession(manager, tmp_path / 'project', state=SessionState.READY, session_id='demo')
     ctl.saved.turns = [SavedTurn(start=0, at=1, finished=2)]
     ctl.saved.items = [user_item('before', ())]
     ctl._checkpoint_written = True

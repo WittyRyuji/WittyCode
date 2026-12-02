@@ -6,8 +6,8 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from desktop.core.chatgpt import controller as controller_module
-from desktop.core.chatgpt.responses import user_message
+from desktop.core.session import conversation as controller_module
+from desktop.core.provider.openai.responses import user_message
 from desktop.core.context import format_tokens
 from desktop.core.harness import compact
 from desktop.core.harness.runtime import INTERRUPTED

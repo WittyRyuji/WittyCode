@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from desktop.core.chatgpt.engine import ChatGPTEngine  # noqa: E402
+from desktop.core.provider.openai.engine import ChatGPTEngine  # noqa: E402
 from desktop.core.harness import skills  # noqa: E402
 from desktop.core.harness.store import SessionStore  # noqa: E402
 from desktop.core.session_manager import SessionState  # noqa: E402

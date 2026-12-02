@@ -10,8 +10,8 @@ from typing import Any
 
 import pytest
 
-from desktop.core.chatgpt.errors import ChatGPTError, friendly_failure
-from desktop.core.chatgpt.responses import Finished, TextDone, build_request, user_message
+from desktop.core.provider.openai.errors import ChatGPTError, friendly_failure
+from desktop.core.provider.openai.responses import Finished, TextDone, build_request, user_message
 from desktop.core.llm.backend import ApiBackend
 from desktop.core.providers import ProviderError, ProviderStore
 from tests.llm_support import FakeApi, event_frame, event_stream, http_error
@@ -295,7 +295,7 @@ def test_the_openai_wire_without_an_endpoint_goes_to_mantle_and_is_signed_for_it
 def test_a_busy_server_and_a_dead_connection_stay_hiccups_when_the_sentence_is_ours(tmp_path):
     import socket
 
-    from desktop.core.chatgpt.errors import is_transient
+    from desktop.core.provider.openai.errors import is_transient
 
     busy = failing(tmp_path, http_error(429, {"message": "slow"}, {"x-amzn-ErrorType": "ThrottlingException", "retry-after": "7"}))
     assert busy.code == "api" and busy.retry_after == 7.0 and is_transient(busy)

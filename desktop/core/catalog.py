@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from desktop.core.chatgpt.models import SERVICE_TIER_LABELS, speed_model_id, split_speed_model
+from desktop.core.provider.openai.models import SERVICE_TIER_LABELS, speed_model_id, split_speed_model
 from desktop.core.fusion.backends import GUARDED, backend_for
 
 

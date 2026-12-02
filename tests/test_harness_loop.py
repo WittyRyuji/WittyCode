@@ -10,8 +10,8 @@ from typing import Any
 
 import pytest
 
-from desktop.core.chatgpt.errors import ChatGPTError
-from desktop.core.chatgpt.responses import read_events
+from desktop.core.provider.openai.errors import ChatGPTError
+from desktop.core.provider.openai.responses import read_events
 from desktop.core.harness.runtime import (
     ALLOW,
     ASK,
@@ -528,7 +528,7 @@ def test_a_history_that_is_refused_as_too_big_is_shortened_once_and_then_it_is_t
 
 
 def test_an_error_is_transient_when_asking_again_may_help():
-    from desktop.core.chatgpt.errors import is_transient
+    from desktop.core.provider.openai.errors import is_transient
 
     assert all(is_transient(ChatGPTError("x", status=status)) for status in (408, 429, 500, 502, 503, 504, 529))
     assert all(is_transient(ChatGPTError("x", code=code)) for code in ("network", "stream", "server_error", "overloaded_error", "throttlingException", "modelStreamErrorException"))

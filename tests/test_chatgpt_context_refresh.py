@@ -7,8 +7,8 @@ from copy import deepcopy
 
 import pytest
 
-from desktop.core.chatgpt.controller import PLAN
-from desktop.core.chatgpt.responses import Shape, user_message
+from desktop.core.session.conversation import PLAN
+from desktop.core.provider.openai.responses import Shape, user_message
 from desktop.core.fusion.registry import Policy
 from desktop.core.harness.compact import continuity_item, summary_item
 from desktop.core.harness.prompt import context_update

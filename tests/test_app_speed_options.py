@@ -6,7 +6,7 @@ from dataclasses import replace
 import pytest
 
 from desktop.app_core import AppError
-from desktop.core.chatgpt import side
+from desktop.core.provider.openai import side
 from desktop.core.fusion.model_selection import actual_model_id
 from desktop.core.fusion.runtime import ExpertView
 from desktop.setting.profile import load_settings, save_settings

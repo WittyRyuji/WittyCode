@@ -21,8 +21,8 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from desktop.core.chatgpt.errors import ChatGPTError
-from desktop.core.chatgpt.responses import call_output, user_message
+from desktop.core.provider.openai.errors import ChatGPTError
+from desktop.core.provider.openai.responses import call_output, user_message
 from desktop.core.harness import compact
 from desktop.core.harness.permissions import decide, git_runs_own_programs
 from desktop.core.harness.shell import SHELL

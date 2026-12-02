@@ -6,8 +6,8 @@ from dataclasses import replace
 
 import pytest
 
-from desktop.core.chatgpt.controller import ChatGPTController
-from desktop.core.chatgpt.errors import ChatGPTError
+from desktop.core.session.conversation import HarnessSession
+from desktop.core.provider.openai.errors import ChatGPTError
 from desktop.core.fusion import recovery, verification_case as ledger
 from desktop.core.fusion.registry import FusionRegistry
 from desktop.core.harness.toolset import HarnessTools
@@ -371,7 +371,7 @@ def test_partial_tool_approval_only_resumes_the_authorized_unit(tmp_path):
 
 def test_retry_after_waits_locally_then_resumes_without_user_input(tmp_path, monkeypatch):
     async def go():
-        stream = ChatGPTController._stream_turn
+        stream = HarnessSession._stream_turn
         rejected = False
         async def rate_limit_once(ctl, request):
             nonlocal rejected
@@ -380,7 +380,7 @@ def test_retry_after_waits_locally_then_resumes_without_user_input(tmp_path, mon
                 raise ChatGPTError('retry later', code='rate_limit', status=429, retry_after=1.1)
             async for event in stream(ctl, request):
                 yield event
-        monkeypatch.setattr(ChatGPTController, '_stream_turn', rate_limit_once)
+        monkeypatch.setattr(HarnessSession, '_stream_turn', rate_limit_once)
         async with _fusion(tmp_path, active=UNIT_GATES) as (main, fake):
             _manual_steps(main, 8, 8)
             key, plan = await _plan(main, fake, _unit(review_required=False))

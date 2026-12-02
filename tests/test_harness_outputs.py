@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.chatgpt.responses import user_message
+from desktop.core.provider.openai.responses import user_message
 from desktop.core.harness import compact, outputs
 from desktop.core.harness.outputs import OutputStore, read_output
 from desktop.core.harness.tools import ToolContext, ToolError, ToolResult, ToolSpec

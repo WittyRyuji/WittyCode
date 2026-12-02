@@ -13,7 +13,7 @@ import pytest
 
 from desktop.core.session import archive as session_archive
 from desktop.app_core import AppError
-from desktop.core.chatgpt.controller import ARCHIVE_ORIGIN
+from desktop.core.session.conversation import ARCHIVE_ORIGIN
 from desktop.core.session.state import SessionState
 from tests.app_support import ready_core
 from tests.devin_support import make_engine as make_devin

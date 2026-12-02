@@ -6,8 +6,8 @@ from __future__ import annotations
 import json
 import re
 
-from desktop.core.chatgpt.history import build_turns
-from desktop.core.chatgpt.responses import build_request, user_message
+from desktop.core.session.history import build_turns
+from desktop.core.provider.openai.responses import build_request, user_message
 from desktop.core.harness.store import SavedSession, SessionStore, _pair, pair_calls, recover
 from desktop.core.harness.tools import ToolRegistry
 from desktop.core.importers import Message, SessionInfo, saved_id, session_key, to_saved_session

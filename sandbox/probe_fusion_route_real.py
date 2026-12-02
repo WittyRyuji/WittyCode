@@ -21,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from desktop.core.chatgpt.engine import ChatGPTEngine  # noqa: E402
+from desktop.core.provider.openai.engine import ChatGPTEngine  # noqa: E402
 from desktop.core.fusion.drive.retention import Retention  # noqa: E402
 from desktop.core.fusion.drive.store import Drive  # noqa: E402
 from desktop.core.fusion.runtime import FusionRuntime  # noqa: E402

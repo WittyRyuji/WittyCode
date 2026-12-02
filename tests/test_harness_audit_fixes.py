@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.chatgpt.errors import ChatGPTError
-from desktop.core.chatgpt.responses import Finished, ItemDone, Started, TextDelta, user_message
+from desktop.core.provider.openai.errors import ChatGPTError
+from desktop.core.provider.openai.responses import Finished, ItemDone, Started, TextDelta, user_message
 from desktop.core.harness import compact
 from desktop.core.harness.runtime import AgentLoop, Observer, Outcome
 from desktop.core.harness.permissions import decide

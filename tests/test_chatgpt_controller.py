@@ -10,8 +10,8 @@ from typing import Any
 
 import pytest
 
-from desktop.core.chatgpt.controller import PLAN
-from desktop.core.chatgpt.errors import AuthError, PlanNotEnabled
+from desktop.core.session.conversation import PLAN
+from desktop.core.provider.openai.errors import AuthError, PlanNotEnabled
 from desktop.core.memory.launch import MemoryLaunch
 from desktop.core.memory.store import MemoryStore
 from desktop.core.session.state import SessionState
@@ -647,7 +647,7 @@ def test_an_imported_title_survives_the_first_turn(tmp_path):
             engine = make_engine(tmp_path, fake)
             folder = project(tmp_path)
             started = 1_790_000_000.0
-            from desktop.core.chatgpt.responses import user_message
+            from desktop.core.provider.openai.responses import user_message
             from desktop.core.harness.store import SavedSession, SavedTurn
             from desktop.core.importers.convert import assistant_item
 

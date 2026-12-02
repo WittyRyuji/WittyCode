@@ -29,13 +29,13 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
-from desktop.core.chatgpt.accounts import AccountStore, TokenProvider
-from desktop.core.chatgpt.errors import AuthError, ChatGPTError, PlanNotEnabled
-from desktop.core.chatgpt.http import HttpClient, stream_idle_timeout
+from desktop.core.provider.openai.accounts import AccountStore, TokenProvider
+from desktop.core.provider.openai.errors import AuthError, ChatGPTError, PlanNotEnabled
+from desktop.core.provider.openai.http import HttpClient, stream_idle_timeout
 from desktop.core.fusion.backends import GUARDED
-from desktop.core.chatgpt.models import FALLBACK_MODELS, ChatGPTModel, models_from_result, split_speed_model
-from desktop.core.chatgpt.oauth import Endpoints, SignIn
-from desktop.core.chatgpt.responses import BASE_URL, Event, Shape, for_responses, read_events
+from desktop.core.provider.openai.models import FALLBACK_MODELS, ChatGPTModel, models_from_result, split_speed_model
+from desktop.core.provider.openai.oauth import Endpoints, SignIn
+from desktop.core.provider.openai.responses import BASE_URL, Event, Shape, for_responses, read_events
 from desktop.core.harness.store import SavedRow, SessionStore
 from desktop.core.harness.tools import ToolRegistry
 from desktop.core.handoff import Handoff
@@ -45,7 +45,7 @@ from workspace.project import normalize_folder
 from desktop.core.transcript import Transcript
 
 if TYPE_CHECKING:
-    from desktop.core.chatgpt.controller import ChatGPTController
+    from desktop.core.session.conversation import HarnessSession
     from desktop.core.memory.launch import MemoryLaunch
 
 log = logging.getLogger("desktop.chatgpt")
@@ -137,11 +137,11 @@ class ChatGPTEngine:
         self.tokens = TokenProvider(self.accounts, self.http, self.endpoints, clock=clock)
         self.sessions = SessionStore(self.root)
         self.registry = ToolRegistry.default()
-        self.controllers: list[ChatGPTController] = []
+        self.controllers: list[HarnessSession] = []
         self.memory: MemoryLaunch | None = None
         """The shared memory, when there is one: every conversation is given its MCP server."""
         self.hooks = Hooks()
-        self._listeners: list[Callable[[ChatGPTController, str], None]] = []
+        self._listeners: list[Callable[[HarnessSession, str], None]] = []
         self._account_listeners: list[Callable[[dict[str, Any]], None]] = []
         self._models: list[ChatGPTModel] | None = None
         self._models_at = 0.0
@@ -170,14 +170,14 @@ class ChatGPTEngine:
 
     # ------------------------------------------------------------------ listeners
 
-    def add_listener(self, callback: Callable[[ChatGPTController, str], None]) -> None:
+    def add_listener(self, callback: Callable[[HarnessSession, str], None]) -> None:
         self._listeners.append(callback)
 
-    def remove_listener(self, callback: Callable[[ChatGPTController, str], None]) -> None:
+    def remove_listener(self, callback: Callable[[HarnessSession, str], None]) -> None:
         if callback in self._listeners:
             self._listeners.remove(callback)
 
-    def _notify(self, controller: ChatGPTController, kind: str) -> None:
+    def _notify(self, controller: HarnessSession, kind: str) -> None:
         for callback in list(self._listeners):
             try:
                 callback(controller, kind)
@@ -449,13 +449,13 @@ class ChatGPTEngine:
         pending.update(c.session_id for c in self.controllers if not c.history_ready)
         return [row for row in rows if row.id not in pending][:limit]
 
-    def find(self, session_id: str) -> ChatGPTController | None:
+    def find(self, session_id: str) -> HarnessSession | None:
         return next((c for c in self.controllers if c.session_id == session_id and not c._close_requested), None)
 
-    def open_controllers(self) -> list[ChatGPTController]:
+    def open_controllers(self) -> list[HarnessSession]:
         return [c for c in self.controllers if c.is_open]
 
-    def memory_servers(self, controller: ChatGPTController) -> list[Any]:
+    def memory_servers(self, controller: HarnessSession) -> list[Any]:
         command = self.memory.server_for("chatgpt", controller.project, controller.run) if self.memory is not None else None
         commands = [command] if command is not None else []
         connections = getattr(self, "connections", None)
@@ -474,8 +474,8 @@ class ChatGPTEngine:
         transcript: Transcript | None = None,
         handoff: Handoff | None = None,
         speed: tuple[str, str] | str | None = None,
-    ) -> ChatGPTController:
-        from desktop.core.chatgpt.controller import DEFAULT_LEVEL, PLAN, ChatGPTController, normalize_level
+    ) -> HarnessSession:
+        from desktop.core.session.conversation import DEFAULT_LEVEL, PLAN, HarnessSession, normalize_level
 
         if str(model or "").startswith(GUARDED):
             if self.model_info(str(model)) is None:
@@ -486,7 +486,7 @@ class ChatGPTEngine:
             tier = await self.configured_service_tier(speed) if isinstance(speed, str) else await self.turn_service_tier(str(model or ""), *speed)
             if tier is None or tier.model != model:
                 raise ChatGPTError("所选速度档当前不可用，请重新选择模型。", code="service_tier_unavailable")
-        controller = ChatGPTController(
+        controller = HarnessSession(
             manager=self,
             project=Path(normalize_folder(project)),
             session_id=uuid.uuid4().hex,
@@ -509,8 +509,8 @@ class ChatGPTEngine:
 
     async def open_saved(
         self, project: str | Path, session_id: str, *, title: str | None = None, modified: float | None = None
-    ) -> ChatGPTController:
-        from desktop.core.chatgpt.controller import ChatGPTController
+    ) -> HarnessSession:
+        from desktop.core.session.conversation import HarnessSession
 
         existing = self.find(session_id)
         if existing is not None:
@@ -518,7 +518,7 @@ class ChatGPTEngine:
         leaving = next((c for c in self.controllers if c.session_id == session_id and c._close_requested), None)
         if leaving is not None:
             await leaving.close()
-        controller = ChatGPTController(
+        controller = HarnessSession(
             manager=self, project=Path(normalize_folder(project)), session_id=session_id, saved_title=title or None
         )
         if modified is not None:
@@ -531,7 +531,7 @@ class ChatGPTEngine:
             raise
         return controller
 
-    async def close(self, controller: ChatGPTController) -> None:
+    async def close(self, controller: HarnessSession) -> None:
         await controller.close()
 
     async def close_all(self, timeout: float = 20.0) -> None:
@@ -548,7 +548,7 @@ class ChatGPTEngine:
         if self._tasks:
             await asyncio.gather(*list(self._tasks), return_exceptions=True)
 
-    def _forget(self, controller: ChatGPTController) -> None:
+    def _forget(self, controller: HarnessSession) -> None:
         if controller in self.controllers:
             self.controllers.remove(controller)
 

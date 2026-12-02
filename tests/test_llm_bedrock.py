@@ -8,8 +8,8 @@ import json
 
 import pytest
 
-from desktop.core.chatgpt.errors import ChatGPTError
-from desktop.core.chatgpt.responses import (
+from desktop.core.provider.openai.errors import ChatGPTError
+from desktop.core.provider.openai.responses import (
     CallBegun,
     CallDone,
     Finished,
@@ -21,7 +21,7 @@ from desktop.core.chatgpt.responses import (
     call_output,
     user_message,
 )
-from desktop.core.chatgpt.responses import build_request as _build_request
+from desktop.core.provider.openai.responses import build_request as _build_request
 from desktop.core.llm import bedrock
 from desktop.core.llm.anthropic import read_anthropic
 from desktop.core.llm.wire import RESPONSES, Route

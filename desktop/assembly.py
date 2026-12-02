@@ -49,7 +49,7 @@ def _make_chatgpt(
     """Build the existing own-harness engine with its plan and API-backed models."""
 
     try:
-        from desktop.core.chatgpt.engine import ChatGPTEngine
+        from desktop.core.provider.openai.engine import ChatGPTEngine
         from desktop.core.llm.backend import ApiBackend
         from desktop.core.llm.grok import GrokSubscription
     except ImportError:

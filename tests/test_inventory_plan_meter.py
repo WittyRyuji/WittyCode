@@ -342,7 +342,7 @@ def _fake_account(folder: Path, *, expired: bool = False) -> Path:
 
 
 def test_make_engine_wiring(tmp_path: Path) -> None:
-    from desktop.core.chatgpt.engine import ChatGPTEngine
+    from desktop.core.provider.openai.engine import ChatGPTEngine
 
     account = _fake_account(tmp_path)
     root, budget = tmp_path / "side-a", tmp_path / "budget.db"
@@ -374,7 +374,7 @@ def test_make_engine_wiring(tmp_path: Path) -> None:
 
 
 def test_expired_token_fails_closed(tmp_path: Path) -> None:
-    from desktop.core.chatgpt.errors import AuthError
+    from desktop.core.provider.openai.errors import AuthError
 
     account = _fake_account(tmp_path, expired=True)
     engine = make_engine(account, tmp_path / "side", tmp_path / "budget.db", model=MODEL, reasoning=EFFORT)

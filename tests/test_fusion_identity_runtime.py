@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 
 import pytest
 
-from desktop.core.chatgpt.controller import ChatGPTController
+from desktop.core.session.conversation import HarnessSession
 from desktop.core.fusion.acp import AcpRun
 from desktop.core.fusion.drive.retention import Retention
 from desktop.core.fusion.gates import GATES
@@ -192,7 +192,7 @@ def test_expert_memory_is_read_only_and_external_mcp_follows_identity(tmp_path, 
     memory = StubClient(server, [tool(server, f"memory_{name}", readOnlyHint=name in ("search", "read"))
                                  for name in ("read", "search", "write", "update", "forget")])
     other = StubClient("inventory", [tool("inventory", "get", readOnlyHint=True), tool("inventory", "set")])
-    original = ChatGPTController._ensure_tools
+    original = HarnessSession._ensure_tools
 
     async def fake_mcp(self):
         tools = await original(self)
@@ -201,7 +201,7 @@ def test_expert_memory_is_read_only_and_external_mcp_follows_identity(tmp_path, 
             tools.refresh()
         return tools
 
-    monkeypatch.setattr(ChatGPTController, "_ensure_tools", fake_mcp)
+    monkeypatch.setattr(HarnessSession, "_ensure_tools", fake_mcp)
 
     async def go():
         async with _fusion(tmp_path) as (main, fake):
@@ -317,7 +317,7 @@ def test_read_only_brief_with_paths_is_refused_for_coder_override_without_edit(t
 def test_identity_file_sets_its_own_compaction_point(tmp_path):
     from types import SimpleNamespace
 
-    from desktop.core.chatgpt.controller import _Watch
+    from desktop.core.session.conversation import _Watch
 
     (_identity_folder() / "Coder.md").write_text("---\nname: Coder\ncompact_at: 40\n---\nImplement the brief.", encoding="utf-8")
 

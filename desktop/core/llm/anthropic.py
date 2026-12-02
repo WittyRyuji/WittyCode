@@ -22,8 +22,8 @@ import re
 from collections.abc import AsyncIterator, Mapping, Sequence
 from typing import Any
 
-from desktop.core.chatgpt.errors import ChatGPTError
-from desktop.core.chatgpt.responses import (
+from desktop.core.provider.openai.errors import ChatGPTError
+from desktop.core.provider.openai.responses import (
     CallBegun,
     CallDone,
     Event,

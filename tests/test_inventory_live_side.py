@@ -114,7 +114,7 @@ def test_live_side_smoke_both_modes(tmp_path, monkeypatch, mode):
     from tests.chatgpt_support import ACCESS_TOKEN, make_engine
     from tests.fake_responses import DEFAULT_MODELS, FakeResponses
 
-    from desktop.core.chatgpt import controller as controller_module
+    from desktop.core.session import conversation as controller_module
 
     monkeypatch.setattr(controller_module, "SAVE_DELAY_SECONDS", live_side.SAVE_DELAY)
     work = tmp_path / mode

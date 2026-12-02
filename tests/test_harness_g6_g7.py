@@ -13,8 +13,8 @@ import random
 import string
 from typing import Any
 
-from desktop.core.chatgpt.models import ChatGPTModel
-from desktop.core.chatgpt.responses import Usage, user_message
+from desktop.core.provider.openai.models import ChatGPTModel
+from desktop.core.provider.openai.responses import Usage, user_message
 from desktop.core.harness import compact
 from desktop.core.harness.runtime import AgentLoop
 from desktop.core.harness.store import SavedTurn

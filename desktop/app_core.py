@@ -61,8 +61,8 @@ from desktop.core.conversation_history import ConversationHistory, prepend as pr
 from desktop.core.fusion.backends import GUARDED, PREFIXES
 from desktop.core.fusion.preferences import FUSION_SEAT_MODEL_LIMIT, fusion_light_pool
 from desktop.core.catalog import API_PREFIX, SPEED_PREFIX, Catalog, Target, build_catalog, settings_for_model, speed_choice_id
-from desktop.core.chatgpt.errors import ChatGPTError
-from desktop.core.chatgpt.models import split_speed_model
+from desktop.core.provider.openai.errors import ChatGPTError
+from desktop.core.provider.openai.models import split_speed_model
 from desktop.core.hooks import Hooks
 from desktop.core.limits import MAX_STEPS_RANGE, RECONNECT_INTERVAL_RANGE, RECONNECT_LIMIT_RANGE
 from desktop.core.llm.backend import is_api_model
@@ -73,7 +73,7 @@ from desktop.core.harness import goal as goals
 from desktop.core import customization, language, session_title, sounds
 from desktop.core.harness import official_skill, skills
 from desktop.core.import_bridge import ImportBridge
-from desktop.core.chatgpt import side as chatgpt_side
+from desktop.core.provider.openai import side as chatgpt_side
 from desktop.core.devin import side as devin_side
 from desktop.core.memory.bridge import MemoryBridge, explain
 from desktop.core.memory.curator import Curator, Exchange
@@ -3818,7 +3818,7 @@ class AppCore:
         """The old model owns the summary. No destination settings are committed before it succeeds."""
         if not conv.in_history:
             return ""  # no prompt was delivered to the source, so there is nothing to summarize
-        from desktop.core.chatgpt.errors import ChatGPTError
+        from desktop.core.provider.openai.errors import ChatGPTError
         from desktop.core.model_switch import compact_native, recall_for_switch
         old = conv.controller
         window = int((self.catalog.find(page_model) or {}).get("window") or 0)
@@ -4189,8 +4189,8 @@ class AppCore:
             return
         if new.engine != "chatgpt":
             return
-        from desktop.core.chatgpt.archive_binding import ArchiveBinding
-        from desktop.core.chatgpt.controller import ARCHIVE_ORIGIN
+        from desktop.core.session.archive_binding import ArchiveBinding
+        from desktop.core.session.conversation import ARCHIVE_ORIGIN
 
         binding = ArchiveBinding.restore(new.manager, sid, new.session_id)
         new._archive_adopt(binding)
@@ -5318,7 +5318,7 @@ _MISSING = object()
 
 def chatgpt_error_text(error: BaseException) -> str:
     """Like ``error_text``, for what the ChatGPT Plan engine raised."""
-    from desktop.core.chatgpt.errors import friendly_failure as chatgpt_failure
+    from desktop.core.provider.openai.errors import friendly_failure as chatgpt_failure
 
     return chatgpt_failure(error)
 

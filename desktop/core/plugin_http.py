@@ -10,7 +10,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from desktop.core.chatgpt.http import HttpResponse
+from desktop.core.provider.openai.http import HttpResponse
 
 
 class PluginError(ValueError):

@@ -15,8 +15,8 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from desktop.core import secret_protection
-from desktop.core.chatgpt.errors import ChatGPTError, RequestNotSent
-from desktop.core.chatgpt.http import HttpClient
+from desktop.core.provider.openai.errors import ChatGPTError, RequestNotSent
+from desktop.core.provider.openai.http import HttpClient
 from desktop.core.providers import ApiModelSpec, _NO_KEY
 from desktop.core.session.archive_io import atomic_write
 

@@ -6,8 +6,8 @@ from dataclasses import replace
 
 import pytest
 
-from desktop.core.chatgpt.errors import ChatGPTError
-from desktop.core.chatgpt.responses import build_request
+from desktop.core.provider.openai.errors import ChatGPTError
+from desktop.core.provider.openai.responses import build_request
 from tests.chatgpt_support import make_engine
 from tests.fake_responses import FakeResponses, say
 

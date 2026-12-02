@@ -272,7 +272,7 @@ async def run_tasks(
 def real_engine(model: str, settings: Any, *, account: Path, models: Path | None, sessions: Path) -> Any:
     """The engine of a real run: the ChatGPT sign-in kept in ``account`` (the ``chatgpt`` folder beside a settings file),
     or, for an ``api:`` model, the providers of the ``models.json`` given. The conversations are saved in ``sessions``."""
-    from desktop.core.chatgpt.engine import ChatGPTEngine
+    from desktop.core.provider.openai.engine import ChatGPTEngine
     from desktop.core.harness.store import SessionStore
     from desktop.core.llm.backend import ApiBackend, is_api_model
     from desktop.core.providers import ProviderStore
@@ -287,7 +287,7 @@ def real_engine(model: str, settings: Any, *, account: Path, models: Path | None
 
 async def preflight(engine: Any, model: str, reasoning: str = "") -> str:
     """Why a run with this model cannot start (``""``: it can), found without asking a model anything."""
-    from desktop.core.chatgpt.errors import ChatGPTError
+    from desktop.core.provider.openai.errors import ChatGPTError
     from desktop.core.llm.backend import is_api_model
 
     if is_api_model(model):

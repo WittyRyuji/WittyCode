@@ -10,7 +10,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from desktop.core.chatgpt.responses import (  # noqa: E402
+from desktop.core.provider.openai.responses import (  # noqa: E402
     CallDone,
     Finished,
     ReasoningDone,

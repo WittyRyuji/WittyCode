@@ -36,9 +36,9 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from desktop.core.chatgpt.accounts import AccountRecord
-from desktop.core.chatgpt.http import HttpClient
-from desktop.core.chatgpt.oauth import CALLBACK_HOST, CALLBACK_PATH, REGISTRATION_CLIENT_ID, RESOURCE, SCOPES, Endpoints, SignIn
+from desktop.core.provider.openai.accounts import AccountRecord
+from desktop.core.provider.openai.http import HttpClient
+from desktop.core.provider.openai.oauth import CALLBACK_HOST, CALLBACK_PATH, REGISTRATION_CLIENT_ID, RESOURCE, SCOPES, Endpoints, SignIn
 
 APP_NAME = "WittyCode"
 HOST_ID = "urn:uuid:5b0f8a3e-2c1d-4e6f-9a7b-0c1d2e3f4a5b"

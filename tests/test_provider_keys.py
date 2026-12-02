@@ -9,8 +9,8 @@ from urllib.error import HTTPError
 import pytest
 
 from desktop.core import secret_protection
-from desktop.core.chatgpt.errors import ChatGPTError, RequestNotSent
-from desktop.core.chatgpt.responses import Finished, TextDelta, TextDone
+from desktop.core.provider.openai.errors import ChatGPTError, RequestNotSent
+from desktop.core.provider.openai.responses import Finished, TextDelta, TextDone
 from desktop.core.llm.backend import ApiBackend
 from desktop.core.provider_secrets import PROTECTED_KEY_FIELD, PROTECTED_KEYS_FIELD, seal
 from desktop.core.providers import BACKUP_SUFFIX, ProviderError

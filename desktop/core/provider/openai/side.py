@@ -10,10 +10,10 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from desktop.core.chatgpt.responses import Finished, TextDelta, TextDone, Usage, build_request, user_message
+from desktop.core.provider.openai.responses import Finished, TextDelta, TextDone, Usage, build_request, user_message
 
 if TYPE_CHECKING:
-    from desktop.core.chatgpt.engine import ChatGPTEngine
+    from desktop.core.provider.openai.engine import ChatGPTEngine
 
 log = logging.getLogger(__name__)
 

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from desktop.core.chatgpt.errors import ChatGPTError
-from desktop.core.chatgpt.responses import (
+from desktop.core.provider.openai.errors import ChatGPTError
+from desktop.core.provider.openai.responses import (
     CallBegun,
     CallDone,
     Finished,

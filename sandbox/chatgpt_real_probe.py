@@ -23,9 +23,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from desktop.core.chatgpt.engine import ChatGPTEngine  # noqa: E402
-from desktop.core.chatgpt.errors import ChatGPTError  # noqa: E402
-from desktop.core.chatgpt.responses import (  # noqa: E402
+from desktop.core.provider.openai.engine import ChatGPTEngine  # noqa: E402
+from desktop.core.provider.openai.errors import ChatGPTError  # noqa: E402
+from desktop.core.provider.openai.responses import (  # noqa: E402
     CallDone,
     Finished,
     ItemDone,
@@ -132,7 +132,7 @@ async def main() -> int:
     # the second request of a tool round trip: what the model said (reasoning items included) plus the tool's output
     call = next((e for e in first_events if isinstance(e, CallDone)), None)
     if call is not None:
-        from desktop.core.chatgpt.responses import history_item
+        from desktop.core.provider.openai.responses import history_item
 
         items = [user_message(ASK)] + [h for h in (history_item(e.item) for e in first_events if isinstance(e, ItemDone)) if h is not None] + [call_output(call.call_id, "ok")]
         kinds = [i.get("type") for i in items]

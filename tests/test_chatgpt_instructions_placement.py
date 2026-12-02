@@ -7,8 +7,8 @@ import json
 
 import pytest
 
-from desktop.core.chatgpt.engine import SHAPE_ENV, shape_from_env
-from desktop.core.chatgpt.responses import Shape, build_request, can_cache_developer_instructions, developer_message, user_message
+from desktop.core.provider.openai.engine import SHAPE_ENV, shape_from_env
+from desktop.core.provider.openai.responses import Shape, build_request, can_cache_developer_instructions, developer_message, user_message
 from desktop.core.harness import compact
 from desktop.core.harness.diagnostics import RequestTrace, fingerprint
 from desktop.core.llm.responses_api import responses_body

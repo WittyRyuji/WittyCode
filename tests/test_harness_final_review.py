@@ -11,9 +11,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.core.chatgpt.errors import ChatGPTError
-from desktop.core.chatgpt.http import HttpClient, _StreamHTTPSHandler
-from desktop.core.chatgpt.responses import user_message
+from desktop.core.provider.openai.errors import ChatGPTError
+from desktop.core.provider.openai.http import HttpClient, _StreamHTTPSHandler
+from desktop.core.provider.openai.responses import user_message
 from desktop.core.harness.diagnostics import fingerprint
 from desktop.core.harness.mcp import McpClient, McpError
 from desktop.core.harness.toolset import mcp_name
@@ -189,7 +189,7 @@ def test_goal_does_not_declare_success_when_stop_hook_rejects_it(tmp_path):
 
 def test_responses_refusal_is_visible_without_empty_response_retries():
     from desktop.core.harness.runtime import AgentLoop
-    from desktop.core.chatgpt.history import _assistant_text
+    from desktop.core.session.history import _assistant_text
     from tests.test_harness_loop import FakeTools, Recorder, Script
     refusal = {"type": "message", "id": "demo", "role": "assistant", "content": [{"type": "refusal", "refusal": "I cannot do that."}]}
     script = Script([{"type": "response.created"}, {"type": "response.output_item.done", "item": refusal}, {"type": "response.completed", "response": {}}])

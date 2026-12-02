@@ -16,10 +16,10 @@ import os
 from pathlib import Path
 import time
 
-from desktop.core.chatgpt.accounts import AccountStore
-from desktop.core.chatgpt.engine import ChatGPTEngine
-from desktop.core.chatgpt.http import HttpClient
-from desktop.core.chatgpt.models import models_from_result
+from desktop.core.provider.openai.accounts import AccountStore
+from desktop.core.provider.openai.engine import ChatGPTEngine
+from desktop.core.provider.openai.http import HttpClient
+from desktop.core.provider.openai.models import models_from_result
 from desktop.core.devin.engine import DevinEngine
 from desktop.core.fusion.gates import GATES
 from desktop.core.fusion.registry import Policy

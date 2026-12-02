@@ -5,7 +5,7 @@ import asyncio
 import copy
 import json
 
-from desktop.core.chatgpt.responses import build_request, user_message
+from desktop.core.provider.openai.responses import build_request, user_message
 from desktop.core.harness import compact
 from desktop.core.harness.mcp import McpClient
 from desktop.core.harness.prompt import context_update
@@ -23,7 +23,7 @@ def test_memory_starting_late_does_not_change_tools_or_instructions(tmp_path, mo
             await gate.wait()
             await original(client, *args, **kwargs)
         monkeypatch.setattr(McpClient, "start", delayed)
-        monkeypatch.setattr("desktop.core.chatgpt.controller.MCP_WAIT_SECONDS", .01)
+        monkeypatch.setattr("desktop.core.session.conversation.MCP_WAIT_SECONDS", .01)
         project = tmp_path / "project"; project.mkdir()
         with FakeResponses() as fake:
             fake.script(say("one"), say("two"))

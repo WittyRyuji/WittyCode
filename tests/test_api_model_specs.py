@@ -5,7 +5,7 @@ import asyncio
 import pytest
 
 from desktop.core.catalog import build_catalog
-from desktop.core.chatgpt.errors import ChatGPTError
+from desktop.core.provider.openai.errors import ChatGPTError
 from desktop.core.llm.backend import ApiBackend
 from desktop.core.llm.model_specs import known_window
 from desktop.core.providers import EFFORTS

@@ -9,8 +9,8 @@ from typing import Any
 
 import pytest
 
-from desktop.core.chatgpt.errors import ChatGPTError
-from desktop.core.chatgpt.responses import user_message
+from desktop.core.provider.openai.errors import ChatGPTError
+from desktop.core.provider.openai.responses import user_message
 from desktop.core.harness import compact, goal as goals
 from desktop.core.harness.runtime import ALLOW, ASK, DENY, Call
 from desktop.core.harness.mcp import McpResult, McpTool
