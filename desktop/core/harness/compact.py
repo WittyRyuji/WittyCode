@@ -40,8 +40,10 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequenc
 from dataclasses import dataclass
 from typing import Any
 
-from desktop.core.chatgpt.errors import is_transient
-from desktop.core.chatgpt.responses import Finished, Shape, Started, TextDone, build_request, declare_tools, user_message
+from desktop.core.provider.errors import is_transient
+from desktop.core.provider.inference import (
+    Finished, Shape, Started, TextDone, ToolEncoder, build_request, declare_tools, user_message,
+)
 from desktop.core.harness.history import tool_images_of
 from desktop.core.harness.prompt import context_refresh, context_update
 
@@ -133,10 +135,14 @@ def estimate_items(items: Sequence[Mapping[str, Any]]) -> int:
     return sum(estimate_item(item) for item in items)
 
 
-def fixed_tokens(instructions: str, declarations: Sequence[Mapping[str, Any]], shape: Shape = Shape()) -> int:
-    """Estimate the full instructions and tools, separate from the history view. Even when sent as the first developer
-    message, the stable instructions aren't in the view and must be counted here."""
-    return estimate_text(instructions) + estimate_text(json.dumps(declare_tools(declarations, shape), ensure_ascii=False))
+def fixed_tokens(
+    instructions: str, declarations: Sequence[Mapping[str, Any]], shape: Shape = Shape(),
+    *, encode_tools: ToolEncoder = declare_tools,
+) -> int:
+    """Count instructions and packed tools separately from provider-neutral history."""
+
+    packed = encode_tools(declarations, shape)
+    return estimate_text(instructions) + estimate_text(json.dumps(packed, ensure_ascii=False))
 
 
 def reserve(window: int) -> int:

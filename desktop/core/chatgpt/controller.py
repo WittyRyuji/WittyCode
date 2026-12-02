@@ -45,7 +45,8 @@ from desktop.core.chatgpt import history as saved_history
 from desktop.core.chatgpt.archive_binding import ArchiveBinding, PendingSnapshot
 from desktop.core.chatgpt.errors import AuthError, ChatGPTError, RequestNotSent, friendly_failure, is_transient
 from desktop.core.chatgpt.models import split_speed_model
-from desktop.core.chatgpt.responses import Event, Finished, Started, Usage, build_request
+from desktop.core.chatgpt.responses import build_request, declare_tools
+from desktop.core.provider.inference import Event, Finished, Started, Usage
 from desktop.core.engine_errors import EngineRpcError
 from desktop.core.engine_items import attachment_block
 from desktop.core.connections import ConnectionError as ExtensionError
@@ -1457,6 +1458,8 @@ class ChatGPTController:
                     reconnect_interval=self.manager.settings.reconnect_interval,
                     reconnect_limit=self.manager.settings.reconnect_limit,
                     max_continuations=2,
+                    prepare_request=build_request,
+                    encode_tools=declare_tools,
                     **self._carried_measure(model),
                 )
                 end = await execute_turn(lambda: loop.run(

@@ -46,27 +46,7 @@ from typing import Any
 from desktop.core.chatgpt.errors import AuthError, ChatGPTError, PlanNotEnabled
 from desktop.core.chatgpt.http import HttpClient
 from desktop.core.chatgpt.oauth import PLAN_SCOPE, Endpoints, refresh, revoke
-
-try:  # Windows; the other branch is for running the tests elsewhere
-    import msvcrt
-
-    def _try_lock(handle: Any) -> None:
-        handle.seek(0)
-        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-
-    def _unlock(handle: Any) -> None:
-        handle.seek(0)
-        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-
-except ImportError:  # pragma: no cover
-    import fcntl
-
-    def _try_lock(handle: Any) -> None:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-
-    def _unlock(handle: Any) -> None:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-
+from desktop.core.file_lock import try_lock as _try_lock, unlock as _unlock
 
 log = logging.getLogger("desktop.chatgpt")
 

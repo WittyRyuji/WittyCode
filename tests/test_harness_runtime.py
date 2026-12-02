@@ -10,7 +10,9 @@
 
 from __future__ import annotations
 
+import ast
 import asyncio
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -26,6 +28,25 @@ from desktop.core.harness.runtime import (
     execute_turn,
     start_turn,
 )
+
+
+def test_harness_does_not_import_specific_providers() -> None:
+    """Both absolute and package imports must point toward the neutral inference contract."""
+
+    core = Path(__file__).resolve().parents[1] / "desktop" / "core"
+    prefixes = tuple(f"desktop.core.{part}" for part in (
+        "chatgpt", "devin", "factory", "factory_guard", "llm", "providers",
+    ))
+    for file in [*(core / "harness").glob("*.py"), *(core / "provider").glob("*.py")]:
+        for node in ast.walk(ast.parse(file.read_bytes())):
+            modules = []
+            if isinstance(node, ast.Import):
+                modules.extend(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                modules.append(node.module)
+                modules.extend(f"{node.module}.{alias.name}" for alias in node.names)
+            assert not any(name == prefix or name.startswith(prefix + ".")
+                           for name in modules for prefix in prefixes), (file.name, modules)
 
 
 class _Tools:

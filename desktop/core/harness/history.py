@@ -98,7 +98,7 @@ def tool_output_text(item: Mapping[str, Any], supports_images: bool) -> str:
 
 def with_tool_picture_messages(items: Sequence[Mapping[str, Any]], supports_images: bool) -> Iterator[Mapping[str, Any]]:
     """At the wire only: place tool pictures after all the contiguous outputs of their batch."""
-    from desktop.core.chatgpt.responses import user_message
+    from desktop.core.provider.inference import user_message
 
     labels: list[str] = []
     urls: list[str] = []

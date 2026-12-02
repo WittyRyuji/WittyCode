@@ -7,7 +7,7 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
-from desktop.core.chatgpt.responses import Finished
+from desktop.core.provider.inference import Finished
 from desktop.core.harness.history import message_text
 
 MAX_RECORDS = 128

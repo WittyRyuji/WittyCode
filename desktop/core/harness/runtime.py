@@ -34,8 +34,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Protocol, TypeVar
 
-from desktop.core.chatgpt.errors import ChatGPTError, is_transient
-from desktop.core.chatgpt.responses import (
+from desktop.core.provider.errors import is_transient
+from desktop.core.provider.inference import (
     CallBegun,
     CallDone,
     Finished,
@@ -46,9 +46,11 @@ from desktop.core.chatgpt.responses import (
     Started,
     TextDelta,
     TextDone,
+    ToolEncoder,
     Usage,
     build_request,
     call_output,
+    declare_tools,
     history_item,
     user_message,
 )
@@ -569,9 +571,13 @@ class AgentLoop(ToolDispatcher):
         pause: Callable[[float], Awaitable[object]] | None = None,
         jitter: Callable[[], float] | None = None,
         max_continuations: int = 0,
+        prepare_request: Callable[..., dict[str, Any]] = build_request,
+        encode_tools: ToolEncoder = declare_tools,
     ) -> None:
         super().__init__(tools, observer, instructions=instructions)
         self.stream = stream
+        self._prepare_request = prepare_request
+        self._encode_tools = encode_tools
         self._retry_delays = tuple(RETRY_DELAYS if retry_delays is None else retry_delays)
         self._reconnect_interval = reconnect_interval
         self._reconnect_limit = reconnect_limit
@@ -618,7 +624,10 @@ class AgentLoop(ToolDispatcher):
         is no measure yet, instructions and tool declarations included)."""
         if self._measured is not None and self._measured[0] <= len(history):
             return self._measured[1] + estimate_items(history[self._measured[0] :])
-        return max(estimate_items(history) + fixed_tokens(self.instructions, self.tools.declarations(), self.shape), self._floor)
+        fixed = fixed_tokens(
+            self.instructions, self.tools.declarations(), self.shape, encode_tools=self._encode_tools,
+        )
+        return max(estimate_items(history) + fixed, self._floor)
 
     async def _prepare(self, history: list[dict[str, Any]], overflow: bool = False) -> bool:
         replaced = await self.observer.prepare(history, self.estimate(history), overflow)
@@ -678,7 +687,7 @@ class AgentLoop(ToolDispatcher):
             self.observer.steer_given(steer)
 
     def _request(self, history: Sequence[dict[str, Any]]) -> dict[str, Any]:
-        return build_request(
+        return self._prepare_request(
             model=self.model,
             instructions=self.instructions,
             items=history,
