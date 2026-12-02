@@ -19,8 +19,9 @@ import pytest
 
 from desktop.core.harness.command_call import ALLOW, ASK, Call, Outcome, ToolDispatcher, Verdict
 from desktop.core.harness.runtime import (
-    BoundTurn, Observer, TurnEnd, TurnEvent, execute_turn, report_event, start_turn,
+    AgentLoop, BoundTurn, Observer, TurnEnd, TurnEvent, execute_turn, report_event, start_turn,
 )
+from desktop.core.provider.inference import Finished, Started, TextDone
 
 
 def test_harness_does_not_import_specific_providers() -> None:
@@ -165,6 +166,53 @@ def test_native_binding_runs_in_owner_without_constructing_a_model_loop() -> Non
         handle = start_turn(asyncio.create_task, lambda: bound.run([], native_input="request"))
         assert await handle.wait() == (0, "done")
         assert handle.task.result() == TurnEnd("done", steps=1)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("first", [Started(), TextDone("item", "Answer")])
+def test_provider_acceptance_is_distinct_from_scheduling_and_completion(first: object) -> None:
+    async def scenario() -> None:
+        sent, accept, finish = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+        async def stream(_request):
+            sent.set()
+            await accept.wait()
+            yield first
+            await finish.wait()
+            yield TextDone("item", "Answer")
+            yield Finished(None)
+
+        loop = AgentLoop(stream, _Tools(approval=False), Observer(), model="fixture",
+                         reasoning=None, instructions="Reply")
+        handle = start_turn(asyncio.create_task, lambda: loop.run([]))
+        waiter = asyncio.create_task(handle.wait_for_acceptance())
+        try:
+            await asyncio.wait_for(sent.wait(), 2)
+            assert handle.started and not waiter.done()
+            waiter.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await waiter
+            accept.set()
+            assert await asyncio.wait_for(handle.wait_for_acceptance(), 2)
+            assert not handle.done()
+        finally:
+            accept.set()
+            finish.set()
+        assert await asyncio.wait_for(handle.wait(), 2) == (0, "done")
+        assert await handle.wait_for_acceptance()
+
+    asyncio.run(scenario())
+
+
+def test_a_local_failure_never_fabricates_provider_acceptance() -> None:
+    async def scenario() -> None:
+        async def refused() -> None:
+            raise RuntimeError("No provider response")
+
+        handle = start_turn(asyncio.create_task, refused)
+        assert not await asyncio.wait_for(handle.wait_for_acceptance(), 2)
+        assert await handle.wait() == (1, "failed")
 
     asyncio.run(scenario())
 

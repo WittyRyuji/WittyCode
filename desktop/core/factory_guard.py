@@ -373,7 +373,9 @@ class _Seat:
         if self.callback:
             self.callback(method, params)
 
-    async def prompt(self, text, *, before_send=None):
+    async def prompt(self, text, *, before_send=None, on_accept=None):
+        """Report a native submission receipt independently of the completion notification."""
+
         if self.closed or self.attempted or not self.ready or not text or not isinstance(text, str):
             raise RuntimeError("Factory 受控席位未就绪或已使用。")
         self.attempted = True
@@ -390,7 +392,12 @@ class _Seat:
             if before_send:
                 before_send()  # Durable host checkpoint, after all local guard checks.
             self.bridge.active = True
-            await self._client.request("droid.add_user_message", {"messageId": str(uuid.uuid4()), "text": "Fusion request:\n" + text}, timeout=30)
+            await self._client.request(
+                "droid.add_user_message", {"messageId": str(uuid.uuid4()), "text": "Fusion request:\n" + text},
+                timeout=30,
+            )
+            if on_accept is not None:
+                on_accept()
             result = await asyncio.shield(self.end)
             if result.get("type") == "disconnected" and not self.bridge.violation:
                 raise FactoryTurnDisconnected("Factory 连接在回合完成前关闭。")

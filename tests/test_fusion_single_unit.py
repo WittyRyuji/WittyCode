@@ -21,7 +21,9 @@ def test_simple_dispatch_freezes_before_opening_expert(tmp_path):
                         call('delegate_task', {'task': 'Count the stock.', 'paths': [], 'acceptance': 'Report the count.'}, call_id='unit'),
                         _report(evidence=['Counted.']), _report(evidence=['Checked the count.']), say('Finished.'))
             key, = main._fusion.registry.plans
-            assert main._fusion.registry.plans[key]['cases']['task']['next'] == 'done', _output(main, 'unit')
+            case = main._fusion.registry.plans[key]['cases']['task']
+            assert case['next'] == 'done', _output(main, 'unit')
+            assert case['pack']['promptAccepted'] is True
             assert all(view.record.plan == key and view.record.id != view.controller.session_id for view in main.agents.values())
             for view in main.agents.values():
                 assert view.controller.session_id == view.record.session_id

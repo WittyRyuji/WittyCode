@@ -510,8 +510,14 @@ def test_acp_startup_keeps_the_turns_reasoning_snapshot(tmp_path, monkeypatch):
             await main.update_settings(reasoning="medium")
             assert main.send_prompt("First request")
             await asyncio.wait_for(entered.wait(), 10)
+            handle = main.execution
+            assert handle is not None and handle.started
+            accepted = asyncio.create_task(handle.wait_for_acceptance())
+            await asyncio.sleep(0)
+            assert not accepted.done(), "opening the native binding is not a prompt receipt"
             await main.update_settings(reasoning="max")
             proceed.set()
+            assert await asyncio.wait_for(accepted, 10)
             await finish_turn(main)
             assert main.send_prompt("Next request")
             await finish_turn(main)

@@ -6,6 +6,8 @@ Fusion 固定路由的分支交接见 [handoff-fusion-dev.md](handoff-fusion-dev
 
 ## 当前状态
 
+- 2026-12-03（`newgate`，**已分开本地排程、对端接收和终态；未切换生产工单**）：Harness 新增可独立等待的接收事实；模型流认相关响应，Factory 认提交 RPC 回执而不是回合完成，Devin ACP 认该 prompt 的匹配回执而不拿复用会话的通知猜对应轮。现有专家执行只在有证据时持久记首包已接受；无证据不能证明未送达。托管 [73 项定向](../outputs/test-runs/wittycode-test-n5w1dmoi/result.json) 全过，含合成 ACP、Factory、超时边界及 SQLite 重启；无真实模型调用。下一步将这些接收事实与 V1.2 的持久批次身份绑定，接 Main/Harness 六入口并切换到单一状态源；保持冲突或未知未对账时不重发。三端硬限、历史 267 项和最终 G9 仍未达成。
+
 - 2026-12-03（`newgate`，**S5 工单合同补了两处边界，生产接线未完成**）：同轮重排撤下未启动任务时作废旧批次，重新纳入保留 `task_id`、必须重新估算和入队；已正式取消的轮次仍不可复用。恢复与启动回执交错时，迟到的异名绑定不算幂等，维持整计划 hold。两项均先复现失败；[V1.2、首包与 Harness 定向](../outputs/test-runs/wittycode-test-lz55dqac/result.json) 16 过，含假原生进程重启，清理完成。[Qt 退役提交 `7562bfa` 的两种源码入口](../outputs/test-runs/wittycode-test-8if7pjs8/result.json) 实开和正常关闭；不是最终安装验收。下一步先把 provider 已接收与 Session 排程布尔值 `send_prompt` 分开；生产 Driver 用同一持久 claim 观察并写正式结果，再切 Main/Harness 的六入口，最后移除旧派工，不能只把现有本地 `promptAccepted` 当远端回执。267 项历史失败仍待闭环，未真调模型、未发布。
 
 - 2026-12-03（`newgate`，**Qt 调用方和依赖已退役，S5/S6 仍阻断**）：应用、前端和测试只走 Electron／受限 preload／Python 私有管道；移除旧宿主和窗口桥、PySide6、qasync，历史提交和会话不动。窗口几何由 Electron 保存；整机覆盖虚拟剪贴板、真实拖放、原生图标、音视频、导航和关闭。[整机](../outputs/test-runs/wittycode-test-mqfarhav/result.json) 300 过／1 跳（Windows 符号链接权限；同次后续设计页超时），[设计页与首帧检查](../outputs/test-runs/wittycode-test-8inqk91y/result.json) 已通过（同次实时页有旧断言），[修后的实时页](../outputs/test-runs/wittycode-test-a9b6sklo/result.json) 全过；已查看合成图像菜单和原生图标。定向 44 过；[无 Qt 新 venv 的非整机逐节点结果](../outputs/test-runs/wittycode-test-21nqpnog/outcomes.json) 5147 过／267 败／14 跳，与旧基线相比失败和跳过节点完全一致。上述运行已清理；先前 `83lbr_wm` 的 Chromium 日志被锁，清理 `blocked`，未处理该旧目录。下一步从 Main/Harness 接通 V1.2 的真实 Driver、授权预算、持久接收回执、结果与 Drive 恢复，然后逐项关闭旧失败。真实三后端先实现 500,000,000 Token 累计硬上限，再用指定模型做隔离验收，并从最终包独立跑 G9；目前真实调用 0、未推送、未发布。

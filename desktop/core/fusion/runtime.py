@@ -2958,10 +2958,16 @@ class FusionRuntime:
                                      **({'packed_hooks': replace(hooks, text='')} if plan_key else {})):
                 raise FusionError("The expert session is not ready.")
             started = True
-            case['pack']['promptAccepted'] = True  # The controller accepted the packet; not a provider billing signal.
             self.parent._fusion_expert_started(parent_turn, expert.label)
             clock = asyncio.get_running_loop().time
             deadline = clock() + seconds
+            initial = child.execution
+            if initial is None:
+                raise FusionError("The expert has no submitted execution handle.")
+            if await asyncio.wait_for(initial.wait_for_acceptance(), timeout=deadline - clock()):
+                # A locally scheduled packet is not a provider receipt. Preserve positive evidence.
+                case['pack']['promptAccepted'] = True
+                self._checkpoint()
             evidence_start = child.execution_log_start
             final_texts: list[str] = []
             while True:

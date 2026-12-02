@@ -5,7 +5,7 @@ from desktop.core.provider.openai.errors import ChatGPTError, RequestNotSent
 from desktop.core.provider.openai.responses import Finished, Started, TextDone, Usage
 from desktop.core.factory_guard import FactoryGuardUnavailable, FactoryTurnDisconnected, factory_bridge
 from desktop.core.harness.compact import render_parts
-from desktop.core.harness.runtime import TurnEnd
+from desktop.core.harness.runtime import TurnEnd, report_acceptance
 from desktop.core.usage import Tokens
 
 
@@ -69,7 +69,7 @@ async def run(host, tools, watcher, history, sent, attachments, instructions, *,
                 host._checkpoint_dispatch()
                 host._check_fusion_title_source()
                 requested = True
-            terminal = await seat.prompt(prompt, before_send=dispatch)
+            terminal = await seat.prompt(prompt, before_send=dispatch, on_accept=report_acceptance)
             usage = _usage(terminal)
             if not bridge.reported and not bridge.boundary:
                 raise ChatGPTError("Factory 没有返回报告。", code="fusion_factory_no_report")

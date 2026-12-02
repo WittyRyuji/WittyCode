@@ -28,7 +28,7 @@ from desktop.core.fusion.acp_server import (ADDRESS, AUTH, MCP_CALL, MCP_LIST, M
                                             private_mcp_name, tool_label)
 from desktop.core.fusion.tools import CHOOSE_MAP, RATE_RECORDS, READ_MAP, READ_RECORD, SUBMIT_REPORT, SUBMIT_ROUTE, UPDATE_MAP
 from desktop.core.harness.command_call import Call, ToolDispatcher
-from desktop.core.harness.runtime import TurnEnd
+from desktop.core.harness.runtime import TurnEnd, report_acceptance
 from desktop.core.memory.launch import PACKAGE_ROOT, console_python
 
 log = logging.getLogger(__name__)
@@ -559,7 +559,13 @@ class AcpRun:
             requested = True
             if turn is not None:
                 self._prompt_turn_id = turn.id
-            result = await self.client.request("session/prompt", {"sessionId": self.session, "prompt": prompt_blocks(prompt, attachments)}, timeout=None)
+            result = await self.client.request(
+                "session/prompt",
+                {"sessionId": self.session, "prompt": prompt_blocks(prompt, attachments)}, timeout=None,
+            )
+            # The reused session's notifications do not reliably identify this prompt. Its reply does.
+            if isinstance(result, dict) and result.get("stopReason") in ("end_turn", "cancelled"):
+                report_acceptance()
             self._flush()
             if not self.violation and self._pending:
                 pending = ", ".join(sorted({tool_label(name) for name in self._pending.values()}))

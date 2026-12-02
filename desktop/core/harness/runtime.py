@@ -186,6 +186,7 @@ class RunHandle(Generic[_Result]):
         self._cancel = cancel
         self._cancel_sent = False
         self._started = False
+        self._acceptance: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
         self._completion: asyncio.Future[Status] = asyncio.get_running_loop().create_future()
         self._subscribers: set[asyncio.Queue[TurnEvent]] = set()
 
@@ -218,6 +219,11 @@ class RunHandle(Generic[_Result]):
             else:
                 self._cancel()
         return True
+
+    async def wait_for_acceptance(self) -> bool:
+        """Wait for provider evidence; False means an unconfirmed terminal, not proven absence."""
+
+        return await asyncio.shield(self._acceptance)
 
     async def wait(self) -> Status:
         """Read the settled status without cancelling the provider if the waiter is cancelled."""
@@ -272,8 +278,18 @@ class RunHandle(Generic[_Result]):
             except Exception:
                 log.exception("Could not determine the settled turn status")
                 status = (1, "failed")
+        if not self._acceptance.done():
+            self._acceptance.set_result(False)
         self._completion.set_result(status)
         self._publish(TurnEvent("terminal", status))
+
+
+def report_acceptance() -> None:
+    """Latch a correlated provider response in the owning turn, never on local scheduling alone."""
+
+    owner = _OWNER.get()
+    if owner is not None and owner.task is asyncio.current_task() and not owner._acceptance.done():
+        owner._acceptance.set_result(True)
 
 
 def report_event(kind: str, value: object) -> None:
@@ -582,6 +598,9 @@ class AgentLoop(ToolDispatcher):
         stream = self.stream(request)
         try:
             async for event in stream:
+                if isinstance(event, (Started, Finished, TextDelta, TextDone, ReasoningDelta,
+                                      ReasoningDone, CallBegun, CallDone, ItemDone)):
+                    report_acceptance()
                 if isinstance(event, Started):
                     self._acknowledged = True
                 elif not isinstance(event, Finished):

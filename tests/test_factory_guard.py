@@ -117,6 +117,7 @@ class Wire:
     def __init__(self):
         self.called = []
         self.sent = asyncio.Event()
+        self.release_ack: asyncio.Event | None = None
         self.allowed = [("mcp_wittycode-fusion_echo", "wittycode-fusion___echo"), ("tool-search-cli", "ToolSearch")]
 
     async def request(self, method, params, *, timeout):
@@ -127,6 +128,8 @@ class Wire:
             return {"tools": [{"id": ident, "llmId": name, "currentlyAllowed": True} for ident, name in self.allowed]}
         if method == "droid.add_user_message":
             self.sent.set()
+            if self.release_ack is not None:
+                await self.release_ack.wait()
         return {}
 
     async def close(self):
@@ -168,8 +171,13 @@ def test_no_prompt_until_an_exclusive_manifest_and_hook_are_confirmed(tmp_path, 
 def test_ack_is_not_completion_and_only_private_tool_can_be_approved(tmp_path, monkeypatch, terminal):
     async def go():
         seat = opened(tmp_path, monkeypatch)
-        turn = asyncio.create_task(seat.prompt("inert"))
+        accepted = asyncio.Event()
+        seat._client.release_ack = asyncio.Event()
+        turn = asyncio.create_task(seat.prompt("inert", on_accept=accepted.set))
         await asyncio.wait_for(seat._client.sent.wait(), 1)
+        assert not accepted.is_set() and not turn.done()
+        seat._client.release_ack.set()
+        await asyncio.wait_for(accepted.wait(), 1)
         assert not turn.done() and seat.bridge.active
         for name in ("wittycode-fusion___echo", "ToolSearch", "Execute", "other___echo"):
             reply = await seat._request("droid.request_permission", {"toolUses": [{"toolUse": {"name": name}}],
