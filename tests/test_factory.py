@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-from desktop.core.app_core import AppCore
+from desktop.app_core import AppCore
 from desktop.core.factory import EXEC_ARGS, FactoryClient, FactoryEngine
 from desktop.core.session_state import SessionState
 from desktop.core.settings import AppSettings, settings_from_dict
@@ -16,13 +16,14 @@ from desktop.core.transcript import TextBlockView, TurnStatus
 from tests.app_support import Events, FakePlatform
 from tests.fakes import until
 from tests.test_app_core import png_upload
+from workspace.project import Workspace
 
 
 def engine_for(tmp_path):
     settings = AppSettings(factory_enabled=True, factory_path=sys.executable, default_model="factory:demo-model", think_chinese=False)
     project = tmp_path / "project"
     project.mkdir(exist_ok=True)
-    settings.add_project(project)
+    Workspace(settings).register(project)
     def client(project, **handlers):
         return FactoryClient([sys.executable, str(Path(__file__).with_name("fake_factory.py"))], cwd=project, env={**os.environ, "FAKE_FACTORY_HOME": str(tmp_path / "peer")}, name="Factory test peer", **handlers)
     engine = FactoryEngine(settings, tmp_path / "factory", client_factory=client)

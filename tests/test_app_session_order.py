@@ -8,8 +8,9 @@ import time
 
 import pytest
 
-from desktop.core.app_core import AppError
-from desktop.core.settings import folder_key, load_settings, settings_from_dict, settings_to_dict
+from desktop.app_core import AppError
+from desktop.core.settings import load_settings, settings_from_dict, settings_to_dict
+from workspace.project import folder_key
 from tests.app_support import make_core, ready_core, save_conversation
 from tests.fakes import until
 from tests.test_app_core import idle, listed, talk, three_saved

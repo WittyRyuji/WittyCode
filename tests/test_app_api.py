@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from desktop.core.app_core import AppError
+from desktop.app_core import AppError
 from desktop.core.chatgpt.http import HttpClient
 from desktop.core.llm.backend import ApiBackend
 from desktop.core.providers import ProviderStore

@@ -508,7 +508,7 @@ def test_fusion_model_menus_respect_visibility_and_include_devin(qapp, loop, tmp
 
 
 def test_the_step_band_saves_as_one_group_in_fusion_settings(qapp, loop, tmp_path):
-    from desktop.core.app_core import AppError
+    from desktop.app_core import AppError
 
     async def scenario():
         rig = await open_rig(tmp_path)

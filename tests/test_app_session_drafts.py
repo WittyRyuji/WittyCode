@@ -6,7 +6,7 @@ import asyncio
 
 import pytest
 
-from desktop.core.app_core import AppError
+from desktop.app_core import AppError
 from desktop.core.cache import Cache
 from tests.app_support import ready_core, save_conversation
 from tests.fake_responses import fail, say

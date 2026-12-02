@@ -34,7 +34,7 @@ from typing import Any
 from desktop.core.diffs import DiffLine, FileDiff
 from desktop.core.harness.compact import mend_boundary
 from desktop.core.harness.history import bounded_tool_images, prune_tool_images
-from desktop.core.settings import same_folder
+from workspace.project import same_folder
 
 log = logging.getLogger("desktop.harness.store")
 

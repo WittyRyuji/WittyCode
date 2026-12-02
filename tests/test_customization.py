@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from desktop.core import customization, language
-from desktop.core.app_core import AppError
+from desktop.app_core import AppError
 from desktop.core.harness.prompt import build_instructions, changed_context
 from desktop.core.hooks import PromptEvent
 from desktop.core.settings import settings_from_dict, settings_to_dict

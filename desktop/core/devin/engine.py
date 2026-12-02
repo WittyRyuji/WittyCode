@@ -33,7 +33,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
-from desktop import __version__
+from desktop.core.version import __version__
 from desktop.core.jsonrpc import CREATE_NO_WINDOW
 from desktop.core.devin import items
 from desktop.core.devin.account import DevinStatus, account_json, parse_status
@@ -54,7 +54,8 @@ from desktop.core.handoff import Handoff
 from desktop.core.hooks import Hooks
 from desktop.core.memory.launch import MemoryLaunch
 from desktop.core.session_state import SessionState
-from desktop.core.settings import AppSettings, default_settings_path, normalize_folder
+from desktop.core.settings import AppSettings, default_settings_path
+from workspace.project import normalize_folder
 from desktop.core.transcript import Transcript
 
 log = logging.getLogger("desktop.devin")

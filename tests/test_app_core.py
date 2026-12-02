@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from desktop.core.app_core import AppError
+from desktop.app_core import AppError
 from desktop.core.cache import Cache
 from desktop.core.context_envelope import strip as strip_context
 from desktop.core.fusion.registry import FusionRegistry, Policy

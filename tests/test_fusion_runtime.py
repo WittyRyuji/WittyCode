@@ -5,7 +5,7 @@ import asyncio
 
 import pytest
 
-from desktop.core.app_core import AppError
+from desktop.app_core import AppError
 from desktop.core.cache import Cache
 from desktop.core.chatgpt.errors import ChatGPTError
 from desktop.core.fusion.registry import Policy
@@ -536,7 +536,7 @@ def test_budget_extension_requires_explicit_acknowledgement_of_unknown_usage(tmp
             model.script(events)
             await core.call("session.send", {"id": cid, "text": "Inspect"})
             await finish_turn(main)
-            from desktop.core.app_core import AppError
+            from desktop.app_core import AppError
             with pytest.raises(AppError):
                 await core.call("fusion.updateBudget", {"id": cid, "maxCalls": 3, "maxTokens": 100_000, "acceptUnknown": False})
             assert main._fusion.registry.unmetered and len(model.requests) == 1

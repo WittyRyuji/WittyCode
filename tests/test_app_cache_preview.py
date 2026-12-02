@@ -7,7 +7,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from desktop.core.app_core import SavedRow
+from desktop.app_core import SavedRow
 from desktop.core.cache import Cache
 from desktop.core.session_state import SessionState
 from tests.app_support import ready_core, save_conversation

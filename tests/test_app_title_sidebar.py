@@ -6,8 +6,8 @@ import asyncio
 
 import pytest
 
-from desktop.core import app_core
-from desktop.core.app_core import AppError
+from desktop import app_core
+from desktop.app_core import AppError
 from tests.app_support import ready_core
 from tests.fake_responses import http_error, say
 from tests.fakes import until

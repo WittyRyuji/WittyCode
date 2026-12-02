@@ -8,7 +8,7 @@ from dataclasses import replace
 
 import pytest
 
-from desktop.core.app_core import AppError
+from desktop.app_core import AppError
 from desktop.core.fusion import tools
 from desktop.core.settings import default_settings_path, load_settings, save_settings, settings_to_dict
 from tests.app_support import ready_core

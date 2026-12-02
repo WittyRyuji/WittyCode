@@ -210,7 +210,7 @@ def test_real_own_loop_uses_imported_mcp_and_prompt_lifecycle_hooks(tmp_path, ri
     trust(store, file)
     async def scenario():
         core, plan, _, _, _ = await ready_core(tmp_path)
-        core.settings.add_project(project)
+        core.workspace.register(project)
         try:
             cid = (await core.call("session.new", {"projectId": str(project)}))["id"]
             controller = core._by_cid[cid].controller
@@ -295,7 +295,7 @@ def test_prompt_hook_can_stop_a_real_turn_before_any_model_request(tmp_path, rig
     trust(store, file)
     async def scenario():
         core, plan, _, _, _ = await ready_core(tmp_path)
-        core.settings.add_project(project)
+        core.workspace.register(project)
         try:
             cid = (await core.call("session.new", {"projectId": str(project)}))["id"]
             controller = core._by_cid[cid].controller
@@ -317,7 +317,7 @@ def test_openai_tool_aliases_match_before_a_write_is_executed(tmp_path, rig):
     trust(store, file)
     async def scenario():
         core, plan, _, _, _ = await ready_core(tmp_path)
-        core.settings.add_project(project)
+        core.workspace.register(project)
         try:
             cid = (await core.call("session.new", {"projectId": str(project)}))["id"]
             controller = core._by_cid[cid].controller

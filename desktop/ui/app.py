@@ -26,9 +26,9 @@ from PySide6.QtWidgets import QApplication
 
 import qasync
 
-from desktop.core.app_core import AppCore
-from desktop.core.settings import SETTINGS_ENV, default_settings_path, load_settings, migrate_legacy_settings
-from desktop.ui.engine_setup import make_core
+from desktop.app_core import AppCore
+from desktop.assembly import load_profile, make_core
+from desktop.core.settings import SETTINGS_ENV, default_settings_path
 from desktop.ui.shell import APP_TITLE, MainWindow, release_profile
 from desktop.ui.tasks import cancel_all, kill_pending_timers
 
@@ -111,10 +111,7 @@ def build_application(options: argparse.Namespace, qt_args: list[str] | None = N
     loop.set_exception_handler(_log_loop_exception)
 
     apply_settings_option(options)
-    migrate_legacy_settings()
-    settings = load_settings()
-    for folder in options.project:
-        settings.add_project(folder)
+    settings = load_profile(options.project)
     window = MainWindow(settings, persist=True, page_file=Path(options.page) if options.page else None)
     core = make_core(settings, window.platform)
     window.attach(core)

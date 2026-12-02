@@ -1,4 +1,4 @@
-// The messages between this page and Python's AppCore (desktop/core/app_core.py), as AppCore sends and accepts them.
+// The messages between this page and Python's AppCore (desktop/app_core.py), as AppCore sends and accepts them.
 //
 // Calls: the page calls `backend.call(method, paramsJson, callId)`; Python answers with `backend.reply(callId, ok, json)`
 // (ok=false: `json` is one Chinese sentence for the user). The method names are AppCore's `_m_*` handlers with "_" -> ".".

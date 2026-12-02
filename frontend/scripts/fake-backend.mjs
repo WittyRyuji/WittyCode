@@ -4,7 +4,7 @@
 //      desktop/ui/shell.py does), otherwise a small stand-in that speaks the same protocol;
 //   2. `qt.webChannelTransport` with the server side of the QWebChannel protocol behind it (init, invokeMethod,
 //      connectToSignal, signals, responses) and one object `backend` with the slot `call` and the signals `reply` and
-//      `event`, answering like desktop/core/app_core.py (same payload shapes, same order of events and replies) and
+//      `event`, answering like desktop/app_core.py (same payload shapes, same order of events and replies) and
 //      playing a short scripted conversation.
 // The check reads what the page asked for from `window.__fake.calls` and plays events with `window.__fake.emit(...)`.
 import { spawnSync } from "node:child_process";

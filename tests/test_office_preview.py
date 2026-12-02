@@ -10,7 +10,7 @@ import pytest
 
 from desktop.core import files
 from tests.test_app_files import conversation, run
-from desktop.core.app_core import AppError
+from desktop.app_core import AppError
 
 
 def write_package(path, parts=None):

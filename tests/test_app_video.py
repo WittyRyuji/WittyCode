@@ -4,7 +4,7 @@ import asyncio
 import pytest
 
 from desktop.core import files
-from desktop.core.app_core import AppError
+from desktop.app_core import AppError
 from tests.app_support import ready_core
 
 

@@ -11,7 +11,7 @@ from collections import deque
 
 import pytest
 
-from desktop.core.app_core import AppError
+from desktop.app_core import AppError
 from desktop.core.memory.curator import Exchange
 from desktop.core.memory.launch import MemoryLaunch
 from desktop.core.memory.proposals import ProposalStore, make

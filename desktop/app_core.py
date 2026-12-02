@@ -56,6 +56,7 @@ from desktop.core import storage_policy
 from desktop.core import storage_meter
 from desktop.core.conversation_history import ConversationHistory, prepend as prepend_history
 from desktop.core.fusion.backends import GUARDED, PREFIXES
+from desktop.core.fusion.preferences import FUSION_SEAT_MODEL_LIMIT, fusion_light_pool
 from desktop.core.catalog import API_PREFIX, SPEED_PREFIX, Catalog, Target, build_catalog, settings_for_model, speed_choice_id
 from desktop.core.chatgpt.errors import ChatGPTError
 from desktop.core.chatgpt.models import split_speed_model
@@ -81,7 +82,6 @@ from desktop.core.settings import (
     DEVIN_PERMISSIONS,
     FOLLOW_UPS,
     FONT_SCALES,
-    FUSION_SEAT_MODEL_LIMIT,
     LANGUAGES,
     COMPACT_AT_RANGE,
     MAX_OPEN_SESSIONS_RANGE,
@@ -98,11 +98,9 @@ from desktop.core.settings import (
     THEMES,
     AppSettings,
     default_settings_path,
-    folder_key,
-    normalize_folder,
-    same_folder,
     save_settings,
 )
+from workspace.project import ProjectError, Workspace, folder_key, normalize_folder, same_folder
 from desktop.core.timefmt import format_relative
 from desktop.core.sidebar_order import move_relative, pin_mirror
 from desktop.core.transcript import Transcript, Turn, TurnStatus
@@ -111,6 +109,7 @@ from desktop.core.usage import Tokens, UsageLedger
 from desktop.core.viewmodel import attachment_json, context_json, turn_json, usage_json
 from desktop.core.turn_delta import changed_blocks
 from desktop.core.turn_window import TurnWindow, view_window
+from desktop.sidebar import SessionRow, order_sessions, project_rows as sidebar_project_rows
 
 log = logging.getLogger("desktop.app")
 
@@ -151,15 +150,6 @@ def engine_label(engine: str, model: Mapping[str, Any] | None) -> str:
 def row_id(engine: str, native: str) -> str:
     """The sidebar row id of a saved session: the engine's own id behind the engine's prefix."""
     return ROW_PREFIXES.get(engine, "") + native
-
-
-def fusion_light_pool(settings: AppSettings) -> list[str]:
-    """The canonical L3 pool, tolerating older in-memory settings that only know the scalar mirror."""
-    lights = list(dict.fromkeys(item for item in getattr(settings, "fusion_lights", []) if isinstance(item, str) and item.strip()))
-    legacy = getattr(settings, "fusion_light", "")
-    if not lights and isinstance(legacy, str) and legacy.strip():
-        lights = [legacy.strip()]
-    return lights[:FUSION_SEAT_MODEL_LIMIT]
 
 
 def fusion_policy_of(settings: AppSettings) -> Any:
@@ -438,6 +428,7 @@ class AppCore:
         memory: MemoryLaunch | None = None,
     ) -> None:
         self.settings: AppSettings = settings
+        self.workspace = Workspace(settings)
         self.platform = platform
         self.factory = factory
         self.devin = devin
@@ -602,7 +593,10 @@ class AppCore:
         handler = getattr(self, "_m_" + method.replace(".", "_"), None)
         if handler is None:
             raise AppError(f"没有这个操作：{method}")
-        return await handler(dict(params or {}))
+        try:
+            return await handler(dict(params or {}))
+        except ProjectError as error:
+            raise AppError(str(error)) from error
 
     # ------------------------------------------------------------------ settings and payloads
 
@@ -670,7 +664,7 @@ class AppCore:
             "sidebarWidth": self.settings.sidebar_width,
             "conversationWidth": self.settings.conversation_width,
             "inspectorWidth": self.settings.inspector_width,
-            "lastProject": self.settings.last_project,
+            "lastProject": self.workspace.recent,
             "compactAuto": self.settings.chatgpt_compact,
             "compactAt": self.settings.chatgpt_compact_at,
             "maxSteps": self.settings.max_steps,
@@ -779,17 +773,13 @@ class AppCore:
         """Pre-write gate for the archive layer — see ``storage_policy.check_write`` for the verdict shape."""
         return storage_policy.check_write(self._storage_policy(), self._storage_usage(), category, incoming)
 
-    def project_rows(self) -> list[dict[str, Any]]:
-        return [
-            {
-                "id": folder,
-                "name": Path(folder).name or folder,
-                "path": folder,
-                "collapsed": False,
-                "sessionIds": [row["id"] for row in self._rows_for(folder)],
-            }
-            for folder in self.settings.projects
-        ]
+    def project_rows(self) -> list[dict[str, object]]:
+        """Expose the workspace and current visible session IDs to the sidebar projection."""
+
+        return sidebar_project_rows(
+            self.workspace.projects,
+            session_ids=lambda folder: (row["id"] for row in self._rows_for(folder)),
+        )
 
     # ------------------------------------------------------------------ sidebar
 
@@ -816,7 +806,9 @@ class AppCore:
         else:
             self.settings.session_pins.pop(key, None)
 
-    def _rows_for(self, folder: str) -> list[dict[str, Any]]:
+    def _rows_for(self, folder: str) -> list[SessionRow]:
+        """Collect each native or live conversation once before projecting its visible order."""
+
         open_here = [c for c in self.order if same_folder(c.project, folder)]
         taken: set[str] = set()
         for conv in open_here:
@@ -835,19 +827,7 @@ class AppCore:
             # A titled first draft already has its row: the first dispatch decides whether it stays or goes again.
             if (conv.in_history or conv.draft_title) and conv.sidebar_key not in self.settings.archived_sessions:
                 rows.append((conv.sidebar_key or self._row_of(conv) or conv.cid, conv.sidebar_active_at, conv.cid))
-        pins = {key: i for i, key in enumerate(self.settings.pinned_sessions)}
-        ranks = {key: i for i, key in enumerate(self.settings.session_order)}
-
-        def rank(row: tuple[str, float, str]) -> tuple[int, float, str]:
-            key, active, _ = row
-            if key in pins:
-                return (0, pins[key], key)
-            if key in ranks:
-                return (2, ranks[key], key)
-            return (1, -active, key)
-
-        rows.sort(key=rank)
-        return [{"id": ident, "key": key, "pinned": key in pins} for key, _, ident in rows]
+        return order_sessions(rows, pinned=self.settings.pinned_sessions, remembered=self.settings.session_order)
 
     def _sync_sidebar_key(self, conv: Conversation) -> None:
         if conv.switching or not conv.in_history:
@@ -896,15 +876,12 @@ class AppCore:
         self._schedule_sidebar(conv.project)
 
     def _sidebar_project(self, folder: Any) -> str:
-        if isinstance(folder, str) and folder.strip() and "\0" not in folder:
-            try:
-                key = folder_key(folder)
-                match = next((item for item in self.settings.projects if folder_key(item) == key), None)
-                if match is not None:
-                    return match
-            except (OSError, RuntimeError, ValueError):
-                pass
-        raise AppError("找不到这个项目。")
+        """Require a registered project for sidebar actions."""
+
+        match = self.workspace.find(folder)
+        if match is None:
+            raise AppError("找不到这个项目。")
+        return match
 
     async def _m_session_pin(self, params: dict[str, Any]) -> dict[str, Any]:
         folder = self._sidebar_project(params.get("projectId"))
@@ -947,7 +924,7 @@ class AppCore:
             return {"ok": True}
         if source["pinned"]:
             found = next(
-                ((other, row) for other in self.settings.projects for row in self._rows_for(other) if row["id"] == target), None
+                ((other, row) for other in self.workspace.projects for row in self._rows_for(other) if row["id"] == target), None
             )
             if found is None or not found[1]["pinned"]:
                 raise AppError("只能在同一置顶分区内拖动会话。")
@@ -985,7 +962,7 @@ class AppCore:
     def _saved_sessions_json(self) -> dict[str, Any]:
         sessions = {}
         pins = set(self.settings.pinned_sessions)
-        for folder in self.settings.projects:
+        for folder in self.workspace.projects:
             for saved in self._visible_saved(folder):
                 if saved.id not in self.settings.archived_sessions:
                     sessions[saved.id] = self._saved_json(saved, folder, pinned=saved.id in pins)
@@ -995,7 +972,7 @@ class AppCore:
         """The archived conversations the engines still list, the one archived last first."""
         found: list[tuple[int, dict[str, Any]]] = []
         pins = set(self.settings.pinned_sessions)
-        for folder in self.settings.projects:
+        for folder in self.workspace.projects:
             for saved in self._visible_saved(folder):
                 stamp = self.settings.archived_sessions.get(saved.id)
                 if stamp is not None:
@@ -1008,7 +985,7 @@ class AppCore:
         if not self.settings.pinned_sessions:
             return []
         rank = {key: i for i, key in enumerate(self.settings.pinned_sessions)}
-        rows = [row for folder in self.settings.projects for row in self._rows_for(folder) if row["key"] in rank]
+        rows = [row for folder in self.workspace.projects for row in self._rows_for(folder) if row["key"] in rank]
         rows.sort(key=lambda row: rank[row["key"]])
         return [row["id"] for row in rows]
 
@@ -1016,7 +993,7 @@ class AppCore:
         self.emit("sidebar", {"projects": self.project_rows(), "pinnedSessionIds": self._pinned_ids(), "sessions": self._saved_sessions_json(), "archived": self._archived_json()})
 
     def _schedule_sidebar(self, folder: str | Path, *, reload: bool = False) -> None:
-        if not any(same_folder(folder, item) for item in self.settings.projects):
+        if not self.workspace.contains(folder):
             return
         if reload:
             self._sidebar_reload.add(normalize_folder(folder))
@@ -1029,7 +1006,7 @@ class AppCore:
             return
         reload, self._sidebar_reload = self._sidebar_reload, set()
         for key in reload:
-            folder = next((item for item in self.settings.projects if normalize_folder(item) == key), None)
+            folder = next((item for item in self.workspace.projects if normalize_folder(item) == key), None)
             if folder is not None:
                 self._spawn(self._reload_project(folder), quiet=True)
         self._emit_sidebar()
@@ -1244,7 +1221,7 @@ class AppCore:
         self._index = {key: value for key, value in self.cache.load_index().items() if key != "v"}
         rows = self._index.get("rows")
         for folder, items in (rows.items() if isinstance(rows, dict) else ()):
-            if not any(same_folder(folder, project) for project in self.settings.projects):
+            if not self.workspace.contains(folder):
                 continue
             self._saved[normalize_folder(folder)] = [row for row in map(_row_from_cache, items if isinstance(items, list) else ()) if row]
         models = self._index.get("models")
@@ -1450,7 +1427,7 @@ class AppCore:
             conv.turn_window.reset()
             conv.agent_window.reset()
         self._schedule_flush()
-        for folder in list(self.settings.projects):
+        for folder in list(self.workspace.projects):
             self._spawn(self._reload_project(folder), quiet=True)
         self._schedule_models(startup=True, refresh_profiles=first_init and not self.offline)
         devin = self._cached_devin() or {
@@ -2102,16 +2079,14 @@ class AppCore:
     async def _m_project_add(self, params: dict[str, Any]) -> dict[str, Any]:
         folder = params.get("path")
         if not folder:
-            start = self.settings.projects[0] if self.settings.projects else str(Path.home())
+            start = self.workspace.projects[0] if self.workspace.projects else str(Path.home())
             folder = await self.platform.pick_folder(start)
             if not folder:
                 return {"added": False}
-        if not Path(folder).is_dir():
-            raise AppError(f"不是有效的文件夹：{folder}")
-        if not self.settings.add_project(folder):
+        added = self.workspace.register(folder, require_directory=True)
+        if added is None:
             raise AppError("这个文件夹已经在项目列表里了。")
         self._save()
-        added = self.settings.projects[0]
         self._spawn(self._reload_project(added), quiet=True)
         self._emit_sidebar()
         return {"added": True, "id": added}
@@ -2120,34 +2095,18 @@ class AppCore:
         folder = params["id"]
         for conv in [c for c in self.order if same_folder(c.project, folder)]:
             await self._close_conversation(conv)
-        self.settings.remove_project(folder)
+        self.workspace.remove(folder)
         self._saved.pop(normalize_folder(folder), None)
         self._save()
         self._emit_sidebar()
 
     async def _m_project_refresh(self, params: dict[str, Any]) -> None:
-        folders = [params["id"]] if params.get("id") else list(self.settings.projects)
+        folders = [params["id"]] if params.get("id") else list(self.workspace.projects)
         await asyncio.gather(*(self._reload_project(f) for f in folders), return_exceptions=True)
 
     async def _m_project_reorder(self, params: dict[str, Any]) -> dict[str, Any]:
         ident, target, after = params.get("id"), params.get("targetId"), params.get("after", False)
-        if not isinstance(ident, str) or not isinstance(target, str) or not isinstance(after, bool):
-            raise AppError("项目顺序不合法。")
-        try:
-            source_key, target_key = folder_key(ident), folder_key(target)
-        except (OSError, RuntimeError, ValueError):
-            raise AppError("项目顺序不合法。") from None
-        keys: dict[str, str] = {}
-        for item in self.settings.projects:
-            try:
-                keys.setdefault(folder_key(item), item)
-            except (OSError, RuntimeError, ValueError):
-                continue
-        source, mark = keys.get(source_key), keys.get(target_key)
-        if source is None or mark is None:
-            raise AppError("只能拖动列表中的项目。")
-        if source != mark:
-            move_relative(self.settings.projects, source, mark, after)
+        if self.workspace.reorder(ident, target, after=after):
             self._save()
             self._emit_sidebar()
         return {"ok": True}
@@ -2182,14 +2141,11 @@ class AppCore:
             await self._close_conversation(victim)
 
     def _project_for(self, params: Mapping[str, Any]) -> str:
-        folder = params.get("projectId")
-        if not folder and params.get("fromId") in self._by_cid:
-            folder = self._by_cid[params["fromId"]].project
-        if not folder and self.settings.projects:
-            folder = self.settings.projects[0]
-        if not folder:
-            raise AppError("请先添加一个项目文件夹。")
-        return normalize_folder(folder)
+        """Supply the session's inherited folder to the workspace resolver."""
+
+        explicit = params.get("projectId")
+        origin = self._by_cid.get(params.get("fromId")) if not explicit else None
+        return str(self.workspace.cwd(explicit, inherited=origin.project if origin else None))
 
     def _target(self, page_model: str) -> Target:
         """Which engine opens a page model, and under which id (an API provider's model is run by the own loop)."""
@@ -2289,8 +2245,7 @@ class AppCore:
 
     async def _m_session_new(self, params: dict[str, Any]) -> dict[str, Any]:
         folder = self._project_for(params)
-        if self.settings.last_project != folder:
-            self.settings.last_project = folder
+        if self.workspace.remember(folder):
             self._save()
         overrides = params.get("settings")
         if overrides is not None and (not isinstance(overrides, dict) or set(overrides) - {"model", "reasoning", "autonomy", "mode"} or any(not isinstance(v, str) for v in overrides.values())):
@@ -2716,7 +2671,7 @@ class AppCore:
         elif params.get("projectId"):
             project = str(params["projectId"])
         if not project:
-            project = self.settings.last_project or str(Path.home())
+            project = self.workspace.recent or str(Path.home())
         items = await asyncio.to_thread(skills.listing, project)
         return {"items": items}
 
@@ -3530,6 +3485,9 @@ class AppCore:
 
     async def _m_files_inlineImage(self, params: dict[str, Any]) -> dict[str, Any]:
         """Automatic reads always use the message's own project and the restricted media reader."""
+
+        from desktop.ui.imaging import gif_poster_png
+
         cid = params.get("id")
         if not isinstance(cid, str):
             raise AppError("没有指定媒体所属的会话。")
@@ -3538,7 +3496,9 @@ class AppCore:
             if self._shutting_down or self._by_cid.get(cid) is not conv:
                 raise AppError("这个会话已经关闭。")
             try:
-                image = await asyncio.to_thread(filetools.inline_image, params.get("path"), conv.project)
+                image = await asyncio.to_thread(
+                    filetools.inline_image, params.get("path"), conv.project, gif_poster=gif_poster_png
+                )
             except filetools.FileProblem as problem:
                 raise AppError(str(problem)) from problem
         if self._shutting_down or self._by_cid.get(cid) is not conv:
@@ -4478,7 +4438,7 @@ class AppCore:
         projects = result.pop("projects", [])
         added = False
         for folder in reversed(projects):  # new projects lead the list: keep the import's own order there
-            added = self.settings.add_project(folder) or added
+            added = self.workspace.register(folder) is not None or added
         if added:
             self._save()
             self.emit("settings", {"settings": self.settings_view()})
@@ -5010,7 +4970,7 @@ class AppCore:
         if not project:
             return ""
         folder = normalize_folder(project)
-        if not any(same_folder(folder, existing) for existing in self.settings.projects):
+        if not self.workspace.contains(folder):
             raise AppError("请先把这个文件夹添加为项目。")
         return folder
 
@@ -5140,7 +5100,7 @@ class AppCore:
         if self.factory is not None:
             await self.factory.path_changed()
         self._schedule_models()
-        for folder in self.settings.projects:
+        for folder in self.workspace.projects:
             self._spawn(self._reload_project(folder), quiet=True)
         return await self._m_factory_account({})
 
@@ -5150,7 +5110,7 @@ class AppCore:
         account = await self._devin_account()
         self.emit("accounts", {"devin": account})
         self._schedule_models()
-        for folder in self.settings.projects:
+        for folder in self.workspace.projects:
             self._spawn(self._reload_project(folder), quiet=True)
         return account
 
@@ -5196,7 +5156,7 @@ class AppCore:
         account = await self._chatgpt_account()
         self.emit("accounts", {"chatgpt": account})
         self._schedule_models()
-        for folder in self.settings.projects:
+        for folder in self.workspace.projects:
             self._spawn(self._reload_project(folder), quiet=True)
         return account
 

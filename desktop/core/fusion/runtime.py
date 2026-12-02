@@ -1605,7 +1605,7 @@ class FusionRuntime:
         return result
 
     async def _archive(self, agent_id: str) -> Any:
-        from desktop.core.settings import same_folder
+        from workspace.project import same_folder
         expert = self.registry.agents[agent_id]
         saved = await asyncio.to_thread(self.parent.manager.sessions.load, expert.session_id)
         if (saved is None or expert.session and (saved.origin.get('expert'), saved.origin.get('generation')) != (expert.id, expert.generation) or saved.origin.get("app") != "fusion" or saved.origin.get("parent") != self.owner
@@ -1646,7 +1646,7 @@ class FusionRuntime:
         return {key: value for key, value in policy.to_json().items() if key not in ("maxCalls", "maxTokens")}
 
     def _global_preset(self) -> dict[str, Any]:
-        from desktop.core.app_core import fusion_light_pool
+        from desktop.core.fusion.preferences import fusion_light_pool
         settings = self.parent.manager.settings
         lights = fusion_light_pool(settings)
         return {"main": settings.fusion_main, "workers": list(settings.fusion_workers), "light": lights[0] if lights else "", "lights": lights,
@@ -1785,7 +1785,7 @@ class FusionRuntime:
 
     async def _open(self, view: ExpertView, *, created: bool, profile: identity.Identity | None = None, recover_session=False) -> ChatGPTController:
         from desktop.core.chatgpt.controller import ChatGPTController
-        from desktop.core.settings import same_folder
+        from workspace.project import same_folder
 
         project_old_context = bool(profile and view.record.plan and not view.record.session and not created)
         if profile is None and view.record.identity:

@@ -9,7 +9,7 @@ from dataclasses import replace
 
 import pytest
 
-from desktop.core.app_core import AppError
+from desktop.app_core import AppError
 from desktop.core.cache import Cache
 from desktop.core.catalog import Catalog
 from desktop.core.chatgpt.engine import MODELS_FRESH_SECONDS

@@ -7,7 +7,7 @@ import pytest
 from PySide6.QtGui import QImage
 
 from desktop.core import files
-from desktop.core.app_core import AppError
+from desktop.app_core import AppError
 from desktop.ui.imageview import picture_png
 from tests.test_app_files import conversation, run
 

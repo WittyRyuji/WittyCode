@@ -41,7 +41,8 @@ from desktop.core.harness.tools import ToolRegistry
 from desktop.core.handoff import Handoff
 from desktop.core.hooks import Hooks
 from desktop.core.llm.backend import ApiBackend, is_api_model, model_of
-from desktop.core.settings import AppSettings, normalize_folder
+from desktop.core.settings import AppSettings
+from workspace.project import normalize_folder
 from desktop.core.transcript import Transcript
 
 if TYPE_CHECKING:

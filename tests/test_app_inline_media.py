@@ -11,7 +11,8 @@ import zlib
 import pytest
 
 from desktop.core import files
-from desktop.core.app_core import AppError
+from desktop.app_core import AppError
+from desktop.ui.imaging import gif_poster_png
 from tests.app_support import ready_core
 
 
@@ -118,7 +119,7 @@ def test_image_size_format_and_original_animated_bytes(tmp_path, monkeypatch):
     from PySide6.QtGui import QImage
 
     assert files.inline_image("./图 像.PNG", tmp_path) == {"url": "data:image/png;base64," + base64.b64encode(png()).decode()}
-    motion = files.inline_image("motion.gif", tmp_path)
+    motion = files.inline_image("motion.gif", tmp_path, gif_poster=gif_poster_png)
     assert motion["url"].startswith("data:image/png;base64,")
     poster = QImage.fromData(payload(motion["url"]))
     assert (poster.width(), poster.height()) == (2, 1)
@@ -134,7 +135,7 @@ def test_image_size_format_and_original_animated_bytes(tmp_path, monkeypatch):
         files.inline_image("图 像.PNG", tmp_path)
     monkeypatch.setattr(files, "INLINE_IMAGE_BYTES", 20)
     with pytest.raises(files.FileProblem, match="文件超过"):
-        files.inline_image("motion.gif", tmp_path)
+        files.inline_image("motion.gif", tmp_path, gif_poster=gif_poster_png)
 
 
 def test_opened_inline_video_is_usable_by_qt_without_its_path(tmp_path, monkeypatch):
@@ -172,7 +173,7 @@ def test_inline_media_uses_the_named_conversation_and_not_the_file_panel(tmp_pat
             for directory, rgb in [(root, b"\xf0\x00\x00"), (other, b"\x00\xf0\x00")]:
                 (directory / "outputs").mkdir()
                 (directory / "outputs" / "image.png").write_bytes(png(rgb))
-            core.settings.add_project(other)
+            core.workspace.register(other)
             first = (await core.call("session.new", {"projectId": str(root)}))["id"]
             second = (await core.call("session.new", {"projectId": str(other)}))["id"]
             (root / "outputs" / "clip.mp4").write_bytes(BMFF)

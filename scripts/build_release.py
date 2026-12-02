@@ -119,7 +119,9 @@ def copy_app(target: Path) -> None:
         clients = from_environment()
     except ValueError as error:
         raise SystemExit(str(error)) from error
-    shutil.copytree(ROOT / "desktop", target / "desktop", ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "connector-clients.json"))
+    ignore = shutil.ignore_patterns("__pycache__", "*.pyc", "connector-clients.json")
+    for name in ("desktop", "workspace"):
+        shutil.copytree(ROOT / name, target / name, ignore=ignore)
     if clients:
         file = target / "desktop" / "core" / "connector-clients.json"
         file.parent.mkdir(parents=True, exist_ok=True)

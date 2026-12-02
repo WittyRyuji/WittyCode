@@ -6,7 +6,7 @@ import json
 import pytest
 
 from desktop.core import factory_guard
-from desktop.core.app_core import AppError
+from desktop.app_core import AppError
 from tests.chatgpt_support import finish_turn, until
 from tests.fake_responses import say
 from tests.fusion_backend_support import PROFILES, RUNNERS, configure, factory_turns, peers
@@ -166,7 +166,7 @@ def test_light_factory_observer_has_no_tools_or_plan_fallback(tmp_path, monkeypa
 
 def test_factory_disconnect_is_not_a_local_refusal_or_replay(tmp_path, monkeypatch):
     from desktop.core.catalog import Catalog
-    from desktop.core.settings import normalize_folder
+    from workspace.project import normalize_folder
 
     async def scenario():
         async with peers(tmp_path, monkeypatch) as (core, models, plan, api):

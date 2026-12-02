@@ -16,7 +16,7 @@ from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent, QInputMet
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from desktop.core.app_core import AppCore
+from desktop.app_core import AppCore
 from desktop.ui.shell import PAGE_FILE, MainWindow
 from tests.app_support import Plan, make_core, save_conversation
 from tests.ui_support import outside_task, release, wait_for

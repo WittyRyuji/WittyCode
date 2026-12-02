@@ -32,7 +32,7 @@ from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngin
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow
 
-from desktop.core.app_core import AppCore, AppError, error_text
+from desktop.app_core import AppCore, AppError, error_text
 from desktop.core.attachments import Attachment, Rejection, Thumbnail
 from desktop.core.settings import AppSettings, save_settings
 from desktop.core.winproc import CREATE_NO_WINDOW

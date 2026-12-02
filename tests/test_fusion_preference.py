@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.core.app_core import AppError
+from desktop.app_core import AppError
 from desktop.core.fusion.registry import FusionError, FusionRegistry, Policy
 from desktop.core.fusion.runtime import FusionRuntime
 from desktop.core.settings import settings_from_dict, settings_to_dict

@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from desktop.core.app_core import error_text
+from desktop.app_core import error_text
 from desktop.core.chatgpt.controller import user_item
 from desktop.core.harness.store import SavedTurn
 from desktop.core.settings import SETTINGS_ENV

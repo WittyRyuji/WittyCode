@@ -15,7 +15,7 @@ import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtWebEngineCore import QWebEngineSettings
 
-from desktop.core.app_core import AppCore
+from desktop.app_core import AppCore
 from desktop.core import sounds
 from desktop.core.settings import AppSettings
 from desktop.ui import shell

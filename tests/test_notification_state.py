@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core import app_core
+from desktop import app_core
 from desktop.core.prompts import QuestionView
 from tests.app_support import ready_core
 from tests.fake_responses import call, fail, say

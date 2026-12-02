@@ -20,8 +20,10 @@ from typing import Any
 
 from desktop.core import storage_policy
 from desktop.core.fusion.gates import GATES
+from desktop.core.fusion.preferences import FUSION_SEAT_MODEL_LIMIT
 from desktop.core.fusion.reasoning import reasoning_map
 from desktop.core.sidebar_order import merge_pins
+from workspace.project import decode_projects
 
 log = logging.getLogger("desktop.settings")
 
@@ -62,8 +64,6 @@ STEP_BUDGET_RANGE = (1, 1000)
 """Bounds of one delegation's step budget; the global per-turn cap still applies on top of it."""
 STEP_BUDGET_DEFAULT = (16, 32)
 """Remembered manual floor/ceiling before the user picks their own; both sides start adaptive."""
-FUSION_SEAT_MODEL_LIMIT = 32
-"""A guardrail for a settings file or bridge message, not a product target: real model menus are much smaller."""
 MAX_REMEMBERED_SESSIONS = 5000
 """Archived and renamed conversations kept in the settings file; a file with more is cut here."""
 MAX_SESSION_TITLE = 120
@@ -203,31 +203,6 @@ class AppSettings:
     session_created: dict[str, float] = field(default_factory=dict)
     """Stable creation times, including old rows without one and conversations that changed engine."""
 
-    def add_project(self, folder: str | Path) -> bool:
-        normalized = normalize_folder(folder)
-        if any(same_folder(normalized, existing) for existing in self.projects):
-            return False
-        self.projects.insert(0, normalized)
-        return True
-
-    def remove_project(self, folder: str | Path) -> bool:
-        before = len(self.projects)
-        self.projects = [item for item in self.projects if not same_folder(item, folder)]
-        return len(self.projects) != before
-
-
-def normalize_folder(folder: str | Path) -> str:
-    return str(Path(folder).expanduser().resolve(strict=False))
-
-
-def folder_key(folder: str | Path) -> str:
-    return os.path.normcase(normalize_folder(folder))
-
-
-def same_folder(a: str | Path, b: str | Path) -> bool:
-    return folder_key(a) == folder_key(b)
-
-
 def _roaming_folder(env: Mapping[str, str]) -> Path:
     appdata = env.get("APPDATA", "").strip()
     return Path(appdata) if appdata else Path.home() / "AppData" / "Roaming"
@@ -295,12 +270,7 @@ def settings_from_dict(raw: object) -> AppSettings:
         value = raw.get(name)
         return value if type(value) is int and bounds[0] <= value <= bounds[1] else getattr(defaults, name)
 
-    projects: list[str] = []
-    raw_projects = raw.get("projects")
-    if isinstance(raw_projects, list):
-        for item in raw_projects:
-            if isinstance(item, str) and item.strip() and not any(same_folder(item, p) for p in projects):
-                projects.append(item)
+    projects = decode_projects(raw.get("projects"))
 
     max_open = raw.get("max_open_sessions")
     low, high = MAX_OPEN_SESSIONS_RANGE

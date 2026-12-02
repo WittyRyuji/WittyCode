@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from desktop.core.app_core import AppCore  # noqa: E402
+from desktop.app_core import AppCore  # noqa: E402
 from desktop.core.cache import Cache  # noqa: E402
 from desktop.core.codex.engine import CodexEngine  # noqa: E402
 from desktop.core.session_manager import SessionManager, SessionState  # noqa: E402

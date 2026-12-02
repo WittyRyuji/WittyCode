@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from desktop.core.app_core import AppError
+from desktop.app_core import AppError
 from desktop.core.fusion.registry import FusionError, Policy
 from desktop.core.fusion.reasoning import configured_effort
 from desktop.core.llm.backend import ApiBackend

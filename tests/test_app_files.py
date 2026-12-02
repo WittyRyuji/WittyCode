@@ -8,7 +8,7 @@ import base64
 import pytest
 
 from desktop.core import files as filetools
-from desktop.core.app_core import AppError
+from desktop.app_core import AppError
 from tests.app_support import ready_core
 from tests.fakes import until
 

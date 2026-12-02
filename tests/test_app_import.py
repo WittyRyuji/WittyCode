@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.core.app_core import AppError
+from desktop.app_core import AppError
 from desktop.core.harness.store import SessionStore
 from desktop.core.import_bridge import ImportBridge
 from desktop.core.importers import Message, SessionInfo, saved_id

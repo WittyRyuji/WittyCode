@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.core.app_core import AppCore, AppError
+from desktop.app_core import AppCore, AppError
 from desktop.core.chatgpt.errors import ChatGPTError
 from desktop.core.fusion.registry import Policy
 from desktop.core.session_archive import INDEX_NAME, SessionArchive

@@ -38,7 +38,7 @@ def test_first_question_is_summarized_once_without_polluting_the_turn_history(tm
 
 
 def test_slow_title_blocks_the_first_turn_and_manual_rename_cannot_bypass_it(tmp_path):
-    from desktop.core.app_core import AppError
+    from desktop.app_core import AppError
 
     async def scenario():
         core, plan, events, _, _ = await ready_core(tmp_path)
@@ -66,7 +66,7 @@ def test_slow_title_blocks_the_first_turn_and_manual_rename_cannot_bypass_it(tmp
 
 
 def test_exhausted_title_retries_do_not_dispatch_and_preserve_the_draft(tmp_path):
-    from desktop.core.app_core import AppError
+    from desktop.app_core import AppError
     from tests.test_app_core import png_upload
 
     async def scenario():
@@ -127,7 +127,7 @@ def test_first_title_uses_raw_text_and_retries_invalid_answers_without_sending_m
 
 
 def test_stopping_first_title_does_not_start_the_turn(tmp_path):
-    from desktop.core.app_core import AppError
+    from desktop.app_core import AppError
 
     async def scenario():
         core, plan, events, _, _ = await ready_core(tmp_path)

@@ -57,7 +57,7 @@ def test_the_window_is_shown_what_was_last_known_before_anything_is_connected(tm
 
         # the second start: nothing is connected yet when the page asks for its state
         again, _, _, _, _ = make_core(tmp_path, projects=False, cache=Cache(tmp_path / "cache"))
-        again.settings.add_project(proj)
+        again.workspace.register(proj)
         init = await again.call("app.init")
         assert set(init["sessions"]) == {f"cg:{native}"} and init["sessions"][f"cg:{native}"]["engine"] == "chatgpt"
         assert init["projects"][0]["sessionIds"] == [f"cg:{native}"]
@@ -73,7 +73,7 @@ def test_a_cache_that_is_not_there_changes_nothing(tmp_path):
         proj = tmp_path / "proj"
         proj.mkdir()
         core, _, _, _, _ = make_core(tmp_path, projects=False, cache=Cache(tmp_path / "cache"))
-        core.settings.add_project(proj)
+        core.workspace.register(proj)
         init = await core.call("app.init")
         assert init["sessions"] == {} and init["models"] == []
         await core.shutdown()

@@ -17,6 +17,7 @@ import stat
 import struct
 import zipfile
 import zlib
+from collections.abc import Callable
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
@@ -260,7 +261,11 @@ def _open_inline(raw: str, project: str | Path, suffixes: frozenset[str], limit:
         raise FileProblem("读不了此会话项目中的媒体文件。") from error
 
 
-def inline_image(raw: str, project: str | Path) -> dict[str, str]:
+def inline_image(
+    raw: str, project: str | Path, *, gif_poster: Callable[[bytes], bytes] | None = None
+) -> dict[str, str]:
+    """Verify and read project media; a consumer may provide a static GIF decoder."""
+
     path, source = _open_inline(raw, project, INLINE_IMAGES, INLINE_IMAGE_BYTES)
     try:
         with source:
@@ -279,9 +284,7 @@ def inline_image(raw: str, project: str | Path) -> dict[str, str]:
     url = _image_url(data, mime)
     if mime != "image/gif":
         return {"url": url}
-    from desktop.ui.imaging import gif_poster_png
-
-    poster = gif_poster_png(data)
+    poster = gif_poster(data) if gif_poster is not None else b""
     if not poster:
         raise FileProblem("无法读取 GIF 的首帧，不能在正文中预览。")
     # Both URLs are from the same checked read; only the static one is rendered before Play.

@@ -10,7 +10,7 @@ import base64
 
 import pytest
 
-from desktop.core.app_core import AppError
+from desktop.app_core import AppError
 from desktop.core.cache import Cache
 from desktop.core.session_state import SessionState, SteerOutcome
 from desktop.core.settings import FOLLOW_UPS, AppSettings, settings_from_dict
@@ -661,7 +661,7 @@ def test_a_switch_that_fails_does_not_disturb_the_total(tmp_path):
 
 
 def test_a_cache_from_before_ledgers_is_read_as_one_sessions_total(tmp_path):
-    from desktop.core.app_core import AppCore
+    from desktop.app_core import AppCore
     from desktop.core.usage import Tokens
 
     ledger = AppCore._ledger_of({"meta": {"usage": {"input": 5, "output": 6, "cacheWrite": 0, "cacheRead": 7}}})

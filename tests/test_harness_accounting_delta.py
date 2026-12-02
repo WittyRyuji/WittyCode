@@ -122,7 +122,7 @@ def test_live_delta_does_not_resend_large_unchanged_output():
 
 def test_a_cache_snapshot_ahead_of_the_page_cannot_supply_delta_references(monkeypatch):
     from types import SimpleNamespace
-    from desktop.core import app_core
+    from desktop import app_core
     current = {"id": "turn", "blocks": [{"id": "tool", "kind": "tool", "output": "new evidence" * 1000}]}
     turn = SimpleNamespace(id="turn", version=2)
     conv = SimpleNamespace(dirty=True, controller=SimpleNamespace(transcript=SimpleNamespace(turns=[turn])),

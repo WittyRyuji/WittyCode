@@ -10,12 +10,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from desktop.core.app_core import AppCore
+from desktop.app_core import AppCore
 from desktop.core.context_envelope import wrap
 from desktop.core.harness import official_skill
 from desktop.core.attachments import Attachment, Rejection, Thumbnail, image_attachment, pdf_attachment, sniff_image, text_attachment
 from desktop.core.files import FileProblem
 from desktop.core.settings import AppSettings
+from workspace.project import Workspace, normalize_folder
 from tests.chatgpt_support import make_engine
 from tests.fake_responses import FakeResponses
 from tests.fakes import until
@@ -222,7 +223,7 @@ def make_core(
         settings = AppSettings(max_open_sessions=max_open, default_model=MODEL if plan else "", reasoning_effort="medium", think_chinese=False)
     if projects:
         (tmp_path / "proj").mkdir(exist_ok=True)
-        settings.add_project(tmp_path / "proj")
+        Workspace(settings).register(tmp_path / "proj")
     fake = None
     engine = chatgpt_engine
     if engine is None and plan:
@@ -257,7 +258,6 @@ def save_conversation(engine: Any, project: Path, session_id: str, title: str, *
     import time
 
     from desktop.core.harness.store import SavedSession, SavedTurn
-    from desktop.core.settings import normalize_folder
 
     stamp = time.time() - minutes_ago * 60
     items = [

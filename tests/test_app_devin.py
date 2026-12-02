@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from desktop.core.app_core import AppError
+from desktop.app_core import AppError
 from desktop.core.cache import Cache
 from desktop.core.devin.controller import DevinController
 from desktop.core.devin.errors import DevinError

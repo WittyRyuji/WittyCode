@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from desktop.core import session_archive
-from desktop.core.app_core import AppError
+from desktop.app_core import AppError
 from desktop.core.chatgpt.controller import ARCHIVE_ORIGIN
 from desktop.core.session_state import SessionState
 from tests.app_support import ready_core

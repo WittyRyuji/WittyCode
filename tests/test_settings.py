@@ -15,12 +15,11 @@ from desktop.core.settings import (
     legacy_settings_path,
     load_settings,
     migrate_legacy_settings,
-    normalize_folder,
-    same_folder,
     save_settings,
     settings_from_dict,
     settings_to_dict,
 )
+from workspace.project import Workspace, normalize_folder, same_folder
 
 
 @pytest.mark.parametrize(("raw", "seconds", "adaptive"), [
@@ -311,14 +310,15 @@ def test_projects_are_deduplicated_when_loading_and_adding(tmp_path):
     loaded = settings_from_dict({"projects": [str(folder), str(folder) + os.sep, str(folder / ".." / "proj"), ""]})
     assert len(loaded.projects) == 1
     settings = AppSettings()
-    assert settings.add_project(folder) is True
-    assert settings.add_project(str(folder) + os.sep) is False
+    projects = Workspace(settings)
+    assert projects.register(folder) == normalize_folder(folder)
+    assert projects.register(str(folder) + os.sep) is None
     later = tmp_path / "later"
-    assert settings.add_project(later) is True
+    assert projects.register(later) == normalize_folder(later)
     assert settings.projects == [normalize_folder(later), normalize_folder(folder)], "new projects lead the list"
-    assert settings.remove_project(folder) is True
-    assert settings.remove_project(folder) is False
-    assert settings.remove_project(later) is True
+    assert projects.remove(folder) is True
+    assert projects.remove(folder) is False
+    assert projects.remove(later) is True
     assert settings.projects == []
 
 

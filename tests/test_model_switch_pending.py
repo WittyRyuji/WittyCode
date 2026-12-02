@@ -6,7 +6,7 @@ from copy import deepcopy
 
 import pytest
 
-from desktop.core.app_core import AppError
+from desktop.app_core import AppError
 from desktop.core.attachments import text_attachment
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn

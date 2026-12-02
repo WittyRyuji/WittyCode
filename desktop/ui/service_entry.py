@@ -17,10 +17,10 @@ import os
 import sys
 from typing import BinaryIO
 
-from desktop.core.app_core import error_text
-from desktop.core.settings import SETTINGS_ENV, load_settings, migrate_legacy_settings
+from desktop.app_core import error_text
+from desktop.assembly import load_profile, make_core
+from desktop.core.settings import SETTINGS_ENV
 from desktop.ui.electron_platform import ElectronPlatform
-from desktop.ui.engine_setup import make_core
 from desktop.ui.service import Service
 
 
@@ -29,11 +29,7 @@ async def run(options: argparse.Namespace, source: BinaryIO, output: BinaryIO) -
 
     if options.settings:
         os.environ[SETTINGS_ENV] = options.settings
-    else:
-        migrate_legacy_settings()
-    settings = load_settings()
-    for folder in options.project:
-        settings.add_project(folder)
+    settings = load_profile(options.project)
     wire = Service(output)
     platform = ElectronPlatform(wire)
     core = make_core(settings, platform, emit=wire.emit)

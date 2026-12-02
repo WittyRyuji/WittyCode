@@ -2,7 +2,7 @@
 
 React 19 + TypeScript + Vite。同一个页面有两种运行方式，打开时（第一次渲染之前，`src/mode.ts`）决定：
 
-- **正式界面（live）**：在 WittyCode 的 Qt WebEngine 窗口里（页面里有 `qt.webChannelTransport`，或 URL 带 `?live=1`）。数据全部来自 Python 的 `AppCore`（`desktop/core/app_core.py`），每个动作是一次对 Python 的调用（`src/live.ts`），Python 的事件改页面的状态（`src/liveReducer.ts`）。`app.init` 回答之前只画标题栏，没有任何演示数据，也没有审阅栏。
+- **正式界面（live）**：在 WittyCode 的 Qt WebEngine 窗口里（页面里有 `qt.webChannelTransport`，或 URL 带 `?live=1`）。数据全部来自 Python 的 `AppCore`（`desktop/app_core.py`），每个动作是一次对 Python 的调用（`src/live.ts`），Python 的事件改页面的状态（`src/liveReducer.ts`）。`app.init` 回答之前只画标题栏，没有任何演示数据，也没有审阅栏。
 - **设计审阅（mock）**：在普通浏览器里打开。真实的 React 组件 + 模拟数据（`src/mock/`）。
 
 ## 看效果

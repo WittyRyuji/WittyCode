@@ -14,7 +14,7 @@ import base64
 from collections.abc import Callable
 from typing import Any, Never
 
-from desktop.core.app_core import AppError
+from desktop.app_core import AppError
 from desktop.core.attachments import Attachment, Rejection, Thumbnail
 from desktop.core.files import InlineVideoSource
 from desktop.ui.service import Service

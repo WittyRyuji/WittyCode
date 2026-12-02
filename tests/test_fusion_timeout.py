@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import pytest
 
-from desktop.core.app_core import AppError
+from desktop.app_core import AppError
 from desktop.core.fusion.registry import Policy
 from desktop.core.fusion.step_budget import MAX_SECONDS
 from tests.app_support import ready_core

@@ -6,18 +6,30 @@
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""Shared setup for the existing core while the desktop host changes."""
+"""Compose the desktop service without depending on either window host."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
-from desktop.core.app_core import AppCore, Platform
+from desktop.app_core import AppCore, Platform
 from desktop.core.cache import Cache
 from desktop.core.hooks import MANAGED_TEST_HOOK
 from desktop.core.memory.launch import MemoryLaunch
-from desktop.core.settings import AppSettings, default_settings_path
+from desktop.core.settings import AppSettings, default_settings_path, load_settings, migrate_legacy_settings
+from workspace.project import Workspace
+
+
+def load_profile(projects: Sequence[str] = ()) -> AppSettings:
+    """Load the chosen profile and register CLI roots before starting either host."""
+
+    migrate_legacy_settings()
+    settings = load_settings()
+    workspace = Workspace(settings)
+    for folder in projects:
+        workspace.register(folder)
+    return settings
 
 
 def _make_devin(settings: AppSettings) -> Any:

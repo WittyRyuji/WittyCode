@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import pytest
 
-from desktop.core.app_core import AppError
+from desktop.app_core import AppError
 from desktop.core.chatgpt import side
 from desktop.core.fusion.model_selection import actual_model_id
 from desktop.core.fusion.runtime import ExpertView
