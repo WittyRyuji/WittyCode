@@ -1,35 +1,36 @@
 """The real settings UI saves a larger budget and updates an already running own-loop turn."""
 from __future__ import annotations
 
-import pytest
-from PySide6.QtCore import Qt
+from pathlib import Path
 
-from tests.e2e_support import open_rig
+import pytest
+
+from tests.e2e_models import new_conversation
+from tests.electron_support import open_rig, run
 from tests.fake_responses import call, say
-from tests.test_app_e2e import new_conversation
-from tests.ui_support import run, wait_for
+from tests.ui_support import wait_for
 
 pytestmark = pytest.mark.ui
 
 
-def test_the_step_limit_can_be_saved_in_settings_and_raised_while_a_turn_runs(qapp, loop, tmp_path):
-    async def scenario():
+def test_the_step_limit_can_be_saved_in_settings_and_raised_while_a_turn_runs(tmp_path: Path) -> None:
+    async def scenario() -> None:
         rig = await open_rig(tmp_path)
         try:
             model = await new_conversation(rig)
 
-            async def settings():
-                await rig.press(Qt.Key.Key_Comma, Qt.KeyboardModifier.ControlModifier)
+            async def settings() -> None:
+                await rig.press(",", modifiers=2)
                 await rig.wait_for(".settings")
                 await rig.click_text(".snav", "会话")
                 await rig.wait_for(".step-limit-setting")
 
-            async def type_limit(text):
+            async def type_limit(text: str) -> None:
                 await rig.click(".step-limit-setting input")
-                await rig.press(Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+                await rig.press("a", modifiers=2)
                 await rig.type(text)
 
-            async def save_limit(value):
+            async def save_limit(value: int) -> None:
                 await type_limit(str(value))
                 await rig.click(".step-limit-setting .btn")
                 await wait_for(lambda: rig.core.settings.max_steps == value)
@@ -66,4 +67,4 @@ def test_the_step_limit_can_be_saved_in_settings_and_raised_while_a_turn_runs(qa
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())

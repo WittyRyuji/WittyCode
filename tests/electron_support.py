@@ -23,7 +23,7 @@ from tests.ui_support import wait_for
 _ROOT = Path(__file__).resolve().parents[1]
 _T = TypeVar("_T")
 _KEYS = {"Backspace": 8, "Tab": 9, "Enter": 13, "Escape": 27, " ": 32, "End": 35,
-         "Home": 36, "ArrowLeft": 37, "ArrowUp": 38, "ArrowRight": 39, "ArrowDown": 40}
+         "Home": 36, "ArrowLeft": 37, "ArrowUp": 38, "ArrowRight": 39, "ArrowDown": 40, ",": 188}
 
 
 def run(coroutine: Coroutine[Any, Any, _T], timeout: float = 75.0) -> _T:
@@ -181,7 +181,7 @@ class Rig:
 
     async def press(self, key: str, *, modifiers: int = 0) -> None:
         virtual = _KEYS.get(key, ord(key.upper()) if len(key) == 1 else 0)
-        code = key if len(key) != 1 else f"Key{key.upper()}" if key.isalpha() else "Space" if key == " " else ""
+        code = key if len(key) != 1 else f"Key{key.upper()}" if key.isalpha() else {" ": "Space", ",": "Comma"}.get(key, "")
         params = {"key": key, "code": code, "windowsVirtualKeyCode": virtual, "modifiers": modifiers}
         await self._call("Input.dispatchKeyEvent", type="rawKeyDown", **params)
         await self._call("Input.dispatchKeyEvent", type="keyUp", **params)
@@ -190,6 +190,12 @@ class Rig:
         await self.click(".input")
         await self.type(text)
         await self.press("Enter")
+
+    async def choose_sound(self, path: Path) -> None:
+        await self._call("chooseSound", path=str(path))
+
+    async def is_audio_muted(self) -> bool:
+        return await self._call("isAudioMuted")
 
     async def resize(self, width: int, height: int) -> None:
         await self._call("resize", width=width, height=height)

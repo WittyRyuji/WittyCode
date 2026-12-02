@@ -1,6 +1,6 @@
 // The pytest process owns AppCore and the synthetic providers. The test-only
 // loopback link multiplexes automation and normal service frames without DevTools ports.
-import { app } from "electron";
+import { app, dialog } from "electron";
 import { EventEmitter, once } from "node:events";
 import { createConnection, type Socket } from "node:net";
 import { isAbsolute, relative, resolve, sep } from "node:path";
@@ -60,9 +60,11 @@ async function testWindow(): Promise<void> {
   socket.on("error", () => app.exit(1));
   socket.write(nonce, "ascii");
   delete process.env.WITTYCODE_TEST_RIG_NONCE;
-  const location = relative(resolve(work), resolve(profile));
-  if (!location || location === ".." || location.startsWith(`..${sep}`)
-      || isAbsolute(location)) throw new Error("Profile must belong to this test run");
+  const owned = (path: string) => {
+    const location = relative(resolve(work), resolve(path));
+    return location && location !== ".." && !location.startsWith(`..${sep}`) && !isAbsolute(location);
+  };
+  if (!owned(profile)) throw new Error("Profile must belong to this test run");
   app.setPath("userData", profile);
   app.setPath("sessionData", profile);
   app.commandLine.appendSwitch("force-device-scale-factor", "1");
@@ -106,6 +108,20 @@ async function testWindow(): Promise<void> {
     if (method === "reload") return win.loadURL(win.webContents.getURL());
     if (method === "close") return win.close();
     if (method === "resize") return win.setSize(Number(params.width), Number(params.height));
+    if (method === "isAudioMuted") return win.webContents.isAudioMuted();
+    if (method === "chooseSound") {
+      const path = String(params.path);
+      if (!owned(path)) throw new Error("Sound must belong to this test run");
+      const original = dialog.showOpenDialog;
+      dialog.showOpenDialog = async (window, options?: Electron.OpenDialogOptions) => {
+        dialog.showOpenDialog = original;
+        if (window !== win || !options?.filters?.some(filter => filter.extensions.includes("wav"))) {
+          throw new Error("Expected the native sound picker");
+        }
+        return { canceled: false, filePaths: [path] };
+      };
+      return null;
+    }
     if (method === "capture") {
       const bounds = params.bounds as Electron.Rectangle | undefined;
       return (await win.webContents.capturePage(bounds)).toPNG().toString("base64");

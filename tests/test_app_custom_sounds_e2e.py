@@ -1,25 +1,25 @@
-"""Selected sounds must reach the real player for previews and already-running conversation notifications."""
+"""Selected sounds reach Chromium for previews and already-running conversation notifications."""
 
 from __future__ import annotations
 
+import base64
+import json
 import math
-from pathlib import Path
 import struct
 import wave
+from pathlib import Path
 
 import pytest
-from PySide6.QtCore import Qt
-from PySide6.QtMultimedia import QMediaPlayer, QSoundEffect
 
-from tests.e2e_support import open_rig
+from tests.e2e_models import new_conversation
+from tests.electron_support import open_rig, run
 from tests.fake_responses import call, fail, say
-from tests.test_app_e2e import new_conversation
-from tests.ui_support import run, wait_for
+from tests.ui_support import wait_for
 
 pytestmark = pytest.mark.ui
 
 
-def custom_wav(path):
+def _custom_wav(path: Path) -> None:
     frames = b"".join(struct.pack("<hh", sample, sample) for index in range(8820)
         for sample in [round(5000 * math.sin(index * 2 * math.pi * 660 / 44100))])
     with wave.open(str(path), "wb") as audio:
@@ -28,21 +28,26 @@ def custom_wav(path):
 
 
 @pytest.mark.parametrize("kind,label,suffix", [
-    ("question", "问题", "wav"), ("complete", "完成", "wav"), ("error", "错误", "wav"), ("complete", "完成", "mp3"),
+    ("question", "问题", "wav"), ("complete", "完成", "wav"),
+    ("error", "错误", "wav"), ("complete", "完成", "mp3"),
 ])
-def test_selecting_during_a_turn_changes_both_preview_and_automatic_notification(qapp, loop, tmp_path, monkeypatch, mp3_frame, kind, label, suffix):
-    async def scenario():
+def test_selecting_during_a_turn_changes_both_preview_and_automatic_notification(
+    tmp_path: Path, mp3_frame: bytes, kind: str, label: str, suffix: str,
+) -> None:
+    async def scenario() -> None:
         rig = await open_rig(tmp_path)
         try:
-            played = []
-            player_type = QMediaPlayer if suffix == "mp3" else QSoundEffect
-            play = player_type.play
-
-            def record(player):
-                played.append(Path(player.source().toLocalFile()))
-                play(player)  # The shared Qt fixture mutes real playback, not the notification code.
-
-            monkeypatch.setattr(player_type, "play", record)
+            assert await rig.is_audio_muted(), "the real player must not reach the user's speakers"
+            await rig.js("""(() => {
+                const OriginalAudio = Audio;
+                window.testAudio = [];
+                window.Audio = function (src) {
+                    const audio = new OriginalAudio(src);
+                    window.testAudio.push(audio);
+                    return audio;
+                };
+            })()""")
+            await rig.core.call("settings.set", {"key": "soundEnabled", "value": True})
             model = await new_conversation(rig)
             answer = {
                 "question": call("ask_user", {"questions": [{"question": "Which layout?", "options": ["Compact", "Wide"]}]}),
@@ -56,38 +61,29 @@ def test_selecting_during_a_turn_changes_both_preview_and_automatic_notification
             if suffix == "mp3":
                 custom.write_bytes(mp3_frame * 20)
             else:
-                custom_wav(custom)
-
-            async def choose(_start):
-                return str(custom)
-
-            monkeypatch.setattr(rig.window.platform, "pick_sound", choose)
-            await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+                _custom_wav(custom)
+            await rig.choose_sound(custom)
+            await rig.press(",", modifiers=2)
             await rig.click_text(".snav", "会话")
             await rig.click(f'[aria-label="选择{label}提示音"]')
             await wait_for(lambda: getattr(rig.core.settings, "sound_" + kind) == str(custom))
-            assert await rig.js(f"document.querySelector('#sound-{kind}').value") == str(custom)
+            await wait_for(lambda: rig.js(f"document.querySelector('#sound-{kind}').value === {json.dumps(str(custom))}"))
+
+            payload = base64.b64encode(custom.read_bytes()).decode("ascii")
+            source = f"data:audio/{'mpeg' if suffix == 'mp3' else 'wav'};base64,{payload}"
+
+            async def ended(count: int) -> None:
+                await wait_for(lambda: rig.js(f"testAudio.length === {count} && testAudio.every(a => a.ended)"),
+                               8, "Chromium decoded and completed playback")
+                assert await rig.js(f"testAudio.every(a => !a.error && a.src === {json.dumps(source)})")
+
             await rig.click(f'[aria-label="试听{label}提示音"]')
-            await wait_for(lambda: len(played) == 1)
-            assert played == [custom]
-            if suffix == "mp3":
-                player = rig.window.platform._media
-                await wait_for(lambda: player.mediaStatus() == QMediaPlayer.MediaStatus.EndOfMedia)
-            else:
-                player = rig.window.platform._sound
-                await wait_for(lambda: player.status() is QSoundEffect.Status.Ready and not player.isPlaying())
+            await ended(1)
             await rig.press("Escape")
             model.go()
-            await wait_for(lambda: len(played) == 2)
-            assert played == [custom, custom], "the live notification must use the same chosen file as the preview"
-            assert Path(player.source().toLocalFile()) == custom
-            if suffix == "mp3":
-                await wait_for(lambda: player.mediaStatus() == QMediaPlayer.MediaStatus.EndOfMedia)
-                assert player.error() == QMediaPlayer.Error.NoError and player.audioOutput().isMuted()
-            else:
-                await wait_for(lambda: player.status() is QSoundEffect.Status.Ready)
-                assert player.isMuted()
+            await ended(2)
+            assert await rig.is_audio_muted()
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
