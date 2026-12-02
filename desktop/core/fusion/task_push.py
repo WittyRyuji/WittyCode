@@ -208,8 +208,11 @@ async def task_push(api: FusionProtocol, ticket: Ticket) -> int:
             phase = record["phase"] if record is not None else "void"
             if phase == "reserved" or phase == "claimed" and isinstance(error, StartRefused):
                 void_claim(db, ticket)
-            elif phase in ("claimed", "started", "ended"):
-                # The provider may own the request. Reconciliation, never a retry, clears the hold.
+            elif phase == "claimed" or (
+                phase in ("started", "ended") and not isinstance(error, asyncio.CancelledError)
+            ):
+                # An uncertain or contradictory receipt needs reconciliation. Cancellation of a
+                # waiter does not invalidate an acknowledgement that has already been committed.
                 db.execute("UPDATE plans SET held=1 WHERE id=(SELECT plan FROM tasks WHERE id=?)",
                            (ticket.task,))
         raise

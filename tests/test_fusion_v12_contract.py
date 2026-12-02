@@ -265,6 +265,51 @@ def test_late_start_receipt_cannot_confirm_a_different_binding_after_reconciliat
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("acknowledged", [False, True])
+def test_cancelling_the_push_waiter_holds_only_an_unconfirmed_delivery(
+    tmp_path: Path, *, acknowledged: bool,
+) -> None:
+    async def scenario() -> None:
+        waiting, release = asyncio.Event(), asyncio.Event()
+
+        class DelayedAcknowledgement(_Driver):
+            async def start(self, delivery: Delivery, task: dict[str, Any]) -> Binding:
+                binding = await super().start(delivery, task)
+                if delivery.ticket == first:
+                    if acknowledged:
+                        delivery.accept(binding)
+                    waiting.set()
+                    await release.wait()
+                return binding
+
+        driver = DelayedAcknowledgement()
+        api = _api(tmp_path / "ledger.sqlite", driver)
+        plan, a, b = await _plan(api)
+        first, second = _queue(api, a), _queue(api, b)
+        sender = asyncio.create_task(api.task_push(a))
+        try:
+            await asyncio.wait_for(waiting.wait(), 2)
+            assert sender.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await sender
+        finally:
+            release.set()
+            await asyncio.gather(sender, return_exceptions=True)
+        assert _get_plan(api, plan)["held"] is not acknowledged
+        if acknowledged:
+            _error(api.task_get_result(a, 0), 409)
+            assert await api.task_push(a) == 0
+            assert await api.task_push(b) == 0
+            assert driver.starts == [first, second]
+        else:
+            _error(api.task_get_result(a, 0), 404)
+            _error(await api.task_push(a), 409)
+            _error(await api.task_push(b), 409)
+            assert driver.starts == [first]
+
+    asyncio.run(scenario())
+
+
 def test_takeover_fences_an_old_sender_that_has_not_entered_native_delivery(tmp_path: Path) -> None:
     async def scenario() -> None:
         preparing, release = asyncio.Event(), asyncio.Event()
