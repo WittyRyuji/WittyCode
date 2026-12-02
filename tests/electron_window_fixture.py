@@ -21,7 +21,7 @@ from typing import Any
 from desktop.app_core import error_text
 from desktop.core.chatgpt.controller import user_item
 from desktop.core.harness.store import SavedTurn
-from desktop.core.settings import SETTINGS_ENV
+from desktop.setting.profile import SETTINGS_ENV
 from desktop.ui.electron_platform import ElectronPlatform
 from desktop.ui.service import Service
 from tests.app_support import make_core, save_conversation

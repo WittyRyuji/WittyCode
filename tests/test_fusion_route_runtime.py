@@ -414,7 +414,7 @@ def test_units_bind_ranked_pool_and_versioned_author_through_repair(tmp_path):
     from dataclasses import replace
     from desktop.core.fusion import profiles
     from desktop.core.fusion.registry import FusionError, FusionRegistry
-    from desktop.core.settings import default_settings_path
+    from desktop.setting.profile import default_settings_path
     from tests.test_fusion_debate_runtime import _declare
 
     def dispatch(name, ident, resume=False):

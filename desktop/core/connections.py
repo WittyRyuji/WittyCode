@@ -25,7 +25,6 @@ from desktop.core.memory.launch import McpCommand
 from desktop.core.memory.safety import find_secret
 from desktop.core.plugin_lock import lock_file
 from desktop.core.plugin_http import PluginError
-from desktop.core.settings import default_settings_path
 from desktop.core.winproc import CREATE_NO_WINDOW
 
 KINDS = ("skill", "plugin", "hook", "mcp")
@@ -147,8 +146,10 @@ def _safe_member(root: Path, relative: str) -> Path:
 
 
 class ConnectionStore:
-    def __init__(self, file: Path | None = None, *, home: Path | None = None):
-        self.file = Path(file) if file is not None else default_settings_path().with_name("connections.json")
+    def __init__(self, file: Path, *, home: Path | None = None) -> None:
+        """Use the supplied registry file without resolving a desktop profile."""
+
+        self.file = Path(file)
         if home is None:
             from desktop.core.harness import skills
             home = skills.USER_HOME or Path.home()
@@ -404,7 +405,7 @@ class ConnectionStore:
 
         stored = {e["id"]: e for e in self._selected_entries(self._load(), project)}
         detected, errors = [], []
-        for skill in skills.discover(project or self.home, self.home, include_disabled=True):
+        for skill in skills.discover(project or self.home, self.home, connections=self, include_disabled=True):
             try:
                 entry = _entry("skill", skill.name, skill.path, {"path": str(skill.path)}, project if skill.source == "project" else "", fingerprint=False)
                 entry["enabled"] = True

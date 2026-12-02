@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from desktop.app_core import AppError
-from desktop.core.settings import load_settings
+from desktop.setting.profile import load_settings
 from tests.app_support import make_core, ready_core, save_conversation
 from tests.test_app_global_pins import pin_ids
 

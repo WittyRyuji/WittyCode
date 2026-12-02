@@ -11,7 +11,7 @@ from desktop.core.fusion.registry import FusionError, Policy
 from desktop.core.fusion.reasoning import configured_effort
 from desktop.core.llm.backend import ApiBackend
 from desktop.core.providers import ProviderStore
-from desktop.core.settings import load_settings, settings_from_dict, settings_to_dict
+from desktop.setting.profile import load_settings, settings_from_dict, settings_to_dict
 from tests.app_support import MODEL, OTHER_MODEL, ready_core
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import call, say

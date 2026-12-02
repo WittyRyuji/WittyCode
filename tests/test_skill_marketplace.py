@@ -72,7 +72,7 @@ def test_installs_both_official_sources_with_resources_licenses_and_explicit_con
         assert not store.file.exists()
         result = market.install(preview["preview"], confirmed=True)
         assert result["ok"] and not market.previews
-        found = skills.discover(tmp_path, home)
+        found = skills.discover(tmp_path, home, connections=store)
         assert [s.name for s in found] == ["demo-skill"]
         assert (found[0].path.parent / "scripts/demo.py").is_file()
         assert (found[0].path.parent / "repository-LICENSE.txt").is_file()
@@ -98,12 +98,12 @@ def test_installed_skill_is_immediately_callable_and_uses_its_declared_name(tmp_
         preview = await market.preview(source, "demo-skill")
         assert preview["skillName"] == "actual-skill" and preview["userInvocable"] and preview["modelInvocable"]
         market.install(preview["preview"], confirmed=True)
-        assert [item["name"] for item in skills.listing(tmp_path, home)] == ["actual-skill"]
-        context = skills.prompt_hook(PromptEvent("chatgpt", tmp_path, "/actual-skill review"))
+        assert [item["name"] for item in skills.listing(tmp_path, home, connections=store)] == ["actual-skill"]
+        context = skills.prompt_hook(PromptEvent("chatgpt", tmp_path, "/actual-skill review"), connections=store)
         assert context and "Read the diff and summarize it." in context.text
-        result = skill_tool.run({"skill": "actual-skill"}, ToolContext(tmp_path))
+        result = skill_tool.run({"skill": "actual-skill"}, ToolContext(tmp_path, connections=store))
         assert not result.is_error and "Read the diff and summarize it." in result.output
-        assert [skill.name for skill in skills.discover(tmp_path, home)] == ["actual-skill"]
+        assert [skill.name for skill in skills.discover(tmp_path, home, connections=store)] == ["actual-skill"]
         assert len(ConnectionStore(store.file, home=home).active("skill", "")) == 1
         assert not (tmp_path / "should-not-run").exists()
     asyncio.run(scenario())
@@ -137,7 +137,7 @@ def test_existing_but_unregistered_skill_can_be_confirmed_without_overwriting_or
         assert market.install(preview["preview"], confirmed=True)["ok"]
         assert (target / "SKILL.md").read_bytes() == original and len(fake.calls) == 3
         assert (await market.catalog(source))["items"][0]["active"]
-        assert [skill.name for skill in skills.discover(tmp_path, home)] == ["demo-skill"]
+        assert [skill.name for skill in skills.discover(tmp_path, home, connections=store)] == ["demo-skill"]
         market.close()
         assert target.is_dir(), "cancelling or closing an existing preview must never delete installed files"
     asyncio.run(scenario())
@@ -175,7 +175,7 @@ def test_switching_between_same_named_installed_sources_keeps_both_files(tmp_pat
         market.install(preview["preview"], confirmed=True)
         assert (await market.catalog("openai"))["items"][0]["active"]
         assert not (await market.catalog("anthropic"))["items"][0]["active"]
-        assert "openai" in str(skills.discover(tmp_path, home)[0].path)
+        assert "openai" in str(skills.discover(tmp_path, home, connections=store)[0].path)
         assert all((market._target(source, "demo-skill") / "SKILL.md").is_file() for source in SOURCES)
     asyncio.run(scenario())
 

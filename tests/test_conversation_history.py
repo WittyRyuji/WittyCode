@@ -10,7 +10,7 @@ import pytest
 from desktop.core.attachments import image_attachment
 from desktop.core.conversation_history import ConversationHistory, prepend
 from desktop.core.handoff import build_handoff
-from desktop.core.settings import settings_from_dict, settings_to_dict
+from desktop.setting.profile import settings_from_dict, settings_to_dict
 from desktop.core.transcript import Transcript, TurnStatus
 from desktop.core.viewmodel import turn_json
 from tests.support import tiny_png

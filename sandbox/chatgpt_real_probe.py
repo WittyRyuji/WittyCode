@@ -36,7 +36,7 @@ from desktop.core.chatgpt.responses import (  # noqa: E402
     call_output,
     user_message,
 )
-from desktop.core.settings import AppSettings  # noqa: E402
+from desktop.setting.profile import AppSettings  # noqa: E402
 
 OUT = ROOT / "sandbox" / "chatgpt_probe"
 ECHO = {

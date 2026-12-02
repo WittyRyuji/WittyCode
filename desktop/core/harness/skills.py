@@ -30,9 +30,12 @@ import re
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from desktop.core.hooks import PromptContext, PromptEvent
+
+if TYPE_CHECKING:
+    from desktop.core.connections import ConnectionStore
 
 log = logging.getLogger("desktop.skills")
 
@@ -233,13 +236,15 @@ def _plugins(home: Path) -> list[Path]:
     return kept
 
 
-def skill_sources(project: Path, home: Path | None = None) -> list[Source]:
+def skill_sources(
+    project: Path, home: Path | None = None, *, connections: ConnectionStore | None = None
+) -> list[Source]:
     """Where skills are looked for, the one that wins first."""
     home = _home(home)
     out: list[Source] = []
     for folder in _repository_folders(project, home):
         out += [Source("project", folder / part / "skills") for part in SKILL_FOLDERS]
-    from desktop.core.connections import ConnectionError, ConnectionStore, _local, codex_home
+    from desktop.core.connections import ConnectionError, _local, codex_home
     for part in SKILL_FOLDERS:
         folder = home / part / "skills"
         if part == ".codex":
@@ -248,7 +253,8 @@ def skill_sources(project: Path, home: Path | None = None) -> list[Source]:
             except ConnectionError:
                 continue
         out.append(Source("personal", folder))
-    out += ConnectionStore(home=home).skill_sources(project)
+    if connections is not None:
+        out += connections.skill_sources(project)
     out += [Source("plugin", root / "skills", root) for root in _plugins(home)]
     return out
 
@@ -347,21 +353,27 @@ def _skill_of(path: Path, source: Source) -> Skill | None:
     )
 
 
-def discover(project: Path | str, home: Path | None = None, *, include_disabled: bool = False) -> list[Skill]:
+def discover(
+    project: Path | str, home: Path | None = None, *,
+    connections: ConnectionStore | None = None, include_disabled: bool = False,
+) -> list[Skill]:
     """The winner of each name, in source order. Management can ignore WittyCode switches without changing runtime rules."""
     project = Path(project)
     home = _home(home)
     off = _disabled(project, home)
-    from desktop.core.connections import ConnectionStore
-    connections = ConnectionStore(home=home)
     found: dict[str, Skill] = {}
-    for source in skill_sources(project, home):
+    for source in skill_sources(project, home, connections=connections):
         if not source.folder.is_dir():
             continue
         for folder in _walk_for(source.folder, SKILL_FILE):
             skill = _skill_of(folder / SKILL_FILE, source)
-            if skill is not None and skill.name not in found and skill.name not in off and (include_disabled or connections.skill_allowed(skill.path, project, name=skill.name, source=source.label)):
-                found[skill.name] = skill
+            if skill is None or skill.name in found or skill.name in off:
+                continue
+            if not include_disabled and connections is not None and not connections.skill_allowed(
+                skill.path, project, name=skill.name, source=source.label
+            ):
+                continue
+            found[skill.name] = skill
     return list(found.values())
 
 
@@ -474,20 +486,24 @@ def called_command(text: str, commands: Sequence[Command]) -> tuple[Command, str
 # ---------------------------------------------------------------------------------------------------------- the hook
 
 
-def listing(project: Path | str, home: Path | None = None) -> list[dict[str, Any]]:
+def listing(
+    project: Path | str, home: Path | None = None, *, connections: ConnectionStore | None = None
+) -> list[dict[str, Any]]:
     """What the page's command menu is given: ``{name, description, hint, kind, source}`` of the skills a user may name and the
     custom commands."""
     items: list[dict[str, Any]] = []
     for command in discover_commands(project, home):
         items.append({"name": command.name, "description": command.description, "hint": command.hint, "kind": "command", "source": command.source})
     names = {item["name"] for item in items}
-    for skill in discover(project, home):
+    for skill in discover(project, home, connections=connections):
         if skill.user_invocable and skill.name not in names:
             items.append({"name": skill.name, "description": skill.description, "hint": "", "kind": "skill", "source": skill.source})
     return items
 
 
-def prompt_hook(event: PromptEvent) -> PromptContext | None:
+def prompt_hook(
+    event: PromptEvent, *, connections: ConnectionStore | None = None
+) -> PromptContext | None:
     """Before a message goes to any engine: the instructions of the command it starts with, or of the skills it names."""
     try:
         called = called_command(event.text, discover_commands(event.project))
@@ -497,7 +513,7 @@ def prompt_hook(event: PromptEvent) -> PromptContext | None:
                 text=f"The user ran the custom command /{command.name}. Do what it asks.\n<command name=\"{command.name}\">\n{command.prompt(arguments)}\n</command>",
                 notice=f"已载入命令 /{command.name}",
             )
-        used = named_in(event.text, discover(event.project))
+        used = named_in(event.text, discover(event.project, connections=connections))
         if not used:
             return None
         names = ", ".join(skill.name for skill in used)

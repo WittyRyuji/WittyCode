@@ -7,7 +7,7 @@ import asyncio
 import pytest
 
 from desktop.app_core import AppError
-from desktop.core.settings import settings_from_dict, settings_to_dict
+from desktop.setting.profile import settings_from_dict, settings_to_dict
 from tests.app_support import MODEL, make_core
 from tests.devin_support import make_engine
 from tests.fake_responses import say

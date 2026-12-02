@@ -31,6 +31,7 @@ import weakref
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -61,6 +62,7 @@ from desktop.core.catalog import API_PREFIX, SPEED_PREFIX, Catalog, Target, buil
 from desktop.core.chatgpt.errors import ChatGPTError
 from desktop.core.chatgpt.models import split_speed_model
 from desktop.core.hooks import Hooks
+from desktop.core.limits import MAX_STEPS_RANGE, RECONNECT_INTERVAL_RANGE, RECONNECT_LIMIT_RANGE
 from desktop.core.llm.backend import is_api_model
 from desktop.core.llm.grok import GrokError, GrokSubscription, PREFIX as GROK_PREFIX
 from desktop.core import files as filetools
@@ -77,7 +79,7 @@ from desktop.core.memory.review import migrate_proposals
 from desktop.core.memory.launch import MemoryLaunch
 from desktop.core.memory.store import MemoryRejected
 from desktop.core.session_state import SessionLimitError, SessionState, eviction_message
-from desktop.core.settings import (
+from desktop.setting.profile import (
     CHATGPT_PERMISSIONS,
     DEVIN_PERMISSIONS,
     FOLLOW_UPS,
@@ -85,12 +87,9 @@ from desktop.core.settings import (
     LANGUAGES,
     COMPACT_AT_RANGE,
     MAX_OPEN_SESSIONS_RANGE,
-    MAX_STEPS_RANGE,
     MAX_REMEMBERED_SESSIONS,
     MAX_SESSION_TITLE,
     MEMORY_ENGINES,
-    RECONNECT_INTERVAL_RANGE,
-    RECONNECT_LIMIT_RANGE,
     STEP_BUDGET_RANGE,
     SIDEBAR_WIDTH_RANGE,
     CONVERSATION_WIDTH_RANGE,
@@ -426,8 +425,11 @@ class AppCore:
         offline: bool = False,
         cache: Cache | None = None,
         memory: MemoryLaunch | None = None,
+        settings_path: Path | None = None,
     ) -> None:
         self.settings: AppSettings = settings
+        self._settings_path = settings_path if settings_path is not None else default_settings_path()
+        self.profile_root = self._settings_path.parent
         self.workspace = Workspace(settings)
         self.platform = platform
         self.factory = factory
@@ -440,10 +442,10 @@ class AppCore:
             chatgpt.archive_meter = self.archive_meter
             """The shared usage meter the session archives write through (``chatgpt/archive_binding``):
             the engines ask their manager for it, here the manager is this engine."""
-        self.connections = ConnectionStore()
-        self.connectors = ConnectorStore(self.connections.file.parent)
+        self.connections = ConnectionStore(self.profile_root / "connections.json")
+        self.connectors = ConnectorStore(self.profile_root)
         self.skill_marketplace = SkillMarketplace(self.connections)
-        self.history = ConversationHistory(default_settings_path().parent / "conversations")
+        self.history = ConversationHistory(self.profile_root / "conversations")
         self._opening_history: dict[str, Any] | None = None
         self._opening_saved_row: str | None = None
         for engine in (factory, devin, chatgpt):
@@ -461,13 +463,15 @@ class AppCore:
                 if engine is not None and hasattr(engine, "memory"):
                     engine.memory = memory
         # Skills and custom commands (harness/skills): the same hook for every engine, with or without the memory.
-        self.hooks.on_prompt(skills.prompt_hook)
+        self.hooks.on_prompt(partial(skills.prompt_hook, connections=self.connections))
         # The bundled numbered-reply skill (harness/official_skill): every engine's user-facing message, until the
         # settings switch turns it off; internal delegation prompts are left to their own protocol.
-        self.hooks.on_prompt(official_skill.prompt_hook(lambda: self.settings.numbered_reply))
+        self.hooks.on_prompt(official_skill.prompt_hook(
+            lambda: self.settings.numbered_reply, connections=self.connections
+        ))
         # The language of the models' thinking (core/language): the own loop has it in its instructions.
         self.hooks.on_prompt(language.prompt_hook(lambda: self.settings.think_chinese, lambda: self.settings.answer_language, lambda: self.settings.thinking_language))
-        self.hooks.on_prompt(customization.prompt_hook)
+        self.hooks.on_prompt(partial(customization.prompt_hook, root=self.profile_root))
         for engine in (factory, devin, chatgpt):
             if engine is not None and hasattr(engine, "hooks"):
                 engine.hooks = self.hooks
@@ -604,7 +608,7 @@ class AppCore:
         if not self.persist:
             return
         try:
-            save_settings(self.settings)
+            save_settings(self.settings, self._settings_path)
         except OSError as error:
             log.warning("could not save settings: %s", error)
             self.say(f"无法保存设置：{error}")
@@ -719,7 +723,7 @@ class AppCore:
         root = getattr(self.chatgpt, "root", None)
         if root is not None:
             return Path(root).parent / "session"
-        return default_settings_path().parent / "session"
+        return self.profile_root / "session"
 
     def archive_meter(self) -> storage_meter.ArchiveMeter:
         """The shared usage meter for the session archive — the object ``SessionArchive`` takes as
@@ -2672,7 +2676,7 @@ class AppCore:
             project = str(params["projectId"])
         if not project:
             project = self.workspace.recent or str(Path.home())
-        items = await asyncio.to_thread(skills.listing, project)
+        items = await asyncio.to_thread(skills.listing, project, connections=self.connections)
         return {"items": items}
 
     # ------------------------------------------------------------------ messages
@@ -3999,10 +4003,13 @@ class AppCore:
             self.catalog.page_id(OWN_ENGINE, speed[0]) if (speed := split_speed_model(model)) else model
             for model in models if model.startswith(PREFIXES)
         ))
-        root = default_settings_path().parent
-        refresh = asyncio.to_thread(profiles.refresh, root, selected, lookup, include_saved=added is None)
+        refresh = asyncio.to_thread(
+            profiles.refresh, self.profile_root, selected, lookup, include_saved=added is None
+        )
         if added is None:
-            await asyncio.gather(refresh, asyncio.to_thread(profiles.refresh_frontiercode, root, selected))
+            await asyncio.gather(
+            refresh, asyncio.to_thread(profiles.refresh_frontiercode, self.profile_root, selected)
+        )
         else:
             await refresh
 
@@ -4254,8 +4261,11 @@ class AppCore:
         from desktop.core.model_switch import summary_handoff
         sent_as_files = any(not attachment_text(item).strip() for item in chosen)
         handoff = (
-            summary_handoff(summary, transcript, project=conv.project, memory=getattr(old.manager, "memory", None),
-                            engine=self.catalog.target(page_model).engine, window=window, carry=chosen)
+            summary_handoff(
+                summary, transcript, project=conv.project, memory=getattr(old.manager, "memory", None),
+                engine=self.catalog.target(page_model).engine, window=window, carry=chosen,
+                global_rules=customization.global_instructions(self.profile_root),
+            )
             if summary else build_handoff(prior_turns, window_tokens=window, carry=chosen)
             if sent_as_files or conversation_messages(prior_turns, carry={item.id for item in chosen}) else None
         )
@@ -4597,7 +4607,7 @@ class AppCore:
         """
         if self._expert_catalog is None:
             from desktop.core.fusion.expert_catalog import ExpertCatalog
-            self._expert_catalog = ExpertCatalog(default_settings_path().parent / "fusion-experts")
+            self._expert_catalog = ExpertCatalog(self.profile_root / "fusion-experts")
         return self._expert_catalog
 
     @staticmethod
@@ -4976,7 +4986,7 @@ class AppCore:
 
     def _rules_path(self, params: dict[str, Any]) -> Path:
         project = self._connection_project(params)
-        return Path(project) / "AGENTS.md" if project else customization.global_rules_path()
+        return Path(project) / "AGENTS.md" if project else customization.global_rules_path(self.profile_root)
 
     async def _m_customization_read(self, params: dict[str, Any]) -> dict[str, Any]:
         try:

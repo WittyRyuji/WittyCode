@@ -15,7 +15,7 @@ from desktop.core.context_envelope import wrap
 from desktop.core.harness import official_skill
 from desktop.core.attachments import Attachment, Rejection, Thumbnail, image_attachment, pdf_attachment, sniff_image, text_attachment
 from desktop.core.files import FileProblem
-from desktop.core.settings import AppSettings
+from desktop.setting.profile import AppSettings
 from workspace.project import Workspace, normalize_folder
 from tests.chatgpt_support import make_engine
 from tests.fake_responses import FakeResponses

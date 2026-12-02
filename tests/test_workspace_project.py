@@ -84,7 +84,7 @@ def test_desktop_removal_keeps_a_reopenable_session_after_restart(
 ) -> None:
     """A desktop project can be removed and registered again without erasing its archive."""
 
-    from desktop.core.settings import SETTINGS_ENV, load_settings
+    from desktop.setting.profile import SETTINGS_ENV, load_settings
     from tests.app_support import make_core, ready_core, save_conversation
 
     alpha, beta = ((tmp_path / name).resolve() for name in ("alpha", "beta"))

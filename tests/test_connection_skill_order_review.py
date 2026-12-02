@@ -22,7 +22,7 @@ def test_legacy_folder_names_are_normalized_without_changing_ids_or_migrating_th
     for enabled in (False, True):
         store.update(original[0]["id"], enabled=enabled)
         assert len(rows(store)) == 1
-        assert [item.path for item in skills.discover(project, home)] == ([selected] if enabled else [])
+        assert [item.path for item in skills.discover(project, home, connections=store)] == ([selected] if enabled else [])
 
 
 def test_changed_skill_metadata_cannot_bypass_a_disabled_control_via_a_same_name_copy(rig):
@@ -34,10 +34,10 @@ def test_changed_skill_metadata_cannot_bypass_a_disabled_control_via_a_same_name
     entry = rows(store)[0]
     selected.write_text(selected.read_text().replace("name: original", "name: renamed"), encoding="utf-8")
     store.update(entry["id"], enabled=False)
-    assert skills.discover(project, home) == []
+    assert skills.discover(project, home, connections=store) == []
     assert [entry["name"] for entry in rows(store)] == ["renamed"]
     store.update(entry["id"], enabled=True)
-    assert [item.path for item in skills.discover(project, home)] == [selected]
+    assert [item.path for item in skills.discover(project, home, connections=store)] == [selected]
     assert len(rows(store)) == 1
 
 

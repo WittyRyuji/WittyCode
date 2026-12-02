@@ -97,7 +97,6 @@ from desktop.core.provider_secrets import (
     unpack_keys,
     validate_key,
 )
-from desktop.core.settings import default_settings_path
 
 log = logging.getLogger(__name__)
 
@@ -1019,15 +1018,21 @@ class ProviderStore:
         environ: Mapping[str, str] | None = None,
         registry_env: Callable[[], Mapping[str, str]] | None = None,
         *,
+        profile_root: Path | None = None,
         opener: Callable[..., Any] | None = None,
         aws_home: Path | None = None,
     ) -> None:
         self._environ: Mapping[str, str] = os.environ if environ is None else environ
+        if profile_root is None:
+            supplied = models_file if models_file is not None else sidecar
+            if supplied is None:
+                raise ValueError("ProviderStore needs a profile root or an explicit store path")
+            profile_root = Path(supplied).parent
         if models_file is None:
             override = _text(self._environ.get(MODELS_FILE_ENV))
-            models_file = Path(override).expanduser() if override else default_settings_path().with_name(MODELS_FILE)
+            models_file = Path(override).expanduser() if override else profile_root / MODELS_FILE
         self.models_file = Path(models_file)
-        self.sidecar = Path(sidecar) if sidecar is not None else default_settings_path().with_name("providers.json")
+        self.sidecar = Path(sidecar) if sidecar is not None else profile_root / "providers.json"
         self._registry_env = registry_env or _registry_environment
         self._opener = opener or urllib.request.build_opener(_NoRedirect()).open
         self._aws = Resolver(

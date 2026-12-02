@@ -14,7 +14,7 @@ from desktop.core.fusion.identity import DECOMPOSITION
 from desktop.core.fusion.protocol import BRIEF_PARAMETERS, parse_brief
 from desktop.core.fusion.registry import Policy
 from desktop.core.fusion.tools import parse
-from desktop.core.settings import AppSettings, default_settings_path
+from desktop.setting.profile import AppSettings, default_settings_path
 from desktop.core.transcript import ErrorBlock, NoticeBlock
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn, make_engine

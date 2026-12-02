@@ -14,7 +14,7 @@ from desktop.core.fusion.drive.retention import Retention
 from desktop.core.fusion.drive.store import Drive, DriveError
 from desktop.core.fusion.registry import Policy
 from desktop.core.harness.loop import ALLOW, DENY, Call
-from desktop.core.settings import AppSettings
+from desktop.setting.profile import AppSettings
 from desktop.core.transcript import NoticeBlock
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn, make_engine

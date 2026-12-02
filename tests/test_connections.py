@@ -123,12 +123,12 @@ def test_codex_plugin_imports_skills_hooks_and_mcp_with_parent_switch(rig):
     write_json(plugin / ".mcp.json", {"mcpServers": {"demo": {"command": "python", "args": ["${PLUGIN_ROOT}/server.py"]}}})
     trust(store, plugin, project)
     assert {e["kind"] for e in store.scan(str(project))["items"] if e["imported"]} == {"plugin", "skill", "hook", "mcp"}
-    assert any(s.name == "summarize-diff" for s in skills.discover(project))
+    assert any(s.name == "summarize-diff" for s in skills.discover(project, connections=store))
     assert store.mcp_commands(project)[0].args == (str(plugin) + "/server.py",)
     parent = store.active("plugin", project)[0]
     store.update(parent["id"], enabled=False, project=str(project))
     assert store.active("hook", project) == [] and store.mcp_commands(project) == []
-    assert not any(s.name == "summarize-diff" for s in skills.discover(project))
+    assert not any(s.name == "summarize-diff" for s in skills.discover(project, connections=store))
 
 
 def test_plugin_paths_cannot_escape_the_plugin_root(rig):
@@ -148,7 +148,7 @@ def test_codex_skill_can_be_disabled_without_editing_it(rig):
     entry = next(e for e in store.scan(str(project))["items"] if e["kind"] == "skill")
     assert entry["enabled"]
     store.update(entry["id"], enabled=False, project=str(project))
-    assert skills.discover(project) == []
+    assert skills.discover(project, connections=store) == []
     assert file.read_bytes() == before
 
 

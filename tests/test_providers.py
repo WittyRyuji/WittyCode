@@ -1067,7 +1067,7 @@ def test_the_models_file_sits_next_to_the_settings_and_its_location_can_be_overr
     assert store.models_file == target
     monkeypatch.setenv("WITTYCODE_SETTINGS", str(tmp_path / "wc" / "settings.json"))
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
-    default = ProviderStore(sidecar=tmp_path / "providers.json", environ={})
+    default = ProviderStore(sidecar=tmp_path / "providers.json", environ={}, profile_root=tmp_path / "wc")
     assert default.models_file == tmp_path / "wc" / "models.json"
     assert not default.models_file.exists(), "nothing to copy from an older install: no file is made"
 
@@ -1078,13 +1078,13 @@ def test_another_programs_settings_are_never_read(tmp_path, monkeypatch):
     legacy.write_text(json.dumps({"customModels": [{"model": "m", "baseUrl": "https://example.com/v1"}]}), encoding="utf-8")
     monkeypatch.setenv("WITTYCODE_SETTINGS", str(tmp_path / "wc" / "settings.json"))
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
-    store = ProviderStore(sidecar=tmp_path / "providers.json", environ={})
+    store = ProviderStore(sidecar=tmp_path / "providers.json", environ={}, profile_root=tmp_path / "wc")
     assert store.list() == [] and not store.models_file.exists(), "WittyCode's own file only: nothing is copied from elsewhere"
 
 
 def test_default_sidecar_sits_next_to_the_app_settings(tmp_path, monkeypatch):
     monkeypatch.setenv("WITTYCODE_SETTINGS", str(tmp_path / "wc" / "settings.json"))
-    store = ProviderStore(models_file=tmp_path / "f.json", environ={})
+    store = ProviderStore(models_file=tmp_path / "f.json", environ={}, profile_root=tmp_path / "wc")
     assert store.sidecar == tmp_path / "wc" / "providers.json"
 
 

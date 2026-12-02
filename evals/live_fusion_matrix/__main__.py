@@ -28,7 +28,7 @@ from desktop.core.harness import todo
 from desktop.core.harness.tools import ToolRegistry
 from desktop.core.llm.backend import ApiBackend
 from desktop.core.providers import ProviderStore
-from desktop.core.settings import AppSettings
+from desktop.setting.profile import AppSettings
 
 # deepseek-flash on the official endpoint is DeepSeek-V4.1-Flash-1017 (api-docs.deepseek.com).
 TARGET = {'plan': ('gpt-6.1-terra', 'low'), 'api': ('deepseek-flash', 'low'), 'devin': ('swe-2-high', 'medium')}
@@ -73,8 +73,8 @@ async def trial(cell, profile, work, evidence):
     settings = AppSettings(max_steps=5, think_chinese=False, fusion_gates=dict.fromkeys(GATES, False))
     if 'devin' in names:
         settings.devin_path = json.loads((profile / 'settings.json').read_text(encoding='utf-8-sig')).get('devin_path', '')
-    de = DevinEngine(settings)
-    engine = ChatGPTEngine(settings, project / 'store')
+    de = DevinEngine(settings, profile_root=project)
+    engine = ChatGPTEngine(settings, project / 'store', profile_root=project)
     engine.registry = ToolRegistry()  # No filesystem, shell, remote MCP or skill tools in the test turn.
     todo.register(engine.registry)
     engine.devin = de

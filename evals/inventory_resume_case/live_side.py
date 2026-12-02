@@ -253,7 +253,7 @@ class Runner:
 
     async def run(self) -> dict[str, Any]:
         import desktop.core.chatgpt.controller as controller_module
-        from desktop.core.settings import AppSettings
+        from desktop.setting.profile import AppSettings
         from tests.chatgpt_support import ACCESS_TOKEN, make_engine
         from tests.fake_responses import DEFAULT_MODELS, FakeResponses, call
 

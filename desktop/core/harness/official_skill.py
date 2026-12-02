@@ -14,8 +14,12 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from desktop.core.hooks import PromptContext, PromptEvent, PromptHook
+
+if TYPE_CHECKING:
+    from desktop.core.connections import ConnectionStore
 
 NAME = "numbered-reply"
 DIR = Path(__file__).resolve().parents[2] / "assets" / "skills"
@@ -38,7 +42,9 @@ def context() -> PromptContext | None:
     return PromptContext(text=f'<skill name="{NAME}" official="wittycode">\n{text}\n</skill>')
 
 
-def prompt_hook(enabled: Callable[[], bool]) -> PromptHook:
+def prompt_hook(
+    enabled: Callable[[], bool], *, connections: ConnectionStore | None = None
+) -> PromptHook:
     """The reply-format injection shared by every engine's user-facing message; ``enabled`` is read at each send so the
     settings switch takes hold of the very next message."""
 
@@ -48,7 +54,8 @@ def prompt_hook(enabled: Callable[[], bool]) -> PromptHook:
         if "/" + NAME in event.text:
             from desktop.core.harness import skills
 
-            if any(skill.name == NAME for skill in skills.named_in(event.text, skills.discover(event.project))):
+            available = skills.discover(event.project, connections=connections)
+            if any(skill.name == NAME for skill in skills.named_in(event.text, available)):
                 return None  # the user explicitly named their own skill of this name; it speaks, not the bundled one
         return context()
 

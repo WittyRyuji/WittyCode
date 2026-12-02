@@ -13,7 +13,7 @@ from desktop.core.chatgpt.engine import ChatGPTEngine
 from desktop.core.chatgpt.http import HttpClient
 from desktop.core.chatgpt.oauth import PLAN_SCOPE, Endpoints
 from desktop.core.session_state import SessionState
-from desktop.core.settings import AppSettings
+from desktop.setting.profile import AppSettings, default_settings_path
 from tests.fake_responses import FakeResponses
 
 ACCESS_TOKEN = "access-token-1"
@@ -56,6 +56,7 @@ def make_engine(root: Path, fake: FakeResponses | None, *, signed_in: bool = Tru
     # The sign-in endpoints too stay on this machine (the fake answers 404 to them): a test never reaches auth.openai.com,
     # where signing out would send a made-up refresh token.
     kwargs.setdefault("endpoints", Endpoints.for_issuer(base_url.removesuffix("/v1")))
+    kwargs.setdefault("profile_root", default_settings_path().parent)
     engine = ChatGPTEngine(settings or AppSettings(), folder, http=http, base_url=base_url, **kwargs)
     return engine
 

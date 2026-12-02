@@ -455,7 +455,7 @@ def test_without_a_memory_the_calls_say_so(tmp_path):
 
 
 def test_a_settings_file_without_the_memory_keys_gets_the_defaults_and_a_bad_one_too():
-    from desktop.core.settings import settings_from_dict, settings_to_dict
+    from desktop.setting.profile import settings_from_dict, settings_to_dict
 
     assert settings_from_dict({}).memory_enabled is True and settings_from_dict({}).memory_engines == ["devin", "chatgpt", "factory"]
     odd = settings_from_dict({"memory_enabled": "yes", "memory_engines": ["chatgpt", "bogus", "chatgpt"]})

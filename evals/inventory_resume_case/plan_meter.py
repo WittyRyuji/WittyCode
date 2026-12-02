@@ -359,7 +359,7 @@ def make_engine(account: Path, root: Path, budget: Path, *, model: str, reasonin
     from desktop.core.chatgpt.errors import AuthError
     from desktop.core.chatgpt.http import HttpClient
     from desktop.core.harness.store import SessionStore
-    from desktop.core.settings import AppSettings
+    from desktop.setting.profile import AppSettings
 
     class _ReadOnlyStore(AccountStore):
         """``AccountStore`` restricted to the saved active authorization: read verbs only, no mutation."""

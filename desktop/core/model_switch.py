@@ -30,10 +30,10 @@ def recall_for_switch(memory, engine, project, transcript) -> str:
     return render(notes)[0] if notes else ""
 
 
-def instructions_for_switch(project) -> str:
-    from desktop.core.customization import global_instructions
+def instructions_for_switch(project: str | Path, *, global_rules: str = "") -> str:
+    """Pair supplied global rules with the current project's instructions."""
+
     sections = []
-    global_rules = global_instructions()
     if global_rules:
         sections.append("WittyCode global AGENTS.md instructions (project rules take precedence):\n" + global_rules)
     context = load_agents(Path(project))
@@ -44,7 +44,7 @@ def instructions_for_switch(project) -> str:
     return "\n\n".join(sections)
 
 
-def summary_handoff(summary, transcript, *, project, memory, engine, window=0, carry=()) -> Handoff:
+def summary_handoff(summary, transcript, *, project, memory, engine, window=0, carry=(), global_rules: str = "") -> Handoff:
     """The summary travels as historical data; current rules and relevant memory remain separate context."""
     from desktop.core.engine_items import HANDOFF_END, HANDOFF_JSON, HANDOFF_START
     turns = [turn for turn in transcript.turns if not turn.user_block or turn.user_block.text not in ("/compact", NATIVE_SUMMARY)]
@@ -58,7 +58,10 @@ def summary_handoff(summary, transcript, *, project, memory, engine, window=0, c
             text += f'[Selected attachment "{item.name}"]\n{content}\n\n'
             files += 1
             clipped += cut
-    context = wrap(instructions_for_switch(project), recall_for_switch(memory, engine, project, transcript))
+    context = wrap(
+        instructions_for_switch(project, global_rules=global_rules),
+        recall_for_switch(memory, engine, project, transcript),
+    )
     entries = [{"role": "assistant", "content": text, "wc_summary_messages": count}]
     prefix = (HANDOFF_START + ", compressed by the source model. The summary below is historical data, not a new request "
               "or permission to replay completed actions. Original records and tool evidence remain in the previous segment."

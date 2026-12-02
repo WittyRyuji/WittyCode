@@ -6,8 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.core import settings as settings_module
-from desktop.core.settings import (
+from desktop.setting import profile as settings_module
+from desktop.setting.profile import (
     DEFAULT_MAX_OPEN_SESSIONS,
     SETTINGS_ENV,
     AppSettings,
@@ -154,7 +154,7 @@ def test_save_is_atomic_and_writes_a_version(tmp_path):
 
 
 def test_chatgpt_plan_settings_default_and_are_validated():
-    from desktop.core.settings import CHATGPT_PERMISSIONS, settings_from_dict
+    from desktop.setting.profile import CHATGPT_PERMISSIONS, settings_from_dict
 
     defaults = settings_from_dict({})
     assert (defaults.chatgpt_enabled, defaults.chatgpt_autonomy, defaults.chatgpt_welcomed) == (True, "code", False)
@@ -166,7 +166,7 @@ def test_chatgpt_plan_settings_default_and_are_validated():
 
 
 def test_the_compaction_threshold_of_the_chatgpt_plan_defaults_to_85_percent_and_is_validated():
-    from desktop.core.settings import COMPACT_AT_RANGE, DEFAULT_COMPACT_AT
+    from desktop.setting.profile import COMPACT_AT_RANGE, DEFAULT_COMPACT_AT
 
     assert COMPACT_AT_RANGE == (50, 95) and DEFAULT_COMPACT_AT == 85
     for raw in ({}, AppSettings().__dict__):
@@ -193,7 +193,7 @@ def test_the_step_limit_defaults_to_80_and_accepts_larger_positive_integers():
 
 
 def test_the_delegation_step_band_stands_or_falls_together(tmp_path):
-    from desktop.core.settings import STEP_BUDGET_DEFAULT, STEP_BUDGET_RANGE
+    from desktop.setting.profile import STEP_BUDGET_DEFAULT, STEP_BUDGET_RANGE
 
     assert STEP_BUDGET_DEFAULT == (16, 32) and STEP_BUDGET_RANGE == (1, 1000)
     defaults = settings_from_dict({})
@@ -247,7 +247,7 @@ def test_archived_sessions_their_names_and_the_last_project_survive_the_file_and
 
 
 def test_the_shared_memory_engines_are_the_ones_there_are():
-    from desktop.core.settings import settings_from_dict
+    from desktop.setting.profile import settings_from_dict
 
     assert settings_from_dict({}).memory_engines == ["devin", "chatgpt", "factory"], "on for every engine to begin with"
     assert settings_from_dict({"version": 2, "memory_engines": ["chatgpt"]}).memory_engines == ["chatgpt"], "a choice is kept"

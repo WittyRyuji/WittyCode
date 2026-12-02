@@ -16,7 +16,7 @@ import pytest
 
 from desktop.core.fusion import aa_catalog, cognition_benchmark, profiles
 from desktop.core.providers import ProviderStore
-from desktop.core.settings import AppSettings, default_settings_path
+from desktop.setting.profile import AppSettings, default_settings_path
 from tests.app_support import MODEL, OTHER_MODEL, make_core
 from tests.fakes import until
 
@@ -309,11 +309,13 @@ def test_frontiercode_is_read_only_at_plan_time_and_separate_from_rankings(tmp_p
         advisory = catalog_path(root).with_name(profiles.FRONTIERCODE_FILE)
         stored = advisory.read_bytes()
         policy = Policy(MODEL, (MODEL, SWE), MODEL, 0, reasoning={f"worker:{SWE}": "max"})
-        manager = SimpleNamespace(model_info=lambda model: SimpleNamespace(efforts=("medium", "max")))
+        manager = SimpleNamespace(
+            model_info=lambda model: SimpleNamespace(efforts=("medium", "max")), profile_root=root
+        )
         parent = SimpleNamespace(manager=manager)
         fusion = SimpleNamespace(registry=FusionRegistry(tmp_path, policy), unit_enabled=True, parent=parent)
         fusion.reasoning_for = FusionRuntime.reasoning_for.__get__(fusion)
-        ctl = SimpleNamespace(_fusion=fusion)
+        ctl = SimpleNamespace(_fusion=fusion, manager=manager)
         ctl._frontiercode_reference = ChatGPTController._frontiercode_reference.__get__(ctl)
         plan = await ChatGPTController._team_snapshot(ctl)
         assert "submit_work_plan" in plan and "Cognition FrontierCode 2.0" in plan

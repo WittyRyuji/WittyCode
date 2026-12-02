@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from desktop.core.fusion import gates
-from desktop.core.settings import AppSettings, load_settings, save_settings, settings_from_dict
+from desktop.setting.profile import AppSettings, load_settings, save_settings, settings_from_dict
 
 
 def test_fixture_disables_gates_by_default():

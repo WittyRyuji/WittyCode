@@ -20,7 +20,7 @@ from desktop.core.devin.policy import (
     outcome_for,
     reject_option,
 )
-from desktop.core.settings import DEVIN_PERMISSIONS
+from desktop.setting.profile import DEVIN_PERMISSIONS
 from desktop.core.transcript import ActivityBlock, TextBlockView, ToolStatus, Transcript, TurnStatus, UserBlock
 from desktop.core.usage import Tokens
 from tests.support import tiny_png

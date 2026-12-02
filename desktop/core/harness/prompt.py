@@ -276,6 +276,7 @@ def build_instructions(
     thinking_language: str = "",
     sections: dict[str, str] | None = None,
     include_project_rules: bool = True,
+    global_rules: str = "",
 ) -> str:
     """``servers``: ``(name, instructions)`` of the MCP servers connected to the conversation. ``notes``, when given, gets
     the sentences (Chinese, for the user) about instruction files that did not fit whole. ``plan``: the Plan mode (nothing
@@ -296,8 +297,6 @@ def build_instructions(
     for name, text in sorted(servers):
         if text.strip():
             fields[f"server:{name}"] = f"Notes from the connected tool server `{name}`:\n{text.strip()}"
-    from desktop.core.customization import global_instructions
-    global_rules = global_instructions()
     if global_rules:
         fields["customization:global"] = "WittyCode global AGENTS.md instructions (project rules take precedence):\n" + global_rules
     agents = load_agents(project) if include_project_rules else AgentsContext()

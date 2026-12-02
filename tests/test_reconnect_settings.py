@@ -5,7 +5,7 @@ import asyncio
 import pytest
 
 from desktop.app_core import AppError
-from desktop.core.settings import load_settings, save_settings, settings_from_dict
+from desktop.setting.profile import load_settings, save_settings, settings_from_dict
 from tests.app_support import make_core
 
 

@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 import pytest
 
 from desktop.core.fusion.registry import Policy
-from desktop.core.settings import AppSettings
+from desktop.setting.profile import AppSettings
 from desktop.core.viewmodel import turn_json
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import FakeResponses, call, calls, say

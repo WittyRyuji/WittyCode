@@ -18,7 +18,7 @@ from desktop.app_core import AppCore  # noqa: E402
 from desktop.core.cache import Cache  # noqa: E402
 from desktop.core.codex.engine import CodexEngine  # noqa: E402
 from desktop.core.session_manager import SessionManager, SessionState  # noqa: E402
-from desktop.core.settings import AppSettings  # noqa: E402
+from desktop.setting.profile import AppSettings  # noqa: E402
 from desktop.core.transcript import UserBlock  # noqa: E402
 from tests.app_support import Events, FakePlatform  # noqa: E402
 

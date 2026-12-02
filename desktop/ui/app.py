@@ -28,7 +28,7 @@ import qasync
 
 from desktop.app_core import AppCore
 from desktop.assembly import load_profile, make_core
-from desktop.core.settings import SETTINGS_ENV, default_settings_path
+from desktop.setting.profile import SETTINGS_ENV, default_settings_path
 from desktop.ui.shell import APP_TITLE, MainWindow, release_profile
 from desktop.ui.tasks import cancel_all, kill_pending_timers
 

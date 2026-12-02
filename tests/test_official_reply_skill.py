@@ -12,7 +12,7 @@ import pytest
 
 from desktop.core.harness import official_skill, skills
 from desktop.core.hooks import Hooks, PromptEvent
-from desktop.core.settings import AppSettings, load_settings, save_settings, settings_from_dict
+from desktop.setting.profile import AppSettings, load_settings, save_settings, settings_from_dict
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import FakeResponses, say

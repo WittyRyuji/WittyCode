@@ -10,7 +10,7 @@ import pytest
 from desktop.app_core import AppError
 from desktop.core.fusion.registry import FusionError, FusionRegistry, Policy
 from desktop.core.fusion.runtime import FusionRuntime
-from desktop.core.settings import settings_from_dict, settings_to_dict
+from desktop.setting.profile import settings_from_dict, settings_to_dict
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import say

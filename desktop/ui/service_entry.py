@@ -19,7 +19,7 @@ from typing import BinaryIO
 
 from desktop.app_core import error_text
 from desktop.assembly import load_profile, make_core
-from desktop.core.settings import SETTINGS_ENV
+from desktop.setting.profile import SETTINGS_ENV
 from desktop.ui.electron_platform import ElectronPlatform
 from desktop.ui.service import Service
 

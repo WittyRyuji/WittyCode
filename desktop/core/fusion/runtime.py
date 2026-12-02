@@ -536,8 +536,7 @@ class FusionRuntime:
 
     @cached_property
     def catalog(self) -> ExpertCatalog:
-        from desktop.core.settings import default_settings_path
-        return ExpertCatalog(default_settings_path().parent / 'fusion-experts')
+        return ExpertCatalog(self.parent.manager.profile_root / "fusion-experts")
 
     def _actual_model(self, model: str) -> str:
         """Local-only capability check. A page label/fallback model list is not proof of identity or access."""
@@ -593,9 +592,8 @@ class FusionRuntime:
         return model_selection.actual_model_id(model)
 
     def _resolve_units(self, data):
-        from desktop.core.settings import default_settings_path
         units, requested = planning.unit_facts(data)
-        policy, root = self.registry.policy, default_settings_path().parent
+        policy, root = self.registry.policy, self.parent.manager.profile_root
         pools, efforts, excluded = {}, {}, []
         for seat, models in [('L1', (policy.main,)), ('L2', policy.workers), ('L3', policy.lights)]:
             offers = pools[seat] = []
@@ -974,9 +972,7 @@ class FusionRuntime:
 
     @cached_property
     def identities(self) -> identity.Identities:
-        from desktop.core.settings import default_settings_path
-
-        loaded = identity.load(default_settings_path().parent / "configs" / "agents")
+        loaded = identity.load(self.parent.manager.profile_root / "configs" / "agents")
         if loaded.problems:
             self.parent.transcript.add_notice("Fusion identity configuration:\n" + "\n".join(loaded.problems))
             self.parent._changed()

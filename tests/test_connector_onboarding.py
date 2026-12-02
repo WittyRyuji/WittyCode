@@ -254,6 +254,8 @@ def test_public_clients_are_injected_into_the_release_copy_only(tmp_path, monkey
     (root / "desktop/ui_dist/index.html").write_text("demo", encoding="utf-8")
     (root / "workspace").mkdir()
     (root / "workspace/project.py").write_text("pass\n", encoding="utf-8")
+    (root / "core").mkdir()
+    (root / "core/config.toml").write_text("[steps]\ndefault = 80\n", encoding="utf-8")
     (root / "WittyCode.pyw").write_text("pass\n", encoding="utf-8")
     monkeypatch.setattr(build_release, "ROOT", root)
     monkeypatch.setenv(connector_clients.CLIENT_ENV["github"], "demo-client")
@@ -262,6 +264,7 @@ def test_public_clients_are_injected_into_the_release_copy_only(tmp_path, monkey
     target.mkdir()
     build_release.copy_app(target)
     assert (target / "workspace/project.py").read_text(encoding="utf-8") == "pass\n"
+    assert (target / "core/config.toml").read_bytes() == (root / "core/config.toml").read_bytes()
     bundled = target / "desktop/core/connector-clients.json"
     assert json.loads(bundled.read_text(encoding="utf-8")) == {"github": "demo-client", "google-workspace": "demo.apps.googleusercontent.com"}
     assert not (root / "desktop/core/connector-clients.json").exists()

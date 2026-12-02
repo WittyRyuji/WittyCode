@@ -14,7 +14,7 @@ from typing import Any
 from desktop.core.devin.engine import DevinEngine
 from desktop.core.devin.locate import DevinBinary
 from desktop.core.devin.rpc import AcpClient
-from desktop.core.settings import AppSettings
+from desktop.setting.profile import AppSettings, default_settings_path
 
 FAKE = Path(__file__).with_name("fake_devin.py")
 _ENGINES: list[DevinEngine] = []
@@ -93,6 +93,7 @@ def make_engine(
 
     harness.engine = DevinEngine(
         settings or AppSettings(),
+        profile_root=default_settings_path().parent,
         locate=lambda explicit: fake_binary(),
         client_factory=factory,
         login_timeout=login_timeout,

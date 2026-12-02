@@ -11,7 +11,7 @@ import pytest
 from desktop.app_core import AppCore
 from desktop.core.factory import EXEC_ARGS, FactoryClient, FactoryEngine
 from desktop.core.session_state import SessionState
-from desktop.core.settings import AppSettings, settings_from_dict
+from desktop.setting.profile import AppSettings, settings_from_dict
 from desktop.core.transcript import TextBlockView, TurnStatus
 from tests.app_support import Events, FakePlatform
 from tests.fakes import until

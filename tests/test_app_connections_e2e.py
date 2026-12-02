@@ -230,7 +230,7 @@ def test_qt_skill_switches_keep_sorted_rows_scroll_and_runtime_state_and_setting
                 assert await rig.js("__skillRows.every((e, i) => e === document.querySelectorAll('.connection-row')[i])")
                 assert await rig.js("Math.abs(document.querySelector('.settings-scroll').scrollTop - __skillScroll) < 2")
                 assert await rig.text('.connection-tabs [aria-selected="true"] .num') == str(len(shown))
-                available = skills.discover(rig.project, home)
+                available = skills.discover(rig.project, home, connections=rig.core.connections)
                 assert ("middle" in [item.name for item in available]) is enabled
                 assert next(item.path for item in available if item.name == "shared") == selected
             await rig.click_text(".connection-toolbar .btn", "刷新发现")

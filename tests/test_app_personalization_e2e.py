@@ -67,8 +67,8 @@ def test_merged_settings_geometry_languages_and_rules_are_really_editable(qapp, 
             assert await rig.text(".snav.on") == "自定义" and not await rig.exists(".dialog")
             gate.set()
             await rig.wait_text(".customization-page [role=status]", "已保存")
-            assert customization.global_rules_path().read_text(encoding="utf-8").endswith("Keep answers short.")
-            customization.global_rules_path().write_text("# External rules\nKeep answers short.", encoding="utf-8")
+            assert customization.global_rules_path(rig.core.profile_root).read_text(encoding="utf-8").endswith("Keep answers short.")
+            customization.global_rules_path(rig.core.profile_root).write_text("# External rules\nKeep answers short.", encoding="utf-8")
             await fill(rig, ".rules-editor", "Do not overwrite the external update.")
             await rig.click_text(".customization-page .btn", "保存规则")
             await rig.wait_text(".customization-page [role=alert]", "其他程序修改")
@@ -77,7 +77,7 @@ def test_merged_settings_geometry_languages_and_rules_are_really_editable(qapp, 
             await rig.click_text(".dialog .btn", "放弃并重新加载")
             await rig.wait_for(".rules-editor")
             assert await rig.js("document.querySelector('.rules-editor').value.startsWith('# External rules')")
-            assert customization.global_rules_path().read_text(encoding="utf-8").startswith("# External rules")
+            assert customization.global_rules_path(rig.core.profile_root).read_text(encoding="utf-8").startswith("# External rules")
             await rig.click('[aria-label="规则作用范围"]')
             await rig.press(Qt.Key.Key_Down)
             await rig.press("Enter")
@@ -87,7 +87,7 @@ def test_merged_settings_geometry_languages_and_rules_are_really_editable(qapp, 
             await rig.click_text(".customization-page .btn", "保存规则")
             await rig.wait_text(".customization-page [role=status]", "已保存")
             assert (rig.project / "AGENTS.md").read_text(encoding="utf-8").endswith("Run the tests.")
-            assert customization.global_rules_path().read_text(encoding="utf-8").endswith("Keep answers short.")
+            assert customization.global_rules_path(rig.core.profile_root).read_text(encoding="utf-8").endswith("Keep answers short.")
             await rig.click_text(".snav", "关于")
             assert not await rig.exists(".dialog")
             assert rig.plan.requests == []
@@ -141,7 +141,7 @@ def test_landing_and_live_choices_never_overwrite_persistent_defaults_even_after
             await rig.click(".newbtn")
             await rig.wait_text(".controls .chip-v", "High")
             assert rig.core.defaults() == expected
-            from desktop.core.settings import default_settings_path
+            from desktop.setting.profile import default_settings_path
             stored = json.loads(default_settings_path().read_text(encoding="utf-8"))
             assert stored["reasoning_effort"] == "high"
         finally:
@@ -248,7 +248,7 @@ def test_skill_store_installs_both_sources_with_consent_and_selects_the_latest_s
                 await rig.click_text(".skill-store .btn", "确认安装")
                 await rig.wait_text(".skill-store [role=status]", "已安装 demo-skill")
                 assert "/demo-skill" in await rig.text(".skill-store [role=status]")
-                selected = [s for s in skills.discover(rig.project) if s.name == "demo-skill"]
+                selected = [s for s in skills.discover(rig.project, connections=rig.core.connections) if s.name == "demo-skill"]
                 assert len(selected) == 1 and source in str(selected[0].path)
             await rig.click_text(".skill-store .segc button", "OpenAI")
             await rig.wait_text(".skill-card .btn", "启用")
@@ -257,7 +257,7 @@ def test_skill_store_installs_both_sources_with_consent_and_selects_the_latest_s
             await rig.click(".skill-store .connection-consent input")
             await rig.click_text(".skill-store .btn", "确认启用")
             await rig.wait_text(".skill-store [role=status]", "已启用 demo-skill")
-            assert "openai" in str(next(s for s in skills.discover(rig.project) if s.name == "demo-skill").path)
+            assert "openai" in str(next(s for s in skills.discover(rig.project, connections=rig.core.connections) if s.name == "demo-skill").path)
             await rig.press("Escape")
             rig.plan.script(say("Skill loaded."))
             await rig.send("/demo-skill inspect")

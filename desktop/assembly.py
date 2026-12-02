@@ -11,13 +11,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from pathlib import Path
 from typing import Any
 
 from desktop.app_core import AppCore, Platform
 from desktop.core.cache import Cache
 from desktop.core.hooks import MANAGED_TEST_HOOK
 from desktop.core.memory.launch import MemoryLaunch
-from desktop.core.settings import AppSettings, default_settings_path, load_settings, migrate_legacy_settings
+from desktop.setting.profile import AppSettings, default_settings_path, load_settings, migrate_legacy_settings
 from workspace.project import Workspace
 
 
@@ -32,17 +33,19 @@ def load_profile(projects: Sequence[str] = ()) -> AppSettings:
     return settings
 
 
-def _make_devin(settings: AppSettings) -> Any:
+def _make_devin(settings: AppSettings, root: Path) -> Any:
     """Build the Devin engine when this distribution includes it."""
 
     try:
         from desktop.core.devin import DevinEngine
     except ImportError:
         return None
-    return DevinEngine(settings)
+    return DevinEngine(settings, profile_root=root)
 
 
-def _make_chatgpt(settings: AppSettings, open_url: Callable[[str], None], providers: Any) -> Any:
+def _make_chatgpt(
+    settings: AppSettings, root: Path, open_url: Callable[[str], None], providers: Any
+) -> Any:
     """Build the existing own-harness engine with its plan and API-backed models."""
 
     try:
@@ -51,18 +54,17 @@ def _make_chatgpt(settings: AppSettings, open_url: Callable[[str], None], provid
         from desktop.core.llm.grok import GrokSubscription
     except ImportError:
         return None
-    root = default_settings_path().parent
     subscription = GrokSubscription(root / "grok-subscription.bin", open_browser=open_url)
     api = ApiBackend(providers, grok_subscription=subscription)
-    return ChatGPTEngine(settings, root / "chatgpt", open_browser=open_url, api=api)
+    return ChatGPTEngine(settings, root / "chatgpt", profile_root=root, open_browser=open_url, api=api)
 
 
-def _make_factory(settings: AppSettings) -> Any:
+def _make_factory(settings: AppSettings, root: Path) -> Any:
     """Build the native Factory binding using the existing settings root."""
 
     from desktop.core.factory import FactoryEngine
 
-    return FactoryEngine(settings, default_settings_path().parent / "factory")
+    return FactoryEngine(settings, root / "factory")
 
 
 def make_core(
@@ -75,8 +77,9 @@ def make_core(
 
     from desktop.core.providers import ProviderStore
 
-    root = default_settings_path().parent
-    providers = ProviderStore()
+    path = default_settings_path()
+    root = path.parent
+    providers = ProviderStore(profile_root=root)
     memory = MemoryLaunch(
         root / "memory",
         enabled=lambda engine: settings.memory_enabled and engine in settings.memory_engines,
@@ -87,12 +90,13 @@ def make_core(
     core = AppCore(
         settings,
         platform,
-        factory=_make_factory(settings),
-        devin=_make_devin(settings),
-        chatgpt=_make_chatgpt(settings, platform.open_url, providers),
+        factory=_make_factory(settings, root),
+        devin=_make_devin(settings, root),
+        chatgpt=_make_chatgpt(settings, root, platform.open_url, providers),
         providers=providers,
         cache=Cache(root / "cache"),
         memory=memory,
+        settings_path=path,
         emit=emit,
     )
     core.hooks.on_prompt(MANAGED_TEST_HOOK)

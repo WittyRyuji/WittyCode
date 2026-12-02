@@ -12,7 +12,7 @@ WittyCode：Windows 上的编程代理桌面应用，Python 3.11 + PySide6 + Qt 
 
 界面是一个 React 单页（`frontend/`，Vite 构建成单文件 `desktop/ui_dist/index.html`），放在一个无边框 Qt 窗口里，标题栏也由页面绘制；Python 只做后端，经一条 QWebChannel（`backend.call/reply/event`）和页面对话。引擎两个：`chatgpt`（`core/chatgpt/` + `core/harness/` + `core/llm/`：WittyCode 自己的代理循环，模型来自用户的 ChatGPT 套餐（`chatgpt:<id>`，直连 OpenAI 的 Responses API）或用户的 API Provider（`api:<provider>:<id>`，配置在 WittyCode 自己的 `models.json`，`core/providers.py`））和 `devin`（`core/devin/`，可选，走 `devin acp`）；同一对话里可以换模型和引擎（文字交接，`core/handoff.py`）。
 
-应用名是 **WittyCode**（窗口标题、设置目录 `%APPDATA%\WittyCode\`、`WittyCode.log`、`WittyCode.pyw`、AppUserModelID `WittyCode.app`）；Python 包是 `desktop/`。应用原名 droid-desk，改名前的设置在 `%APPDATA%\droid-desk\settings.json`，第一次启动时复制（不移动、不删除）到新位置（`core/settings.py` 的 `LEGACY_APP_DIR`）。
+应用名是 **WittyCode**（窗口标题、设置目录 `%APPDATA%\WittyCode\`、`WittyCode.log`、`WittyCode.pyw`、AppUserModelID `WittyCode.app`）；Python 包是 `desktop/`。应用原名 droid-desk，改名前的设置在 `%APPDATA%\droid-desk\settings.json`，第一次启动时复制（不移动、不删除）到新位置（`desktop/setting/profile.py` 的 `LEGACY_APP_DIR`）。
 
 ## 模块图
 
@@ -41,7 +41,8 @@ WittyCode：Windows 上的编程代理桌面应用，Python 3.11 + PySide6 + Qt 
 | `desktop/core/usage.py` | 整个对话的 token 总和：`Tokens`（各引擎的用量归一成同一个形状）和 `UsageLedger`（总和 + 每个序列上次报的数，进缓存）；细节见「整个对话的 token 总和」一条 |
 | `desktop/core/providers.py` | API Provider：WittyCode 自己的 `models.json`（设置文件旁边，`WITTYCODE_MODELS_FILE` 可改）里的 `customModels` 按 (kind, baseUrl) 分组，`ProviderStore(models_file=…)` 是桥后面的表面；不读别的程序的设置；密钥只写 `${变量名}`，界面拿不到密钥（编辑器的「环境变量」栏只写变量名本身） |
 | `desktop/core/{transcript,viewmodel}.py` | 引擎的中立事件归约成轮 / 块 / 活动组（transcript）；视图模型转页面要的 JSON（viewmodel） |
-| `desktop/core/{attachments,handoff,catalog,context,diffs,toolinfo,prompts,settings,language,timefmt,winproc}.py` | 附件（无 Qt）、换引擎的文字交接、模型目录（`chatgpt:` / `api:` / `devin:` 前缀）、上下文用量、diff、工具摘要、审批 / 提问、设置（含改名迁移）、思考用中文、时间格式、CREATE_NO_WINDOW |
+| `desktop/setting/profile.py`、`core/config.toml` | 前者存用户偏好和设置文件路径；后者随应用交付，由 `desktop/core/limits.py` 加载执行边界。核心由装配层注入数据路径和偏好值，不查桌面的设置文件。 |
+| `desktop/core/{attachments,handoff,catalog,context,diffs,toolinfo,prompts,language,timefmt,winproc}.py` | 附件（无 Qt）、换引擎的文字交接、模型目录、上下文用量、diff、工具摘要、审批 / 提问、思考用中文、时间格式、CREATE_NO_WINDOW |
 | `desktop/devtools/` | `samples.py`（样例文件） |
 | `desktop/ui_dist/` | 构建产物（`index.html` 单文件），不进 git |
 | `tests/`、`fixtures/` | 按模块分的单元 / 集成测试 + `test_app_e2e.py` 整机测试（`e2e_support.py` 的 `Rig` 像用户一样用真 Qt 事件驱动真页面）；`app_support.make_core` 是真的自有循环接本机假 Responses 服务（`fake_responses.py`），`fake_devin.py` 是假的 `devin acp`；`conftest.py` 让每个测试的设置目录指向临时目录 |

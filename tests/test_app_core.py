@@ -156,6 +156,10 @@ def test_the_pending_prompt_marks_the_session_as_waiting_and_can_be_answered(tmp
         (prompt,) = last_turn(events)["prompts"]
         assert prompt["kind"] == "permission" and prompt["status"] == "pending"
         assert not (tmp_path / "proj" / "marker.txt").exists(), "nothing ran before the answer"
+        await core.call("settings.set", {"key": "fontScale", "value": "lg"})
+        assert (await core.call("session.choose", {"field": "autonomy", "value": "full"}))["ok"]
+        assert core.settings.chatgpt_autonomy == "full"
+        assert not (tmp_path / "proj" / "marker.txt").exists(), "new defaults cannot authorize a pending call"
         answered = await core.call("session.answerPermission", {"id": cid, "promptId": prompt["id"], "value": "proceed_once"})
         assert answered == {"ok": True}
         again = await core.call("session.answerPermission", {"id": cid, "promptId": prompt["id"], "value": "proceed_once"})

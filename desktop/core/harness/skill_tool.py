@@ -33,7 +33,7 @@ SPEC = ToolSpec(
 
 def run(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     wanted = skills.slug(str(args.get("skill") or ""))
-    available = [skill for skill in skills.discover(ctx.project) if skill.model_invocable]
+    available = [skill for skill in skills.discover(ctx.project, connections=ctx.connections) if skill.model_invocable]
     skill = next((item for item in available if item.name == wanted), None)
     if skill is None:
         names = ", ".join(item.name for item in available) or "none"

@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Any
 from desktop.core.diffs import FileDiff
 
 if TYPE_CHECKING:
+    from desktop.core.connections import ConnectionStore
     from desktop.core.harness.shell import ShellWatch
 
 log = logging.getLogger("desktop.harness.tools")
@@ -127,6 +128,8 @@ class ToolContext:
     history_recall: Any = None
     """The runtime recall adapter (``harness.recall_tool.bind_history`` installs it): ``declared`` is the
     session's tool contract, while ``enabled`` says whether the archive can be read now."""
+    connections: ConnectionStore | None = None
+    """Injected registry used by the skill tool to respect profile switches."""
     shell_watch: ShellWatch | None = None
     """Per-command monitor installed only by a Harness with an enclosing Runner deadline."""
 

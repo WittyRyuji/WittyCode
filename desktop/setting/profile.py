@@ -1,11 +1,12 @@
-"""Application settings, stored as JSON in ``%APPDATA%\\WittyCode\\settings.json``.
-
-``WITTYCODE_SETTINGS`` overrides the file location (used by tests and the
-live check so they never touch the real profile).
-
-The application used to be called droid-desk and kept this file in ``%APPDATA%\\droid-desk``;
-``migrate_legacy_settings`` copies it to the new place once and leaves the old one alone.
-"""
+# --------------------------------------------------------------------------
+# Info      :   Read and persist desktop preferences without owning core policy.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-02
+# Guide     :   WITTYCODE_SETTINGS selects a profile; legacy migration only copies settings.
+# Version   :   0.1 dev
+# Changelog :   0.1 move preference I/O out of the core
+# --------------------------------------------------------------------------
+"""Desktop profile schema, path selection, and JSON persistence."""
 
 from __future__ import annotations
 
@@ -22,6 +23,14 @@ from desktop.core import storage_policy
 from desktop.core.fusion.gates import GATES
 from desktop.core.fusion.preferences import FUSION_SEAT_MODEL_LIMIT
 from desktop.core.fusion.reasoning import reasoning_map
+from desktop.core.limits import (
+    DEFAULT_MAX_STEPS,
+    DEFAULT_RECONNECT_INTERVAL,
+    DEFAULT_RECONNECT_LIMIT,
+    MAX_STEPS_RANGE,
+    RECONNECT_INTERVAL_RANGE,
+    RECONNECT_LIMIT_RANGE,
+)
 from desktop.core.sidebar_order import merge_pins
 from workspace.project import decode_projects
 
@@ -54,12 +63,6 @@ def valid_inspector_width(value: object) -> bool:
     return type(value) is int and (value == 0 or INSPECTOR_WIDTH_RANGE[0] <= value <= INSPECTOR_WIDTH_RANGE[1])
 MAX_OPEN_SESSIONS_RANGE = (1, 16)
 DEFAULT_MAX_OPEN_SESSIONS = 4
-DEFAULT_MAX_STEPS = 80
-MAX_STEPS_RANGE = (1, 2**53 - 1)  # positive integers that survive the JSON/JavaScript bridge exactly
-RECONNECT_INTERVAL_RANGE = (1, 3600)
-RECONNECT_LIMIT_RANGE = (0, 5)
-DEFAULT_RECONNECT_INTERVAL = 30
-DEFAULT_RECONNECT_LIMIT = RECONNECT_LIMIT_RANGE[1]
 STEP_BUDGET_RANGE = (1, 1000)
 """Bounds of one delegation's step budget; the global per-turn cap still applies on top of it."""
 STEP_BUDGET_DEFAULT = (16, 32)

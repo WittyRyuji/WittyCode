@@ -12,7 +12,7 @@ from desktop.core.devin.errors import DevinNotFoundError, DevinProcessError, Dev
 from desktop.core.devin.locate import DevinBinary, devin_candidates, locate_devin, probe_version
 from desktop.core.devin.models import FamilyInfo, build_models, cli_info, known_about, model_entries, thought_levels
 from desktop.core.session_state import SessionState
-from desktop.core.settings import AppSettings
+from desktop.setting.profile import AppSettings
 from tests.devin_support import FAKE, fake_binary, finish_turn, make_engine, run, until
 
 SIGNED_IN = """Logged in (via Devin).
@@ -207,7 +207,7 @@ def test_the_account_is_read_from_the_cli(tmp_path):
 
 def test_without_a_cli_the_account_is_missing_and_nothing_opens(tmp_path):
     async def scenario():
-        engine = DevinEngine(AppSettings(), locate=lambda explicit: None)
+        engine = DevinEngine(AppSettings(), profile_root=tmp_path, locate=lambda explicit: None)
         assert await engine.account() == {"cli": "missing", "auth": "signed-out"}
         controller = await engine.open_new(tmp_path)
         assert controller.state is SessionState.CLOSED and "找不到 Devin" in controller.last_error

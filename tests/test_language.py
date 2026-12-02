@@ -7,7 +7,7 @@ from pathlib import Path
 from desktop.core import language
 from desktop.core.harness.prompt import BASE, build_instructions
 from desktop.core.hooks import Hooks, PromptEvent
-from desktop.core.settings import AppSettings, settings_from_dict, settings_to_dict
+from desktop.setting.profile import AppSettings, settings_from_dict, settings_to_dict
 
 
 def test_the_other_engines_are_asked_after_each_message_and_the_own_loop_is_not():

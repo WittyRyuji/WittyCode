@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from desktop.core import storage_policy
-from desktop.core.settings import AppSettings, load_settings, save_settings, settings_from_dict
+from desktop.setting.profile import AppSettings, load_settings, save_settings, settings_from_dict
 from desktop.core.storage_policy import (
     CATEGORIES,
     DEFAULT_SHARES,

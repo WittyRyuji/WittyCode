@@ -19,7 +19,6 @@ import urllib.parse
 from desktop.core import connector_clients, secret_protection
 from desktop.core.plugin_http import PluginError, PluginHttp, checked_json
 from desktop.core.plugin_lock import lock_file as _credential_lock
-from desktop.core.settings import default_settings_path
 
 PROVIDERS = {
     "github": {"name": "GitHub", "authorize": "https://github.com/login/oauth/authorize", "token": "https://github.com/login/oauth/access_token", "scopes": "repo read:user", "port": 8766, "callbackPath": "/oauth/callback", "help": "https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps"},
@@ -341,8 +340,10 @@ class GitHubDeviceFlow:
 
 
 class ConnectorStore:
-    def __init__(self, root: Path | None = None, *, http=None):
-        self.root = root or default_settings_path().parent
+    def __init__(self, root: Path, *, http=None) -> None:
+        """Store connector state under the supplied profile root."""
+
+        self.root = root
         self.file = self.root / "connector-settings.json"
         self.tokens = TokenStore(self.file)
         self.http = http or PluginHttp()

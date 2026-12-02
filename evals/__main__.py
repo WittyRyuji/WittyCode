@@ -47,7 +47,7 @@ def price(text: str) -> Price:
 def settings_from(pairs: list[str]) -> tuple[Any, dict[str, Any]]:
     """The application's default settings with ``name=value`` changes (a number, ``true`` / ``false`` or a word, as the
     setting is), and the changes."""
-    from desktop.core.settings import AppSettings
+    from desktop.setting.profile import AppSettings
 
     settings, changes = AppSettings(), {}
     for pair in pairs:

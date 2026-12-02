@@ -9,14 +9,14 @@ from desktop.core import customization, language
 from desktop.app_core import AppError
 from desktop.core.harness.prompt import build_instructions, changed_context
 from desktop.core.hooks import PromptEvent
-from desktop.core.settings import settings_from_dict, settings_to_dict
+from desktop.setting.profile import default_settings_path, settings_from_dict, settings_to_dict
 from tests.app_support import MODEL, OTHER_MODEL, ready_core
 from tests.test_app_core import new_session
 
 
 def test_rules_are_scoped_and_conflicts_never_overwrite_the_file(tmp_path, monkeypatch):
     monkeypatch.setenv("WITTYCODE_SETTINGS", str(tmp_path / "profile/settings.json"))
-    file = customization.global_rules_path()
+    file = customization.global_rules_path(default_settings_path().parent)
     original = customization.read_rules(file)
     assert not original["exists"] and original["text"] == ""
     saved = customization.save_rules(file, "# Rules\nUse short answers.\n", original["revision"])
@@ -71,28 +71,28 @@ def test_global_and_project_rules_are_distinct_snapshot_sections(tmp_path, monke
     project = tmp_path / "project"
     project.mkdir()
     (project / "AGENTS.md").write_text("Project rules win.", encoding="utf-8")
-    file = customization.global_rules_path()
+    file = customization.global_rules_path(default_settings_path().parent)
     view = customization.read_rules(file)
     customization.save_rules(file, "Global rule A.", view["revision"])
     before = {}
-    text = build_instructions(project, model="demo", level="ask", sections=before)
+    text = build_instructions(project, model="demo", level="ask", sections=before, global_rules=customization.global_instructions(file.parent.parent))
     assert text.index("Global rule A.") < text.index("Project rules win.")
     same = {}
-    build_instructions(project, model="demo", level="ask", sections=same)
+    build_instructions(project, model="demo", level="ask", sections=same, global_rules=customization.global_instructions(file.parent.parent))
     assert changed_context(before, same) is None
     view = customization.read_rules(file)
     customization.save_rules(file, "Global rule B.", view["revision"])
     after = {}
-    build_instructions(project, model="demo", level="ask", sections=after)
+    build_instructions(project, model="demo", level="ask", sections=after, global_rules=customization.global_instructions(file.parent.parent))
     delta = str(changed_context(before, after))
     assert "Global rule B." in delta and "Project rules win." not in delta and "PowerShell" not in delta
     event = PromptEvent("devin", project, "hello")
-    assert "Global rule B." in customization.prompt_hook(event).text
+    assert "Global rule B." in customization.prompt_hook(event, root=file.parent.parent).text
     customization.save_rules(file, "Global rule A.", customization.read_rules(file)["revision"])
-    assert "Global rule A." in customization.prompt_hook(event).text
+    assert "Global rule A." in customization.prompt_hook(event, root=file.parent.parent).text
     file.unlink(); (project / "AGENTS.md").unlink()
-    assert "No WittyCode custom instructions" in customization.prompt_hook(event).text
-    assert customization.prompt_hook(PromptEvent("chatgpt", project, "hello")) is None
+    assert "No WittyCode custom instructions" in customization.prompt_hook(event, root=file.parent.parent).text
+    assert customization.prompt_hook(PromptEvent("chatgpt", project, "hello"), root=file.parent.parent) is None
 
 
 @pytest.mark.parametrize("answer,thinking", [("auto", "auto"), ("zh-CN", "en"), ("en", "zh-CN")])
@@ -150,7 +150,7 @@ def test_temporary_session_options_do_not_change_the_saved_defaults(tmp_path):
 
 def test_explicit_defaults_are_durable_but_live_model_changes_never_rewrite_them(tmp_path):
     import json
-    from desktop.core.settings import default_settings_path
+    from desktop.setting.profile import default_settings_path
     async def scenario():
         core, _, events, _, _ = await ready_core(tmp_path)
         core.persist = True

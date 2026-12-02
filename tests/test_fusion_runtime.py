@@ -211,7 +211,7 @@ def test_app_settings_start_fusion_explicitly_and_pin_the_main(tmp_path):
             await core.call("session.send", {"id": cid, "text": "Resume Fusion"})
             await finish_turn(main)
             assert main.model == "gpt-6.1-sol" and main._fusion is not None
-            from desktop.core.settings import settings_from_dict, settings_to_dict
+            from desktop.setting.profile import settings_from_dict, settings_to_dict
             restored = settings_from_dict(settings_to_dict(core.settings))
             assert restored.fusion_workers == ["chatgpt:gpt-6-luna"] and restored.fusion_max_tokens == 50_000
         finally:

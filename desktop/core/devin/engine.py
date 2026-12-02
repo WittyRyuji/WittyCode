@@ -31,7 +31,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from desktop.core.version import __version__
 from desktop.core.jsonrpc import CREATE_NO_WINDOW
@@ -54,7 +54,6 @@ from desktop.core.handoff import Handoff
 from desktop.core.hooks import Hooks
 from desktop.core.memory.launch import MemoryLaunch
 from desktop.core.session_state import SessionState
-from desktop.core.settings import AppSettings, default_settings_path
 from workspace.project import normalize_folder
 from desktop.core.transcript import Transcript
 
@@ -151,13 +150,21 @@ class _Route:
         self.engine._lost(self.client, error)
 
 
+class EnginePreferences(Protocol):
+    """Native process values supplied by the caller without desktop profile I/O."""
+
+    devin_path: str
+    devin_autonomy: str
+
+
 class DevinEngine:
     """Owns the ``devin acp`` process, the open Devin sessions, the account and the model list."""
 
     def __init__(
         self,
-        settings: AppSettings,
+        settings: EnginePreferences,
         *,
+        profile_root: Path,
         locate: Locate | None = None,
         client_factory: ClientFactory | None = None,
         clock: Callable[[], float] = time.time,
@@ -166,6 +173,7 @@ class DevinEngine:
         open_url: Callable[[str], Any] | None = None,
     ) -> None:
         self.settings = settings
+        self._draft_root = profile_root / "devin-drafts"
         self._locate: Locate = locate if locate is not None else locate_devin
         self._client_factory: ClientFactory = client_factory if client_factory is not None else default_client_factory
         self._open_url = open_url if open_url is not None else webbrowser.open
@@ -604,10 +612,9 @@ class DevinEngine:
 
     # ------------------------------------------------------------------ sessions
 
-    @staticmethod
-    def _draft_marker(session_id: str) -> Path:
+    def _draft_marker(self, session_id: str) -> Path:
         name = sha256(session_id.encode("utf-8")).hexdigest()
-        return default_settings_path().parent / "devin-drafts" / name
+        return self._draft_root / name
 
     def _set_new_draft(self, session_id: str, draft: bool) -> None:
         # Only new IDs allocated here get a marker. No ACP history is opened, rewritten or deleted.

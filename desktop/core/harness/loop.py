@@ -54,7 +54,7 @@ from desktop.core.chatgpt.responses import (
 
 from desktop.core.harness.compact import estimate_item, estimate_items, estimate_text, fixed_tokens, is_overflow
 from desktop.core.harness.history import prune_tool_images, replayable
-from desktop.core.settings import DEFAULT_RECONNECT_INTERVAL, DEFAULT_RECONNECT_LIMIT
+from desktop.core.limits import DEFAULT_RECONNECT_INTERVAL, DEFAULT_RECONNECT_LIMIT
 
 log = logging.getLogger("desktop.harness")
 

@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from desktop.core.harness import skills
-from desktop.core.settings import AppSettings
+from desktop.setting.profile import AppSettings
 from evals import __main__ as cli
 from evals import metrics, report, runner, taskset
 from evals.metrics import Price, TaskResult
@@ -320,12 +320,13 @@ def test_a_real_run_of_an_api_model_from_the_command_line(tmp_path, monkeypatch,
         models.write_text(json.dumps({"customModels": [entry]}), encoding="utf-8")
         model = ProviderStore(models_file=models, sidecar=tmp_path / "providers.json").api_models()[0].id
         # WittyCode's own folder (here the test's) names this provider otherwise: a run must not read it.
-        from desktop.core.settings import default_settings_path
+        from desktop.setting.profile import default_settings_path
 
         named = {"version": 1, "providers": [{"id": "the-users-own", "name": "Mine", "kind": "generic-chat-completion-api", "baseUrl": api.base_url}]}
         default_settings_path().parent.mkdir(parents=True, exist_ok=True)
         default_settings_path().with_name("providers.json").write_text(json.dumps(named), encoding="utf-8")
-        assert ProviderStore(models_file=models).api_models()[0].id.startswith("api:the-users-own:") and model.startswith("api:auto-")
+        desktop = ProviderStore(models_file=models, profile_root=default_settings_path().parent)
+        assert desktop.api_models()[0].id.startswith("api:the-users-own:") and model.startswith("api:auto-")
         arguments = ["run", "--model", model, "--models", str(models), "--task", "probe-gbk-csv", "--task", "probe-long-output", "--out", str(tmp_path / "runs"),
                      "--account", str(tmp_path / "nobody"), "--name", "try", "--budget", "300k", "--set", "think_chinese=false", "--set", "chatgpt_compact_at=70"]
         assert cli.main(arguments) == 0

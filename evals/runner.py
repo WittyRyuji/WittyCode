@@ -35,7 +35,7 @@ from typing import Any
 
 from desktop.core.harness import skills
 from desktop.core.session_state import SessionState
-from desktop.core.settings import SETTINGS_ENV
+from desktop.setting.profile import SETTINGS_ENV
 
 from evals import SCHEMA, metrics, taskset
 from evals.metrics import Price, TaskResult

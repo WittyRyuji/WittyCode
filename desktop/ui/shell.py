@@ -34,7 +34,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow
 
 from desktop.app_core import AppCore, AppError, error_text
 from desktop.core.attachments import Attachment, Rejection, Thumbnail
-from desktop.core.settings import AppSettings, save_settings
+from desktop.setting.profile import AppSettings, save_settings
 from desktop.core.winproc import CREATE_NO_WINDOW
 from desktop.ui import imaging, winframe
 from desktop.ui.attachments import load_bytes, load_path

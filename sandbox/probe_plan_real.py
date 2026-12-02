@@ -16,7 +16,7 @@ from desktop.core.chatgpt.responses import user_message  # noqa: E402
 from desktop.core.harness import compact  # noqa: E402
 from desktop.core.harness.store import SavedTurn, SessionStore  # noqa: E402
 from desktop.core.session_manager import SessionState  # noqa: E402
-from desktop.core.settings import AppSettings, default_settings_path  # noqa: E402
+from desktop.setting.profile import AppSettings, default_settings_path  # noqa: E402
 
 ONLY = set(a for a in sys.argv[1:] if not a.startswith("-"))
 WORK = Path(tempfile.mkdtemp(prefix="wc-plan-probe-"))

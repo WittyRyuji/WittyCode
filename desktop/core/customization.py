@@ -9,7 +9,6 @@ import stat
 import tempfile
 
 from desktop.core.hooks import PromptContext, PromptEvent
-from desktop.core.settings import default_settings_path
 
 MAX_RULE_BYTES = 32 * 1024
 _USED_PROFILES: set[str] = set()
@@ -19,8 +18,10 @@ class RulesError(ValueError):
     pass
 
 
-def global_rules_path() -> Path:
-    return default_settings_path().parent / "customization" / "AGENTS.md"
+def global_rules_path(root: Path) -> Path:
+    """Resolve the rules file inside the injected profile directory."""
+
+    return root / "customization" / "AGENTS.md"
 
 
 def _safe(path: Path) -> Path:
@@ -81,25 +82,29 @@ def save_rules(path: Path, text: str, revision: str) -> dict:
     return read_rules(path)
 
 
-def global_instructions() -> str:
+def global_instructions(root: Path) -> str:
+    """Read the current rule text from the profile supplied by the host."""
+
     try:
-        return read_rules(global_rules_path())["text"].strip()
+        return read_rules(global_rules_path(root))["text"].strip()
     except (OSError, RulesError):
         return ""
 
 
-def prompt_hook(event: PromptEvent) -> PromptContext | None:
+def prompt_hook(event: PromptEvent, *, root: Path) -> PromptContext | None:
+    """Supply current rules to a native engine using only the given profile."""
+
     if event.engine == "chatgpt":
         return None
     from desktop.core.harness.prompt import load_agents
-    texts = [global_instructions()]
+    texts = [global_instructions(root)]
     if event.project:
         texts.extend(item.text for item in load_agents(Path(event.project)).files)
     text = "\n\n".join(part for part in texts if part.strip())
-    profile = str(global_rules_path().parent)
+    profile = str(global_rules_path(root).parent)
     used = profile in _USED_PROFILES
     try:
-        marker = _safe(global_rules_path().with_name("external-rules.used"))
+        marker = _safe(global_rules_path(root).with_name("external-rules.used"))
         used = used or marker.is_file()
         if text and not used:
             marker.parent.mkdir(parents=True, exist_ok=True)

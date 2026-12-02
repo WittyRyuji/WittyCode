@@ -19,7 +19,7 @@ from desktop.core.chatgpt.engine import ChatGPTEngine  # noqa: E402
 from desktop.core.harness import skills  # noqa: E402
 from desktop.core.harness.store import SessionStore  # noqa: E402
 from desktop.core.session_manager import SessionState  # noqa: E402
-from desktop.core.settings import AppSettings, default_settings_path  # noqa: E402
+from desktop.setting.profile import AppSettings, default_settings_path  # noqa: E402
 from tests.app_support import make_core  # noqa: E402
 from tests.fakes import until  # noqa: E402
 
@@ -71,7 +71,7 @@ async def main() -> None:
         from desktop.core.llm.backend import ApiBackend
         from desktop.core.providers import ProviderStore
 
-        providers = ProviderStore()
+        providers = ProviderStore(profile_root=default_settings_path().parent)
         engine = ChatGPTEngine(AppSettings(), WORK / "chatgpt", api=ApiBackend(providers))
     else:
         engine = ChatGPTEngine(AppSettings(), default_settings_path().parent / "chatgpt")

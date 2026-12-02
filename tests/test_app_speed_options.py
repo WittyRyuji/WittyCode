@@ -9,7 +9,7 @@ from desktop.app_core import AppError
 from desktop.core.chatgpt import side
 from desktop.core.fusion.model_selection import actual_model_id
 from desktop.core.fusion.runtime import ExpertView
-from desktop.core.settings import load_settings, save_settings
+from desktop.setting.profile import load_settings, save_settings
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, record
 from tests.fake_responses import DEFAULT_MODELS, FakeResponses, call, say
 from tests.fakes import until

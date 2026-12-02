@@ -27,7 +27,7 @@ import webbrowser
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, fields
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from desktop.core.chatgpt.accounts import AccountStore, TokenProvider
 from desktop.core.chatgpt.errors import AuthError, ChatGPTError, PlanNotEnabled
@@ -41,7 +41,6 @@ from desktop.core.harness.tools import ToolRegistry
 from desktop.core.handoff import Handoff
 from desktop.core.hooks import Hooks
 from desktop.core.llm.backend import ApiBackend, is_api_model, model_of
-from desktop.core.settings import AppSettings
 from workspace.project import normalize_folder
 from desktop.core.transcript import Transcript
 
@@ -88,12 +87,29 @@ class TurnServiceTier:
     client_id: str
 
 
+class EnginePreferences(Protocol):
+    """Live model, language and execution values supplied by the composition root."""
+
+    chatgpt_enabled: bool
+    factory_enabled: bool
+    devin_enabled: bool
+    chatgpt_autonomy: str
+    chatgpt_compact: bool
+    max_steps: int
+    think_chinese: bool
+    answer_language: str
+    thinking_language: str
+    reconnect_interval: int
+    reconnect_limit: int
+
+
 class ChatGPTEngine:
     def __init__(
         self,
-        settings: AppSettings,
+        settings: EnginePreferences,
         root: str | os.PathLike[str],
         *,
+        profile_root: Path | None = None,
         http: HttpClient | None = None,
         endpoints: Endpoints | None = None,
         base_url: str = BASE_URL,
@@ -109,6 +125,7 @@ class ChatGPTEngine:
         self.devin: Any = None  # Optional guarded ACP runner used only by Fusion sessions.
         """The API providers' models (``core/llm``): a request for one of them goes there, to the provider itself, and needs no sign-in."""
         self.root = Path(root)
+        self.profile_root = profile_root if profile_root is not None else self.root.parent
         self.http = http or HttpClient()
         self.endpoints = endpoints or Endpoints.default()
         self.base_url = base_url.rstrip("/")

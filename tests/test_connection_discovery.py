@@ -46,7 +46,7 @@ def test_codex_home_overrides_the_default_root_instead_of_merging_both(rig, monk
     scan = store.scan()
     assert [e["name"] for e in scan["items"] if e["kind"] == "mcp"] == ["selected-server"]
     assert [e["name"] for e in scan["items"] if e["kind"] == "skill"] == ["selected-server"]
-    assert [skill.name for skill in skills.discover(project, home)] == ["selected-server"]
+    assert [skill.name for skill in skills.discover(project, home, connections=store)] == ["selected-server"]
 
 
 def test_identical_roots_and_unsupported_rows_do_not_repeat_the_same_warning(rig, monkeypatch):
@@ -96,7 +96,7 @@ def test_explicitly_imported_cached_plugin_is_preserved_without_counting_other_v
     scan = store.scan()
     assert len([e for e in scan["items"] if e["kind"] == "plugin"]) == 1
     assert len([e for e in scan["items"] if e["kind"] == "skill"]) == 1
-    assert [skill.name for skill in skills.discover(project, home)] == ["demo-workflow"]
+    assert [skill.name for skill in skills.discover(project, home, connections=store)] == ["demo-workflow"]
 
 
 def test_a_direct_project_plugin_does_not_become_a_global_connection(rig):

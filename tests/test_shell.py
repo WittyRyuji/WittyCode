@@ -17,7 +17,7 @@ from PySide6.QtWebEngineCore import QWebEngineSettings
 
 from desktop.app_core import AppCore
 from desktop.core import sounds
-from desktop.core.settings import AppSettings
+from desktop.setting.profile import AppSettings
 from desktop.ui import shell
 from desktop.ui.shell import MainWindow
 from tests.app_support import MODEL, Plan, make_core, save_conversation

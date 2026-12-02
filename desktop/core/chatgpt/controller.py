@@ -51,6 +51,7 @@ from desktop.core.engine_items import attachment_block
 from desktop.core.connections import ConnectionError as ExtensionError
 from desktop.core.context import ContextState, format_tokens
 from desktop.core.context_envelope import wrap as wrap_context
+from desktop.core.customization import global_instructions
 from desktop.core.fusion import recovery as fusion_recovery, verification_case
 from desktop.core.fusion.backends import GUARDED
 from desktop.core.fusion.candidate import Staging, mark_candidates, unflag
@@ -667,9 +668,8 @@ class ChatGPTController:
                     except McpError:
                         self.transcript.add_notice("共享记忆重启失败，本会话的记忆工具暂不可用。")
                     self._changed()
-        from desktop.core.settings import default_settings_path
         providers = getattr(getattr(self.manager, "api", None), "providers", None)
-        protected = [self.manager.root, default_settings_path().parent]
+        protected = [self.manager.root, self.manager.profile_root]
         protected += [self.manager.root.parent / name for name in ("models.json", "providers.json", "connections.json", "settings.json", "memory", "conversations", "cache", "fusion-drive")]
         for name in ("models_file", "sidecar"):
             path = getattr(providers, name, None)
@@ -679,7 +679,10 @@ class ChatGPTController:
             path = getattr(owner, name, None)
             if isinstance(path, Path):
                 protected.append(path)
-        self._context = self._context or ToolContext(self.project, threading.Event(), protected=tuple(protected), outputs=self._outputs)
+        self._context = self._context or ToolContext(
+            self.project, threading.Event(), protected=tuple(protected), outputs=self._outputs,
+            connections=getattr(self.manager, "connections", None),
+        )
         if self._fusion_parent is None and self._fusion_identity is None:
             # Record the recall contract before preparing the first request, not at the archive checkpoint.
             recall_tool.bind_history(self._context, self)
@@ -840,7 +843,6 @@ class ChatGPTController:
     async def _frontiercode_reference(self) -> str:
         from desktop.core.fusion import cognition_benchmark, profiles
         from desktop.core.fusion.registry import FusionError
-        from desktop.core.settings import default_settings_path
 
         fusion = self._fusion
         policy = fusion.registry.policy
@@ -854,7 +856,7 @@ class ChatGPTController:
                         continue  # No confirmed effort; never infer one from the native model ID.
         if not seats:
             return ""
-        reference = await asyncio.to_thread(profiles.frontiercode_snapshot, default_settings_path().parent, seats)
+        reference = await asyncio.to_thread(profiles.frontiercode_snapshot, self.manager.profile_root, seats)
         return "\n\n" + reference if reference else ""
 
     async def _submit_work_plan(self, data: Mapping[str, Any]) -> Outcome:
@@ -1353,7 +1355,7 @@ class ChatGPTController:
             assert self._context is not None
             self._context.abort = threading.Event()
             # (read again every turn: a skill made during the conversation is there for the next message)
-            found = await asyncio.to_thread(skills.discover, self.project)
+            found = await asyncio.to_thread(skills.discover, self.project, connections=self._context.connections)
             self._context.readable = skills.read_roots(found)
             if not packed_connections:
                 sent += await self._connection_prompt(tools.connections, turn.user_block.text if turn.user_block else sent)
@@ -1373,6 +1375,7 @@ class ChatGPTController:
                 thinking_language=self.manager.settings.thinking_language,
                 sections=sections,
                 include_project_rules=self._include_project_rules(),
+                global_rules=global_instructions(self.manager.profile_root),
             )
             for key, value in self._fusion_sections(tools).items():
                 sections[key] = value
@@ -3046,7 +3049,9 @@ class _Watch(Observer):
 
     async def _fusion_context(self) -> tuple[str, dict[str, str], list[str], Any]:
         ctl = self.ctl
-        found = await asyncio.to_thread(skills.discover, ctl.project)
+        found = await asyncio.to_thread(
+            skills.discover, ctl.project, connections=getattr(ctl.manager, "connections", None)
+        )
         settings = ctl.manager.settings
         sections: dict[str, str] = {}
         notes: list[str] = []
@@ -3055,6 +3060,7 @@ class _Watch(Observer):
             notes=notes, plan=ctl._turn_mode == PLAN, skills=found, think_chinese=settings.think_chinese,
             answer_language=settings.answer_language, thinking_language=settings.thinking_language, sections=sections,
             include_project_rules=ctl._include_project_rules(),
+            global_rules=global_instructions(ctl.manager.profile_root),
         )
         for key, value in ctl._fusion_sections(self.tools).items():
             sections[key] = value
