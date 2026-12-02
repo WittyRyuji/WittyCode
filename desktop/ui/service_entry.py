@@ -48,8 +48,9 @@ def main() -> int:
     options = argparse.ArgumentParser(prog="WittyCode service")
     options.add_argument("--settings")
     options.add_argument("--project", action="append", default=[])
+    options.add_argument("--debug", action="store_true")
     args = options.parse_args()
-    logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
+    logging.basicConfig(level=logging.DEBUG if args.debug else logging.WARNING, stream=sys.stderr)
     source, output = sys.stdin.buffer, sys.stdout.buffer
     sys.stdout = sys.stderr
     asyncio.run(run(args, source, output))

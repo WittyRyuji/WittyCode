@@ -12,18 +12,18 @@ async function run(): Promise<void> {
     options: {
       page: { type: "string" }, profile: { type: "string" }, preview: { type: "boolean" },
       python: { type: "string" }, settings: { type: "string" }, project: { type: "string", multiple: true },
-      "remote-debugging-port": { type: "string" },
+      debug: { type: "boolean" }, "remote-debugging-port": { type: "string" },
     },
   });
   const install = resolve(process.resourcesPath, "..");
-  const settings = values.settings ?? (app.isPackaged
-    ? resolve(process.env.WITTYCODE_SETTINGS ?? resolve(app.getPath("appData"), "WittyCode", "settings.json"))
-    : undefined);
+  const override = values.settings ?? (process.env.WITTYCODE_SETTINGS?.trim() || undefined);
+  const settings = resolve(override ?? resolve(process.env.APPDATA?.trim() || app.getPath("appData"),
+    "WittyCode", "settings.json"));
   const python = values.python ?? (app.isPackaged ? resolve(install, "python", "python.exe") : undefined);
   const pageFile = values.page ?? (app.isPackaged
     ? resolve(install, "app", "desktop", "ui_dist", "index.html") : undefined);
-  if (!pageFile || (!values.preview && (!python || !settings))) throw new Error("Missing desktop runtime paths");
-  const profile = resolve(values.profile ?? resolve(dirname(settings ?? pageFile), "electron"));
+  if (!pageFile || (!values.preview && !python)) throw new Error("Missing desktop runtime paths");
+  const profile = resolve(values.profile ?? resolve(dirname(settings), "electron"));
   mkdirSync(profile, { recursive: true });
   app.setPath("userData", profile);
   app.setPath("sessionData", profile);
@@ -37,9 +37,12 @@ async function run(): Promise<void> {
     return;
   }
   const projects = (values.project ?? []).flatMap(path => ["--project", resolve(path)]);
+  // Let Python apply its copy-only legacy settings migration only for the implicit default.
+  const settingsArg = override === undefined ? [] : ["--settings", settings];
   const child = spawn(resolve(python!), [
-    "-B", "-m", "desktop.ui.service_entry", "--settings", resolve(settings!), ...projects,
+    "-B", "-m", "desktop.ui.service_entry", ...settingsArg, ...projects, ...(values.debug ? ["--debug"] : []),
   ], { stdio: "pipe", windowsHide: true });
+  if (values.debug) child.stderr.pipe(process.stderr);
   const { loaded, finished } = desktopWindow(page, resolve(__dirname, "preload.js"), child);
   void finished.then(() => app.quit());
   await loaded;
