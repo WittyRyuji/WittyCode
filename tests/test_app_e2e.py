@@ -19,8 +19,8 @@ from PySide6.QtGui import QGuiApplication, QImage
 
 from desktop.core.context_envelope import strip as strip_context
 from desktop.core.session.state import SessionState
-from tests.app_support import without_numbered_reply
 from tests.devin_support import make_engine as make_devin
+from tests.e2e_models import Model, new_conversation, user_parts, user_text
 from tests.e2e_support import open_rig
 from tests.fake_devin import is_title_prompt
 from tests.fake_responses import call, fail, http_error, say, usage
@@ -29,64 +29,6 @@ from tests.support import tiny_png
 from tests.ui_support import release, run, wait_for
 
 pytestmark = pytest.mark.ui
-
-
-def user_parts(request):
-    messages = [item for item in request["input"] if item.get("type") == "message" and item.get("role") == "user"]
-    return messages[-1]["content"] if messages else []
-
-
-def user_text(request) -> str:
-    parts = user_parts(request)
-    return without_numbered_reply(parts[0]["text"]) if parts else ""
-
-
-class Model:
-    """The model behind the own loop, turn by turn: each answer is scripted before the message goes out and waits
-    (``("hold", key)``) until the test lets it go, so the page can be looked at while the turn runs."""
-
-    def __init__(self, rig) -> None:
-        self.rig = rig
-        self.plan = rig.plan
-        self.keys: list[str] = []
-        self.released = 0
-
-    def next(self, *events, hold: bool = True) -> None:
-        """The answer to the next request the model gets (several requests: several calls)."""
-        if hold:
-            key = f"t{len(self.keys) + 1}-{id(self)}"
-            self.keys.append(key)
-            self.plan.script([("hold", key), *[e for group in events for e in group]])
-        else:
-            self.plan.script([e for group in events for e in group])
-
-    def go(self) -> None:
-        """Let the oldest held answer through."""
-        self.plan.release(self.keys[self.released])
-        self.released += 1
-
-    def go_all(self) -> None:
-        while self.released < len(self.keys):
-            self.go()
-
-    @property
-    def requests(self):
-        return self.plan.requests
-
-    @property
-    def prompts(self) -> list[str]:
-        return [user_text(r) for r in self.plan.requests]
-
-    async def asked(self, count: int = 1, timeout: float = 30.0) -> None:
-        await until(lambda: len(self.plan.requests) >= count, timeout=timeout)
-
-
-async def new_conversation(rig, *, tab_count: int = 1, autonomy: str | None = None) -> Model:
-    """Open an editable draft tab; it joins the project list only after a successful first send."""
-    await rig.core.call("session.new", {"projectId": str(rig.project), **({"autonomy": autonomy} if autonomy else {})})
-    await rig.wait_for(".tab", tab_count)
-    await rig.wait_text(".statusbar .st-left", "就绪")
-    return Model(rig)
 
 
 async def finish(rig, model: Model | None = None) -> None:

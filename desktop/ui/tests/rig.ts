@@ -1,0 +1,140 @@
+// The pytest process owns AppCore and the synthetic providers. The test-only
+// loopback link multiplexes automation and normal service frames without DevTools ports.
+import { app } from "electron";
+import { EventEmitter, once } from "node:events";
+import { createConnection, type Socket } from "node:net";
+import { isAbsolute, relative, resolve, sep } from "node:path";
+import { PassThrough, type Readable } from "node:stream";
+import { desktopWindow } from "../main";
+
+const MAX_FRAME = 280 * 1024 * 1024;
+const inputMethods = new Set([
+  "Input.dispatchKeyEvent", "Input.dispatchMouseEvent", "Input.insertText", "Input.dispatchDragEvent",
+]);
+
+type Frame = { kind: string; id?: number; method?: string; params?: Record<string, unknown> };
+
+async function* frames(input: Readable): AsyncGenerator<{ value: Frame; header: Buffer; body: Buffer }> {
+  let header = Buffer.allocUnsafe(4);
+  let body: Buffer | undefined;
+  let offset = 0;
+  for await (const chunk of input as AsyncIterable<Buffer>) {
+    for (let at = 0; at < chunk.length;) {
+      const target = body ?? header;
+      const copied = chunk.copy(target, offset, at, at + target.length - offset);
+      offset += copied;
+      at += copied;
+      if (offset < target.length) continue;
+      offset = 0;
+      if (!body) {
+        const size = header.readUInt32BE();
+        if (size < 1 || size > MAX_FRAME) throw new Error("Invalid test frame size");
+        body = Buffer.allocUnsafe(size);
+      } else {
+        yield { value: JSON.parse(body.toString("utf8")), header, body };
+        body = undefined;
+        header = Buffer.allocUnsafe(4);
+      }
+    }
+  }
+  if (body || offset) throw new Error("Incomplete test frame");
+}
+
+function reply(socket: Socket, value: Record<string, unknown>): Promise<void> {
+  const body = Buffer.from(JSON.stringify(value));
+  const header = Buffer.alloc(4);
+  header.writeUInt32BE(body.length);
+  return new Promise((done, fail) => socket.write(Buffer.concat([header, body]),
+    error => error ? fail(error) : done()));
+}
+
+async function testWindow(): Promise<void> {
+  const [page, profile, width, height, port] = process.argv.slice(2);
+  const work = process.env.WITTYCODE_TEST_WORK;
+  const nonce = process.env.WITTYCODE_TEST_RIG_NONCE;
+  if (!work || !page || !profile || !nonce || !port) {
+    throw new Error("Run the window rig under the managed test runner");
+  }
+  const socket = createConnection({ host: "127.0.0.1", port: Number(port) });
+  await once(socket, "connect");
+  socket.on("error", () => app.exit(1));
+  socket.write(nonce, "ascii");
+  delete process.env.WITTYCODE_TEST_RIG_NONCE;
+  const location = relative(resolve(work), resolve(profile));
+  if (!location || location === ".." || location.startsWith(`..${sep}`)
+      || isAbsolute(location)) throw new Error("Profile must belong to this test run");
+  app.setPath("userData", profile);
+  app.setPath("sessionData", profile);
+  app.commandLine.appendSwitch("force-device-scale-factor", "1");
+  app.commandLine.appendSwitch("disable-renderer-backgrounding");
+  app.commandLine.appendSwitch("disable-background-timer-throttling");
+  app.commandLine.appendSwitch("disable-gpu-shader-disk-cache");
+  app.on("window-all-closed", () => {});
+  await app.whenReady();
+
+  const stdin = new PassThrough();
+  const peer = Object.assign(new EventEmitter(), {
+    stdin, stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null, signalCode: null,
+    kill: () => { stdin.end(); return true; },
+  });
+  const { win, loaded, finished } = desktopWindow(resolve(page), resolve(__dirname, "../preload.js"), peer);
+  const copyCalls = (async () => {
+    try {
+      for await (const { value } of frames(stdin)) await reply(socket, value);
+      if (!socket.destroyed && !socket.writableEnded) await reply(socket, { kind: "rigServiceEnd" });
+    } finally {
+      peer.emit("close");
+    }
+  })();
+  win.setSize(Number(width), Number(height));
+  win.removeAllListeners("ready-to-show");
+  win.once("ready-to-show", () => win.showInactive());
+  win.webContents.setAudioMuted(true);
+  const debug = win.webContents.debugger;
+  debug.attach("1.3");
+  await debug.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
+  await loaded;
+
+  async function invoke(method: string, params: Record<string, unknown>): Promise<unknown> {
+    if (method === "shutdown") {
+      if (!win.isDestroyed()) win.destroy();
+      await finished;
+      return null;
+    }
+    if (win.isDestroyed()) throw new Error("Window closed");
+    if (method === "evaluate") return win.webContents.executeJavaScript(String(params.source));
+    if (method === "reload") return win.loadURL(win.webContents.getURL());
+    if (method === "close") return win.close();
+    if (method === "resize") return win.setSize(Number(params.width), Number(params.height));
+    if (method === "capture") {
+      const bounds = params.bounds as Electron.Rectangle | undefined;
+      return (await win.webContents.capturePage(bounds)).toPNG().toString("base64");
+    }
+    if (!inputMethods.has(method)) throw new Error("Unknown test window operation");
+    return debug.sendCommand(method, params);
+  }
+
+  // The reader must keep forwarding service replies while a test waits for the renderer.
+  try {
+    for await (const { value, header, body } of frames(socket)) {
+      if (value.kind !== "rigCall") {
+        peer.stdout.write(header);
+        peer.stdout.write(body);
+        continue;
+      }
+      const { id, method, params = {} } = value;
+      void invoke(method ?? "", params).then(
+        payload => reply(socket, { kind: "rigReply", id, ok: true, payload: payload ?? null }),
+        error => reply(socket, { kind: "rigReply", id, ok: false, payload: String(error) }),
+      ).catch(() => app.exit(1));
+    }
+  } finally {
+    if (!win.isDestroyed()) win.destroy();
+    await finished;
+    await copyCalls;
+    peer.stdout.end();
+    app.quit();
+  }
+}
+
+void testWindow().catch(error => { console.error(error); app.exit(1); });

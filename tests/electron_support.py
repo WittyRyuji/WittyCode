@@ -1,0 +1,343 @@
+"""Drive the real Electron page while pytest owns the synthetic model and application state."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import contextlib
+import json
+import os
+import secrets
+import subprocess
+import sys
+from collections.abc import Coroutine
+from pathlib import Path
+from typing import Any, TypeVar
+
+from desktop.app_core import AppCore, error_text
+from desktop.ui.electron_platform import ElectronPlatform
+from desktop.ui.service import MAX_FRAME, Service, write_frame
+from tests.app_support import Plan, make_core, save_conversation
+from tests.ui_support import wait_for
+
+_ROOT = Path(__file__).resolve().parents[1]
+_T = TypeVar("_T")
+_KEYS = {"Backspace": 8, "Tab": 9, "Enter": 13, "Escape": 27, " ": 32, "End": 35,
+         "Home": 36, "ArrowLeft": 37, "ArrowUp": 38, "ArrowRight": 39, "ArrowDown": 40}
+
+
+def run(coroutine: Coroutine[Any, Any, _T], timeout: float = 75.0) -> _T:
+    """Run and close a normal asyncio loop rather than a toolkit event loop."""
+
+    async def bounded() -> _T:
+        return await asyncio.wait_for(coroutine, timeout)
+
+    return asyncio.run(bounded())
+
+
+class _Output:
+    def __init__(self, writer: asyncio.StreamWriter) -> None:
+        self._writer = writer
+
+    def write(self, data: bytes) -> int:
+        self._writer.write(data)
+        return len(data)
+
+    def flush(self) -> None:
+        pass  # StreamWriter buffers any residual bytes in the event loop.
+
+
+class Rig:
+    """One real renderer and one production service protocol with synthetic domain inputs."""
+
+    def __init__(self, process: subprocess.Popen[bytes], channel: tuple[asyncio.StreamReader, asyncio.StreamWriter],
+                 core: AppCore, plan: Plan, project: Path, engine: Any, log: Path) -> None:
+        self.core, self.plan, self.project, self.engine = core, plan, project, engine
+        source, self._writer = channel
+        self._process, self._input, self._log = process, _Output(self._writer), log
+        self._incoming: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+        self._pending: dict[int, asyncio.Future[Any]] = {}
+        self._request = 0
+        self._finished = False
+        self.closed = asyncio.Event()
+        service = Service(self._input)
+        self.platform = ElectronPlatform(service)
+        core.platform = self.platform
+        core.emit = service.emit
+        self._reader = asyncio.create_task(self._read(source))
+        self._service = asyncio.create_task(self._serve(service))
+
+    async def _read(self, source: asyncio.StreamReader) -> None:
+        try:
+            while prefix := await source.read(4):
+                if len(prefix) < 4:
+                    prefix += await source.readexactly(4 - len(prefix))
+                size = int.from_bytes(prefix, "big")
+                if not 0 < size <= MAX_FRAME:
+                    raise ValueError("Invalid test frame length")
+                frame = json.loads(await source.readexactly(size))
+                if frame["kind"] == "rigReply":
+                    pending = self._pending.get(frame["id"])
+                    if pending is not None and not pending.done():
+                        if frame["ok"]:
+                            pending.set_result(frame["payload"])
+                        else:
+                            pending.set_exception(RuntimeError(frame["payload"]))
+                elif frame["kind"] == "rigServiceEnd":
+                    self._incoming.put_nowait(None)
+                else:
+                    self._incoming.put_nowait(frame)
+        finally:
+            self._incoming.put_nowait(None)
+            if self._pending:
+                diagnostic = self._log.read_text(encoding="utf-8", errors="replace")[-2500:]
+
+                for pending in self._pending.values():
+                    if not pending.done():
+                        pending.set_exception(RuntimeError(
+                            f"Electron test pipe closed (exit {self._process.poll()}): {diagnostic}"
+                        ))
+
+    async def _serve(self, service: Service) -> None:
+        try:
+            await service.serve_frames(self._incoming.get, self.platform.with_media_reads(self.core.call), error_text)
+        finally:
+            try:
+                await self.core.shutdown()
+            finally:
+                self.platform.close()
+                self.closed.set()
+
+    async def _call(self, method: str, **params: Any) -> Any:
+        self._request += 1
+        number = self._request
+        pending = self._pending[number] = asyncio.get_running_loop().create_future()
+        try:
+            write_frame(self._input, {"kind": "rigCall", "id": number, "method": method, "params": params})
+            await self._writer.drain()
+            return await asyncio.wait_for(pending, 25)
+        finally:
+            self._pending.pop(number, None)
+
+    async def js(self, source: str) -> Any:
+        return await self._call("evaluate", source=source)
+
+    async def count(self, selector: str) -> int:
+        return await self.js(f"document.querySelectorAll({json.dumps(selector)}).length")
+
+    async def text(self, selector: str, index: int = 0) -> str:
+        return await self.js(f"document.querySelectorAll({json.dumps(selector)})[{index}]?.textContent ?? ''")
+
+    async def texts(self, selector: str) -> list[str]:
+        return await self.js(f"Array.from(document.querySelectorAll({json.dumps(selector)}), e => e.textContent.trim())")
+
+    async def exists(self, selector: str) -> bool:
+        return await self.count(selector) > 0
+
+    async def wait_for(self, selector: str, count: int | None = None, timeout: float = 30) -> None:
+        async def ready() -> bool:
+            found = await self.count(selector)
+            return found > 0 if count is None else found == count
+
+        await wait_for(ready, timeout, f"{selector} ({count})")
+
+    async def wait_text(self, selector: str, needle: str, timeout: float = 30) -> None:
+        async def ready() -> bool:
+            return any(needle in text for text in await self.texts(selector))
+
+        await wait_for(ready, timeout, f"{needle!r} in {selector}")
+
+    async def center(self, selector: str, index: int = 0) -> tuple[float, float]:
+        point = await self.js(f"""(() => {{
+            const e = document.querySelectorAll({json.dumps(selector)})[{index}];
+            if (!e) return null;
+            e.scrollIntoView({{block: 'center'}});
+            const r = e.getBoundingClientRect(); return [r.left + r.width/2, r.top + r.height/2];
+        }})()""")
+        assert point is not None, f"nothing to click: {selector}[{index}]"
+        return point[0], point[1]
+
+    async def mouse(self, kind: str, point: tuple[float, float], *, button: str = "none",
+                    buttons: int = 0, modifiers: int = 0, clicks: int = 0) -> None:
+        await self._call("Input.dispatchMouseEvent", type=kind, x=point[0], y=point[1], button=button,
+                         buttons=buttons, modifiers=modifiers, clickCount=clicks)
+
+    async def click(self, selector: str, index: int = 0, *, right: bool = False, ctrl: bool = False) -> None:
+        point = await self.center(selector, index)
+        button, buttons = ("right", 2) if right else ("left", 1)
+        modifiers = 2 if ctrl else 0
+        await self.mouse("mouseMoved", point, modifiers=modifiers)
+        await self.mouse("mousePressed", point, button=button, buttons=buttons, modifiers=modifiers, clicks=1)
+        await self.mouse("mouseReleased", point, button=button, modifiers=modifiers, clicks=1)
+
+    async def click_text(self, selector: str, needle: str) -> None:
+        index = await self.js(f"Array.from(document.querySelectorAll({json.dumps(selector)}))"
+                              f".findIndex(e => e.textContent.includes({json.dumps(needle)}))")
+        assert index >= 0, f"no {selector} containing {needle!r}"
+        await self.click(selector, index)
+
+    async def type(self, text: str) -> None:
+        await self._call("Input.insertText", text=text)
+
+    async def press(self, key: str, *, modifiers: int = 0) -> None:
+        virtual = _KEYS.get(key, ord(key.upper()) if len(key) == 1 else 0)
+        code = key if len(key) != 1 else f"Key{key.upper()}" if key.isalpha() else "Space" if key == " " else ""
+        params = {"key": key, "code": code, "windowsVirtualKeyCode": virtual, "modifiers": modifiers}
+        await self._call("Input.dispatchKeyEvent", type="rawKeyDown", **params)
+        await self._call("Input.dispatchKeyEvent", type="keyUp", **params)
+
+    async def send(self, text: str) -> None:
+        await self.click(".input")
+        await self.type(text)
+        await self.press("Enter")
+
+    async def resize(self, width: int, height: int) -> None:
+        await self._call("resize", width=width, height=height)
+        await wait_for(lambda: self.js(f"innerWidth === {width} && innerHeight === {height}"),
+                       5, "window resized")
+
+    async def ready(self) -> None:
+        await self.wait_for(".titlebar")
+        await self.wait_for(".boot", 0)
+
+    async def reload(self) -> None:
+        await self._call("reload")
+        await self.ready()
+
+    async def capture(self, path: Path) -> None:
+        path.write_bytes(base64.b64decode(await self._call("capture")))
+
+    async def shot(self, selector: str, path: Path) -> None:
+        """Capture a rendered element after its finite animations settle."""
+
+        quoted = json.dumps(selector)
+        await wait_for(lambda: self.js(f"""(() => {{
+            const node = document.querySelector({quoted});
+            if (!node) return false;
+            const animations = node.getAnimations({{subtree:true}});
+            for (let p = node.parentElement; p; p = p.parentElement) animations.push(...p.getAnimations());
+            return !animations.some(a => a.effect?.getComputedTiming().iterations !== Infinity &&
+                (a.playState === 'running' || a.playState === 'pending'));
+        }})()"""), 15, f"{selector} animations")
+        bounds = await self.js(f"""(() => {{
+            const r = document.querySelector({quoted}).getBoundingClientRect();
+            const x = Math.max(0, Math.floor(r.left)), y = Math.max(0, Math.floor(r.top));
+            return {{x, y, width: Math.min(innerWidth, Math.ceil(r.right)) - x,
+                          height: Math.min(innerHeight, Math.ceil(r.bottom)) - y}};
+        }})()""")
+        assert bounds["width"] > 0 and bounds["height"] > 0
+        path.write_bytes(base64.b64decode(await self._call("capture", bounds=bounds)))
+
+    async def finish(self) -> None:
+        if self._finished:
+            return
+        self._finished = True
+        try:
+            if not self._reader.done():
+                await self._call("shutdown")
+        finally:
+            self._writer.close()
+            with contextlib.suppress(OSError):
+                await self._writer.wait_closed()
+            try:
+                await asyncio.to_thread(self._process.wait, timeout=8)
+            except subprocess.TimeoutExpired:
+                await _stop_process(self._process)
+                raise
+            finally:
+                try:
+                    await self._reader
+                finally:
+                    await asyncio.wait_for(self._service, 15)
+        assert self._process.returncode == 0, self._log.read_text(encoding="utf-8", errors="replace")[-2500:]
+
+
+async def _stop_process(process: subprocess.Popen[bytes]) -> None:
+    if sys.platform == "win32" and process.poll() is None:
+        await asyncio.to_thread(subprocess.run, ["taskkill.exe", "/PID", str(process.pid), "/T", "/F"],
+                                capture_output=True, timeout=6)
+    if process.poll() is None:
+        process.kill()
+    await asyncio.to_thread(process.wait, timeout=6)
+
+
+async def _launch(args: list[str], log: Path) -> tuple[subprocess.Popen[bytes], tuple[asyncio.StreamReader, asyncio.StreamWriter]]:
+    nonce = secrets.token_hex(24)
+    accepted: asyncio.Future[tuple[asyncio.StreamReader, asyncio.StreamWriter]] = asyncio.get_running_loop().create_future()
+
+    async def admit(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            value = await asyncio.wait_for(reader.readexactly(len(nonce)), 5)
+            if secrets.compare_digest(nonce.encode("ascii"), value) and not accepted.done():
+                accepted.set_result((reader, writer))
+                return
+        except (TimeoutError, OSError, asyncio.IncompleteReadError):
+            pass
+        writer.close()
+        with contextlib.suppress(OSError):
+            await writer.wait_closed()
+
+    server = await asyncio.start_server(admit, "127.0.0.1", 0)
+    try:
+        port = server.sockets[0].getsockname()[1]
+        environment = {**os.environ, "WITTYCODE_TEST_RIG_NONCE": nonce}
+        # Chromium opens its log and cache before the JavaScript entry can switch profiles.
+        environment.pop("ELECTRON_LOG_FILE", None)
+        switches = [f"--user-data-dir={log.parent / 'electron'}", "--enable-logging=stderr"]
+        with log.open("wb") as diagnostics:
+            process = subprocess.Popen([*args, str(port), *switches], cwd=_ROOT, env=environment,
+                                       stdin=subprocess.DEVNULL, stdout=diagnostics, stderr=diagnostics)
+        try:
+            return process, await asyncio.wait_for(accepted, 15)
+        except BaseException as error:
+            status = process.poll()
+            await _stop_process(process)
+            if isinstance(error, TimeoutError):
+                details = log.read_text(encoding="utf-8", errors="replace")[-2500:]
+                raise RuntimeError(f"Electron did not connect (exit {status}): {details}") from error
+            raise
+    finally:
+        server.close()
+        await server.wait_closed()
+
+
+async def open_rig(tmp_path: Path, *, saved: list[tuple[str, str, float]] | None = None,
+                   size: tuple[int, int] = (1320, 860), chatgpt_welcomed: bool = True, **options: Any) -> Rig:
+    """Launch only the project's pinned Electron from a run-owned profile with a local fake model."""
+
+    work = Path(os.environ["WITTYCODE_TEST_WORK"]).resolve()
+    profile = (tmp_path / "electron").resolve()
+    if not profile.is_relative_to(work) or profile == work:
+        raise ValueError("Use a pytest basetemp under WITTYCODE_TEST_WORK")
+    profile.mkdir()
+    folder = _ROOT / "desktop/ui"
+    binary = folder / "node_modules/electron/dist" / ("electron.exe" if sys.platform == "win32" else "electron")
+    entry, page = folder / "build/tests/rig.js", _ROOT / "desktop/ui_dist/index.html"
+    for artifact in (binary, entry, page):
+        if not artifact.is_file():
+            raise RuntimeError("Build the frontend and the locked Electron host before running windows tests")
+    core, plan, _, _, engine = make_core(tmp_path, **options)
+    if options.get("devin_engine") is not None:
+        options["devin_engine"].settings = core.settings
+    core.settings.chatgpt_welcomed = chatgpt_welcomed
+    core.settings.sound_enabled = False
+    project = (tmp_path / "proj").resolve()
+    for cid, title, minutes in saved or ():
+        project.mkdir(exist_ok=True)
+        save_conversation(engine, project, cid, title, minutes_ago=minutes)
+    log = tmp_path / "electron.log"
+    try:
+        process, channel = await _launch(
+            [str(binary), str(entry), str(page), str(profile), *(str(value) for value in size)], log,
+        )
+    except BaseException:
+        await core.shutdown()
+        raise
+    rig = Rig(process, channel, core, plan, project, engine, log)
+    try:
+        await rig.ready()
+    except BaseException:
+        with contextlib.suppress(Exception):
+            await rig.finish()
+        raise
+    return rig

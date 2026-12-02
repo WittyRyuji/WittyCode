@@ -52,7 +52,8 @@ def test_check_list_builds_before_tests_and_checks_both_real_pages():
 def test_local_windows_entry_builds_and_runs_every_module_excluded_by_ci():
     rows = commands("windows", "python")
     assert rows[:2] == [("frontend", ["npm", "ci"]), ("frontend", ["npm", "run", "build:app"])]
-    selected = set(rows[2][1][3:-3])
+    assert rows[2:5] == commands("frontend", "python")[3:6]
+    selected = set(rows[-1][1][3:-3])
     expected = {p.relative_to(ROOT).as_posix() for p in (ROOT / "tests").glob("test_app*e2e*.py")} | {"tests/test_shell.py"}
     assert selected == expected
     assert "tests/test_app_plan_e2e.py" in selected and "tests/test_app_connections_e2e.py" in selected

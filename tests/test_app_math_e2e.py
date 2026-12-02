@@ -1,10 +1,9 @@
 """Chat markdown's local LaTeX: `$x$`, `$$x$$`, `\\(x\\)` and `\\[x\\]` all typeset offline (KaTeX → MathML,
-drawn by Qt's Chromium — no fonts, no network, no local TeX), while code, currency, link targets and broken
+drawn by Electron's Chromium — no fonts, no network, no local TeX), while code, currency, link targets and broken
 input stay literal. Single-line `$$x$$` and `\\[x\\]` are display math; `\\(x\\)` stays inline.
 
 The scripted reply mirrors the reported screenshot: a numbered list whose second item holds a multi-line
-$$…\\begin{cases}…\\end{cases}…$$ block (three-space indent, so it belongs to the item). (Offscreen Qt, the
-loopback fake model.)
+$$…\\begin{cases}…\\end{cases}…$$ block (three-space indent, so it belongs to the item). Uses a local fake model.
 """
 
 from __future__ import annotations
@@ -15,10 +14,10 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e_support import open_rig
+from tests.e2e_models import new_conversation
+from tests.electron_support import open_rig, run
 from tests.fake_responses import say
-from tests.test_app_e2e import new_conversation
-from tests.ui_support import run, wait_for
+from tests.ui_support import wait_for
 
 pytestmark = pytest.mark.ui
 
@@ -64,7 +63,7 @@ async def math_summary(rig):
     return json.loads(raw)
 
 
-def test_all_four_delimiters_typeset_while_code_currency_and_broken_stay_literal(qapp, loop, tmp_path):
+def test_all_four_delimiters_typeset_while_code_currency_and_broken_stay_literal(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path, size=(1450, 980))
         try:
@@ -115,4 +114,4 @@ def test_all_four_delimiters_typeset_while_code_currency_and_broken_stay_literal
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())

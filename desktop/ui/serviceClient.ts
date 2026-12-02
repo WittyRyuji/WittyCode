@@ -1,5 +1,6 @@
 // Main-process only. A client belongs to one child and never reuses a request on a new pipe.
-import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import type { EventEmitter } from "node:events";
+import type { Readable, Writable } from "node:stream";
 import { TextDecoder } from "node:util";
 
 const MAX_FRAME = 280 * 1024 * 1024;
@@ -9,8 +10,12 @@ type EventSink = (name: string, payload: unknown) => void;
 type HostAction = (method: string, params: unknown) => Promise<unknown>;
 type Pending = { resolve: (value: unknown) => void; reject: (reason: Error) => void };
 
+export type ServicePipe = Pick<EventEmitter, "on" | "once"> & {
+  stdin: Writable; stdout: Readable; stderr: Readable;
+};
+
 export class ServiceClient {
-  private readonly child: ChildProcessWithoutNullStreams;
+  private readonly child: ServicePipe;
   private readonly publish: EventSink;
   private readonly notify: (reason: string) => void;
   private readonly hostAction: HostAction;
@@ -22,7 +27,7 @@ export class ServiceClient {
   private body: Buffer | null = null;
   private offset = 0;
 
-  constructor(child: ChildProcessWithoutNullStreams, publish: EventSink, notify: (reason: string) => void, hostAction: HostAction) {
+  constructor(child: ServicePipe, publish: EventSink, notify: (reason: string) => void, hostAction: HostAction) {
     this.child = child;
     this.publish = publish;
     this.notify = notify;

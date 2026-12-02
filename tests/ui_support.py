@@ -1,13 +1,10 @@
-"""Helpers shared by the Qt tests."""
+"""Window polling plus legacy test loop helpers."""
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
 from typing import Any
-
-from PySide6.QtCore import QTimer
-
 
 async def wait_for(predicate: Callable[[], Any], timeout: float = 30.0, message: str = "condition") -> None:
     loop = asyncio.get_running_loop()
@@ -34,6 +31,9 @@ async def outside_task(call: Callable[[], Any]) -> Any:
     alive, a task is stuck ``cancelling`` and nothing is armed). Called from a plain Qt timer there is no running task
     to collide with.
     """
+
+    from PySide6.QtCore import QTimer
+
     done: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
 
     def run() -> None:

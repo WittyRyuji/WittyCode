@@ -14,7 +14,7 @@ import asyncio
 import json
 import re
 from collections.abc import Awaitable, Callable
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, Protocol
 
 # A message can contain 200 MiB of admitted attachments encoded as base64.
 MAX_FRAME = 280 * 1024 * 1024
@@ -49,7 +49,15 @@ def read_frame(pipe: BinaryIO) -> dict[str, Any] | None:
     return value
 
 
-def write_frame(pipe: BinaryIO, value: dict[str, Any]) -> None:
+class FrameSink(Protocol):
+    """A synchronous frame writer with an explicit flush boundary."""
+
+    def write(self, data: bytes, /) -> int: ...
+
+    def flush(self) -> None: ...
+
+
+def write_frame(pipe: FrameSink, value: dict[str, Any]) -> None:
     """Flush a complete frame without yielding to a competing reply or event."""
 
     data = json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
@@ -63,7 +71,7 @@ def write_frame(pipe: BinaryIO, value: dict[str, Any]) -> None:
 class Service:
     """One process connection; only the main event loop dispatches and writes its frames."""
 
-    def __init__(self, output: BinaryIO) -> None:
+    def __init__(self, output: FrameSink) -> None:
         """Keep ownership of stdout; logging must use stderr."""
 
         self._output = output
@@ -124,6 +132,16 @@ class Service:
         call: Callable[[str, dict[str, Any]], Awaitable[Any]],
         error_text: Callable[[Exception], str],
     ) -> None:
+        """Read frames from the owned stdio connection."""
+
+        await self.serve_frames(lambda: asyncio.to_thread(read_frame, source), call, error_text)
+
+    async def serve_frames(
+        self,
+        receive: Callable[[], Awaitable[dict[str, Any] | None]],
+        call: Callable[[str, dict[str, Any]], Awaitable[Any]],
+        error_text: Callable[[Exception], str],
+    ) -> None:
         """Allow independent commands (e.g. stop during send); never dispatch a stale ID."""
 
         last_id = 0
@@ -143,7 +161,7 @@ class Service:
         # leave the host waiting for a reply that can never arrive.
         try:
             async with asyncio.TaskGroup() as group:
-                while (frame := await asyncio.to_thread(read_frame, source)) is not None:
+                while (frame := await receive()) is not None:
                     if frame.get("kind") == "hostReply":
                         self._host_reply(frame)
                         continue

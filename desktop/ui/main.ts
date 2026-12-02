@@ -1,12 +1,12 @@
 // Window boundary for the Electron host. The composition root supplies the child and the installed page,
 // not values received from the renderer. A preview must never inherit this window's preload or IPC handlers.
 import { app, BrowserWindow, session } from "electron";
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { commands } from "./commands";
 import { nativeActions } from "./nativeActions";
-import { ServiceClient } from "./serviceClient";
+import { ServiceClient, type ServicePipe } from "./serviceClient";
 import { installVideoProtocol } from "./videoProtocol";
 
 // Resolve the checked-in desktop icon from the compiled host, not from the page or working directory.
@@ -38,7 +38,11 @@ export function previewWindow(pageFile: string) {
   return { win, loaded: win.loadFile(pageFile) };
 }
 
-export function desktopWindow(pageFile: string, preload: string, child: ChildProcessWithoutNullStreams) {
+type ServiceProcess = ServicePipe & {
+  pid?: number; exitCode: number | null; signalCode: NodeJS.Signals | null; kill(): boolean;
+};
+
+export function desktopWindow(pageFile: string, preload: string, child: ServiceProcess) {
   const page = pathToFileURL(pageFile).href;
   const win = createWindow(preload);
   const contents = win.webContents;

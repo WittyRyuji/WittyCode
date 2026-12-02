@@ -44,17 +44,26 @@ export function startLive(): void {
   void installLive(transport);
 }
 
-/** Every action talks to Python from the first moment (the title bar works while app.init is on its way); the data
- *  comes with app.init's answer. Events that arrive before it are applied as well: app.init's snapshot is newer. */
+/** The title bar is live at once; open-session deltas need the tab ids from app.init first. */
 export async function installLive(transport: Transport): Promise<void> {
   connectTransport(transport);
-  transport.onEvent(onEvent);
+  let startup: [string, unknown][] | null = [];
+  transport.onEvent((name, payload) => {
+    if (startup && (name === "session" || name === "turns")) {
+      startup.push([name, payload]);
+    } else onEvent(name, payload);
+  });
   set(liveActions());
   guardLinks();
   try {
     const init = await liveCall("app.init", { turnWindow: true });
-    set((s) => ({ ...applyInit(s, init), ready: true, bootError: null }));
+    set((s) => applyInit(s, init));
+    const early = startup;
+    startup = null;
+    for (const [name, payload] of early) onEvent(name, payload);
+    set({ ready: true, bootError: null });
   } catch (error) {
+    startup = null;
     set({ bootError: messageOf(error) });
   }
 }

@@ -383,8 +383,11 @@ function withTabs(s: LiveData, tabs: string[], sessions: Record<string, Session>
 export function applyInit(s: LiveData, init: InitResult): Partial<LiveData> {
   const sessions = withSavedRows(s.sessions, init.sessions ?? {});
   const projects = mergeProjects(s.projects, init.projects);
+  const tabs = [...init.tabs];
+  const select = (s.pendingSelect && tabs.includes(s.pendingSelect) ? s.pendingSelect : null)
+    ?? (s.currentId && tabs.includes(s.currentId) ? s.currentId : null) ?? tabs[0] ?? null;
   return {
-    ...withTabs(s, [...init.tabs], sessions, null),
+    ...withTabs(s, tabs, sessions, select),
     projects,
     pinnedSessionIds: pinnedOrder(projects, sessions, init.pinnedSessionIds),
     archived: init.archived ?? [],

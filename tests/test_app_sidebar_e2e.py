@@ -1,4 +1,4 @@
-"""Real Qt page regressions for sidebar dragging and cached history before a connection."""
+"""Real Electron regressions for sidebar dragging and cached history before a connection."""
 
 from __future__ import annotations
 
@@ -13,14 +13,14 @@ from desktop.core.cache import Cache
 from desktop.core.session.state import SessionState
 from tests.app_support import save_conversation
 from tests.devin_support import make_engine as make_devin
-from tests.e2e_support import open_rig
+from tests.electron_support import open_rig, run
 from tests.test_app_cache_preview import local_snapshot
-from tests.ui_support import run, wait_for
+from tests.ui_support import wait_for
 
 pytestmark = pytest.mark.ui
 
 
-def test_dragging_the_real_sidebar_saves_order_and_survives_a_page_reload(qapp, loop, tmp_path):
+def test_dragging_the_real_sidebar_saves_order_and_survives_a_page_reload(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path, saved=[("new", "Newer conversation", 5), ("old", "Older conversation", 60)])
         try:
@@ -40,17 +40,16 @@ def test_dragging_the_real_sidebar_saves_order_and_survives_a_page_reload(qapp, 
             assert await rig.count(".tab") == 0, "sorting must not open the dragged conversation"
             await rig.click(".side-head-actions button", 1)
             await rig.wait_text(".srow:first-child .stitle", "Older conversation")
-            rig.window.view.reload()
-            await rig.wait_for(".boot", 0)
+            await rig.reload()
             await rig.wait_for(".srow", 2)
             assert await rig.texts(".srow .stitle") == ["Older conversation", "Newer conversation"]
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_concurrent_thinking_does_not_move_real_rows_but_each_final_answer_does(qapp, loop, tmp_path):
+def test_concurrent_thinking_does_not_move_real_rows_but_each_final_answer_does(tmp_path):
     from tests.fake_responses import say
 
     async def scenario():
@@ -84,10 +83,10 @@ def test_concurrent_thinking_does_not_move_real_rows_but_each_final_answer_does(
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_local_messages_settings_and_usage_are_visible_before_devin_connects_and_after_failure(qapp, loop, tmp_path):
+def test_local_messages_settings_and_usage_are_visible_before_devin_connects_and_after_failure(tmp_path, monkeypatch):
     async def scenario():
         harness = make_devin(tmp_path, FAKE_DEVIN_OPEN_DELAY="2", FAKE_DEVIN_OPEN_FAIL="1")
         cache = Cache(tmp_path / "cache")
@@ -110,14 +109,22 @@ def test_local_messages_settings_and_usage_are_visible_before_devin_connects_and
             assert await rig.text(".block.user .body") == "A question from last time"
             assert "An answer available offline" in await rig.text(".text-block")
             assert await rig.count(".welcome") == 0
-            rig.window.view.reload()
-            await rig.wait_for(".boot", 0)
+            initialize = rig.core._m_app_init
+
+            async def init_with_early_history(params):
+                snapshot = await initialize(params)
+                # This renderer can receive the cached turn before IPC returns the tab snapshot.
+                rig.core._flush(conv)
+                return snapshot
+
+            monkeypatch.setattr(rig.core, "_m_app_init", init_with_early_history)
+            await rig.reload()
             await rig.wait_text(".text-block", "An answer available offline")
             assert await rig.text(".block.user .body") == "A question from last time", "reloading the page while offline keeps the preview too"
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
 async def session_titles(rig, project_id: str) -> list[str]:
@@ -131,7 +138,7 @@ async def session_titles(rig, project_id: str) -> list[str]:
     return json.loads(raw)
 
 
-def test_two_projects_share_one_pinned_strip_above_them(qapp, loop, tmp_path):
+def test_two_projects_share_one_pinned_strip_above_them(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path, saved=[("new", "Newer", 5), ("mid", "Middle", 20), ("old", "Older", 60)])
         try:
@@ -196,7 +203,7 @@ def test_two_projects_share_one_pinned_strip_above_them(qapp, loop, tmp_path):
 
             if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
                 await rig.js("[...document.querySelectorAll('.ppath')].forEach(e => e.textContent = 'C:\\\\Projects\\\\demo')")
-                await rig.shot(".sidebar", Path(evidence) / "two-projects-pins-qt.png")
+                await rig.shot(".sidebar", Path(evidence) / "two-projects-pins-electron.png")
 
             await rig.click('.side-pinned .srow[data-session-id="cg:mid"]', right=True)
             await rig.wait_for(".menu-item")
@@ -208,4 +215,4 @@ def test_two_projects_share_one_pinned_strip_above_them(qapp, loop, tmp_path):
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())

@@ -1,4 +1,4 @@
-"""Actual Qt/WebChannel regression for local history pages and live code nodes."""
+"""Real Electron regression for local history pages and live code nodes."""
 import os
 from pathlib import Path
 
@@ -7,13 +7,13 @@ import pytest
 from desktop.core.provider.openai.input import user_item
 from desktop.core.harness.store import SavedTurn
 from desktop.core.session.state import SessionState
-from tests.e2e_support import open_rig
-from tests.ui_support import run, wait_for
+from tests.electron_support import open_rig, run
+from tests.ui_support import wait_for
 
 pytestmark = pytest.mark.ui
 
 
-def test_history_first_page_prepend_anchor_and_streaming_code_identity(qapp, loop, tmp_path):
+def test_history_first_page_prepend_anchor_and_streaming_code_identity(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path, saved=[('demo', '分页示例', 5)])
         try:
@@ -56,7 +56,7 @@ def test_history_first_page_prepend_anchor_and_streaming_code_identity(qapp, loo
             transcript.append_text(turn, 'demo', 0, markdown)
             rig.core._flush(conv)
             await rig.wait_for('.codeblock code', 1)
-            await rig.js("window.codeNode = document.querySelector('.codeblock code')")
+            await rig.js("void (window.codeNode = document.querySelector('.codeblock code'))")
             transcript.append_text(turn, 'demo', 0, '追加新字🙂')
             rig.core._flush(conv)
             await rig.wait_text('.text-block .text', '追加新字🙂')
@@ -72,4 +72,4 @@ def test_history_first_page_prepend_anchor_and_streaming_code_identity(qapp, loo
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())

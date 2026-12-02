@@ -27,18 +27,20 @@ from desktop.core.test_runs import ManagedTestRun
 
 def commands(part: str, python: str = sys.executable, root: Path = ROOT) -> list[tuple[str, list[str]]]:
     rows: list[tuple[str, list[str]]] = []
+    host = [
+        ("desktop/ui", ["npm", "ci"]),
+        ("desktop/ui", ["node", "node_modules/electron/install.js"]),
+        ("desktop/ui", ["npm", "run", "build"]),
+    ]
     if part == "windows":
         # Keep the local whole-window list aligned with the modules deliberately excluded by CI.
         files = sorted(p.relative_to(root).as_posix() for p in (root / "tests").glob("test_app*e2e*.py"))
         files.append("tests/test_shell.py")
-        return [("frontend", ["npm", "ci"]), ("frontend", ["npm", "run", "build:app"]), (".", [python, "-m", "pytest", *files, "-q", "-p", "no:cacheprovider"])]
+        return [("frontend", ["npm", "ci"]), ("frontend", ["npm", "run", "build:app"]), *host,
+                (".", [python, "-m", "pytest", *files, "-q", "-p", "no:cacheprovider"])]
     if part in ("frontend", "all"):
         rows += [("frontend", ["npm", "ci"]), ("frontend", ["npm", "run", "build:app"]), ("frontend", ["npm", "run", "unit"])]
-        rows += [
-            ("desktop/ui", ["npm", "ci"]),
-            ("desktop/ui", ["node", "node_modules/electron/install.js"]),
-            ("desktop/ui", ["npm", "run", "build"]),
-        ]
+        rows += host
         rows += [("frontend", ["node", "scripts/" + name]) for name in ("check-page-readiness.mjs", "check.mjs", "check-live.mjs")]
     if part in ("python", "all"):
         rows.append((".", [python, "-m", "pytest", "tests", "-q", "-p", "no:cacheprovider", "--ignore-glob=tests/test_app*e2e*.py", "--ignore=tests/test_shell.py"]))

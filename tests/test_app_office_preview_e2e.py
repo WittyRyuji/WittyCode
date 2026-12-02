@@ -1,13 +1,12 @@
-"""Office files named in a real conversation cross the real QWebChannel and render in Qt WebEngine."""
+"""Office files named in a real conversation cross the Electron bridge and render in its window."""
 from __future__ import annotations
 
 import pytest
 
-from tests.e2e_support import open_rig
+from tests.e2e_models import new_conversation
+from tests.electron_support import open_rig, run
 from tests.fake_responses import say
-from tests.test_app_e2e import new_conversation
 from tests.test_office_preview import write_package
-from tests.ui_support import run, wait_for
 
 pytestmark = pytest.mark.ui
 
@@ -50,7 +49,7 @@ def make_documents(project):
     })
 
 
-def test_office_files_open_in_the_real_window(qapp, loop, tmp_path):
+def test_office_files_open_in_the_real_window(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
@@ -79,4 +78,4 @@ def test_office_files_open_in_the_real_window(qapp, loop, tmp_path):
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())

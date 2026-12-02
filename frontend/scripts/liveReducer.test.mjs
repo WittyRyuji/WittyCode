@@ -61,6 +61,17 @@ const play = (state, ...events) => {
   return state;
 };
 
+test("app.init selects a restored tab once its open-session details arrive", () => {
+  let s = started({ tabs: ["open", "other"] });
+  assert.equal(s.currentId, null);
+  assert.equal(s.pendingSelect, "open");
+  s = play(s, ["session", { id: "open", patch: meta("open") }]);
+  assert.equal(s.currentId, "open");
+  assert.equal(s.pendingSelect, null);
+  const refreshed = applyInit({ ...s, pendingSelect: "other" }, init({ tabs: ["open", "other"] }));
+  assert.equal(refreshed.pendingSelect, "other", "a still-valid explicit selection takes precedence");
+});
+
 test("pinnedOrder: a declared list keeps project members whose details have not landed", () => {
   const projects = [project(P, ["c1", "s-1", "s-2"])];
   const sessions = { "s-1": saved("s-1", P, { pinned: true }) };
