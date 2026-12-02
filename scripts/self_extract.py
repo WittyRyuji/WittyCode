@@ -55,7 +55,8 @@ def console() -> None:
 
 
 def extract(exe: Path, version: str) -> Path:
-    target = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) / "WittyCode" / f"app-{version}"
+    target = (Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local")))
+              / "WittyCode" / "electron" / f"app-{version}")
     if (target / ".complete").is_file():
         return target
     console()
@@ -84,10 +85,7 @@ def extract(exe: Path, version: str) -> Path:
             if not (target / ".complete").is_file():
                 raise
             shutil.rmtree(work, ignore_errors=True)  # another run finished first
-        for sibling in target.parent.glob("app-*"):
-            if sibling != target and sibling.is_dir():
-                shutil.rmtree(sibling, ignore_errors=True)
-        print("完成，正在启动…")
+        print("释放完成。")
         return target
     except Exception as error:
         shutil.rmtree(work, ignore_errors=True)
@@ -126,10 +124,20 @@ def main() -> int:
     launcher = target / "WittyCode.exe"
     if not launcher.is_file():
         return say(f"找不到 {launcher}：释放的文件不完整，请删除 {target} 后重试。") or 1
+    settings = next((value for flag, value in zip(sys.argv[1:], sys.argv[2:])
+                     if flag == "--settings"), None)
+    env = os.environ.copy()
+    if settings:
+        env["WITTYCODE_SETTINGS"] = str(Path(settings).resolve())
     try:
-        subprocess.Popen([str(launcher), *sys.argv[1:]], cwd=str(target))
-    except OSError as error:
-        return say(f"启动失败：{error}") or 1
+        subprocess.run([str(target / "python" / "python.exe"), "-B", "-m", "desktop.setting.install"],
+                       cwd=str(target), env=env, check=True, timeout=120, creationflags=subprocess.CREATE_NO_WINDOW)
+        if sys.argv[1:] != ["--install-only"]:
+            subprocess.Popen([str(launcher), *sys.argv[1:]], cwd=str(target), env=env)
+    except (OSError, subprocess.SubprocessError) as error:
+        if sys.argv[1:] != ["--install-only"]:
+            say(f"安装或启动失败：{error}")
+        return 1
     return 0
 
 

@@ -1,6 +1,6 @@
 // Window boundary for the Electron host. The composition root supplies the child and the installed page,
 // not values received from the renderer. A preview must never inherit this window's preload or IPC handlers.
-import { BrowserWindow, session } from "electron";
+import { app, BrowserWindow, session } from "electron";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -9,7 +9,8 @@ import { nativeActions } from "./nativeActions";
 import { ServiceClient } from "./serviceClient";
 
 // Resolve the checked-in desktop icon from the compiled host, not from the page or working directory.
-const WINDOW_ICON = resolve(__dirname, "../../assets/icon.ico");
+const WINDOW_ICON = app.isPackaged ? resolve(process.resourcesPath, "../WittyCode.ico")
+  : resolve(__dirname, "../../assets/icon.ico");
 
 function createWindow(preload?: string): BrowserWindow {
   const profile = session.fromPartition(preload ? "wittycode-desktop" : "wittycode-preview");

@@ -50,7 +50,15 @@ jobs:
           # This step builds the frontend that is packaged by build_release.py.
           VITE_WITTYCODE_CONTACT_EMAIL: ${{ vars.WITTYCODE_CONTACT_EMAIL }}
         run: python scripts/check_ci.py --part all
-      - name: Build the release (with its offscreen smoke test)
+      - name: Build the pinned Electron host
+        working-directory: desktop/ui
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node node_modules/electron/install.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run build
+      - name: Build the release and check its embedded service
         env:
           WITTYCODE_GITHUB_CLIENT_ID: ${{ vars.WITTYCODE_GITHUB_CLIENT_ID }}
           WITTYCODE_GOOGLE_CLIENT_ID: ${{ vars.WITTYCODE_GOOGLE_CLIENT_ID }}

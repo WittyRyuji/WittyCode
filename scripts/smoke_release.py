@@ -1,95 +1,100 @@
-r"""Starts the application the way the release does, offscreen, and checks that it comes up.
-
-    <python> scripts\smoke_release.py [--timeout 60]
-
-Run it with the interpreter that is being checked (the release's own ``python\python.exe``, or the development one). It builds
-the real application with settings in a temporary folder (no model is called, nothing is written to %APPDATA%), loads the page
-into Qt WebEngine, waits for the channel to the page to connect and for the message box to be drawn, then shuts the window
-down. Exit code 0: it came up; anything else: what is missing is printed.
-"""
+# --------------------------------------------------------------------------
+# Info      :   Verify the release's packaged Python and private service frame.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-02
+# Guide     :   Run inside the managed test environment with a disposable profile.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""Package preflight; installed-window acceptance is a separate check."""
 
 from __future__ import annotations
 
 import argparse
-import asyncio
 import os
+import queue
+import subprocess
 import sys
 import tempfile
-import time
+import threading
 from pathlib import Path
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-# Software rendering: the offscreen platform has no usable GPU surface and Chromium floods stderr trying.
-os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu --disable-logging")
-
-ROOT = Path(__file__).resolve().parents[1]
+from typing import Any
 
 
-async def wait_until(check, what: str, timeout: float) -> None:
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        value = check()
-        if asyncio.iscoroutine(value):
-            value = await value
-        if value:
-            return
-        await asyncio.sleep(0.1)
-    raise TimeoutError(f"timed out waiting for {what}")
+def smoke(folder: Path, profile: Path) -> None:
+    """Open the bundled service, complete app.init and confirm normal EOF shutdown."""
+
+    from desktop.ui.service import read_frame, write_frame
+
+    host = folder / "resources" / "app"
+    python = folder / "python" / "python.exe"
+    for expected in (folder / "WittyCode.exe", python, host / "entry.js", host / "preload.js",
+                     folder / "app" / "desktop" / "ui_dist" / "index.html"):
+        if not expected.is_file():
+            raise RuntimeError(f"Missing packaged file: {expected.relative_to(folder)}")
+    project = profile / "inventory"
+    project.mkdir()
+    frames: queue.Queue[dict[str, Any] | None] = queue.Queue()
+    environment = os.environ.copy()
+    for key in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP"):
+        directory = profile / key.lower()
+        directory.mkdir(exist_ok=True)
+        environment[key] = str(directory)
+    with (profile / "service.log").open("w+b") as error_log:
+        proc = subprocess.Popen(
+            [str(python), "-B", "-m", "desktop.ui.service_entry", "--settings",
+             str(profile / "settings.json"), "--project", str(project)],
+            cwd=folder, env=environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=error_log,
+        )
+        assert proc.stdin is not None and proc.stdout is not None
+        source = proc.stdout
+
+        def drain() -> None:
+            try:
+                while (frame := read_frame(source)) is not None:
+                    frames.put(frame)
+            finally:
+                frames.put(None)
+
+        thread = threading.Thread(target=drain, daemon=True)
+        thread.start()
+        try:
+            write_frame(proc.stdin, {"kind": "call", "id": 1, "method": "app.init", "params": {}})
+            while (frame := frames.get(timeout=20)) is not None:
+                if frame.get("id") == 1:
+                    if not frame.get("ok") or not isinstance(frame.get("payload"), dict):
+                        raise RuntimeError("Bundled Python did not initialize the desktop service")
+                    break
+            else:
+                raise RuntimeError("Bundled Python exited before completing app.init")
+            proc.stdin.close()
+            if proc.wait(timeout=12):
+                raise RuntimeError("Bundled Python exited unsuccessfully after EOF")
+        except Exception:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=8)
+            error_log.seek(0)
+            print(error_log.read().decode("utf-8", errors="replace"), file=sys.stderr)
+            raise
+        finally:
+            thread.join(timeout=3)
+            proc.stdout.close()
+            proc.stdin.close()
 
 
 def main() -> int:
+    """Run preflight in scratch owned by the current managed run."""
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     parser = argparse.ArgumentParser()
-    parser.add_argument("--timeout", type=float, default=60.0)
-    given = parser.parse_args()
-
-    from PySide6 import QtWebEngineWidgets  # noqa: F401  (must be imported before the QApplication)
-
-    from desktop.ui import app as wittycode
-
-    print(f"python {sys.version.split()[0]} at {sys.executable}")
-    folder = Path(tempfile.mkdtemp(prefix="wc-smoke-"))
-    project = folder / "project"
-    project.mkdir()
-    os.environ["WITTYCODE_SETTINGS"] = str(folder / "settings.json")  # (the API providers' files go next to it too)
-    options, qt_args = wittycode.parse_args(["--settings", str(folder / "settings.json"), "--project", str(project)])
-    context = wittycode.build_application(options, qt_args)
-    window = context.window
-    failure: list[str] = []
-
-    async def serve() -> None:
-        window.load()
-        window.show()
-        try:
-            await wait_until(lambda: window.page_loaded, "the page to load", given.timeout)
-            print("page loaded")
-            await wait_until(lambda: window.backend.connected, "the page to ask for its state", given.timeout)
-            print("channel connected")
-            await wait_until(lambda: window.eval_js("document.querySelectorAll('.titlebar').length > 0"), "the page to draw its title bar", given.timeout)
-            await wait_until(lambda: window.eval_js("!document.querySelector('.boot') && !!document.querySelector('.input')"), "the message box", given.timeout)
-            print("message box drawn")
-        except Exception as error:
-            failure.append(f"{type(error).__name__}: {error}")
-            try:
-                look = "JSON.stringify({text: document.body ? document.body.innerText.slice(0, 200) : null})"
-                print("page state:", await window.eval_js(look, 5.0))
-            except Exception as inner:
-                print(f"page state unreadable: {inner}")
-        finally:
-            await window.shutdown()
-
-    try:
-        with context.loop:
-            context.loop.run_until_complete(serve())
-    finally:
-        wittycode.kill_pending_timers(context.loop)
-        window.deleteLater()
-        wittycode.cleanup(context.app)
-    if failure:
-        print("FAILED: " + failure[0])
-        return 1
-    print("OK")
+    parser.add_argument("folder", type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="release-smoke-") as temporary:
+        smoke(args.folder.resolve(), Path(temporary))
+    print("Packaged Electron files and embedded Python app.init / EOF: OK")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

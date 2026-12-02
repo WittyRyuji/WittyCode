@@ -116,28 +116,39 @@ def test_the_real_application_ico_has_small_and_high_dpi_images():
     assert len(images) == count
 
 
-def test_release_notices_disclose_the_gui_interpreter_icon_change(tmp_path):
+def test_release_notices_cover_electron_and_the_installer(tmp_path):
     target = tmp_path / "release"
     target.mkdir()
     build_release.write_notices([], target, tmp_path / "python")
     notices = (target / "THIRD_PARTY_NOTICES.txt").read_text(encoding="utf-8")
-    assert "pythonw.exe" in notices and "icon resources" in notices
+    assert "LICENSE.electron.txt" in notices and "LICENSES.chromium.html" in notices
+    assert "PyInstaller" in notices and "PySide6" not in notices
 
 
-def test_release_copies_the_ico_and_brands_only_its_own_gui_interpreter(tmp_path, monkeypatch, ico):
+def test_release_brands_only_the_copied_electron_executable(tmp_path, monkeypatch, ico):
     root = tmp_path / "repo"
     asset = root / "desktop/assets/icon.ico"
     asset.parent.mkdir(parents=True)
     asset.write_bytes(ico.read_bytes())
+    host = root / "desktop/ui"
+    runtime = host / "node_modules/electron/dist"
+    (runtime / "resources").mkdir(parents=True)
+    (runtime / "electron.exe").write_bytes(b"Synthetic executable")
+    (runtime / "resources/default_app.asar").touch()
+    (host / "build").mkdir()
+    (host / "build/entry.js").touch()
     target = tmp_path / "release"
-    target.mkdir()
     monkeypatch.setattr(build_release, "ROOT", root)
-    monkeypatch.setattr(build_release, "build_venv_python", lambda: root / ".venv-build" / "Scripts" / "python.exe")
+    build_python = root / ".venv-build/Scripts/python.exe"
+    monkeypatch.setattr(build_release, "build_venv_python", lambda: build_python)
     calls = []
     monkeypatch.setattr(build_release.subprocess, "run", lambda argv, **kwargs: calls.append((argv, kwargs)))
-    build_release.brand_gui_runtime(target)
+    build_release.copy_electron(target)
     assert (target / "WittyCode.ico").read_bytes() == ico.read_bytes()
+    assert (target / "WittyCode.exe").read_bytes() == b"Synthetic executable"
+    assert (target / "resources/app/entry.js").is_file()
+    assert not (target / "resources/default_app.asar").exists()
     assert calls == [([
-        str(root / ".venv-build/Scripts/python.exe"), str(root / "scripts/set_exe_icon.py"),
-        str(target / "python/pythonw.exe"), str(target / "WittyCode.ico"),
+        str(build_python), str(root / "scripts/set_exe_icon.py"),
+        str(target / "WittyCode.exe"), str(target / "WittyCode.ico"),
     ], {"check": True})]
