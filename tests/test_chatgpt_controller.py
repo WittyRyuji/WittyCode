@@ -200,6 +200,48 @@ def test_at_code_level_an_edit_in_the_project_runs_but_a_command_waits_for_the_u
     run(go())
 
 
+def test_other_binding_can_finish_and_old_approval_cannot_release_a_new_attempt(tmp_path):
+    """Run two model bindings and reuse a provider call id without reusing user approval."""
+
+    async def scenario():
+        with FakeResponses(token=ACCESS_TOKEN) as fake:
+            engine, a = await opened(tmp_path, fake, autonomy="ask")
+            b_project = tmp_path / "other"
+            b_project.mkdir()
+            b = await engine.open_new(b_project, model=a.model, autonomy="ask")
+            command = call("shell", {"command": "New-Item marker.txt"}, call_id="same-provider-id")
+            try:
+                fake.script(command)
+                assert a.send_prompt("First attempt")
+                await until(lambda: bool(a.transcript.pending_prompts()))
+                old_prompt, = a.transcript.pending_prompts()
+                fake.script(say("Independent result"))
+                assert b.send_prompt("Independent task")
+                await finish_turn(b)
+                assert texts(b) == ["Independent result"] and a.busy
+                await a.interrupt()
+                await finish_turn(a)
+                assert not (a.project / "marker.txt").exists()
+                assert not a.answer_permission(old_prompt.id, "proceed_once")
+
+                fake.script(command, say("Second attempt stopped"))
+                assert a.send_prompt("Second attempt")
+                await until(lambda: bool(a.transcript.pending_prompts()))
+                current_prompt, = a.transcript.pending_prompts()
+                assert old_prompt.id != current_prompt.id
+                assert not a.answer_permission(old_prompt.id, "proceed_once")
+                assert a.transcript.pending_prompts() == [current_prompt]
+                assert a.answer_permission(current_prompt.id, "cancel")
+                assert not a.answer_permission(current_prompt.id, "proceed_once")
+                await finish_turn(a)
+                assert not (a.project / "marker.txt").exists()
+                assert len(fake.requests) == 4
+            finally:
+                await engine.close_all()
+
+    run(scenario())
+
+
 def test_a_refused_command_is_not_run_and_the_model_is_told(tmp_path):
     async def go() -> None:
         with FakeResponses(token=ACCESS_TOKEN) as fake:
