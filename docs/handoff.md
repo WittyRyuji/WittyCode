@@ -6,6 +6,10 @@ Fusion 固定路由的分支交接见 [handoff-fusion-dev.md](handoff-fusion-dev
 
 ## 当前状态
 
+- 2026-12-03（`newgate`，**源码和安装包已用 Electron；Qt 整机覆盖和 Fusion 生产入口还未迁完**）：`1bbbace` 删除 Qt 图片／PDF 预览实现；`c17fdf6` 用 Chromium 接通 MP4 首帧、播放、暂停与进度，Python 只通过私有管道按范围读取已获准的文件，正文复制验证过的文件描述符，不按路径重开。`7c18994` 把 `python -m desktop`、`WittyCode.pyw` 切到同一个 Electron 主机；[源码启动验收](../outputs/test-runs/wittycode-test-niif00mw/result.json) 实开实关两个窗口，隔离验证默认设置只复制、不改旧文件，显式目录不迁入旧设置。源码启动相关 3 项单测及管道 8 项通过。
+  - **已有证据**：[真实窗口](../outputs/test-runs/wittycode-test-7arjqi5o/window-interaction.json) 验证正文首帧、播放／暂停、侧栏进度、单播放器替换及断线不重放；[从 `c17fdf6` 干净构建的安装候选](../outputs/test-runs/wittycode-test-_rxn7zjk/installed-candidate.json) 实测 PDF、TIFF、MP4，包 195,509,790 字节，SHA-256 `ffa5b66e3e94…`。两次输入就绪 1391／693 ms，退出 244 ms，空闲 30,001 ms 私有内存 302,321,664 字节，历史 5→10，流式／断线上界 66／356 ms，合成请求 2→2。该包不是最终 S6；最终代码必须重建重测。上述运行清理 `done`。
+  - **仍阻断**：[干净 `c17fdf6` 非整机全量](../outputs/test-runs/wittycode-test-y774skos/outcomes.json) 5154 过／267 败／14 跳；失败和跳过逐节点与上一基线一致，未删除失败测试，清理 `done`。下一步补齐旧视频容器、音轨和错误处理覆盖，把 `tests/e2e_support.py`、`tests/ui_support.py` 及其调用方迁到真正的 Electron，才删除 Qt 主机、前端 fallback 和 PySide6/qasync。然后按 V1.2 从 Main/Harness 接入六入口、实际 Driver、独立授权和可对账启动回执，连通 Fusion Drive 和恢复，再关闭历史失败。三真实后端仍未调用，Token 消耗 0；不动真实设置、会话、Git 历史，未推送、未发布。
+
 - 2026-12-03（`newgate`，**前端验收宿主已迁移；Qt 源码和 S5 生产接线仍待完成**）：用户确认「历史清空」指关闭 267 项历史测试失败，不动 Git 历史或会话。`frontend/scripts/` 的模拟桥改用命名 preload 命令和事件订阅，CDP 验收连接本次启动的锁定版本 Electron，而非系统浏览器。正式包不包含 `desktop/ui/tests/renderer.ts`。托管 `s_yl_ekr`：181 个前端单测、真实 Electron 窗口的慢首帧／输入／动画／关闭范围，以及实时页面检查通过；`4639iaot` 设计页及连接页通过；`xqoowz7m` CI 入口、打包与管道定向 24 项全过。这三次清理 `done`；初次 Edge 尝试 `pjplg_kq` 因 Edge 更新器锁文件而清理 `blocked`，不扫描或处理那个旧目录。
   - **下一步**：把 `tests/e2e_support.py` 及原生操作、媒体与 Qt 专属窗口断言迁入 Electron 并清除 Qt 主机、桥和依赖；完成 V1.2 生产接线，逐项关闭旧合同失败。通过后在托管合成项目中，用实际目录确认 Devin SWE-2.1、GPT 订阅 Terra 6.1 和正式 DeepSeek API，不替换为别的模型，验证 Harness、Fusion、Fusion Drive。真实调用总预算 500,000,000 Token；本轮未发起模型推理、未读取模型凭据。最终全量和安装包 G9 都须重跑；未推送、未发布、未删除用户原有文件。
 
