@@ -224,6 +224,10 @@ def _ready_index(root: Path) -> io.Index | None:
     io.reject_link(root)
     if not root.exists():
         return None
+    locator = root / INDEX_NAME
+    io.reject_link(locator)
+    if not locator.exists() and not any(_manifest_names(root)):
+        return None
     index = _index(root)
     version = index.query("PRAGMA user_version")[0]["user_version"]
     if version == 0:
@@ -315,13 +319,21 @@ def _index_dumps(db, root: Path, sid: str, manifest: Mapping) -> None:
                     (sid, record_id, entry["gen"], entry["backend"], entry["iid"], relative, positions[record_id]))
 
 
+def _manifest_names(root: Path) -> Iterable[str]:
+    """Find real manifests without creating an index for an unused root."""
+
+    for entry in root.iterdir():
+        if SID.fullmatch(entry.name) and not io.is_link(entry) and (entry / "manifest.json").is_file():
+            yield entry.name
+
+
 def _rebuild_rows(db: sqlite3.Connection, root: Path, sids: Iterable[str] | None) -> int:
     """Rebuild inside the same writer transaction that publishes index readiness."""
 
     if sids is None:
         db.execute("DELETE FROM identities")
         db.execute("DELETE FROM locations")
-        sids_to_rebuild = (entry.name for entry in root.iterdir() if not io.is_link(entry))
+        sids_to_rebuild = _manifest_names(root)
     else:
         sids_to_rebuild = sids
     names = sorted({sid for sid in sids_to_rebuild if SID.fullmatch(sid or "")})

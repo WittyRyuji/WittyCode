@@ -164,19 +164,17 @@ def test_chat_replay_does_not_reemit_unparseable_tool_arguments(arguments):
 
 def test_goal_does_not_declare_success_when_stop_hook_rejects_it(tmp_path):
     async def go():
-        from desktop.core.connections import ConnectionError
+        from desktop.core.connections import ConnectionError, ConnectionStore
         from tests.app_support import ready_core
         from tests.test_app_usage_models import new
         from tests.fakes import until
-        class Hooks:
-            def active(self, *args): return []
-            def mcp_commands(self, project): return []
+        class Hooks(ConnectionStore):
             async def hooks(self, event, *args):
                 if event == "Stop": raise ConnectionError("blocked")
                 return ""
         core, plan, events, _, engine = await ready_core(tmp_path)
         cid = await new(core, events, tmp_path)
-        engine.connections = Hooks()
+        engine.connections = Hooks(tmp_path / "connections.json")
         ctl = core._by_cid[cid].controller
         try:
             plan.script(say("Verified.\nGOAL: DONE"))

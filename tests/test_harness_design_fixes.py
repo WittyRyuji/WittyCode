@@ -142,16 +142,15 @@ def test_mcp_tool_names_cannot_collide(left, right):
 
 def test_stop_hook_failure_does_not_fail_completed_turn(tmp_path):
     async def go():
-        from desktop.core.connections import ConnectionError
-        class Hooks:
-            def active(self, *args): return []
-            def mcp_commands(self, project): return []
+        from desktop.core.connections import ConnectionError, ConnectionStore
+        class Hooks(ConnectionStore):
             async def hooks(self, event, *args):
                 if event == "Stop": raise ConnectionError("blocked")
                 return ""
         with FakeResponses() as fake:
             fake.script(say("done"))
-            engine = make_engine(tmp_path, fake); engine.connections = Hooks()
+            engine = make_engine(tmp_path, fake)
+            engine.connections = Hooks(tmp_path / "connections.json")
             ctl = await engine.open_new(tmp_path, model="gpt-6.1-sol")
             try:
                 ctl.send_prompt("go"); await finish_turn(ctl)
