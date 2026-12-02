@@ -11,14 +11,15 @@
 from __future__ import annotations
 
 import base64
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any, Never
 
 from desktop.app_core import AppError
+from desktop.core.files import InlineVideoSource
 from desktop.core.prompt.attachment import Attachment, Thumbnail
 from desktop.ui import pictures
-from desktop.core.files import InlineVideoSource
 from desktop.ui.service import Service
+from desktop.ui.video_files import VideoFiles
 
 
 class ElectronPlatform:
@@ -29,6 +30,19 @@ class ElectronPlatform:
 
         self._wire = service
         self._pdf: Any = None
+        self.video_files = VideoFiles()
+
+    def with_media_reads(
+        self, core_call: Callable[[str, dict[str, Any]], Awaitable[Any]]
+    ) -> Callable[[str, dict[str, Any]], Awaitable[Any]]:
+        """Add host-only transport commands without widening the renderer allowlist."""
+
+        async def call(method: str, params: dict[str, Any]) -> Any:
+            if method in ("media.describe", "media.read"):
+                return await self.video_files.call(method, params)
+            return await core_call(method, params)
+
+        return call
 
     async def pick_folder(self, start: str) -> str | None:
         """Ask the native host for a project folder."""
@@ -139,28 +153,31 @@ class ElectronPlatform:
         return self._pdf_reader().page_image(path, page, width)
 
     async def video_poster(self, path: InlineVideoSource, width: int) -> dict[str, Any]:
-        """Fail explicitly while the Electron video backend is not wired."""
+        """Lend a short-lived source for a single silent frame."""
 
-        raise AppError("当前 Electron 候选尚不支持视频预览。")
+        return self.video_files.open(path, poster=True)
 
     async def video_open(
         self, path: str, width: int, publish: Callable[[dict[str, Any]], None]
     ) -> dict[str, Any]:
-        """Do not silently fall back to a Qt video window."""
+        """Give Chromium a private URL bound to the core's interactive lease."""
 
-        raise AppError("当前 Electron 候选尚不支持视频预览。")
+        return self.video_files.open(path)
 
     def video_control(self, action: str, params: dict[str, Any]) -> None:
-        """Report that there is no interactive player in this host yet."""
+        """Leave native media controls with the owning Chromium element."""
 
-        raise AppError("当前没有视频预览。")
+        raise AppError("视频播放控制由桌面播放器处理。")
 
     def video_close(self) -> None:
-        """Honor the core's unconditional cleanup with no player allocated."""
+        """Revoke the core's current interactive video lease."""
+
+        self.video_files.close_player()
 
     def close(self) -> None:
-        """Release any lazily loaded document resources after core shutdown."""
+        """Release video descriptors and document resources after core shutdown."""
 
+        self.video_files.close()
         if self._pdf is not None:
             self._pdf.close()
             self._pdf = None

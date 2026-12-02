@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Play } from "lucide-react";
 import { messageOf } from "../../lib/errors";
 import { INLINE_IMAGE_DATA } from "../../lib/inlineMedia";
+import { prepareVideo } from "../../lib/nativeVideo";
 import { useStore } from "../../store";
 import { MediaPreview, videoWidth, VIDEO_FRAME } from "../MediaPreview";
 import { useImageMenu } from "../ImageMenu";
@@ -17,12 +18,13 @@ function dataBytes(url: string): number {
   return Math.floor(b64.length / 4) * 3 - (b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0);
 }
 
-function useVisibleMedia<T>(load: (node: HTMLSpanElement) => Promise<T>, serial = false) {
+function useVisibleMedia<T>(load: (node: HTMLSpanElement, signal: AbortSignal) => Promise<T>, serial = false) {
   const box = useRef<HTMLSpanElement>(null);
   const [result, setResult] = useState<{ data: T } | { error: string }>();
   useEffect(() => {
     const node = box.current;
     if (!node) return;
+    const scope = new AbortController();
     let current = true, visible = false, queued = false, started = false;
     const request = async () => {
       queued = false;
@@ -30,7 +32,7 @@ function useVisibleMedia<T>(load: (node: HTMLSpanElement) => Promise<T>, serial 
       started = true;
       watcher.disconnect();
       try {
-        const data = await load(node);
+        const data = await load(node, scope.signal);
         if (current) setResult({ data });
       } catch (error) {
         if (current) setResult({ error: messageOf(error) });
@@ -45,7 +47,7 @@ function useVisibleMedia<T>(load: (node: HTMLSpanElement) => Promise<T>, serial 
       else void request();
     });
     watcher.observe(node);
-    return () => { current = false; watcher.disconnect(); };
+    return () => { current = false; scope.abort(); watcher.disconnect(); };
   }, [load, serial]);
   return { box, result, setResult };
 }
@@ -87,8 +89,10 @@ export function InlinePicture({ sessionId, path, label }: Props) {
 
 export function InlineVideo({ sessionId, path, label }: Props) {
   const read = useStore((s) => s.inlineVideoPoster);
-  const load = useCallback(async (node: HTMLSpanElement) => {
-    const poster = await read(sessionId, path, videoWidth(node));
+  const load = useCallback(async (node: HTMLSpanElement, signal: AbortSignal) => {
+    const width = videoWidth(node);
+    const opened = await read(sessionId, path, width);
+    const poster = "source" in opened ? (await prepareVideo(opened.source, width, { signal, poster: true })).info : opened;
     if (!poster.frame.startsWith(VIDEO_FRAME)) throw new Error("这个视频不能在正文中预览。");
     return poster;
   }, [read, sessionId, path]);

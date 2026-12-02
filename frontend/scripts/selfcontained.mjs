@@ -2,7 +2,7 @@
 
 /** The Content-Security-Policy the production build must carry (vite.config.ts writes it). */
 export const EXPECTED_CSP =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'";
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data: witty-media://video; connect-src 'none'; base-uri 'none'; form-action 'none'";
 
 const inline = (value) => value === "" || value.startsWith("data:") || value.startsWith("#");
 

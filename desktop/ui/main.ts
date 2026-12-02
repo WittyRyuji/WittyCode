@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { commands } from "./commands";
 import { nativeActions } from "./nativeActions";
 import { ServiceClient } from "./serviceClient";
+import { installVideoProtocol } from "./videoProtocol";
 
 // Resolve the checked-in desktop icon from the compiled host, not from the page or working directory.
 const WINDOW_ICON = app.isPackaged ? resolve(process.resourcesPath, "../WittyCode.ico")
@@ -45,6 +46,7 @@ export function desktopWindow(pageFile: string, preload: string, child: ChildPro
     if (!contents.isDestroyed() && contents.getURL() === page) contents.send("witty:event", name, payload);
   };
   const service = new ServiceClient(child, publish, text => publish("host.disconnected", { text }), nativeActions(win, publish));
+  const removeVideo = installVideoProtocol(contents.session, service);
   let closed = false;
   let closeRequested = false;
   const windowCommand = (name: string): unknown => {
@@ -82,6 +84,7 @@ export function desktopWindow(pageFile: string, preload: string, child: ChildPro
   win.on("unmaximize", windowState);
   const ended = new Promise<void>(resolve => child.once("close", () => { closed = true; resolve(); }));
   const finished = new Promise<void>(resolve => win.once("closed", () => {
+    removeVideo();
     service.close();
     const timer = closed ? undefined : setTimeout(() => {
       if (child.pid && child.exitCode === null && child.signalCode === null && process.platform === "win32") {

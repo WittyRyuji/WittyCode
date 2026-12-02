@@ -32,9 +32,11 @@ const runJS = <T>(win: BrowserWindow, js: string): Promise<T> => win.webContents
 const visible = (win: BrowserWindow, selector: string) => runJS<boolean>(win,
   `!!document.querySelector(${JSON.stringify(selector)})?.getClientRects().length`);
 
-async function click(win: BrowserWindow, selector: string) {
+async function click(win: BrowserWindow, selector: string, text?: string) {
   const { x, y } = await runJS<{ x: number; y: number }>(win, `(() => {
-    const node = document.querySelector(${JSON.stringify(selector)});
+    const node = [...document.querySelectorAll(${JSON.stringify(selector)})].find(
+      node => ${text === undefined ? "true" : `node.textContent === ${JSON.stringify(text)}`});
+    if (!node) throw new Error('No matching control to click');
     node.scrollIntoView({block:'center'});
     const r = node.getBoundingClientRect();
     return {x: Math.round(r.x + r.width/2), y: Math.round(r.y + r.height/2)};
@@ -210,12 +212,43 @@ async function main() {
     assert(await visible(win, ".transcript .text.streaming"), "marked reply must still be streaming");
     await writeFile(join(fixture, "continue-stream"), "");
     await waitFor(() => runJS<boolean>(win, "document.querySelector('.st-left')?.textContent.includes('就绪')"), "first reply settled");
-    await waitFor(() => visible(win, ".transcript .pathref"), "assistant file reference");
-    await click(win, ".transcript .pathref");
+    const guide = ".transcript > .turn:last-child .pathref";
+    await waitFor(() => visible(win, guide), "assistant file reference");
+    await click(win, guide, "notes/guide.txt");
     await waitFor(() => runJS<boolean>(win,
       "document.querySelector('.filepanel .fp-text')?.textContent.includes('synthetic file opened by Electron')"), "file rendered in sidebar");
     facts.file_read = true;
     console.log("Stream and file read checked", facts.stream_ms);
+    await click(win, "[aria-label='关闭文件面板']");
+
+    await runJS(win, "document.querySelector('.inline-video')?.scrollIntoView({block:'center'})");
+    await waitFor(() => runJS<boolean>(win, `document.querySelector('.inline-video img')?.naturalWidth === 96 ||
+      !!document.querySelector('.inline-video .inline-media-error')`), "inline video poster decoded");
+    assert.equal(await runJS(win, "document.querySelector('.inline-video .inline-media-error')?.textContent ?? ''"), "");
+    assert.equal(await runJS(win, "document.querySelector('.inline-video video')"), null);
+    assert.equal(await runJS(win, "Object.keys(window.wittycode.commands).some(name => name.startsWith('media.'))"), false);
+    await click(win, ".inline-video .fp-video-mute");
+    await click(win, ".inline-video .fp-video-play");
+    await waitFor(() => runJS<boolean>(win, "document.querySelector('.inline-video video')?.currentTime > 0.1"), "inline MP4 played");
+    await click(win, ".inline-video .fp-video-play[aria-label='暂停']");
+    await waitFor(() => runJS<boolean>(win, "document.querySelector('.inline-video video')?.paused"), "inline MP4 paused");
+    await screenshot("electron-inline-video.png");
+    await click(win, ".transcript code.pathref", "colors.mp4");
+    await waitFor(() => runJS<boolean>(win, "document.querySelector('.filepanel video')?.videoWidth === 96"), "side MP4 decoded");
+    assert.equal(await runJS(win, "document.querySelector('.inline-video video')"), null);
+    const seek = await runJS<{ x: number; y: number }>(win, `(() => {
+      const rect = document.querySelector('.filepanel .fp-video-time').getBoundingClientRect();
+      return { x: Math.round(rect.left + rect.width * 0.8), y: Math.round(rect.top + rect.height / 2) };
+    })()`);
+    win.webContents.sendInputEvent({ type: "mouseDown", ...seek, button: "left", clickCount: 1 });
+    win.webContents.sendInputEvent({ type: "mouseUp", ...seek, button: "left", clickCount: 1 });
+    await waitFor(() => runJS<boolean>(win, `(() => {
+      const video = document.querySelector('.filepanel video'); return video?.paused && !video.seeking && video.currentTime > 1.2;
+    })()`), "side MP4 sought while paused");
+    await screenshot("electron-side-video.png");
+    await click(win, "[aria-label='关闭文件面板']");
+    await waitFor(() => runJS<boolean>(win, "!document.querySelector('video')"), "video closed");
+    facts.native_video = { poster: true, play: true, pause: true, seek: true, replacement: true };
 
     await send(win, "start work and stop");
     await waitFor(() => runJS<boolean>(win, "document.querySelector('.transcript')?.textContent.includes('cancel this reply')"), "active second turn streamed");

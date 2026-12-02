@@ -101,7 +101,7 @@
 .inline-gif-toggle:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .inline-video .fp-media { border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
 .inline-video .fp-video-stage { flex: none; padding: 0; grid-template: auto / minmax(0, 1fr); }
-.inline-video .fp-video-stage img { width: auto; height: auto; max-width: 100%; max-height: 380px; }
+.inline-video .fp-video-stage :is(img, video) { width: auto; height: auto; max-width: 100%; max-height: 380px; }
 .text.streaming > :last-child::after { content: ""; display: inline-block; width: 0.55em; height: 1em; margin-left: 2px; vertical-align: text-bottom; background: var(--ink); animation: blink 1s steps(2, start) infinite; }
 
 .codeblock { border: 1px solid var(--line-strong); background: var(--code-bg); margin: 0.8em 0; overflow: hidden; }

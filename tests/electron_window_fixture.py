@@ -16,6 +16,7 @@ import os
 import sys
 import time
 from pathlib import Path
+from shutil import copyfile
 from typing import Any
 
 from desktop.app_core import error_text
@@ -41,6 +42,8 @@ async def _run(root: Path, *, review: bool = False) -> None:
     project = root / "proj"
     (project / "notes").mkdir()
     (project / "notes/guide.txt").write_text("synthetic file opened by Electron", encoding="utf-8")
+    # Synthetic H.264 color bars and a 440 Hz AAC track; no source media is required.
+    copyfile(Path(__file__).resolve().parents[1] / "fixtures/video-colors.mp4", project / "colors.mp4")
     core.settings.chatgpt_welcomed = True
     core.platform = platform
     save_conversation(engine, project, "history", "分页示例")
@@ -59,7 +62,7 @@ async def _run(root: Path, *, review: bool = False) -> None:
     engine.sessions.save(stored)
 
     marker = "window-stream-marker"
-    events = say(marker + " · `notes/guide.txt`", chunks=1)
+    events = say(marker + " · `notes/guide.txt`\n\n![Synthetic movie](colors.mp4)\n\n`colors.mp4`", chunks=1)
     if review:
         reply = say(
             "这是本地合成回复，不会联网请求模型。点击 `notes/guide.txt` 可打开侧栏文件，"
@@ -107,7 +110,7 @@ async def _run(root: Path, *, review: bool = False) -> None:
 
     core.emit = emit
     try:
-        await wire.serve(source, dispatch, error_text)
+        await wire.serve(source, platform.with_media_reads(dispatch), error_text)
     finally:
         if release_task is not None:
             release_task.cancel()

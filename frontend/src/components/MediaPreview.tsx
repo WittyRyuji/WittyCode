@@ -1,14 +1,27 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Loader2, Pause, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
 import { messageOf } from "../lib/errors";
+import { prepareVideo, type NativeVideo } from "../lib/nativeVideo";
 import type { VideoCommand, VideoInfo, VideoState } from "../protocol";
 import { useStore } from "../store";
 
 let nextToken = 0;
 export const VIDEO_FRAME = "data:image/jpeg;base64,";
 type LocalCommand = VideoCommand extends infer V ? V extends VideoCommand ? Omit<V, "id" | "token"> : never : never;
-type Lease = { token: string; unsubscribe: () => void };
+type Lease = { token: string; unsubscribe: () => void; native?: NativeVideo };
 const idle = (): VideoState => ({ position: 0, playing: false, ended: false });
+
+async function nativeControl(video: HTMLVideoElement, command: LocalCommand): Promise<void> {
+  if (command.action === "play") {
+    if (video.ended) video.currentTime = 0;
+    await video.play();
+  } else if (command.action === "pause") video.pause();
+  else if (command.action === "seek") video.currentTime = Math.min(command.position / 1000, video.duration);
+  else if (command.action === "volume") {
+    video.volume = command.volume;
+    video.muted = command.muted;
+  }
+}
 
 export function videoWidth(node: HTMLElement | null): number {
   return Math.min(1280, Math.max(240, Math.round((node?.clientWidth ?? 640) * window.devicePixelRatio)));
@@ -33,6 +46,7 @@ export function MediaPreview({ sessionId, fileRef, size, label, poster, renderEr
   const [opening, setOpening] = useState(false);
   const [released, setReleased] = useState(false);
   const [liveInfo, setInfo] = useState<VideoInfo | null>(null);
+  const [native, setNative] = useState<HTMLVideoElement | null>(null);
   const [state, setState] = useState<VideoState>(idle);
   const [volume, setVolume] = useState(0.7);
   const [muted, setMuted] = useState(false);
@@ -44,6 +58,7 @@ export function MediaPreview({ sessionId, fileRef, size, label, poster, renderEr
     active.current = null;
     if (!lease) return;
     lease.unsubscribe();
+    lease.native?.close();
     if (close) void fileVideo({ action: "close", id: sessionId, token: lease.token }).catch(() => {});
   }, [fileVideo, sessionId]);
 
@@ -57,6 +72,7 @@ export function MediaPreview({ sessionId, fileRef, size, label, poster, renderEr
       dragging.current = false;
       setScrub(null);
       setInfo(null);
+      setNative(null);
       setOpening(false);
     };
     const fail = (message: string) => {
@@ -81,10 +97,35 @@ export function MediaPreview({ sessionId, fileRef, size, label, poster, renderEr
       if (error) { fail(error); return; }
       setState((s) => ({ position, playing, ended, url: url?.startsWith(VIDEO_FRAME) ? url : s.url }));
     });
-    active.current = { token, unsubscribe };
+    const abort = new AbortController();
+    const lease: Lease = { token, unsubscribe: () => { abort.abort(); unsubscribe(); } };
+    active.current = lease;
     const width = videoWidth(area.current);
     void fileVideo({ action: "open", id: sessionId, token, path: fileRef, width, ...(inline ? { inline } : {}) }).then(async (result) => {
-      if (active.current?.token !== token) return;
+      if (active.current !== lease) return;
+      if (result && "source" in result) {
+        const prepared = await prepareVideo(result.source, width, { signal: abort.signal });
+        if (active.current !== lease) { prepared.close(); return; }
+        lease.native = prepared;
+        const video = prepared.element;
+        video.volume = audio?.volume ?? 0.7;
+        video.muted = audio?.muted ?? false;
+        const sync = () => {
+          if (active.current !== lease) return;
+          setState({ position: Math.round(video.currentTime * 1000), playing: !video.paused && !video.ended, ended: video.ended });
+        };
+        for (const event of ["timeupdate", "seeking", "seeked", "playing", "pause", "ended"]) {
+          video.addEventListener(event, sync, { signal: abort.signal });
+        }
+        video.addEventListener("error", () => {
+          if (active.current === lease) fail("这个视频无法继续预览：用默认程序打开。");
+        }, { signal: abort.signal });
+        setNative(video);
+        setInfo(prepared.info);
+        if (first) await nativeControl(video, first);
+        if (active.current === lease) setOpening(false);
+        return;
+      }
       if (!result?.frame.startsWith(VIDEO_FRAME)) { fail("这个视频不能预览。"); return; }
       setInfo(result);
       setState((s) => ({ ...s, url: s.url ?? result.frame }));
@@ -104,12 +145,17 @@ export function MediaPreview({ sessionId, fileRef, size, label, poster, renderEr
   }, [inline, open, retire]);
 
   const control = (command: LocalCommand) => {
-    const token = active.current?.token;
-    if (!token) return;
-    void fileVideo({ ...command, id: sessionId, token }).catch((error) => {
-      if (active.current?.token === token) setState((s) => ({ ...s, error: messageOf(error) }));
+    const lease = active.current;
+    if (!lease) return;
+    const result = lease.native ? nativeControl(lease.native.element, command)
+      : fileVideo({ ...command, id: sessionId, token: lease.token });
+    void result.catch((error) => {
+      if (active.current === lease) setState((s) => ({ ...s, error: messageOf(error) }));
     });
   };
+  const stage = useCallback((node: HTMLSpanElement | null) => {
+    if (native && node) node.append(native);
+  }, [native]);
   const perform = (command: LocalCommand) => {
     if (opening) return;
     if (inline && !active.current) open(command, muted || volume !== 0.7 ? { muted, volume } : undefined);
@@ -129,10 +175,10 @@ export function MediaPreview({ sessionId, fileRef, size, label, poster, renderEr
     {inline && state.error && renderError(state.error)}
     {released ? <span className="fp-state"><button type="button" className="btn small" onClick={() => open()}>重新加载视频</button></span> :
       !inline && state.error ? renderError(state.error) : !info ? <span className="fp-state"><Loader2 size={15} className="spin" /> 正在读取视频…</span> : <>
-      <span className="fp-video-stage" tabIndex={0} aria-label="视频画面，空格播放或暂停" onKeyDown={(e) => {
+      <span ref={stage} className="fp-video-stage" tabIndex={0} aria-label="视频画面，空格播放或暂停" onKeyDown={(e) => {
         if (e.key === " " && !e.repeat) { e.preventDefault(); e.stopPropagation(); toggle(); }
       }}>
-        <img src={state.url ?? info.frame} width={info.width} height={info.height} alt={label ?? "视频画面"} draggable={false} />
+        {!native && <img src={state.url ?? info.frame} width={info.width} height={info.height} alt={label ?? "视频画面"} draggable={false} />}
       </span>
       <span className="fp-video-controls" role="group" aria-label="视频播放控制">
         <button type="button" className="btn small fp-video-play" aria-label={playbackLabel} title={playbackLabel} aria-disabled={opening} onClick={toggle}>

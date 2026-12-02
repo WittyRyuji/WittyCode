@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { ApiProvider, AttachmentView, Engine, FileView, MemoryState, ModelChoice, ProviderDraft, Session, SessionSettings, SkillItem, SwitchBlock, Turn } from "./types";
-import type { FollowUp, FusionSettingKey, HandoffChoice, InlineImageInfo, QuestionAnswer, SavedRow, SettingValue, SoundKey, SoundKind, VideoCommand, VideoInfo, VideoUpdate } from "./protocol";
+import type { FollowUp, FusionSettingKey, HandoffChoice, InlineImageInfo, QuestionAnswer, SavedRow, SettingValue, SoundKey, SoundKind, VideoCommand, VideoOpen, VideoUpdate } from "./protocol";
 import {
   API_PROVIDERS,
   CHATGPT_ACCOUNT,
@@ -177,8 +177,8 @@ export interface Store extends LiveData {
   /** Preview data as a `data:` URI; null on failure unless the caller wants the bridge's error. */
   filePage: (ref: string, page: number, width: number, reportError?: boolean) => Promise<string | null>;
   inlineImage: (sessionId: string, path: string) => Promise<InlineImageInfo>;
-  inlineVideoPoster: (sessionId: string, path: string, width: number) => Promise<VideoInfo>;
-  fileVideo: (command: VideoCommand) => Promise<VideoInfo | null>;
+  inlineVideoPoster: (sessionId: string, path: string, width: number) => Promise<VideoOpen>;
+  fileVideo: (command: VideoCommand) => Promise<VideoOpen | null>;
   watchVideo: (token: string, receive: (event: VideoUpdate) => void) => () => void;
   closeFile: () => void;
   copyPath: (ref: string) => void;

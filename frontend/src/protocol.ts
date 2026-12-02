@@ -350,6 +350,7 @@ export interface VideoInfo {
   seekable: boolean;
   frame: string;
 }
+export type VideoOpen = VideoInfo | { source: string };
 export interface VideoState {
   position: number;
   playing: boolean;
@@ -472,9 +473,9 @@ export interface Calls {
   /** An assistant embed, constrained to the project belonging to this conversation. */
   "files.inlineImage": { params: { id: string; path: string }; result: InlineImageInfo };
   /** Get a silent first frame without acquiring the shared playback lease. */
-  "files.inlineVideoPoster": { params: { id: string; path: string; width: number }; result: VideoInfo };
-  /** Open a local video paused on its first JPEG; the token identifies this mount and guards subsequent controls. */
-  "files.video": { params: VideoCommand; result: VideoInfo | null };
+  "files.inlineVideoPoster": { params: { id: string; path: string; width: number }; result: VideoOpen };
+  /** Open a local video paused; the token identifies this mount and guards closure or replacement. */
+  "files.video": { params: VideoCommand; result: VideoOpen | null };
   /** open it outside the window: `default` program (a program or script is only shown in its folder: `shown`, `message`),
    *  the system's `choose` dialog, or `reveal` in its folder */
   "files.open": { params: { id: string; path: string; how: "default" | "choose" | "reveal" }; result: { ok: boolean; shown?: boolean; message?: string } };

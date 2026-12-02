@@ -292,7 +292,7 @@ def inline_image(
 
 
 class InlineVideoSource(str):
-    """A display path compatible with the platform bridge, plus the already verified open file for Qt.
+    """A display path and the already verified open video descriptor.
 
     The decoder must use ``file`` and never reopen the path (which could have been swapped since validation).
     """
@@ -307,7 +307,7 @@ class InlineVideoSource(str):
 def open_inline_video(raw: str, project: str | Path) -> InlineVideoSource:
     path, source = _open_inline(raw, project, INLINE_VIDEOS, INLINE_VIDEO_BYTES)
     try:
-        # Keep the Python buffer untouched: Qt will use a duplicate of this descriptor and its offset.
+        # Keep the Python buffer untouched; the platform may duplicate this descriptor.
         fd = source.fileno()
         header = os.read(fd, 12)
         if path.suffix.lower() in (".webm", ".mkv"):
