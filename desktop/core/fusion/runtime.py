@@ -1884,7 +1884,7 @@ class FusionRuntime:
                 + "\n".join(hint(reference) for reference in logs))
 
     async def _evidence(self, child: HarnessSession, *, start: int | None = None) -> tuple[str, list[str]]:
-        items = child.saved.items[child._turn_start if start is None else start:]
+        items = child.saved.items[child.execution_log_start if start is None else start:]
         calls = {item.get("call_id"): str(item.get("name") or "tool") for item in items if item.get("type") == "function_call"}
         refs = list(dict.fromkeys(item.get("wc_output_ref") for item in items
                                  if item.get("type") == "function_call_output" and item.get("wc_output_ref")))
@@ -3073,7 +3073,7 @@ class FusionRuntime:
             self.parent._fusion_expert_started(parent_turn, expert.label)
             clock = asyncio.get_running_loop().time
             deadline = clock() + seconds
-            evidence_start = child._turn_start
+            evidence_start = child.execution_log_start
             final_texts: list[str] = []
             while True:
                 execution = child.execution
@@ -3089,13 +3089,10 @@ class FusionRuntime:
                     outcome = Outcome(f"Observer report ({fact.kind}): {fact.detail}\n"
                                       "The expert is paused; the main agent decides whether to continue with resume, reassign the work, or take it over.", True)
                     return outcome
-                expert_turn = child.saved.turns[-1] if child.saved.turns else None
-                if brief is not None and expert_turn is not None and expert_turn.start != child._turn_start:
-                    expert_turn = None  # An early failure may discard the current turn, but not the previous one.
-                finished = expert_turn is not None and expert_turn.status == "done" and not child.stop_hook_blocked
+                facts = child.execution_facts(execution)
+                finished, end, limit = facts.committed, facts.end, facts.step_limit
                 needs_report = (finished and reporting is not None and reporting.accepted is None
                                 and not reporting.followed_up and case['paused'] != 'missing evidence')
-                end, limit = child.last_turn_end, child._fusion_step_limit
                 if case is not None and (any(recovery.pending_permissions(case)) or
                                          self.defer_external(plan_key, scope, child._recovery_delay)):
                     budget_stop = 'waiting for tool authorization' if any(recovery.pending_permissions(case)) else 'scheduled retry'
@@ -3124,7 +3121,7 @@ class FusionRuntime:
                     self._checkpoint()
                     if check is not None:
                         cut_short = end is not None and end.reason == "incomplete" and end.detail == "max_output_tokens"
-                        check.reason = child.check_retry_reason or ("incomplete run" if cut_short else "")
+                        check.reason = facts.retry_reason or ("incomplete run" if cut_short else "")
                     outcome = Outcome("The expert did not complete normally. Inspect its run and workspace before retrying.", True)
                     return outcome
                 if text := self._final_text(child):

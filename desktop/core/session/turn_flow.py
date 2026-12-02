@@ -17,6 +17,7 @@ import threading
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
 from functools import partial
 from typing import Any
 from desktop.core.prompt.attachment import DEFAULT_PROMPT, Attachment
@@ -55,6 +56,16 @@ STOP_NOTES = {
     "content_filter": "回答被内容过滤停止了。",
     "empty_response": "模型连续两次没有给出文字或工具调用，本轮未完成；可以换模型或回复「继续」。",
 }
+
+
+@dataclass(frozen=True, slots=True)
+class ExecutionFacts:
+    """A settled Session checkpoint and runtime facts for the caller to interpret."""
+
+    committed: bool
+    end: TurnEnd | None
+    step_limit: int | None
+    retry_reason: str
 
 
 class SessionTurns:
@@ -718,6 +729,22 @@ class SessionTurns:
         """Return the latest submitted turn's execution handle, not a compaction task."""
 
         return self._turn_task if isinstance(self._turn_task, RunHandle) else None
+
+    @property
+    def execution_log_start(self) -> int:
+        """Return the history boundary for the currently accepted attempt."""
+
+        return self._turn_start
+
+    def execution_facts(self, handle: RunHandle[None]) -> ExecutionFacts:
+        """Expose only the settled checkpoint for the requested attempt, not a prior turn."""
+
+        if self.execution is not handle or not handle.done():
+            raise ValueError("Execution has not settled in this session")
+        record = self.saved.turns[-1] if self.saved.turns else None
+        committed = (record is not None and record.start == self._turn_start
+                     and record.status == "done" and not self.stop_hook_blocked and not self._save_failed)
+        return ExecutionFacts(committed, self.last_turn_end, self._fusion_step_limit, self.check_retry_reason)
 
     async def interrupt(self) -> None:
         turn, task = self._turn, self._turn_task

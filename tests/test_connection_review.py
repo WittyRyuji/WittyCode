@@ -18,7 +18,9 @@ def test_a_factory_turn_that_changes_model_does_not_invent_one_models_share(tmp_
         controller = await engine.open_new(project, model="demo-model")
         try:
             controller.send_prompt("[hold] wait")
-            await until(lambda: not controller._tasks)
+            turn = controller.transcript.active_turn
+            await until(lambda: controller.prompt_submitted(turn))
+            assert controller.execution is not None and not controller.execution.done()
             controller._notification("droid.session_notification", {"sessionId": controller.session_id, "notification": {"type": "settings_updated", "settings": {"modelId": "fallback-model"}}})
             used = {"inputTokens": 100, "outputTokens": 10, "cacheReadTokens": 0}
             controller._notification("droid.session_notification", {"sessionId": controller.session_id, "notification": {"type": "agent_turn_completed", "reason": "completed", "tokenUsage": used, "cumulativeTokenUsage": used}})

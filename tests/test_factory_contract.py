@@ -197,7 +197,9 @@ def test_an_unconfirmed_stop_cannot_make_the_connection_ready_again(tmp_path, mo
         controller = await engine.open_new(project, model="demo-model")
         try:
             assert controller.send_prompt("[hold] wait")
-            await until(lambda: not controller._tasks)
+            turn = controller.transcript.active_turn
+            await until(lambda: controller.prompt_submitted(turn))
+            assert controller.execution is not None and not controller.execution.done()
             request = controller._client.request
             async def fail_stop(method, params, **kwargs):
                 if method == "droid.interrupt_session":

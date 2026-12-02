@@ -22,6 +22,7 @@ from desktop.core.session.state import SessionState
 from desktop.core.transcript import NoticeBlock, Turn, TurnStatus
 from tests.devin_support import make_engine
 from tests.fakes import until
+from tests.fusion_acp_support import make_guarded_engine
 from tests.test_factory import engine_for
 
 
@@ -53,6 +54,29 @@ def test_factory_handle_does_not_settle_on_submission_receipt(tmp_path) -> None:
             assert session.execution is not handle
             assert await session.execution.wait() == (0, "done")
             assert await handle.wait() == (2, "interrupted")
+        finally:
+            await engine.close_all()
+
+    asyncio.run(scenario())
+
+
+def test_devin_rating_uses_a_separate_guarded_process_with_no_tools(tmp_path) -> None:
+    """Run through the actual ACP client and guard bridge with a local synthetic peer."""
+
+    async def scenario() -> None:
+        """Confirm rating did not run as a second prompt in the writable native session."""
+
+        rig = make_guarded_engine(tmp_path)
+        engine = rig.engine
+        session = await engine.open_new(tmp_path, model="swe-2-high")
+        try:
+            assert session.send_prompt("Rate this inventory response.")
+            assert await session.execution.wait() == (0, "done")
+            turn = session.transcript.turns[-1]
+            await until(lambda: any("参考评分：目标完成 8/10" in note for note in _notes(turn)), timeout=12)
+            assert len(rig.requests("session/prompt")) == 1
+            assert len(rig.clients) == 2 and not rig.clients[-1].running
+            assert text_of(turn).startswith("echo:") and turn.status is TurnStatus.DONE
         finally:
             await engine.close_all()
 

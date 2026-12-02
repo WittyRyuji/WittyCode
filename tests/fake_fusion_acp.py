@@ -105,7 +105,12 @@ class GuardedFake(Fake):
             current = text.rsplit("Current request:\n", 1)[-1]
             match = re.search(r"\[fusion-([a-z-]+)\]", current)
             summary = "--agent-type" in sys.argv and sys.argv[sys.argv.index("--agent-type") + 1] == "summarizer"
-            assert summary == ("Do not call any tools. Return only the summary." in text)
+            advisory = summary and text.startswith("Assess the finished deliverable")
+            assert summary == (advisory or "Do not call any tools. Return only the summary." in text)
+            if advisory:
+                assert (await self.mcp(sid, "tools/list", {}))["result"]["tools"] == []
+                code, result = await self.run_hook(sid, "PreToolUse", tool_name=PREFIX + "read_file", tool_input={})
+                assert code == 2 and result["decision"] == "block"
             title = summary and text.startswith((FIRST_SYSTEM, SYSTEM))
             if title:
                 code, result = await self.run_hook(sid, "PreToolUse", tool_name=PREFIX + "read_file", tool_input={})
@@ -263,6 +268,8 @@ class GuardedFake(Fake):
                     await self.approve_tool(sid, PREFIX + tool, arguments)
                 result = await self.mcp(sid, "tools/call", {"name": tool, "arguments": arguments})
                 answer = json.dumps(result)
+            elif advisory:
+                answer = json.dumps({"goal": 8, "evidence": 0, "citations": [], "reason": "No tool evidence."})
             elif title:
                 answer = "库存事务与去重"
             else:
