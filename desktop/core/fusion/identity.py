@@ -57,47 +57,11 @@ ALLOCATION = f"""Before delegating writes, freeze one item per workstream in sub
 - V3 exception to the sampling guidance above: if all frozen items seat L3 and there are no risk signals, selected optional checks or required L1 review, keep the Runner checks but do not add a QualitySampler. Use runner, not runner_and_sampler, in this case."""
 
 _EXPERT_BOUNDARY = "Do not delegate or write to long-term memory."
-_BUILTIN_TEXT = (
-    """---
-name: Coder
-description: Implements and fixes changes.
-role: worker
-reasoning:
-tools: read, edit, exec
-compact_at:
-reuse: true
----
-Implement the brief within its declared write paths. Check your changes against the acceptance criteria and report evidence or blockers.""",
-    """---
-name: Runner
-description: Runs acceptance checks and reports evidence.
-role: light
-reasoning:
-tools: read, exec
-compact_at:
-reuse: false
----
-Run the acceptance checks and report the commands, outcomes and evidence. Do not edit or decide whether to accept the work.""",
-    """---
-name: QualitySampler
-description: Independently samples changes against acceptance criteria.
-role: worker
-reasoning:
-tools: read, exec
-compact_at:
-reuse: false
----
-Choose which parts of the diff and evidence to sample against the acceptance criteria. Work without the Coder's process history, report your findings and do not edit.""",
-    """---
-name: Observer
-description: Reports problems while an expert is running.
-role: light
-reasoning:
-tools: read
-compact_at:
-reuse: false
----
-Use the brief and recent tool calls to watch for loops, out-of-scope writes and stalls. Only report what you observe.""",
+_DEFAULT_NAMES = ("coder", "runner", "quality-sampler", "observer")
+DEFAULT_PROFESSORS = Path(__file__).resolve().parents[3] / "config" / "agents" / "professors"
+_BUILTIN_TEXT = tuple(
+    (DEFAULT_PROFESSORS / f"{name}.md").read_text(encoding="utf-8").rstrip("\r\n")
+    for name in _DEFAULT_NAMES
 )
 _FIELDS = frozenset(("name", "description", "role", "reasoning", "tools", "compact_at", "reuse"))
 _TOOL_KINDS = frozenset(("read", "edit", "exec"))

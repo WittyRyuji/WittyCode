@@ -133,7 +133,9 @@ def test_projected_memory_is_optional_deduplicated_and_not_a_rating_obligation(t
         async with _fusion(tmp_path) as (main, fake):
             main.manager.settings.fusion_gates = {}
             notes = [SimpleNamespace(id=ident, title='Stock convention', text='Input-only memory body.') for ident in ('m-first', 'm-repeat')]
-            monkeypatch.setattr(main._fusion, '_memory_matches', lambda brief: notes)
+            from desktop.core.fusion import task_assemble
+
+            monkeypatch.setattr(task_assemble, '_memory_matches', lambda runtime, brief: notes)
 
             def expand():
                 packet = fake.requests[-1]['input'][-1]['content'][0]['text']

@@ -213,16 +213,17 @@ def test_takeover_blocks_all_dispatch_and_discards_an_unstarted_old_batch(tmp_pa
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("crash", ["before_send", "after_send", "after_commit"])
+@pytest.mark.parametrize("crash", ["before_send", "after_send", "after_commit", "paused_requeued"])
 def test_real_process_restart_never_replays_the_native_start(tmp_path, crash: str) -> None:
     """Kill the fixture on each side of native and ledger acceptance, then restart it."""
 
     prefix = [sys.executable, "-B", "-m", "tests.fusion_v12_restart_peer", str(tmp_path)]
     initial = subprocess.run([*prefix, crash], capture_output=True, timeout=20)
-    assert initial.returncode == 23, initial.stderr.decode(errors="replace")
+    paused = crash == "paused_requeued"
+    assert initial.returncode == (24 if paused else 23), initial.stderr.decode(errors="replace")
     resumed = subprocess.run([*prefix, "recover"], capture_output=True, timeout=20)
     assert resumed.returncode == 0, resumed.stderr.decode(errors="replace")
-    assert len(list(tmp_path.glob("native-*.json"))) == 1
+    assert len(list(tmp_path.glob("native-*.json"))) == (2 if paused else 1)
 
 
 def test_resume_rejects_stale_or_foreign_result_and_keeps_historical_turns(tmp_path) -> None:

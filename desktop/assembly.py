@@ -18,6 +18,7 @@ from desktop.app_core import AppCore, Platform
 from desktop.core.cache import Cache
 from desktop.core.hooks import MANAGED_TEST_HOOK
 from desktop.core.memory.launch import MemoryLaunch
+from desktop.setting.data_layout import active_paths
 from desktop.setting.profile import AppSettings, default_settings_path, load_settings, migrate_legacy_settings
 from workspace.project import Workspace
 
@@ -81,7 +82,7 @@ def make_core(
     root = path.parent
     providers = ProviderStore(profile_root=root)
     memory = MemoryLaunch(
-        root / "memory",
+        active_paths(root).memories,
         enabled=lambda engine: settings.memory_enabled and engine in settings.memory_engines,
         recall=lambda: settings.memory_recall,
         capture=lambda: settings.memory_capture,

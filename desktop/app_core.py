@@ -83,6 +83,7 @@ from desktop.core.memory.store import MemoryRejected
 from desktop.core.session.messages import EmptyMessage, MessageQueue, QueuedMessage, restored_draft
 from desktop.core.session.state import SessionLimitError, SessionState, eviction_message
 from desktop.core.harness.switcher import BindingSwitch
+from desktop.setting.data_layout import active_paths
 from desktop.setting.profile import (
     CHATGPT_PERMISSIONS,
     DEVIN_PERMISSIONS,
@@ -435,7 +436,9 @@ class AppCore:
             chatgpt.archive_meter = self.archive_meter
             """The shared usage meter the session archives write through (``chatgpt/archive_binding``):
             the engines ask their manager for it, here the manager is this engine."""
-        self.connections = ConnectionStore(self.profile_root / "connections.json")
+        self.connections = ConnectionStore(
+            self.profile_root / "connections.json", extensions=active_paths(self.profile_root).extensions
+        )
         self.connectors = ConnectorStore(self.profile_root)
         self.skill_marketplace = SkillMarketplace(self.connections)
         self.history = ConversationHistory(self.profile_root / "conversations")
@@ -4592,7 +4595,7 @@ class AppCore:
         """
         if self._expert_catalog is None:
             from desktop.core.fusion.expert_catalog import ExpertCatalog
-            self._expert_catalog = ExpertCatalog(self.profile_root / "fusion-experts")
+            self._expert_catalog = ExpertCatalog(active_paths(self.profile_root).professors)
         return self._expert_catalog
 
     @staticmethod

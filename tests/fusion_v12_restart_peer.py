@@ -19,8 +19,9 @@ from pathlib import Path
 from desktop.core.fusion.job_store import Binding, JobStore, Observation, Ticket
 from desktop.core.fusion.plan_init import plan_view
 from desktop.core.fusion.protocol import FusionProtocol
+from desktop.core.fusion.task_get_result import record_result
 from desktop.core.fusion.task_push import capture
-from tests.test_fusion_v12_contract import _Driver
+from tests.test_fusion_v12_contract import _Driver, _formal
 
 
 class _Peer(_Driver):
@@ -65,9 +66,15 @@ async def _scenario(folder: Path, action: str) -> int:
         ticket = capture(api, task)
         manifest.write_text(json.dumps([plan["plan_id"], task, ticket.generation]), encoding="utf-8")
         assert await api.task_push(task) == 0
-        return 23  # A normal process exit after the committed receipt exercises the same restart path.
+        if action == "paused_requeued":
+            assert record_result(api, ticket, _formal("paused")) == 0
+            assert api.task_join(task) == 0
+            assert api.task_budget(task, 0, api.task_get_result(task, 0)[1])[0] == 0
+            return 24
+        return 23  # This path exits after committing the start, before settlement.
     plan_id, task, generation = json.loads(manifest.read_bytes())
     prior = Ticket(task, generation)
+    paused = api.task_get_result(task, 0)
     assert await api.resume(0, plan_id) == 0
     with ledger.transaction() as db:
         successor = plan_view(db, "demo", plan_id)["successor"]
@@ -80,9 +87,19 @@ async def _scenario(folder: Path, action: str) -> int:
         assert await api.task_push(task) == 0
     else:
         assert replay == 0 and not driver.starts
+    if paused[0] == 0:
+        obsolete = await api._deliver(Ticket(task, generation + 1))
+        assert obsolete[0] == 409 and not driver.starts
+        assert api.task_get_result(task, 1)[0] == 404
     assert await api.task_push(task) == 0
-    assert api.task_get_result(task, 0)[0] == 409
-    assert api.task_get_result(task, 1)[0] == 404
+    assert await api.task_push(task) == 0
+    if paused[0] == 0:
+        assert api.task_get_result(task, 0) == paused
+        assert api.task_get_result(task, 1)[0] == 409
+        assert api.task_get_result(task, 2)[0] == 404
+    else:
+        assert api.task_get_result(task, 0)[0] == 409
+        assert api.task_get_result(task, 1)[0] == 404
     return 0
 
 

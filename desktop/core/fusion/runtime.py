@@ -21,8 +21,8 @@ from weakref import WeakValueDictionary
 
 from desktop.core.provider.openai.errors import ChatGPTError
 from desktop.core.provider.openai.models import split_speed_model
-from desktop.core.fusion import allocation, dispatch, gates, identity, inject, map as project_map, metrics, observer, review_policy, step_budget
-from desktop.core.fusion import model_selection, planning, profiles, recovery, verification_case
+from desktop.core.fusion import allocation, dispatch, gates, identity, map as project_map, metrics, observer, review_policy, step_budget
+from desktop.core.fusion import model_selection, planning, profiles, recovery, task_assemble, verification_case
 from desktop.core.fusion.expert_catalog import ExpertCatalog, ExpertCatalogError
 from desktop.core.fusion.drive.fingerprint import Manifest, _GitError, _head, changed_since, fingerprint, workspace_kind
 from desktop.core.fusion.drive.retention import Retention
@@ -37,7 +37,6 @@ from desktop.core.fusion.registry import Expert, FusionError, FusionRegistry, Po
 from desktop.core.harness import asking
 from desktop.core.harness import todo
 from desktop.core.harness.command_call import Call, Outcome, clip_tokens
-from desktop.core.memory import recall
 from desktop.core.plugin_http import PluginError
 from desktop.core.providers import ProviderError
 from desktop.core.session.state import SessionState
@@ -536,7 +535,9 @@ class FusionRuntime:
 
     @cached_property
     def catalog(self) -> ExpertCatalog:
-        return ExpertCatalog(self.parent.manager.profile_root / "fusion-experts")
+        from desktop.setting.data_layout import active_paths
+
+        return ExpertCatalog(active_paths(self.parent.manager.profile_root).professors)
 
     def _actual_model(self, model: str) -> str:
         """Local-only capability check. A page label/fallback model list is not proof of identity or access."""
@@ -972,7 +973,12 @@ class FusionRuntime:
 
     @cached_property
     def identities(self) -> identity.Identities:
-        loaded = identity.load(self.parent.manager.profile_root / "configs" / "agents")
+        from desktop.setting.data_layout import active_paths, layout
+
+        root = self.parent.manager.profile_root
+        paths = active_paths(root)
+        folder = paths.professors if paths == layout(root, modern=True) else root / "configs" / "agents"
+        loaded = identity.load(folder)
         if loaded.problems:
             self.parent.transcript.add_notice("Fusion identity configuration:\n" + "\n".join(loaded.problems))
             self.parent._changed()
@@ -1193,57 +1199,21 @@ class FusionRuntime:
             self.parent.transcript.add_notice("Fusion Drive 暂不可用；委派仍可继续。")
             self.parent._changed()
 
-    def _inject_from_drive(self, profile: identity.Identity, task: inject.Task, workstream: str,
-                           own_brief: Record | None, memory: list[str]) -> inject.Pack:
+    def _inject_from_drive(self, profile: identity.Identity, workstream: str,
+                           paths: tuple[str, ...], own_brief: Record | None) -> list[dict[str, str]]:
+        """Read only retained Drive records belonging to this frozen work item."""
+
         drive, project = self.drive, self.parent.project
         stamp = (lambda paths: fingerprint(project, paths)) if project is not None else None
         candidates = drive.candidates(shared=self.parent.manager.settings.fusion_drive_shared,
                                       retention=self.retention(), fingerprint=stamp, include_map=False)
-        paths = tuple(os.path.normcase(path).replace("\\", "/") for path in task.paths)
-        lane = workstream.casefold()
-        labels = (lane, *(f"{role}-{lane}" for role in ("coder", "runner", "qualitysampler", "observer")))
-        # A stored label ends at the status or summary, not at an arbitrary matching suffix.
-        prefixes = tuple(f"{label}{end}" for label in labels for end in (": ", " ["))
-        same_lane, same_path = [], []
-        foreign: set[str] = set()
-        for candidate in sorted(candidates, key=lambda item: item.record.updated, reverse=True):
-            record = candidate.record
-            if record.kind == "trace" or (own_brief is not None and record.id == own_brief.id):
-                continue
-            record_paths = (os.path.normcase(path).replace("\\", "/") for path in record.paths)
-            overlaps = any(FusionRegistry._overlaps(left, right) for left in record_paths for right in paths)
-            summary = record.summary
-            if profile.name == "QualitySampler" and not (
-                record.kind in ("run", "artifact") or (record.kind == "report" and summary.startswith("Runner-"))
-            ):
-                continue
-            entry = inject.Entry(record.id, summary, record.pointers)
-            if summary.casefold().startswith(prefixes):
-                same_lane.append(entry)
-            elif overlaps:
-                same_path.append(entry)
-            if candidate.foreign:
-                foreign.add(record.id)
-        pack = inject.build(profile.name, profile.instructions, task, task_entries=same_lane + same_path, memory=memory)
+        selection = task_assemble.select_records(candidates, workstream, paths,
+                                                 expert=profile.name, own_brief=own_brief)
         if self.drive_writable:
-            for record_id in pack.used:
-                if record_id in foreign:
-                    drive.note_shared_hit(record_id)
-        return pack
-
-    def _memory_matches(self, brief: Brief):
-        memory = self.parent.manager.memory
-        if memory is None or not memory.enabled(self.parent.engine) or not memory.recall():
-            return []
-        message = "\n".join((brief.goal, brief.acceptance, *brief.paths))
-        try:
-            notes = recall.pick(memory.store.candidates(str(self.parent.project) if self.parent.project else None), message)
-        except (OSError, sqlite3.Error, ValueError):
-            return []
-        return notes
-
-    def _brief_memory(self, brief: Brief) -> list[str]:
-        return recall.render_notes(self._memory_matches(brief))[0]
+            for item in selection:
+                if item.foreign:
+                    drive.note_shared_hit(item.record.id)
+        return [{"id": item.record.id, "summary": item.record.summary[:800]} for item in selection]
 
     def _read_bound_proof(self, proof, pointer):
         from desktop.core.harness.tools import ToolError
@@ -1254,86 +1224,6 @@ class FusionRuntime:
             return self.parent._outputs.read(pointer)
         except (OSError, ToolError) as error:
             raise FusionError('Frozen evidence is unavailable or damaged; inspect before resuming.') from error
-
-    def _unit_pack(self, child, profile, brief, key, plan, case, stage, hooks, sources):
-        from desktop.core.harness.prompt import load_agents
-        store = child._outputs
-        spec = plan['spec']
-        version = case['revision']
-
-        def ref(text):
-            return 'out:' + store.put(text)
-
-        def cited(text, limit, fallback):
-            pointer = ref(text)
-            inline = text if len(('ref=' + pointer + '\n' + text).encode()) <= limit else fallback
-            return inject.ReferencedText(inline, pointer)
-
-        def links(data, grant):
-            if not data:
-                return ()
-            pointer = store.put(json.dumps(data, ensure_ascii=False))
-            return (inject.AuthorizedLink('out', pointer, version, grant),)
-
-        b = brief.budget
-        mode = self.parent.autonomy + '/auto'
-        scope = ','.join(brief.paths) if not brief.read_only and brief.paths else 'none'
-        authority = f"{mode}; writes={scope}; {b['steps']}steps/{b['seconds']}s"
-        scope_ref = f"{mode}; writes=ref only; {b['steps']}steps/{b['seconds']}s"
-        context = [f.text for f in load_agents(self.parent.project).files]
-        if hooks.text:
-            context.append(hooks.text)
-        projected = {}
-
-        def project(proof, pointer):
-            if pointer not in projected:
-                projected[pointer] = store.put(self._read_bound_proof(proof, pointer))
-            elif pointer != 'o-' + verification_case.digest(proof):
-                raise FusionError('The frozen evidence does not match its reference.')
-            return projected[pointer]
-
-        upstream, prior = verification_case.packet_records(key, plan, brief.workstream, stage,
-                                                            child.saved.origin.get('expert', child.session_id), project)
-        task = (f"{stage} {brief.workstream} v{version}: {brief.goal}\n{brief.constraints}\n"
-                'Use read_output(reference="o-…") for out: references; read the cited project rules and any abbreviated scope/criteria before acting. '
-                'Finish with submit_report including actual evidence.')
-        if case['paused'] == 'missing evidence':
-            task = 'Supplement the missing evidence only; do not redo completed work.\n' + task
-        elif case['paused'] == 'repair':
-            task = 'Repair the recorded finding in the current delivery; do not start over.\n' + task
-        elif case['paused']:
-            task = 'Inspect the handoff and current workspace; resume only the remaining work.\n' + task
-        notes, linked = [], set()
-        matches = self._memory_matches(brief)
-        sources.update(candidates=[m.id for m in matches], memory={}, upstream=list(projected.values()))
-        for match in matches:
-            if match.text in linked:
-                continue
-            title = ' '.join(match.title.split())
-            cost = len(title.encode()) + len('out:o-') + 64 + 12
-            if sum(len((n.text + n.ref).encode()) + 12 for n in notes) + cost > 240:
-                continue
-            pointer = ref(match.text)
-            notes.append(inject.ReferencedText(title, pointer))
-            linked.add(match.text)
-            sources['memory'][match.id] = pointer.removeprefix('out:')
-        return inject.build_first_pack(profile, expert_ref=ref(profile.instructions),
-                   goal=cited(spec['goal'], 512, 'Read cited goal.'), task=cited(task, 2048, 'Read cited unit task in full.'),
-                   authority=cited(authority, 128, scope_ref), acceptance=cited(brief.acceptance, 512, 'Read cited acceptance in full.'),
-                   rule_memory_links=links(context, 'rules'), upstream_links=links(upstream, 'upstream'),
-                   handoff_links=links(prior, 'handoff'), memory=notes)
-
-    async def _expert_pack(self, profile: identity.Identity, brief: Brief, current: str,
-                           own_brief: Record | None) -> inject.Pack:
-        memory = (await asyncio.to_thread(self._brief_memory, brief)
-                  if profile.name != "Observer" and self.parent.manager.memory is not None else [])
-        task = inject.Task(brief.goal, brief.constraints, brief.acceptance, brief.paths, brief.budget_label(), request=current)
-        if self.drive_enabled and profile.name in ("Coder", "QualitySampler"):
-            try:
-                return await asyncio.to_thread(self._inject_from_drive, profile, task, brief.workstream, own_brief, memory)
-            except (DriveError, OSError, sqlite3.Error, ValueError):
-                self._drive_notice()
-        return inject.build(profile.name, profile.instructions, task, memory=memory)
 
     async def read_record(self, pointer: str, *, used: set[str] | None = None) -> Outcome:
         if not self.drive_enabled:
@@ -2949,7 +2839,11 @@ class FusionRuntime:
             if child.handoff is not None and not child.handoff.empty:
                 raise FusionError('An unmeasured conversation handoff cannot be appended to the frozen packet.')
             sources = {}
-            pack = await asyncio.to_thread(self._unit_pack, child, profile, brief, plan_key, plan_record, case, stage, hooks, sources)
+            own_brief = brief_write.result() if brief_write is not None else None
+            pack = await asyncio.to_thread(
+                task_assemble.build_packet, self, child, profile, brief, plan_key, plan_record,
+                case, stage, hooks, sources, own_brief,
+            )
             case['pack'] = {'tokens': pack.tokens, 'basis': pack.token_basis, 'sources': sources, 'promptAccepted': False,
                             'problems': [asdict(p) for p in pack.problems]}
             if not pack.ok:

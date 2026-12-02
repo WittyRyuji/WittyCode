@@ -146,7 +146,7 @@ def _safe_member(root: Path, relative: str) -> Path:
 
 
 class ConnectionStore:
-    def __init__(self, file: Path, *, home: Path | None = None) -> None:
+    def __init__(self, file: Path, *, home: Path | None = None, extensions: Path | None = None) -> None:
         """Use the supplied registry file without resolving a desktop profile."""
 
         self.file = Path(file)
@@ -154,6 +154,7 @@ class ConnectionStore:
             from desktop.core.harness import skills
             home = skills.USER_HOME or Path.home()
         self.home = Path(home)
+        self.extensions = extensions
         self._preview: dict[str, list[dict]] = {}
 
     def _load(self):
@@ -415,6 +416,9 @@ class ConnectionStore:
         roots = [(codex_home(self.home), "")]
         if project:
             roots += [(Path(project) / ".codex", str(project)), (Path(project) / ".wittycode", str(project))]
+        extension_roots = [(root / "plugins", scope) for root, scope in roots]
+        if self.extensions is not None:
+            extension_roots.append((self.extensions, ""))
         seen_roots = set()
         for root, scope in roots:
             try:
@@ -436,9 +440,14 @@ class ConnectionStore:
                     errors.append({"source": str(file), "text": str(error)})
                 except OSError:
                     errors.append({"source": str(file), "text": "连接配置不可访问，请检查文件权限。"})
-            plugins = root / "plugins"
+        seen_plugins = set()
+        for plugins, scope in extension_roots:
             try:
                 plugins = _local(plugins)
+                key = (os.path.normcase(str(plugins)), scope)
+                if key in seen_plugins:
+                    continue
+                seen_plugins.add(key)
                 children = sorted(plugins.iterdir()) if plugins.is_dir() else []
                 for child in children:
                     manifest = child / ".codex-plugin/plugin.json"

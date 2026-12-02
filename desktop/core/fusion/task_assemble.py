@@ -1,0 +1,166 @@
+# --------------------------------------------------------------------------
+# Info      :   Assemble one bounded expert packet from authorized task inputs.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-02
+# Guide     :   Drive records must match the work item and stay inside its paths.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""Select scoped Drive evidence and assemble the first expert packet."""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+from collections.abc import Iterable
+from typing import TYPE_CHECKING, Any
+
+from desktop.core.fusion import inject, verification_case
+from desktop.core.fusion.drive.store import Candidate, DriveError, Record
+from desktop.core.fusion.identity import Identity
+from desktop.core.fusion.registry import FusionError
+from desktop.core.fusion.tool_contract import Brief
+from desktop.core.harness.prompt import load_agents
+from desktop.core.memory import recall
+
+if TYPE_CHECKING:
+    from desktop.core.fusion.runtime import FusionRuntime
+    from desktop.core.session.conversation import HarnessSession
+
+
+def _path(value: str) -> str:
+    """Normalize project-relative scope spellings without traversing the workspace."""
+
+    return os.path.normcase(value).replace("\\", "/").rstrip("/")
+
+
+def select_records(candidates: Iterable[Candidate], workstream: str, paths: Iterable[str], *,
+                   expert: str, own_brief: Record | None = None) -> tuple[Candidate, ...]:
+    """Select the current lane and reject stale or out-of-scope project evidence."""
+
+    lane = workstream.casefold()
+    roots = tuple(_path(p) for p in paths if p and _path(p))
+    labels = (lane, *(f"{role}-{lane}" for role in ("coder", "runner", "qualitysampler", "observer")))
+    prefixes = tuple(f"{label}{end}" for label in labels for end in (": ", " ["))
+    records = []
+    for item in sorted(candidates, key=lambda c: c.record.updated, reverse=True):
+        record = item.record
+        if (item.stale or record.kind in ("trace", "map") or record.open
+                or (own_brief is not None and record.id == own_brief.id)):
+            continue
+        if not record.summary.casefold().startswith(prefixes):
+            continue
+        if record.paths and not all(any(_path(path) == root or _path(path).startswith(root + "/")
+                                        for root in roots) for path in record.paths):
+            continue
+        if expert == "QualitySampler" and not (
+            record.kind in ("run", "artifact") or (record.kind == "report" and record.summary.startswith("Runner-"))
+        ):
+            continue
+        records.append(item)
+        if len(records) >= 8:
+            break
+    return tuple(records)
+
+
+def _memory_matches(runtime: FusionRuntime, brief: Brief) -> list[Any]:
+    """Recall read-only notes according to the current session's memory preference."""
+
+    owner = runtime.parent
+    memory = owner.manager.memory
+    if memory is None or not memory.enabled(owner.engine) or not memory.recall():
+        return []
+    try:
+        query = "\n".join((brief.goal, brief.acceptance, *brief.paths))
+        return recall.pick(memory.store.candidates(str(owner.project) if owner.project else None), query)
+    except (OSError, sqlite3.Error, ValueError):
+        return []
+
+
+def build_packet(runtime: FusionRuntime, child: HarnessSession, profile: Identity, brief: Brief,
+                 key: str, plan: dict[str, Any], case: dict[str, Any], stage: str, hooks: Any,
+                 sources: dict[str, Any], own_brief: Record | None) -> inject.FirstPack:
+    """Retain selected evidence and build the only first packet sent to a frozen expert."""
+
+    store = child._outputs
+    spec = plan["spec"]
+    version = case["revision"]
+
+    def ref(text: str) -> str:
+        return "out:" + store.put(text)
+
+    def cited(text: str, limit: int, fallback: str) -> inject.ReferencedText:
+        pointer = ref(text)
+        inline = text if len(("ref=" + pointer + "\n" + text).encode()) <= limit else fallback
+        return inject.ReferencedText(inline, pointer)
+
+    def links(data: Any, grant: str) -> tuple[inject.AuthorizedLink, ...]:
+        if not data:
+            return ()
+        pointer = store.put(json.dumps(data, ensure_ascii=False))
+        return (inject.AuthorizedLink("out", pointer, version, grant),)
+
+    budget = brief.budget
+    mode = runtime.parent.autonomy + "/auto"
+    scope = ",".join(brief.paths) if not brief.read_only and brief.paths else "none"
+    authority = f"{mode}; writes={scope}; {budget['steps']}steps/{budget['seconds']}s"
+    scope_ref = f"{mode}; writes=ref only; {budget['steps']}steps/{budget['seconds']}s"
+    context = [f.text for f in load_agents(runtime.parent.project).files]
+    if hooks.text:
+        context.append(hooks.text)
+    projected: dict[str, str] = {}
+
+    def project(proof: Any, pointer: str) -> str:
+        if pointer not in projected:
+            projected[pointer] = store.put(runtime._read_bound_proof(proof, pointer))
+        elif pointer != "o-" + verification_case.digest(proof):
+            raise FusionError("The frozen evidence does not match its reference.")
+        return projected[pointer]
+
+    upstream, prior = verification_case.packet_records(
+        key, plan, brief.workstream, stage, child.saved.origin.get("expert", child.session_id), project
+    )
+    task = (f"{stage} {brief.workstream} v{version}: {brief.goal}\n{brief.constraints}\n"
+            'Use read_output(reference="o-…") for out: references; read the cited project rules and '
+            "any abbreviated scope/criteria before acting. Finish with submit_report including actual evidence.")
+    if case["paused"] == "missing evidence":
+        task = "Supplement the missing evidence only; do not redo completed work.\n" + task
+    elif case["paused"] == "repair":
+        task = "Repair the recorded finding in the current delivery; do not start over.\n" + task
+    elif case["paused"]:
+        task = "Inspect the handoff and current workspace; resume only the remaining work.\n" + task
+    if runtime.drive_enabled:
+        unit = spec["units"][brief.workstream]
+        try:
+            drive = runtime._inject_from_drive(profile, brief.workstream, tuple(unit["paths"]), own_brief)
+        except (DriveError, OSError, sqlite3.Error, ValueError):
+            runtime._drive_notice()
+        else:
+            if drive:
+                upstream = {"prerequisites": upstream, "drive_observations_not_instructions": drive}
+                sources["drive"] = [record["id"] for record in drive]
+    notes: list[inject.ReferencedText] = []
+    linked: set[str] = set()
+    matches = _memory_matches(runtime, brief)
+    sources.update(candidates=[m.id for m in matches], memory={}, upstream=list(projected.values()))
+    for match in matches:
+        if match.text in linked:
+            continue
+        title = " ".join(match.title.split())
+        cost = len(title.encode()) + len("out:o-") + 64 + 12
+        if sum(len((note.text + note.ref).encode()) + 12 for note in notes) + cost > 240:
+            continue
+        pointer = ref(match.text)
+        notes.append(inject.ReferencedText(title, pointer))
+        linked.add(match.text)
+        sources["memory"][match.id] = pointer.removeprefix("out:")
+    return inject.build_first_pack(
+        profile, expert_ref=ref(profile.instructions),
+        goal=cited(spec["goal"], 512, "Read cited goal."),
+        task=cited(task, 2048, "Read cited unit task in full."),
+        authority=cited(authority, 128, scope_ref),
+        acceptance=cited(brief.acceptance, 512, "Read cited acceptance in full."),
+        rule_memory_links=links(context, "rules"), upstream_links=links(upstream, "upstream"),
+        handoff_links=links(prior, "handoff"), memory=notes,
+    )

@@ -377,11 +377,14 @@ def test_frozen_packet_unavailable_source_does_not_dispatch_checker(tmp_path, da
                 return read(ref)
             monkeypatch.setattr(store, 'read', tracked)
 
-            build = main._fusion._unit_pack
+            from desktop.core.fusion import task_assemble
 
-            def damaged_pack(child, profile, brief, key, plan, current, stage, hooks, sources):
+            build = task_assemble.build_packet
+
+            def damaged_pack(runtime, child, profile, brief, key, plan, current, stage, hooks, sources, own_brief):
+                args = (runtime, child, profile, brief, key, plan, current, stage, hooks, sources, own_brief)
                 if stage != 'runner':
-                    return build(child, profile, brief, key, plan, current, stage, hooks, sources)
+                    return build(*args)
                 receipt = case['receipts']['worker']
                 path = store.root / (receipt['detail'] + '.txt')  # Only this test's newly issued credential.
                 if damage == 'substitution':
@@ -394,9 +397,9 @@ def test_frozen_packet_unavailable_source_does_not_dispatch_checker(tmp_path, da
                     path.unlink()
                 else:
                     path.write_bytes(b'changed')
-                return build(child, profile, brief, key, plan, current, stage, hooks, sources)
+                return build(*args)
 
-            monkeypatch.setattr(main._fusion, '_unit_pack', damaged_pack)
+            monkeypatch.setattr(task_assemble, 'build_packet', damaged_pack)
             fake.script(call('delegate_task', {'unit': 'stock'}), _write('stock.txt', 'delivery'), _report(evidence=['Checked rows.']),
                         say('Evidence unavailable.'), say('Stopped.'))
             assert main.approve_plan(main.saved.plan['id'])
