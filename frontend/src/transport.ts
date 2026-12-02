@@ -15,6 +15,35 @@ export class CallError extends Error {
   override name = "CallError";
 }
 
+/** Only the desktop preload supplies this per-command facade. A plain preview has no host object. */
+export interface DesktopBridge {
+  commands: Readonly<Record<string, (params: object) => Promise<unknown>>>;
+  onEvent(listener: (name: string, payload: unknown) => void): () => void;
+}
+
+declare global {
+  interface Window {
+    wittycode?: DesktopBridge;
+  }
+}
+
+export class ElectronTransport implements Transport {
+  private readonly desktop: DesktopBridge;
+
+  constructor(desktop: DesktopBridge) {
+    this.desktop = desktop;
+  }
+
+  async call<T>(method: string, params: object = {}): Promise<T> {
+    if (!Object.hasOwn(this.desktop.commands, method)) throw new CallError(`没有这个桌面操作：${method}`);
+    return await this.desktop.commands[method](params) as T;
+  }
+
+  onEvent(cb: (name: string, payload: unknown) => void): void {
+    this.desktop.onEvent(cb);
+  }
+}
+
 export const CALL_TIMEOUT_MS = 120_000;
 
 /** Calls that wait for the user (the browser sign-in, the native file dialogs) have no safety timeout. */

@@ -1,0 +1,94 @@
+// Window boundary for the Electron host. The composition root supplies the child and the installed page,
+// not values received from the renderer. A preview must never inherit this window's preload or IPC handlers.
+import { BrowserWindow, session } from "electron";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { pathToFileURL } from "node:url";
+import { commands } from "./commands";
+import { nativeActions } from "./nativeActions";
+import { ServiceClient } from "./serviceClient";
+
+function createWindow(preload?: string): BrowserWindow {
+  const profile = session.fromPartition(preload ? "wittycode-desktop" : "wittycode-preview");
+  profile.setPermissionRequestHandler((_wc, _permission, done) => done(false));
+  profile.setPermissionCheckHandler(() => false);
+  const win = new BrowserWindow({
+    title: preload ? "WittyCode" : "WittyCode · 设计预览", width: 1320, height: 860, show: false,
+    frame: !preload,
+    webPreferences: { preload, session: profile, sandbox: true, contextIsolation: true,
+      nodeIntegration: false, webviewTag: false, webSecurity: true,
+      additionalArguments: preload ? [`--wittycode-commands=${Object.keys(commands).join(",")}`] : [],
+      autoplayPolicy: preload ? "no-user-gesture-required" : "user-gesture-required" },
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("will-navigate", event => event.preventDefault());
+  win.webContents.on("will-attach-webview", event => event.preventDefault());
+  win.once("ready-to-show", () => win.show());
+  return win;
+}
+
+export function previewWindow(pageFile: string) {
+  const win = createWindow();
+  return { win, loaded: win.loadFile(pageFile) };
+}
+
+export function desktopWindow(pageFile: string, preload: string, child: ChildProcessWithoutNullStreams) {
+  const page = pathToFileURL(pageFile).href;
+  const win = createWindow(preload);
+  const contents = win.webContents;
+  const publish = (name: string, payload: unknown) => {
+    if (!contents.isDestroyed() && contents.getURL() === page) contents.send("witty:event", name, payload);
+  };
+  const service = new ServiceClient(child, publish, text => publish("host.disconnected", { text }), nativeActions(win, publish));
+  let closed = false;
+  let closeRequested = false;
+  const windowCommand = (name: string): unknown => {
+    if (name === "window.close") {
+      closeRequested = true;
+      setImmediate(() => { if (!win.isDestroyed()) win.close(); });
+    } else if (name === "window.minimize") win.minimize();
+    else if (name === "window.toggleMaximize") {
+      if (win.isMaximized()) win.unmaximize();
+      else win.maximize();
+      return win.isMaximized();
+    } else if (name === "window.isMaximized") return win.isMaximized();
+    return null; // Electron implements drag and resize natively.
+  };
+  for (const [name, valid] of Object.entries(commands)) {
+    contents.ipc.handle(`witty:${name}`, async (event, params) => {
+      if (event.sender !== contents || !event.senderFrame || event.senderFrame !== contents.mainFrame ||
+          event.senderFrame.url !== page || !valid(params)) return { ok: false, error: "桌面命令来源或参数无效。" };
+      try {
+        const value = name.startsWith("window.") ? windowCommand(name) : await service.call(name, params);
+        return { ok: true, value };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : "桌面操作失败。" };
+      }
+    });
+  }
+  win.on("close", (event) => {
+    if (!closeRequested && !contents.isDestroyed() && contents.getURL() === page) {
+      event.preventDefault();
+      publish("closeRequested", {});
+    }
+  });
+  const windowState = () => publish("window", { maximized: win.isMaximized() });
+  win.on("maximize", windowState);
+  win.on("unmaximize", windowState);
+  const ended = new Promise<void>(resolve => child.once("close", () => { closed = true; resolve(); }));
+  const finished = new Promise<void>(resolve => win.once("closed", () => {
+    service.close();
+    const timer = closed ? undefined : setTimeout(() => {
+      if (child.pid && child.exitCode === null && child.signalCode === null && process.platform === "win32") {
+        const kill = spawn("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+        kill.once("error", () => child.kill());
+        kill.once("exit", (code) => { if (code !== 0) child.kill(); });
+      } else if (!closed) child.kill();
+    }, 3500);
+    void ended.then(() => { clearTimeout(timer); resolve(); });
+  }));
+  const loaded = win.loadURL(page).catch(error => {
+    if (!win.isDestroyed()) win.destroy();
+    throw error;
+  });
+  return { win, loaded, finished };
+}

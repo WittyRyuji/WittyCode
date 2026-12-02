@@ -1,4 +1,12 @@
-"""Application entry: command line, Qt application, qasync event loop, the application core and the window."""
+# --------------------------------------------------------------------------
+# Info      :   Start the Qt desktop host and attach the existing Python core.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-02
+# Guide     :   This entry remains available for desktop regression comparison.
+# Version   :   0.1 dev
+# Changelog :   0.1 share engine wiring with the Electron host
+# --------------------------------------------------------------------------
+"""Qt application entry, window and event loop."""
 
 from __future__ import annotations
 
@@ -19,10 +27,8 @@ from PySide6.QtWidgets import QApplication
 import qasync
 
 from desktop.core.app_core import AppCore
-from desktop.core.cache import Cache
-from desktop.core.hooks import MANAGED_TEST_HOOK
-from desktop.core.memory.launch import MemoryLaunch
-from desktop.core.settings import SETTINGS_ENV, AppSettings, default_settings_path, load_settings, migrate_legacy_settings
+from desktop.core.settings import SETTINGS_ENV, default_settings_path, load_settings, migrate_legacy_settings
+from desktop.ui.engine_setup import make_core
 from desktop.ui.shell import APP_TITLE, MainWindow, release_profile
 from desktop.ui.tasks import cancel_all, kill_pending_timers
 
@@ -93,41 +99,6 @@ def _set_app_user_model_id() -> None:
         pass
 
 
-def make_devin(settings: AppSettings) -> Any:
-    """The Devin engine, or ``None`` when it is not part of this build."""
-    try:
-        from desktop.core.devin import DevinEngine
-    except ImportError:
-        return None
-    return DevinEngine(settings)
-
-
-def make_chatgpt(settings: AppSettings, open_url: Any, providers: Any = None) -> Any:
-    """The engine of the application's own harness, or ``None``: the user's ChatGPT plan, and with ``providers`` the models of the
-    API providers, which it asks itself."""
-    try:
-        from desktop.core.chatgpt.engine import ChatGPTEngine
-        from desktop.core.llm.backend import ApiBackend
-        from desktop.core.llm.grok import GrokSubscription
-    except ImportError:
-        return None
-    root = default_settings_path().parent
-    api = ApiBackend(providers, grok_subscription=GrokSubscription(root / "grok-subscription.bin", open_browser=open_url)) if providers is not None else None
-    return ChatGPTEngine(settings, root / "chatgpt", open_browser=open_url, api=api)
-
-
-def make_factory(settings: AppSettings) -> Any:
-    from desktop.core.factory import FactoryEngine
-
-    return FactoryEngine(settings, default_settings_path().parent / "factory")
-
-
-def make_providers() -> Any:
-    from desktop.core.providers import ProviderStore
-
-    return ProviderStore()
-
-
 def build_application(options: argparse.Namespace, qt_args: list[str] | None = None) -> AppContext:
     QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QApplication.instance() or QApplication([APP_TITLE, *(qt_args or [])])
@@ -144,27 +115,8 @@ def build_application(options: argparse.Namespace, qt_args: list[str] | None = N
     settings = load_settings()
     for folder in options.project:
         settings.add_project(folder)
-    memory = MemoryLaunch(
-        default_settings_path().parent / "memory",
-        enabled=lambda engine: settings.memory_enabled and engine in settings.memory_engines,
-        recall=lambda: settings.memory_recall,
-        capture=lambda: settings.memory_capture,
-        learn=lambda: settings.memory_curate,
-    )
     window = MainWindow(settings, persist=True, page_file=Path(options.page) if options.page else None)
-    providers = make_providers()
-    core = AppCore(
-        settings,
-        window.platform,
-        factory=make_factory(settings),
-        devin=make_devin(settings),
-        chatgpt=make_chatgpt(settings, window.platform.open_url, providers),
-        providers=providers,
-        cache=Cache(default_settings_path().parent / "cache"),
-        memory=memory,
-    )
-    # AppCore shares this registry with every engine, including those used by delegated experts.
-    core.hooks.on_prompt(MANAGED_TEST_HOOK)
+    core = make_core(settings, window.platform)
     window.attach(core)
     return AppContext(app, loop, core, window, options)
 

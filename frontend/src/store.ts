@@ -101,6 +101,8 @@ export interface Store extends LiveData {
   ready: boolean;
   /** live app: why it could not connect to Python */
   bootError: string | null;
+  /** The desktop pipe closed; keep visible state without sending more commands. */
+  backendDisconnected: string | null;
   settingsPage: string | null; // which page of the settings dialog is open; null: closed
   settingsDirty: boolean;
   setSettingsDirty: (dirty: boolean) => void;
@@ -379,6 +381,7 @@ export const useStore = create<Store>((set, get) => ({
   ...startData(),
   ready: !LIVE,
   bootError: null,
+  backendDisconnected: null,
   settingsPage: null,
   settingsDirty: false,
   setSettingsDirty: (settingsDirty) => set({ settingsDirty }),

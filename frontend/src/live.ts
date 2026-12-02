@@ -5,7 +5,7 @@
 import { confirmClose, confirmDeleteProvider, confirmQuit, confirmRemoveProject, useStore, type Store } from "./store";
 import { connectTransport, liveCall } from "./liveBridge";
 import { applyEvent, applyInit, chatgptView, clampCompactAt, selectWhenKnown, settingsFields } from "./liveReducer";
-import { QWebChannelTransport, type Transport } from "./transport";
+import { ElectronTransport, QWebChannelTransport, type Transport } from "./transport";
 import { messageOf } from "./lib/errors";
 import { baseModelForChoice, savedPlanSpeed } from "./lib/models";
 import type { ApiProvider, AttachmentView, ProviderDraft } from "./types";
@@ -36,7 +36,7 @@ async function attempt<T>(call: Promise<T>): Promise<T | typeof FAILED> {
 export function startLive(): void {
   let transport: Transport;
   try {
-    transport = new QWebChannelTransport();
+    transport = window.wittycode ? new ElectronTransport(window.wittycode) : new QWebChannelTransport();
   } catch (error) {
     set({ bootError: messageOf(error) });
     return;
@@ -60,8 +60,25 @@ export async function installLive(transport: Transport): Promise<void> {
 }
 
 const videoViews = new Map<string, (frame: VideoUpdate) => void>();
+let desktopAudio: HTMLAudioElement | undefined;
 
 function onEvent(name: string, payload: unknown): void {
+  if (name === "host.disconnected" && window.wittycode) {
+    desktopAudio?.pause();
+    desktopAudio = undefined;
+    set({ backendDisconnected: (payload as { text: string }).text });
+    return;
+  }
+  if (name === "host.audio" && window.wittycode) {
+    desktopAudio?.pause();
+    desktopAudio = undefined;
+    const { src } = payload as { src: string | null };
+    if (!src) return;
+    const audio = desktopAudio = new Audio(src);
+    audio.volume = 0.7;
+    void audio.play().catch(() => { if (desktopAudio === audio) say("无法播放提示音。"); });
+    return;
+  }
   if (name === "files.video") {
     const frame = payload as VideoUpdate;
     videoViews.get(frame.token)?.(frame);

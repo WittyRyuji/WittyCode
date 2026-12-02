@@ -1,6 +1,5 @@
-// Which page this is, decided once before the first render: the real app inside WittyCode (Qt WebEngine, talking to
-// Python through QWebChannel), or the design review with mock data. `?live=1` asks for the live app in a plain browser;
-// the live checks use it together with a fake transport.
+// The live desktop has a host bridge; the standalone design review uses mock data. `?live=1` is for the existing
+// live checks, which supply a fake transport in a plain browser.
 
 declare global {
   interface Window {
@@ -10,7 +9,8 @@ declare global {
 
 const query = new URLSearchParams(window.location.search);
 
-export const LIVE: boolean = !!window.qt?.webChannelTransport || query.get("live") === "1";
+export const LIVE: boolean = !!(window.wittycode || window.qt?.webChannelTransport) || query.get("live") === "1";
+if (window.wittycode) document.documentElement.dataset.host = "electron";
 
 /** The outline of the window, which only Python knows (`?frame=round|square`, see `desktop/ui/winframe.py`): the Qt
  *  window has no frame, so the page draws a thin line along its edge, with the corners Windows gives the window (round

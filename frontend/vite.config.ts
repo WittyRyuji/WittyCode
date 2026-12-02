@@ -7,7 +7,7 @@ import { viteSingleFile } from "vite-plugin-singlefile";
 /** The production page may load nothing from anywhere: everything is inlined (data: URIs for pictures and fonts), and
  *  Qt's QWebChannel transport is not network. */
 const CSP =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'";
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'";
 const ICON_HREF = 'href="/src/assets/brand/icon-256.png"';
 const CHARSET = '<meta charset="UTF-8" />';
 

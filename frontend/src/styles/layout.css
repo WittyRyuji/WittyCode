@@ -10,6 +10,8 @@
 .titlebar { flex: none; height: 36px; display: flex; align-items: center; gap: 4px; padding-left: 12px; background: var(--bg-bar); border-bottom: 1px solid var(--line-strong); user-select: none; }
 .tb-brand { display: inline-flex; align-items: center; gap: 9px; margin-right: 4px; }
 .tb-brand > * { pointer-events: none; }
+[data-host="electron"] .titlebar [data-drag] { app-region: drag; }
+[data-host="electron"] .titlebar button { app-region: no-drag; }
 .tb-title { font-size: 13.5px; font-weight: 800; letter-spacing: 0.01em; color: var(--fg); }
 .tb-drag { flex: 1; align-self: stretch; min-width: 40px; }
 .tb-btn { align-self: stretch; width: 46px; display: inline-flex; align-items: center; justify-content: center; color: var(--fg-2); }

@@ -170,10 +170,11 @@ function UsageText({ u, byModel }: { u: Usage | null; byModel?: Record<string, n
 export function StatusBar() {
   const session = useStore(currentSession);
   const notice = useStore((s) => s.notice);
+  const disconnected = useStore((s) => s.backendDisconnected);
   return (
     <footer className="statusbar" role="status">
       <div className="st-left">
-        {notice ? (
+        {disconnected ? <span className="notice-text">{disconnected}</span> : notice ? (
           <span key={notice.id} className="notice-text">
             {notice.text}
           </span>

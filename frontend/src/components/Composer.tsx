@@ -213,18 +213,19 @@ export function Composer() {
   const [pick, setPick] = useState(0);
   const [closed, setClosed] = useState("");
 
+  const disconnected = useStore((s) => !!s.backendDisconnected);
   const mark = session?.mark;
-  const running = mark === "running" || mark === "attention";
+  const running = !disconnected && (mark === "running" || mark === "attention");
   const dead = mark === "dead";
   // A session that is still connecting is typed into like any other: it connects while the user types, and what is
   // sent before it is ready is kept and goes out by itself (Python's queue).
   const connecting = mark === "opening";
   // With no conversation open this is the first message box: nothing exists in Python until a message is sent from it.
-  const editable = session ? mark === "ready" || running || connecting : !landing.starting;
+  const editable = !disconnected && (session ? mark === "ready" || running || connecting : !landing.starting);
   const draft = session ? session.draft : landing.draft;
   const attachments = session?.attachments ?? [];
   const hasContent = draft.trim().length > 0 || attachments.length > 0;
-  const canSend = session ? (mark === "ready" || connecting) && hasContent : hasContent && !landing.starting;
+  const canSend = !disconnected && (session ? (mark === "ready" || connecting) && hasContent : hasContent && !landing.starting);
   const followUp = useStore((s) => s.followUp);
 
   const placeholder = !session
