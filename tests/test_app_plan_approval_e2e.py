@@ -1,17 +1,17 @@
-"""The plan decision card through the real Qt page and a local fake model."""
+"""The plan decision card through the real Electron page and a local fake model."""
 from __future__ import annotations
 
 import pytest
 
-from tests.e2e_support import open_rig
+from desktop.core.harness.rating import INSTRUCTIONS
+from tests.e2e_models import new_conversation
+from tests.electron_support import open_rig, run
 from tests.fake_responses import call, say
-from tests.test_app_e2e import new_conversation
-from tests.ui_support import run
 
 pytestmark = pytest.mark.ui
 
 
-def test_plan_card_allows_revision_then_explicit_execution(qapp, loop, tmp_path):
+def test_plan_card_allows_revision_then_explicit_execution(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
@@ -24,8 +24,9 @@ def test_plan_card_allows_revision_then_explicit_execution(qapp, loop, tmp_path)
             assert len(model.requests) == 1
             note = tmp_path / "note.txt"
             note.write_text("Additional constraint", encoding="utf-8")
-            await rig.drop_files([note])
+            assert await rig.drop_files([note]) == "copy"
             await rig.wait_for(".att-row .att", 1)
+            assert note.read_text(encoding="utf-8") == "Additional constraint"
             assert await rig.js('document.querySelector(".plan-approval .primary").disabled')
             await rig.click(".att-row .att-x")
             await rig.wait_for(".att-row .att", 0)
@@ -36,11 +37,14 @@ def test_plan_card_allows_revision_then_explicit_execution(qapp, loop, tmp_path)
             assert "运行测试" in await rig.text(".plan-approval")
             assert len(model.requests) == 2
             model.next(say("执行完成。"), hold=False)
+            model.next(say('{"goal": 8, "evidence": 0, "citations": [], "reason": "交付了答复"}'), hold=False)
             await rig.click_text(".plan-approval button", "执行方案")
             await rig.wait_for(".plan-approval", 0)
             await rig.wait_text(".transcript", "执行完成")
-            assert len(model.requests) == 3
+            await model.asked(4)
+            assert len(model.requests) == 4 and model.requests[3]["instructions"] == INSTRUCTIONS
+            assert not model.requests[3].get("tools"), "the advisory assessment cannot execute the plan"
             assert rig.core.order[0].controller.mode == "auto"
         finally:
             await rig.finish()
-    run(loop, scenario())
+    run(scenario())

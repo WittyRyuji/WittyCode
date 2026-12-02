@@ -6,12 +6,12 @@
 
 - 本地与 CI 验收使用 Python 3.11.9、Node 24.22.3；Python 入口：`.\.venv\Scripts\python.exe`（`_pyguard` 会拒绝其他版本）。
 - **提交前与 CI 对齐**：`.\.venv\Scripts\python.exe scripts/check_ci.py --clean`。在仓库外建立一次性的副本、独立 Git 根与 venv，安装 `requirements-dev.txt -c constraints.txt` 和 `npm ci`，再调用 CI / release 共用的构建、单测、页面检查和 Python 测试。退出时自动回收本次副本和依赖，结果留在 `outputs/test-runs/<本次运行>/result.json`。`--part frontend|python` 可只跑一个 CI 作业；`--part windows` 会重建页面并运行全部被 CI 排除的整机模块（按同一个 glob 自动选取），不要只跑主 e2e 文件。
-- 本地 Python 测试（不调用模型）：`.\.venv\Scripts\python.exe desktop/core/test_runs.py -- .\.venv\Scripts\python.exe -m pytest tests -q -p no:cacheprovider --ignore-glob=tests/test_app*e2e*.py --ignore=tests/test_shell.py`。托管入口默认 `-n 16`，可显式传 `-n 0` 串行或 `-n 8` 降低并发。已有 `.venv` 如需补装插件，用 `-m pip install -r requirements-dev.txt -c constraints.txt`。CI 并发设置不变。整机测试用上面的 `--part windows`；它构建锁定的 Electron，运行已迁移的真实 Electron 用例和其余旧 Qt 用例，均使用真实 React 页和本机假服务。变异测试也只在本地跑。尚未定位的测试失败见[已知问题](known-issues.md)。
+- 本地 Python 测试（不调用模型）：`.\.venv\Scripts\python.exe scripts/check_ci.py --clean --part python`。定向测试走 `desktop/core/test_runs.py -- <Python> -m pytest <用例>`，默认 `-n 16`，可显式传 `-n 0` 串行或 `-n 8` 降低并发。已有 `.venv` 如需补装插件，用 `-m pip install -r requirements-dev.txt -c constraints.txt`。整机测试用上面的 `--part windows`，构建锁定版本的 Electron，使用真实窗口、preload 和本机假服务。变异测试也只在本地跑。尚未定位的测试失败见[已知问题](known-issues.md)。
 - 构建页面（改 `frontend/` 后必须做，否则应用和 e2e 跑的是旧页面）：`cd frontend; npm run build:app`。`scripts/check_ci.py --part frontend` 构建锁定版本的 Electron，再运行 `check-page-readiness.mjs`、`check.mjs`（设计页）和 `check-live.mjs`（真实 Electron 渲染器、模拟 preload）。这组前端检查不依赖 Qt、不调用真实模型；私有管道和生产 preload 另由 Electron 整机用例覆盖。前端还可单独运行 `npm run unit` 和 `npm run typecheck`。
 - 源码启动与安装包使用同一个 Electron 主机。先按下文构建前端和锁定版本的 `desktop/ui`，再从仓库根运行 `.\.venv\Scripts\python.exe -m desktop`；无控制台用 `.\.venv\Scripts\pythonw.exe WittyCode.pyw`。`--debug` 在控制台显示后台日志；`--preview` 打开不带应用桥的设计预览。
 - 自己开窗口试用时把设置指到 `sandbox/`：`.\.venv\Scripts\python.exe -m desktop --settings sandbox/try/settings.json --project .`（不动 `%APPDATA%\WittyCode\`）。
 - 发布包预检：在托管运行中执行 `python scripts/smoke_release.py <发布目录>`。使用包内 Python，验证私有管道 `app.init` 和正常退出；不用 Qt，也不代替安装后的 G9。
-- 真实窗口冒烟（不调用模型，会在屏幕上开一个窗口再自己关掉）：`.\.venv\Scripts\python.exe sandbox\real_window_smoke.py`
+- 真实窗口冒烟包含在 `scripts/check_ci.py --clean --part windows`：检查原生窗口状态、图标和关闭；不调用真实模型，不使用系统剪贴板。
 - README 截图重拍（演示数据，不含真实对话）：`cd frontend; npm run build; node scripts/readme-shots.mjs`
 - 发布候选：在 `frontend/` 执行 `npm ci` 和 `npm run build:app`；在 `desktop/ui/` 执行 `npm ci`、`node node_modules/electron/install.js` 和 `npm run build`。回到仓库根运行 `.\.venv\Scripts\python.exe scripts\build_release.py`（`--no-smoke` / `--no-zip` / `--keep-work`）。产物在 `dist/`，包结构见 [项目概况](project.md)。安装及窗口验收都用隔离的合成数据根；安装器 `--install-only` 只安装，不启动 Electron。
 - 实机探针用便宜的模型，轮数按任务给的上限。
@@ -31,7 +31,7 @@
 ## 测试的坑
 
 - 变异脚本 `sandbox/mutate_*.py` 有两种：**在副本里跑**的（`mutate_llm.py`、`mutate_commands.py`、`mutate_harness_g*.py`……，有 `--check`）可以直接跑；**直接改工作树**的老脚本（`mutate_compaction.py`、`mutate_chatgpt.py`、`mutate_curate.py`……）没有 `--check` 保护，`import` 就开跑，被超时杀掉会把变异留在源码里：要跑就完整地跑、不设短超时，最好在仓库的临时副本里跑，跑完用全量 pytest 确认工作树完好。只读地查模式串用 `sandbox/check_old_patterns.py`。细节见 `docs/knowledge.md`「变异脚本两种」。
-- 写 e2e 测试前先读 `docs/knowledge.md` 的「e2e 踩出的前三个坑」「e2e 的第四个坑」；崩溃排查见「崩溃排查流程（Windows）」。
+- 整机用例用 `tests/electron_support.py` 的 `Rig`，等待可观察的页面、模型或窗口状态，不假定服务回执和 React 提交同帧发生。测试剪贴板由 renderer 夹具接管。
 - 聊天公式（`frontend/src/lib/markdownMath.ts` 的分隔符归一化）改后跑 `cd frontend; npm run unit`；Electron 排版回归在 `tests/test_app_math_e2e.py`（需构建前端和 Electron 主机，KaTeX 输出的 MathML 由 Chromium 原生绘制），公式截图留在 `WITTYCODE_TEST_EVIDENCE/math-chat.png`。
 - 测试**不许碰用户的目录**：`tests/conftest.py` 的 autouse `_no_files_of_the_real_user` 把每个测试的 `WITTYCODE_SETTINGS` 指到临时目录；测默认位置的测试自己再 `monkeypatch` `WITTYCODE_SETTINGS` 和 `Path.home`（见 `docs/knowledge.md` 第 67 条）。
 - 往工具声明或系统提示里加东西会抬高每个请求的固定 token，按窗口大小调好的压缩测试可能要跟着调（`test_chatgpt_compaction.roomy`）。

@@ -19,7 +19,7 @@ import { changeVerb, isUnseen, parseTags, samePath, scopeLabel, sourceLine, whoC
 import { PRESETS } from "../src/lib/vocab.ts";
 import { engineLabel, engineOfSource, envHintOf, envNameOf, envNamesOf, envVarText, sameProviderEndpoint, sourceLabel, sourceTag } from "../src/lib/models.ts";
 import { effortLabel, permissionsFor, reasoningChoices, startingLevel } from "../src/lib/vocab.ts";
-import { CALL_TIMEOUT_MS, QWebChannelTransport } from "../src/transport.ts";
+import { CALL_TIMEOUT_MS, ElectronTransport } from "../src/transport.ts";
 import { COMMANDS, commandNamed, fromSkills, parseSlash, suggestions, unavailable } from "../src/lib/commands.ts";
 import { quitWarning } from "../src/lib/quit.ts";
 import "./usage.test.mjs";
@@ -706,11 +706,14 @@ test("live ChatGPT speeds are scoped in the composer and saved as distinct model
 test("a call that waits for the user has no timeout; any other call gives up after two minutes", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const calls = [];
-  const backend = { call: (method) => calls.push(method), reply: { connect() {} }, event: { connect() {} } };
-  const Channel = function (transport, ready) {
-    queueMicrotask(() => ready({ objects: { backend } }));
-  };
-  const transport = new QWebChannelTransport({}, Channel);
+  const kinds = ["chatgpt.login", "devin.login", "connectors.login", "project.add", "attachments.pick", "sounds.pick", "providers.list", "devin.account"];
+  const transport = new ElectronTransport({
+    commands: Object.fromEntries(kinds.map(method => [method, () => {
+      calls.push(method);
+      return new Promise(() => {});
+    }])),
+    onEvent() { return () => {}; },
+  });
   const outcome = (promise) => {
     const box = { state: "waiting" };
     promise.then(
@@ -719,7 +722,6 @@ test("a call that waits for the user has no timeout; any other call gives up aft
     );
     return box;
   };
-  const kinds = ["chatgpt.login", "devin.login", "connectors.login", "project.add", "attachments.pick", "sounds.pick", "providers.list", "devin.account"];
   const boxes = kinds.map((method) => outcome(transport.call(method)));
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(calls, kinds, "all of them were sent");

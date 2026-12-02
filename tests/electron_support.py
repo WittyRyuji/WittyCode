@@ -11,6 +11,7 @@ import secrets
 import subprocess
 import sys
 from collections.abc import Coroutine
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -22,6 +23,7 @@ from tests.ui_support import wait_for
 
 _ROOT = Path(__file__).resolve().parents[1]
 _T = TypeVar("_T")
+_OWNED_WINDOWS: ContextVar[list[Rig] | None] = ContextVar("owned_windows", default=None)
 _KEYS = {"Backspace": 8, "Tab": 9, "Enter": 13, "Escape": 27, " ": 32, "End": 35,
          "Home": 36, "ArrowLeft": 37, "ArrowUp": 38, "ArrowRight": 39, "ArrowDown": 40, ",": 188}
 
@@ -30,7 +32,14 @@ def run(coroutine: Coroutine[Any, Any, _T], timeout: float = 75.0) -> _T:
     """Run and close a normal asyncio loop rather than a toolkit event loop."""
 
     async def bounded() -> _T:
-        return await asyncio.wait_for(coroutine, timeout)
+        windows: list[Rig] = []
+        scope = _OWNED_WINDOWS.set(windows)
+        try:
+            return await asyncio.wait_for(coroutine, timeout)
+        finally:
+            _OWNED_WINDOWS.reset(scope)
+            for window in reversed(windows):
+                await window.finish()
 
     return asyncio.run(bounded())
 
@@ -150,11 +159,11 @@ class Rig:
 
         await wait_for(ready, timeout, f"{needle!r} in {selector}")
 
-    async def center(self, selector: str, index: int = 0) -> tuple[float, float]:
+    async def center(self, selector: str, index: int = 0, *, scroll: bool = True) -> tuple[float, float]:
         point = await self.js(f"""(() => {{
             const e = document.querySelectorAll({json.dumps(selector)})[{index}];
             if (!e) return null;
-            e.scrollIntoView({{block: 'center'}});
+            if ({json.dumps(scroll)}) e.scrollIntoView({{block: 'center'}});
             const r = e.getBoundingClientRect(); return [r.left + r.width/2, r.top + r.height/2];
         }})()""")
         assert point is not None, f"nothing to click: {selector}[{index}]"
@@ -165,11 +174,20 @@ class Rig:
         await self._call("Input.dispatchMouseEvent", type=kind, x=point[0], y=point[1], button=button,
                          buttons=buttons, modifiers=modifiers, clickCount=clicks)
 
+    async def wheel(self, point: tuple[float, float], delta: int) -> None:
+        await self._call("Input.dispatchMouseEvent", type="mouseWheel", x=point[0], y=point[1],
+                         deltaX=0, deltaY=delta)
+
     async def click(self, selector: str, index: int = 0, *, right: bool = False, ctrl: bool = False) -> None:
         point = await self.center(selector, index)
         button, buttons = ("right", 2) if right else ("left", 1)
         modifiers = 2 if ctrl else 0
-        await self.mouse("mouseMoved", point, modifiers=modifiers)
+        for _ in range(3):
+            await self.mouse("mouseMoved", point, modifiers=modifiers)
+            next_point = await self.center(selector, index, scroll=False)
+            if all(abs(a - b) < 0.1 for a, b in zip(point, next_point, strict=True)):
+                break
+            point = next_point
         await self.mouse("mousePressed", point, button=button, buttons=buttons, modifiers=modifiers, clicks=1)
         await self.mouse("mouseReleased", point, button=button, modifiers=modifiers, clicks=1)
 
@@ -193,10 +211,42 @@ class Rig:
             await self._call("Input.dispatchKeyEvent", type="rawKeyDown", **params)
         await self._call("Input.dispatchKeyEvent", type="keyUp", **params)
 
-    async def send(self, text: str) -> None:
+    async def focus_composer(self) -> None:
         await self.click(".input")
+
+    async def send(self, text: str) -> None:
+        await self.focus_composer()
         await self.type(text)
         await self.press("Enter")
+
+    async def drop_files(self, paths: list[Path]) -> str:
+        """Send Chromium's OS-style drag frames with real run-owned files, not synthetic DOM events."""
+
+        work = Path(os.environ["WITTYCODE_TEST_WORK"]).resolve()
+        files = [path.resolve(strict=True) for path in paths]
+        assert files and all(path.is_file() and path.is_relative_to(work) for path in files)
+        x, y = await self.center(".main")
+        await self.js("""window.testDropEffect = null;
+            document.addEventListener('dragover', event => {
+                window.testDropEffect = event.defaultPrevented ? event.dataTransfer.dropEffect : 'none';
+            }, { once: true });
+        """)
+        data = {"items": [], "files": [str(path) for path in files], "dragOperationsMask": 17}
+        for stage in ("dragEnter", "dragOver", "drop"):
+            await self._call("Input.dispatchDragEvent", type=stage, x=x, y=y, data=data)
+        return await self.js("window.testDropEffect")
+
+    async def close_window(self) -> None:
+        await self._call("close")
+
+    async def window_state(self) -> dict[str, Any]:
+        return await self._call("windowState")
+
+    async def native_handle(self) -> int:
+        return int(await self._call("nativeHandle"), 16)
+
+    async def console_errors(self) -> list[str]:
+        return await self._call("consoleErrors")
 
     async def choose_sound(self, path: Path) -> None:
         await self._call("chooseSound", path=str(path))
@@ -206,8 +256,15 @@ class Rig:
 
     async def resize(self, width: int, height: int) -> None:
         await self._call("resize", width=width, height=height)
-        await wait_for(lambda: self.js(f"innerWidth === {width} && innerHeight === {height}"),
-                       5, "window resized")
+        # DIP-to-device-pixel rounding can move a frameless Windows content edge by two pixels.
+        try:
+            await wait_for(
+                lambda: self.js(f"Math.abs(innerWidth - {width}) <= 2 && Math.abs(innerHeight - {height}) <= 2"),
+                5, "window resized to the requested content bounds",
+            )
+        except AssertionError as error:
+            viewport = await self.js("[innerWidth, innerHeight, devicePixelRatio]")
+            raise AssertionError(f"resize to {(width, height)} yielded {viewport}, {await self.window_state()}") from error
 
     async def ready(self) -> None:
         await self.wait_for(".titlebar")
@@ -248,23 +305,34 @@ class Rig:
         if self._finished:
             return
         self._finished = True
+        exiting = False
         try:
             if not self._reader.done():
                 await self._call("shutdown")
+            # Finish core shutdown before explicitly releasing the peer; do not rely on a Windows
+            # socket EOF to notify Electron while its last renderer is being torn down.
+            await asyncio.wait_for(asyncio.shield(self._service), 15)
+            if not self._reader.done():
+                write_frame(self._input, {"kind": "rigExit"})
+                await self._writer.drain()
+                exiting = True
+            await asyncio.to_thread(self._process.wait, timeout=8)
+        except subprocess.TimeoutExpired as error:
+            diagnostic = self._log.read_text(encoding="utf-8", errors="replace")[-2500:]
+            raise RuntimeError(f"Electron did not exit after releasing its test peer: {diagnostic}") from error
         finally:
             self._writer.close()
             with contextlib.suppress(OSError):
                 await self._writer.wait_closed()
-            try:
-                await asyncio.to_thread(self._process.wait, timeout=8)
-            except subprocess.TimeoutExpired:
+            if self._process.poll() is None:
                 await _stop_process(self._process)
-                raise
+            try:
+                await self._reader
+            except OSError:
+                if not exiting or self._process.returncode != 0:
+                    raise
             finally:
-                try:
-                    await self._reader
-                finally:
-                    await asyncio.wait_for(self._service, 15)
+                await asyncio.wait_for(self._service, 15)
         assert self._process.returncode == 0, self._log.read_text(encoding="utf-8", errors="replace")[-2500:]
 
 
@@ -318,17 +386,21 @@ async def _launch(args: list[str], log: Path) -> tuple[subprocess.Popen[bytes], 
 
 
 async def open_rig(tmp_path: Path, *, saved: list[tuple[str, str, float]] | None = None,
-                   size: tuple[int, int] = (1320, 860), chatgpt_welcomed: bool = True, **options: Any) -> Rig:
+                   size: tuple[int, int] | None = (1320, 860), chatgpt_welcomed: bool = True,
+                   page_file: Path | None = None, **options: Any) -> Rig:
     """Launch only the project's pinned Electron from a run-owned profile with a local fake model."""
 
     work = Path(os.environ["WITTYCODE_TEST_WORK"]).resolve()
     profile = (tmp_path / "electron").resolve()
     if not profile.is_relative_to(work) or profile == work:
         raise ValueError("Use a pytest basetemp under WITTYCODE_TEST_WORK")
-    profile.mkdir()
+    profile.mkdir(exist_ok=True)
     folder = _ROOT / "desktop/ui"
     binary = folder / "node_modules/electron/dist" / ("electron.exe" if sys.platform == "win32" else "electron")
-    entry, page = folder / "build/tests/rig.js", _ROOT / "desktop/ui_dist/index.html"
+    entry = folder / "build/tests/rig.js"
+    page = _ROOT / "desktop/ui_dist/index.html" if page_file is None else page_file.resolve(strict=True)
+    if page_file is not None and not page.is_relative_to(work):
+        raise ValueError("The custom page must belong to this test run")
     for artifact in (binary, entry, page):
         if not artifact.is_file():
             raise RuntimeError("Build the frontend and the locked Electron host before running windows tests")
@@ -344,7 +416,7 @@ async def open_rig(tmp_path: Path, *, saved: list[tuple[str, str, float]] | None
     log = tmp_path / "electron.log"
     try:
         process, channel = await _launch(
-            [str(binary), str(entry), str(page), str(profile), *(str(value) for value in size)], log,
+            [str(binary), str(entry), str(page), str(profile), *(str(value) for value in size or (0, 0))], log,
         )
     except BaseException:
         await core.shutdown()
@@ -356,4 +428,6 @@ async def open_rig(tmp_path: Path, *, saved: list[tuple[str, str, float]] | None
         with contextlib.suppress(Exception):
             await rig.finish()
         raise
+    if (windows := _OWNED_WINDOWS.get()) is not None:
+        windows.append(rig)
     return rig

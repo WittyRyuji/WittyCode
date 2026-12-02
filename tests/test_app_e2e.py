@@ -1,9 +1,4 @@
-"""The whole application: the real React page in the real Qt window, the real application core, WittyCode's own loop on the
-loopback ChatGPT Plan fake (and the fake Devin where a second engine is needed).
-
-Everything the user does is done the way a user does it: Qt mouse and key events into the page, the clipboard, the window.
-(Offscreen Qt, no model call.)
-"""
+"""The real Electron page and application core against loopback-only model peers."""
 
 from __future__ import annotations
 
@@ -14,19 +9,19 @@ import time
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QGuiApplication, QImage
+from PIL import Image
 
 from desktop.core.context_envelope import strip as strip_context
 from desktop.core.session.state import SessionState
 from tests.devin_support import make_engine as make_devin
-from tests.e2e_models import Model, new_conversation, user_parts, user_text
-from tests.e2e_support import open_rig
+from tests.e2e_models import Model, devin_listed, new_conversation, user_parts, user_text
+from tests.electron_clipboard import Clipboard
+from tests.electron_support import open_rig, run
 from tests.fake_devin import is_title_prompt
 from tests.fake_responses import call, fail, http_error, say, usage
 from tests.fakes import until
 from tests.support import tiny_png
-from tests.ui_support import release, run, wait_for
+from tests.ui_support import wait_for
 
 pytestmark = pytest.mark.ui
 
@@ -40,7 +35,7 @@ async def finish(rig, model: Model | None = None) -> None:
 SAVED = [("s-1", "修复点击闪烁", 5), ("s-2", "附件功能设计", 1500)]
 
 
-def test_it_starts_with_the_saved_sessions_and_nothing_made_up(qapp, loop, tmp_path):
+def test_it_starts_with_the_saved_sessions_and_nothing_made_up(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path, saved=SAVED)
         await rig.wait_for(".srow", 2)
@@ -51,14 +46,10 @@ def test_it_starts_with_the_saved_sessions_and_nothing_made_up(qapp, loop, tmp_p
         assert await rig.count(".tab") == 0
         await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_chinese_and_english_mixed_can_be_typed_and_arrive_unchanged(qapp, loop, tmp_path):
-    from tests.e2e_support import _runs
-
-    assert _runs("你好 world 再见") == [(False, "你好"), (True, " world "), (False, "再见")] and _runs("") == []
-
+def test_chinese_and_english_mixed_can_be_typed_and_arrive_unchanged(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         model = await new_conversation(rig)
@@ -72,10 +63,10 @@ def test_chinese_and_english_mixed_can_be_typed_and_arrive_unchanged(qapp, loop,
         await rig.wait_text(".statusbar .st-left", "就绪")
         await finish(rig, model)
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_bad_gateway_shows_the_30_second_retry_notice(qapp, loop, tmp_path):
+def test_bad_gateway_shows_the_30_second_retry_notice(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
@@ -89,7 +80,7 @@ def test_bad_gateway_shows_the_30_second_retry_notice(qapp, loop, tmp_path):
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
 def devin_prompts(harness) -> list[str]:
@@ -97,12 +88,7 @@ def devin_prompts(harness) -> list[str]:
     return [strip_context(text) for text in prompts if not is_title_prompt(text)]
 
 
-async def devin_listed(rig) -> None:
-    """Until Devin's models are in the list (listing them opens a scratch session of its own: not at the same time as the test's)."""
-    await until(lambda: any(m.get("source") == "devin" for m in rig.core.catalog.models), timeout=20)
-
-
-def test_you_can_type_and_send_while_the_session_is_still_connecting(qapp, loop, tmp_path):
+def test_you_can_type_and_send_while_the_session_is_still_connecting(tmp_path):
     async def scenario():
         harness = make_devin(tmp_path, FAKE_DEVIN_OPEN_DELAY="1.5")
         rig = await open_rig(tmp_path, devin_engine=harness.engine)
@@ -128,10 +114,10 @@ def test_you_can_type_and_send_while_the_session_is_still_connecting(qapp, loop,
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_a_queued_message_can_be_taken_back_from_the_page(qapp, loop, tmp_path):
+def test_a_queued_message_can_be_taken_back_from_the_page(tmp_path):
     async def scenario():
         harness = make_devin(tmp_path, FAKE_DEVIN_OPEN_DELAY="2.0")
         rig = await open_rig(tmp_path, devin_engine=harness.engine)
@@ -150,10 +136,10 @@ def test_a_queued_message_can_be_taken_back_from_the_page(qapp, loop, tmp_path):
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_the_window_opens_on_a_message_box_and_a_conversation_exists_only_once_a_message_is_sent(qapp, loop, tmp_path):
+def test_the_window_opens_on_a_message_box_and_a_conversation_exists_only_once_a_message_is_sent(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         model = Model(rig)
@@ -172,16 +158,16 @@ def test_the_window_opens_on_a_message_box_and_a_conversation_exists_only_once_a
             assert rig.core.settings.last_project == str(rig.project.resolve()), "the next window starts in the same project"
             model.go()
             await rig.wait_text(".statusbar .st-left", "就绪")
-            await rig.press("n", Qt.KeyboardModifier.ControlModifier)
+            await rig.press("n", modifiers=2)
             await rig.wait_for(".emptypage")
             assert await rig.count(".tab.current") == 0 and await rig.count(".tab") == 1, "the conversation stays open, the box is for the next one"
         finally:
             await finish(rig, model)
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_a_file_dropped_on_the_message_box_opens_the_conversation_to_hold_it(qapp, loop, tmp_path):
+def test_a_file_dropped_on_the_message_box_opens_the_conversation_to_hold_it(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
@@ -198,10 +184,10 @@ def test_a_file_dropped_on_the_message_box_opens_the_conversation_to_hold_it(qap
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_a_session_can_be_renamed_and_archived_from_its_menu_and_brought_back(qapp, loop, tmp_path):
+def test_a_session_can_be_renamed_and_archived_from_its_menu_and_brought_back(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path, saved=SAVED)
         try:
@@ -231,10 +217,10 @@ def test_a_session_can_be_renamed_and_archived_from_its_menu_and_brought_back(qa
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_a_conversation_that_is_open_is_closed_when_it_is_archived(qapp, loop, tmp_path):
+def test_a_conversation_that_is_open_is_closed_when_it_is_archived(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path, saved=SAVED[:1])
         try:
@@ -250,9 +236,9 @@ def test_a_conversation_that_is_open_is_closed_when_it_is_archived(qapp, loop, t
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
-def test_a_conversation_from_a_new_session_to_the_answer(qapp, loop, tmp_path):
+def test_a_conversation_from_a_new_session_to_the_answer(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         model = await new_conversation(rig)
@@ -270,10 +256,10 @@ def test_a_conversation_from_a_new_session_to_the_answer(qapp, loop, tmp_path):
         assert (await rig.text(".statusbar .st-left")).strip().endswith("就绪")
         await finish(rig, model)
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_tool_calls_fold_into_one_row_and_open_on_click(qapp, loop, tmp_path):
+def test_tool_calls_fold_into_one_row_and_open_on_click(tmp_path):
     from tests.fake_responses import calls
 
     async def scenario():
@@ -294,10 +280,10 @@ def test_tool_calls_fold_into_one_row_and_open_on_click(qapp, loop, tmp_path):
         await rig.wait_text(".idetail", "alpha")
         await finish(rig, model)
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_an_approval_is_answered_from_the_card(qapp, loop, tmp_path):
+def test_an_approval_is_answered_from_the_card(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         model = await new_conversation(rig, autonomy="ask")
@@ -315,10 +301,10 @@ def test_an_approval_is_answered_from_the_card(qapp, loop, tmp_path):
         assert [item["call_id"] for item in outputs] == ["c1"], "the model was given the result"
         await finish(rig, model)
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_escape_stops_the_running_turn(qapp, loop, tmp_path):
+def test_escape_stops_the_running_turn(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         model = await new_conversation(rig)
@@ -331,19 +317,23 @@ def test_escape_stops_the_running_turn(qapp, loop, tmp_path):
         await rig.wait_text(".turnfoot", "已停止", timeout=15)
         await finish(rig, model)
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_a_pasted_picture_becomes_an_attachment_and_goes_out_with_the_message(qapp, loop, tmp_path):
+def test_a_pasted_picture_becomes_an_attachment_and_goes_out_with_the_message(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         model = await new_conversation(rig)
         model.next(say("a red box"))
-        image = QImage(64, 40, QImage.Format.Format_RGB32)
-        image.fill(0xE5484D)
-        QGuiApplication.clipboard().setImage(image)
+        from io import BytesIO
+
+        png = BytesIO()
+        Image.new("RGB", (64, 40), "#e5484d").save(png, "PNG")
+        clipboard = Clipboard(rig)
+        await clipboard.install()
+        await clipboard.write_image(png.getvalue())
         await rig.focus_composer()
-        await rig.press("v", Qt.KeyboardModifier.ControlModifier)
+        await rig.press("v", modifiers=2)
         await rig.wait_for(".att-row .att", 1, timeout=15)
         assert await rig.exists(".att-row .att-thumb"), "the card shows a thumbnail made by Python"
         await rig.type("what is this")
@@ -355,10 +345,10 @@ def test_a_pasted_picture_becomes_an_attachment_and_goes_out_with_the_message(qa
         await rig.wait_for(".block.user .att-img", 1)
         await finish(rig, model)
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_the_message_box_changes_only_the_session_not_the_saved_defaults(qapp, loop, tmp_path):
+def test_the_message_box_changes_only_the_session_not_the_saved_defaults(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         await new_conversation(rig)
@@ -377,10 +367,10 @@ def test_the_message_box_changes_only_the_session_not_the_saved_defaults(qapp, l
         await until(lambda: controller.mode == "spec")
         await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_the_conversation_can_move_to_devin_and_back(qapp, loop, tmp_path):
+def test_the_conversation_can_move_to_devin_and_back(tmp_path):
     async def scenario():
         harness = make_devin(tmp_path)
         rig = await open_rig(tmp_path, devin_engine=harness.engine)
@@ -412,37 +402,30 @@ def test_the_conversation_can_move_to_devin_and_back(qapp, loop, tmp_path):
         assert rig.core.order[0].engine == "chatgpt", "and back on the own loop"
         await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
-def test_the_title_bar_works_as_a_window_frame(qapp, loop, tmp_path, monkeypatch):
+def test_the_title_bar_works_as_a_window_frame(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
-        window = rig.window
-        assert window.windowFlags() & Qt.WindowType.FramelessWindowHint
-        moves, resizes = [], []
-        monkeypatch.setattr(window.platform, "window_start_move", lambda: moves.append(1))
-        monkeypatch.setattr(window.platform, "window_start_resize", lambda edge: resizes.append(edge))
-        assert await rig.count(".rz[data-edge]") == 8, "invisible handles along the edges and in the corners"
+        assert await rig.js("getComputedStyle(document.querySelector('.tb-drag')).getPropertyValue('app-region') === 'drag'")
+        assert await rig.js("getComputedStyle(document.querySelector('.tb-btn')).getPropertyValue('app-region') === 'no-drag'")
+        await rig.wait_for(".rz[data-edge]", 0)  # Native borders, no transparent DOM resize interceptors.
+        initial = await rig.window_state()
+        await rig.resize(990, 750)
+        assert (await rig.window_state())["bounds"] != initial["bounds"]
 
-        await rig.click(".titlebar .tb-drag")
-        await wait_for(lambda: moves, message="the press on the title bar to ask the system to move the window")
-        await rig.click(".rz-se")
-        await wait_for(lambda: resizes == ["se"], message="the press on the corner to start a resize")
-
-        await rig.click(".titlebar .tb-btn", 1)  # maximize
-        await wait_for(lambda: window.isMaximized(), message="the window to maximize")
+        await rig.click(".titlebar .tb-btn[aria-label='最大化']")
         await rig.wait_for(".titlebar .tb-btn[aria-label='还原']")
-        await rig.wait_for(".rz[data-edge]", 0)  # nothing to drag at the edges of a maximized window
-        await rig.click(".titlebar .tb-btn", 1)
-        await wait_for(lambda: not window.isMaximized(), message="the window to restore")
+        assert (await rig.window_state())["maximized"]
+        await rig.wait_for(".rz[data-edge]", 0)
+        await rig.click(".titlebar .tb-btn[aria-label='还原']")
         await rig.wait_for(".titlebar .tb-btn[aria-label='最大化']")
-        await rig.wait_for(".rz[data-edge]", 8)
-        await rig.finish()
+        assert not (await rig.window_state())["maximized"]
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_the_app_menu_and_shortcuts(qapp, loop, tmp_path):
+def test_the_app_menu_and_shortcuts(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         await rig.click(".titlebar .tb-menu")
@@ -451,19 +434,19 @@ def test_the_app_menu_and_shortcuts(qapp, loop, tmp_path):
         assert "设置…" in labels and "新会话" in labels
         await rig.press("Escape")
         await rig.focus_composer()
-        await rig.press("n", Qt.KeyboardModifier.ControlModifier)
+        await rig.press("n", modifiers=2)
         await rig.wait_for(".emptypage")
         assert await rig.count(".tab") == 0 and not rig.core.order, "Ctrl+N shows the message box; the conversation is made by the first message"
-        await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+        await rig.press(",", modifiers=2)
         await rig.wait_for(".settings")
         await rig.press("Escape")
         await rig.wait_for(".settings", 0)
         await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_a_saved_session_opens_with_its_history_and_is_resumed(qapp, loop, tmp_path):
+def test_a_saved_session_opens_with_its_history_and_is_resumed(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path, saved=[("s-1", "File operations", 7)])
         await rig.wait_for(".srow", 1)
@@ -478,10 +461,10 @@ def test_a_saved_session_opens_with_its_history_and_is_resumed(qapp, loop, tmp_p
         assert rig.core.order[0].controller.session_id == "s-1", "the same conversation goes on"
         await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_sidebar_clicks_keep_order_but_messages_and_answers_promote_the_session(qapp, loop, tmp_path):
+def test_sidebar_clicks_keep_order_but_messages_and_answers_promote_the_session(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path, saved=SAVED)
         model = Model(rig)
@@ -530,10 +513,10 @@ def test_sidebar_clicks_keep_order_but_messages_and_answers_promote_the_session(
         finally:
             await finish(rig, model)
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_a_devin_session_whose_process_died_can_be_reconnected_from_the_page(qapp, loop, tmp_path):
+def test_a_devin_session_whose_process_died_can_be_reconnected_from_the_page(tmp_path):
     async def scenario():
         harness = make_devin(tmp_path)
         rig = await open_rig(tmp_path, devin_engine=harness.engine)
@@ -551,10 +534,10 @@ def test_a_devin_session_whose_process_died_can_be_reconnected_from_the_page(qap
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_files_dropped_from_explorer_are_attached(qapp, loop, tmp_path):
+def test_files_dropped_from_explorer_are_attached(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         model = await new_conversation(rig)
@@ -562,7 +545,7 @@ def test_files_dropped_from_explorer_are_attached(qapp, loop, tmp_path):
         notes = tmp_path / "notes.txt"
         notes.write_text("remember the milk", encoding="utf-8")
         action = await rig.drop_files([notes])
-        assert action == Qt.DropAction.CopyAction, "a drop is accepted as a copy: Explorer must not delete the original"
+        assert action == "copy", "a drop is accepted as a copy: Explorer must not delete the original"
         await rig.wait_for(".att-row .att", 1, timeout=15)
         assert await rig.text(".att-row .fname") == "notes.txt"
         await rig.send("read it")
@@ -572,10 +555,10 @@ def test_files_dropped_from_explorer_are_attached(qapp, loop, tmp_path):
         assert user_text(request) == "read it" and any("notes.txt" in t and "remember the milk" in t for t in texts) and notes.exists()
         await finish(rig, model)
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_a_dropped_zip_sends_unpacked_text_without_writing_files(qapp, loop, tmp_path):
+def test_a_dropped_zip_sends_unpacked_text_without_writing_files(tmp_path):
     import zipfile
 
     async def scenario():
@@ -586,7 +569,7 @@ def test_a_dropped_zip_sends_unpacked_text_without_writing_files(qapp, loop, tmp
             bundle = tmp_path / "ci-logs.zip"
             with zipfile.ZipFile(bundle, "w", compression=zipfile.ZIP_DEFLATED) as archive:
                 archive.writestr("build/python.log", "SAMPLE_FAILURE: expected 1")
-            assert await rig.drop_files([bundle]) == Qt.DropAction.CopyAction
+            assert await rig.drop_files([bundle]) == "copy"
             await rig.wait_for(".att-row .att", 1, timeout=15)
             assert await rig.text(".att-row .fname") == "ci-logs.zip"
             assert "已解包" in await rig.text(".att-row .att")
@@ -600,10 +583,10 @@ def test_a_dropped_zip_sends_unpacked_text_without_writing_files(qapp, loop, tmp
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_the_copy_buttons_reach_the_system_clipboard(qapp, loop, tmp_path):
+def test_the_copy_buttons_request_the_session_id_on_the_clipboard(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
@@ -617,18 +600,20 @@ def test_the_copy_buttons_reach_the_system_clipboard(qapp, loop, tmp_path):
             await rig.wait_for(row)
             sid = conv.controller.session_id
             assert sid
-            QGuiApplication.clipboard().setText("before")
+            clipboard = Clipboard(rig)
+            await clipboard.install()
+            await clipboard.write_text("before")
             await rig.click(row, right=True)
             await rig.wait_for(".menu-item")
             await rig.click_text(".menu-item", "复制会话 ID")
-            await wait_for(lambda: QGuiApplication.clipboard().text() == sid, message="the session id on the clipboard")
+            await clipboard.wait_text(sid)
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_a_project_is_added_through_the_folder_dialog(qapp, loop, tmp_path, monkeypatch):
+def test_a_project_is_added_through_the_folder_dialog(tmp_path, monkeypatch):
     async def scenario():
         rig = await open_rig(tmp_path, projects=False)
         folder = tmp_path / "newproject"
@@ -637,17 +622,17 @@ def test_a_project_is_added_through_the_folder_dialog(qapp, loop, tmp_path, monk
         async def pick(start):
             return str(folder)
 
-        monkeypatch.setattr(rig.window.platform, "pick_folder", pick)
+        monkeypatch.setattr(rig.core.platform, "pick_folder", pick)
         await rig.click("[aria-label='添加项目文件夹']")
         await rig.wait_for(".proj", 1)
         assert await rig.text(".proj .pname") == "newproject" or "newproject" in " ".join(await rig.texts(".proj"))
         assert str(folder.resolve()) in rig.core.settings.projects
         await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_the_status_bar_shows_context_and_token_figures(qapp, loop, tmp_path):
+def test_the_status_bar_shows_context_and_token_figures(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         model = await new_conversation(rig)
@@ -659,26 +644,26 @@ def test_the_status_bar_shows_context_and_token_figures(qapp, loop, tmp_path):
         assert "In" in text and "Out" in text
         await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_the_theme_chosen_in_the_settings_is_applied_and_remembered(qapp, loop, tmp_path):
+def test_the_theme_chosen_in_the_settings_is_applied_and_remembered(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
-        await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+        await rig.press(",", modifiers=2)
         await rig.wait_for(".settings")
         await rig.click_text(".segc button", "浅色")
         await wait_for(lambda: rig.core.settings.theme == "light", message="the theme to reach the settings")
         assert await rig.js("document.documentElement.dataset.theme") == "light"
         await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 def steers_of(rig) -> list[str]:
     return [steer.ref.text for steer in rig.core.order[0].controller._steers]
 
 
-def test_while_a_turn_runs_enter_queues_the_message_and_ctrl_enter_gives_it_to_the_turn(qapp, loop, tmp_path):
+def test_while_a_turn_runs_enter_queues_the_message_and_ctrl_enter_gives_it_to_the_turn(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         model = await new_conversation(rig)
@@ -707,7 +692,7 @@ def test_while_a_turn_runs_enter_queues_the_message_and_ctrl_enter_gives_it_to_t
 
         # Ctrl+Enter: given to the running turn now
         await rig.type("actually, stop at the docs")
-        await rig.press("Enter", Qt.KeyboardModifier.ControlModifier)
+        await rig.press("Enter", modifiers=2)
         await rig.wait_for(".block.user.steer", 1)
         assert "actually, stop at the docs" in await rig.text(".block.user.steer .body")
         assert "引导" in await rig.text(".block.user.steer .who") and await rig.exists(".block.user.steer.pending"), "waiting for the loop to take it in"
@@ -728,10 +713,10 @@ def test_while_a_turn_runs_enter_queues_the_message_and_ctrl_enter_gives_it_to_t
         await rig.wait_text(".statusbar .st-left", "就绪")
         await finish(rig, model)
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_a_failed_first_send_restores_queue_before_the_current_draft(qapp, loop, tmp_path):
+def test_a_failed_first_send_restores_queue_before_the_current_draft(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         model = await new_conversation(rig)
@@ -773,10 +758,10 @@ def test_a_failed_first_send_restores_queue_before_the_current_draft(qapp, loop,
         finally:
             await finish(rig, model)
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_a_waiting_message_can_be_taken_back_and_the_setting_swaps_the_two_keys(qapp, loop, tmp_path):
+def test_a_waiting_message_can_be_taken_back_and_the_setting_swaps_the_two_keys(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         model = await new_conversation(rig)
@@ -799,7 +784,7 @@ def test_a_waiting_message_can_be_taken_back_and_the_setting_swaps_the_two_keys(
         assert await rig.js("document.querySelector('.input').value") == "two", "the withdrawn message is back in the box"
 
         # the setting: Enter steers, Ctrl+Enter queues
-        await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+        await rig.press(",", modifiers=2)
         await rig.wait_for(".settings")
         await rig.click_text(".snav", "会话")
         await rig.click_text(".segc button", "立即引导")
@@ -813,14 +798,14 @@ def test_a_waiting_message_can_be_taken_back_and_the_setting_swaps_the_two_keys(
         await rig.wait_for(".block.user.steer", 1)
         assert steers_of(rig) == ["two"]
         await rig.type("three")
-        await rig.press("Enter", Qt.KeyboardModifier.ControlModifier)
+        await rig.press("Enter", modifiers=2)
         await rig.wait_for(".qs-row", 2)
         await finish(rig, model)
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_a_waiting_message_can_be_looked_at_changed_and_sent_now_from_its_line(qapp, loop, tmp_path):
+def test_a_waiting_message_can_be_looked_at_changed_and_sent_now_from_its_line(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         model = await new_conversation(rig)
@@ -851,6 +836,7 @@ def test_a_waiting_message_can_be_looked_at_changed_and_sent_now_from_its_line(q
         await rig.press("Enter")
         await rig.wait_for(".qs-row textarea", 0)
         await wait_for(lambda: [m.text for m in rig.core.order[0].queue] == ["then do this", "and that please"], 10, "the new words to reach the queue")
+        await rig.wait_text(".qs-row .qs-text", "and that please")
         assert await rig.texts(".qs-row .qs-text") == ["then do this", "and that please"]
 
         await rig.click(".qs-row .qs-icons button", 7)  # send the second one now, to the turn
@@ -866,11 +852,11 @@ def test_a_waiting_message_can_be_looked_at_changed_and_sent_now_from_its_line(q
         await rig.wait_text(".statusbar .st-left", "就绪")
         await finish(rig, model)
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_a_pdf_and_a_picture_the_answer_names_are_drawn_in_the_side_panel(qapp, loop, tmp_path):
-    """The real window: Python draws the pages (QtPdf), the real page shows them as images and asks for the ones it scrolls to."""
+def test_a_pdf_and_a_picture_the_answer_names_are_drawn_in_the_side_panel(tmp_path):
+    """The real window: Python draws the pages (PDFium), the real page shows them as images and asks for the ones it scrolls to."""
 
     async def scenario():
         from tests.test_pdfview import write_pdf
@@ -878,9 +864,7 @@ def test_a_pdf_and_a_picture_the_answer_names_are_drawn_in_the_side_panel(qapp, 
         rig = await open_rig(tmp_path)
         (rig.project / "docs").mkdir(parents=True, exist_ok=True)
         write_pdf(rig.project / "docs" / "r.pdf", 3)
-        picture = QImage(64, 48, QImage.Format.Format_RGB32)
-        picture.fill(0xFFCC3333)
-        assert picture.save(str(rig.project / "shot.png"), "PNG")
+        Image.new("RGB", (64, 48), "#cc3333").save(rig.project / "shot.png")
         model = await new_conversation(rig)
         model.next(say("报告在 `docs/r.pdf`，截图是 `shot.png`。"), hold=False)
         await rig.send("show me")
@@ -914,10 +898,10 @@ def test_a_pdf_and_a_picture_the_answer_names_are_drawn_in_the_side_panel(qapp, 
             await asyncio.sleep(0.05)
         raise AssertionError(f"timed out waiting for {message}")
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_a_file_the_answer_names_opens_in_the_side_panel_with_the_default_program_or_by_the_menu(qapp, loop, tmp_path):
+def test_a_file_the_answer_names_opens_in_the_side_panel_with_the_default_program_or_by_the_menu(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         (rig.project / "docs").mkdir(parents=True, exist_ok=True)
@@ -968,8 +952,10 @@ def test_a_file_the_answer_names_opens_in_the_side_panel_with_the_default_progra
         await wait_for(lambda: chosen == [str(rig.project / "docs" / "a.md")], 10, "the 'open with' choice for the file")
         await rig.click(".text-block code.pathref", 0, right=True)
         await rig.wait_for(".menu-item", 5)
+        clipboard = Clipboard(rig)
+        await clipboard.install()
         await rig.click_text(".menu-item", "复制路径")
-        await wait_for(lambda: QGuiApplication.clipboard().text() == str(rig.project / "docs" / "a.md"), message="the path on the clipboard")
+        await clipboard.wait_text(str(rig.project / "docs" / "a.md"))
         await rig.click(".text-block code.pathref", 0, right=True)
         await rig.wait_for(".menu-item", 5)
         await rig.click_text(".menu-item", "在右侧打开")
@@ -999,10 +985,10 @@ def test_a_file_the_answer_names_opens_in_the_side_panel_with_the_default_progra
             await asyncio.sleep(0.05)
         raise AssertionError(f"timed out waiting for {message}")
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_closing_the_window_during_a_turn_asks_first(qapp, loop, tmp_path):
+def test_closing_the_window_during_a_turn_asks_first(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         model = await new_conversation(rig)
@@ -1011,23 +997,23 @@ def test_closing_the_window_during_a_turn_asks_first(qapp, loop, tmp_path):
         await model.asked()
         await rig.wait_for(".send.stop")
         controller = rig.core.order[0].controller
-        rig.window.close()  # Alt+F4
+        await rig.close_window()  # Alt+F4
         await rig.wait_for(".dialog")
         assert "退出" in await rig.text(".dialog")
         await rig.press("Escape")
         await rig.wait_for(".dialog", 0)
-        assert not rig.window.closed.is_set() and controller.is_open, "cancelling keeps everything running"
-        rig.window.close()
+        assert not rig.closed.is_set() and controller.is_open, "cancelling keeps everything running"
+        await rig.close_window()
         await rig.wait_for(".dialog")
         await rig.click(".dialog .danger-solid")
-        await asyncio.wait_for(rig.window.closed.wait(), 15)
+        await asyncio.wait_for(rig.closed.wait(), 15)
         assert not controller.is_open
         model.go_all()
-        await release(rig.window)
+        await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
-def test_a_provider_is_added_through_the_settings_editor(qapp, loop, tmp_path):
+def test_a_provider_is_added_through_the_settings_editor(tmp_path):
     from desktop.core.providers import ProviderStore
 
     async def scenario():
@@ -1038,7 +1024,7 @@ def test_a_provider_is_added_through_the_settings_editor(qapp, loop, tmp_path):
             registry_env=lambda: {},
         )
         rig = await open_rig(tmp_path, providers=store)
-        await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+        await rig.press(",", modifiers=2)
         await rig.wait_for(".settings")
         await rig.click_text(".snav", "账号与模型")
         await rig.wait_for(".providers")
@@ -1069,10 +1055,10 @@ def test_a_provider_is_added_through_the_settings_editor(qapp, loop, tmp_path):
         assert saved["customModels"][0]["reasoningEffort"] == "max"
         await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_what_an_agent_wrote_to_the_shared_memory_shows_as_a_badge_and_can_be_undone(qapp, loop, tmp_path):
+def test_what_an_agent_wrote_to_the_shared_memory_shows_as_a_badge_and_can_be_undone(tmp_path):
     from desktop.core.memory.launch import MemoryLaunch
     from desktop.core.memory.store import MemoryStore, agent
 
@@ -1102,10 +1088,10 @@ def test_what_an_agent_wrote_to_the_shared_memory_shows_as_a_badge_and_can_be_un
         assert store.read(entry.id).status == "forgotten", "the undo reached the store: the note is forgotten, not deleted"
         await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_the_weekly_review_lists_what_the_application_wrote_and_one_confirmation_settles_it(qapp, loop, tmp_path):
+def test_the_weekly_review_lists_what_the_application_wrote_and_one_confirmation_settles_it(tmp_path):
     import sys
 
     from desktop.core.memory.launch import MemoryLaunch
@@ -1138,10 +1124,10 @@ def test_the_weekly_review_lists_what_the_application_wrote_and_one_confirmation
         assert launch.learner.labels == 6 and launch.review.count_pending() == 0, "six verdicts taught the filter"
         await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_importing_from_another_application_previews_what_it_has_before_writing_anything(qapp, loop, tmp_path):
+def test_importing_from_another_application_previews_what_it_has_before_writing_anything(tmp_path):
     import sys
 
     from desktop.core.import_bridge import ImportBridge
@@ -1180,17 +1166,17 @@ def test_importing_from_another_application_previews_what_it_has_before_writing_
         assert "Claude Code 写入" in await rig.text(".mem-note.open .mem-note-body"), "the note says where it came from"
         await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_a_note_is_written_and_the_memory_switched_off_from_the_settings(qapp, loop, tmp_path):
+def test_a_note_is_written_and_the_memory_switched_off_from_the_settings(tmp_path):
     from desktop.core.memory.launch import MemoryLaunch
     from desktop.core.memory.store import MemoryStore
 
     async def scenario():
         launch = MemoryLaunch(tmp_path / "memory", python="py.exe")
         rig = await open_rig(tmp_path, memory=launch)
-        await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+        await rig.press(",", modifiers=2)
         await rig.wait_for(".settings")
         await rig.click_text(".snav", "共享记忆")
         await rig.wait_for(".mem-empty", 2)
@@ -1219,13 +1205,13 @@ def test_a_note_is_written_and_the_memory_switched_off_from_the_settings(qapp, l
         await wait_for(lambda: rig.core.settings.memory_engines == ["chatgpt", "factory"], message="the engine switch to reach the settings")
         await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_the_light_theme_carries_a_whole_conversation(qapp, loop, tmp_path):
+def test_the_light_theme_carries_a_whole_conversation(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
-        await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+        await rig.press(",", modifiers=2)
         await rig.wait_for(".settings")
         await rig.click_text(".segc button", "浅色")
         await wait_for(lambda: rig.core.settings.theme == "light", message="the theme to reach the settings")
@@ -1239,10 +1225,10 @@ def test_the_light_theme_carries_a_whole_conversation(qapp, loop, tmp_path):
         assert await rig.js("document.documentElement.dataset.theme") == "light", "the theme survived a whole conversation"
         await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_changing_engine_asks_which_of_the_attachments_go_along(qapp, loop, tmp_path):
+def test_changing_engine_asks_which_of_the_attachments_go_along(tmp_path):
     async def scenario():
         harness = make_devin(tmp_path)
         rig = await open_rig(tmp_path, devin_engine=harness.engine)
@@ -1291,10 +1277,10 @@ def test_changing_engine_asks_which_of_the_attachments_go_along(qapp, loop, tmp_
         assert len(await rig.texts(".block.user .body")) == 2, "no standalone compact command"
         await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_models_hidden_in_the_settings_leave_the_conversations_model_menu(qapp, loop, tmp_path):
+def test_models_hidden_in_the_settings_leave_the_conversations_model_menu(tmp_path):
     source = ".mvis[data-source='{}']"
 
     async def menu_labels(rig) -> list[str]:
@@ -1316,7 +1302,7 @@ def test_models_hidden_in_the_settings_leave_the_conversations_model_menu(qapp, 
 
         await wait_for(lists_every_model, 10, "the model menu to list the plan's and Devin's models")
 
-        await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+        await rig.press(",", modifiers=2)
         await rig.wait_for(".settings")
         await rig.click_text(".snav", "账号与模型")
         await rig.wait_text(f"{source.format('chatgpt')} .mvis-count", "2 / 2")
@@ -1338,7 +1324,7 @@ def test_models_hidden_in_the_settings_leave_the_conversations_model_menu(qapp, 
         assert "GPT-6-Luna" not in labels and "SWE-2" not in labels and "GPT-6.1-Sol" in labels
         assert "没有显示的模型" in labels, "the emptied Devin group says why it is empty"
 
-        await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+        await rig.press(",", modifiers=2)
         await rig.wait_for(".settings")
         await rig.click_text(".snav", "账号与模型")
         await rig.click(f"{source.format('devin')} .disclose")
@@ -1350,43 +1336,38 @@ def test_models_hidden_in_the_settings_leave_the_conversations_model_menu(qapp, 
         assert "SWE-2" in labels and "GPT-6-Luna" not in labels and "没有显示的模型" not in labels
         await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_the_window_outline_is_drawn_when_python_asks_for_it_and_not_while_maximized(qapp, loop, tmp_path, monkeypatch):
-    from desktop.ui import shell
-
-    shadowed: list[int] = []
-    monkeypatch.setattr(shell.winframe, "apply", lambda hwnd, **_: shadowed.append(hwnd) or True)
-
+def test_the_native_frame_never_adds_a_second_html_outline(tmp_path):
     async def scenario():
-        rig = await open_rig(tmp_path, frame="round")
-        assert rig.window.frame == "round"
-        assert shadowed == [int(rig.window.winId())], "the window got its drop shadow once, when it was first shown"
-        assert "frame=round" in await rig.js("location.search"), "and the page was told which corners to draw"
-        rig.window.hide()
-        rig.window.show()
-        assert len(shadowed) == 1, "not again when it is shown again"
-        await rig.wait_for(".frame-line.round")
-        style = json.loads(await rig.js("JSON.stringify((() => { const s = getComputedStyle(document.querySelector('.frame-line')); return [s.borderTopWidth, s.borderTopLeftRadius, s.pointerEvents]; })())"))
-        assert style == ["1px", "8px", "none"], "a 1 px line with the corners Windows 11 gives the window, taking no clicks"
-        await rig.click(".titlebar .tb-btn", 1)  # maximize
+        rig = await open_rig(tmp_path)
+        assert "frame=" not in await rig.js("location.search")
         await rig.wait_for(".frame-line", 0)
-        await rig.click(".titlebar .tb-btn", 1)  # restore
-        await rig.wait_for(".frame-line.round")
-        await rig.finish()
+        native = await rig.window_state()
+        await rig.click(".titlebar .tb-btn[aria-label='最大化']")
+        await rig.wait_for(".titlebar .tb-btn[aria-label='还原']")
+        await rig.wait_for(".frame-line", 0)
+        await rig.click(".titlebar .tb-btn[aria-label='还原']")
+        await rig.wait_for(".titlebar .tb-btn[aria-label='最大化']")
+        await rig.wait_for(".frame-line", 0)
+        assert (await rig.window_state())["id"] == native["id"]
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_there_is_no_outline_without_a_system_shadow_to_go_with_it(qapp, loop, tmp_path):
+def test_the_minimize_button_is_owned_by_the_native_window(tmp_path):
     async def scenario():
-        rig = await open_rig(tmp_path)  # the offscreen platform of the tests: no Windows window, so none was asked for
-        assert rig.window.frame == ""
-        assert not await rig.exists(".frame-line")
-        await rig.finish()
+        rig = await open_rig(tmp_path)
+        assert (await rig.window_state())["visible"]
+        await rig.click(".titlebar .tb-btn[aria-label='最小化']")
 
-    run(loop, scenario())
+        async def minimized():
+            return (await rig.window_state())["minimized"]
+
+        await wait_for(minimized, 5, "the native BrowserWindow minimized")
+
+    run(scenario())
 
 async def devin_rig(tmp_path, **options):
     """The real page on the real core and the real Devin engine, which talks to the fake `devin acp`."""
@@ -1397,7 +1378,7 @@ async def devin_rig(tmp_path, **options):
     return rig, harness
 
 
-def test_a_devin_conversation_goes_from_the_model_menu_to_the_answer_and_an_approval(qapp, loop, tmp_path):
+def test_a_devin_conversation_goes_from_the_model_menu_to_the_answer_and_an_approval(tmp_path):
     async def scenario():
         rig, harness = await devin_rig(tmp_path)
         try:
@@ -1448,15 +1429,15 @@ def test_a_devin_conversation_goes_from_the_model_menu_to_the_answer_and_an_appr
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_the_devin_program_path_is_set_from_the_settings(qapp, loop, tmp_path):
+def test_the_devin_program_path_is_set_from_the_settings(tmp_path):
     async def scenario():
         rig, harness = await devin_rig(tmp_path)
         try:
             await wait_for(lambda: any(m["id"] == "devin:swe-2-high" for m in rig.core.catalog.models), 15, "the Devin models")
-            await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+            await rig.press(",", modifiers=2)
             await rig.wait_for(".settings")
             await rig.click_text(".snav", "外部程序")
             await rig.wait_text(".settings-body", "Devin 命令行")
@@ -1469,10 +1450,10 @@ def test_the_devin_program_path_is_set_from_the_settings(qapp, loop, tmp_path):
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_factory_program_path_matches_devin_and_is_separate_from_models(qapp, loop, tmp_path):
+def test_factory_program_path_matches_devin_and_is_separate_from_models(tmp_path):
     from desktop.core.factory import FactoryEngine
 
     async def scenario():
@@ -1489,7 +1470,7 @@ def test_factory_program_path_matches_devin_and_is_separate_from_models(qapp, lo
         try:
             await wait_for(lambda: rig.core._models_loaded, 10, "the initial model catalog")
             rig.core.emit("accounts", {"devin": {"cli": "found", "cliPath": r"C:\Demo\Devin\bin\devin.exe", "auth": "signed-out", "enabled": False}})
-            await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+            await rig.press(",", modifiers=2)
             await rig.wait_for(".settings")
             await rig.click_text(".snav", "外部程序")
             await rig.wait_text(".factory-program .pathbox", detected)
@@ -1505,7 +1486,7 @@ def test_factory_program_path_matches_devin_and_is_separate_from_models(qapp, lo
             await rig.wait_for(f"{field}:not([readonly])")
             assert await rig.js(f"document.querySelector('{field}').value") == detected
             await rig.click(field)
-            await rig.press("A", Qt.KeyboardModifier.ControlModifier)
+            await rig.press("A", modifiers=2)
             await rig.type(str(manual))
             await rig.press("Enter")
             await rig.wait_text(".factory-program .pathbox", str(manual))
@@ -1523,7 +1504,7 @@ def test_factory_program_path_matches_devin_and_is_separate_from_models(qapp, lo
             await rig.click_text(".snav", "外部程序")
             await rig.wait_text(".factory-program .pathbox", str(manual))
             await rig.click(field)
-            await rig.press("A", Qt.KeyboardModifier.ControlModifier)
+            await rig.press("A", modifiers=2)
             await rig.type("discarded.exe")
             await rig.click_text(".factory-program .segc button", "自动检测")
             await rig.wait_text(".factory-program .pathbox", detected)
@@ -1533,10 +1514,10 @@ def test_factory_program_path_matches_devin_and_is_separate_from_models(qapp, lo
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_factory_redetect_puts_newly_discovered_models_in_the_menu(qapp, loop, tmp_path, monkeypatch):
+def test_factory_redetect_puts_newly_discovered_models_in_the_menu(tmp_path, monkeypatch):
     from desktop.core.factory import FactoryEngine
 
     async def scenario():
@@ -1552,7 +1533,7 @@ def test_factory_redetect_puts_newly_discovered_models_in_the_menu(qapp, loop, t
         try:
             await wait_for(lambda: rig.core._models_loaded, 10, "the initial model catalog")
             assert rig.core.catalog.find("factory:demo-model") is None
-            await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+            await rig.press(",", modifiers=2)
             await rig.wait_for(".settings")
             await rig.click_text(".snav", "账号与模型")
             await rig.wait_text(".factory-card .pstate", "尚未检测到 droid")
@@ -1568,10 +1549,10 @@ def test_factory_redetect_puts_newly_discovered_models_in_the_menu(qapp, loop, t
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_the_permission_of_a_devin_conversation_is_one_of_its_modes(qapp, loop, tmp_path):
+def test_the_permission_of_a_devin_conversation_is_one_of_its_modes(tmp_path):
     async def scenario():
         rig, harness = await devin_rig(tmp_path)
         try:
@@ -1592,10 +1573,10 @@ def test_the_permission_of_a_devin_conversation_is_one_of_its_modes(qapp, loop, 
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_while_a_devin_turn_runs_ctrl_enter_gives_the_message_to_the_turn(qapp, loop, tmp_path):
+def test_while_a_devin_turn_runs_ctrl_enter_gives_the_message_to_the_turn(tmp_path):
     async def scenario():
         rig, harness = await devin_rig(tmp_path)
         try:
@@ -1609,7 +1590,7 @@ def test_while_a_devin_turn_runs_ctrl_enter_gives_the_message_to_the_turn(qapp, 
             await wait_for(lambda: turns and turns[-1].tools, 10, "the command to start")
             await rig.focus_composer()
             await rig.type("actually, stop at the docs")
-            await rig.press("Enter", Qt.KeyboardModifier.ControlModifier)
+            await rig.press("Enter", modifiers=2)
             await rig.wait_for(".block.user.steer", 1)
             assert not await rig.exists(".block.user.steer.pending"), "Devin takes it in at once: nothing to wait for"
             await rig.wait_text(".transcript", "got: actually, stop at the docs", timeout=15)
@@ -1618,14 +1599,14 @@ def test_while_a_devin_turn_runs_ctrl_enter_gives_the_message_to_the_turn(qapp, 
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_devin_sign_in_and_out_from_the_settings(qapp, loop, tmp_path):
+def test_devin_sign_in_and_out_from_the_settings(tmp_path):
     async def scenario():
         rig, harness = await devin_rig(tmp_path, account="signed-out", env={"FAKE_DEVIN_LOGIN_DELAY": 0.1})
         try:
-            await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+            await rig.press(",", modifiers=2)
             await rig.wait_for(".settings")
             await rig.click_text(".snav", "账号与模型")
             await rig.wait_for(".providers")
@@ -1641,10 +1622,10 @@ def test_devin_sign_in_and_out_from_the_settings(qapp, loop, tmp_path):
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_a_devin_question_is_shown_once_and_names_devin_not_the_app(qapp, loop, tmp_path):
+def test_a_devin_question_is_shown_once_and_names_devin_not_the_app(tmp_path):
     async def scenario():
         harness = make_devin(tmp_path)
         rig = await open_rig(tmp_path, devin_engine=harness.engine, plan=False)
@@ -1676,7 +1657,7 @@ def test_a_devin_question_is_shown_once_and_names_devin_not_the_app(qapp, loop, 
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
 async def chatgpt_rig(tmp_path, fake, *, welcomed: bool = True, **options):
@@ -1688,7 +1669,7 @@ async def chatgpt_rig(tmp_path, fake, *, welcomed: bool = True, **options):
     return await open_rig(tmp_path, chatgpt_engine=engine, chatgpt_welcomed=welcomed, plan=False, **options)
 
 
-def test_a_chatgpt_plan_model_can_ask_a_question_mid_turn_and_goes_on_with_the_answer(qapp, loop, tmp_path):
+def test_a_chatgpt_plan_model_can_ask_a_question_mid_turn_and_goes_on_with_the_answer(tmp_path):
     async def scenario():
         import os
         from pathlib import Path
@@ -1742,13 +1723,16 @@ def test_a_chatgpt_plan_model_can_ask_a_question_mid_turn_and_goes_on_with_the_a
                 await rig.wait_for(".prompt.ask .qerr", 1)
                 assert len(fake.requests) == sent, "every question still needs an answer"
                 await rig.click_text(".prompt.ask .opt", "gRPC")
+                await rig.wait_for(".prompt.ask .qerr", 0)
 
                 # An Enter that only confirms an IME composition, a held key's repeat and a modified Enter are not submits.
                 box = "document.querySelectorAll('.prompt.ask .otherinput')[0]"
                 await rig.click(".prompt.ask .otherinput", 0)
+                await wait_for(lambda: rig.js(f"document.activeElement === {box} && {box}.value === 'a region of my own'"),
+                               5, "the custom answer input holds focus before confirming")
                 await rig.js(f"{box}.dispatchEvent(new KeyboardEvent('keydown', {{key: 'Enter', keyCode: 229, isComposing: true, bubbles: true}}))")
                 await rig.js(f"{box}.dispatchEvent(new KeyboardEvent('keydown', {{key: 'Enter', repeat: true, bubbles: true}}))")
-                await rig.press("Enter", Qt.KeyboardModifier.ControlModifier)
+                await rig.press("Enter", modifiers=2)
                 assert len(fake.requests) == sent and await rig.exists(".prompt.ask"), "no composing, repeat or modified Enter submits"
 
                 # A plain Enter submits like the button: the model gets each answer, once.
@@ -1764,10 +1748,10 @@ def test_a_chatgpt_plan_model_can_ask_a_question_mid_turn_and_goes_on_with_the_a
             finally:
                 await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_a_chatgpt_plan_conversation_goes_from_the_model_menu_to_the_answer_and_an_approval(qapp, loop, tmp_path):
+def test_a_chatgpt_plan_conversation_goes_from_the_model_menu_to_the_answer_and_an_approval(tmp_path):
     async def scenario():
         from tests.chatgpt_support import ACCESS_TOKEN
         from tests.fake_responses import FakeResponses, call, say
@@ -1820,14 +1804,11 @@ def test_a_chatgpt_plan_conversation_goes_from_the_model_menu_to_the_answer_and_
             finally:
                 await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_token_tooltip_shows_the_models_share_of_the_whole_conversation(qapp, loop, tmp_path):
+def test_token_tooltip_shows_the_models_share_of_the_whole_conversation(tmp_path):
     async def scenario():
-        from PySide6.QtTest import QTest
-        from tests.ui_support import outside_task
-
         rig = await open_rig(tmp_path)
         try:
             await new_conversation(rig)
@@ -1844,8 +1825,7 @@ def test_token_tooltip_shows_the_models_share_of_the_whole_conversation(qapp, lo
             await rig.send("second")
             await rig.wait_text(".transcript", "second answer")
             await rig.wait_text(".statusbar .st-left", "就绪")
-            at = await rig._center(".usage", 0)
-            await outside_task(lambda: QTest.mouseMove(rig._target(), at))
+            await rig.mouse("mouseMoved", await rig.center(".usage"))
             await rig.wait_for(".usage-pie", 1)
             assert await rig.texts(".usage-percent") == ["54.2%", "45.8%"], "the source model also owns its compaction request"
             assert await rig.texts(".usage-model-name") == ["GPT-6.1-Sol", "GPT-6-Luna"]
@@ -1854,10 +1834,10 @@ def test_token_tooltip_shows_the_models_share_of_the_whole_conversation(qapp, lo
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_the_status_bar_shows_the_speed_of_a_turn_between_context_and_token(qapp, loop, tmp_path):
+def test_the_status_bar_shows_the_speed_of_a_turn_between_context_and_token(tmp_path):
     async def scenario():
         import re
 
@@ -1887,10 +1867,10 @@ def test_the_status_bar_shows_the_speed_of_a_turn_between_context_and_token(qapp
             finally:
                 await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_the_one_time_chatgpt_plan_note_is_shown_until_it_is_dismissed(qapp, loop, tmp_path):
+def test_the_one_time_chatgpt_plan_note_is_shown_until_it_is_dismissed(tmp_path):
     async def scenario():
         from tests.chatgpt_support import ACCESS_TOKEN
         from tests.fake_responses import FakeResponses
@@ -1908,10 +1888,10 @@ def test_the_one_time_chatgpt_plan_note_is_shown_until_it_is_dismissed(qapp, loo
             finally:
                 await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_the_chatgpt_plan_card_shows_the_account_and_its_switch_takes_the_models_out_of_the_menu(qapp, loop, tmp_path):
+def test_the_chatgpt_plan_card_shows_the_account_and_its_switch_takes_the_models_out_of_the_menu(tmp_path):
     async def scenario():
         from tests.chatgpt_support import ACCESS_TOKEN
         from tests.fake_responses import FakeResponses
@@ -1920,7 +1900,7 @@ def test_the_chatgpt_plan_card_shows_the_account_and_its_switch_takes_the_models
             rig = await chatgpt_rig(tmp_path, fake)
             try:
                 await wait_for(lambda: any(m["source"] == "chatgpt" for m in rig.core.catalog.models), 15, "the ChatGPT Plan models")
-                await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+                await rig.press(",", modifiers=2)
                 await rig.wait_for(".settings")
                 await rig.click_text(".snav", "账号与模型")
                 await rig.wait_for(".providers")
@@ -1935,10 +1915,10 @@ def test_the_chatgpt_plan_card_shows_the_account_and_its_switch_takes_the_models
             finally:
                 await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_without_a_sign_in_chatgpt_plan_asks_for_it_with_openais_wording(qapp, loop, tmp_path):
+def test_without_a_sign_in_chatgpt_plan_asks_for_it_with_openais_wording(tmp_path):
     async def scenario():
         from tests.fake_responses import FakeResponses
 
@@ -1951,7 +1931,7 @@ def test_without_a_sign_in_chatgpt_plan_asks_for_it_with_openais_wording(qapp, l
                 assert "Continue with ChatGPT" in await rig.texts(".menu-label"), "the menu offers the sign-in"
                 assert not any(m["source"] == "chatgpt" for m in rig.core.catalog.models), "no models without a sign-in"
                 await rig.press("Escape")
-                await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+                await rig.press(",", modifiers=2)
                 await rig.wait_for(".settings")
                 await rig.click_text(".snav", "账号与模型")
                 await rig.wait_for(".providers")
@@ -1961,10 +1941,10 @@ def test_without_a_sign_in_chatgpt_plan_asks_for_it_with_openais_wording(qapp, l
             finally:
                 await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_the_slash_menu_offers_the_users_skills_and_a_skill_named_in_a_message_reaches_the_model(qapp, loop, tmp_path, monkeypatch):
+def test_the_slash_menu_offers_the_users_skills_and_a_skill_named_in_a_message_reaches_the_model(tmp_path, monkeypatch):
     from desktop.core.harness import skills
 
     home = tmp_path / "home"
@@ -2002,10 +1982,10 @@ def test_the_slash_menu_offers_the_users_skills_and_a_skill_named_in_a_message_r
         await rig.wait_text(".statusbar .st-left", "就绪")
         await finish(rig, model)
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_typing_slash_compact_in_the_message_box_compacts_the_conversation(qapp, loop, tmp_path):
+def test_typing_slash_compact_in_the_message_box_compacts_the_conversation(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
@@ -2024,7 +2004,9 @@ def test_typing_slash_compact_in_the_message_box_compacts_the_conversation(qapp,
             await rig.wait_text(".block.notice", "已按你的要求压缩", timeout=15)
             assert await rig.js("document.querySelector('.input').value") == "", "the command is taken out of the box once it runs"
             await rig.wait_text(".statusbar .st-left", "就绪")
+            await rig.click(".tb-btn[aria-label='关闭']")
+            await asyncio.wait_for(rig.closed.wait(), 10)
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())

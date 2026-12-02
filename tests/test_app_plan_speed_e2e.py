@@ -1,4 +1,4 @@
-"""Choose a ChatGPT subscription speed in the real Qt composer against a loopback service."""
+"""Choose a ChatGPT subscription speed in the real Electron composer against a loopback service."""
 
 from __future__ import annotations
 
@@ -7,17 +7,16 @@ from pathlib import Path
 
 import pytest
 
-from PySide6.QtCore import Qt
 
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine
-from tests.e2e_support import open_rig
+from tests.electron_support import open_rig, run
 from tests.fake_responses import DEFAULT_MODELS, FakeResponses, say
-from tests.ui_support import run
+from tests.ui_support import wait_for
 
 pytestmark = pytest.mark.ui
 
 
-def test_the_composer_sends_the_speed_selected_on_the_landing_page_and_in_the_open_session(qapp, loop, tmp_path):
+def test_the_composer_sends_the_speed_selected_on_the_landing_page_and_in_the_open_session(tmp_path):
     async def scenario():
         sol, luna, _ = DEFAULT_MODELS
         models = [
@@ -70,7 +69,7 @@ def test_the_composer_sends_the_speed_selected_on_the_landing_page_and_in_the_op
 
                 await rig.click(".chip-model")
                 await rig.click_text(".menu-label", ordinary)
-                assert await rig.text(".chip-model .chip-v") == ordinary
+                await wait_for(lambda: rig.js(f"document.querySelector('.chip-model .chip-v').textContent === '{ordinary}'"))
                 await rig.send("Third message.")
                 await rig.wait_text(".text-block", "Third answer.")
                 await rig.wait_for(".send.stop", 0)
@@ -82,10 +81,10 @@ def test_the_composer_sends_the_speed_selected_on_the_landing_page_and_in_the_op
             finally:
                 await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_speed_options_in_defaults_fusion_settings_and_an_active_fusion_session(qapp, loop, tmp_path):
+def test_speed_options_in_defaults_fusion_settings_and_an_active_fusion_session(tmp_path):
     async def scenario():
         sol, luna, _ = DEFAULT_MODELS
         models = [
@@ -97,7 +96,7 @@ def test_speed_options_in_defaults_fusion_settings_and_an_active_fusion_session(
             rig = await open_rig(tmp_path, chatgpt_engine=make_engine(tmp_path, fake))
             try:
                 fast, ultra, light = "GPT-6.2-Sol  Fast", "GPT-6.2-Sol  UltraFast", "GPT-6-Luna  Fast"
-                await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+                await rig.press(",", modifiers=2)
                 await rig.click_text(".snav", "会话")
                 default = ".sessions-columns section:first-child .selectbox"
                 await rig.click(default)
@@ -134,7 +133,7 @@ def test_speed_options_in_defaults_fusion_settings_and_an_active_fusion_session(
                 if evidence:
                     await rig.shot(".menu", Path(evidence) / "plan-speed-fusion-session.png")
                 await rig.click_text(".menu-label", fast)
-                assert controller._fusion.registry.policy.main == "chatgpt:gpt-6.2-sol@priority"
+                await wait_for(lambda: controller._fusion.registry.policy.main == "chatgpt:gpt-6.2-sol@priority")
                 assert await rig.text(".chip-model .chip-v") == "Fusion"
                 await rig.send("Second question.")
                 await rig.wait_text(".transcript", "Fusion next turn.")
@@ -144,4 +143,4 @@ def test_speed_options_in_defaults_fusion_settings_and_an_active_fusion_session(
             finally:
                 await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())

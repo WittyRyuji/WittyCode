@@ -7,12 +7,15 @@ import os
 import struct
 import subprocess
 import zlib
+from io import BytesIO
 
 import pytest
+from PIL import Image
 
 from desktop.core import files
 from desktop.app_core import AppError
 from desktop.ui.pictures import gif_poster_png
+from desktop.ui.video_files import VideoFiles
 from tests.app_support import ready_core
 
 
@@ -116,14 +119,13 @@ def test_image_size_format_and_original_animated_bytes(tmp_path, monkeypatch):
     (tmp_path / "图 像.PNG").write_bytes(png())
     (tmp_path / "motion.gif").write_bytes(gif())
     (tmp_path / "wrong.png").write_bytes(gif())
-    from PySide6.QtGui import QImage
 
     assert files.inline_image("./图 像.PNG", tmp_path) == {"url": "data:image/png;base64," + base64.b64encode(png()).decode()}
     motion = files.inline_image("motion.gif", tmp_path, gif_poster=gif_poster_png)
     assert motion["url"].startswith("data:image/png;base64,")
-    poster = QImage.fromData(payload(motion["url"]))
-    assert (poster.width(), poster.height()) == (2, 1)
-    assert poster.pixelColor(0, 0).getRgb()[:3] == (36, 156, 146)
+    with Image.open(BytesIO(payload(motion["url"]))) as poster:
+        assert poster.size == (2, 1)
+        assert poster.convert("RGB").getpixel((0, 0)) == (36, 156, 146)
     assert payload(motion["animation"]) == gif()
     assert payload(files.image_data_url(tmp_path / "motion.gif")) == gif(), "sidebar still receives the original GIF"
     with pytest.raises(files.FileProblem, match="格式不符"):
@@ -138,24 +140,25 @@ def test_image_size_format_and_original_animated_bytes(tmp_path, monkeypatch):
         files.inline_image("motion.gif", tmp_path, gif_poster=gif_poster_png)
 
 
-def test_opened_inline_video_is_usable_by_qt_without_its_path(tmp_path, monkeypatch):
-    from PySide6.QtCore import QFile, QIODevice
-
+def test_opened_inline_video_is_usable_by_the_electron_transport_without_its_path(tmp_path, monkeypatch):
     clip = tmp_path / "clip.mp4"
     clip.write_bytes(BMFF)
-    # Exercise the exact fd bridge (read and seek after the core closes its original). No Qt application is created.
-    source = files.open_inline_video("clip.mp4", tmp_path)
-    with source.file:
-        fd = os.dup(source.file.fileno())
-    device = QFile()
-    try:
-        assert device.open(fd, QIODevice.OpenModeFlag.ReadOnly, QFile.FileHandleFlag.DontCloseHandle)
-        assert bytes(device.peek(12)) == BMFF[:12]
-        assert device.seek(4)
-        assert bytes(device.read(4)) == b"ftyp"
-    finally:
-        device.close()
-        os.close(fd)
+
+    async def use_lease() -> None:
+        platform = VideoFiles()
+        source = files.open_inline_video("clip.mp4", tmp_path)
+        with source.file:
+            key = platform.open(source)["source"].rsplit("/", 1)[1]
+        try:
+            initial = await platform.call("media.read", {"key": key, "start": 0, "length": 12})
+            assert base64.b64decode(initial["data"]) == BMFF[:12]
+            part = await platform.call("media.read", {"key": key, "start": 4, "length": 4})
+            assert base64.b64decode(part["data"]) == b"ftyp"
+        finally:
+            platform.close()
+        assert await platform.call("media.describe", {"key": key}) is None
+
+    asyncio.run(use_lease())
     clip.write_bytes(b"#EXTM3U\nhttps://example.invalid/remote.ts\n")
     with pytest.raises(files.FileProblem, match="本地视频容器"):
         files.open_inline_video("clip.mp4", tmp_path)

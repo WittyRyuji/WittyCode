@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Awaitable, Callable
-from typing import Any, Never
+from typing import Any
 
 from desktop.app_core import AppError
 from desktop.core.files import InlineVideoSource
@@ -95,25 +95,6 @@ class ElectronPlatform:
         """Open the system's association chooser for a resolved path."""
 
         self._wire.notify_host("shell.openWith", {"path": path})
-
-    def window_is_maximized(self) -> bool:
-        """Seed the initial view; later window state comes directly from Electron."""
-
-        return False
-
-    def window_minimize(self) -> Never:
-        """Refuse Python writes to Electron's window state."""
-
-        raise AppError("此窗口操作应由桌面宿主处理。")
-
-    window_toggle_maximize = window_minimize
-    window_close = window_minimize
-    window_start_move = window_minimize
-
-    def window_start_resize(self, edge: str) -> None:
-        """Refuse manual resizing because Electron already owns native borders."""
-
-        self.window_minimize()
 
     def thumbnail(self, attachment: Attachment) -> Thumbnail | None:
         """Make a bounded thumbnail for an admitted image."""

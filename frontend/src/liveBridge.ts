@@ -78,12 +78,6 @@ export const liveBridge: Bridge = {
     close: async () => {
       await liveCall("window.close");
     },
-    startMove: async () => {
-      await liveCall("window.startMove");
-    },
-    startResize: async (edge) => {
-      await liveCall("window.startResize", { edge });
-    },
     isMaximized: () => liveCall("window.isMaximized"),
   },
 };

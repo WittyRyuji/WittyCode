@@ -55,13 +55,16 @@ def test_right_rail_drag_keyboard_cancel_and_reload(tmp_path: Path, size: tuple[
             await rig.wait_for(_SPLITTER)
             assert await width() == 380
             await rig.click(_SPLITTER)
-            await rig.press("Home")
-            await wait_for(lambda: rig.core.settings.conversation_width == 240)
-            await rig.press("ArrowLeft")
-            await wait_for(lambda: rig.core.settings.conversation_width == 256)
-            await rig.press("End")
+            async def commit_key(key: str, expected: int) -> None:
+                await rig.press(key)
+                await wait_for(lambda: rig.core.settings.conversation_width == expected, 5, f"{key} saved {expected}px")
+                await rig.js("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(null))))")
+                assert await width() == expected
+
+            await commit_key("Home", 240)
+            await commit_key("ArrowLeft", 256)
             limit = await rig.js(f"+document.querySelector('{_SPLITTER}').getAttribute('aria-valuemax')")
-            await wait_for(lambda: rig.core.settings.conversation_width == limit)
+            await commit_key("End", limit)
             x, y = await rig.center(_SPLITTER)
             await rig.mouse("mouseMoved", (x, y))
             await rig.mouse("mousePressed", (x, y), button="left", buttons=1, clicks=1)

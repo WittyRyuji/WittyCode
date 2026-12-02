@@ -72,8 +72,8 @@ API Provider 默认推荐使用**环境变量**。如选择「**直接输入（�
 .\.venv\Scripts\python.exe scripts/check_ci.py --clean --part windows
 ```
 
-第一条在隔离副本里运行 CI 检查；第二条运行不纳入 CI 的 Qt 整机测试。两个入口均不调用真实模型。
+第一条在隔离副本里运行 CI 检查；第二条运行不纳入 CI 的 Electron 整机测试。两个入口均不调用真实模型。
 
 ## 许可证
 
-[Apache License 2.0](LICENSE)，版权所有 © 2026 NiuXiao@WittyLoong Studio（见 [NOTICE](NOTICE)）。第三方软件遵循各自的许可证，清单在 ZIP 内的 `THIRD_PARTY_NOTICES.txt` 和 `licenses/`。Electron 安装包不包含旧 Qt 测试宿主。
+[Apache License 2.0](LICENSE)，版权所有 © 2026 NiuXiao@WittyLoong Studio（见 [NOTICE](NOTICE)）。第三方软件遵循各自的许可证，清单在 ZIP 内的 `THIRD_PARTY_NOTICES.txt` 和 `licenses/`。

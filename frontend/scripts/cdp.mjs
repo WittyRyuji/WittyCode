@@ -95,10 +95,16 @@ export async function openPage(url, { width = 1500, height = 960, port = 0, init
   }
 
   const ws = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    ws.onopen = resolve;
-    ws.onerror = reject;
-  });
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("Electron test WebSocket did not connect")), 5000);
+      ws.onopen = () => { clearTimeout(timer); resolve(); };
+      ws.onerror = () => { clearTimeout(timer); reject(new Error("Electron test WebSocket failed")); };
+    });
+  } catch (error) {
+    await stop();
+    throw error;
+  }
   let id = 0;
   const waiting = new Map();
   ws.onclose = () => {
@@ -123,8 +129,21 @@ export async function openPage(url, { width = 1500, height = 960, port = 0, init
   const send = (method, params = {}) =>
     new Promise((resolve, reject) => {
       const n = ++id;
-      waiting.set(n, { resolve, reject });
-      ws.send(JSON.stringify({ id: n, method, params }));
+      const timer = setTimeout(() => {
+        waiting.delete(n);
+        reject(new Error(`Electron test CDP did not reply to ${method}${params.type ? ` (${params.type})` : ""}`));
+      }, 10000);
+      waiting.set(n, {
+        resolve: (value) => { clearTimeout(timer); resolve(value); },
+        reject: (error) => { clearTimeout(timer); reject(error); },
+      });
+      try {
+        ws.send(JSON.stringify({ id: n, method, params }));
+      } catch (error) {
+        const pending = waiting.get(n);
+        waiting.delete(n);
+        pending.reject(error);
+      }
     });
 
   await send("Page.enable");

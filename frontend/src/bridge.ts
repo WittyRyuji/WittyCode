@@ -1,6 +1,6 @@
 // The accounts, providers and window part of the contract between this page and the Python side (the whole protocol is
 // in protocol.ts). The page starts no processes and does not retain credentials after editing. In the real app `bridge` is `liveBridge`
-// (liveBridge.ts: calls through QWebChannel); in the design page it is the mock in `mock/bridge.ts`.
+// (liveBridge.ts: calls through the Electron preload); in the design page it is the mock in `mock/bridge.ts`.
 //
 // Python side, in short:
 //   providers.*  read and write `customModels` in WittyCode's own models file (models.json) and the provider names that
@@ -8,9 +8,8 @@
 //                Env mode saves variable references; direct entry sends write-only `newApiKeys` edits to Python,
 //                which stores only their names and current-user DPAPI ciphertext. Legacy inline values are never
 //                returned as plaintext. `envStatus` reads os.environ and, for "pending", HKCU\Environment.
-//   window.*     the frameless window's controls: the title bar is drawn by the page. Python: Qt.FramelessWindowHint,
-//                `QWindow.startSystemMove()` / `startSystemResize(edges)` so Windows snapping keeps working, and a push of
-//                the maximized state back to the page.
+//   window.*     Electron owns window controls, move/resize and snapping; it publishes native maximize/restore state.
+//                The title bar is drawn by the page.
 //   devin.*      the Devin CLI (`devin auth status|login|logout`, `devin acp` for the sessions). Desktop authentication may
 //                be separate; tokens remain CLI-owned and are never read or copied by this application.
 //   chatgpt.*    the ChatGPT plan as an engine run by WittyCode's own agent loop (desktop/core/chatgpt): OpenAI's "Sign in with
@@ -91,10 +90,6 @@ export interface Bridge {
     /** resolves with the new state */
     toggleMaximize(): Promise<boolean>;
     close(): Promise<void>;
-    /** the mouse went down on the title bar: let the system move the window (also gives snapping) */
-    startMove(): Promise<void>;
-    /** the mouse went down on a window edge or corner */
-    startResize(edge: "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw"): Promise<void>;
     isMaximized(): Promise<boolean>;
   };
 }

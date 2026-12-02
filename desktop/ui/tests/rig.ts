@@ -18,7 +18,7 @@ async function* frames(input: Readable): AsyncGenerator<{ value: Frame; header: 
   let header = Buffer.allocUnsafe(4);
   let body: Buffer | undefined;
   let offset = 0;
-  for await (const chunk of input as AsyncIterable<Buffer>) {
+  for await (const chunk of input.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
     for (let at = 0; at < chunk.length;) {
       const target = body ?? header;
       const copied = chunk.copy(target, offset, at, at + target.length - offset);
@@ -79,7 +79,9 @@ async function testWindow(): Promise<void> {
     stdin, stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null, signalCode: null,
     kill: () => { stdin.end(); return true; },
   });
-  const { win, loaded, finished } = desktopWindow(resolve(page), resolve(__dirname, "../preload.js"), peer);
+  const { win, loaded, finished } = desktopWindow(
+    resolve(page), resolve(__dirname, "../preload.js"), peer, resolve(profile, "window.json"),
+  );
   const copyCalls = (async () => {
     try {
       for await (const { value } of frames(stdin)) await reply(socket, value);
@@ -88,10 +90,14 @@ async function testWindow(): Promise<void> {
       peer.emit("close");
     }
   })();
-  win.setSize(Number(width), Number(height));
+  if (Number(width) > 0 && Number(height) > 0) win.setContentSize(Number(width), Number(height));
   win.removeAllListeners("ready-to-show");
   win.once("ready-to-show", () => win.showInactive());
   win.webContents.setAudioMuted(true);
+  const consoleErrors: string[] = [];
+  win.webContents.on("console-message", event => {
+    if (event.level === "error") consoleErrors.push(event.message);
+  });
   const debug = win.webContents.debugger;
   debug.attach("1.3");
   await debug.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
@@ -107,8 +113,14 @@ async function testWindow(): Promise<void> {
     if (method === "evaluate") return win.webContents.executeJavaScript(String(params.source));
     if (method === "reload") return win.loadURL(win.webContents.getURL());
     if (method === "close") return win.close();
-    if (method === "resize") return win.setSize(Number(params.width), Number(params.height));
+    if (method === "resize") return win.setContentSize(Number(params.width), Number(params.height));
     if (method === "isAudioMuted") return win.webContents.isAudioMuted();
+    if (method === "consoleErrors") return consoleErrors;
+    if (method === "nativeHandle") return `0x${win.getNativeWindowHandle().readBigUInt64LE().toString(16)}`;
+    if (method === "windowState") return {
+      visible: win.isVisible(), maximized: win.isMaximized(), minimized: win.isMinimized(),
+      bounds: win.getBounds(), content: win.getContentBounds(), id: win.id,
+    };
     if (method === "chooseSound") {
       const path = String(params.path);
       if (!owned(path)) throw new Error("Sound must belong to this test run");
@@ -133,6 +145,7 @@ async function testWindow(): Promise<void> {
   // The reader must keep forwarding service replies while a test waits for the renderer.
   try {
     for await (const { value, header, body } of frames(socket)) {
+      if (value.kind === "rigExit" && win.isDestroyed()) break;
       if (value.kind !== "rigCall") {
         peer.stdout.write(header);
         peer.stdout.write(body);
@@ -149,7 +162,9 @@ async function testWindow(): Promise<void> {
     await finished;
     await copyCalls;
     peer.stdout.end();
-    app.quit();
+    socket.end();
+    // The renderer and synthetic service are closed. Do not wait for another window event.
+    app.exit(0);
   }
 }
 

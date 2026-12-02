@@ -11,8 +11,6 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
-from PySide6.QtCore import QMimeData, QUrl
-from PySide6.QtGui import QColor, QImage
 
 from desktop.core.prompt import attachment as core
 from desktop.core.prompt.attachment import (
@@ -43,11 +41,8 @@ from desktop.core.prompt.attachment import (
     unique_name,
 )
 from desktop.devtools.samples import make_pdf, sample_picture
-from desktop.ui import attachments as loading
-from desktop.ui import imaging
+from desktop.ui import pictures
 from tests.support import tiny_png
-
-pytestmark = pytest.mark.usefixtures("qapp")
 
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 ONE_PIXEL_GIF = (
@@ -59,13 +54,13 @@ SECRET = "Invoice 4417: the secret word is PELICAN-ORCHID."
 
 def picture_file(tmp_path: Path, name: str, fmt: str, width: int = 96, height: int = 64) -> Path:
     path = tmp_path / name
-    assert sample_picture(width=width, height=height).save(str(path), fmt)
+    sample_picture(width=width, height=height).save(path, fmt)
     return path
 
 
-def noise(width: int, height: int) -> QImage:
+def noise(width: int, height: int) -> Image.Image:
     """Pictures of random pixels do not compress: the way to a file above a size limit without a huge picture."""
-    return QImage(os.urandom(width * height * 4), width, height, QImage.Format.Format_RGB32).copy()
+    return Image.frombytes("RGB", (width, height), os.urandom(width * height * 3))
 
 
 def limit_pictures(monkeypatch, limit: int) -> None:
@@ -244,13 +239,10 @@ def test_a_corrupt_picture_is_refused(tmp_path):
 
 def test_a_picture_with_a_side_beyond_the_model_limit_is_scaled_down(tmp_path):
     path = tmp_path / "banner.png"
-    wide = QImage(9000, 300, QImage.Format.Format_RGB32)
-    wide.fill(QColor("#3a7bd5"))
-    assert wide.save(str(path), "PNG")
+    Image.new("RGB", (9000, 300), "#3a7bd5").save(path)
     assert path.stat().st_size < core.MAX_IMAGE_BYTES, "small in bytes, too long in pixels"
     item = loaded(path)
-    size = imaging.probe_size(item.data)
-    assert max(size.width(), size.height()) <= imaging.MAX_SIDE
+    assert max(image_size(item.data)) <= core.MAX_SIDE
     assert item.note == "已压缩" and item.media_type == "image/png"
     assert core.sniff_image(item.data) == item.media_type  # a picture the models take, as its signature says
 
@@ -263,31 +255,28 @@ def test_a_picture_with_a_side_beyond_the_model_limit_is_scaled_down(tmp_path):
 def test_a_picture_above_the_size_limit_is_shrunk_until_it_fits(tmp_path, monkeypatch, limit, keeps_its_size):
     limit_pictures(monkeypatch, limit)
     path = tmp_path / "grainy.png"
-    assert noise(600, 450).save(str(path), "PNG") and path.stat().st_size > limit
+    noise(600, 450).save(path)
+    assert path.stat().st_size > limit
     item = loaded(path)
     assert item.size <= limit and len(item.data) == item.size
     assert item.note == "已压缩" and item.media_type == "image/jpeg"
-    size = imaging.probe_size(item.data)
-    assert (size.width() == 600) is keeps_its_size
+    assert (image_size(item.data)[0] == 600) is keeps_its_size
     assert core.sniff_image(item.data) == item.media_type  # a picture the models take, as its signature says
 
 
 def test_a_picture_that_cannot_be_made_small_enough_is_refused(tmp_path, monkeypatch):
     limit_pictures(monkeypatch, 100)
     path = tmp_path / "grainy.png"
-    assert noise(200, 200).save(str(path), "PNG")
+    noise(200, 200).save(path)
     rejection = refused(path)
     assert "图片太大" in rejection.reason and rejection.path == str(path.absolute())
 
 
 def test_fit_image_prefers_lossless_and_only_then_jpeg(monkeypatch):
-    def pixels(image: QImage) -> Image.Image:
-        return Image.open(BytesIO(imaging.encode(image, "PNG")))
-
-    small = pixels(sample_picture(width=80, height=60))
+    small = sample_picture(width=80, height=60)
     fitted = core._fit_image(small, lossless=True)
     assert fitted is not None and fitted[1:] == ("image/png", False)
-    grainy = pixels(noise(300, 300))
+    grainy = noise(300, 300)
     limit_pictures(monkeypatch, 60_000)
     squeezed = core._fit_image(grainy, lossless=True)
     assert squeezed is not None and len(squeezed[0]) <= 60_000 and squeezed[1:] == ("image/jpeg", True)
@@ -297,18 +286,24 @@ def test_fit_image_prefers_lossless_and_only_then_jpeg(monkeypatch):
     assert core._fit_image(grainy, lossless=True) is None
 
 
+def _encode_png(image: Image.Image) -> bytes:
+    buffer = BytesIO()
+    image.save(buffer, "PNG")
+    return buffer.getvalue()
+
+
 def test_a_clipboard_picture_becomes_a_named_png():
-    item = loading.load_image(sample_picture(width=120, height=80))
+    item = core.load_bytes("粘贴的图片.png", _encode_png(sample_picture(width=120, height=80)))
     assert (item.kind, item.media_type, item.name, item.note) == (IMAGE, "image/png", "粘贴的图片.png", "")
     assert item.data.startswith(PNG_MAGIC) and item.path == ""
-    assert isinstance(loading.load_image(QImage()), Rejection)
+    assert isinstance(core.load_bytes("粘贴的图片.png", b""), Rejection)
 
 
 def test_a_clipboard_picture_that_is_too_large_is_compressed(monkeypatch):
     limit_pictures(monkeypatch, 150_000)
-    item = loading.load_image(noise(500, 400))
+    item = core.load_bytes("粘贴的图片.png", _encode_png(noise(500, 400)))
     assert isinstance(item, Attachment), item
-    assert item.size <= 150_000 and item.note == "已压缩" and item.name == "粘贴的图片.jpg"
+    assert item.size <= 150_000 and item.note == "已压缩" and item.name == "粘贴的图片.png" and item.path == ""
     assert item.media_type == "image/jpeg"
 
 
@@ -422,37 +417,18 @@ def test_a_message_with_only_attachments_gets_the_default_prompt():
 # --------------------------------------------------------------------------- clipboard and drag data
 
 
-def mime_with(**parts) -> QMimeData:
-    mime = QMimeData()
-    if "urls" in parts:
-        mime.setUrls([QUrl(url) for url in parts["urls"]])
-    if "text" in parts:
-        mime.setText(parts["text"])
-    if "image" in parts:
-        mime.setImageData(parts["image"])
-    return mime
+def test_renderer_uploads_are_classified_by_bytes_and_do_not_grant_a_path():
+    image = core.load_bytes("image.png", _encode_png(sample_picture(width=40, height=30)))
+    text = core.load_bytes("a.txt", b"hi")
+    assert isinstance(image, Attachment) and (image.kind, image.name, image.path) == (IMAGE, "image.png", "")
+    assert isinstance(text, Attachment) and (text.kind, text.text, text.path) == (TEXT, "hi", "")
 
 
-def test_pasted_or_dropped_data_attaches_files_and_pictures_but_not_text(tmp_path):
-    path = tmp_path / "a.txt"
-    path.write_text("hi")
-    local = QUrl.fromLocalFile(str(path)).toString()
-    picture = sample_picture(width=40, height=30)
-    assert loading.wants_attachments(mime_with(urls=[local]))
-    assert loading.wants_attachments(mime_with(image=picture))
-    assert not loading.wants_attachments(mime_with(text="plain words"))
-    assert not loading.wants_attachments(mime_with(urls=["https://example.com/page"])), "web links are text"
-    assert not loading.wants_attachments(mime_with(image=picture, text="1\t2\t3")), "spreadsheet cells come with a picture"
-    assert not loading.wants_attachments(QMimeData())
-
-
-def test_load_mime_reads_files_or_the_picture(tmp_path):
-    path = tmp_path / "a.txt"
-    path.write_text("hi")
-    result = loading.load_mime(mime_with(urls=[QUrl.fromLocalFile(str(path)).toString()]))
-    assert [item.name for item in result.attachments] == ["a.txt"] and not result.rejections
-    result = loading.load_mime(mime_with(image=sample_picture(width=40, height=30)))
-    assert [item.name for item in result.attachments] == ["粘贴的图片.png"]
+def test_renderer_upload_of_a_web_link_is_text_not_a_file():
+    url = "https://example.invalid/page"
+    item = core.load_bytes("link.txt", url.encode())
+    assert isinstance(item, Attachment) and item.kind == TEXT and item.text == url and item.path == ""
+    assert isinstance(core.load_bytes("image.png", b""), Rejection)
 
 
 # --------------------------------------------------------------------------- thumbnails and PDF text
@@ -460,22 +436,21 @@ def test_load_mime_reads_files_or_the_picture(tmp_path):
 
 def test_a_thumbnail_is_a_small_data_uri_with_its_size():
     big = sample_picture(width=1600, height=900)
-    buffer = imaging.encode(big, "PNG")
-    thumb = imaging.thumbnail(buffer)
+    buffer = _encode_png(big)
+    thumb = pictures.thumbnail(buffer)
     assert thumb.uri.startswith("data:image/jpeg;base64,")
     assert (thumb.width, thumb.height) == (320, 180) and len(thumb.uri) < 60_000
     assert base64.b64decode(thumb.uri.split(",", 1)[1])[:3] == b"\xff\xd8\xff"
 
 
 def test_a_thumbnail_keeps_transparency_by_staying_png():
-    clear = QImage(100, 100, QImage.Format.Format_ARGB32)
-    clear.fill(QColor(0, 0, 0, 0))
-    thumb = imaging.thumbnail(imaging.encode(clear, "PNG"))
+    clear = Image.new("RGBA", (100, 100), (0, 0, 0, 0))
+    thumb = pictures.thumbnail(_encode_png(clear))
     assert thumb.uri.startswith("data:image/png;base64,")
 
 
 def test_a_thumbnail_of_something_that_is_not_a_picture_is_none():
-    assert imaging.thumbnail(b"not a picture") is None
+    assert pictures.thumbnail(b"not a picture") is None
 
 
 def test_release_copy_includes_both_attachment_parsers(tmp_path: Path) -> None:
@@ -493,7 +468,7 @@ def test_release_copy_includes_both_attachment_parsers(tmp_path: Path) -> None:
 
 
 def test_attachment_admission_never_loads_a_window_host(tmp_path: Path) -> None:
-    """A clean Python process handles image and PDF admissions before Qt is imported."""
+    """A clean Python process handles image and PDF admissions without importing a window toolkit."""
 
     png = tmp_path / "upload.dat"
     png.write_bytes(tiny_png())

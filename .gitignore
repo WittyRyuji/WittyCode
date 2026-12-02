@@ -29,7 +29,6 @@ sandbox/*
 !sandbox/README.txt
 !sandbox/mutate_*.py
 !sandbox/e2e_loop.ps1
-!sandbox/real_window_smoke.py
 !sandbox/chatgpt_real_probe.py
 !sandbox/chatgpt_probe_dryrun.py
 !sandbox/followup_real_probe.py

@@ -1,4 +1,4 @@
-"""Provider editor round trip through the real Qt WebChannel, using only a fake API."""
+"""Provider editor round trip through the real Electron preload, using only a fake API."""
 from __future__ import annotations
 
 import json
@@ -7,35 +7,25 @@ import sys
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import Qt
 
 from desktop.core.provider_secrets import PROTECTED_KEY_FIELD
-from tests import e2e_support
+from tests.electron_support import open_rig, run
 from tests.test_provider_keys import KEY, NEXT_KEY, direct
 from tests.test_providers import Opener, entries_of, make_store, model
-from tests.ui_support import run
 
 pytestmark = [pytest.mark.ui, pytest.mark.skipif(sys.platform != "win32", reason="Windows current-user DPAPI")]
 
 
-@pytest.fixture(autouse=True)
-def use_managed_page(monkeypatch):
-    if work := os.environ.get("WITTYCODE_TEST_WORK"):
-        built = Path(work) / "dist" / "index.html"
-        if built.is_file():
-            monkeypatch.setattr(e2e_support, "PAGE_FILE", built)
-
-
-def test_provider_editor_round_trips_the_write_only_key_over_qwebchannel(qapp, loop, tmp_path):
+def test_provider_editor_round_trips_the_write_only_key_over_qwebchannel(tmp_path):
     async def scenario():
         opener = Opener({"data": [{"id": "remote-demo-model"}]})
         store = make_store(tmp_path, opener=opener)
         store.save(direct(keyMode="none", newApiKey=""))
         before = store.models_file.read_bytes()
-        rig = await e2e_support.open_rig(tmp_path, providers=store)
+        rig = await open_rig(tmp_path, providers=store)
         password = 'input[aria-label="API Key"]'
         try:
-            await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+            await rig.press(",", modifiers=2)
             await rig.wait_for(".settings")
             await rig.click_text(".snav", "账号与模型")
             await rig.click_text(".prov .btn", "编辑")
@@ -62,23 +52,23 @@ def test_provider_editor_round_trips_the_write_only_key_over_qwebchannel(qapp, l
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_provider_editor_adds_named_keys_and_persists_each_models_selection(qapp, loop, tmp_path):
+def test_provider_editor_adds_named_keys_and_persists_each_models_selection(tmp_path):
     async def scenario():
         store = make_store(tmp_path, environ={"DEMO_FIRST": "first", "DEMO_SECOND": "second"})
         store.save(direct(keyMode="env", keyHint="${DEMO_FIRST}", newApiKey="", models=[model("alpha", contextWindow=64000), model("beta", contextWindow=64000)]))
-        rig = await e2e_support.open_rig(tmp_path, providers=store, size=(1360, 1020))
+        rig = await open_rig(tmp_path, providers=store, size=(1360, 1020))
         beta = 'button[aria-label="模型 beta 的 API Key"]'
 
         async def fill(label, value):
             await rig.click(f'input[aria-label="{label}"]')
-            await rig.press("A", Qt.KeyboardModifier.ControlModifier)
+            await rig.press("A", modifiers=2)
             await rig.type(value)
 
         try:
-            await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+            await rig.press(",", modifiers=2)
             await rig.wait_for(".settings")
             await rig.click_text(".snav", "账号与模型")
             await rig.click_text(".prov .btn", "编辑")
@@ -118,4 +108,4 @@ def test_provider_editor_adds_named_keys_and_persists_each_models_selection(qapp
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())

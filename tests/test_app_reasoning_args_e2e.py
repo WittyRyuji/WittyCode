@@ -4,20 +4,18 @@ from __future__ import annotations
 import json
 
 import pytest
-from PySide6.QtCore import Qt
 
 from desktop.core.llm.backend import ApiBackend
-from tests.e2e_support import open_rig
+from tests.electron_support import open_rig, run
 from tests.llm_support import FakeApi
 from tests.test_llm_backend import ask, model_id_of, request_for
 from tests.test_providers import draft, make_store, model
 from tests.test_reasoning_args import answer
-from tests.ui_support import run
 
 pytestmark = pytest.mark.ui
 
 
-def test_editor_saves_mapping_and_each_selected_effort_reaches_local_http(qapp, loop, tmp_path):
+def test_editor_saves_mapping_and_each_selected_effort_reaches_local_http(tmp_path):
     async def scenario():
         with FakeApi() as api:
             store = make_store(tmp_path)
@@ -26,7 +24,7 @@ def test_editor_saves_mapping_and_each_selected_effort_reaches_local_http(qapp, 
             before = store.models_file.read_bytes()
             rig = await open_rig(tmp_path, providers=store)
             try:
-                await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+                await rig.press(",", modifiers=2)
                 await rig.wait_for(".settings")
                 await rig.click_text(".snav", "账号与模型")
                 await rig.click_text(".prov .btn", "编辑")
@@ -40,7 +38,7 @@ def test_editor_saves_mapping_and_each_selected_effort_reaches_local_http(qapp, 
                 assert store.models_file.read_bytes() == before
                 mapping = {"off": {"thinking": {"type": "disabled"}}, "low": {"thinking": {"type": "enabled"}}}
                 await rig.click('textarea[aria-label="思考档位参数"]')
-                await rig.press("a", Qt.KeyboardModifier.ControlModifier)
+                await rig.press("a", modifiers=2)
                 await rig.type(json.dumps(mapping))
                 await rig.click_text(".pe-foot .btn", "保存")
                 await rig.wait_for(".pe", 0)
@@ -48,7 +46,7 @@ def test_editor_saves_mapping_and_each_selected_effort_reaches_local_http(qapp, 
                 await rig.click_text(".prov .btn", "编辑")
                 await rig.wait_for('textarea[aria-label="思考档位参数"]')  # Existing mapping opens Advanced itself.
                 assert json.loads(await rig.js('document.querySelector(\'textarea[aria-label="思考档位参数"]\').value')) == mapping
-                assert rig.window.grab().save(str(tmp_path / "provider-reasoning-args.png"))
+                await rig.capture(tmp_path / "provider-reasoning-args.png")
                 backend = ApiBackend(store)
                 for effort in ("off", "low"):
                     api.script(answer("generic-chat-completion-api"))
@@ -56,4 +54,4 @@ def test_editor_saves_mapping_and_each_selected_effort_reaches_local_http(qapp, 
                 assert [body["thinking"]["type"] for _, _, body in api.posts] == ["disabled", "enabled"]
             finally:
                 await rig.finish()
-    run(loop, scenario())
+    run(scenario())

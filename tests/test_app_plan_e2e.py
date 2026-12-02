@@ -1,4 +1,4 @@
-"""The real Qt page follows structured plan updates without repeating the checklist inside thinking."""
+"""The real Electron page follows structured plan updates without repeating the checklist inside thinking."""
 
 from __future__ import annotations
 
@@ -8,15 +8,15 @@ from pathlib import Path
 import pytest
 
 from desktop.core.session.state import SessionState
-from tests.e2e_support import open_rig
+from tests.electron_support import open_rig, run
 from tests.fake_responses import call, say
-from tests.test_app_e2e import new_conversation
-from tests.ui_support import run, wait_for
+from tests.e2e_models import new_conversation
+from tests.ui_support import wait_for
 
 pytestmark = pytest.mark.ui
 
 
-def test_the_plan_is_live_on_the_right_and_follows_only_its_conversation(qapp, loop, tmp_path):
+def test_the_plan_is_live_on_the_right_and_follows_only_its_conversation(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
@@ -71,14 +71,12 @@ def test_the_plan_is_live_on_the_right_and_follows_only_its_conversation(qapp, l
             await rig.click(".tab .tab-x", 1)
             await rig.wait_for(".tab", 1)
             await rig.js("window.__planReloadMarker = true")
-            rig.window.page.loading_allowed = True  # the shell normally refuses even a reload; permit this test-controlled load
-            rig.window.view.reload()
+            await rig.reload()
 
             async def restored():
                 return await rig.js("window.__planReloadMarker !== true && document.querySelectorAll('.tab').length === 1 && !document.querySelector('.boot')")
 
             await wait_for(restored, 10, "the page reloaded its conversation tab")
-            rig.window.page.loading_allowed = False
             await rig.click(".tab", 0)
             await rig.wait_text(".plan-count", "1/3")
             controller = rig.core.order[0].controller
@@ -92,13 +90,14 @@ def test_the_plan_is_live_on_the_right_and_follows_only_its_conversation(qapp, l
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_own_loop_plan_updates_the_open_panel_through_every_step_before_the_turn_finishes(qapp, loop, tmp_path, monkeypatch):
+def test_own_loop_plan_updates_the_open_panel_through_every_step_before_the_turn_finishes(tmp_path, monkeypatch):
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
+            await rig.core.call("settings.set", {"key": "soundEnabled", "value": True})
             played = []
             monkeypatch.setattr(rig.core.platform, "play_sound", lambda path: played.append(Path(path).stem))
             model = await new_conversation(rig)
@@ -124,12 +123,12 @@ def test_own_loop_plan_updates_the_open_panel_through_every_step_before_the_turn
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_native_plan_and_tool_input_updates_reach_the_open_panel_without_waiting_for_turn_end(qapp, loop, tmp_path):
+def test_native_plan_and_tool_input_updates_reach_the_open_panel_without_waiting_for_turn_end(tmp_path):
     from tests.devin_support import make_engine
-    from tests.test_app_e2e import devin_listed
+    from tests.e2e_models import devin_listed
 
     async def scenario():
         harness = make_engine(tmp_path)
@@ -184,4 +183,4 @@ def test_native_plan_and_tool_input_updates_reach_the_open_panel_without_waiting
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())

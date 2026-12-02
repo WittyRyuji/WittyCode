@@ -1,4 +1,4 @@
-"""Fusion settings, new conversation, and expert panel through the real Qt page."""
+"""Fusion settings, new conversation, and expert panel through the real Electron page."""
 from __future__ import annotations
 
 import asyncio
@@ -10,15 +10,13 @@ import threading
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QRect, Qt
 
 from desktop.core.cache import Cache
 from desktop.core.session.state import SessionState
-from tests import e2e_support
-from tests.e2e_support import open_rig
+from tests.electron_support import open_rig, run
 from tests.fake_responses import call, fail, say
 from tests.fakes import until
-from tests.ui_support import run, wait_for
+from tests.ui_support import wait_for
 
 pytestmark = pytest.mark.ui
 
@@ -51,7 +49,7 @@ async def select_fusion(rig):
     await rig.click_text(".menu-item", "Fusion")
 
 
-def test_factory_catalog_model_can_be_picked_for_each_seat(qapp, loop, tmp_path, monkeypatch):
+def test_factory_catalog_model_can_be_picked_for_each_seat(tmp_path, monkeypatch):
     from tests.fusion_backend_support import factory_peer
 
     async def scenario():
@@ -73,14 +71,14 @@ def test_factory_catalog_model_can_be_picked_for_each_seat(qapp, loop, tmp_path,
             assert not rig.plan.requests and not rig.plan.fake.title_requests
         finally:
             await rig.finish()
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_builtin_expert_edit_save_and_reopen_real_settings(qapp, loop, tmp_path, monkeypatch):
-    monkeypatch.setattr(e2e_support, "PAGE_FILE", build_page(tmp_path))
+def test_builtin_expert_edit_save_and_reopen_real_settings(tmp_path, monkeypatch):
+    page = build_page(tmp_path)
 
     async def scenario():
-        rig = await open_rig(tmp_path)
+        rig = await open_rig(tmp_path, page_file=page)
         try:
             await select_fusion(rig)
             await rig.wait_text(".expert-editor .pstate", "内置出厂版本")
@@ -95,7 +93,7 @@ def test_builtin_expert_edit_save_and_reopen_real_settings(qapp, loop, tmp_path,
                 await rig.click_text('.expert-editor button', '保存新版本')
                 await rig.wait_text('.connection-result', f'已保存版本 {version}。')
                 await rig.click('.settings-body button[aria-label="关闭"]')
-                await rig.press(',', Qt.KeyboardModifier.ControlModifier)
+                await rig.press(',', modifiers=2)
                 await rig.click_text('.snav', 'Fusion')
                 await rig.wait_text('.expert-editor .pstate', f'v{version} · 启用')
                 assert [await rig.js(f'document.querySelector({json.dumps(s)}).value') for s in fields] == values
@@ -106,10 +104,10 @@ def test_builtin_expert_edit_save_and_reopen_real_settings(qapp, loop, tmp_path,
             assert not rig.plan.requests and not rig.plan.fake.title_requests
         finally:
             await rig.finish()
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_fusion_settings_multi_pools_and_expert_editor_use_real_bridge(qapp, loop, tmp_path):
+def test_fusion_settings_multi_pools_and_expert_editor_use_real_bridge(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
@@ -199,35 +197,49 @@ def test_fusion_settings_multi_pools_and_expert_editor_use_real_bridge(qapp, loo
             assert not rig.plan.requests and not rig.plan.fake.title_requests
         finally:
             await rig.finish()
-    run(loop, scenario())
+    run(scenario())
 
 
 @pytest.mark.fusion_gates('v3', 'route', 'brief', 'report', 'inject', 'acceptance')
-def test_configure_and_start_fusion_with_a_local_fake(qapp, loop, tmp_path, monkeypatch):
+def test_configure_and_start_fusion_with_a_local_fake(tmp_path, monkeypatch):
     from tests.test_fusion_debate_runtime import _declare
     from tests.test_fusion_route_runtime import _report
-    monkeypatch.setattr(e2e_support, "PAGE_FILE", build_page(tmp_path))
+    page = build_page(tmp_path)
     async def scenario():
-        rig = await open_rig(tmp_path)
+        rig = await open_rig(tmp_path, page_file=page)
         try:
             await select_fusion(rig)  # The incomplete setup opens settings instead of silently enabling Fusion.
             await rig.wait_text(".settings-body h2", "Fusion")
-            for role, name in [("main", "GPT-6.1-Sol"), ("worker", "GPT-6-Luna"), ("light", "GPT-6-Luna")]:
-                await rig.click(f'.fusion-model-row[data-role="{role}"] .fusion-model-picker .selectbox')
+            for role, name, model in [("main", "GPT-6.1-Sol", "gpt-6.1-sol"),
+                                      ("worker", "GPT-6-Luna", "gpt-6-luna"),
+                                      ("light", "GPT-6-Luna", "gpt-6-luna")]:
+                row = f'.fusion-model-row[data-role="{role}"]'
+                await rig.click(row + " .fusion-model-picker .selectbox")
                 await rig.wait_text(".menu-item", name)
                 await rig.click_text(".menu-item", name)
-            await until(lambda: rig.core.settings.fusion_main == "chatgpt:gpt-6.1-sol" and rig.core.settings.fusion_light == "chatgpt:gpt-6-luna" and rig.core.settings.fusion_workers == ["chatgpt:gpt-6-luna"])
+                await rig.wait_for(row + f'[data-model="chatgpt:{model}"]')
+            settings = rig.core.settings
+            assert (settings.fusion_main, settings.fusion_workers, settings.fusion_light) == (
+                "chatgpt:gpt-6.1-sol", ["chatgpt:gpt-6-luna"], "chatgpt:gpt-6-luna",
+            )
             await rig.wait_for(".fusion-model-row", 3)
             for role, level in [("main", "High"), ("worker", "Low"), ("light", "Low")]:
-                await rig.click(f'.fusion-model-row[data-role="{role}"] .fusion-effort-picker .selectbox')
+                picker = f'.fusion-model-row[data-role="{role}"] .fusion-effort-picker .selectbox'
+                await rig.click(picker)
+                await rig.wait_text(".menu-item", level)
                 if role == "worker":
                     assert await rig.texts(".menu-item .menu-label") == ["默认", "Low"]
-                await rig.click_text(".menu-item", level)
-            await rig.wait_text('.fusion-model-row[data-role="light"] .fusion-effort-picker .selectbox', "Low")
+                    for label in ("默认", "Low"):
+                        await rig.press("ArrowDown")
+                        await rig.wait_text(".menu-item.active .menu-label", label)
+                    await rig.press("Enter")
+                else:
+                    await rig.click_text(".menu-item", level)
+                await rig.wait_text(picker, level)
             levels = {"main:chatgpt:gpt-6.1-sol": "high", "worker:chatgpt:gpt-6-luna": "low", "light:chatgpt:gpt-6-luna": "low"}
             await until(lambda: rig.core.settings.fusion_reasoning == levels)
             await rig.click('.settings-body button[aria-label="关闭"]')
-            await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+            await rig.press(",", modifiers=2)
             await rig.click_text(".snav", "Fusion")
             await rig.wait_text('.fusion-model-row[data-role="main"] .fusion-effort-picker .selectbox', "High")
             await rig.wait_text('.fusion-model-row[data-role="worker"] .fusion-effort-picker .selectbox', "Low")
@@ -248,23 +260,29 @@ def test_configure_and_start_fusion_with_a_local_fake(qapp, loop, tmp_path, monk
             assert "不承诺价格、结果质量、费用上限或账单金额" in await rig.text(".settings-body")
 
             await rig.click(slider)
-            await rig.press(Qt.Key.Key_Home)
+            await rig.press("Home")
             await until(lambda: rig.core.settings.fusion_preference == 0)
             assert await rig.js("document.querySelector('input[aria-label=\"成本与质量倾向\"]').getAttribute('aria-valuetext')") == "0：成本优先"
-            await rig.press(Qt.Key.Key_End)
+            await rig.press("End")
             await until(lambda: rig.core.settings.fusion_preference == 100)
             assert await rig.js("document.querySelector('input[aria-label=\"成本与质量倾向\"]').getAttribute('aria-valuetext')") == "100：质量优先"
 
             for expected in range(99, 70, -1):
-                await rig.press(Qt.Key.Key_Left)
-                await until(lambda expected=expected: rig.core.settings.fusion_preference == expected)
-            await rig.press(Qt.Key.Key_Right)
+                # Wait for the preceding preference reply to reach React before the next key gesture.
+                await rig.js("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))")
+                await rig.press("ArrowLeft")
+                try:
+                    await wait_for(lambda: rig.core.settings.fusion_preference == expected, 5, f"preference {expected}")
+                except AssertionError as error:
+                    dom = await rig.js(f"document.querySelector({slider!r}).value")
+                    raise AssertionError(f"expected {expected}; settings={rig.core.settings.fusion_preference}, input={dom}") from error
+            await rig.press("ArrowRight")
             await until(lambda: rig.core.settings.fusion_preference == 72)
             assert await rig.js("document.querySelector('input[aria-label=\"成本与质量倾向\"]').getAttribute('aria-valuetext')") == "72；0 为成本优先，100 为质量优先"
             await rig.wait_text(".fusion-preference-weights", "当前 72")
-            await rig.press(Qt.Key.Key_End)
+            await rig.press("End")
             await until(lambda: rig.core.settings.fusion_preference == 100)
-            assert rig.window.grab().save(str(tmp_path / "fusion-settings.png"))
+            await rig.capture(tmp_path / "fusion-settings.png")
             await rig.click('.settings-body button[aria-label="关闭"]')
             await select_fusion(rig)
             await rig.wait_text(".chip-model .chip-v", "Fusion")
@@ -289,7 +307,7 @@ def test_configure_and_start_fusion_with_a_local_fake(qapp, loop, tmp_path, monk
             assert rig.core.order[0].controller._fusion.registry.policy.reasoning == levels
             await rig.click_text('.agent-chip', 'Coder-task')
             await rig.wait_text(".agentpanel", "专家检查完成")
-            assert rig.window.grab().save(str(tmp_path / "fusion-expert.png"))
+            await rig.capture(tmp_path / "fusion-expert.png")
             main = rig.core.order[0].controller
             await until(lambda: main.state.value == "ready")
             assert not await rig.exists(".chip-reasoning")
@@ -302,7 +320,7 @@ def test_configure_and_start_fusion_with_a_local_fake(qapp, loop, tmp_path, monk
             await until(lambda: rig.core.settings.fusion_main == "chatgpt:gpt-6-luna")
             assert main.model == "gpt-6.1-sol" and main._fusion.registry.policy.main == "chatgpt:gpt-6.1-sol"
             assert "chatgpt:gpt-6.1-sol" not in main._fusion.registry.policy.workers
-            assert rig.window.grab().save(str(tmp_path / "fusion-settings-shortcut.png"))
+            await rig.capture(tmp_path / "fusion-settings-shortcut.png")
             await rig.click('.settings-body button[aria-label="关闭"]')
             assert len(rig.plan.requests) == 5 and len(main.agents) == 2
             assert all(view.record.plan and view.record.status != 'retired' for view in main.agents.values())
@@ -317,11 +335,11 @@ def test_configure_and_start_fusion_with_a_local_fake(qapp, loop, tmp_path, monk
             assert len(rig.plan.fake.title_requests) == 1
         finally:
             await rig.finish()
-    run(loop, scenario())
+    run(scenario())
 
 
 @pytest.mark.parametrize(("gesture", "outcome"), [("enter", "done"), ("click", "done"), ("click", "stop"), ("enter", "fail")])
-def test_submitted_message_leaves_composer_while_fusion_handoff_is_blocked(qapp, loop, tmp_path, gesture, outcome):
+def test_submitted_message_leaves_composer_while_fusion_handoff_is_blocked(tmp_path, gesture, outcome):
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
@@ -356,7 +374,7 @@ def test_submitted_message_leaves_composer_while_fusion_handoff_is_blocked(qapp,
             assert main.model == "gpt-6.1-sol" and len(main.transcript.turns) == 1
             assert "Submitted user request" not in str(rig.plan.requests[1])
             assert "Attached to the new request" not in str(rig.plan.requests[1])
-            assert rig.window.grab().save(str(tmp_path / "fusion-preparing.png"))
+            await rig.capture(tmp_path / "fusion-preparing.png")
 
             # Same text typed again on purpose must not be deleted a second time when the pending RPC replies.
             followup = "Submitted user request" if outcome == "done" else "A new draft during the handoff"
@@ -384,12 +402,12 @@ def test_submitted_message_leaves_composer_while_fusion_handoff_is_blocked(qapp,
         finally:
             rig.plan.release("handoff")
             await rig.finish()
-    run(loop, scenario())
+    run(scenario())
 
 
 @pytest.mark.fusion_gates('v3', 'route', 'brief', 'report', 'inject', 'acceptance')
 @pytest.mark.parametrize("preview", [False, True], ids=["no-preview", "cached-preview"])
-def test_devin_fusion_main_and_plan_through_the_real_page(qapp, loop, tmp_path, monkeypatch, preview):
+def test_devin_fusion_main_and_plan_through_the_real_page(tmp_path, monkeypatch, preview):
     from tests.fusion_acp_support import make_guarded_engine
 
     async def scenario():
@@ -415,7 +433,7 @@ def test_devin_fusion_main_and_plan_through_the_real_page(qapp, loop, tmp_path, 
             await rig.send("[fusion-plan] Propose a plan")
             await rig.wait_for(".plan-approval", timeout=30)
             assert main.saved.plan["status"] == "pending"
-            assert rig.window.grab().save(str(tmp_path / "fusion-acp-main-plan.png"))
+            await rig.capture(tmp_path / "fusion-acp-main-plan.png")
             await rig.click_text(".plan-approval button", "执行方案")
             await until(lambda: main.state.value == "ready" and main.saved.plan.get("status") == "approved", timeout=30)
             assert main.saved.plan["execution"] == "started" and not rig.plan.requests
@@ -451,11 +469,7 @@ def test_devin_fusion_main_and_plan_through_the_real_page(qapp, loop, tmp_path, 
             # The DOM is already correct; let Qt paint it while the archive read is still blocked.
             await asyncio.sleep(0.2)
             # Keep only the synthetic row as evidence, not the parent project's local path.
-            bounds = json.loads(await rig.js(f'''JSON.stringify((() => {{
-                const r = document.querySelector({json.dumps(opening_row)}).getBoundingClientRect();
-                return [Math.floor(r.x), Math.floor(r.y), Math.ceil(r.width), Math.ceil(r.height)];
-            }})())'''))
-            assert rig.window.view.grab(QRect(*bounds)).save(str(tmp_path / "fusion-sidebar-connecting.png"))
+            await rig.shot(row, tmp_path / "fusion-sidebar-connecting.png")
             release.set()
             await rig.wait_text(f"{row}.m-ready .ssub", "已打开")
             ready_label = await rig.text(f"{row} .ssub")
@@ -465,10 +479,10 @@ def test_devin_fusion_main_and_plan_through_the_real_page(qapp, loop, tmp_path, 
         finally:
             release.set()
             await rig.finish()
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_fusion_model_menus_respect_visibility_and_include_devin(qapp, loop, tmp_path):
+def test_fusion_model_menus_respect_visibility_and_include_devin(tmp_path):
     import json
     from desktop.core.providers import ProviderStore
     from tests.devin_support import make_engine
@@ -501,19 +515,19 @@ def test_fusion_model_menus_respect_visibility_and_include_devin(qapp, loop, tmp
             await rig.click_text(".menu-item", "SWE-2")
             await until(lambda: rig.core.settings.fusion_workers == ["devin:swe-2-high"])
             assert not harness.requests("session/prompt")
-            assert rig.window.grab().save(str(tmp_path / "fusion-models.png"))
+            await rig.capture(tmp_path / "fusion-models.png")
         finally:
             await rig.finish()
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_the_step_band_saves_as_one_group_in_fusion_settings(qapp, loop, tmp_path):
+def test_the_step_band_saves_as_one_group_in_fusion_settings(tmp_path):
     from desktop.app_core import AppError
 
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
-            await rig.press(Qt.Key.Key_Comma, Qt.KeyboardModifier.ControlModifier)
+            await rig.press(",", modifiers=2)
             await rig.wait_for(".settings")
             await rig.click_text(".snav", "Fusion")
             steps = '[role="group"][aria-label="委派步数范围"]'
@@ -540,7 +554,7 @@ def test_the_step_band_saves_as_one_group_in_fusion_settings(qapp, loop, tmp_pat
             manual_bg = await rig.js(f"getComputedStyle(document.querySelector({json.dumps(low)})).backgroundColor")
             assert manual_bg != adaptive_bg, "a manual number box is visibly different from the adaptive grey"
             await rig.click(low)
-            await rig.press(Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+            await rig.press("A", modifiers=2)
             await rig.type("60")
             await rig.click(box)
             await rig.click(box)
@@ -548,14 +562,14 @@ def test_the_step_band_saves_as_one_group_in_fusion_settings(qapp, loop, tmp_pat
             # A both-manual inversion disables the save; a manual floor beside an adaptive ceiling does not.
             await rig.click(hi_box)
             await rig.click(high)
-            await rig.press(Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+            await rig.press("A", modifiers=2)
             await rig.type("30")
             assert await rig.js(f'document.querySelector({json.dumps(button)}).disabled')
             await rig.click(hi_box)  # back to adaptive: no inversion, save works again
             assert not await rig.js(f'document.querySelector({json.dumps(button)}).disabled')
             await rig.click(hi_box)
             await rig.click(high)
-            await rig.press(Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+            await rig.press("A", modifiers=2)
             await rig.type("90")
             # The grid lines both rows up; the save key sits under the number column at the same x, width and height.
             rect = await rig.js(
@@ -585,11 +599,11 @@ def test_the_step_band_saves_as_one_group_in_fusion_settings(qapp, loop, tmp_pat
                     await rig.core.call("settings.set", {"key": "fusionSteps", "value": value})
             assert (rig.core.settings.fusion_steps_min, rig.core.settings.fusion_steps_max) == (60, 90)
             await rig.press("Escape")
-            await rig.press(Qt.Key.Key_Comma, Qt.KeyboardModifier.ControlModifier)
+            await rig.press(",", modifiers=2)
             await rig.wait_for(".settings")
             await rig.click_text(".snav", "Fusion")
             await rig.wait_for(button, 1)
             assert json.loads(await rig.js(state)) == [False, False, False, "60", False, "90"]
         finally:
             await rig.finish()
-    run(loop, scenario())
+    run(scenario())

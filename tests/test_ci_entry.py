@@ -44,7 +44,9 @@ def test_check_list_builds_before_tests_and_checks_both_real_pages():
     assert [args[-1] for _, args in frontend[6:]] == ["scripts/check-page-readiness.mjs", "scripts/check.mjs", "scripts/check-live.mjs"]
     python = commands("python", "python")
     assert "--ignore-glob=tests/test_app*e2e*.py" in python[0][1]
-    assert "--ignore=tests/test_shell.py" in python[0][1]
+    assert {arg for arg in python[0][1] if arg.startswith("--ignore=")} == {
+        "--ignore=tests/test_shell.py", "--ignore=tests/test_winframe.py", "--ignore=tests/test_videoview.py",
+    }
     assert not any("basetemp" in arg for arg in python[0][1])
     assert commands("all", "python") == frontend + python
 
@@ -54,7 +56,8 @@ def test_local_windows_entry_builds_and_runs_every_module_excluded_by_ci():
     assert rows[:2] == [("frontend", ["npm", "ci"]), ("frontend", ["npm", "run", "build:app"])]
     assert rows[2:5] == commands("frontend", "python")[3:6]
     selected = set(rows[-1][1][3:-3])
-    expected = {p.relative_to(ROOT).as_posix() for p in (ROOT / "tests").glob("test_app*e2e*.py")} | {"tests/test_shell.py"}
+    explicit = {arg.split("=", 1)[1] for arg in commands("python", "python")[0][1] if arg.startswith("--ignore=")}
+    expected = {p.relative_to(ROOT).as_posix() for p in (ROOT / "tests").glob("test_app*e2e*.py")} | explicit
     assert selected == expected
     assert "tests/test_app_plan_e2e.py" in selected and "tests/test_app_connections_e2e.py" in selected
 

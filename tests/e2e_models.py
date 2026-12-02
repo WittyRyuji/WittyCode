@@ -59,6 +59,12 @@ class Model:
         await until(lambda: len(self.plan.requests) >= count, timeout=timeout)
 
 
+async def devin_listed(rig: Any) -> None:
+    """Wait for Devin's model discovery before starting a session against its fake peer."""
+
+    await until(lambda: any(m.get("source") == "devin" for m in rig.core.catalog.models), timeout=20)
+
+
 async def new_conversation(rig: Any, *, tab_count: int = 1, autonomy: str | None = None) -> Model:
     """Open an editable draft; it joins the project list only after a successful first send."""
 

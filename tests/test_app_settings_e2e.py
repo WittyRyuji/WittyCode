@@ -8,30 +8,30 @@ import shutil
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import Qt
 
 from desktop.core import sounds
-from tests.e2e_support import open_rig
+from tests.electron_support import open_rig, run
 from tests.fake_responses import http_error
-from tests.ui_support import run, wait_for
+from tests.ui_support import wait_for
 
 pytestmark = pytest.mark.ui
 
 
-def test_notification_controls_are_last_show_paths_and_select_reset_preview_and_mute(qapp, loop, tmp_path):
+def test_notification_controls_are_last_show_paths_and_select_reset_preview_and_mute(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
+            await rig.core.call("settings.set", {"key": "soundEnabled", "value": True})
             played = []
-            rig.window.platform.play_sound = played.append
+            rig.core.platform.play_sound = played.append
             custom = tmp_path / "custom-chime.wav"
             shutil.copyfile(sounds.sound_path("complete"), custom)
 
             async def choose(_start):
                 return str(custom)
 
-            rig.window.platform.pick_sound = choose
-            await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+            rig.core.platform.pick_sound = choose
+            await rig.press(",", modifiers=2)
             await rig.click_text(".snav", "会话")
             await rig.wait_for(".sound-setting", 3)
             assert await rig.js("document.querySelector('.settings-scroll').lastElementChild.classList.contains('sound-settings')")
@@ -49,23 +49,23 @@ def test_notification_controls_are_last_show_paths_and_select_reset_preview_and_
             await rig.click('[aria-label="恢复默认问题提示音"]')
             await wait_for(lambda: rig.core.settings.sound_question == "")
             assert await rig.js("document.querySelector('#sound-question').value") == sounds.sound_path("question")
-            rig.window.view.reload()
+            await rig.reload()
             await rig.wait_for(".boot", 0)
-            await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+            await rig.press(",", modifiers=2)
             await rig.click_text(".snav", "会话")
             assert await rig.js("document.querySelector('[aria-label=\"提示音总开关\"]').getAttribute('aria-checked')") == "false"
             assert played == [str(custom)], "reloading does not replay sounds"
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_reconnect_settings_save_and_control_the_next_conversation_turn(qapp, loop, tmp_path):
+def test_reconnect_settings_save_and_control_the_next_conversation_turn(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
-            await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+            await rig.press(",", modifiers=2)
             await rig.click_text(".snav", "会话")
             await rig.wait_text(".reconnect-settings h3", "重连设置")
             interval, limit = ('input[aria-label="重连间隔"]', 'input[aria-label="重连上限"]')
@@ -77,7 +77,7 @@ def test_reconnect_settings_save_and_control_the_next_conversation_turn(qapp, lo
 
             for selector, attr in ((interval, "reconnect_interval"), (limit, "reconnect_limit")):
                 await rig.click(selector)
-                await rig.press("A", Qt.KeyboardModifier.ControlModifier)
+                await rig.press("A", modifiers=2)
                 await rig.type("1")
                 await rig.press("Enter")
                 await wait_for(lambda: getattr(rig.core.settings, attr) == 1)
@@ -94,16 +94,16 @@ def test_reconnect_settings_save_and_control_the_next_conversation_turn(qapp, lo
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
 @pytest.mark.parametrize("theme,size", [("light", (1320, 860)), ("dark", (900, 600))])
-def test_program_forms_align_in_auto_and_custom_modes_and_api_provider_is_last(qapp, loop, tmp_path, theme, size):
+def test_program_forms_align_in_auto_and_custom_modes_and_api_provider_is_last(tmp_path, theme, size):
     async def scenario():
         rig = await open_rig(tmp_path, size=size)
         try:
             await rig.core.call("settings.set", {"key": "theme", "value": theme})
-            await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+            await rig.press(",", modifiers=2)
             await rig.click_text(".snav", "账号与模型")
             await rig.wait_for(".factory-card")
             assert await rig.texts(".providers > .pcard h4") == ["ChatGPT Plan", "Devin 账号", "Factory CLI（可选）", "API Provider"]
@@ -133,4 +133,4 @@ def test_program_forms_align_in_auto_and_custom_modes_and_api_provider_is_last(q
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())

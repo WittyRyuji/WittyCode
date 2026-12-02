@@ -77,8 +77,6 @@ export const commands = {
   "window.minimize": empty,
   "window.toggleMaximize": empty,
   "window.close": empty,
-  "window.startMove": empty,
-  "window.startResize": fields({ edge: oneOf("n", "s", "w", "e", "nw", "ne", "sw", "se") }),
   "window.isMaximized": empty,
   "shell.openExternal": fields({ url: text }),
   "session.goal": fields({ id: text, text }),

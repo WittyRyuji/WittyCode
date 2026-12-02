@@ -1,22 +1,20 @@
-"""Connections and the optional Factory CLI, in the real React / QWebChannel / Qt window with local-only peers."""
+"""Connections and the optional Factory CLI, in the real React / Electron window with local-only peers."""
 
 import asyncio
 import os
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import Qt
 
-from tests.e2e_support import open_rig
+from tests.electron_support import open_rig, run
 from tests.fakes import until
 from tests.test_connections import mcp_script, write_json
 from tests.test_factory import engine_for
-from tests.ui_support import run
 
 pytestmark = pytest.mark.ui
 
 
-def test_qt_shows_the_bundled_test_hook_in_every_scope(qapp, loop, tmp_path, monkeypatch):
+def test_qt_shows_the_bundled_test_hook_in_every_scope(tmp_path, monkeypatch):
     from desktop.core.hooks import MANAGED_TEST_HOOK
 
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
@@ -28,7 +26,7 @@ def test_qt_shows_the_bundled_test_hook_in_every_scope(qapp, loop, tmp_path, mon
             config = rig.project / ".wittycode" / "hooks.json"
             config.parent.mkdir()
             write_json(config, {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo demo"}]}]}})
-            await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+            await rig.press(",", modifiers=2)
             await rig.wait_for(".settings")
             await rig.click_text(".snav", "插件")
             await rig.click_text(".connection-tabs button", "Hooks")
@@ -50,17 +48,17 @@ def test_qt_shows_the_bundled_test_hook_in_every_scope(qapp, loop, tmp_path, mon
             assert await rig.exists(f"{builtin} [role=switch]:disabled")
             assert await rig.text('.connection-tabs [data-kind="hook"] .num') == "2"
             if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
-                await asyncio.sleep(0.4)  # Let the settings transition finish before grabbing the Qt surface.
-                assert rig.window.grab().save(str(Path(evidence) / "builtin-test-hook.png"))
+                await asyncio.sleep(0.4)  # Let the settings transition finish before capturing the Electron page.
+                await rig.capture(Path(evidence) / "builtin-test-hook.png")
             assert not rig.core.connections.file.exists(), "listing bundled hooks must not import any configuration"
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
 @pytest.mark.parametrize("launcher", ["python", "npx"])
-def test_qt_import_requires_consent_and_really_tests_the_stdio_server(qapp, loop, tmp_path, monkeypatch, launcher):
+def test_qt_import_requires_consent_and_really_tests_the_stdio_server(tmp_path, monkeypatch, launcher):
     peer = mcp_script(tmp_path)
     import sys
     from tests.test_connection_startup import offline_npx
@@ -70,7 +68,7 @@ def test_qt_import_requires_consent_and_really_tests_the_stdio_server(qapp, loop
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
-            await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+            await rig.press(",", modifiers=2)
             await rig.wait_for(".settings")
             await rig.click_text(".snav", "插件")
             await rig.wait_for(".connection-tabs [role=tab]", 6)
@@ -102,13 +100,13 @@ def test_qt_import_requires_consent_and_really_tests_the_stdio_server(qapp, loop
             await rig.js("document.querySelectorAll('.connection-source').forEach(e => e.textContent = 'C:/Users/me/.codex/config.toml'); document.querySelector('.connection-import input').value = 'C:/Users/me/.codex/config.toml'")
             await asyncio.sleep(0.1)
             if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
-                assert rig.window.grab().save(str(Path(evidence) / "connections-qt.png"))
+                await rig.capture(Path(evidence) / "connections.png")
         finally:
             await rig.finish()
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_qt_factory_menu_uses_the_native_peer_and_not_the_own_loop(qapp, loop, tmp_path):
+def test_qt_factory_menu_uses_the_native_peer_and_not_the_own_loop(tmp_path):
     factory, _, _ = engine_for(tmp_path)
     factory._locate = lambda _command: "droid"
     async def scenario():
@@ -118,24 +116,24 @@ def test_qt_factory_menu_uses_the_native_peer_and_not_the_own_loop(qapp, loop, t
             await rig.click(".controls .chip", 0)
             await rig.click_text(".menu-item", "Factory Demo")
             await rig.wait_text(".controls .chip-v", "Factory Demo")
-            await rig.send("hello from the Qt window")
+            await rig.send("hello from the Electron window")
             await rig.wait_for(".tab")
             await rig.wait_text(".block.text-block", "Factory local answer.", timeout=15)
             assert rig.plan.requests == []
             live = rig.core.order[0]
             assert live.controller.engine == "factory" and live.controller.usage_series()["self"].total == 130
             assert await rig.text(".controls .src-tag") == "订阅"
-            await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+            await rig.press(",", modifiers=2)
             await rig.wait_for(".settings")
             await rig.click_text(".snav", "共享记忆")
             assert await rig.texts(".mem-engine") == ["WittyHarness", "Devin", "Factory"]
         finally:
             await rig.finish()
-    run(loop, scenario())
+    run(scenario())
 
 
 @pytest.mark.parametrize("theme,width", [("light", 1500), ("dark", 900)])
-def test_qt_opens_a_real_catalog_without_counting_cached_copies_or_covering_it_with_errors(qapp, loop, tmp_path, monkeypatch, theme, width):
+def test_qt_opens_a_real_catalog_without_counting_cached_copies_or_covering_it_with_errors(tmp_path, monkeypatch, theme, width):
     from desktop.core.harness import skills
     from tests.test_connection_discovery import plugin
 
@@ -156,7 +154,7 @@ def test_qt_opens_a_real_catalog_without_counting_cached_copies_or_covering_it_w
         rig = await open_rig(tmp_path, size=(width, 960))
         try:
             await rig.core.call("settings.set", {"key": "theme", "value": theme})
-            await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+            await rig.press(",", modifiers=2)
             await rig.wait_for(".settings")
             await rig.click_text(".snav", "插件")
             await rig.click_text(".connection-tabs button", "Skills")
@@ -178,16 +176,16 @@ def test_qt_opens_a_real_catalog_without_counting_cached_copies_or_covering_it_w
             await rig.js("document.querySelectorAll('.connection-source').forEach(e => e.textContent = 'C:/Users/me/.codex/plugins/local-demo')")
             await asyncio.sleep(0.1)
             if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
-                assert rig.window.grab().save(str(Path(evidence) / f"connections-discovery-qt-{theme}.png"))
-            assert not any(line.startswith("error:") for line in rig.window.page.console)
+                await rig.capture(Path(evidence) / f"connections-discovery-{theme}.png")
+            assert not await rig.console_errors()
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
 @pytest.mark.parametrize("theme,width", [("light", 1500), ("dark", 900)])
-def test_qt_skill_switches_keep_sorted_rows_scroll_and_runtime_state_and_settings_have_no_preview(qapp, loop, tmp_path, monkeypatch, theme, width):
+def test_qt_skill_switches_keep_sorted_rows_scroll_and_runtime_state_and_settings_have_no_preview(tmp_path, monkeypatch, theme, width):
     from desktop.core.harness import skills
     from tests.test_connection_skill_order import make_skill
     from tests.test_connections import trust
@@ -210,7 +208,7 @@ def test_qt_skill_switches_keep_sorted_rows_scroll_and_runtime_state_and_setting
             trust(rig.core.connections, first)
             trust(rig.core.connections, selected)
             await rig.core.call("settings.set", {"key": "theme", "value": theme})
-            await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+            await rig.press(",", modifiers=2)
             await rig.wait_for(".settings")
             await rig.click_text(".snav", "插件")
             await rig.click_text(".connection-tabs button", "Skills")
@@ -237,7 +235,7 @@ def test_qt_skill_switches_keep_sorted_rows_scroll_and_runtime_state_and_setting
             assert await rig.texts(".connection-info b") == shown
             await rig.press("Escape")
             await rig.wait_for(".settings", 0)
-            await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+            await rig.press(",", modifiers=2)
             await rig.click_text(".snav", "插件")
             await rig.click_text(".connection-tabs button", "Skills")
             await rig.wait_for(".connection-row", len(shown))
@@ -249,14 +247,14 @@ def test_qt_skill_switches_keep_sorted_rows_scroll_and_runtime_state_and_setting
             await rig.click_text(".snav", "关于")
             assert await rig.text(".about .kvs b") == "0.3.0b1"
             assert rig.plan.requests == []
-            assert not any(line.startswith("error:") for line in rig.window.page.console)
+            assert not await rig.console_errors()
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_qt_switches_the_official_numbered_reply_skill(qapp, loop, tmp_path, monkeypatch):
+def test_qt_switches_the_official_numbered_reply_skill(tmp_path, monkeypatch):
     """The bundled ``numbered-reply`` row leads the Skills tab; its switch is the persisted settings key, live."""
     from desktop.core.harness import skills
     from tests.ui_support import wait_for
@@ -268,7 +266,7 @@ def test_qt_switches_the_official_numbered_reply_skill(qapp, loop, tmp_path, mon
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
-            await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+            await rig.press(",", modifiers=2)
             await rig.wait_for(".settings")
             await rig.click_text(".snav", "插件")
             await rig.click_text(".connection-tabs button", "Skills")
@@ -287,8 +285,8 @@ def test_qt_switches_the_official_numbered_reply_skill(qapp, loop, tmp_path, mon
             await rig.js("document.querySelectorAll('.connection-source').forEach(e => e.textContent = 'C:/Users/me/skills')")
             if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
                 await rig.shot(".settings", Path(evidence) / "builtin-numbered-reply-skill.png")
-            assert not any(line.startswith("error:") for line in rig.window.page.console)
+            assert not await rig.console_errors()
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())

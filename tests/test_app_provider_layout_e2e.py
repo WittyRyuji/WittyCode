@@ -1,4 +1,4 @@
-"""Provider editor model-grid layout in the real Qt page."""
+"""Provider editor model-grid layout in the real Electron page."""
 from __future__ import annotations
 
 import json
@@ -7,22 +7,12 @@ import sys
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import Qt
 
-from tests import e2e_support
+from tests.electron_support import open_rig, run
 from tests.test_provider_keys import direct
 from tests.test_providers import make_store, model
-from tests.ui_support import run
 
 pytestmark = [pytest.mark.ui, pytest.mark.skipif(sys.platform != "win32", reason="Windows current-user DPAPI")]
-
-
-@pytest.fixture(autouse=True)
-def use_managed_page(monkeypatch):
-    if work := os.environ.get("WITTYCODE_TEST_WORK"):
-        built = Path(work) / "dist" / "index.html"
-        if built.is_file():
-            monkeypatch.setattr(e2e_support, "PAGE_FILE", built)
 
 
 def layout_models():
@@ -35,8 +25,8 @@ def layout_models():
 async def open_editor(tmp_path, size):
     store = make_store(tmp_path)
     store.save(direct(models=layout_models()))
-    rig = await e2e_support.open_rig(tmp_path, providers=store, size=size)
-    await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+    rig = await open_rig(tmp_path, providers=store, size=size)
+    await rig.press(",", modifiers=2)
     await rig.wait_for(".settings")
     await rig.click_text(".snav", "账号与模型")
     await rig.click_text(".prov .btn", "编辑")
@@ -124,9 +114,9 @@ async def check_layout(tmp_path, size, expect_table_scroll, evidence_name):
         await rig.finish()
 
 
-def test_provider_editor_model_grid_fits_wide(qapp, loop, tmp_path):
-    run(loop, check_layout(tmp_path, (1500, 980), False, "provider-layout-wide.png"))
+def test_provider_editor_model_grid_fits_wide(tmp_path):
+    run(check_layout(tmp_path, (1500, 980), False, "provider-layout-wide.png"))
 
 
-def test_provider_editor_model_grid_scrolls_inside_narrow(qapp, loop, tmp_path):
-    run(loop, check_layout(tmp_path, (860, 980), True, "provider-layout-narrow.png"))
+def test_provider_editor_model_grid_scrolls_inside_narrow(tmp_path):
+    run(check_layout(tmp_path, (860, 980), True, "provider-layout-narrow.png"))

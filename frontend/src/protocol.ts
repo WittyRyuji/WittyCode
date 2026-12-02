@@ -1,8 +1,7 @@
 // The messages between this page and Python's AppCore (desktop/app_core.py), as AppCore sends and accepts them.
 //
-// Calls: the page calls `backend.call(method, paramsJson, callId)`; Python answers with `backend.reply(callId, ok, json)`
-// (ok=false: `json` is one Chinese sentence for the user). The method names are AppCore's `_m_*` handlers with "_" -> ".".
-// Events: Python sends `backend.event(name, json)` whenever something changes. See transport.ts for the QWebChannel side.
+// The preload exposes named commands and forwards typed events. AppCore's `_m_*` handlers implement service commands;
+// window commands stay in the host. The transport matches each service reply to its original request.
 
 import type {
   AgentInfo,
@@ -568,8 +567,6 @@ export interface Calls {
   /** the new state */
   "window.toggleMaximize": { params: None; result: boolean };
   "window.close": { params: None; result: null };
-  "window.startMove": { params: None; result: null };
-  "window.startResize": { params: { edge: Edge }; result: null };
   "window.isMaximized": { params: None; result: boolean };
   /** http, https and mailto only; anything else is ignored */
   "shell.openExternal": { params: { url: string }; result: null };

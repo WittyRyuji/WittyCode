@@ -1,5 +1,4 @@
-// The one place that decides which Bridge the page talks to: Python through QWebChannel in the live app, the mock in the
-// design review (mode.ts decides before the first render).
+// Use the Electron preload in the live app and the in-memory bridge in the design review.
 import type { Bridge } from "./bridge";
 import { liveBridge } from "./liveBridge";
 import { mockBridge } from "./mock/bridge";

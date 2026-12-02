@@ -1,4 +1,4 @@
-"""Fusion main transcript placement in the real Qt page, driven by fake Responses."""
+"""Fusion main transcript placement in the real Electron page, driven by fake Responses."""
 from __future__ import annotations
 
 import json
@@ -8,15 +8,14 @@ from pathlib import Path
 import pytest
 
 from desktop.core.transcript import ToolStatus
-from tests import e2e_support
-from tests.e2e_support import open_rig
+from tests.electron_support import open_rig, run
 from tests.fake_responses import call, calls, say
 from tests.test_app_fusion_e2e import build_page
 from tests.test_fusion_debate_runtime import _declare
 from tests.test_fusion_identity_runtime import LIGHT, MAIN, WORKER, _gates
 from tests.test_fusion_route_runtime import UNIT_GATES, _report
 from tests.test_fusion_shell_watch import python_command
-from tests.ui_support import run, wait_for
+from tests.ui_support import wait_for
 
 pytestmark = pytest.mark.ui
 TURN = '.transcript > .turn:last-child'
@@ -31,11 +30,10 @@ def page(tmp_path_factory):
 
 
 @pytest.mark.parametrize('kind', ['simple', 'complex'])
-def test_fusion_activity_stays_above_opening_and_answer(qapp, loop, tmp_path, monkeypatch, page, kind):
-    monkeypatch.setattr(e2e_support, 'PAGE_FILE', page)
+def test_fusion_activity_stays_above_opening_and_answer(tmp_path, monkeypatch, page, kind):
 
     async def scenario():
-        rig = await open_rig(tmp_path)
+        rig = await open_rig(tmp_path, page_file=page)
         try:
             settings = rig.core.settings
             settings.fusion_gates = _gates('v3')
@@ -102,11 +100,10 @@ def test_fusion_activity_stays_above_opening_and_answer(qapp, loop, tmp_path, mo
             rig.plan.release('answer')
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_runner_heartbeat_is_visible_only_in_the_running_tool(qapp, loop, tmp_path, monkeypatch, page):
-    monkeypatch.setattr(e2e_support, 'PAGE_FILE', page)
+def test_runner_heartbeat_is_visible_only_in_the_running_tool(tmp_path, monkeypatch, page):
     python_command(monkeypatch, """
 from pathlib import Path
 import time
@@ -120,7 +117,7 @@ print('check complete')
 """)
 
     async def scenario():
-        rig = await open_rig(tmp_path)
+        rig = await open_rig(tmp_path, page_file=page)
         release = rig.project / 'release'
         try:
             settings = rig.core.settings
@@ -154,4 +151,4 @@ print('check complete')
             release.touch()
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())

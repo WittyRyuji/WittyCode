@@ -33,7 +33,7 @@ def test_turn_markers_jump_with_mouse_and_keyboard_and_do_not_follow_output_in_h
                 return await rig.js("document.querySelector('.scroller').scrollTop < 2 && document.querySelector('.turn-marker').getAttribute('aria-current') === 'step'")
 
             await wait_for(at_first, 5, "the first turn reached by its marker")
-            assert "检查第 1 项" in await rig.text(".turn-preview")
+            await rig.wait_text(".turn-preview", "检查第 1 项", timeout=5)
             await rig.press("ArrowDown")
 
             async def at_second():

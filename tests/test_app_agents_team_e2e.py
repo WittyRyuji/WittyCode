@@ -2,15 +2,14 @@
 from __future__ import annotations
 
 import pytest
-from PySide6.QtCore import Qt
 
-from tests.e2e_support import open_rig
+from tests.electron_support import open_rig, run
 from tests.fake_responses import call, say, usage
 from tests.fakes import until
 from tests.test_app_fusion_e2e import select_fusion
 from tests.test_fusion_debate_runtime import _declare
 from tests.test_fusion_route_runtime import UNIT_GATES, _unit
-from tests.ui_support import run
+from tests.ui_support import wait_for
 
 pytestmark = [pytest.mark.ui, pytest.mark.fusion_gates(*UNIT_GATES)]
 
@@ -20,7 +19,7 @@ def report(text):
 
 
 @pytest.mark.parametrize("size,with_plan", [((1440, 900), True), ((1100, 600), False)])
-def test_team_rail_and_agent_prompts_do_not_depend_on_a_plan(qapp, loop, tmp_path, size, with_plan):
+def test_team_rail_and_agent_prompts_do_not_depend_on_a_plan(tmp_path, size, with_plan):
     async def scenario():
         rig = await open_rig(tmp_path, size=size)
         try:
@@ -29,7 +28,7 @@ def test_team_rail_and_agent_prompts_do_not_depend_on_a_plan(qapp, loop, tmp_pat
             await select_fusion(rig)
             await rig.click(".chip-model")
             await rig.wait_text(".menu-head", "WittyCode")
-            assert rig.window.grab().save(str(tmp_path / f"fusion-menu-{size[0]}.png"))
+            await rig.capture(tmp_path / f"fusion-menu-{size[0]}.png")
             await rig.press("Escape")
             await rig.click(".chip-permission")
             await rig.click_text(".menu-item", "询问")
@@ -66,7 +65,7 @@ def test_team_rail_and_agent_prompts_do_not_depend_on_a_plan(qapp, loop, tmp_pat
             assert await rig.js("document.documentElement.scrollWidth <= innerWidth")
             assert not await rig.exists(".agent-flow .react-flow__node-nest")
             assert await rig.text(".agent-flow button .agent-flow-model") == 'Coder'
-            assert rig.window.grab().save(str(tmp_path / f"agents-team-{size[0]}.png"))
+            await rig.capture(tmp_path / f"agents-team-{size[0]}.png")
             await rig.click(".agent-chip")
             await rig.wait_text('.agentpanel-run', 'Inspecting samples.')
             await rig.wait_text('.agentpanel-tokens', '合计 295 Token')
@@ -106,14 +105,14 @@ def test_team_rail_and_agent_prompts_do_not_depend_on_a_plan(qapp, loop, tmp_pat
             await until(lambda: rig.core.order[0].controller.state.value == "ready")
             await rig.click_text(".agentpanel .agent-chip", "Coder-task")
             await rig.wait_text(".agentpanel-run", "Frontend report.")
-            assert rig.window.grab().save(str(tmp_path / f"sub-agent-{size[0]}.png"))
+            await rig.capture(tmp_path / f"sub-agent-{size[0]}.png")
             await rig.click('[aria-label="切回主对话"]')
             await rig.wait_for(".agentpanel", 0)
             await rig.wait_for(".conversation-rail .agent-chip", 0)
             assert await rig.js("document.querySelector('.conversation-rail .agent-history-toggle').getAttribute('aria-expanded') === 'false'")
             await rig.click(".conversation-rail .agent-history-toggle")
             await rig.wait_for(".conversation-rail .agent-chip", 2)
-            await rig.press(Qt.Key.Key_Space)
+            await rig.press(" ")
             await rig.wait_for(".conversation-rail .agent-chip", 0)
             await rig.press("Enter")
             await rig.wait_for(".conversation-rail .agent-chip", 2)
@@ -132,10 +131,10 @@ def test_team_rail_and_agent_prompts_do_not_depend_on_a_plan(qapp, loop, tmp_pat
             rig.plan.release('runner')
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_team_receives_fusion_record_identities(qapp, loop, tmp_path):
+def test_team_receives_fusion_record_identities(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
@@ -165,9 +164,17 @@ def test_team_receives_fusion_record_identities(qapp, loop, tmp_path):
             await rig.click(nest)
             await rig.wait_for(graph + " .react-flow__node", 5)
             assert not await rig.exists(".agentpanel")
-            await rig.click_text(graph + " .react-flow__node-dragon button", "Coder-login")
+            nodes = graph + " .react-flow__node-dragon button"
+            # The graph refits on the next animation frame after inserting its nodes.
+            await wait_for(lambda: rig.js(f"""(() => {{
+                const node = [...document.querySelectorAll({nodes!r})].find(e => e.textContent.includes('Coder-login'));
+                if (!node) return false;
+                const rect = node.getBoundingClientRect();
+                return node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+            }})()"""), 5, "the fitted Coder-login node is clickable")
+            await rig.click_text(nodes, "Coder-login")
             await rig.wait_text(".agentpanel-run", "Login expert result.")
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())

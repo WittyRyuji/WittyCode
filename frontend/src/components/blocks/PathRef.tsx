@@ -17,7 +17,13 @@ export function PathRef({ text, label }: { text: string; label?: ReactNode }) {
       role="link"
       tabIndex={0}
       title="点击在右侧打开 · Ctrl+点击用默认程序打开 · 右键选打开方式"
-      onClick={go}
+      onClick={(e) => {
+        const selection = window.getSelection();
+        // A pointer drag ending on the reference is text selection, not file navigation.
+        if (e.detail > 0 && !e.ctrlKey && !e.metaKey && selection && !selection.isCollapsed
+            && selection.rangeCount && selection.getRangeAt(0).intersectsNode(e.currentTarget)) return;
+        go(e);
+      }}
       onKeyDown={(e) => e.key === "Enter" && go(e)}
       onContextMenu={(e) => {
         e.preventDefault();

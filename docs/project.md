@@ -8,7 +8,7 @@
 
 ## 是什么
 
-WittyCode 是 Windows 上的编程代理桌面应用。Electron 承载 React 页面，通过受限桥连接 Python 服务；原有 Qt 入口保留作回归对照。同一套界面和记忆供各绑定使用。自有代理循环跑 ChatGPT 订阅或配置的 API Provider，不依赖其他代理程序；Devin 和 Factory 是可选原生后端。README、Roadmap 各有中英版本，演示不用真实对话。
+WittyCode 是 Windows 上的编程代理桌面应用。Electron 承载 React 页面，通过受限桥连接 Python 服务。同一套界面和记忆供各绑定使用。自有代理循环跑 ChatGPT 订阅或配置的 API Provider，不依赖其他代理程序；Devin 和 Factory 是可选原生后端。README、Roadmap 各有中英版本，演示不用真实对话。
 
 执行入口在 `desktop/core/harness/runtime.py`：每次尝试绑定一个任务，走模型流或委托原生整轮执行。OpenAI 传输、登录与线格式在 `desktop/core/provider/openai/`；Session 保有历史、换绑和持久化检查点，Fusion 在 Harness 外处理派工与验收。换引擎保留同一逻辑会话，通过 `core/handoff.py` 交接文字。
 
@@ -19,13 +19,10 @@ WittyCode 是 Windows 上的编程代理桌面应用。Electron 承载 React 页
 | 位置 | 作用 |
 | --- | --- |
 | `frontend/` | 界面的全部：React 19 + TS + Vite + zustand。所有用户动作在 `src/store.ts`，对 Python 的契约在 `src/bridge.ts` / `src/transport.ts`，数据结构在 `src/types.ts`（camelCase，和 `core/viewmodel.py` 对应） |
-| `desktop/ui/app.py` | 入口：命令行（`--settings` / `--project` / `--page` / `--debug`）、QApplication、qasync 事件循环、日志 |
-| `desktop/ui/pdfview.py` | 侧栏预览 PDF：`PdfReader` 用 QtPdf 从内存读文档、逐页画成 PNG 的 `data:` 图（`pages` 尺寸、`page_image(路径, 页, 宽)`），只缓存最后一个文档，不锁文件；失败是一句中文 `FileProblem` |
-| `desktop/ui/imageview.py` | 侧栏预览页面画不了的图片：`picture_png(路径)` 用 `QImageReader` 读 TIFF／TGA／PBM／ICNS／SVGZ 等并转成 PNG 的 `data:` 图，限文件大小和像素数，只取第一帧；失败是一句中文 `FileProblem` |
-| `desktop/ui/videoview.py` | 侧栏预览视频：`VideoView` 用 Qt Multimedia 解码一个本地视频，把画面缩小转成 JPEG 逐帧交给页面（每秒最多 20 帧，不排队），带播放、暂停、跳转、音量；一次只开一个，关闭时清空媒体源而不调 `stop()`；见「侧栏预览图片与视频」一条 |
-| `desktop/ui/shell.py` | 无边框主窗口 `MainWindow` 和 QWebChannel 桥（页面 → Python `backend.call`，回答 `backend.reply`，推送 `backend.event`）；`QtPlatform`：文件对话框、无边框窗口的移动 / 缩放（`startSystemMove/Resize`）、缩略图、系统浏览器；页面锁定（OTR profile、禁跳转、链接交给系统浏览器） |
-| `desktop/ui/winframe.py` | Windows 上无边框窗口的阴影（`WS_THICKFRAME` + `DwmExtendFrameIntoClientArea`）、Windows 11 的圆角和自带边框的关闭；`frame_kind` 告诉页面画哪种圆角的描边 |
-| `desktop/ui/{attachments,imaging,theme,tasks}.py` | 剪贴板图片 / 拖放数据 → `Attachment`（含 `claim_drag`）；图片缩放压缩、缩略图；深浅色判断；后台任务收尾和 qasync 挂起定时器的清理（`kill_pending_timers`） |
+| `desktop/ui/{entry,main,preload,windowBounds}.ts` | Electron 入口、原生窗口、几何状态和受限 preload；独立设计预览没有应用桥。 |
+| `desktop/ui/{service_entry,service,electron_platform}.py` | Python 子进程在私有 stdio 上处理请求；原生对话框由主进程处理。普通附件走核心的字节接口。 |
+| `desktop/ui/{pdfview,imageview,pictures}.py` | PDFium 逐页渲染 PDF；Pillow 转换预览图片，生成缩略图及 GIF 首帧。 |
+| `desktop/ui/video_files.py`、`desktop/ui/videoProtocol.ts` | 打开的文件经限长范围读取交给 Chromium 解码；页面不直接持有文件路径，关闭预览释放租约。 |
 | `desktop/app_core.py` | 桥后面的全部逻辑：`AppCore(settings, platform, devin=, chatgpt=, …)`，`call(method, params)` 分派（`app.*`、`session.*`、`models.setVisible`、`chatgpt.*`、`devin.*`、`providers.*`、`memory.*`、`window.*` 等），状态经 `emit(name, payload)` 推给页面 |
 | `desktop/core/session/` | 会话身份、待发消息和归还规则、归档及索引、用量与回查。`conversation.py` 管自有循环会话；`turn_flow.py` 连接 Harness 句柄，`observe.py` 只接本次观察，`checkpoint.py` 有序提交，`window.py` 管上下文视图。不依赖窗口、不改存档格式。 |
 | `desktop/core/devin/` | 可选的原生 ACP 绑定：`engine.py` 管账号、模型与连接，`controller.py` 管会话提交、追加和停止，`events.py` 归约线上事件，`interaction.py` 关联原生提问与审批，`history.py` 重放历史。 |
@@ -47,7 +44,7 @@ WittyCode 是 Windows 上的编程代理桌面应用。Electron 承载 React 页
 | `desktop/core/{handoff,catalog,context,diffs,toolinfo,prompts,language,timefmt,winproc}.py` | 换引擎的文字交接、模型目录、上下文用量、diff、工具摘要、审批 / 提问、思考用中文、时间格式、CREATE_NO_WINDOW |
 | `desktop/devtools/` | `samples.py`（样例文件） |
 | `desktop/ui_dist/` | 构建产物（`index.html` 单文件），不进 git |
-| `tests/`、`fixtures/` | 按模块分的单元 / 集成测试 + `test_app_e2e.py` 整机测试（`e2e_support.py` 的 `Rig` 像用户一样用真 Qt 事件驱动真页面）；`app_support.make_core` 是真的自有循环接本机假 Responses 服务（`fake_responses.py`），`fake_devin.py` 是假的 `devin acp`；`conftest.py` 让每个测试的设置目录指向临时目录 |
+| `tests/`、`fixtures/` | 按模块分的单元 / 集成测试 + `test_app_e2e.py` 整机测试（`electron_support.py` 的 `Rig` 用 Chromium 输入事件驱动真页面）；`app_support.make_core` 是真的自有循环接本机假 Responses 服务（`fake_responses.py`），`fake_devin.py` 是假的 `devin acp`；`conftest.py` 让每个测试的设置目录指向临时目录 |
 | `evals/` | Harness 评测集（不进发布包）：`taskset.py`（任务的定义、任务文件夹、判定、不用模型的 `verify`）、`runner.py`（把任务交给真的 `ChatGPTEngine`、控制器和循环；`Pilot` 代替用户批准、拒绝越界读写、按 Token 和时间叫停；整轮预算）、`metrics.py`（从会话的请求诊断和回合里读出请求数、四类 token、折算成本、分项用时、前缀打断）、`report.py`（结果表和两次运行的对比）、`__main__.py`（`python -m evals list / verify / run / compare`）、`tasks/`（`exercism/` 8 道公开题，MIT，来源和哈希在 `SOURCE.json`；`probes/` 5 道针对 Harness 行为的自编题；`suites.json`）；见「Harness 评测集」一条 |
 
 ## 发布包
@@ -64,4 +61,4 @@ WittyCode 是 Windows 上的编程代理桌面应用。Electron 承载 React 页
 - `.gitignore`：`.venv`、`frontend/node_modules`、`frontend/dist`、`desktop/ui_dist/`（生成物，克隆后先 `cd frontend; npm install; npm run build:app` 才能启动）、日志都不进库；`sandbox/` 是对真实程序做探针的草稿区（Codex CLI 副本约 460 MB、录像、截图），整个忽略，只放行文档里要求跑的脚本（`mutate_*.py`、`e2e_loop.ps1`、`real_window_smoke.py`、`chatgpt_real_probe.py`、`chatgpt_probe_dryrun.py`、`followup_real_probe.py`、`probe_review_links.py`）。新脚本如果文档要求别人跑，要在 `.gitignore` 里加放行。`.gitattributes` 是 `* text=auto`（库里统一 LF；Windows 工作区检出时是 CRLF，提示里的「LF will be replaced by CRLF」不是问题）。
 - **仓库是公开的，不要把个人信息写进去**：演示数据和测试里的邮箱用 `demo@example.com`、用户名用 `me`（`C:\Users\me\…`）；真实路径、令牌、会话内容不要进测试和录像。已经替换过一次（2026-11-06）。
 - **公开仓库里不许出现的东西（2026-11-11，用户：「仓库文档里面要清理干净我本地的信息、授权等等私人信息」）**：(1) **本机信息**：真实的绝对路径（开发目录、`CODEX_HOME` 的真实目录、`C:\Users\<真名>\…`）、本机文件夹名、机器名、「这台机器有 / 没有什么」的叙述（写「测试时没有」，不写「这台机器没有」）、用户设置里的具体数值；(2) **授权与身份**：令牌、密钥、SSH 密钥的文件名、git 邮箱、机器上有哪些令牌环境变量（连变量名都不写）、账号邮箱、套餐等级（`Pro` / `Plus`）、会话 / 账号 id；(3) **用户的其他项目、私有仓库、个人技能名和个人学习内容**：演示数据和测试里一律用中性名字（项目 `wittycode`、`inventory-api`，技能 `weekly-report`，路径 `C:\Users\me\…`）；(4) 这些同样不许出现在截图、`fixtures/` 的录像、测试数据、代码注释、提交说明和文档里。文档里需要路径时写 `<项目根>`、`%CODEX_HOME%`、`<私钥路径>` 这类占位。**进库前自查**：用 `git grep` 查用户的其他项目名、Windows 用户名、本机开发目录的路径、邮箱、`id_rsa`、`TOKEN`；截图要看一遍；新录的 `fixtures/` 先把 `cwd` 和路径换掉（含被流式输出拆成几段的路径）。2026-11-11 全库清过一遍：文档里的本机路径和 Codex 数据目录、SSH 密钥名、git 邮箱、令牌环境变量名、套餐等级、Codex 沙盒密钥路径、另一个本地项目和私有仓库的叙述、另一个同类客户端的名字、个人技能名，`fixtures/` 里 45 个文件的 `cwd`，`sandbox/` 探针里写死的开发目录。剩下的旧产品名 `droid-desk`（设置迁移和历史叙述）、公开的 GitHub 用户名和测试里的假数据是有意留的。
-- **许可证（2026-11-11）**：Apache-2.0，版权人 `NiuXiao@WittyLoong Studio`（用户给的名字，原样写）。`LICENSE` 是 apache.org 的原文（构建时逐字核对过，不要改）；`NOTICE` 写版权行、DS Harness 的想法来源（MIT，没用它的代码）和第三方说明；`pyproject.toml` 有 `license` / `authors`；README 末尾有「许可证」一节。Electron 发布候选随包带 `LICENSE.electron.txt`、`LICENSES.chromium.html`、`THIRD_PARTY_NOTICES.txt` 和 `licenses/`。不再打包 Qt；源码的 Qt 基线仍使用各依赖自身的许可证。`.gitignore` 还忽略 `dist/`、`build/`、`.venv-build/`（发布构建的产物和打包用的虚拟环境）和 `outputs/`（交给用户的报告和导出，不属于项目）。
+- **许可证（2026-11-11）**：Apache-2.0，版权人 `NiuXiao@WittyLoong Studio`（用户给的名字，原样写）。`LICENSE` 是 apache.org 的原文（构建时逐字核对过，不要改）；`NOTICE` 写版权行、DS Harness 的想法来源（MIT，没用它的代码）和第三方说明；`pyproject.toml` 有 `license` / `authors`；README 末尾有「许可证」一节。Electron 发布候选随包带 `LICENSE.electron.txt`、`LICENSES.chromium.html`、`THIRD_PARTY_NOTICES.txt` 和 `licenses/`。源码与安装候选均不依赖 Qt。`.gitignore` 还忽略 `dist/`、`build/`、`.venv-build/`（发布构建的产物和打包用的虚拟环境）和 `outputs/`（交给用户的报告和导出，不属于项目）。

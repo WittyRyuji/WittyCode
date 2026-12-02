@@ -1,4 +1,4 @@
-"""Generate the four role nests and the labeled sheet (use the project's Python/Qt).
+"""Generate the four role nests and the labeled sheet with Python and Pillow.
 
     python frontend/scripts/generate_dragon_nest.py
 
@@ -283,39 +283,32 @@ def write_gif(path, frames, scale, palette=PALETTE):
 
 
 def write_role_sheet(path, assets):
-    """The labels use the system font; the sprites are drawn at integer scales."""
-    from PySide6.QtCore import QRect, Qt
-    from PySide6.QtGui import QColor, QFont, QImage, QPainter
+    """Draw the optional contact sheet at the same integer sprite scales."""
 
-    sheet = QImage(860, 360, QImage.Format.Format_RGB32)
-    sheet.fill(QColor("#e9edf2"))
-    painter = QPainter(sheet)
-    painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+    from PIL import Image, ImageDraw, ImageFont
 
-    def label(box, text, size, colour, bold=False, centered=True):
-        font = QFont()
-        font.setPixelSize(size)
-        font.setBold(bold)
-        painter.setFont(font)
-        painter.setPen(QColor(colour))
-        alignment = Qt.AlignmentFlag.AlignCenter if centered else Qt.AlignmentFlag.AlignVCenter
-        painter.drawText(box, alignment, text)
+    sheet = Image.new("RGB", (860, 360), "#e9edf2")
+    painter = ImageDraw.Draw(sheet)
 
-    label(QRect(24, 12, 812, 34), "Agents Team  /  Role nests", 23, "#1d2739", True, False)
-    label(QRect(24, 46, 812, 23), "Opening frames    |    3× detail above    ·    1× right-rail size below", 14, "#47566c", False, False)
+    def label(at, text, size, colour, *, centered=True):
+        painter.text(at, text, fill=colour, font=ImageFont.load_default(size=size),
+                     anchor="mm" if centered else "lm")
+
+    label((24, 29), "Agents Team  /  Role nests", 23, "#1d2739", centered=False)
+    label((24, 57), "Opening frames    |    3× detail above    ·    1× right-rail size below",
+          14, "#47566c", centered=False)
     for index, (slug, identity, caption) in enumerate(ROLES):
         x = 24 + index * 206
-        painter.fillRect(x, 83, 194, 253, QColor("#fbfcfe"))
-        sprite = QImage(str(assets / f"{slug}.png"))
-        painter.drawImage(QRect(x + 25, 88, 144, 144), sprite)
-        label(QRect(x, 235, 194, 23), identity, 15, "#1d2739", True)
-        label(QRect(x, 258, 194, 20), caption, 13, "#47566c")
-        painter.fillRect(x + 72, 282, 50, 50, QColor("#536174"))
-        painter.fillRect(x + 73, 283, 48, 48, QColor("#e9edf2"))
-        painter.drawImage(x + 73, 283, sprite)
-    painter.end()
-    if not sheet.save(str(path)):
-        raise OSError(f"Could not write {path}")
+        painter.rectangle((x, 83, x + 193, 335), fill="#fbfcfe")
+        with Image.open(assets / f"{slug}.png") as source:
+            sprite = source.convert("RGBA")
+        big = sprite.resize((144, 144), Image.Resampling.NEAREST)
+        sheet.paste(big, (x + 25, 88), big)
+        label((x + 97, 246), identity, 15, "#1d2739")
+        label((x + 97, 268), caption, 13, "#47566c")
+        painter.rectangle((x + 72, 282, x + 121, 331), fill="#e9edf2", outline="#536174")
+        sheet.paste(sprite, (x + 73, 283), sprite)
+    sheet.save(path)
 
 
 def generate(root, *, generic=False, sheet=True):
@@ -344,7 +337,4 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--generic", action="store_true", help="Regenerate only the original generic assets.")
     args = parser.parse_args()
-    if not args.generic:
-        from PySide6.QtGui import QGuiApplication
-        app = QGuiApplication(["generate_dragon_nest"])  # No window; use the system's font backend.
     generate(Path(__file__).resolve().parents[2], generic=args.generic)

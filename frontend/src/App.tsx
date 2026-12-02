@@ -17,8 +17,6 @@ import { ReviewBar, WIDTHS } from "./components/Review";
 import { TitleBar } from "./components/TitleBar";
 import { StyleGuide } from "./components/StyleGuide";
 import { SettingsHost } from "./components/Settings";
-import { ResizeHandles } from "./components/ResizeHandles";
-import { FrameLine } from "./components/FrameLine";
 import { applyUrlParams } from "./lib/params";
 import { LIVE } from "./mode";
 
@@ -85,7 +83,11 @@ function Main() {
         depth.current++;
         setDragging(true);
       }}
-      onDragOver={(e) => hasFiles(e) && e.preventDefault()}
+      onDragOver={(e) => {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+      }}
       onDragLeave={(e) => {
         if (!hasFiles(e)) return;
         depth.current = Math.max(0, depth.current - 1);
@@ -245,8 +247,6 @@ export default function App() {
             <Boot />
           </div>
         </div>
-        <ResizeHandles />
-        <FrameLine />
       </div>
     );
   }
@@ -289,8 +289,6 @@ export default function App() {
           </div>
         </div>
       </div>
-      {LIVE && <ResizeHandles />}
-      {LIVE && <FrameLine />}
       <SettingsHost />
       <DialogHost />
       <ChatGPTWelcome />

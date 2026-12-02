@@ -7,18 +7,17 @@ from pathlib import Path
 import pytest
 
 from desktop.core.session.state import SessionState
-from tests.e2e_support import open_rig
+from tests.electron_support import open_rig, run
 from tests.fake_responses import say
 from tests.fakes import until
 from tests.test_app_fusion_e2e import select_fusion
-from tests.ui_support import run
 
 pytestmark = pytest.mark.ui
 
 
 @pytest.mark.parametrize("entry", ["project-new", "empty-tab"])
 @pytest.mark.parametrize("mode", ["plan", "fusion"])
-def test_new_session_titles_before_the_first_turn(qapp, loop, tmp_path, entry, mode):
+def test_new_session_titles_before_the_first_turn(tmp_path, entry, mode):
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
@@ -86,10 +85,10 @@ def test_new_session_titles_before_the_first_turn(qapp, loop, tmp_path, entry, m
             rig.plan.release("main")
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_invalid_first_title_restores_draft_after_three_attempts(qapp, loop, tmp_path):
+def test_invalid_first_title_restores_draft_after_three_attempts(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
@@ -114,4 +113,4 @@ def test_invalid_first_title_restores_draft_after_three_attempts(qapp, loop, tmp
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())

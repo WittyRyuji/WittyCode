@@ -1,4 +1,4 @@
-"""The real Qt page keeps square frames while sharing the newer reading layout."""
+"""The real Electron page keeps square frames while sharing the newer reading layout."""
 
 from __future__ import annotations
 
@@ -6,16 +6,16 @@ import asyncio
 
 import pytest
 
-from tests.e2e_support import open_rig
+from tests.electron_support import open_rig, run
 from tests.fake_responses import call, say
-from tests.test_app_e2e import new_conversation
-from tests.ui_support import run, wait_for
+from tests.e2e_models import new_conversation
+from tests.ui_support import wait_for
 
 pytestmark = pytest.mark.ui
 
 
 @pytest.mark.parametrize("theme,width", [("light", 1500), ("dark", 900)])
-def test_square_frames_sidebar_gutters_and_question_answers_in_the_real_page(qapp, loop, tmp_path, theme, width):
+def test_square_frames_sidebar_gutters_and_question_answers_in_the_real_page(tmp_path, theme, width):
     async def scenario():
         rig = await open_rig(tmp_path, size=(width, 960), saved=[("saved", "Review inventory changes", 30)])
         try:
@@ -56,9 +56,9 @@ def test_square_frames_sidebar_gutters_and_question_answers_in_the_real_page(qap
             await rig.click(".prompt.ask .btn.primary")
             await rig.wait_for(".q.missing")
             await rig.click_text(".prompt.ask .opt", "Postgres")
-            screenshot = tmp_path / f"frame-style-qt-{theme}.png"
+            screenshot = tmp_path / f"frame-style-{theme}.png"
             await asyncio.sleep(0.15)
-            assert rig.window.grab().save(str(screenshot))
+            await rig.capture(screenshot)
             await rig.click(".prompt.ask .btn.primary")
             await rig.wait_for(".prompt.ask", 0)
             await rig.wait_text(".text-block", "Continue with the selected storage.")
@@ -66,4 +66,4 @@ def test_square_frames_sidebar_gutters_and_question_answers_in_the_real_page(qap
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())

@@ -8,6 +8,7 @@ import { commands } from "./commands";
 import { nativeActions } from "./nativeActions";
 import { ServiceClient, type ServicePipe } from "./serviceClient";
 import { installVideoProtocol } from "./videoProtocol";
+import { installWindowBounds, MIN_HEIGHT, MIN_WIDTH } from "./windowBounds";
 
 // Resolve the checked-in desktop icon from the compiled host, not from the page or working directory.
 const WINDOW_ICON = app.isPackaged ? resolve(process.resourcesPath, "../WittyCode.ico")
@@ -21,6 +22,7 @@ function createWindow(preload?: string): BrowserWindow {
     title: preload ? "WittyCode" : "WittyCode · 设计预览", width: 1320, height: 860, show: false,
     icon: WINDOW_ICON,
     frame: !preload,
+    ...(preload && { minWidth: MIN_WIDTH, minHeight: MIN_HEIGHT }),
     webPreferences: { preload, session: profile, sandbox: true, contextIsolation: true,
       nodeIntegration: false, webviewTag: false, webSecurity: true,
       additionalArguments: preload ? [`--wittycode-commands=${Object.keys(commands).join(",")}`] : [],
@@ -42,7 +44,7 @@ type ServiceProcess = ServicePipe & {
   pid?: number; exitCode: number | null; signalCode: NodeJS.Signals | null; kill(): boolean;
 };
 
-export function desktopWindow(pageFile: string, preload: string, child: ServiceProcess) {
+export function desktopWindow(pageFile: string, preload: string, child: ServiceProcess, boundsFile?: string) {
   const page = pathToFileURL(pageFile).href;
   const win = createWindow(preload);
   const contents = win.webContents;
@@ -53,6 +55,10 @@ export function desktopWindow(pageFile: string, preload: string, child: ServiceP
   const removeVideo = installVideoProtocol(contents.session, service);
   let closed = false;
   let closeRequested = false;
+  let rendererConnected = false;
+  contents.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
+    if (isMainFrame && !isSameDocument) rendererConnected = false;
+  });
   const windowCommand = (name: string): unknown => {
     if (name === "window.close") {
       closeRequested = true;
@@ -70,7 +76,12 @@ export function desktopWindow(pageFile: string, preload: string, child: ServiceP
       if (event.sender !== contents || !event.senderFrame || event.senderFrame !== contents.mainFrame ||
           event.senderFrame.url !== page || !valid(params)) return { ok: false, error: "桌面命令来源或参数无效。" };
       try {
+        // app.init is sent after the live page has subscribed to its closeRequested event.
+        if (name === "app.init") rendererConnected = true;
         const value = name.startsWith("window.") ? windowCommand(name) : await service.call(name, params);
+        if (name === "app.init" && value && typeof value === "object") {
+          return { ok: true, value: { ...value, maximized: win.isMaximized() } };
+        }
         return { ok: true, value };
       } catch (error) {
         return { ok: false, error: error instanceof Error ? error.message : "桌面操作失败。" };
@@ -78,11 +89,12 @@ export function desktopWindow(pageFile: string, preload: string, child: ServiceP
     });
   }
   win.on("close", (event) => {
-    if (!closeRequested && !contents.isDestroyed() && contents.getURL() === page) {
+    if (!closeRequested && rendererConnected && !contents.isDestroyed() && contents.getURL() === page) {
       event.preventDefault();
       publish("closeRequested", {});
     }
   });
+  if (boundsFile) installWindowBounds(win, boundsFile);
   const windowState = () => publish("window", { maximized: win.isMaximized() });
   win.on("maximize", windowState);
   win.on("unmaximize", windowState);

@@ -158,12 +158,6 @@ export const mockBridge: Bridge = {
       return maximized;
     },
     async close() {},
-    async startMove() {
-      // lets the checks see that a press on the title bar reached the bridge
-      const w = window as unknown as { __moves?: number };
-      w.__moves = (w.__moves ?? 0) + 1;
-    },
-    async startResize() {},
     async isMaximized() {
       return maximized;
     },

@@ -768,15 +768,13 @@ def test_a_hidden_default_model_is_not_what_new_sessions_start_with(tmp_path):
     run(scenario())
 
 
-def test_the_window_calls_reach_the_platform(tmp_path):
+def test_window_commands_never_cross_into_the_python_service(tmp_path):
     async def scenario():
-        core, _, events, platform, _ = await ready_core(tmp_path)
-        await core.call("window.minimize")
-        assert (await core.call("window.toggleMaximize")) is True
-        await core.call("window.startMove")
-        await core.call("window.startResize", {"edge": "se"})
-        await core.call("window.close")
-        assert platform.calls == ["minimize", "maximize", "move", "resize:se", "close"]
+        core, _, _, platform, _ = await ready_core(tmp_path)
+        for method in ("minimize", "toggleMaximize", "startMove", "startResize", "close", "isMaximized"):
+            with pytest.raises(AppError):
+                await core.call(f"window.{method}")
+        assert not platform.calls
         await core.call("shell.openExternal", {"url": "https://example.com/x"})
         await core.call("shell.openExternal", {"url": "file:///C:/Windows/notepad.exe"})
         assert platform.opened == ["https://example.com/x"], "only web links leave the app"

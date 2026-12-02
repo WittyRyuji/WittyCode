@@ -3,17 +3,15 @@ import os
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import Qt
 
-from tests.e2e_support import open_rig
-from tests.ui_support import run
+from tests.electron_support import open_rig, run
 
 pytestmark = pytest.mark.ui
 
 
-def test_builtin_expert_edits_text_without_replacing_identity(qapp, loop, tmp_path):
+def test_builtin_expert_edits_text_without_replacing_identity(tmp_path):
     async def show_catalog(rig):
-        await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+        await rig.press(",", modifiers=2)
         await rig.wait_for(".settings")
         await rig.click_text(".snav", "Fusion")
         await rig.wait_for('[aria-label="专家角色提示词"]:enabled')
@@ -29,7 +27,7 @@ def test_builtin_expert_edits_text_without_replacing_identity(qapp, loop, tmp_pa
             for label, text in (('专家显示名', 'Inventory Writer'), ('专家描述', 'Maintains demo stock.'),
                                 ('专家角色提示词', 'Check the inventory before edits.')):
                 await rig.click(f'[aria-label="{label}"]')
-                await rig.press('A', Qt.KeyboardModifier.ControlModifier)
+                await rig.press('A', modifiers=2)
                 await rig.type(text)
             await rig.click_text('.expert-editor button', '保存新版本')
             await rig.wait_text('.expert-catalog [role=status]', '已保存版本 1')
@@ -46,4 +44,4 @@ def test_builtin_expert_edits_text_without_replacing_identity(qapp, loop, tmp_pa
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())

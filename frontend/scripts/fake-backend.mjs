@@ -987,8 +987,6 @@ function fakeBackend(config) {
       return S.maximized;
     },
     "window.close": () => null,
-    "window.startMove": () => null,
-    "window.startResize": () => null,
     "window.isMaximized": () => S.maximized,
     "shell.openExternal": () => null,
     "files.resolve": (p) => ({ path: `D:\\Work\\demo-project\\${String(p.path).replace(/:\d+(-\d+)?$/, "").replace(/\//g, "\\")}`, isDir: false, line: null }),

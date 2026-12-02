@@ -1,33 +1,18 @@
-"""Right click through the actual QtWebEngine page, not a synthetic DOM contextmenu event."""
+"""Right click through the Electron page with a renderer-local clipboard."""
 
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtTest import QTest
 
-from tests import e2e_support
-from tests.e2e_support import Rig, open_rig
+from tests.electron_clipboard import Clipboard
+from tests.electron_support import Rig, open_rig, run
 from tests.fake_responses import say
-from tests.ui_support import outside_task, run, wait_for
+from tests.ui_support import wait_for
 
 pytestmark = pytest.mark.ui
-
-
-@pytest.fixture
-def offscreen_clipboard(qapp, monkeypatch):
-    # Check the running Qt platform, not just the environment (an existing app may use another plugin).
-    if qapp.platformName() != "offscreen":
-        pytest.skip("chat copy tests require Qt's offscreen clipboard")
-    if work := os.environ.get("WITTYCODE_TEST_WORK"):
-        built = Path(work) / "dist" / "index.html"
-        if built.is_file():
-            monkeypatch.setattr(e2e_support, "PAGE_FILE", built)
-    return qapp.clipboard()
 
 
 async def _answer(rig: Rig, prompt: str, answer: str) -> None:
@@ -39,11 +24,13 @@ async def _answer(rig: Rig, prompt: str, answer: str) -> None:
     await rig.wait_for(".text-block .text:not(.streaming)")
 
 
-async def _select_by_drag(rig: Rig, selector: str, text: str) -> QPoint:
-    """DOM ranges locate the glyphs; all selection input goes through Qt."""
-    raw = await rig.js(f"""(() => {{
+async def _select_by_drag(rig: Rig, selector: str, text: str) -> tuple[float, float]:
+    """DOM ranges locate the glyphs; Chromium receives native-style pointer input."""
+    raw = await rig.js(f"""(async () => {{
+        await document.fonts.ready;
         const el = document.querySelector({json.dumps(selector)});
         el.scrollIntoView({{block: 'nearest'}});
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         const n = el.firstChild, needle = {json.dumps(text)};
         const at = n.textContent.indexOf(needle);
         const r = document.createRange();
@@ -52,31 +39,35 @@ async def _select_by_drag(rig: Rig, selector: str, text: str) -> QPoint:
         return JSON.stringify([b.left, b.right, b.top + b.height / 2]);
     }})()""")
     left, right, y = json.loads(raw)
-    zoom = rig.window.view.zoomFactor()
-    start, middle, end = (QPoint(round(x * zoom), round(y * zoom)) for x in (left, (left + right) / 2, right))
-    target = rig._target()
-    await outside_task(lambda: QTest.mouseMove(target, start))
-    await outside_task(lambda: QTest.mousePress(target, Qt.MouseButton.LeftButton, pos=start))
-    await outside_task(lambda: QTest.mouseMove(target, middle))
-    await outside_task(lambda: QTest.mouseMove(target, end))
-    await outside_task(lambda: QTest.mouseRelease(target, Qt.MouseButton.LeftButton, pos=end))
+    # Stay inside the glyphs rather than hitting the neighboring element at a fractional boundary.
+    inset = min(2.0, (right - left) / 10)
+    start, middle, end = ((x, y) for x in (right - inset, (left + right) / 2, left + inset))
+    await rig.mouse("mouseMoved", start)
+    await rig.mouse("mousePressed", start, button="left", buttons=1, clicks=1)
+    await rig.mouse("mouseMoved", middle, button="left", buttons=1)
+    await rig.mouse("mouseMoved", end, button="left", buttons=1)
+    await rig.mouse("mouseReleased", end, button="left", clicks=1)
 
     async def selected() -> bool:
         return await rig.js("getSelection().toString()") == text
 
-    await wait_for(selected, 3, f"{text!r} selected by dragging")
+    try:
+        await wait_for(selected, 3, f"{text!r} selected by dragging")
+    except AssertionError as error:
+        actual = await rig.js("getSelection().toString()")
+        raise AssertionError(f"drag in {selector} expected {text!r}, selected {actual!r}") from error
     raw = await rig.js("""(() => {
         const b = getSelection().getRangeAt(0).getBoundingClientRect();
         return JSON.stringify([b.left + b.width / 2, b.top + b.height / 2]);
     })()""")
     x, y = json.loads(raw)
-    return QPoint(round(x * zoom), round(y * zoom))
+    return x, y
 
 
-async def _right_click_at(rig: Rig, point: QPoint) -> None:
-    target = rig._target()
-    await outside_task(lambda: QTest.mouseMove(target, point))
-    await outside_task(lambda: QTest.mouseClick(target, Qt.MouseButton.RightButton, pos=point))
+async def _right_click_at(rig: Rig, point: tuple[float, float]) -> None:
+    await rig.mouse("mouseMoved", point)
+    await rig.mouse("mousePressed", point, button="right", buttons=2, clicks=1)
+    await rig.mouse("mouseReleased", point, button="right", clicks=1)
 
 
 async def _assert_chat_menu(rig: Rig) -> None:
@@ -84,21 +75,20 @@ async def _assert_chat_menu(rig: Rig) -> None:
     assert await rig.texts(".menu-label") == ["复制", "Ask it"]
 
 
-async def _copy_from_menu(rig: Rig, clipboard, label: str, expected: str) -> None:
+async def _copy_from_menu(rig: Rig, clipboard: Clipboard, label: str, expected: str) -> None:
     await rig.wait_text(".menu-label", label)
-    clipboard.setText("before copy")
+    await clipboard.write_text("before copy")
     await rig.click_text(".menu-item", label)
-    # Windows may use native CRLF line endings in the clipboard's plain-text format.
-    await wait_for(lambda: clipboard.text().replace("\r\n", "\n") == expected, 5, f"{label} to copy {expected!r}")
+    await clipboard.wait_text(expected)
     await rig.wait_for(".menu", 0)
 
 
-def test_chat_right_click_copies_selection_or_body_to_the_clipboard(offscreen_clipboard, loop, tmp_path):
-    clipboard = offscreen_clipboard
-
+def test_chat_right_click_copies_selection_or_body_to_the_clipboard(tmp_path: Path):
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
+            clipboard = Clipboard(rig)
+            await clipboard.install()
             prompt = "Please copy part of this request"
             markdown = "Prefix **复制片段** suffix.\n\n```text\nplain code\n```"
             await _answer(rig, prompt, markdown)
@@ -110,7 +100,7 @@ def test_chat_right_click_copies_selection_or_body_to_the_clipboard(offscreen_cl
             await _copy_from_menu(rig, clipboard, "复制", "制片")
 
             await rig.focus_composer()
-            await rig.press("v", Qt.KeyboardModifier.ControlModifier)
+            await rig.press("v", modifiers=2)
             assert await rig.js("document.querySelector('.input').value") == "制片"
 
             user_body = ".block.user .body"
@@ -129,7 +119,7 @@ def test_chat_right_click_copies_selection_or_body_to_the_clipboard(offscreen_cl
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
 async def _assert_focused_draft(rig: Rig, expected: str) -> None:
@@ -144,12 +134,12 @@ async def _assert_focused_draft(rig: Rig, expected: str) -> None:
     await wait_for(matches, 5, f"focused draft with the caret at the end: {expected!r}")
 
 
-def test_chat_ask_it_appends_the_snapshot_to_the_current_draft_without_sending(offscreen_clipboard, loop, tmp_path, monkeypatch):
-    clipboard = offscreen_clipboard
-
+def test_chat_ask_it_appends_the_snapshot_to_the_current_draft_without_sending(tmp_path: Path, monkeypatch):
     async def scenario():
         rig = await open_rig(tmp_path, saved=[("other-chat", "Other chat", 5)])
         try:
+            clipboard = Clipboard(rig)
+            await clipboard.install()
             prompt = "Explain this request"
             markdown = "Prefix **selected words** suffix.\n\n```text\nplain code\n```"
             await _answer(rig, prompt, markdown)
@@ -179,14 +169,17 @@ def test_chat_ask_it_appends_the_snapshot_to_the_current_draft_without_sending(o
                 return await call(method, params)
 
             monkeypatch.setattr(rig.core, "call", observe)
-            clipboard.setText("leave this clipboard text alone")
-            await rig.js("""window.clipboardCalls = [];
+            await clipboard.write_text("leave this clipboard text alone")
+            await rig.js("""(() => {
+                window.clipboardCalls = [];
                 for (const method of ['read', 'readText', 'write', 'writeText']) {
+                    const original = navigator.clipboard[method];
                     navigator.clipboard[method] = (...args) => {
                         window.clipboardCalls.push(method);
-                        return Clipboard.prototype[method].apply(navigator.clipboard, args);
+                        return original.apply(navigator.clipboard, args);
                     };
-                }""")
+                }
+            })()""")
 
             ask = "这是什么意思，解释一下："
             point = await _select_by_drag(rig, ".text-block strong", "selected")
@@ -200,15 +193,15 @@ def test_chat_ask_it_appends_the_snapshot_to_the_current_draft_without_sending(o
             await rig.click(user_body, right=True)
             await _assert_chat_menu(rig)
             # Edit after the menu has opened and leave a selection away from the end of the latest draft.
-            await rig.press("l", Qt.KeyboardModifier.ControlModifier)
-            await rig.press("End", Qt.KeyboardModifier.ControlModifier)
+            await rig.press("l", modifiers=2)
+            await rig.press("End", modifiers=2)
             await rig.type(" plus a late edit")
             await rig.js("document.querySelector('.input').setSelectionRange(1, 4)")
             await rig.click_text(".menu-item", "Ask it")
             expected += " plus a late edit\n" + ask + prompt
             await _assert_focused_draft(rig, expected)
 
-            await rig.press("Enter", Qt.KeyboardModifier.ShiftModifier)
+            await rig.press("Enter", modifiers=8)
             await rig.click(".text-block p", right=True)
             await _assert_chat_menu(rig)
             await rig.click_text(".menu-item", "Ask it")
@@ -218,9 +211,9 @@ def test_chat_ask_it_appends_the_snapshot_to_the_current_draft_without_sending(o
             # A keyboard selection in the same menu must consume Enter even if the composer still has focus.
             await rig.click(user_body, right=True)
             await _assert_chat_menu(rig)
-            await rig.press("l", Qt.KeyboardModifier.ControlModifier)
+            await rig.press("l", modifiers=2)
             for label in ("复制", "Ask it"):
-                await outside_task(lambda: QTest.keyClick(rig._target(), Qt.Key.Key_Down))
+                await rig.press("ArrowDown")
                 await rig.wait_text(".menu-item.active .menu-label", label)
             await rig.press("Enter")
             expected += "\n" + ask + prompt
@@ -231,21 +224,21 @@ def test_chat_ask_it_appends_the_snapshot_to_the_current_draft_without_sending(o
             await rig.click(".tab", 1)
             await rig.wait_text(".block.user .body", "about Other chat")
             assert await rig.js("document.querySelector('.input').value") == "Other draft"
-            assert clipboard.text() == "leave this clipboard text alone"
+            assert await clipboard.text() == "leave this clipboard text alone"
             assert await rig.js("JSON.stringify(window.clipboardCalls)") == "[]"
             assert not send_calls, "Ask it must not issue a send or queue RPC"
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_chat_copy_keeps_path_and_sidebar_menus_and_input_editing(offscreen_clipboard, loop, tmp_path):
-    clipboard = offscreen_clipboard
-
+def test_chat_copy_keeps_path_and_sidebar_menus_and_input_editing(tmp_path: Path):
     async def scenario():
         rig = await open_rig(tmp_path, saved=[("sidebar-copy", "Saved example", 5)])
         try:
+            clipboard = Clipboard(rig)
+            await clipboard.install()
             docs = rig.project / "docs"
             docs.mkdir()
             file = docs / "sample.md"
@@ -272,13 +265,13 @@ def test_chat_copy_keeps_path_and_sidebar_menus_and_input_editing(offscreen_clip
 
             await rig.focus_composer()
             await rig.type("draft text")
-            await rig.press("a", Qt.KeyboardModifier.ControlModifier)
+            await rig.press("a", modifiers=2)
             await rig.click(".input", right=True)
             assert not await rig.exists(".menu"), "the composer must not get the transcript menu"
-            await rig.press("a", Qt.KeyboardModifier.ControlModifier)
-            await rig.press("c", Qt.KeyboardModifier.ControlModifier)
-            await wait_for(lambda: clipboard.text() == "draft text", message="the composer's normal Ctrl+C")
+            await rig.press("a", modifiers=2)
+            await rig.press("c", modifiers=2)
+            await clipboard.wait_text("draft text")
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())

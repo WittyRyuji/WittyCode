@@ -1,4 +1,4 @@
-"""Sign in to a fake Grok subscription through the real Qt and React page and run a Harness tool turn."""
+"""Sign in to a fake Grok subscription through the real Electron and React page and run a Harness tool turn."""
 
 from __future__ import annotations
 
@@ -7,25 +7,19 @@ import sys
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import Qt
 
 from desktop.core.llm import grok
 from desktop.core.llm.backend import ApiBackend
-from tests import e2e_support
+from tests.electron_support import open_rig, run
 from tests.chatgpt_support import make_engine
 from tests.fake_responses import call, say
 from tests.test_grok_subscription import ACCESS, MODEL, REFRESH, VERIFY, FakeGrok, make_store
-from tests.ui_support import run, wait_for
+from tests.ui_support import wait_for
 
 pytestmark = [pytest.mark.ui, pytest.mark.skipif(sys.platform != "win32", reason="Windows current-user DPAPI")]
 
 
-def test_grok_device_login_model_selection_harness_tools_and_logout(qapp, loop, tmp_path, monkeypatch):
-    if work := os.environ.get("WITTYCODE_TEST_WORK"):
-        page = Path(work) / "dist" / "index.html"
-        if page.is_file():
-            monkeypatch.setattr(e2e_support, "PAGE_FILE", page)
-
+def test_grok_device_login_model_selection_harness_tools_and_logout(tmp_path, monkeypatch):
     async def scenario():
         http, pages = FakeGrok(), []
         http.auth.clear()
@@ -33,11 +27,11 @@ def test_grok_device_login_model_selection_harness_tools_and_logout(qapp, loop, 
         subscription = grok.GrokSubscription(tmp_path / "grok.bin", open_browser=pages.append, http=http)
         providers = make_store(tmp_path)
         engine = make_engine(tmp_path, None, signed_in=False, api=ApiBackend(providers, http, grok_subscription=subscription))
-        rig = await e2e_support.open_rig(tmp_path, chatgpt_engine=engine, providers=providers, plan=False)
+        rig = await open_rig(tmp_path, chatgpt_engine=engine, providers=providers, plan=False)
         (rig.project / "sample.txt").write_text("Local sample for Grok.", encoding="utf-8")
         card = ".grok-card"
         try:
-            await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+            await rig.press(",", modifiers=2)
             await rig.wait_for(".settings")
             await rig.click_text(".snav", "账号与模型")
             await rig.wait_text(card, "Grok 订阅（实验性）")
@@ -85,7 +79,7 @@ def test_grok_device_login_model_selection_harness_tools_and_logout(qapp, loop, 
             assert any(item.get("type") == "function_call_output" and "Local sample for Grok." in str(item.get("output"))
                        for item in http.inference[-1][3]["input"])
 
-            await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+            await rig.press(",", modifiers=2)
             await rig.wait_for(".settings")
             await rig.core.call("settings.set", {"key": "fusionWorkers", "value": [MODEL]})
             await rig.click_text(".snav", "Fusion")
@@ -107,4 +101,4 @@ def test_grok_device_login_model_selection_harness_tools_and_logout(qapp, loop, 
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())

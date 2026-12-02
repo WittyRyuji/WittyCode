@@ -7,14 +7,13 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from PySide6.QtCore import QRect, Qt
-from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter
+from PIL import Image, ImageDraw, ImageFont
 
 
 def make_pdf(lines: Sequence[str]) -> bytes:
     """A one-page PDF whose text layer is exactly ``lines`` (Latin-1 text only, Helvetica, no embedded fonts).
 
-    Written by hand so that no PDF library is needed; Qt's PDF module and Droid both read it.
+    Written by hand so fixture generation does not depend on either production PDF reader.
     """
 
     def escape(line: str) -> str:
@@ -45,23 +44,13 @@ def make_pdf(lines: Sequence[str]) -> bytes:
     return bytes(out)
 
 
-def sample_picture(label: str = "TANGERINE-42", width: int = 640, height: int = 360) -> QImage:
-    """A picture a model can describe without guessing: a red square, a blue circle and a big word on yellow."""
-    image = QImage(width, height, QImage.Format.Format_RGB32)
-    image.fill(QColor("#fff3a0"))
-    painter = QPainter(image)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor("#d62828"))
-    painter.drawRect(QRect(int(width * 0.06), int(height * 0.1), int(width * 0.3), int(height * 0.45)))
-    painter.setBrush(QColor("#1d4ed8"))
-    painter.drawEllipse(QRect(int(width * 0.62), int(height * 0.08), int(width * 0.3), int(height * 0.48)))
-    if QGuiApplication.instance() is not None:  # Qt aborts when text is drawn before the font database exists
-        font = QFont("Arial")
-        font.setBold(True)
-        font.setPixelSize(max(12, height // 7))
-        painter.setFont(font)
-        painter.setPen(QColor("#111111"))
-        painter.drawText(QRect(0, int(height * 0.66), width, int(height * 0.3)), Qt.AlignmentFlag.AlignCenter, label)
-    painter.end()
+def sample_picture(label: str = "TANGERINE-42", width: int = 640, height: int = 360) -> Image.Image:
+    """Draw a red square, blue circle and large label on a yellow background."""
+
+    image = Image.new("RGB", (width, height), "#fff3a0")
+    painter = ImageDraw.Draw(image)
+    painter.rectangle((width * 0.06, height * 0.10, width * 0.36, height * 0.55), fill="#d62828")
+    painter.ellipse((width * 0.62, height * 0.08, width * 0.92, height * 0.56), fill="#1d4ed8")
+    font = ImageFont.load_default(size=min(width // 8, max(6, height // 7)))
+    painter.text((width / 2, height * 0.81), label, font=font, fill="#111111", anchor="mm")
     return image

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 from pathlib import Path
@@ -10,18 +9,17 @@ import shutil
 import subprocess
 
 import pytest
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtTest import QTest
 
-from tests import e2e_support
-from tests.ui_support import outside_task, run, wait_for
+from tests.electron_clipboard import Clipboard
+from tests.electron_support import open_rig, run
+from tests.ui_support import wait_for
 
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
 GITHUB = "https://github.com/WittyRyuji/WittyCode"
 CONTACT_ENV = "VITE_WITTYCODE_CONTACT_EMAIL"
 pytestmark = [
     pytest.mark.ui,
-    pytest.mark.skipif(os.getenv("WITTYCODE_ABOUT_E2E") != "1", reason="set WITTYCODE_ABOUT_E2E=1 for the isolated Qt build check"),
+    pytest.mark.skipif(os.getenv("WITTYCODE_ABOUT_E2E") != "1", reason="set WITTYCODE_ABOUT_E2E=1 for the isolated Electron build check"),
 ]
 
 
@@ -52,29 +50,25 @@ async def select_link(rig, index):
       const lines = range.getClientRects(), first = lines[0], last = lines[lines.length - 1];
       return JSON.stringify([first.left + 1, first.top + first.height / 2, last.right - 1, last.top + last.height / 2]);
     }})()"""))
-    x1, y1, x2, y2 = (round(value * rig.window.view.zoomFactor()) for value in coords)
-    start, end = QPoint(x1, y1), QPoint(x2, y2)
-    target = rig.window.view.focusProxy() or rig.window.view
-    left, no_modifiers = Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
-    await outside_task(lambda: QTest.mouseMove(target, start))
-    await outside_task(lambda: QTest.mousePress(target, left, no_modifiers, start))
-    await asyncio.sleep(0.05)
-    await outside_task(lambda: QTest.mouseMove(target, end))
-    await asyncio.sleep(0.05)
-    await outside_task(lambda: QTest.mouseRelease(target, left, no_modifiers, end))
+    x1, y1, x2, y2 = coords
+    await rig.mouse("mouseMoved", (x1, y1))
+    await rig.mouse("mousePressed", (x1, y1), button="left", buttons=1, clicks=1)
+    await rig.mouse("mouseMoved", (x2, y2), button="left", buttons=1)
+    await rig.mouse("mouseReleased", (x2, y2), button="left", clicks=1)
 
 
 @pytest.mark.parametrize("email", [None, "demo@example.com"], ids=["fallback", "configured"])
-def test_about_page(qapp, loop, tmp_path, monkeypatch, email):
-    monkeypatch.setattr(e2e_support, "PAGE_FILE", build_page(tmp_path, email))
+def test_about_page(tmp_path, email):
+    page = build_page(tmp_path, email)
 
     async def scenario():
-        rig = await e2e_support.open_rig(tmp_path, size=(900, 680))
+        rig = await open_rig(tmp_path, size=(900, 680), page_file=page)
         try:
             opened = []
-            rig.window.platform.open_url = opened.append
-            ctrl = Qt.KeyboardModifier.ControlModifier
-            await rig.press(",", ctrl)
+            rig.core.platform.open_url = opened.append
+            clipboard = Clipboard(rig)
+            await clipboard.install()
+            await rig.press(",", modifiers=2)
             await rig.click_text(".snav", "关于")
             assert await rig.text(".settings-body h2") == "关于"
             assert await rig.texts(".about .kvs > div > span") == ["版本", "联系方式", "项目 GitHub", "日志"]
@@ -87,10 +81,8 @@ def test_about_page(qapp, loop, tmp_path, monkeypatch, email):
                 await select_link(rig, index)
                 await wait_for(lambda: rig.js(f"getSelection().toString() === {json.dumps(text)}"), message="mouse-select the entire contact/link")
                 assert len(opened) == index, "dragging to select must not launch an external application"
-                # Confirm Ctrl+C reaches the selection without changing the user's system clipboard.
-                await rig.js("document.addEventListener('copy', event => { window.aboutCopied = getSelection().toString(); event.preventDefault(); }, {once: true})")
-                await rig.press("c", ctrl)
-                assert await rig.js("window.aboutCopied") == text
+                await rig.press("c", modifiers=2)
+                await clipboard.wait_text(text)
                 await rig.js("getSelection().removeAllRanges()")
                 await rig.click(".about .kvs a", index)
                 await wait_for(lambda: len(opened) == index + 1, message="forward the link to the desktop shell")
@@ -99,8 +91,8 @@ def test_about_page(qapp, loop, tmp_path, monkeypatch, email):
             evidence = os.getenv("WITTYCODE_TEST_EVIDENCE")
             if evidence:
                 path = Path(evidence) / ("about-configured.png" if email else "about-fallback.png")
-                assert (await outside_task(rig.window.grab)).save(str(path))
+                await rig.shot(".about", path)
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())

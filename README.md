@@ -72,8 +72,8 @@ The app uses a React/TypeScript frontend in Electron and a Python service on pri
 .\.venv\Scripts\python.exe scripts/check_ci.py --clean --part windows
 ```
 
-The first command runs the CI checks in an isolated copy. The second runs the whole-window Qt suites, which are not part of CI. Neither calls a model.
+The first command runs the CI checks in an isolated copy. The second runs the Electron whole-window suites, which are not part of CI. Neither calls a model.
 
 ## License
 
-[Apache License 2.0](LICENSE), © 2026 NiuXiao@WittyLoong Studio (see [NOTICE](NOTICE)). Third-party software keeps its own license; the ZIP includes `THIRD_PARTY_NOTICES.txt` and `licenses/`. The Electron package does not include the legacy Qt test host.
+[Apache License 2.0](LICENSE), © 2026 NiuXiao@WittyLoong Studio (see [NOTICE](NOTICE)). Third-party software keeps its own license; the ZIP includes `THIRD_PARTY_NOTICES.txt` and `licenses/`.

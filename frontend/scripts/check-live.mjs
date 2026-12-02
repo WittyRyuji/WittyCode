@@ -12,9 +12,7 @@ import { checkOffice } from "./check-office.mjs";
 import { checkInspector, checkPictures, checkVideo, pictureFixtures } from "./check-media.mjs";
 import { checkAgentsTeam } from "./check-agents-team.mjs";
 
-const index = pathToFileURL(resolve("dist/index.html")).href;
-/** the address Python gives the page on Windows 11: it asks for the window outline with round corners */
-const pageUrl = `${index}?frame=round`;
+const pageUrl = pathToFileURL(resolve("dist/index.html")).href;
 mkdirSync(resolve("shots"), { recursive: true });
 let failed = 0;
 const ok = (name, v, detail) => {
@@ -71,7 +69,7 @@ ok("the renderer subscribes before requesting the initial snapshot", await js("_
 ok("while it connects there is only the title bar", await js("!!document.querySelector('.titlebar') && !document.querySelector('.sidebar, .statusbar, .composer, .tabbar')"));
 ok("…without the app menu (nothing to offer yet)", await js("!document.querySelector('.titlebar .tb-menu') && document.querySelectorAll('.titlebar .tb-btn').length === 3"));
 ok("no demo data while connecting", (await noMock()).length === 0, await noMock());
-ok("the window's outline is there from the first frame (Python asked for it in the address)", await js("!!document.querySelector('.frame-line.round')"));
+ok("the first frame does not draw over the native border", await js("!document.querySelector('.frame-line, .rz')"));
 await shot("connecting");
 await js("__fake.releaseInit()");
 await page.waitFor("!!document.querySelector('.sidebar')", 8000);
@@ -995,33 +993,21 @@ await page.click(".tab.current .tab-x");
 await page.waitForCall((count) => document.querySelectorAll('.tab').length === count, [tabsNow], 3000);
 
 // ------------------------------------------------------------------------------------- 16. the window
-const handles = await js("[...document.querySelectorAll('.rz')].map(e => e.dataset.edge + ':' + getComputedStyle(e).cursor).join()");
-ok("the outline is a 1 px line along the whole window, with the corners Windows 11 gives it, and takes no clicks", await js("(() => { const f = document.querySelector('.frame-line'); const s = getComputedStyle(f); const r = f.getBoundingClientRect(); return s.position === 'fixed' && s.pointerEvents === 'none' && s.borderTopWidth === '1px' && s.borderTopLeftRadius === '8px' && r.left === 0 && r.top === 0 && r.width === innerWidth && r.height === innerHeight; })()"));
-ok("eight invisible resize handles with the system's resize cursors", handles === "n:ns-resize,s:ns-resize,e:ew-resize,w:ew-resize,nw:nwse-resize,ne:nesw-resize,sw:nesw-resize,se:nwse-resize", handles);
-ok("6 px along the edges, 10 px in the corners", await js("(() => { const r = (e) => document.querySelector('.rz-' + e).getBoundingClientRect(); return r('n').height === 6 && r('e').width === 6 && r('nw').width === 10 && r('se').height === 10 && r('s').bottom === innerHeight && r('e').right === innerWidth; })()"));
-for (const edge of ["n", "s", "e", "w", "nw", "ne", "sw", "se"]) {
-  const h = await page.rect(`.rz-${edge}`);
-  await page.mouse("mouseMoved", h.x + h.w / 2, h.y + h.h / 2, { button: "none", clickCount: 0 });
-  await page.mouse("mousePressed", h.x + h.w / 2, h.y + h.h / 2);
-  await page.mouse("mouseReleased", h.x + h.w / 2, h.y + h.h / 2);
-}
-await waitCalls("window.startResize", 8);
-ok("pressing a handle asks Python to resize from that edge", (await calls("window.startResize")).map((c) => c.edge).join() === "n,s,e,w,nw,ne,sw,se", await calls("window.startResize"));
-await page.click(".titlebar .tb-drag");
-await waitCalls("window.startMove");
-ok("pressing the title bar moves the window (window.startMove)", true);
+ok("the native frame has no HTML outline or resize interceptors", await js("!document.querySelector('.rz, .frame-line')"));
+ok("the title stretch is native-draggable, but the window controls are not", await js(`(() => {
+  const region = selector => getComputedStyle(document.querySelector(selector)).getPropertyValue('app-region');
+  return region('.tb-drag') === 'drag' && region('.tb-btn') === 'no-drag';
+})()`));
 await page.click(".titlebar .tb-btn", 1);
 await waitCalls("window.toggleMaximize");
 await page.waitFor("document.querySelectorAll('.titlebar .tb-btn')[1].getAttribute('aria-label') === '还原'", 2000);
-ok("maximized: the button says 还原 and the handles are gone", await js("document.querySelectorAll('.rz').length === 0"));
-ok("…and so is the outline (a maximized window fills the screen)", await js("!document.querySelector('.frame-line')"));
+ok("maximized: the page still does not overlay the native frame", await js("!document.querySelector('.rz, .frame-line')"));
 await emit("window", { maximized: false });
-await page.waitFor("document.querySelectorAll('.rz').length === 8", 2000);
-ok("the window event (restored from outside) brings them back", await js("document.querySelectorAll('.titlebar .tb-btn')[1].getAttribute('aria-label') === '最大化'"));
-ok("…and the outline", await js("!!document.querySelector('.frame-line.round')"));
+await page.waitFor("document.querySelectorAll('.titlebar .tb-btn')[1].getAttribute('aria-label') === '最大化'", 2000);
+ok("the restored native state does not draw a second frame", await js("!document.querySelector('.rz, .frame-line')"));
 await page.click(".titlebar .tb-btn", 0);
 await waitCalls("window.minimize");
-ok("minimize goes to Python", true);
+ok("minimize uses the native window command", true);
 await js(`__fake.patch("c1", { mark: "running", workingLabel: "正在运行…" })`);
 await page.waitFor("!!document.querySelector('.tab .dot-running')", 2000);
 await emit("closeRequested", {});
@@ -1056,15 +1042,15 @@ await page.close();
 
 await checkAgentsTeam({ url: pageUrl, scripts, ok });
 
-// ------------------------------------------------------------------------------------- without Python
-const lonely = await openPage(`${index}?live=1`, { width: 1000, height: 700 });
+// ------------------------------------------------------------------------------------- without a preload
+const lonely = await openPage(`${pageUrl}?live=1`, { width: 1000, height: 700 });
 ok("?live=1 without a transport: the title bar and why it cannot connect", await lonely.eval("!!document.querySelector('.titlebar') && document.querySelector('.boot').textContent.includes('没有连接到 WittyCode 后台') && !document.querySelector('.sidebar')"));
 ok("no demo data there either", (await lonely.call(mockText, MOCK)).length === 0);
-ok("and no outline: only Python asks for one (?frame=)", await lonely.eval("!document.querySelector('.frame-line')"));
+ok("no outline or resize interceptors without a native host", await lonely.eval("!document.querySelector('.frame-line, .rz')"));
 await lonely.close();
-const squareCorners = await openPage(`${index}?live=1&frame=square`, { width: 1000, height: 700 });
-ok("?frame=square (Windows 10): the same line with square corners", await squareCorners.eval("(() => { const f = document.querySelector('.frame-line'); return !!f && !f.classList.contains('round') && getComputedStyle(f).borderTopLeftRadius === '0px'; })()"));
-await squareCorners.close();
+const oldUrl = await openPage(`${pageUrl}?live=1&frame=square`, { width: 1000, height: 700 });
+ok("an obsolete frame flag cannot add HTML resize interceptors or a second outline", await oldUrl.eval("!document.querySelector('.frame-line, .rz')"));
+await oldUrl.close();
 
 console.log(failed ? `${failed} check(s) FAILED` : "all live checks passed");
 process.exit(failed ? 1 : 0);

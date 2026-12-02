@@ -1,8 +1,4 @@
-"""Real fake subprocesses, including a fresh Windows qasync loop that must close within a deadline.
-
-Each probe is isolated so an IOCP close regression fails with a timeout instead of hanging the pytest process.
-No engine binary, user profile or model service is involved.
-"""
+"""Real fake subprocesses: both the standalone and desktop service loops must close within a deadline."""
 
 from __future__ import annotations
 
@@ -16,16 +12,18 @@ import tempfile
 import textwrap
 import warnings
 from pathlib import Path
+from io import BytesIO
 
 import pytest
 
 from desktop.core.engine_errors import EngineProcessError
 from desktop.core.jsonrpc import JsonRpcClient
+from desktop.ui.service import Service, read_frame
 
 EOF_SERVER = "import sys, time; sys.stdin.read(); time.sleep(0.2)"
 
 
-@pytest.mark.parametrize("loop_kind", ["asyncio", "qasync"])
+@pytest.mark.parametrize("loop_kind", ["asyncio", "service"])
 @pytest.mark.parametrize(
     "case",
     [
@@ -38,7 +36,7 @@ def test_subprocess_shutdown_is_owned_and_bounded(loop_kind, case):
 
 
 def test_application_run_cleans_background_processes_and_timers_before_loop_close():
-    run_isolated_probe("qasync", "app_run")
+    run_isolated_probe("service", "app_run")
 
 
 def run_isolated_probe(loop_kind, case):
@@ -49,7 +47,7 @@ def run_isolated_probe(loop_kind, case):
         text=True,
         encoding="utf-8",
         timeout=15,
-        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "PYTHONASYNCIODEBUG": "1"},
+        env={**os.environ, "PYTHONASYNCIODEBUG": "1"},
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "shutdown settled" in result.stdout
@@ -72,6 +70,7 @@ def assert_settled(client):
 
 async def probe(case):
     loop = asyncio.get_running_loop()
+    existing = asyncio.all_tasks(loop)
     errors = []
     loop.set_exception_handler(lambda _loop, context: errors.append(context))
     clients = []
@@ -227,7 +226,7 @@ async def probe(case):
             raise AssertionError(case)
         await asyncio.sleep(0)
         assert not errors, errors
-        assert not [task for task in asyncio.all_tasks() if task is not asyncio.current_task() and not task.done()]
+        assert not (asyncio.all_tasks(loop) - existing)
     finally:
         loop.subprocess_exec = original
         release.set()
@@ -243,74 +242,57 @@ async def probe(case):
         await asyncio.sleep(0.1)
 
 
-def probe_app_run(app, loop):
-    from argparse import Namespace
-    from PySide6.QtWidgets import QWidget
-
-    from desktop.ui import app as application
-    from desktop.ui.tasks import kill_pending_timers, spawn
-
+async def probe_app_run():
     rpc = JsonRpcClient([sys.executable, "-u", "-c", EOF_SERVER], name="fake rpc")
-    original_close = loop.close
+    inputs = asyncio.Queue()
+    started = asyncio.Event()
+    timers = []
 
-    class Window(QWidget):
-        def __init__(self):
-            super().__init__()
-            self.closed = asyncio.Event()
+    async def invoke(_method, _params):
+        try:
+            await rpc.start()
+            timers.append(asyncio.get_running_loop().call_later(60, lambda: None))
+            started.set()
+            await asyncio.Future()
+        finally:
+            for timer in timers:
+                timer.cancel()
+            await rpc.close(grace=0.05)
 
-        def load(self):
-            async def operation():
-                try:
-                    await rpc.start()
-                    self.closed.set()
-                    await asyncio.Future()
-                finally:
-                    await rpc.close(grace=0.05)
-            spawn(operation())
-            loop.call_later(60, lambda: None)  # must be killed before qasync.close, not after it
+    task = asyncio.create_task(Service(BytesIO()).serve_frames(inputs.get, invoke, str))
+    inputs.put_nowait({"kind": "call", "id": 1, "method": "test.run", "params": {}})
+    await asyncio.wait_for(started.wait(), 5)
+    inputs.put_nowait(None)
+    await asyncio.wait_for(task, 5)
+    assert timers and all(timer.cancelled() for timer in timers)
+    assert_settled(rpc)
 
-    def closing():
-        assert not loop._timer._SimpleTimer__callbacks, "Qt timers were still armed when loop.close began"
-        assert_settled(rpc)
-        original_close()
 
-    loop.close = closing
-    window = Window()
-    try:
-        context = application.AppContext(app, loop, None, window, Namespace())
-        assert application.run(context) == 0
-        assert loop.is_closed()
-    finally:
-        loop.close = original_close
-        kill_pending_timers(loop)
-        original_close()
+async def probe_service(case):
+    if case == "app_run":
+        await probe_app_run()
+        return
+    output = BytesIO()
+    inputs = asyncio.Queue()
+
+    async def invoke(_method, _params):
+        try:
+            await probe(case)
+            return "settled"
+        finally:
+            inputs.put_nowait(None)
+
+    inputs.put_nowait({"kind": "call", "id": 1, "method": "test.run", "params": {}})
+    await Service(output).serve_frames(inputs.get, invoke, repr)
+    output.seek(0)
+    reply = read_frame(output)
+    assert reply == {"kind": "reply", "id": 1, "ok": True, "payload": "settled"}, reply
 
 
 def run_probe(loop_kind, case):
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always", ResourceWarning)
-        if loop_kind == "asyncio":
-            asyncio.run(probe(case))
-        else:
-            from PySide6 import QtWebEngineWidgets  # noqa: F401 (must precede QApplication)
-            from PySide6.QtWidgets import QApplication
-            import qasync
-
-            from desktop.ui.tasks import kill_pending_timers
-
-            app = QApplication(["rpc-shutdown-test"])
-            app.setQuitOnLastWindowClosed(False)
-            loop = qasync.QEventLoop(app)
-            asyncio.set_event_loop(loop)
-            try:
-                if case == "app_run":
-                    probe_app_run(app, loop)
-                else:
-                    loop.run_until_complete(probe(case))
-            finally:
-                kill_pending_timers(loop)
-                loop.close()  # this is where the reported Windows IOCP hang happened
-                asyncio.set_event_loop(None)
+        asyncio.run(probe(case) if loop_kind == "asyncio" else probe_service(case))
         gc.collect()
         assert not [warning for warning in caught if issubclass(warning.category, ResourceWarning)], caught
     print("shutdown settled", flush=True)

@@ -10,7 +10,7 @@ The account is the CLI's own: ``devin auth status`` says whether it is signed in
 interactive sign-in, ``devin auth logout`` ends it. The tokens stay in Devin's ``credentials.toml``. A desktop sign-in does
 not necessarily authenticate this CLI; never read or copy the desktop's credentials to work around that.
 
-No Qt here: async methods for a qasync loop, listeners like the other engines' (``cb(controller, kind)``), plus
+Async methods and listeners like the other engines' (``cb(controller, kind)``), plus
 ``add_account_listener(cb(account_json))`` for sign-in and sign-out.
 """
 

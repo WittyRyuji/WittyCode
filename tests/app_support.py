@@ -47,7 +47,6 @@ class FakePlatform:
         self.video_controls: list[tuple[str, dict[str, Any]]] = []
         self.video_publish = None
         self.video_closes = 0
-        self.maximized = False
         self.sound: str | None = None
         self.played_sounds: list[str] = []
         self.sound_stops = 0
@@ -117,27 +116,6 @@ class FakePlatform:
     def converted_picture(self, path: str) -> str:
         self.calls.append(f"picture:{Path(path).name}")
         return "data:image/png;base64,CONVERTED"
-
-    def window_minimize(self) -> None:
-        self.calls.append("minimize")
-
-    def window_toggle_maximize(self) -> bool:
-        self.maximized = not self.maximized
-        self.calls.append("maximize")
-        return self.maximized
-
-    def window_close(self) -> None:
-        self.calls.append("close")
-
-    def window_start_move(self) -> None:
-        self.calls.append("move")
-
-    def window_start_resize(self, edge: str) -> None:
-        self.calls.append(f"resize:{edge}")
-
-    def window_is_maximized(self) -> bool:
-        return self.maximized
-
 
 class Events:
     def __init__(self) -> None:

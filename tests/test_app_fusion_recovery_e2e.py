@@ -1,4 +1,4 @@
-"""Use the normal desktop bundle and QWebChannel for the durable Fusion question."""
+"""Use the normal desktop bundle and Electron preload for the durable Fusion question."""
 from __future__ import annotations
 
 import os
@@ -6,20 +6,20 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e_support import open_rig
+from tests.electron_support import open_rig, run
 from tests.fake_responses import call, fail, say
 from tests.test_fusion_adaptive_rounds import _decision, _run
 from tests.test_fusion_debate_runtime import _declare
 from tests.test_fusion_identity_runtime import LIGHT, MAIN, WORKER, _gates, _manual_steps
 from tests.test_fusion_route_runtime import UNIT_GATES, _report, _unit
-from tests.ui_support import run, wait_for
+from tests.ui_support import wait_for
 
 pytestmark = pytest.mark.ui
 TURN = '.transcript > .turn:last-child'
 
 
 @pytest.mark.parametrize('resume_all', [False, True])
-def test_desktop_resume_selects_the_original_task_before_requesting_a_model(qapp, loop, tmp_path, resume_all):
+def test_desktop_resume_selects_the_original_task_before_requesting_a_model(tmp_path, resume_all):
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
@@ -71,10 +71,10 @@ def test_desktop_resume_selects_the_original_task_before_requesting_a_model(qapp
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_returning_a_queued_resume_does_not_continue_a_fusion_task(qapp, loop, tmp_path):
+def test_returning_a_queued_resume_does_not_continue_a_fusion_task(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
@@ -99,10 +99,10 @@ def test_returning_a_queued_resume_does_not_continue_a_fusion_task(qapp, loop, t
             rig.plan.release('first-failure')
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_desktop_recovery_question_keeps_body_and_only_notifies_after_acceptance(qapp, loop, tmp_path, monkeypatch):
+def test_desktop_recovery_question_keeps_body_and_only_notifies_after_acceptance(tmp_path, monkeypatch):
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
@@ -155,10 +155,10 @@ def test_desktop_recovery_question_keeps_body_and_only_notifies_after_acceptance
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_desktop_tool_permission_shows_exact_diff_and_can_resume(qapp, loop, tmp_path):
+def test_desktop_tool_permission_shows_exact_diff_and_can_resume(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
@@ -195,4 +195,4 @@ def test_desktop_tool_permission_shows_exact_diff_and_can_resume(qapp, loop, tmp
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())

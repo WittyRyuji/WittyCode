@@ -1,8 +1,6 @@
 """The application behind the React page: what the page asks for, and what it is told when things change.
 
-No Qt in here: everything runs on the event loop, the window-system parts (dialogs, window controls, thumbnails) come in
-through a ``Platform`` object, and the page's side is a plain ``emit(event, payload)`` callback. ``ui/backend.py`` puts
-this behind QWebChannel; the tests drive it directly with fakes.
+The event loop has no GUI toolkit. Platform supplies dialogs and media services; the Electron host owns its window.
 
 Concepts
 - A *conversation* is what one tab shows. Its controller is the engine's session (WittyCode's own loop, or Devin); when
@@ -240,7 +238,7 @@ class Platform(Protocol):
         ...
 
     def converted_picture(self, path: str) -> str:
-        """A Qt-only picture as a PNG data URI, decoded off the event loop."""
+        """A converted picture as a PNG data URI, decoded off the event loop."""
         ...
 
     def pdf_pages(self, path: str) -> list[tuple[float, float]]:
@@ -251,17 +249,6 @@ class Platform(Protocol):
         """Page ``page`` (from 0) of a PDF drawn ``width`` pixels wide, as a ``data:`` URI. Raises ``files.FileProblem``."""
         ...
 
-    def window_minimize(self) -> None: ...
-
-    def window_toggle_maximize(self) -> bool: ...
-
-    def window_close(self) -> None: ...
-
-    def window_start_move(self) -> None: ...
-
-    def window_start_resize(self, edge: str) -> None: ...
-
-    def window_is_maximized(self) -> bool: ...
 
 
 @dataclass(eq=False)
@@ -1456,7 +1443,7 @@ class AppCore:
             "devin": devin,
             "chatgpt": self._chatgpt_now(),
             "providers": self._provider_rows(),
-            "maximized": self.platform.window_is_maximized(),
+            "maximized": False,  # Electron supplies its native state in the app.init reply.
             "offline": self.offline,
         }
 
@@ -2845,7 +2832,7 @@ class AppCore:
         except (Exception, asyncio.CancelledError) as error:
             self._restore(conv, [(draft, ())])
             if isinstance(error, asyncio.CancelledError) and not self._shutting_down:
-                # QWebChannel does not reply to a bare cancellation; the composer would remain locked.
+                # The service must reply to a cancelled handoff so the composer can unlock.
                 raise AppError("已停止发送准备；消息已放回输入框，未自动重试。") from None
             raise
         finally:
@@ -5242,24 +5229,6 @@ class AppCore:
         return self.providers.env_status(params.get("names", []))
 
     # ------------------------------------------------------------------ the window and the system
-
-    async def _m_window_minimize(self, params: dict[str, Any]) -> None:
-        self.platform.window_minimize()
-
-    async def _m_window_toggleMaximize(self, params: dict[str, Any]) -> bool:
-        return self.platform.window_toggle_maximize()
-
-    async def _m_window_close(self, params: dict[str, Any]) -> None:
-        self.platform.window_close()
-
-    async def _m_window_startMove(self, params: dict[str, Any]) -> None:
-        self.platform.window_start_move()
-
-    async def _m_window_startResize(self, params: dict[str, Any]) -> None:
-        self.platform.window_start_resize(str(params.get("edge", "")))
-
-    async def _m_window_isMaximized(self, params: dict[str, Any]) -> bool:
-        return self.platform.window_is_maximized()
 
     async def _m_shell_openExternal(self, params: dict[str, Any]) -> None:
         url = str(params.get("url", ""))

@@ -1021,9 +1021,8 @@ ok("the title bar is a full-width row above the app", await page.eval("(() => { 
 ok("the window buttons are 最小化 / 最大化 / 关闭", await page.eval("[...document.querySelectorAll('.titlebar .tb-btn')].map(e => e.getAttribute('aria-label')).join() === '最小化,最大化,关闭'"));
 ok("the 审阅栏 button does not sit on the window buttons", await page.eval("document.querySelector('.review-show').getBoundingClientRect().right <= document.querySelector('.titlebar .tb-btn').getBoundingClientRect().left"));
 await page.click(".titlebar .tb-drag");
-ok("pressing on the empty stretch asks the system to move the window", (await page.eval("window.__moves ?? 0")) === 1);
+ok("the standalone preview cannot move a native window", await page.eval("!window.wittycode && getComputedStyle(document.querySelector('.tb-drag')).getPropertyValue('app-region') !== 'drag'"));
 await page.click(".titlebar .tb-menu");
-ok("pressing the menu button does not", (await page.eval("window.__moves ?? 0")) === 1);
 ok("the app menu is in the title bar", await page.eval("[...document.querySelectorAll('.menu-label')].map(e => e.textContent).includes('设置…')"));
 await page.key("Escape");
 await page.click(".titlebar .tb-btn", 1);

@@ -6,7 +6,7 @@
 .winframe { display: flex; flex-direction: column; width: 100%; min-height: 0; height: 100%; background: var(--bg); overflow: hidden; }
 .reviewing .winframe { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 12px 34px rgba(0, 0, 0, 0.35); transition: width 0.18s ease; max-width: 100%; }
 
-/* the title bar is part of the app: the Qt window has no frame, the page draws it */
+/* Electron supplies the native window; the page draws its title bar. */
 .titlebar { flex: none; height: 36px; display: flex; align-items: center; gap: 4px; padding-left: 12px; background: var(--bg-bar); border-bottom: 1px solid var(--line-strong); user-select: none; }
 .tb-brand { display: inline-flex; align-items: center; gap: 9px; margin-right: 4px; }
 .tb-brand > * { pointer-events: none; }
@@ -36,22 +36,6 @@
 body.resizing { cursor: col-resize; }
 body.resizing * { user-select: none !important; }
 
-/* the live app: the frameless window's borders (invisible), and the empty window while it connects */
-.rz { position: fixed; z-index: 3000; }
-.rz-n, .rz-s { left: 10px; right: 10px; height: 6px; cursor: ns-resize; }
-.rz-e, .rz-w { top: 10px; bottom: 10px; width: 6px; cursor: ew-resize; }
-.rz-n { top: 0; }
-.rz-s { bottom: 0; }
-.rz-e { right: 0; }
-.rz-w { left: 0; }
-.rz-nw, .rz-ne, .rz-sw, .rz-se { width: 10px; height: 10px; }
-.rz-nw { top: 0; left: 0; cursor: nwse-resize; }
-.rz-se { bottom: 0; right: 0; cursor: nwse-resize; }
-.rz-ne { top: 0; right: 0; cursor: nesw-resize; }
-.rz-sw { bottom: 0; left: 0; cursor: nesw-resize; }
-/* The window's outline (FrameLine.tsx). 8px is the radius Windows 11 rounds a window's corners with: the line follows them. */
-.frame-line { position: fixed; inset: 0; z-index: 5000; pointer-events: none; border: 1px solid var(--frame-line); }
-.frame-line.round { border-radius: 8px; }
 .boot { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 24px; color: var(--muted); font-size: var(--fs-ui); }
 
 /* ---------------------------------------------------------------- shared small pieces */

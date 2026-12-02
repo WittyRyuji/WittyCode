@@ -5,23 +5,21 @@ from pathlib import Path
 
 import pytest
 
-from tests import e2e_support
-from tests.e2e_support import open_rig
+from tests.electron_support import open_rig, run
 from tests.fake_responses import call, say
 from tests.test_app_fusion_e2e import build_page
 from tests.test_fusion_debate_runtime import _declare
 from tests.test_fusion_identity_runtime import LIGHT, MAIN, WORKER, _gates
 from tests.test_fusion_route_runtime import UNIT_GATES, _report, _unit
-from tests.ui_support import run
 
 pytestmark = pytest.mark.ui
 
 
-def test_budget_pause_and_dependency_render_in_real_qt(qapp, loop, tmp_path, monkeypatch):
-    monkeypatch.setattr(e2e_support, 'PAGE_FILE', build_page(tmp_path))
+def test_budget_pause_and_dependency_render_in_real_qt(tmp_path, monkeypatch):
+    page = build_page(tmp_path)
 
     async def scenario():
-        rig = await open_rig(tmp_path)
+        rig = await open_rig(tmp_path, page_file=page)
         try:
             settings = rig.core.settings
             settings.fusion_gates = _gates(*UNIT_GATES)
@@ -53,8 +51,8 @@ def test_budget_pause_and_dependency_render_in_real_qt(qapp, loop, tmp_path, mon
                 await rig.js("[...document.querySelectorAll('.block.notice')].find(e => "
                              "e.textContent.includes('本轮工作未验证')).setAttribute('data-budget-verdict', '')")
                 await rig.js("document.querySelector('[data-budget-verdict]').scrollIntoView({block:'center'})")
-                await rig.shot('[data-budget-verdict]', Path(evidence) / 'fusion-adaptive-budget-qt.png')
+                await rig.shot('[data-budget-verdict]', Path(evidence) / 'fusion-adaptive-budget.png')
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())

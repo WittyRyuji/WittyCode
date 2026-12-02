@@ -1,7 +1,6 @@
 import { Copy, MoreHorizontal, Minus, Square, X } from "lucide-react";
 import { useStore } from "../store";
-import { bridge } from "../bridge-instance";
-import { messageOf } from "../lib/errors";
+import { LIVE } from "../mode";
 import { AppIcon } from "./Brand";
 import { MenuButton, type MenuItem } from "./ui";
 
@@ -25,26 +24,20 @@ export function useAppMenu(): MenuItem[] {
   ];
 }
 
-/** The window's title bar, drawn by the page (the Qt window has no frame of its own): the app icon and name, the app
- *  menu, an empty stretch that drags the window, and the three window buttons. Only the parts marked `data-drag` start a
- *  move, so the menu and its popup never do. `menu` false: the live app is still connecting, there is nothing to offer. */
+/** Electron provides native drag through CSS; the design preview can still simulate a double click. */
 export function TitleBar({ menu = true }: { menu?: boolean }) {
   const appMenu = useAppMenu();
   const maximized = useStore((s) => s.maximized);
   const minimize = useStore((s) => s.minimizeWindow);
   const toggle = useStore((s) => s.toggleMaximize);
   const quit = useStore((s) => s.quit);
-  const say = useStore((s) => s.say);
 
   const dragZone = (e: React.MouseEvent) => e.target instanceof HTMLElement && e.target.hasAttribute("data-drag");
   return (
     <header
       className="titlebar"
       data-drag
-      onMouseDown={(e) => {
-        if (e.button === 0 && e.detail < 2 && dragZone(e)) bridge.window.startMove().catch((error) => say(messageOf(error)));
-      }}
-      onDoubleClick={(e) => dragZone(e) && void toggle()}
+      onDoubleClick={LIVE ? undefined : (e) => dragZone(e) && void toggle()}
     >
       <span className="tb-brand" data-drag>
         <AppIcon size={20} />

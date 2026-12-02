@@ -1,42 +1,41 @@
-"""Real Qt/React: merged settings, persistent defaults, rule editing, native OAuth, MCP creation and public skills."""
+"""Real Electron/React: merged settings, persistent defaults, rule editing, native OAuth, MCP creation and public skills."""
 
 import asyncio
 import json
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import Qt
 
 from desktop.core import customization
 from desktop.core.harness import skills
 from tests.app_support import MODEL, OTHER_MODEL
-from tests.e2e_support import open_rig
+from tests.electron_support import open_rig, run
 from tests.fake_responses import say
 from tests.test_connector_onboarding import DeviceService
 from tests.test_connections import mcp_script
 from tests.test_skill_marketplace import OfficialFake
-from tests.ui_support import run, wait_for
+from tests.ui_support import wait_for
 
 pytestmark = pytest.mark.ui
 
 
 async def fill(rig, selector, value):
     await rig.click(selector)
-    await rig.press(Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+    await rig.press("A", modifiers=2)
     for index, line in enumerate(value.split("\n")):
         if index:
-            await rig.press("Enter", Qt.KeyboardModifier.ShiftModifier)
+            await rig.press("Enter", modifiers=8)
         await rig.type(line)
 
 
 @pytest.mark.parametrize("theme,size", [("light", (1500, 960)), ("dark", (900, 760))])
-def test_merged_settings_geometry_languages_and_rules_are_really_editable(qapp, loop, tmp_path, monkeypatch, theme, size):
+def test_merged_settings_geometry_languages_and_rules_are_really_editable(tmp_path, monkeypatch, theme, size):
     async def scenario():
         rig = await open_rig(tmp_path, size=size)
         gate = asyncio.Event()
         try:
             await rig.core.call("settings.set", {"key": "theme", "value": theme})
-            await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+            await rig.press(",", modifiers=2)
             await rig.wait_for(".settings")
             assert await rig.texts(".snav") == ["外观", "账号与模型", "会话", "Fusion", "自定义", "共享记忆", "外部程序", "项目", "插件", "存储", "关于"]
             await wait_for(lambda: rig.js("(() => { const r=document.querySelector('.settings').getBoundingClientRect(); return Math.abs(r.width-Math.min(1280,innerWidth*.96))<1 && Math.abs(r.height-Math.min(800,innerHeight*.92))<1; })()"), 3, "settled enlarged settings geometry")
@@ -79,7 +78,7 @@ def test_merged_settings_geometry_languages_and_rules_are_really_editable(qapp, 
             assert await rig.js("document.querySelector('.rules-editor').value.startsWith('# External rules')")
             assert customization.global_rules_path(rig.core.profile_root).read_text(encoding="utf-8").startswith("# External rules")
             await rig.click('[aria-label="规则作用范围"]')
-            await rig.press(Qt.Key.Key_Down)
+            await rig.press("ArrowDown")
             await rig.press("Enter")
             await wait_for(lambda: rig.js("document.querySelector('[aria-label=\"规则作用范围\"]').value !== ''"))
             await rig.wait_for(".rules-editor")
@@ -94,15 +93,15 @@ def test_merged_settings_geometry_languages_and_rules_are_really_editable(qapp, 
         finally:
             gate.set()
             await rig.finish()
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_landing_and_live_choices_never_overwrite_persistent_defaults_even_after_reload(qapp, loop, tmp_path):
+def test_landing_and_live_choices_never_overwrite_persistent_defaults_even_after_reload(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
             rig.core.persist = True
-            await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+            await rig.press(",", modifiers=2)
             await rig.click_text(".snav", "会话")
             await rig.click(".sessions-columns > section:first-child .field-ctl button", 1)
             await rig.click_text(".menu-item", "High")
@@ -135,7 +134,7 @@ def test_landing_and_live_choices_never_overwrite_persistent_defaults_even_after
             assert rig.core.defaults() == expected
             await rig.click(".newbtn")
             await rig.wait_text(".controls .chip-v", "High")
-            rig.window.view.reload()
+            await rig.reload()
             await rig.wait_for(".boot", 0)
             await rig.wait_for(".sidebar")
             await rig.click(".newbtn")
@@ -146,10 +145,10 @@ def test_landing_and_live_choices_never_overwrite_persistent_defaults_even_after
             assert stored["reasoning_effort"] == "high"
         finally:
             await rig.finish()
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_native_connector_oauth_and_custom_mcp_work_in_the_real_window(qapp, loop, tmp_path, monkeypatch):
+def test_native_connector_oauth_and_custom_mcp_work_in_the_real_window(tmp_path, monkeypatch):
     from desktop.core import connector_auth, connector_clients
     monkeypatch.setattr(connector_clients, "BUNDLED", tmp_path / "no-clients.json")
     monkeypatch.setenv(connector_clients.CLIENT_ENV["github"], "demo-client")
@@ -167,8 +166,8 @@ def test_native_connector_oauth_and_custom_mcp_work_in_the_real_window(qapp, loo
                 return await super().request(method, url, **kwargs)
         try:
             rig.core.connectors.http = HeldDevice()
-            rig.window.platform.open_url = lambda url: opened.append(url)
-            await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+            rig.core.platform.open_url = lambda url: opened.append(url)
+            await rig.press(",", modifiers=2)
             await rig.click_text(".snav", "插件")
             await rig.wait_for(".connector-card", 2)
             assert await rig.js("!document.querySelector('.connector-card input') && !document.querySelector('.connector-card details')")
@@ -196,10 +195,10 @@ def test_native_connector_oauth_and_custom_mcp_work_in_the_real_window(qapp, loo
         finally:
             release.set()
             await rig.finish()
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_skill_store_installs_both_sources_with_consent_and_selects_the_latest_same_name(qapp, loop, tmp_path, monkeypatch):
+def test_skill_store_installs_both_sources_with_consent_and_selects_the_latest_same_name(tmp_path, monkeypatch):
     async def scenario():
         rig = await open_rig(tmp_path)
         download, release = asyncio.Event(), asyncio.Event()
@@ -217,7 +216,7 @@ def test_skill_store_installs_both_sources_with_consent_and_selects_the_latest_s
                 cancelled.append(token)
                 return original_cancel(token)
             monkeypatch.setattr(rig.core.skill_marketplace, "cancel", record_cancel)
-            await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+            await rig.press(",", modifiers=2)
             await rig.click_text(".snav", "插件")
             await rig.click_text(".connection-tabs button", "技能商店")
             await rig.wait_for(".skill-card", 1)
@@ -226,7 +225,7 @@ def test_skill_store_installs_both_sources_with_consent_and_selects_the_latest_s
             await wait_for(lambda: rig.js('document.querySelector(".settings").getAnimations({subtree: true}).every(a => a.playState !== "running")'))
             bounds = json.loads(await rig.js('JSON.stringify((() => { const card = document.querySelector(".skill-card"), icon = card.querySelector(".skill-icon").getBoundingClientRect(), name = card.querySelector("b").getBoundingClientRect(), button = card.querySelector("button").getBoundingClientRect(); return {width: icon.width, height: icon.height, right: icon.right, nameLeft: name.left, nameRight: name.right, buttonLeft: button.left}; })())'))
             assert bounds["width"] == 32 and bounds["height"] == 32 and bounds["right"] <= bounds["nameLeft"] and bounds["nameRight"] <= bounds["buttonLeft"], bounds
-            assert rig.window.grab().save(str(tmp_path / "skill-store-icons.png"))
+            await rig.capture(tmp_path / "skill-store-icons.png")
             await rig.click_text(".skill-card .btn", "安装")
             await wait_for(download.is_set)
             await rig.click_text(".snav", "关于")
@@ -266,11 +265,11 @@ def test_skill_store_installs_both_sources_with_consent_and_selects_the_latest_s
         finally:
             release.set()
             await rig.finish()
-    run(loop, scenario())
+    run(scenario())
 
 
 @pytest.mark.parametrize("size,theme", [((900, 600), "light"), ((1320, 860), "dark")])
-def test_skill_store_category_icons_and_long_names_fit_real_cards(qapp, loop, tmp_path, monkeypatch, size, theme):
+def test_skill_store_category_icons_and_long_names_fit_real_cards(tmp_path, monkeypatch, size, theme):
     async def scenario():
         rig = await open_rig(tmp_path, size=size)
         try:
@@ -280,7 +279,7 @@ def test_skill_store_category_icons_and_long_names_fit_real_cards(qapp, loop, tm
                                    "url": "https://example.com/skills/" + name, "installed": False} for name in names], "warning": ""}
             monkeypatch.setattr(rig.core.skill_marketplace, "catalog", catalog)
             await rig.core.call("settings.set", {"key": "theme", "value": theme})
-            await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+            await rig.press(",", modifiers=2)
             await rig.click_text(".snav", "插件")
             await rig.click_text(".connection-tabs button", "技能商店")
             await rig.wait_for(".skill-card .skill-icon svg", len(names))
@@ -288,8 +287,8 @@ def test_skill_store_category_icons_and_long_names_fit_real_cards(qapp, loop, tm
             kinds = await rig.js('Array.from(document.querySelectorAll(".skill-icon"), e => e.dataset.kind).join(",")')
             assert kinds == "document,design,image,browser,table,audio,code,skill"
             assert await rig.js('Array.from(document.querySelectorAll(".skill-card")).every(e => { const icon = e.querySelector(".skill-icon").getBoundingClientRect(), name = e.querySelector("b").getBoundingClientRect(), button = e.querySelector("button").getBoundingClientRect(); return icon.width === 32 && icon.right <= name.left && name.right <= button.left && button.right <= window.innerWidth; })')
-            assert rig.window.grab().save(str(tmp_path / "skill-category-icons.png"))
+            await rig.capture(tmp_path / "skill-category-icons.png")
             assert not rig.plan.requests
         finally:
             await rig.finish()
-    run(loop, scenario())
+    run(scenario())

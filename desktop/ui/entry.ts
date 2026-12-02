@@ -43,7 +43,7 @@ async function run(): Promise<void> {
     "-B", "-m", "desktop.ui.service_entry", ...settingsArg, ...projects, ...(values.debug ? ["--debug"] : []),
   ], { stdio: "pipe", windowsHide: true });
   if (values.debug) child.stderr.pipe(process.stderr);
-  const { loaded, finished } = desktopWindow(page, resolve(__dirname, "preload.js"), child);
+  const { loaded, finished } = desktopWindow(page, resolve(__dirname, "preload.js"), child, resolve(profile, "window.json"));
   void finished.then(() => app.quit());
   await loaded;
 }

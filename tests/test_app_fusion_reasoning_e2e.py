@@ -6,18 +6,17 @@ import os
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import Qt
 
-from tests.e2e_support import open_rig
+from tests.electron_support import open_rig, run
 from tests.fakes import until
 from tests.test_providers import draft, make_store, model
-from tests.ui_support import run, wait_for
+from tests.ui_support import wait_for
 
 pytestmark = pytest.mark.ui
 
 
 @pytest.mark.parametrize("size", [(900, 600), (1320, 860)])
-def test_fusion_efforts_are_per_model_and_default_clears_only_that_model(qapp, loop, tmp_path, size):
+def test_fusion_efforts_are_per_model_and_default_clears_only_that_model(tmp_path, size):
     async def scenario():
         long_name = "DeepSeek Flash Reasoner With A Very Long Model Name For Every Fusion Seat"
         short_name = "DeepSeek Flash"
@@ -36,7 +35,7 @@ def test_fusion_efforts_are_per_model_and_default_clears_only_that_model(qapp, l
                                "fontScale": "lg" if size[0] == 900 else "md"}.items():
                 await rig.core.call("settings.set", {"key": key, "value": value})
             await rig.core.call("models.setVisible", {"ids": [reasoner], "visible": False})
-            await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+            await rig.press(",", modifiers=2)
             await rig.wait_for(".settings")
             await wait_for(lambda: rig.js(
                 "document.querySelector('.settings').getAnimations({subtree: true})"
@@ -146,14 +145,14 @@ def test_fusion_efforts_are_per_model_and_default_clears_only_that_model(qapp, l
             assert not rig.plan.requests
         finally:
             await rig.finish()
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_worker_is_one_fixed_selector_and_preserves_independent_role_efforts(qapp, loop, tmp_path):
+def test_worker_is_one_fixed_selector_and_preserves_independent_role_efforts(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
-            await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+            await rig.press(",", modifiers=2)
             await rig.click_text(".snav", "Fusion")
             await rig.wait_for(".fusion-model-row", 3)
             assert await rig.count(".fusion-effort-picker .selectbox:disabled") == 3
@@ -208,9 +207,9 @@ def test_worker_is_one_fixed_selector_and_preserves_independent_role_efforts(qap
             await rig.click_text(".menu-item", "Low")
             await until(lambda: rig.core.settings.fusion_reasoning.get("light:chatgpt:gpt-6.1-sol") == "low")
             assert await rig.texts(".fusion-effort-picker .selectbox") == ["Medium", "Low", "Low"]
-            assert rig.window.grab().save(str(tmp_path / "fusion-inline-workers.png"))
+            await rig.capture(tmp_path / "fusion-inline-workers.png")
             await rig.click('.settings-body button[aria-label="关闭"]')
-            await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+            await rig.press(",", modifiers=2)
             await rig.click_text(".snav", "Fusion")
             await rig.wait_text('.fusion-model-row[data-role="main"] .fusion-effort-picker .selectbox', "Medium")
             assert await rig.texts(".fusion-effort-picker .selectbox") == ["Medium", "Low", "Low"]
@@ -237,4 +236,4 @@ def test_worker_is_one_fixed_selector_and_preserves_independent_role_efforts(qap
             assert not rig.plan.requests
         finally:
             await rig.finish()
-    run(loop, scenario())
+    run(scenario())

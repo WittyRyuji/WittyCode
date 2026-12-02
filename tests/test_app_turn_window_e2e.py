@@ -45,7 +45,13 @@ def test_history_first_page_prepend_anchor_and_streaming_code_identity(tmp_path)
             await rig.wait_for('.transcript > .turn', 10)
             assert await rig.texts('.transcript > .turn .body') == [f'历史第 {i:02} 轮' for i in range(3, 13)]
             assert await rig.js('Math.abs(window.readingTurn.getBoundingClientRect().top - window.readingTop) < 3')
-            await rig.click('.history-more button')
+            # Scrolling to the control would itself request the page. Exercise explicit keyboard activation.
+            assert await rig.js("""(() => {
+                const button = document.querySelector('.history-more button');
+                button.focus({preventScroll: true});
+                return document.activeElement === button;
+            })()""")
+            await rig.press("Enter")
             await rig.wait_for('.transcript > .turn', 12)
             await rig.wait_for('.history-more button', 0)
             assert await rig.text('.transcript > .turn .body') == '历史第 01 轮'

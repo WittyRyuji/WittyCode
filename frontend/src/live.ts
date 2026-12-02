@@ -5,7 +5,7 @@
 import { confirmClose, confirmDeleteProvider, confirmQuit, confirmRemoveProject, useStore, type Store } from "./store";
 import { connectTransport, liveCall } from "./liveBridge";
 import { applyEvent, applyInit, chatgptView, clampCompactAt, selectWhenKnown, settingsFields } from "./liveReducer";
-import { ElectronTransport, QWebChannelTransport, type Transport } from "./transport";
+import { ElectronTransport, type Transport } from "./transport";
 import { messageOf } from "./lib/errors";
 import { baseModelForChoice, savedPlanSpeed } from "./lib/models";
 import type { ApiProvider, AttachmentView, ProviderDraft } from "./types";
@@ -34,14 +34,11 @@ async function attempt<T>(call: Promise<T>): Promise<T | typeof FAILED> {
 }
 
 export function startLive(): void {
-  let transport: Transport;
-  try {
-    transport = window.wittycode ? new ElectronTransport(window.wittycode) : new QWebChannelTransport();
-  } catch (error) {
-    set({ bootError: messageOf(error) });
+  if (!window.wittycode) {
+    set({ bootError: "没有连接到 WittyCode 后台：桌面桥不可用。" });
     return;
   }
-  void installLive(transport);
+  void installLive(new ElectronTransport(window.wittycode));
 }
 
 /** The title bar is live at once; open-session deltas need the tab ids from app.init first. */
@@ -85,7 +82,12 @@ function onEvent(name: string, payload: unknown): void {
     if (!src) return;
     const audio = desktopAudio = new Audio(src);
     audio.volume = 0.7;
-    void audio.play().catch(() => { if (desktopAudio === audio) say("无法播放提示音。"); });
+    void audio.play().catch(() => {
+      if (desktopAudio !== audio) return;
+      audio.pause();
+      desktopAudio = undefined;
+      say("无法播放提示音。");
+    });
     return;
   }
   if (name === "files.video") {

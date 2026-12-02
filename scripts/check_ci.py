@@ -18,6 +18,7 @@ import time
 
 PYTHON_VERSION = (3, 11, 9)
 NODE_VERSION = "v24.22.3"
+WINDOW_TESTS = ("tests/test_shell.py", "tests/test_winframe.py", "tests/test_videoview.py")
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -35,7 +36,7 @@ def commands(part: str, python: str = sys.executable, root: Path = ROOT) -> list
     if part == "windows":
         # Keep the local whole-window list aligned with the modules deliberately excluded by CI.
         files = sorted(p.relative_to(root).as_posix() for p in (root / "tests").glob("test_app*e2e*.py"))
-        files.append("tests/test_shell.py")
+        files.extend(WINDOW_TESTS)
         return [("frontend", ["npm", "ci"]), ("frontend", ["npm", "run", "build:app"]), *host,
                 (".", [python, "-m", "pytest", *files, "-q", "-p", "no:cacheprovider"])]
     if part in ("frontend", "all"):
@@ -43,7 +44,9 @@ def commands(part: str, python: str = sys.executable, root: Path = ROOT) -> list
         rows += host
         rows += [("frontend", ["node", "scripts/" + name]) for name in ("check-page-readiness.mjs", "check.mjs", "check-live.mjs")]
     if part in ("python", "all"):
-        rows.append((".", [python, "-m", "pytest", "tests", "-q", "-p", "no:cacheprovider", "--ignore-glob=tests/test_app*e2e*.py", "--ignore=tests/test_shell.py"]))
+        rows.append((".", [python, "-m", "pytest", "tests", "-q", "-p", "no:cacheprovider",
+                           "--ignore-glob=tests/test_app*e2e*.py",
+                           *(f"--ignore={path}" for path in WINDOW_TESTS)]))
     return rows
 
 
