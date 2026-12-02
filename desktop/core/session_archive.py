@@ -16,8 +16,8 @@ stored in the identity mapping, never in paths. The index locates ``(sid, backen
 holding the original record; it stores no message text and is rebuilt from manifests, event logs and committed
 dumps on demand.
 
-A caller binds exactly one runtime-authorized ``sid`` per ``SessionArchive``; nothing here scans other sessions,
-legacy session stores, or accepts paths from the caller beyond the root it is opened with.
+A caller binds one runtime-authorized ``sid`` per archive. Only index recovery enumerates sibling manifests;
+all paths remain inside the archive root, and legacy session stores are never scanned.
 
 With an ``ArchiveMeter`` (``desktop.core.storage_meter``) bound to the same root, every write passes a serialized
 capacity check and is credited per category; a refused or failed write leaves the previous state — old generation,
@@ -31,6 +31,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sqlite3
 import stat
 import threading
 import time
@@ -52,6 +53,7 @@ GENERATION = re.compile(r"^g(\d{6,})\.jsonl\.gz\Z")
 MANIFEST_FORMAT = "wittycode-session-manifest/1"
 DUMP_FORMAT = "wittycode-session-dump/1"
 INDEX_NAME = io.INDEX_NAME
+_INDEX_COMPLETE = 1
 
 
 class ArchiveError(RuntimeError):
@@ -216,9 +218,32 @@ def read_generation(root: Path, sid: str, generation: int) -> dict:
             "evicted": list(entry["evicted"]), "summary": dict(entry["summary"]), "parent": entry["parent"]}
 
 
+def _ready_index(root: Path) -> io.Index | None:
+    """Recover an absent or incomplete locator before a miss is treated as authoritative."""
+
+    io.reject_link(root)
+    if not root.exists():
+        return None
+    index = _index(root)
+    version = index.query("PRAGMA user_version")[0]["user_version"]
+    if version == 0:
+        with index.write() as db:
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version == 0:
+                _rebuild_rows(db, root, None)
+                version = _INDEX_COMPLETE
+    if version != _INDEX_COMPLETE:
+        raise ArchiveError("Unsupported session archive index version.")
+    return index
+
+
 def locate_record(root: Path, sid: str, record_id: str) -> dict | None:
     """Where one record's original lives: ``{generation, backend, iid, file, pos}`` or None."""
-    rows = _index(Path(root)).query(
+
+    index = _ready_index(Path(root))
+    if index is None:
+        return None
+    rows = index.query(
         "SELECT generation, backend, iid, file, pos FROM locations WHERE sid = ? AND record_id = ?",
         (sid, record_id))
     return rows[0] if rows else None
@@ -226,7 +251,11 @@ def locate_record(root: Path, sid: str, record_id: str) -> dict | None:
 
 def resolve_local(root: Path, connection: str, native_id: str) -> dict | None:
     """``(connection, native session id)`` → ``{sid, backend, iid}``: which local instance an ACP session is."""
-    rows = _index(Path(root)).query(
+
+    index = _ready_index(Path(root))
+    if index is None:
+        return None
+    rows = index.query(
         "SELECT sid, backend, iid FROM identities WHERE connection = ? AND native_id = ?",
         (connection, native_id))
     return rows[0] if rows else None
@@ -234,7 +263,11 @@ def resolve_local(root: Path, connection: str, native_id: str) -> dict | None:
 
 def resolve_native(root: Path, sid: str, backend: str, iid: str) -> dict | None:
     """``(sid, backend, iid)`` → ``{connection, native_id}``: the reverse direction of the same mapping."""
-    rows = _index(Path(root)).query(
+
+    index = _ready_index(Path(root))
+    if index is None:
+        return None
+    rows = index.query(
         "SELECT connection, native_id FROM identities WHERE sid = ? AND backend = ? AND iid = ?",
         (sid, backend, iid))
     return rows[0] if rows else None
@@ -282,35 +315,46 @@ def _index_dumps(db, root: Path, sid: str, manifest: Mapping) -> None:
                     (sid, record_id, entry["gen"], entry["backend"], entry["iid"], relative, positions[record_id]))
 
 
-def rebuild_index(root: Path, sids: Iterable[str] | None = None) -> int:
-    """Rebuild ``index.sqlite`` from manifests, event logs and committed dumps; returns sessions indexed.
+def _rebuild_rows(db: sqlite3.Connection, root: Path, sids: Iterable[str] | None) -> int:
+    """Rebuild inside the same writer transaction that publishes index readiness."""
 
-    With ``sids`` given, only those sessions' rows are replaced. Without it, every session directory under the
-    archive root that has a manifest is indexed — the archive's own root only, never other stores."""
-    root = Path(root)
-    io.reject_link(root)
-    names = (
-        [sid for sid in sids if SID.fullmatch(sid or "") and (root / sid / "manifest.json").is_file()]
-        if sids is not None
-        else [entry.name for entry in root.iterdir()
-              if SID.fullmatch(entry.name) and not io.is_link(entry) and (entry / "manifest.json").is_file()]
-        if root.is_dir() else [])
-    index = _index(root)
-    with index.write() as db:
-        if sids is None:
-            db.execute("DELETE FROM identities")
-            db.execute("DELETE FROM locations")
-        for sid in names:
+    if sids is None:
+        db.execute("DELETE FROM identities")
+        db.execute("DELETE FROM locations")
+        sids_to_rebuild = (entry.name for entry in root.iterdir() if not io.is_link(entry))
+    else:
+        sids_to_rebuild = sids
+    names = sorted({sid for sid in sids_to_rebuild if SID.fullmatch(sid or "")})
+    count = 0
+    for sid in names:
+        if not (root / sid / "manifest.json").is_file():
+            continue
+        if sids is not None:
             db.execute("DELETE FROM identities WHERE sid = ?", (sid,))
             db.execute("DELETE FROM locations WHERE sid = ?", (sid,))
-            manifest = read_manifest(root, sid)
-            for identity in manifest["identities"]:
-                db.execute(
-                    "INSERT INTO identities (sid, backend, iid, connection, native_id) VALUES (?, ?, ?, ?, ?)",
-                    (sid, identity["backend"], identity["iid"], identity["connection"], identity["native"]))
-            _index_events(db, root, sid, manifest)
-            _index_dumps(db, root, sid, manifest)
-    return len(names)
+        manifest = read_manifest(root, sid)
+        for identity in manifest["identities"]:
+            db.execute(
+                "INSERT INTO identities (sid, backend, iid, connection, native_id) VALUES (?, ?, ?, ?, ?)",
+                (sid, identity["backend"], identity["iid"], identity["connection"], identity["native"]),
+            )
+        _index_events(db, root, sid, manifest)
+        _index_dumps(db, root, sid, manifest)
+        count += 1
+    if sids is None:
+        db.execute(f"PRAGMA user_version = {_INDEX_COMPLETE}")
+    return count
+
+
+def rebuild_index(root: Path, sids: Iterable[str] | None = None) -> int:
+    """Atomically replace all index rows, or only those of the explicitly named sessions."""
+
+    root = Path(root)
+    io.reject_link(root)
+    if not root.exists():
+        return 0
+    with _index(root).write() as db:
+        return _rebuild_rows(db, root, sids)
 
 
 class SessionArchive:
@@ -504,28 +548,28 @@ class SessionArchive:
                        "timeline": self._manifest["timeline"] + [entry],
                        "current": {"backend": backend, "iid": iid}}
             content = json.dumps(updated, ensure_ascii=False, indent=2) + "\n"
-            if self._meter is None:
-                io.atomic_write_text(self.dir / "manifest.json", content)
-                if result == "new":
+            insert = (
+                "INSERT INTO identities (sid, backend, iid, connection, native_id) VALUES (?, ?, ?, ?, ?)"
+            )
+            identity = (self.sid, backend, iid, connection, native_id)
+            try:
+                if self._meter is None:
                     with _index(self._root).write() as db:
-                        db.execute(
-                            "INSERT INTO identities (sid, backend, iid, connection, native_id) VALUES (?, ?, ?, ?, ?)",
-                            (self.sid, backend, iid, connection, native_id))
-            else:
-                try:
-                    with self._meter.txn() as tx:
-                        self._manifest_write_gated(tx, content)
                         if result == "new":
-                            tx.db.execute(
-                                "INSERT INTO identities (sid, backend, iid, connection, native_id) VALUES (?, ?, ?, ?, ?)",
-                                (self.sid, backend, iid, connection, native_id))
-                except BaseException:
-                    if result == "new":
-                        try:
-                            (self.dir / backend / iid).rmdir()
-                        except OSError:
-                            pass  # the claimed instance dir stays if not provably empty
-                    raise
+                            db.execute(insert, identity)
+                        io.atomic_write_text(self.dir / "manifest.json", content)
+                else:
+                    with self._meter.txn() as tx:
+                        if result == "new":
+                            tx.db.execute(insert, identity)
+                        self._manifest_write_gated(tx, content)
+            except BaseException:
+                if result == "new":
+                    try:
+                        (self.dir / backend / iid).rmdir()
+                    except OSError:
+                        pass  # the claimed instance dir stays if not provably empty
+                raise
             self._manifest = updated
             return Instance(self.sid, backend, iid, connection, native_id)
 
@@ -575,14 +619,14 @@ class SessionArchive:
             path = self._instance_dir(instance.backend, instance.iid) / "events.jsonl"
             line = json.dumps(event, ensure_ascii=False)
             if self._meter is None:
-                io.append_line(path, line)
-                self._seqs[instance.iid] = seq
                 with _index(self._root).write() as db:
+                    io.append_line(path, line)
                     db.execute(
                         "INSERT OR REPLACE INTO locations (sid, record_id, generation, backend, iid, file, pos)"
                         " VALUES (?, ?, NULL, ?, ?, ?, ?)",
                         (self.sid, event["id"], instance.backend, instance.iid,
                          f"{instance.backend}/{instance.iid}/events.jsonl", seq))
+                self._seqs[instance.iid] = seq
             else:
                 data = line.encode("utf-8") + b"\n"
                 old_size = _file_bytes(path)

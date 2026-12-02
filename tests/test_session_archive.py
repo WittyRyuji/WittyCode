@@ -258,14 +258,46 @@ def test_the_index_is_rebuildable_and_holds_no_bodies(archive: SessionArchive, r
     e1 = archive.append_event(instance, {"type": "user", "text": marker})
     _committed(archive, instance, [e1], [e1["id"]])
     db = root / "index.sqlite"
+    originals = {path: path.read_bytes() for path in archive.dir.rglob("*") if path.is_file()}
     db.unlink()
-    assert archive_mod.rebuild_index(root) == 1
-    assert archive.locate(e1["id"])["generation"] == 1
+    contender = SessionArchive.create(root)
+    with pytest.raises(ArchiveError, match="another session"):
+        contender.enter("gpt", "conn-a", "n-1")
+    assert contender.timeline() == []
+    reopened = SessionArchive.open(root, archive.sid)
     assert archive_mod.resolve_local(root, "conn-a", "n-1")["sid"] == archive.sid
+    assert reopened.locate(e1["id"])["generation"] == 1
+    assert reopened.read_generation(1)["records"] == [e1]
+    assert all(path.read_bytes() == data for path, data in originals.items())
     # The index answers "where", never "what": no message text is stored in it.
     with sqlite3.connect(db) as conn:
         whole = "\n".join(conn.iterdump())
     assert marker not in whole
+
+
+def test_unfinished_rebuild_is_retried_without_publishing_partial_rows(
+    archive: SessionArchive, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An initialized but uncommitted index does not prove that an identity is absent."""
+
+    instance = bind(archive)
+    event = archive.append_event(instance, {"type": "user", "text": "keep the original"})
+    index = root / "index.sqlite"
+    index.unlink()
+    with monkeypatch.context() as patch:
+        def fail(*args: object) -> None:
+            """Interrupt recovery after the identity rows have been staged."""
+
+            raise OSError("interrupted index rebuild")
+
+        patch.setattr(archive_mod, "_index_events", fail)
+        with pytest.raises(OSError, match="interrupted index rebuild"):
+            archive_mod.resolve_local(root, instance.connection, instance.native_id)
+        with sqlite3.connect(index) as connection:
+            assert connection.execute("SELECT COUNT(*) FROM identities").fetchone() == (0,)
+    assert archive_mod.resolve_local(root, instance.connection, instance.native_id)["sid"] == archive.sid
+    assert archive.locate(event["id"])["pos"] == 1
+    assert archive.events(instance) == [event]
 
 
 def test_links_inside_the_archive_are_refused(archive: SessionArchive, tmp_path: Path, root: Path):

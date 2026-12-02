@@ -4163,12 +4163,9 @@ class AppCore:
             raise AppError(f"{held.describe()}：要这样带过去，请在清单里确认。")
         return chosen
 
-    def _archive_sid_of(self, controller: Any) -> str | None:
-        """The logical-session sid this runtime was bound to, if any — only its own bound state counts; an id the
-        page or another party passes in is never taken as an identity. A native Devin session reopened from
-        history has lost the in-memory sid, so the archive's own index answers for it, by the session id its
-        endpoint returned: only an ordinary Devin instance counts, a missing index means "never archived"
-        (nothing is created), and an unreadable one raises so the switch rolls back instead of forking a second sid."""
+    async def _archive_sid_of(self, controller: Any) -> str | None:
+        """Resolve the trusted archive identity, recovering the locator off the desktop loop."""
+
         binding = getattr(controller, "_archive_binding", None)
         if binding is not None:
             return binding.archive.sid
@@ -4181,21 +4178,18 @@ class AppCore:
         native = getattr(controller, "session_id", None)
         if getattr(controller, "engine", "") != "devin" or not isinstance(native, str) or not native:
             return None
-        from desktop.core.session_archive import INDEX_NAME, resolve_local
+        from desktop.core.session_archive import resolve_local
 
-        root = self.session_archive_root()
-        if not (root / INDEX_NAME).is_file():
-            return None
-        owner = resolve_local(root, "devin", native)
+        # The endpoint returned this native id; the page cannot supply a lookup identity.
+        owner = await asyncio.to_thread(resolve_local, self.session_archive_root(), "devin", native)
         return owner["sid"] if owner is not None and owner["backend"] == "devin" else None
 
-    def _adopt_archive(self, old: Any, new: Any) -> None:
+    def _adopt_archive(self, sid: str | None, new: Any) -> None:
         """Hand the trusted logical-session sid to the freshly opened controller, so an engine switch stays one
         archive: a GPT/harness segment rebinds through ``ArchiveBinding.restore``; a native Devin session enters
         with the session id its endpoint actually returned (re-entering the same native id resumes its ``iid``).
         Let this run only inside the switch's guard: a failure rolls the switch back — it must never graft a
         wrong identity or invent a second sid beside the trusted one."""
-        sid = self._archive_sid_of(old)
         if sid is None:
             return
         if new.engine == "devin":
@@ -4252,6 +4246,12 @@ class AppCore:
         prior_turns = [t for t in transcript.turns if t.id not in conv.unsent_turns]
         conv.switching = True
         try:
+            try:
+                archive_sid = await self._archive_sid_of(old)
+            except Exception as error:
+                raise AppError(f"没有切换成功：{error_text(error)}") from error
+            if self._by_cid.get(conv.cid) is not conv or conv.controller is not old:
+                raise AppError("会话已关闭或更换，未切换模型。")
             summary = await self._compact_model_switch(conv, page_model)
         finally:
             conv.switching = False
@@ -4309,7 +4309,7 @@ class AppCore:
                 raise AppError(controller.last_error or "没有切换成功：新的会话没有启动。")
             if controller.engine != "devin":
                 # A GPT/harness segment's sid must join ``saved.origin`` before the compatibility snapshot below.
-                self._adopt_archive(old, controller)
+                self._adopt_archive(archive_sid, controller)
             if handoff is not None and not window and not summary:
                 window = await self._window_of(controller, page_model)
                 if window and getattr(controller, "handoff", None) is handoff and controller.state is SessionState.READY:
@@ -4335,7 +4335,7 @@ class AppCore:
             if controller.engine == "devin":
                 # A Devin ``enter`` writes the archive's timeline and current at once: last, after every other
                 # fallible write, so a failed checkpoint never leaves the archive switched to a lost segment.
-                self._adopt_archive(old, controller)
+                self._adopt_archive(archive_sid, controller)
         except BaseException as error:
             self._rollback_switch(conv, old, controller)
             transcript.restore(before)  # a failed open writes its error into the shared transcript

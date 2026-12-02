@@ -5,6 +5,7 @@ native session id, and the timeline keeps the entry order — no switch invents 
 from __future__ import annotations
 
 import asyncio
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -86,6 +87,10 @@ def test_a_switch_to_native_devin_and_back_keeps_one_logical_archive(tmp_path):
             "the Devin segment binds the native id its endpoint actually returned"
         )
 
+        # A reopened native controller has only the native id, not its in-memory archive binding.
+        devin._archive = None
+        devin._archive_sid = None
+        (archive_root(tmp_path) / session_archive.INDEX_NAME).unlink()
         await core._switch_engine(conv, "chatgpt:gpt-6-luna")
         gpt_second = conv.controller
         assert gpt_second is not gpt_first and gpt_second.engine == "chatgpt"
@@ -106,6 +111,49 @@ def test_a_switch_to_native_devin_and_back_keeps_one_logical_archive(tmp_path):
             ("gpt", gpt_first.session_id), ("devin", devin.session_id), ("gpt", gpt_second.session_id)
         }, "each segment binds its own native id; the new GPT session is a new iid, not a grafted old one"
         await core.shutdown()
+
+    run(scenario())
+
+
+def test_closing_during_native_archive_lookup_cannot_open_a_replacement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The desktop stays responsive and discards a lookup after the source tab closes."""
+
+    async def scenario() -> None:
+        """Hold only the worker and close the tab on the desktop event loop."""
+
+        harness = make_devin(tmp_path)
+        core, _, events, _, engine = await ready_core(tmp_path, devin_engine=harness.engine)
+        harness.engine.settings = core.settings
+        started, release = threading.Event(), threading.Event()
+
+        def lookup(*args: object) -> None:
+            """Publish the lookup barrier; no archive I/O is needed for this race."""
+
+            started.set()
+            if not release.wait(10):
+                raise TimeoutError("archive lookup was not released")
+
+        monkeypatch.setattr(session_archive, "resolve_local", lookup)
+        try:
+            cid = await new_session(core, events, tmp_path / "proj")
+            conv = core._by_cid[cid]
+            await core._switch_engine(conv, "devin:swe-2-high")
+            assert conv.controller.engine == "devin" and not conv.controller._archive_sid
+            existing = {id(ctl) for ctl in engine.controllers}
+            switch = asyncio.create_task(core._switch_engine(conv, "chatgpt:gpt-6-luna"))
+            try:
+                await until(started.is_set)
+                await core.call("session.close", {"id": cid})
+            finally:
+                release.set()
+            with pytest.raises(AppError, match="未切换模型"):
+                await switch
+            assert cid not in core._by_cid
+            assert {id(ctl) for ctl in engine.controllers} <= existing
+        finally:
+            await core.shutdown()
 
     run(scenario())
 

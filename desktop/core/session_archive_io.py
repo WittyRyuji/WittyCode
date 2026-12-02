@@ -162,21 +162,28 @@ def append_line(path: Path, line: str) -> None:
 
 def read_json(path: Path) -> Any:
     reject_link(path)
+    limit = 64 * 1024 * 1024
     with path.open("rb") as stream:
-        data = stream.read(64 * 1024 * 1024 + 1)
-    if len(data) > 64 * 1024 * 1024:
-        raise ArchiveIOError(f"Archive file is too large to load: {path}")
+        size = os.fstat(stream.fileno()).st_size
+        if size > limit:
+            raise ArchiveIOError(f"Archive file is too large to load: {path}")
+        data = stream.read(size + 1)
+    if len(data) != size:
+        raise ArchiveIOError(f"Archive file changed size while being read: {path}")
     return json.loads(data.decode("utf-8"))
 
 
 def read_lines(path: Path, *, limit: int = 64 * 1024 * 1024) -> list[bytes]:
     reject_link(path)
     lines: list[bytes] = []
+    total = 0
     with path.open("rb") as stream:
         for raw in stream:
-            lines.append(raw.rstrip(b"\r\n"))
-            if sum(map(len, lines)) > limit:
+            line = raw.rstrip(b"\r\n")
+            total += len(line)
+            if total > limit:
                 raise ArchiveIOError(f"Archive file is too large to load: {path}")
+            lines.append(line)
     return lines
 
 
@@ -220,12 +227,15 @@ def gzip_write(path: Path, lines: list[bytes]) -> None:
 def gzip_read_lines(path: Path, *, limit: int = 256 * 1024 * 1024) -> list[bytes]:
     reject_link(path)
     lines: list[bytes] = []
+    total = 0
     with path.open("rb") as raw:
         with gzip.GzipFile(fileobj=raw, mode="rb") as stream:
             for raw_line in stream:
-                lines.append(raw_line.rstrip(b"\r\n"))
-                if sum(map(len, lines)) > limit:
+                line = raw_line.rstrip(b"\r\n")
+                total += len(line)
+                if total > limit:
                     raise ArchiveIOError(f"Archive dump is too large to read: {path}")
+                lines.append(line)
     return lines
 
 
