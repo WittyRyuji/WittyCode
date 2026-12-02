@@ -6,7 +6,7 @@ Fusion 固定路由的分支交接见 [handoff-fusion-dev.md](handoff-fusion-dev
 
 ## 当前状态
 
-- 2026-12-03（`newgate`，**已分开本地排程、对端接收和终态；未切换生产工单**）：Harness 新增可独立等待的接收事实；模型流认相关响应，Factory 认提交 RPC 回执而不是回合完成，Devin ACP 认该 prompt 的匹配回执而不拿复用会话的通知猜对应轮。现有专家执行只在有证据时持久记首包已接受；无证据不能证明未送达。托管 [73 项定向](../outputs/test-runs/wittycode-test-n5w1dmoi/result.json) 全过，含合成 ACP、Factory、超时边界及 SQLite 重启；无真实模型调用。下一步将这些接收事实与 V1.2 的持久批次身份绑定，接 Main/Harness 六入口并切换到单一状态源；保持冲突或未知未对账时不重发。三端硬限、历史 267 项和最终 G9 仍未达成。
+- 2026-12-03（`newgate`，**已分开本地排程、对端接收和终态；未切换生产工单**）：Harness 新增可独立等待的接收事实；模型流认相关响应，Factory 认提交 RPC 回执而不是回合完成，Devin ACP 认该 prompt 的匹配回执而不拿复用会话的通知猜对应轮。现有专家执行只在有证据时持久记首包已接受；无证据不能证明未送达。托管 [73 项定向](../outputs/test-runs/wittycode-test-n5w1dmoi/result.json) 全过，含合成 ACP、Factory、超时边界及 SQLite 重启；无真实模型调用。下一步将这些接收事实与 V1.2 的持久批次身份绑定，接 Main/Harness 六入口并切换到单一状态源；保持冲突或未知未对账时不重发。[最新无 Qt 环境非整机](../outputs/test-runs/wittycode-test-39dque25/outcomes.json) 5152 过／267 败／14 跳，失败和跳过节点与基线完全相同。整机偶发退出超时定位在测试 peer 已排空之后，改用与生产相同的有序退出；导航预览在点击滚动之前检验。[复测](../outputs/test-runs/wittycode-test-tegemj62/result.json) 300 过／1 跳，两次均清理完成。三端硬限、历史 267 项和最终 G9 仍未达成。
 
 - 2026-12-03（`newgate`，**S5 工单合同补了两处边界，生产接线未完成**）：同轮重排撤下未启动任务时作废旧批次，重新纳入保留 `task_id`、必须重新估算和入队；已正式取消的轮次仍不可复用。恢复与启动回执交错时，迟到的异名绑定不算幂等，维持整计划 hold。两项均先复现失败；[V1.2、首包与 Harness 定向](../outputs/test-runs/wittycode-test-lz55dqac/result.json) 16 过，含假原生进程重启，清理完成。[Qt 退役提交 `7562bfa` 的两种源码入口](../outputs/test-runs/wittycode-test-8if7pjs8/result.json) 实开和正常关闭；不是最终安装验收。下一步先把 provider 已接收与 Session 排程布尔值 `send_prompt` 分开；生产 Driver 用同一持久 claim 观察并写正式结果，再切 Main/Harness 的六入口，最后移除旧派工，不能只把现有本地 `promptAccepted` 当远端回执。267 项历史失败仍待闭环，未真调模型、未发布。
 

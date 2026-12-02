@@ -2,6 +2,7 @@
 // loopback link multiplexes automation and normal service frames without DevTools ports.
 import { app, dialog } from "electron";
 import { EventEmitter, once } from "node:events";
+import { writeSync } from "node:fs";
 import { createConnection, type Socket } from "node:net";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { PassThrough, type Readable } from "node:stream";
@@ -162,9 +163,11 @@ async function testWindow(): Promise<void> {
     await finished;
     await copyCalls;
     peer.stdout.end();
-    socket.end();
-    // The renderer and synthetic service are closed. Do not wait for another window event.
-    app.exit(0);
+    socket.end(() => {
+      // Match the production host's orderly quit after all owned I/O has drained.
+      writeSync(2, "test peer drained; requesting Electron quit\n");
+      app.quit();
+    });
   }
 }
 

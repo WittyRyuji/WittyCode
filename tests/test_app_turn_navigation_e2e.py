@@ -27,13 +27,16 @@ def test_turn_markers_jump_with_mouse_and_keyboard_and_do_not_follow_output_in_h
             await rig.wait_for(".turn-marker", 3)
             aligned = "(() => { const t = document.querySelector('.transcript').getBoundingClientRect(), c = document.querySelector('.composer').getBoundingClientRect(); return Math.abs(t.left - c.left) < 1 && Math.abs(t.right - c.right) < 1; })()"
             assert await rig.js(aligned)
+            x, y = await rig.center(".turn-marker", 0)
+            await rig.mouse("mouseMoved", (x + 40, y))
+            await rig.mouse("mouseMoved", (x, y))
+            await rig.wait_text(".turn-preview", "检查第 1 项", timeout=5)
             await rig.click(".turn-marker", 0)
 
             async def at_first():
                 return await rig.js("document.querySelector('.scroller').scrollTop < 2 && document.querySelector('.turn-marker').getAttribute('aria-current') === 'step'")
 
             await wait_for(at_first, 5, "the first turn reached by its marker")
-            await rig.wait_text(".turn-preview", "检查第 1 项", timeout=5)
             await rig.press("ArrowDown")
 
             async def at_second():
