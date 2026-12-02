@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from pathlib import PureWindowsPath
 from typing import Any
 
-from desktop.core.attachments import IMAGE, PDF, TEXT, Attachment, image_attachment, sniff_image
+from desktop.core.prompt.attachment import IMAGE, PDF, TEXT, Attachment, image_attachment, sniff_image
 from desktop.core.context_envelope import strip as strip_context
 
 

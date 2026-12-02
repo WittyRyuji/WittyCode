@@ -363,7 +363,7 @@ def test_role_change_leaves_interrupted_owner_in_history_until_explicit_resume(t
 
 @pytest.mark.parametrize("target_images", [False, True])
 def test_image_support_is_checked_against_destination_not_old_fusion_main(tmp_path, monkeypatch, target_images):
-    from desktop.core.attachments import Attachment, IMAGE
+    from desktop.core.prompt.attachment import Attachment, IMAGE
     async def go():
         core, fake, _, _, _ = await ready_core(tmp_path)
         try:
@@ -395,7 +395,7 @@ def test_image_support_is_checked_against_destination_not_old_fusion_main(tmp_pa
 
 
 def test_cross_engine_fusion_restore_checks_images_after_latest_preset_is_applied(tmp_path, monkeypatch):
-    from desktop.core.attachments import Attachment, IMAGE
+    from desktop.core.prompt.attachment import Attachment, IMAGE
     from tests.devin_support import make_engine
     from tests.test_fusion_switch import choose
     async def go():

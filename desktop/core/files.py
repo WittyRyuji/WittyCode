@@ -24,7 +24,7 @@ from pathlib import Path, PureWindowsPath
 from typing import BinaryIO
 from urllib.parse import unquote, urlsplit
 
-from desktop.core.attachments import image_size, sniff_image
+from desktop.core.prompt.attachment import image_size, sniff_image
 
 PANEL_BYTES = 1_500_000
 """How much of a file the side panel reads."""

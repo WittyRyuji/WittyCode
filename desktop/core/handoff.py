@@ -20,7 +20,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import NamedTuple
 
-from desktop.core.attachments import IMAGE, PDF, TEXT, Attachment, Overage
+from desktop.core.prompt.attachment import IMAGE, PDF, TEXT, Attachment, Overage
 from desktop.core.transcript import TextBlockView, Turn, UserBlock
 
 MAX_MESSAGES = 200

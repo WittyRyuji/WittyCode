@@ -444,7 +444,7 @@ def test_a_message_goes_with_the_notes_that_bear_on_it_once_and_the_page_says_so
 
 def test_a_picture_is_refused_for_a_model_that_cannot_read_it_and_a_pdf_without_text_for_every_model(tmp_path):
     async def go() -> None:
-        from desktop.core.attachments import image_attachment, pdf_attachment, text_attachment
+        from desktop.core.prompt.attachment import image_attachment, pdf_attachment, text_attachment
 
         models = [
             {"slug": "gpt-6.1-sol", "display_name": "GPT-6.1-Sol", "visibility": "list", "input_modalities": ["text", "image"]},

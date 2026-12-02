@@ -6,7 +6,7 @@ import base64
 
 import pytest
 
-from desktop.core.attachments import image_attachment, pdf_attachment, text_attachment
+from desktop.core.prompt.attachment import image_attachment, pdf_attachment, text_attachment
 from desktop.core.devin import items
 from desktop.core.devin.history import Replay
 from desktop.core.devin.policy import (

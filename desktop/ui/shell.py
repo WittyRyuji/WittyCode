@@ -33,11 +33,10 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow
 
 from desktop.app_core import AppCore, AppError, error_text
-from desktop.core.attachments import Attachment, Rejection, Thumbnail
+from desktop.core.prompt.attachment import Attachment, Thumbnail
 from desktop.setting.profile import AppSettings, save_settings
 from desktop.core.winproc import CREATE_NO_WINDOW
 from desktop.ui import imaging, winframe
-from desktop.ui.attachments import load_bytes, load_path
 from desktop.ui.theme import is_dark
 
 log = logging.getLogger("desktop.shell")
@@ -374,12 +373,6 @@ class QtPlatform:
         if attachment.kind != "image" or not attachment.data:
             return None
         return imaging.thumbnail(attachment.data)
-
-    def load_bytes(self, name: str, data: bytes) -> Attachment | Rejection:
-        return load_bytes(name, data)
-
-    def load_path(self, path: str) -> Attachment | Rejection:
-        return load_path(path)
 
     def full_picture(self, attachment: Attachment) -> str | None:
         if attachment.kind != "image" or not attachment.data:

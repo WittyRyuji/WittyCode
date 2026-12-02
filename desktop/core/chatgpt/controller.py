@@ -40,7 +40,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from desktop.core.attachments import DEFAULT_PROMPT, IMAGE, PDF, TEXT, Attachment, sniff_image
+from desktop.core.prompt.attachment import DEFAULT_PROMPT, IMAGE, PDF, TEXT, Attachment, sniff_image
 from desktop.core.chatgpt import history as saved_history
 from desktop.core.chatgpt.archive_binding import ArchiveBinding, PendingSnapshot
 from desktop.core.chatgpt.errors import AuthError, ChatGPTError, RequestNotSent, friendly_failure, is_transient

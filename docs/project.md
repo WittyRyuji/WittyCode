@@ -42,7 +42,8 @@ WittyCode：Windows 上的编程代理桌面应用，Python 3.11 + PySide6 + Qt 
 | `desktop/core/providers.py` | API Provider：WittyCode 自己的 `models.json`（设置文件旁边，`WITTYCODE_MODELS_FILE` 可改）里的 `customModels` 按 (kind, baseUrl) 分组，`ProviderStore(models_file=…)` 是桥后面的表面；不读别的程序的设置；密钥只写 `${变量名}`，界面拿不到密钥（编辑器的「环境变量」栏只写变量名本身） |
 | `desktop/core/{transcript,viewmodel}.py` | 引擎的中立事件归约成轮 / 块 / 活动组（transcript）；视图模型转页面要的 JSON（viewmodel） |
 | `desktop/setting/profile.py`、`core/config.toml` | 前者存用户偏好和设置文件路径；后者随应用交付，由 `desktop/core/limits.py` 加载执行边界。核心由装配层注入数据路径和偏好值，不查桌面的设置文件。 |
-| `desktop/core/{attachments,handoff,catalog,context,diffs,toolinfo,prompts,language,timefmt,winproc}.py` | 附件（无 Qt）、换引擎的文字交接、模型目录、上下文用量、diff、工具摘要、审批 / 提问、思考用中文、时间格式、CREATE_NO_WINDOW |
+| `desktop/core/prompt/attachment.py` | 用户显式上传：Pillow 校验、转换和压缩图片，pypdf 提取 PDF 文本，统一处理路径与字节。不负责文件预览，不授予模型工具访问权。 |
+| `desktop/core/{handoff,catalog,context,diffs,toolinfo,prompts,language,timefmt,winproc}.py` | 换引擎的文字交接、模型目录、上下文用量、diff、工具摘要、审批 / 提问、思考用中文、时间格式、CREATE_NO_WINDOW |
 | `desktop/devtools/` | `samples.py`（样例文件） |
 | `desktop/ui_dist/` | 构建产物（`index.html` 单文件），不进 git |
 | `tests/`、`fixtures/` | 按模块分的单元 / 集成测试 + `test_app_e2e.py` 整机测试（`e2e_support.py` 的 `Rig` 像用户一样用真 Qt 事件驱动真页面）；`app_support.make_core` 是真的自有循环接本机假 Responses 服务（`fake_responses.py`），`fake_devin.py` 是假的 `devin acp`；`conftest.py` 让每个测试的设置目录指向临时目录 |

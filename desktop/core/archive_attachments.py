@@ -11,7 +11,7 @@ import zlib
 from pathlib import PureWindowsPath
 from typing import BinaryIO
 
-from desktop.core.attachments import (
+from desktop.core.prompt.attachment import (
     MAX_TEXT_BYTES, MIB, Attachment, Rejection, decode_text, is_pdf, is_text_name, sniff_image, text_attachment,
 )
 

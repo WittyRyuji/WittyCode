@@ -41,7 +41,7 @@ PYTHON_VERSION = "3.11.9"
 EMBED_URL = f"https://www.python.org/ftp/python/{PYTHON_VERSION}/python-{PYTHON_VERSION}-embed-amd64.zip"
 EMBED_MD5 = "6d9aa08531d48fcc261ba667e2df17c4"
 """From https://www.python.org/downloads/release/python-3119/ (the embeddable package, 64-bit)."""
-RUNTIME_ROOTS = ("PySide6", "qasync")
+RUNTIME_ROOTS = ("PySide6", "qasync", "Pillow", "pypdf")
 PRUNED = ("PySide6/examples/", "PySide6/include/", "PySide6/glue/", "PySide6/scripts/", "PySide6/typesystems/")
 """Parts of the PySide6 wheels that only developers of PySide6 programs use."""
 QT_LICENSED_AS_LGPL = ("pyside6", "pyside6-addons", "pyside6-essentials", "pyside6-pdf", "pyside6-webengine", "shiboken6")

@@ -13,7 +13,7 @@ from typing import Any
 from desktop.app_core import AppCore
 from desktop.core.context_envelope import wrap
 from desktop.core.harness import official_skill
-from desktop.core.attachments import Attachment, Rejection, Thumbnail, image_attachment, pdf_attachment, sniff_image, text_attachment
+from desktop.core.prompt.attachment import Attachment, Thumbnail
 from desktop.core.files import FileProblem
 from desktop.setting.profile import AppSettings
 from workspace.project import Workspace, normalize_folder
@@ -84,22 +84,6 @@ class FakePlatform:
 
     def thumbnail(self, attachment: Attachment) -> Thumbnail | None:
         return Thumbnail("data:image/png;base64,AAAA", 4, 3) if attachment.kind == "image" else None
-
-    def load_bytes(self, name: str, data: bytes) -> Attachment | Rejection:
-        if not data:
-            return Rejection(name, "文件是空的。")
-        media = sniff_image(data)
-        if media:
-            return image_attachment(name, data, media)
-        if data.startswith(b"%PDF"):  # the words of a fake PDF follow "TEXT:"; none: a scan
-            return pdf_attachment(name, data, parsed_text=data.split(b"TEXT:", 1)[1].decode() if b"TEXT:" in data else "")
-        try:
-            return text_attachment(name, data.decode("utf-8"))
-        except UnicodeDecodeError:
-            return Rejection(name, "这是二进制文件。")
-
-    def load_path(self, path: str) -> Attachment | Rejection:
-        return self.load_bytes(Path(path).name, Path(path).read_bytes())
 
     def full_picture(self, attachment: Attachment) -> str | None:
         return "data:image/png;base64,FULL" if attachment.kind == "image" else None

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
-from desktop.core.attachments import image_attachment, pdf_attachment, text_attachment
+from desktop.core.prompt.attachment import image_attachment, pdf_attachment, text_attachment
 from desktop.core.elicit import DENY, OPEN
 from desktop.core.devin import controller as devin_controller
 from desktop.core.devin.controller import DevinController

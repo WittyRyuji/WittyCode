@@ -20,7 +20,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from desktop.core.attachments import is_system_reminder
+from desktop.core.prompt.attachment import is_system_reminder
 from desktop.core.context_envelope import strip as strip_context
 from desktop.core.importers.base import (
     LABELS,

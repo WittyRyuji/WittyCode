@@ -35,7 +35,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Protocol
 
-from desktop.core.attachments import (
+from desktop.core.prompt.attachment import (
     HARD_ATTACHMENTS,
     HARD_TOTAL_BYTES,
     SOFT_ATTACHMENTS,
@@ -45,6 +45,8 @@ from desktop.core.attachments import (
     Thumbnail,
     admit,
     describe_rejections,
+    load_bytes,
+    load_path,
     overage,
     too_many,
 )
@@ -216,10 +218,6 @@ class Platform(Protocol):
         ...
 
     def thumbnail(self, attachment: Attachment) -> Thumbnail | None: ...
-
-    def load_bytes(self, name: str, data: bytes) -> Attachment | Rejection: ...
-
-    def load_path(self, path: str) -> Attachment | Rejection: ...
 
     def full_picture(self, attachment: Attachment) -> str | None:
         """A ``data:`` URI of the whole picture, for the big view."""
@@ -3376,13 +3374,13 @@ class AppCore:
             except ValueError:
                 loaded.append(Rejection(str(item.get("name", "?")), "数据已损坏。"))
                 continue
-            loaded.append(await asyncio.to_thread(self.platform.load_bytes, str(item.get("name") or "粘贴的文件"), data))
+            loaded.append(await asyncio.to_thread(load_bytes, str(item.get("name") or "粘贴的文件"), data))
         return await self._admit(conv, loaded)
 
     async def _m_attachments_pick(self, params: dict[str, Any]) -> dict[str, Any]:
         conv = self._conversation(params["id"])
         paths = await self.platform.pick_files(conv.project)
-        loaded = [await asyncio.to_thread(self.platform.load_path, path) for path in paths]
+        loaded = [await asyncio.to_thread(load_path, path) for path in paths]
         return await self._admit(conv, loaded)
 
     async def _m_attachments_remove(self, params: dict[str, Any]) -> None:

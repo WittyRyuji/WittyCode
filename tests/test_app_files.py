@@ -10,7 +10,9 @@ import pytest
 from desktop.core import files as filetools
 from desktop.app_core import AppError
 from tests.app_support import ready_core
+from tests.fake_responses import call, say
 from tests.fakes import until
+from tests.test_app_core import last_turn, new_session
 
 
 def run(coro):
@@ -163,6 +165,36 @@ def test_a_text_file_still_comes_back_as_text(tmp_path):
         with pytest.raises(AppError):
             await core.call("files.page", {"id": cid, "path": "a.txt"})
         await core.shutdown()
+
+    run(scenario())
+
+
+def test_preview_and_upload_do_not_authorize_the_model_to_open_the_file(tmp_path):
+    """A user can share file bytes without authorizing direct model access to that path."""
+
+    async def scenario() -> None:
+        core, plan, events, platform, _ = await ready_core(tmp_path)
+        try:
+            cid = await new_session(core, events, tmp_path / "proj", autonomy="ask")
+            outside = tmp_path / "selected.txt"
+            outside.write_text("original selected text", encoding="utf-8")
+            shown = await core.call("files.read", {"id": cid, "path": str(outside)})
+            assert shown["text"] == "original selected text"
+            assert not core._by_cid[cid].drafts
+            platform.files = [str(outside)]
+            upload = await core.call("attachments.pick", {"id": cid})
+            (selected,) = upload["added"]
+            outside.write_text("new text not included in the upload", encoding="utf-8")
+
+            plan.script(call("read_file", {"file_path": str(outside)}, call_id="later"), say("done"))
+            await core.call("session.send", {"id": cid, "text": "Use these bytes", "attachmentIds": [selected["id"]]})
+            await until(lambda: any(item["patch"].get("mark") == "attention" for item in events.of("session")))
+            (prompt,) = last_turn(events)["prompts"]
+            assert (prompt["kind"], prompt["status"]) == ("permission", "pending")
+            assert "original selected text" in str(plan.requests[0]["input"])
+            assert "new text not included" not in str(plan.requests[0]["input"])
+        finally:
+            await core.shutdown()
 
     run(scenario())
 

@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import base64
 import os
+import subprocess
+import sys
+from io import BytesIO
 from pathlib import Path
 
 import pytest
+from PIL import Image
 from PySide6.QtCore import QMimeData, QUrl
 from PySide6.QtGui import QColor, QImage
 
-from desktop.core import attachments as core
-from desktop.core.attachments import (
+from desktop.core.prompt import attachment as core
+from desktop.core.prompt.attachment import (
     DEFAULT_PROMPT,
     HARD_ATTACHMENTS,
     HARD_TOTAL_BYTES,
@@ -66,18 +70,17 @@ def noise(width: int, height: int) -> QImage:
 
 def limit_pictures(monkeypatch, limit: int) -> None:
     """A small size limit for pictures, so that tests need no multi-megabyte files."""
-    monkeypatch.setattr(loading, "MAX_IMAGE_BYTES", limit)
-    monkeypatch.setattr(imaging, "MAX_IMAGE_BYTES", limit)
+    monkeypatch.setattr(core, "MAX_IMAGE_BYTES", limit)
 
 
 def loaded(path: Path) -> Attachment:
-    outcome = loading.load_path(path)
+    outcome = core.load_path(path)
     assert isinstance(outcome, Attachment), outcome
     return outcome
 
 
 def refused(path: Path) -> Rejection:
-    outcome = loading.load_path(path)
+    outcome = core.load_path(path)
     assert isinstance(outcome, Rejection), outcome
     return outcome
 
@@ -180,7 +183,7 @@ def test_a_legacy_encoded_text_file_is_read_with_a_note(tmp_path, monkeypatch):
     item = loaded(path)
     assert item.kind == TEXT and item.text == "你好，世界" and "GBK" in item.note.upper()
     # The same bytes under an unknown extension are not trusted to be text.
-    assert isinstance(loading.load_path(_copy(path, tmp_path / "notes.zzz")), Rejection)
+    assert isinstance(core.load_path(_copy(path, tmp_path / "notes.zzz")), Rejection)
 
 
 def _copy(source: Path, target: Path) -> Path:
@@ -202,7 +205,7 @@ def test_other_binary_files_are_refused_with_a_reason_and_their_path(tmp_path, n
     path.write_bytes(content)
     rejection = refused(path)
     assert rejection.name == name and rejection.path == str(path.absolute())
-    assert rejection.reason == loading.BINARY and "二进制" in rejection.reason
+    assert rejection.reason == core.BINARY and "二进制" in rejection.reason
 
 
 def test_folders_missing_and_empty_files_are_refused(tmp_path):
@@ -233,7 +236,7 @@ def test_an_oversize_pdf_is_refused_but_its_path_is_kept(tmp_path):
 def test_a_corrupt_picture_is_refused(tmp_path):
     path = tmp_path / "broken.png"
     path.write_bytes(PNG_MAGIC + b"this is not a png body")
-    assert refused(path).reason == loading.BROKEN_IMAGE
+    assert refused(path).reason == core.BROKEN_IMAGE
 
 
 # --------------------------------------------------------------------------- shrinking pictures
@@ -277,15 +280,21 @@ def test_a_picture_that_cannot_be_made_small_enough_is_refused(tmp_path, monkeyp
     assert "图片太大" in rejection.reason and rejection.path == str(path.absolute())
 
 
-def test_fit_image_prefers_lossless_and_only_then_jpeg():
-    small = sample_picture(width=80, height=60)
-    fitted = imaging.fit_image(small)
-    assert (fitted.media_type, fitted.compressed) == ("image/png", False)
-    grainy = noise(300, 300)
-    squeezed = imaging.fit_image(grainy, limit=60_000)
-    assert squeezed is not None and len(squeezed.data) <= 60_000 and squeezed.compressed
-    assert imaging.fit_image(grainy, limit=60_000, lossless=False).media_type == "image/jpeg"
-    assert imaging.fit_image(grainy, limit=10) is None
+def test_fit_image_prefers_lossless_and_only_then_jpeg(monkeypatch):
+    def pixels(image: QImage) -> Image.Image:
+        return Image.open(BytesIO(imaging.encode(image, "PNG")))
+
+    small = pixels(sample_picture(width=80, height=60))
+    fitted = core._fit_image(small, lossless=True)
+    assert fitted is not None and fitted[1:] == ("image/png", False)
+    grainy = pixels(noise(300, 300))
+    limit_pictures(monkeypatch, 60_000)
+    squeezed = core._fit_image(grainy, lossless=True)
+    assert squeezed is not None and len(squeezed[0]) <= 60_000 and squeezed[1:] == ("image/jpeg", True)
+    photo = core._fit_image(grainy, lossless=False)
+    assert photo is not None and photo[1] == "image/jpeg"
+    limit_pictures(monkeypatch, 10)
+    assert core._fit_image(grainy, lossless=True) is None
 
 
 def test_a_clipboard_picture_becomes_a_named_png():
@@ -361,7 +370,7 @@ def test_load_paths_does_not_even_open_files_beyond_the_room(tmp_path):
         path = tmp_path / f"f{number}.txt"
         path.write_text(f"file {number}")
         paths.append(path)
-    result = loading.load_paths(paths, room=3)
+    result = core.load_paths(paths, room=3)
     assert [item.name for item in result.attachments] == ["f0.txt", "f1.txt", "f2.txt"]
     assert [item.name for item in result.rejections] == ["f3.txt", "f4.txt"]
     assert all("最多附加" in item.reason and item.path for item in result.rejections)
@@ -469,9 +478,43 @@ def test_a_thumbnail_of_something_that_is_not_a_picture_is_none():
     assert imaging.thumbnail(b"not a picture") is None
 
 
+def test_release_copy_includes_both_attachment_parsers(tmp_path: Path) -> None:
+    """The package manifest and copy step must both include the parsers."""
+
+    from scripts import build_release
+
+    wanted = {"pillow", "pypdf"}
+    dists = [dist for dist in build_release.runtime_distributions()
+             if dist.metadata["Name"].lower() in wanted]
+    assert {dist.metadata["Name"].lower() for dist in dists} == wanted
+    build_release.copy_packages(dists, tmp_path)
+    assert (tmp_path / "PIL/Image.py").is_file()
+    assert (tmp_path / "pypdf/__init__.py").is_file()
+
+
+def test_attachment_admission_never_loads_a_window_host(tmp_path: Path) -> None:
+    """A clean Python process handles image and PDF admissions before Qt is imported."""
+
+    png = tmp_path / "upload.dat"
+    png.write_bytes(tiny_png())
+    pdf = tmp_path / "document.dat"
+    pdf.write_bytes(make_pdf(["Headless document"]))
+    script = (
+        "import sys\n"
+        "from desktop.core.prompt.attachment import load_path\n"
+        "assert load_path(sys.argv[1]).kind == 'image'\n"
+        "assert load_path(sys.argv[2]).parsed_text == 'Headless document'\n"
+        "assert not any(name.startswith('PySide6') for name in sys.modules)\n"
+    )
+    subprocess.run(
+        [sys.executable, "-B", "-c", script, str(png), str(pdf)],
+        cwd=Path(__file__).resolve().parents[1], check=True, timeout=20,
+    )
+
+
 def test_pdf_text_is_limited_and_unreadable_pdfs_give_none():
     long_pdf = make_pdf([f"line {number} " + "word " * 10 for number in range(40)])
-    text = imaging.pdf_text(long_pdf, limit=200)
-    assert text.endswith(imaging.TRUNCATED) and len(text) < 260
-    assert imaging.pdf_text(b"%PDF-1.4 garbage") is None
-    assert imaging.pdf_text(make_pdf([])) is None
+    text = core.pdf_text(long_pdf, limit=200)
+    assert text.endswith(core.TRUNCATED) and len(text) < 260
+    assert core.pdf_text(b"%PDF-1.4 garbage") is None
+    assert core.pdf_text(make_pdf([])) is None

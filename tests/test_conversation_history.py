@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from desktop.core.attachments import image_attachment
+from desktop.core.prompt.attachment import image_attachment
 from desktop.core.conversation_history import ConversationHistory, prepend
 from desktop.core.handoff import build_handoff
 from desktop.setting.profile import settings_from_dict, settings_to_dict

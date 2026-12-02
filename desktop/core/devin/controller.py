@@ -38,7 +38,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from desktop.core.attachments import DEFAULT_PROMPT, IMAGE, PDF, Attachment
+from desktop.core.prompt.attachment import DEFAULT_PROMPT, IMAGE, PDF, Attachment
 from desktop.core.elicit import plan_of, reply_for
 from desktop.core.engine_items import command_result
 from desktop.core.context import ContextState

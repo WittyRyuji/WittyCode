@@ -283,7 +283,7 @@ def test_returning_to_own_loop_releases_inactive_native_processes_but_retains_co
 
 
 def test_entering_fusion_from_native_engine_keeps_attachment_confirmation(tmp_path):
-    from desktop.core.attachments import text_attachment
+    from desktop.core.prompt.attachment import text_attachment
     from desktop.core.transcript import TurnStatus
     from tests.devin_support import make_engine
 

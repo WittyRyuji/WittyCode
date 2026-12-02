@@ -15,7 +15,7 @@ from collections.abc import Callable
 from typing import Any, Never
 
 from desktop.app_core import AppError
-from desktop.core.attachments import Attachment, Rejection, Thumbnail
+from desktop.core.prompt.attachment import Attachment, Thumbnail
 from desktop.core.files import InlineVideoSource
 from desktop.ui.service import Service
 
@@ -99,20 +99,6 @@ class ElectronPlatform:
         """Refuse manual resizing because Electron already owns native borders."""
 
         self.window_minimize()
-
-    def load_path(self, path: str) -> Attachment | Rejection:
-        """Read a picked file through the existing attachment admission rules."""
-
-        from desktop.ui.attachments import load_path
-
-        return load_path(path)
-
-    def load_bytes(self, name: str, data: bytes) -> Attachment | Rejection:
-        """Apply the same admission rules to renderer-supplied bytes."""
-
-        from desktop.ui.attachments import load_bytes
-
-        return load_bytes(name, data)
 
     def thumbnail(self, attachment: Attachment) -> Thumbnail | None:
         """Make a bounded thumbnail for an admitted image."""

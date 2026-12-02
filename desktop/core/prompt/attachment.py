@@ -1,26 +1,26 @@
-"""Attachments of a prompt: their shape and the limits.
-
-No Qt here. The UI turns what the user pasted, dropped or picked into ``Attachment`` values
-(``desktop.ui.attachments`` decodes and shrinks pictures and reads files); this module defines
-what an attachment is and which limits apply; each engine sends them its own way.
-
-Three kinds exist:
-
-- ``image``: PNG / JPEG / GIF / WebP bytes;
-- ``pdf``: the PDF bytes, plus the text extracted from it (every engine reads a PDF's words);
-- ``text``: the decoded text of a source or text file.
-"""
+# --------------------------------------------------------------------------
+# Info      :   Classify, normalize, and bound explicit message attachments.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-02
+# Guide     :   Call this for user-selected uploads, never for preview or tool authorization.
+# Version   :   0.1 dev
+# Changelog :   0.1 move attachment preparation into the headless prompt package
+# --------------------------------------------------------------------------
+"""User-selected image, PDF, and text attachments independent of window and tool access."""
 
 from __future__ import annotations
 
 import base64
 import codecs
 import locale
+import stat
 import struct
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, replace
-from pathlib import PurePath
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, field, replace
+from io import BytesIO
+from pathlib import Path, PurePath
 
+from PIL import Image, ImageOps
 
 from desktop.core.context_envelope import strip as strip_context
 
@@ -401,3 +401,241 @@ def is_system_reminder(text: str) -> bool:
     """A text block an agent added to a message by itself (``<system-reminder>``), not something the user wrote."""
     stripped = text.strip()
     return stripped.startswith("<system-reminder>") and stripped.endswith("</system-reminder>")
+
+
+PASTED_NAME = "粘贴的图片"
+COMPRESSED = "已压缩"
+BINARY = "这是二进制文件，不是图片、PDF 或文本，模型读不了它的内容。"
+BROKEN_IMAGE = "图片已损坏，或者格式无法识别。"
+TRUNCATED = "\n[…已截断]"
+MAX_SIDE = 2048
+PIXEL_LIMIT = 8000
+_MAX_IMAGE_PIXELS = PIXEL_LIMIT**2
+_MAX_PDF_PAGES = 512
+_FIRST_READ = max(MAX_TEXT_BYTES, MAX_PDF_BYTES) + 1
+_IMAGE_ERRORS = (OSError, ValueError, SyntaxError, Image.DecompressionBombError)
+
+
+@dataclass(slots=True)
+class Loaded:
+    """Collect accepted and refused entries without changing their order within each group."""
+
+    attachments: list[Attachment] = field(default_factory=list)
+    rejections: list[Rejection] = field(default_factory=list)
+
+    def add(self, outcome: Attachment | Rejection) -> None:
+        """Append one result to its corresponding group."""
+
+        if isinstance(outcome, Rejection):
+            self.rejections.append(outcome)
+        else:
+            self.attachments.append(outcome)
+
+
+def _encoded(image: Image.Image, format_name: str, **kwargs: int) -> bytes:
+    """Encode into memory without creating a file beside the original."""
+
+    output = BytesIO()
+    image.save(output, format_name, **kwargs)
+    return output.getvalue()
+
+
+def _fit_image(image: Image.Image, *, lossless: bool) -> tuple[bytes, str, bool] | None:
+    """Prefer lossless conversion, then reduce dimensions and JPEG quality as needed."""
+
+    image = ImageOps.exif_transpose(image)
+    image = image.convert("RGBA" if image.has_transparency_data else "RGB")
+    if lossless and max(image.size) <= PIXEL_LIMIT:
+        data = _encoded(image, "PNG")
+        if len(data) <= MAX_IMAGE_BYTES:
+            return data, "image/png", False
+    if max(image.size) > MAX_SIDE:
+        image.thumbnail((MAX_SIDE, MAX_SIDE), Image.Resampling.LANCZOS)
+        if lossless:
+            data = _encoded(image, "PNG")
+            if len(data) <= MAX_IMAGE_BYTES:
+                return data, "image/png", True
+    flat = Image.new("RGB", image.size, "white")
+    flat.paste(image, mask=image.getchannel("A") if image.mode == "RGBA" else None)
+    for quality in (90, 80, 70, 60, 50, 40):
+        data = _encoded(flat, "JPEG", quality=quality)
+        if len(data) <= MAX_IMAGE_BYTES:
+            return data, "image/jpeg", True
+    for side in (1536, 1024, 768, 512):
+        if max(flat.size) <= side:
+            continue
+        flat.thumbnail((side, side), Image.Resampling.LANCZOS)
+        data = _encoded(flat, "JPEG", quality=40)
+        if len(data) <= MAX_IMAGE_BYTES:
+            return data, "image/jpeg", True
+    return None
+
+
+def _may_be_picture(head: bytes) -> bool:
+    """Recognize a supported picture without reading the rest of an unrelated file."""
+
+    if head.startswith((b"BM", b"II*\0", b"MM\0*", b"\0\0\1\0")):
+        return True
+    try:
+        with Image.open(BytesIO(head)):
+            return True
+    except _IMAGE_ERRORS:
+        return False
+
+
+def _picture(name: str, where: str, data: bytes, media_type: str) -> Attachment | Rejection:
+    """Retain admissible native bytes; convert or shrink other recognized images."""
+
+    try:
+        with Image.open(BytesIO(data)) as image:
+            width, height = image.size
+            if not width or not height or width * height > _MAX_IMAGE_PIXELS:
+                return Rejection(name, BROKEN_IMAGE, where)
+            if media_type and max(image.size) <= PIXEL_LIMIT and len(data) <= MAX_IMAGE_BYTES:
+                image.verify()
+                return image_attachment(name, data, media_type, path=where)
+            fitted = _fit_image(image, lossless=media_type != "image/jpeg")
+    except _IMAGE_ERRORS:
+        return Rejection(name, BROKEN_IMAGE, where)
+    if fitted is None:
+        ceiling = MAX_IMAGE_BYTES // MIB
+        return Rejection(name, f"图片太大，压缩之后仍然超过 {ceiling} MB。", where)
+    payload, fitted_type, compressed = fitted
+    note = COMPRESSED if media_type or compressed else "已转为 PNG"
+    return image_attachment(name, payload, fitted_type, note=note, path=where)
+
+
+def pdf_text(data: bytes, *, limit: int = MAX_PARSED_PDF_CHARS) -> str | None:
+    """Extract a bounded text layer; scans, encrypted and damaged files keep only bytes."""
+
+    from pypdf import PdfReader
+
+    parts: list[str] = []
+    remaining = limit
+    truncated = False
+    try:
+        reader = PdfReader(BytesIO(data))
+        if reader.is_encrypted:
+            return None
+        for index, page in enumerate(reader.pages):
+            if index == _MAX_PDF_PAGES:
+                truncated = True
+                break
+            text = page.extract_text().replace("\r\n", "\n").replace("\r", "\n").strip()
+            if not text:
+                continue
+            if parts:
+                text = "\n\n" + text
+            if len(text) > remaining:
+                parts.append(text[:remaining])
+                truncated = True
+                break
+            parts.append(text)
+            remaining -= len(text)
+    except Exception:
+        # The upload can still carry the original even if its optional text layer cannot be parsed.
+        return None
+    return ("".join(parts) + (TRUNCATED if truncated else "")) if parts else None
+
+
+def _classify(
+    name: str, where: str, size: int, head: bytes, rest: Callable[[], bytes]
+) -> Attachment | Rejection:
+    """Use the same byte signatures and caps for disk and renderer input."""
+
+    from desktop.core import archive_attachments
+
+    def whole() -> bytes:
+        """Read at most the admitted size and reject files that grow or shrink while read."""
+
+        data = head if len(head) == size else head + rest()
+        if len(data) != size:
+            raise OSError("attachment size changed while reading")
+        return data
+
+    if is_pdf(head):
+        if size > MAX_PDF_BYTES:
+            reason = f"PDF 有 {format_size(size)}，超过 {MAX_PDF_BYTES // MIB} MB 的上限。"
+            return Rejection(name, reason, where)
+        data = whole()
+        return pdf_attachment(name, data, parsed_text=pdf_text(data), path=where)
+    if media_type := sniff_image(head):
+        return _picture(name, where, whole(), media_type)
+    if kind := archive_attachments.archive_kind(name):
+        if size > archive_attachments.MAX_SOURCE:
+            reason = f"压缩包超过 {archive_attachments.MAX_SOURCE // MIB} MB。"
+            return Rejection(name, reason, where)
+        return archive_attachments.unpack_text(name, where, kind, whole())
+    trusted = is_text_name(name)
+    text = decode_text(head, trusted=trusted, partial=len(head) < size) if trusted else None
+    if text is None and _may_be_picture(head):
+        picture = _picture(name, where, whole(), "")
+        if isinstance(picture, Attachment) or picture.reason != BROKEN_IMAGE:
+            return picture
+    if not trusted:
+        text = decode_text(head, partial=len(head) < size)
+    if text is None:
+        return Rejection(name, BINARY, where)
+    if size > MAX_TEXT_BYTES:
+        reason = f"文本文件有 {format_size(size)}，超过 {MAX_TEXT_BYTES // MIB} MB 的上限。"
+        return Rejection(name, reason, where)
+    if len(head) != size:
+        raise OSError("attachment size changed while reading")
+    content, encoding = text
+    note = "" if encoding in ("UTF-8", "UTF-16") else f"按 {encoding} 读取"
+    return text_attachment(name, content, note=note, path=where)
+
+
+def load_path(path: str | Path) -> Attachment | Rejection:
+    """Prepare a file explicitly selected by the user without granting tool access."""
+
+    file = Path(path)
+    where = str(file.absolute())
+    name = file.name or where
+    try:
+        info = file.stat()
+    except OSError:
+        return Rejection(name, "找不到这个文件，或者没有权限读取它。")
+    if stat.S_ISDIR(info.st_mode):
+        return Rejection(name, "这是文件夹，附件只能是文件。", where)
+    if not stat.S_ISREG(info.st_mode):
+        return Rejection(name, "这不是普通文件。", where)
+    size = info.st_size
+    if size == 0:
+        return Rejection(name, "文件是空的。")
+    if size > MAX_SOURCE_BYTES:
+        reason = f"文件太大（{format_size(size)}，上限 {MAX_SOURCE_BYTES // MIB} MB）。"
+        return Rejection(name, reason, where)
+    try:
+        with file.open("rb") as handle:
+            head = handle.read(min(size, _FIRST_READ))
+            return _classify(name, where, size, head, lambda: handle.read(size - len(head) + 1))
+    except OSError:
+        return Rejection(name, "读取文件失败（可能被其他程序占用，或没有权限）。", where)
+
+
+def load_bytes(name: str, data: bytes) -> Attachment | Rejection:
+    """Prepare uploaded bytes with no implied filesystem path."""
+
+    name = name.strip() or PASTED_NAME
+    size = len(data)
+    if size == 0:
+        return Rejection(name, "文件是空的。")
+    if size > MAX_SOURCE_BYTES:
+        reason = f"文件太大（{format_size(size)}，上限 {MAX_SOURCE_BYTES // MIB} MB）。"
+        return Rejection(name, reason)
+    return _classify(name, "", size, data[:_FIRST_READ], lambda: data[_FIRST_READ:])
+
+
+def load_paths(paths: Sequence[str | Path], *, room: int = HARD_ATTACHMENTS) -> Loaded:
+    """Open only explicitly selected files within the remaining per-message room."""
+
+    loaded = Loaded()
+    for index, path in enumerate(paths):
+        if index < max(room, 0):
+            loaded.add(load_path(path))
+        else:
+            file = Path(path)
+            where = str(file.absolute())
+            loaded.add(Rejection(file.name or where, f"一次最多附加 {HARD_ATTACHMENTS} 个文件。", where))
+    return loaded
