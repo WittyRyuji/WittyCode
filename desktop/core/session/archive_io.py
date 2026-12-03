@@ -36,6 +36,10 @@ class ArchiveIOError(OSError):
     """An archive path or write failed its checks."""
 
 
+class ArchiveDataError(ArchiveIOError, ValueError):
+    """Persisted data exceeds the archive format limits; retrying I/O will not repair it."""
+
+
 class PathRejected(ArchiveIOError, ValueError):
     """The path is not legal archive storage (link, reserved name, illegal segment, overlong)."""
 
@@ -168,7 +172,7 @@ def read_json(path: Path) -> Any:
     with path.open("rb") as stream:
         size = os.fstat(stream.fileno()).st_size
         if size > limit:
-            raise ArchiveIOError(f"Archive file is too large to load: {path}")
+            raise ArchiveDataError(f"Archive file is too large to load: {path}")
         data = stream.read(size + 1)
     if len(data) != size:
         raise ArchiveIOError(f"Archive file changed size while being read: {path}")
@@ -184,29 +188,35 @@ def read_lines(path: Path, *, limit: int = READ_LIMIT) -> list[bytes]:
             line = raw.rstrip(b"\r\n")
             total += len(line)
             if total > limit:
-                raise ArchiveIOError(f"Archive file is too large to load: {path}")
+                raise ArchiveDataError(f"Archive file is too large to load: {path}")
             lines.append(line)
     return lines
 
 
-def iter_lines(path: Path, *, line_limit: int = READ_LIMIT) -> Iterator[tuple[int, bytes]]:
+def iter_lines(path: Path, *, line_limit: int = READ_LIMIT, require_newline: bool = False) -> Iterator[tuple[int, bytes]]:
     """Each non-empty line of a log with its byte offset, one at a time: memory holds a line, never the file."""
     reject_link(path)
     offset = 0
     with path.open("rb") as stream:
         while raw := stream.readline(line_limit + 1):
             if len(raw) > line_limit:
-                raise ArchiveIOError(f"An archive line is too large to load: {path}")
+                raise ArchiveDataError(f"An archive line is too large to load: {path}")
+            if require_newline and not raw.endswith(b"\n"):
+                raise ValueError("The event log ends in an incomplete line.")
             if raw.strip():
                 yield offset, raw.rstrip(b"\r\n")
             offset += len(raw)
 
 
-def last_line(path: Path, *, window: int = 1 << 20) -> bytes:
+def last_line(path: Path, *, window: int = 1 << 20, require_newline: bool = False) -> bytes:
     """The last non-empty line of a log file, reading only the tail; the window widens until that line is whole."""
     reject_link(path)
     with path.open("rb") as stream:
         size = stream.seek(0, os.SEEK_END)
+        if size and require_newline:
+            stream.seek(-1, os.SEEK_END)
+            if stream.read(1) != b"\n":
+                raise ValueError("The event log ends in an incomplete line.")
         while True:
             start = max(0, size - window)
             stream.seek(start)

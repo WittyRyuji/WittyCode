@@ -265,6 +265,39 @@ def test_a_verified_migration_interrupted_mid_swap_finishes_on_the_next_open(
     assert reopened._log_ids() == binding._log_ids()
 
 
+def test_interrupted_swap_refuses_writes_and_verifies_already_installed_bytes(root, monkeypatch):
+    archive, binding, directory, original = _legacy_log(root)
+    _limit_volumes(monkeypatch)
+    staging = directory / archive_mod.REPACK
+    replace = archive_mod.os.replace
+
+    def fail_second(source, target):
+        if source == staging / "events.0002.jsonl":
+            raise PermissionError("temporary swap failure")
+        replace(source, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(archive_mod.os, "replace", fail_second)
+        failed = SessionArchive.open(root, archive.sid)
+    with pytest.raises(archive_mod.ArchiveUnavailable):
+        failed.append_event(binding.instance, {"text": "ambiguous"})
+    marker = staging / archive_mod.REPACK_DONE
+    assert marker.exists() and not (directory / "events.0000.jsonl").exists()
+    first = directory / "events.0001.jsonl"
+    installed = first.read_bytes()
+    first.write_bytes(installed.replace(b'"turn": 1', b'"turn": 9', 1))  # still valid JSON and identities
+    assert first.read_bytes() != installed
+    damaged = SessionArchive.open(root, archive.sid)
+    with pytest.raises(archive_mod.ArchiveCorruption):
+        damaged.append_event(binding.instance, {"text": "unverified"})
+    assert marker.exists() and (directory / archive_mod.LEGACY_LOG).read_bytes() == b"".join(original)
+    first.write_bytes(installed)
+    recovered = _reopen(root, archive.sid)
+    _assert_migrated(directory, original, 5)
+    recovered.sync(_items(21), _turns(0, 4, 8, 12, 16, 20))
+    assert len(recovered._log_ids()) == 21
+
+
 def test_an_unverified_staging_set_is_dropped_and_the_log_migrated_again(
         root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     archive, binding, directory, original = _legacy_log(root)
@@ -272,6 +305,35 @@ def test_an_unverified_staging_set_is_dropped_and_the_log_migrated_again(
     (directory / archive_mod.REPACK).mkdir()
     (directory / archive_mod.REPACK / "events.0001.jsonl").write_bytes(b'{"partial')
 
+    reopened = _reopen(root, archive.sid)
+    _assert_migrated(directory, original, 5)
+    assert reopened._log_ids() == binding._log_ids()
+
+
+@pytest.mark.parametrize("marker", [b"0", b"[]", b"65536", b"not json"])
+def test_invalid_verified_marker_never_prunes_a_live_volume(root, marker):
+    archive = SessionArchive.create(root)
+    binding = _binding(archive)
+    binding.sync(_items(2), [])
+    directory = archive.dir / "gpt" / binding.instance.iid
+    volume = directory / "events.0001.jsonl"
+    original = volume.read_bytes()
+    staging = directory / archive_mod.REPACK
+    staging.mkdir()
+    (staging / archive_mod.REPACK_DONE).write_bytes(marker)
+    failed = _reopen(root, archive.sid)
+    with pytest.raises(archive_mod.ArchiveCorruption):
+        failed.sync(_items(3), [])
+    assert volume.read_bytes() == original and (staging / archive_mod.REPACK_DONE).read_bytes() == marker
+
+
+def test_recovery_of_an_old_count_marker_also_enforces_the_actual_ceiling(root, monkeypatch):
+    archive, binding, directory, original = _legacy_log(root)
+    staging = directory / archive_mod.REPACK
+    staging.mkdir()
+    (staging / archive_mod.REPACK_DONE).write_bytes(b"1\n")
+    (staging / "events.0001.jsonl").write_bytes(b"".join(original))
+    _limit_volumes(monkeypatch)
     reopened = _reopen(root, archive.sid)
     _assert_migrated(directory, original, 5)
     assert reopened._log_ids() == binding._log_ids()
@@ -287,6 +349,11 @@ def test_a_migration_that_cannot_finish_leaves_the_log_as_it_was(
     assert (directory / archive_mod.LEGACY_LOG).read_bytes().splitlines(keepends=True) == original
     assert not (directory / archive_mod.REPACK).exists()
     assert reopened._log_ids() == binding._log_ids()
+    assert reopened.archive.events(binding.instance) == [json.loads(line) for line in original]
+    with pytest.raises(ArchiveError, match="no event-log volume left"):
+        reopened.archive.append_event(binding.instance, {"text": "must not land"})
+    assert not (directory / "events.0000.jsonl").exists()
+    assert not (directory / "events.0001.jsonl").exists()
 
 
 def test_an_event_whose_row_was_lost_is_reindexed(root: Path) -> None:
@@ -421,3 +488,71 @@ def test_opening_a_session_marks_an_unmarked_index_without_a_lookup(
         assert _user_version(root) == 0, "a failed rebuild stays unmarked and does not block the open"
     SessionArchive.open(root, archive.sid)
     assert _user_version(root) == 1
+
+
+def test_seal_is_charged_at_the_hard_boundary(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert archive_mod.VOLUME_SEAL == 32 * 1024**2 * 9 // 10
+    assert archive_mod.VOLUME_HARD == 64 * 1024**2
+    archive = SessionArchive.create(root)
+    instance = archive.enter("gpt", CONNECTION, NATIVE)
+    record = {"text": "a" * 200}
+    archive.append_event(instance, record)
+    directory = archive.dir / "gpt" / instance.iid
+    first = directory / "events.0001.jsonl"
+    # Two events fit exactly, but their seal does not. The second must roll mid-turn.
+    monkeypatch.setattr(archive_mod, "VOLUME_HARD", 2 * first.stat().st_size)
+    archive.append_event(instance, record)
+    archive.append_event(instance, record)
+    volumes = archive_mod._volumes(directory)
+    assert len(volumes) == 3 and all(path.stat().st_size <= archive_mod.VOLUME_HARD for path in volumes)
+    before = [path.read_bytes() for path in volumes]
+    with pytest.raises(ArchiveError, match="volume limit"):
+        archive.append_event(instance, {"text": "大" * archive_mod.VOLUME_HARD})
+    assert [path.read_bytes() for path in archive_mod._volumes(directory)] == before
+
+
+@pytest.mark.parametrize("damage", [b"[]\n", b"not json\n", b'{"id":"other","seq":2}\n', b'{"partial"'])
+def test_bad_records_gate_only_the_damaged_instance(root: Path, damage: bytes) -> None:
+    first = SessionArchive.create(root)
+    instance = first.enter("gpt", CONNECTION, NATIVE)
+    first.append_event(instance, {"text": "durable"})
+    other = first.enter("gpt", "conn-b", "other")
+    path = first.dir / "gpt" / instance.iid / "events.0001.jsonl"
+    data = path.read_bytes() + damage
+    path.write_bytes(data)
+    reopened = SessionArchive.open(root, first.sid)
+    with pytest.raises(archive_mod.ArchiveCorruption):
+        reopened.append_event(instance, {"text": "rejected"})
+    with pytest.raises(archive_mod.ArchiveCorruption):
+        reopened.prepare_dump(instance, [])
+    assert path.read_bytes() == data
+    assert reopened.append_event(other, {"text": "unaffected"})["seq"] == 1
+
+
+def test_transient_manifest_io_does_not_mark_the_root_index_ready(root: Path, monkeypatch) -> None:
+    archive = SessionArchive.create(root)
+    _binding(archive).sync(_items(2), [])
+    with io.Index(root / io.INDEX_NAME).write() as db:
+        db.execute("PRAGMA user_version = 0")
+    def interrupted(_path):
+        raise PermissionError("temporary read failure")
+    with monkeypatch.context() as patch:
+        patch.setattr(io, "read_json", interrupted)
+        with pytest.raises(archive_mod.ArchiveUnavailable):
+            archive_mod.resolve_local(root, CONNECTION, NATIVE)
+        assert _user_version(root) == 0
+    assert archive_mod.resolve_local(root, CONNECTION, NATIVE)["sid"] == archive.sid
+    assert _user_version(root) == 1
+
+
+def test_stale_checkpoint_binding_cannot_repeat_a_controller_position(root: Path) -> None:
+    archive = SessionArchive.create(root)
+    writer = _binding(archive)
+    stale = _reopen(root, archive.sid)
+    stale.sync([], [])
+    writer.sync(_items(1), [])
+    with pytest.raises(ArchiveError, match="Ambiguous"):
+        stale.sync(_items(2), [])
+    assert len(archive.events(writer.instance)) == 1
+    _reopen(root, archive.sid).sync(_items(2), [])
+    assert [row[0] for row in archive.source_events(NATIVE)] == [0, 1]

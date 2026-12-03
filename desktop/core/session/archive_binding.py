@@ -74,7 +74,7 @@ class ArchiveBinding:
         starts = [turn.start for turn in turns]
         for index in range(len(ids), len(items)):
             event = self.archive.append_event(self.instance, {'source': self.native_id, 'index': index,
-                'turn': bisect_right(starts, index), 'item': items[index]})
+                'turn': bisect_right(starts, index), 'item': items[index]}, check_position=True)
             ids.append(event['id'])
 
     def prepare(self, history: Sequence[dict], start: int, synthetic: int) -> PendingSnapshot:
