@@ -11,6 +11,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -179,6 +181,108 @@ def test_work_order_uses_only_trusted_write_paths(tmp_path: Path, grant: tuple[s
             assert "outside frozen" in outputs["outside"].lower()
             assert "read-only" in outputs["shell"].lower()
             assert len(fake.requests) == 4
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("unwritable", [False, True])
+def test_work_order_packets_use_exact_drive_keys_and_project_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, unwritable: bool,
+) -> None:
+    async def scenario() -> None:
+        async with _fusion(tmp_path, active=("brief", "drive")) as (main, fake):
+            rt = main._fusion
+            children: dict[str, HarnessSession] = {}
+            if unwritable:
+                put = rt._put_record
+
+                def refuse_report(kind: str, *args: Any) -> Any:
+                    if kind == "report":
+                        raise OSError("synthetic Drive outage")
+                    return put(kind, *args)
+
+                monkeypatch.setattr(rt, "_put_record", refuse_report)
+
+            class Policy(_Driver):
+                async def draft(self, goal: str, constraints: Any) -> object:
+                    return {"tasks": [{"id": name, "goal": goal, "paths": [name]}
+                                      for name in ("left", "right")]}
+
+            def formal(facts: ExecutionFacts, status: Status) -> Mapping[str, Any]:
+                assert facts.committed and status[0] == 0
+                return {"outcome": "completed", "reason": "The inspection settled",
+                        "usage": {"tokens": 150}, "checkpoint": "synthetic-checkpoint",
+                        "completed": [], "remaining": []}
+
+            async def prepare(
+                task: Mapping[str, Any], previous: Mapping[str, Any] | None,
+            ) -> PreparedOrder:
+                professor = "expert-" + task["paths"][0]
+                child = HarnessSession(main.manager, main.project, requested_model="gpt-6.1-sol",
+                                       _fusion_parent=main)
+                child.saved.origin = {
+                    "app": "fusion", "parent": main.session_id, "expert": professor,
+                }
+                main.manager.controllers.append(child)
+                await child.open_new()
+                await child._save_durable(required=True)
+                children[task["task_id"]] = child
+                return PreparedOrder(professor, child, task["goal"], formal)
+
+            api = FusionProtocol(JobStore(tmp_path / "jobs.sqlite"),
+                                 SessionDriver(Policy(), prepare=prepare),
+                                 owner=main.session_id, user_turn="first")
+            code, proposal = await api.plan_init("Inspect both sides")
+            assert code == 0
+            left, right = (task["task_id"] for task in proposal["tasks"])
+            wanted: list[str] = []
+            for task, lane in ((left, "left"), (right, "right")):
+                stale = main.project / lane / "stale.txt"
+                stale.parent.mkdir()
+                stale.write_text("prior", encoding="utf-8")
+                rt._put_record("artifact", f"work-order:{task}:stale", "Outdated", "Body",
+                               (f"{lane}/stale.txt",))
+                stale.write_text("changed", encoding="utf-8")
+                record = rt._put_record(
+                    "artifact", f"work-order:{task}:artifact", "Scoped evidence",
+                    "Body", (f"{lane}/item.txt",),
+                )
+                wanted.append(record.id)
+                rt._put_record("artifact", f"work-order:{task}:outside", "Wrong scope", "Body",
+                               ("common/item.txt",))
+                rt._put_record("artifact", f"note:{lane}", f"work-order:{task}:spoof", "Body",
+                               (f"{lane}/item.txt",))
+                _queue(api, task)
+                fake.script(say("Inspected."))
+                assert await api.task_push(task) == 0
+                await until(lambda: api.task_get_result(task, 0)[0] == 0)
+                prompt = str(fake.requests[-1]["input"])
+                match = re.search(r"o-[0-9a-f]{64}", prompt)
+                assert match is not None
+                evidence = json.loads(children[task]._outputs.read(match[0]))
+                assert evidence == [{"id": record.id, "summary": "Scoped evidence"}]
+            assert len(fake.requests) == len(set(wanted)) == 2
+            def report_keys() -> set[str]:
+                candidates = rt.drive.candidates(shared=False, retention=rt.retention())
+                return {entry.record.key for entry in candidates if entry.record.kind == "report"}
+
+            if unwritable:
+                await until(lambda: rt._drive_warned)
+                assert not report_keys() and not _get_plan(api, proposal["plan_id"])["held"]
+            else:
+                await until(lambda: len(report_keys()) == 2)
+                assert report_keys() == {
+                    f"work-order:{left}:report:0", f"work-order:{right}:report:0",
+                }
+                for entry in rt.drive.candidates(shared=False, retention=rt.retention()):
+                    if entry.record.kind == "report":
+                        body = json.loads(rt.drive.read(entry.record.pointers[0]))
+                        assert "checkpoint" not in body and "usage" not in body
+            for task in (left, right):
+                result = api.task_get_result(task, 0)[1]
+                assert result["outcome"] == "completed"
+                assert result["usage"] == {"tokens": 150}
+                assert result["checkpoint"] == "synthetic-checkpoint"
 
     asyncio.run(scenario())
 

@@ -453,7 +453,7 @@ def test_resume_rejects_stale_or_foreign_result_and_keeps_historical_turns(tmp_p
         assert await api.resume(1, a) == 0
         latest = capture(api, a)
         assert latest != first
-        assert record_result(api, latest, _formal("paused", checkpoint="invalid")) == 0
+        assert record_result(api, latest, _formal("paused", checkpoint="invalid")) == 1
         assert api.task_get_result(a, 0) == [0, paused]
         _error(api.task_budget(a, 0, paused), 409)
         _error(await api.resume(1, a), 409)

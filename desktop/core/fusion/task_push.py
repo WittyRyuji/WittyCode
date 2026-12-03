@@ -146,10 +146,10 @@ class Delivery:
         if started:
             api._notice("turn_started", current["plan"], ticket.task, run_turn)
 
-    def finish(self, facts: Mapping[str, Any]) -> None:
-        """Persist the outcome of this delivery without granting another attempt."""
+    def finish(self, facts: Mapping[str, Any]) -> int:
+        """Persist the outcome and return its turn without granting another attempt."""
 
-        record_result(self._api, self.ticket, facts)
+        return record_result(self._api, self.ticket, facts)
 
     def hold_unsettled(self) -> None:
         """Freeze new dispatch if an owned native attempt cannot provide its final record."""

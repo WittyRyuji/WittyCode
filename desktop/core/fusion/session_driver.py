@@ -17,12 +17,14 @@ from typing import TYPE_CHECKING, Any
 
 from desktop.core.fusion.authorize import resolve_write_paths
 from desktop.core.fusion.job_store import Binding, DomainError, Observation, Ticket, WorkPolicy
+from desktop.core.fusion.task_assemble import retain_work_order_report, with_work_order_drive
 from desktop.core.fusion.task_push import Delivery, StartRefused
 from desktop.core.harness.runtime import RunHandle, Status
 from desktop.core.hooks import PromptContext
 from desktop.core.session.state import PLAN, SessionState
 
 if TYPE_CHECKING:
+    from desktop.core.fusion.runtime import FusionRuntime
     from desktop.core.session.conversation import HarnessSession
     from desktop.core.session.turn_flow import ExecutionFacts
 
@@ -112,6 +114,16 @@ class SessionDriver:
         writes = resolve_write_paths(project, work.write_paths)
         if any(not any(path.is_relative_to(root) for root in proposed) for path in writes):
             raise StartRefused(409, "The authorized write paths exceed the proposed task scope")
+        paths = tuple(path.relative_to(project).as_posix() for path in proposed)
+        runtime = parent._fusion
+        task_id = delivery.ticket.task
+        packet = await with_work_order_drive(runtime, child, task_id, paths, work.packet)
+        if (
+            _main_for(delivery, work) is not parent or parent._fusion is not runtime
+            or resolve_write_paths(project, requested) != proposed
+            or resolve_write_paths(project, work.write_paths) != writes
+        ):
+            raise StartRefused(409, "The work-order binding changed while assembling its packet")
         binding = Binding(work.professor_id, child.session_id)
         budget = delivery.begin(binding, writes=writes)
         tools.permission_parent = parent_tools
@@ -119,7 +131,7 @@ class SessionDriver:
         tools.read_only_commands = True
         tools.runner_shell = False
         child._fusion_step_limit = budget.get("steps")
-        if not child.send_prompt(work.packet, packed_context=True, packed_hooks=PromptContext(),
+        if not child.send_prompt(packet, packed_context=True, packed_hooks=PromptContext(),
                                  on_provider_accept=lambda: delivery.accept(binding)):
             raise StartRefused(409, "The expert session did not submit the work-order prompt")
         handle = child.execution
@@ -127,7 +139,7 @@ class SessionDriver:
             raise DomainError(409, "The submitted expert did not expose its execution handle")
         deadline = asyncio.get_running_loop().time() + budget["seconds"]
         self._live[delivery.ticket] = _LiveOrder(binding, handle)
-        child._spawn(self._settle(delivery, work, handle, deadline))
+        child._spawn(self._settle(delivery, work, handle, deadline, runtime, paths))
         if not await handle.wait_for_acceptance():
             raise DomainError(409, "The expert ended without an authoritative start receipt")
         return binding
@@ -141,8 +153,10 @@ class SessionDriver:
             return Observation("running", live.binding)
         return Observation("unknown")
 
-    async def _settle(self, delivery: Delivery, work: PreparedOrder, handle: RunHandle[None],
-                      deadline: float) -> None:
+    async def _settle(
+        self, delivery: Delivery, work: PreparedOrder, handle: RunHandle[None],
+        deadline: float, runtime: FusionRuntime | None, paths: tuple[str, ...],
+    ) -> None:
         """Observe the exact attempt after its Session has settled; do not retry failures."""
 
         try:
@@ -154,7 +168,11 @@ class SessionDriver:
                 status = await handle.wait()
             if handle.accepted:
                 facts = work.session.execution_facts(handle)
-                delivery.finish(work.formal(facts, status))
+                report = work.formal(facts, status)
+                run_turn = delivery.finish(report)
+                await retain_work_order_report(
+                    runtime, delivery.ticket.task, run_turn, paths, report,
+                )
         except (Exception, asyncio.CancelledError):
             delivery.hold_unsettled()
             raise

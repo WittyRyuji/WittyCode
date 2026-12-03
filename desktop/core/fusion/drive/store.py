@@ -402,6 +402,7 @@ class Drive:
     def candidates(
         self, *, shared: bool, retention: Retention,
         fingerprint: Callable[[tuple[str, ...]], str] | None = None, include_map: bool = True,
+        key_prefix: str = "",
     ) -> list[Candidate]:
         """Return retained records, excluding map rows before computing any workspace stamps if requested."""
         now = self._clock()
@@ -411,7 +412,11 @@ class Drive:
             query = _SELECT + " WHERE status = 'active' AND kind <> 'trace' AND q >= 0"
             if not include_map:
                 query += " AND kind <> 'map'"
-            rows = db.execute(query).fetchall()
+            if key_prefix:
+                query += " AND substr(key, 1, ?) = ?"
+                rows = db.execute(query, (len(key_prefix), key_prefix)).fetchall()
+            else:
+                rows = db.execute(query).fetchall()
         result = []
         for row in rows:
             record = _record(row)

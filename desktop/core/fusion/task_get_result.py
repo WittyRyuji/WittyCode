@@ -99,11 +99,11 @@ def settle(db: sqlite3.Connection, ticket: Ticket, task: sqlite3.Row,
 
 
 def record_result(api: FusionProtocol, ticket: Ticket, facts: Mapping[str, Any]) -> int:
-    """Accept a terminal observation only from the internal execution adapter."""
+    """Commit a terminal observation and return its exact execution turn to the adapter."""
 
     with api.store.transaction(write=True) as db:
         task = task_of(db, api.owner, ticket.task)
         turn, changed = settle(db, ticket, task, facts)
     if changed:
         api._notice("turn_ended", task["plan"], ticket.task, turn)
-    return 0
+    return turn
