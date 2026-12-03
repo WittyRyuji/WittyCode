@@ -490,6 +490,55 @@ def test_opening_a_session_marks_an_unmarked_index_without_a_lookup(
     assert _user_version(root) == 1
 
 
+def test_checkpoint_rolls_at_production_byte_limits(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    archive = SessionArchive.create(root)
+    binding = _binding(archive)
+    directory = archive.dir / "gpt" / binding.instance.iid
+    first, second = directory / "events.0001.jsonl", directory / "events.0002.jsonl"
+    items, starts = [], [0]
+    block = "x" * (1024 * 1024)  # reused; neither filling nor measuring loads a whole volume
+
+    def append(text: str) -> None:
+        items.append({"text": text})
+        binding.sync(items, _turns(*starts))
+
+    def fill_to(path: Path, target: int) -> None:
+        while path.stat().st_size + 2 * len(block) < target:
+            append(block)
+        before = path.stat().st_size
+        append("")
+        size = path.stat().st_size
+        # Account for the real envelope, even if the next seq or item index gains a digit.
+        n = len(items)
+        envelope = size - before + len(str(n + 1)) - len(str(n - 1))
+        append("p" * (target - size - envelope))
+        assert path.stat().st_size == target
+
+    soft, hard = 32 * 1024**2 * 9 // 10, 64 * 1024**2
+    append("")
+    fill_to(first, soft - 1)
+    starts.append(len(items))
+    append("")  # a new turn starting one byte below the threshold still fits
+    append("")  # crossing the threshold does not split this turn
+    assert _names(directory) == [first.name] and first.stat().st_size >= soft
+    starts.append(len(items))
+    append("")
+    assert _names(directory) == [first.name, second.name]
+    seal = io.last_line(first)
+    assert json.loads(seal) == {"sealed": True, "last": len(items) - 1, "next": second.name}
+
+    # Both seals have a two-digit last seq and a four-digit successor. Reserve the
+    # observed seal plus its newline, then force a hard roll without changing turns.
+    fill_to(second, hard - len(seal) - 1)
+    append("")
+    assert second.stat().st_size == hard
+    assert json.loads(io.last_line(second))["last"] == len(items) - 1
+    assert _names(directory) == [first.name, second.name, "events.0003.jsonl"]
+    monkeypatch.setattr(archive_mod, "_manifest_names", _refuse)
+    monkeypatch.setattr(io, "iter_lines", _refuse)
+    assert _reopen(root, archive.sid)._log_ids() == binding._log_ids()
+
+
 def test_seal_is_charged_at_the_hard_boundary(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert archive_mod.VOLUME_SEAL == 32 * 1024**2 * 9 // 10
     assert archive_mod.VOLUME_HARD == 64 * 1024**2
