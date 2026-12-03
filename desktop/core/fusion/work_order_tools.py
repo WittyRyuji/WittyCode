@@ -1,0 +1,86 @@
+# --------------------------------------------------------------------------
+# Info      :   Expose the work-order signatures to model and native tool transports.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-03
+# Guide     :   Bind only public operations; never accept transport-supplied authority.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""Describe the V1.2 wire operations independently of the retired delegation schemas."""
+
+from __future__ import annotations
+
+import inspect
+from collections.abc import Awaitable, Mapping
+from copy import deepcopy
+from typing import Any
+
+from desktop.core.fusion.protocol import FusionProtocol, Receipt
+
+_ID = {"type": "string", "pattern": "^[A-Za-z0-9]{16}$"}
+_TASK = {"task_id": _ID}
+
+
+def _tool(
+    description: str, fields: dict[str, Any], required: tuple[str, ...],
+) -> dict[str, Any]:
+    """Keep optional fields genuinely omittable, including for Responses endpoints."""
+
+    return {
+        "description": description,
+        "parameters": {
+            "type": "object", "properties": fields, "required": list(required),
+            "additionalProperties": False,
+        },
+        "strict": False,
+    }
+
+
+_TOOLS = {
+    "plan_init": _tool(
+        "Propose a work-order plan, or amend one in this user turn. Does not authorize work.",
+        {"goal": {"type": "string"}, "constraints": {}, "plan_id": _ID}, ("goal",),
+    ),
+    "task_join": _tool("Queue a task without starting it.", _TASK, ("task_id",)),
+    "task_budget": _tool(
+        "Estimate remaining resources. For a repeat estimate pass the latest formal result.",
+        {**_TASK, "is_newrun": {"enum": [0, 1, False, True]},
+         "last_run_result": {"type": "object"}}, ("task_id", "is_newrun"),
+    ),
+    "task_push": _tool("Start the current authorized enqueue batch once.", _TASK, ("task_id",)),
+    "resume": _tool(
+        "Reconcile a plan (0) or continue a formally paused task (1).",
+        {"typeid": {"type": "integer", "enum": [0, 1]}, "id": _ID}, ("typeid", "id"),
+    ),
+    "task_get_result": _tool(
+        "Read the immutable result for an exact task turn. Never starts or resumes work.",
+        {**_TASK, "run_turn": {"type": "integer", "minimum": 0}}, ("task_id", "run_turn"),
+    ),
+}
+NAMES = frozenset(_TOOLS)
+
+
+def declarations() -> list[dict[str, Any]]:
+    """Return independent declarations for a single Main request."""
+
+    return [{"name": name, **deepcopy(schema)} for name, schema in _TOOLS.items()]
+
+
+async def _ready(value: Receipt) -> Receipt:
+    return value
+
+
+def dispatch(
+    api: FusionProtocol, name: str, arguments: Mapping[str, Any],
+) -> Awaitable[Receipt]:
+    """Capture the invocation now, before the transport can defer or await a reply."""
+
+    if name not in _TOOLS:
+        return _ready([400, "Unknown work-order operation"])
+    schema = _TOOLS[name]["parameters"]
+    if set(arguments) - schema["properties"].keys() or set(schema["required"]) - arguments.keys():
+        return _ready([400, f"Arguments do not match the {name} signature"])
+    # Never resolve an arbitrary model-supplied attribute on the protocol or its driver.
+    method = getattr(api, name)
+    receipt = method(**arguments)
+    return receipt if inspect.isawaitable(receipt) else _ready(receipt)

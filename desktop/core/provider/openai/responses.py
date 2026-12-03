@@ -38,13 +38,20 @@ NAMESPACE = "wittycode"
 # ---------------------------------------------------------------------- the request
 
 
-def function_tool(name: str, description: str, parameters: Mapping[str, Any]) -> dict[str, Any]:
-    return {"type": "function", "name": name, "description": description, "parameters": dict(parameters)}
+def function_tool(name: str, description: str, parameters: Mapping[str, Any], strict: bool | None = None) -> dict[str, Any]:
+    tool = {"type": "function", "name": name, "description": description, "parameters": dict(parameters)}
+    if strict is not None:
+        tool["strict"] = strict
+    return tool
 
 
 def declare_tools(tools: Sequence[Mapping[str, Any]], shape: Shape) -> list[dict[str, Any]]:
-    """``tools`` are ``{name, description, parameters}``; the request's ``tools`` array for them."""
-    functions = [function_tool(t["name"], t.get("description", ""), t.get("parameters") or {"type": "object", "properties": {}}) for t in tools]
+    """``tools`` are ``{name, description, parameters}`` and an optional ``strict``; the request's ``tools`` array for them.
+
+    ``strict`` is sent only when a tool sets it: strict normalization makes every property required.
+    """
+    functions = [function_tool(t["name"], t.get("description", ""), t.get("parameters") or {"type": "object", "properties": {}}, t.get("strict"))
+                 for t in tools]
     if shape.flat_tools or not functions:
         return functions
     return [{"type": "namespace", "name": NAMESPACE, "description": "Tools for working in the user's project.", "tools": functions}]
