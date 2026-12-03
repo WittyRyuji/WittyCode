@@ -111,10 +111,10 @@ def test_events_belong_to_their_own_session_and_instance(archive: SessionArchive
     peer = other.enter("gpt", "conn-b", "n-2")
     twin = other.append_event(peer, {"type": "user", "text": "other-session"})
 
-    path = archive.dir / "gpt" / instance.iid / "events.jsonl"
+    path = archive.dir / "gpt" / instance.iid / "events.0001.jsonl"
     assert json.loads(path.read_text(encoding="utf-8").strip())["text"] == "synthetic-question"
-    assert archive.locate(event["id"])["file"].endswith("events.jsonl")
-    assert other.locate(twin["id"])["file"].endswith("events.jsonl")
+    assert archive.locate(event["id"])["file"].endswith("events.0001.jsonl")
+    assert other.locate(twin["id"])["file"].endswith("events.0001.jsonl")
     # The other session's record is never locatable under this sid, even if ids looked alike.
     assert archive.locate(twin["id"]) is None
     # Resuming the instance appends to the same file with continuing sequence numbers.

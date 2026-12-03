@@ -284,7 +284,7 @@ def test_unmetered_data_is_never_deleted(root: Path):
     prepared = stage(archive, inst)
     archive.abort(prepared)
     assert not g1.exists(), "the registered eligible snapshot freed room for the write"
-    assert (root / plain.sid / "gpt" / pinst.iid / "events.jsonl").is_file(), \
+    assert (root / plain.sid / "gpt" / pinst.iid / "events.0001.jsonl").is_file(), \
         "nothing pre-meter or outside the ledger is ever touched"
 
 

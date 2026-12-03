@@ -52,7 +52,7 @@ def test_a_failed_checkpoint_restores_the_old_latest_and_locations(archive: Sess
     assert archive.latest() == (None, None)
     assert archive.manifest["generations"] == [] and archive.manifest["latest"] is None
     live = archive.locate(e1["id"])
-    assert live["generation"] is None and live["file"].endswith("events.jsonl")
+    assert live["generation"] is None and live["file"].endswith("events.0001.jsonl")
     # The file landed mid-fault is gone — not kept as the tip, not left blocking a retry.
     assert not list(_dumps(archive, instance).glob("g*.jsonl.gz"))
     reopened = SessionArchive.open(root, archive.sid)
@@ -91,7 +91,7 @@ def test_a_failed_checkpoint_keeps_earlier_generations_and_live_rows(archive: Se
     # Generation 1's ownership is untouched; only the failed commit's own writes went back.
     assert archive.locate(e1["id"])["generation"] == 1
     live = archive.locate(e2["id"])
-    assert live["generation"] is None and live["file"].endswith("events.jsonl")
+    assert live["generation"] is None and live["file"].endswith("events.0001.jsonl")
     assert not (_dumps(archive, instance) / "g000002.jsonl.gz").exists()
 
 

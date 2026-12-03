@@ -49,7 +49,7 @@ def manifest_bytes(root: Path, sid: str) -> int:
 
 
 def events_path(root: Path, archive: SessionArchive, instance) -> Path:
-    return root / archive.sid / instance.backend / instance.iid / "events.jsonl"
+    return root / archive.sid / instance.backend / instance.iid / "events.0001.jsonl"
 
 
 def bind(archive: SessionArchive, backend="gpt", connection="conn-a", native="native-1"):
@@ -325,7 +325,7 @@ def test_the_ledger_is_consistent_across_processes(root: Path):
                          capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
     sid = out.stdout.strip()
-    events = list((root / sid).glob("gpt/*/events.jsonl"))
+    events = list((root / sid).glob("gpt/*/events.0001.jsonl"))
     assert len(events) == 1
     meter = meter_for(root)
     assert meter.usage()["history"] == manifest_bytes(root, sid) + events[0].stat().st_size

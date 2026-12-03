@@ -7,22 +7,24 @@ Layout under an explicitly supplied root (``.../session``)::
     <sid>/manifest.json             bindings, timeline, current instance, committed generations, latest
     <sid>/turn-budget.json          the live user turn's recall ledger (survives switches and restarts)
     <sid>/output/o-<sha256>.txt     the session's single tool-output store (desktop.core.harness.outputs)
-    <sid>/<backend>/<iid>/events.jsonl, events.0001.jsonl …   the instance's event log, in volumes
+    <sid>/<backend>/<iid>/events.0001.jsonl, events.0002.jsonl …   the instance's event log, in volumes
     <sid>/<backend>/<iid>/dumps/gNNNNNN.jsonl.gz
 
 ``sid`` is a logical session (16 ``[A-Za-z0-9]``), ``iid`` a backend instance (8). External native ids are only
 stored in the identity mapping, never in paths. The index locates ``(sid, backend, iid)`` from
 ``(connection, native session id)`` and back, maps ``(sid, record id)`` to the generation/instance/file/line
 holding the original record, and maps each live event to its volume, byte range and controller item; it stores
-no message text and is rebuilt from manifests, event logs and committed dumps on demand.
+no message text and is rebuilt from manifests, event logs and committed dumps on demand. An index rebuilt from
+every manifest is marked ``PRAGMA user_version = _INDEX_COMPLETE`` (1), the same mark newgate uses; an unmarked
+index is rebuilt once before a miss counts.
 
-An event log is a run of volumes: ``events.jsonl`` (volume 0, also every log written before volumes existed),
-then ``events.<4 lowercase hex digits>.jsonl``. A volume that reached ``VOLUME_SEAL`` bytes still takes the rest
-of the turn being written — one turn stays in one volume — and ends with a seal line (no ``seq``) before the next
-turn opens the next volume; an event that would push it past ``VOLUME_HARD`` rolls at once. Reopening a session
-reads only the newest volume's tail and the index, never a whole log. A log written before volumes existed that
-is past ``VOLUME_HARD`` is migrated once on open: re-packed by the same rule into ``<iid>/repack/``, verified
-byte for byte, then swapped in; an interrupted swap is finished on the next open.
+An event log is a run of volumes numbered from ``events.0001.jsonl`` in 4 lowercase hex digits. A volume that
+reached ``VOLUME_SEAL`` bytes still takes the rest of the turn being written — one turn stays in one volume — and
+ends with a seal line (no ``seq``) before the next turn opens the next volume; an event that would push it past
+``VOLUME_HARD`` rolls at once. Reopening a session reads only the newest volume's tail and the index, never a whole
+log. A log in the unnumbered ``events.jsonl`` of earlier builds, or with a volume past ``VOLUME_HARD``, is migrated
+once on open: re-packed by the same rule into ``<iid>/repack/``, verified byte for byte, then swapped in; an
+interrupted swap is finished on the next open.
 
 A caller binds one runtime-authorized ``sid`` per archive. Only index recovery enumerates sibling manifests;
 all paths remain inside the archive root, and legacy session stores are never scanned.
@@ -61,7 +63,9 @@ SID = re.compile(rf"^[A-Za-z0-9]{{{SID_LEN}}}\Z")
 IID = re.compile(rf"^[A-Za-z0-9]{{{IID_LEN}}}\Z")
 BACKEND = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}\Z")
 GENERATION = re.compile(r"^g(\d{6,})\.jsonl\.gz\Z")
-VOLUME = re.compile(r"^events(?:\.([0-9a-f]{4}))?\.jsonl\Z")
+VOLUME = re.compile(r"^events\.((?!0000)[0-9a-f]{4})\.jsonl\Z")
+LEGACY_LOG = "events.jsonl"
+"""The single unnumbered log written before volumes: read as volume 0, migrated to numbered volumes on open."""
 VOLUME_BYTES = 32 * 1024 * 1024
 """An event-log volume's nominal size; from 90% of it the current turn is the last one the volume takes."""
 VOLUME_SEAL = VOLUME_BYTES * 9 // 10
@@ -75,6 +79,7 @@ MANIFEST_FORMAT = "wittycode-session-manifest/1"
 DUMP_FORMAT = "wittycode-session-dump/1"
 INDEX_NAME = io.INDEX_NAME
 _INDEX_COMPLETE = 1
+"""``PRAGMA user_version`` of an index rebuilt from every manifest; dev and newgate both mark it."""
 
 log = logging.getLogger(__name__)
 
@@ -171,21 +176,31 @@ class _Row:
 
 
 def _volume_name(number: int) -> str:
-    return "events.jsonl" if number == 0 else f"events.{number:04x}.jsonl"
+    return f"events.{number:04x}.jsonl"
+
+
+def _volume_number(path: Path) -> int:
+    """A volume's number; the unnumbered legacy log counts as 0, ahead of ``events.0001.jsonl``."""
+    match = VOLUME.fullmatch(path.name)
+    return int(match.group(1), 16) if match else 0
+
+
+def _log_files(directory: Path) -> list[Path]:
+    """Every real event-log file of an instance, the legacy name included, in no particular order."""
+    if not directory.is_dir():
+        return []
+    return [entry for entry in directory.iterdir()
+            if (entry.name == LEGACY_LOG or VOLUME.fullmatch(entry.name)) and entry.is_file() and not io.is_link(entry)]
 
 
 def _volumes(directory: Path) -> list[Path]:
-    """An instance's event-log volumes in order; a missing volume between two others is an error."""
-    found: dict[int, Path] = {}
-    if directory.is_dir():
-        for entry in directory.iterdir():
-            match = VOLUME.fullmatch(entry.name)
-            number = int(match.group(1) or "0", 16) if match else 0
-            if match and (number or match.group(1) is None) and entry.is_file() and not io.is_link(entry):
-                found[number] = entry
-    if sorted(found) != list(range(len(found))):
+    """An instance's event-log volumes in order from ``events.0001.jsonl``; a log from before volumes keeps its
+    unnumbered ``events.jsonl`` as volume 0 until it is migrated. A missing volume is an error."""
+    found = {_volume_number(path): path for path in _log_files(directory)}
+    first = 0 if 0 in found else 1
+    if sorted(found) != list(range(first, first + len(found))):
         raise ArchiveError(f"Instance {directory.name} is missing an event-log volume.")
-    return [found[number] for number in range(len(found))]
+    return [found[number] for number in sorted(found)]
 
 
 def _is_seal(record: Mapping) -> bool:
@@ -227,9 +242,13 @@ def _scan(directory: Path, sid: str, prefix: str) -> Iterator[_Row]:
                    record.get("source"), record.get("index"))
 
 
+def _outdated(paths: Iterable[Path]) -> bool:
+    """A log still named ``events.jsonl`` or holding a volume past what one read may load must be migrated."""
+    return any(path.name == LEGACY_LOG or _file_bytes(path) > VOLUME_HARD for path in paths)
+
+
 def _needs_repack(directory: Path) -> bool:
-    return (directory / REPACK).exists() or any(
-        VOLUME.fullmatch(path.name) and _file_bytes(path) > VOLUME_HARD for path in directory.glob("events*.jsonl"))
+    return (directory / REPACK).exists() or _outdated(_log_files(directory))
 
 
 def _sync_close(stream) -> None:
@@ -248,14 +267,13 @@ def _finish_repack(directory: Path) -> bool:
     if not marker.is_file():
         shutil.rmtree(staging)
         return False
-    count = int(marker.read_text(encoding="utf-8"))
-    for number in range(count):
+    last = int(marker.read_text(encoding="utf-8"))
+    for number in range(1, last + 1):
         staged = staging / _volume_name(number)
         if staged.is_file():
             os.replace(staged, directory / staged.name)
-    for path in directory.glob("events*.jsonl"):
-        match = VOLUME.fullmatch(path.name)
-        if match and int(match.group(1) or "0", 16) >= count:
+    for path in _log_files(directory):
+        if not 1 <= _volume_number(path) <= last:
             path.unlink()
     marker.unlink()
     staging.rmdir()
@@ -263,18 +281,19 @@ def _finish_repack(directory: Path) -> bool:
 
 
 def _repack(directory: Path, sid: str) -> bool:
-    """Re-pack a log holding a volume past ``VOLUME_HARD`` (written before volumes existed) by the append rule.
+    """Re-pack an outdated log (``events.jsonl`` from before volumes, or a volume past ``VOLUME_HARD``) into
+    volumes numbered from ``events.0001.jsonl`` by the append rule.
 
     Every event line is copied byte for byte into ``REPACK``; the copy is re-read and its digest compared
     before it is marked verified and swapped in, so the original stays until a complete, checked copy exists."""
     paths = _volumes(directory)
-    if not any(_file_bytes(path) > VOLUME_HARD for path in paths):
+    if not _outdated(paths):
         return False
     staging = directory / REPACK
     io.reject_link(staging)
     staging.mkdir()
-    original, number, size, seq, turn = hashlib.sha256(), 0, 0, 0, None
-    stream = (staging / _volume_name(0)).open("wb")
+    original, number, size, seq, turn = hashlib.sha256(), 1, 0, 0, None
+    stream = (staging / _volume_name(number)).open("wb")
     try:
         for _path, _offset, line, record in _records(paths, sid):
             data = line + b"\n"
@@ -295,7 +314,7 @@ def _repack(directory: Path, sid: str) -> bool:
         copy.update(line + b"\n")
     if copy.digest() != original.digest():
         raise ArchiveError(f"Instance {directory.name} could not be re-packed faithfully.")
-    io.atomic_write_text(staging / REPACK_DONE, f"{number + 1}\n")
+    io.atomic_write_text(staging / REPACK_DONE, f"{number}\n")
     return _finish_repack(directory)
 
 
@@ -535,14 +554,19 @@ def _rebuild_rows(db: sqlite3.Connection, root: Path, sids: Iterable[str] | None
             db.execute("DELETE FROM identities WHERE sid = ?", (sid,))
             db.execute("DELETE FROM locations WHERE sid = ?", (sid,))
             db.execute("DELETE FROM events WHERE sid = ?", (sid,))
-        manifest = read_manifest(root, sid)
-        for identity in manifest["identities"]:
-            db.execute(
-                "INSERT INTO identities (sid, backend, iid, connection, native_id) VALUES (?, ?, ?, ?, ?)",
-                (sid, identity["backend"], identity["iid"], identity["connection"], identity["native"]),
-            )
-        _index_events(db, root, sid, manifest)
-        _index_dumps(db, root, sid, manifest)
+        try:
+            manifest = read_manifest(root, sid)
+            for identity in manifest["identities"]:
+                db.execute(
+                    "INSERT INTO identities (sid, backend, iid, connection, native_id) VALUES (?, ?, ?, ?, ?)",
+                    (sid, identity["backend"], identity["iid"], identity["connection"], identity["native"]),
+                )
+            _index_events(db, root, sid, manifest)
+            _index_dumps(db, root, sid, manifest)
+        except (ArchiveError, ValueError):
+            # A damaged session must not blind every other one; opening it re-indexes its instances.
+            # An I/O failure still aborts, so the unready index is rebuilt again instead of trusted.
+            log.warning("Could not index session %s; its logs are re-read when it opens.", sid, exc_info=True)
         count += 1
     if sids is None:
         db.execute(f"PRAGMA user_version = {_INDEX_COMPLETE}")
@@ -700,9 +724,8 @@ class SessionArchive:
                 add(file, "history")
         for identity in self._manifest["identities"]:
             instance = self._instance_dir(identity["backend"], identity["iid"])
-            for volume in instance.glob("events*.jsonl"):
-                if VOLUME.fullmatch(volume.name):
-                    add(volume, "history")
+            for volume in _log_files(instance):
+                add(volume, "history")
             dumps = instance / "dumps"
             if dumps.is_dir():
                 for file in dumps.iterdir():
@@ -798,7 +821,7 @@ class SessionArchive:
         if volume is not None:
             return volume
         paths = _volumes(self._instance_dir(backend, iid))
-        volume = _Volume(max(len(paths) - 1, 0), 0, 0, None, False)
+        volume = _Volume(_volume_number(paths[-1]) if paths else 1, 0, 0, None, False)
         if paths:
             volume.size = _file_bytes(paths[-1])
             tail = io.last_line(paths[-1]) if volume.size else io.last_line(paths[-2]) if len(paths) > 1 else b""

@@ -62,7 +62,7 @@ def test_a_new_conversation_archives_its_log_and_moves_its_output_store(tmp_path
             manifest = manifest_of(tmp_path, sid)
             (identity,) = manifest["identities"]
             assert identity["backend"] == "gpt" and identity["connection"] == "gpt" and identity["native"] == controller.session_id
-            events = (archive_root(tmp_path) / sid / "gpt" / identity["iid"] / "events.jsonl").read_text(encoding="utf-8").strip().splitlines()
+            events = (archive_root(tmp_path) / sid / "gpt" / identity["iid"] / "events.0001.jsonl").read_text(encoding="utf-8").strip().splitlines()
             assert len(events) == len(controller.saved.items), "the whole durable log is mirrored"
             assert controller._outputs.root == archive_root(tmp_path) / sid / "output", "the session's output store lives in the archive"
             await engine.close_all()
