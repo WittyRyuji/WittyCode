@@ -7,14 +7,22 @@ Layout under an explicitly supplied root (``.../session``)::
     <sid>/manifest.json             bindings, timeline, current instance, committed generations, latest
     <sid>/turn-budget.json          the live user turn's recall ledger (survives switches and restarts)
     <sid>/output/o-<sha256>.txt     the session's single tool-output store (desktop.core.harness.outputs)
-    <sid>/<backend>/<iid>/events.jsonl
+    <sid>/<backend>/<iid>/events.jsonl, events.0001.jsonl …   the instance's event log, in volumes
     <sid>/<backend>/<iid>/dumps/gNNNNNN.jsonl.gz
 
 ``sid`` is a logical session (16 ``[A-Za-z0-9]``), ``iid`` a backend instance (8). External native ids are only
 stored in the identity mapping, never in paths. The index locates ``(sid, backend, iid)`` from
-``(connection, native session id)`` and back, and maps ``(sid, record id)`` to the generation/instance/file/line
-holding the original record; it stores no message text and is rebuilt from manifests, event logs and committed
-dumps on demand.
+``(connection, native session id)`` and back, maps ``(sid, record id)`` to the generation/instance/file/line
+holding the original record, and maps each live event to its volume, byte range and controller item; it stores
+no message text and is rebuilt from manifests, event logs and committed dumps on demand.
+
+An event log is a run of volumes: ``events.jsonl`` (volume 0, also every log written before volumes existed),
+then ``events.<4 lowercase hex digits>.jsonl``. A volume that reached ``VOLUME_SEAL`` bytes still takes the rest
+of the turn being written — one turn stays in one volume — and ends with a seal line (no ``seq``) before the next
+turn opens the next volume; an event that would push it past ``VOLUME_HARD`` rolls at once. Reopening a session
+reads only the newest volume's tail and the index, never a whole log. A log written before volumes existed that
+is past ``VOLUME_HARD`` is migrated once on open: re-packed by the same rule into ``<iid>/repack/``, verified
+byte for byte, then swapped in; an interrupted swap is finished on the next open.
 
 A caller binds one runtime-authorized ``sid`` per archive. Only index recovery enumerates sibling manifests;
 all paths remain inside the archive root, and legacy session stores are never scanned.
@@ -28,14 +36,17 @@ Pure: no Qt.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import logging
 import os
 import re
+import shutil
 import sqlite3
 import stat
 import threading
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -50,10 +61,22 @@ SID = re.compile(rf"^[A-Za-z0-9]{{{SID_LEN}}}\Z")
 IID = re.compile(rf"^[A-Za-z0-9]{{{IID_LEN}}}\Z")
 BACKEND = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}\Z")
 GENERATION = re.compile(r"^g(\d{6,})\.jsonl\.gz\Z")
+VOLUME = re.compile(r"^events(?:\.([0-9a-f]{4}))?\.jsonl\Z")
+VOLUME_BYTES = 32 * 1024 * 1024
+"""An event-log volume's nominal size; from 90% of it the current turn is the last one the volume takes."""
+VOLUME_SEAL = VOLUME_BYTES * 9 // 10
+VOLUME_HARD = io.READ_LIMIT
+"""No append may grow a volume past what one read may load; such an event rolls the volume mid-turn."""
+VOLUME_LAST = 0xFFFF
+REPACK = "repack"
+"""Staging directory, inside an instance, for a log being re-packed into volumes; ``REPACK_DONE`` marks it verified."""
+REPACK_DONE = "complete"
 MANIFEST_FORMAT = "wittycode-session-manifest/1"
 DUMP_FORMAT = "wittycode-session-dump/1"
 INDEX_NAME = io.INDEX_NAME
 _INDEX_COMPLETE = 1
+
+log = logging.getLogger(__name__)
 
 
 class ArchiveError(RuntimeError):
@@ -111,6 +134,183 @@ def _rollback_append(path: Path, old_size: int, data: bytes) -> None:
             os.truncate(path, old_size)
     except OSError:
         pass  # left bytes stay on disk; the next reconcile re-syncs the ledger
+
+
+def _append(path: Path, data: bytes) -> None:
+    """Append to a log; a failed append is truncated back to the size the log had before."""
+    old_size = _file_bytes(path)
+    try:
+        io.append_bytes(path, data)
+    except OSError:
+        _rollback_append(path, old_size, data)
+        raise
+
+
+@dataclass(slots=True)
+class _Volume:
+    """The writable end of one instance's event log: its newest volume and the last event appended."""
+
+    number: int
+    size: int
+    last: int
+    turn: Any
+    sealed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _Row:
+    """One live event's index entry: where its line lies and which controller item it records, never its body."""
+
+    file: str
+    offset: int
+    length: int
+    record_id: str
+    seq: int
+    source: Any
+    index: Any
+
+
+def _volume_name(number: int) -> str:
+    return "events.jsonl" if number == 0 else f"events.{number:04x}.jsonl"
+
+
+def _volumes(directory: Path) -> list[Path]:
+    """An instance's event-log volumes in order; a missing volume between two others is an error."""
+    found: dict[int, Path] = {}
+    if directory.is_dir():
+        for entry in directory.iterdir():
+            match = VOLUME.fullmatch(entry.name)
+            number = int(match.group(1) or "0", 16) if match else 0
+            if match and (number or match.group(1) is None) and entry.is_file() and not io.is_link(entry):
+                found[number] = entry
+    if sorted(found) != list(range(len(found))):
+        raise ArchiveError(f"Instance {directory.name} is missing an event-log volume.")
+    return [found[number] for number in range(len(found))]
+
+
+def _is_seal(record: Mapping) -> bool:
+    return record.get("sealed") is True and "seq" not in record
+
+
+def _seal_line(volume: _Volume) -> bytes:
+    """The tag closing a full volume. It carries no ``seq``, so a build that predates volumes refuses to append."""
+    tag = {"sealed": True, "last": volume.last, "next": _volume_name(volume.number + 1)}
+    return json.dumps(tag).encode("utf-8") + b"\n"
+
+
+def _rolls(size: int, incoming: int, turn: Any, last_turn: Any) -> bool:
+    """Whether the next event opens a new volume: never from an empty one; past ``VOLUME_SEAL`` only when a
+    new turn starts; always before the volume would grow past ``VOLUME_HARD``."""
+    return size > 0 and (size + incoming > VOLUME_HARD or size >= VOLUME_SEAL and turn != last_turn)
+
+
+def _records(paths: Iterable[Path], sid: str) -> Iterator[tuple[Path, int, bytes, dict]]:
+    """``(volume, offset, line, event)`` across volumes, one line in memory at a time, checked to be gap-free."""
+    seq = 0
+    for path in paths:
+        for offset, line in io.iter_lines(path):
+            record = json.loads(line)
+            if _is_seal(record):
+                continue
+            if not isinstance(record.get("id"), str) or not isinstance(record.get("seq"), int):
+                raise ArchiveError(f"Session {sid} has a malformed event; the index cannot be rebuilt over it.")
+            if record["seq"] != seq + 1:
+                raise ArchiveError("The session archive has a gap in its event log.")
+            seq = record["seq"]
+            yield path, offset, line, record
+
+
+def _scan(directory: Path, sid: str, prefix: str) -> Iterator[_Row]:
+    """An instance's index rows in event order, read from its volumes a line at a time."""
+    for path, offset, line, record in _records(_volumes(directory), sid):
+        yield _Row(f"{prefix}/{path.name}", offset, len(line), record["id"], record["seq"],
+                   record.get("source"), record.get("index"))
+
+
+def _needs_repack(directory: Path) -> bool:
+    return (directory / REPACK).exists() or any(
+        VOLUME.fullmatch(path.name) and _file_bytes(path) > VOLUME_HARD for path in directory.glob("events*.jsonl"))
+
+
+def _sync_close(stream) -> None:
+    if not stream.closed:
+        stream.flush()
+        os.fsync(stream.fileno())
+        stream.close()
+
+
+def _finish_repack(directory: Path) -> bool:
+    """Swap a verified re-packed log into place, also after an interruption; drop a staging set never verified."""
+    staging = directory / REPACK
+    if not staging.is_dir() or io.is_link(staging):
+        return False
+    marker = staging / REPACK_DONE
+    if not marker.is_file():
+        shutil.rmtree(staging)
+        return False
+    count = int(marker.read_text(encoding="utf-8"))
+    for number in range(count):
+        staged = staging / _volume_name(number)
+        if staged.is_file():
+            os.replace(staged, directory / staged.name)
+    for path in directory.glob("events*.jsonl"):
+        match = VOLUME.fullmatch(path.name)
+        if match and int(match.group(1) or "0", 16) >= count:
+            path.unlink()
+    marker.unlink()
+    staging.rmdir()
+    return True
+
+
+def _repack(directory: Path, sid: str) -> bool:
+    """Re-pack a log holding a volume past ``VOLUME_HARD`` (written before volumes existed) by the append rule.
+
+    Every event line is copied byte for byte into ``REPACK``; the copy is re-read and its digest compared
+    before it is marked verified and swapped in, so the original stays until a complete, checked copy exists."""
+    paths = _volumes(directory)
+    if not any(_file_bytes(path) > VOLUME_HARD for path in paths):
+        return False
+    staging = directory / REPACK
+    io.reject_link(staging)
+    staging.mkdir()
+    original, number, size, seq, turn = hashlib.sha256(), 0, 0, 0, None
+    stream = (staging / _volume_name(0)).open("wb")
+    try:
+        for _path, _offset, line, record in _records(paths, sid):
+            data = line + b"\n"
+            if _rolls(size, len(data), record.get("turn"), turn):
+                if number >= VOLUME_LAST:
+                    raise ArchiveError(f"Instance {directory.name} has no event-log volume left.")
+                stream.write(_seal_line(_Volume(number, size, seq, turn, False)))
+                _sync_close(stream)
+                number, size = number + 1, 0
+                stream = (staging / _volume_name(number)).open("wb")
+            stream.write(data)
+            original.update(data)
+            size, seq, turn = size + len(data), record["seq"], record.get("turn")
+    finally:
+        _sync_close(stream)
+    copy = hashlib.sha256()
+    for _path, _offset, line, _record in _records(_volumes(staging), sid):
+        copy.update(line + b"\n")
+    if copy.digest() != original.digest():
+        raise ArchiveError(f"Instance {directory.name} could not be re-packed faithfully.")
+    io.atomic_write_text(staging / REPACK_DONE, f"{number + 1}\n")
+    return _finish_repack(directory)
+
+
+def _index_event(db, sid: str, backend: str, iid: str, row: _Row, *, keep: bool = False) -> None:
+    """Index one live event. ``keep`` leaves an existing location alone: it may already name the dump that
+    evicted the event."""
+    db.execute(
+        f"INSERT OR {'IGNORE' if keep else 'REPLACE'} INTO locations"
+        " (sid, record_id, generation, backend, iid, file, pos) VALUES (?, ?, NULL, ?, ?, ?, ?)",
+        (sid, row.record_id, backend, iid, row.file, row.seq))
+    db.execute(
+        "INSERT OR REPLACE INTO events (sid, backend, iid, seq, record_id, source, item_index, file,"
+        " byte_offset, byte_length) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (sid, backend, iid, row.seq, row.record_id, row.source if isinstance(row.source, str) else None,
+         row.index if isinstance(row.index, int) else None, row.file, row.offset, row.length))
 
 
 def _index(root: Path) -> io.Index:
@@ -280,20 +480,9 @@ def resolve_native(root: Path, sid: str, backend: str, iid: str) -> dict | None:
 def _index_events(db, root: Path, sid: str, manifest: Mapping) -> None:
     """Every event of every bound instance is locatable by ``(sid, event id)`` at its live position."""
     for identity in manifest["identities"]:
-        events = root / sid / identity["backend"] / identity["iid"] / "events.jsonl"
-        if not events.is_file() or io.is_link(events):
-            continue
-        relative = f"{identity['backend']}/{identity['iid']}/events.jsonl"
-        for line in io.read_lines(events):
-            if not line.strip():
-                continue
-            record = json.loads(line)
-            if not isinstance(record.get("id"), str) or not isinstance(record.get("seq"), int):
-                raise ArchiveError(f"Session {sid} has a malformed event; the index cannot be rebuilt over it.")
-            db.execute(
-                "INSERT OR REPLACE INTO locations (sid, record_id, generation, backend, iid, file, pos)"
-                " VALUES (?, ?, NULL, ?, ?, ?, ?)",
-                (sid, record["id"], identity["backend"], identity["iid"], relative, record["seq"]))
+        backend, iid = identity["backend"], identity["iid"]
+        for row in _scan(root / sid / backend / iid, sid, f"{backend}/{iid}"):
+            _index_event(db, sid, backend, iid, row)
 
 
 def _index_dumps(db, root: Path, sid: str, manifest: Mapping) -> None:
@@ -333,6 +522,7 @@ def _rebuild_rows(db: sqlite3.Connection, root: Path, sids: Iterable[str] | None
     if sids is None:
         db.execute("DELETE FROM identities")
         db.execute("DELETE FROM locations")
+        db.execute("DELETE FROM events")
         sids_to_rebuild = _manifest_names(root)
     else:
         sids_to_rebuild = sids
@@ -344,6 +534,7 @@ def _rebuild_rows(db: sqlite3.Connection, root: Path, sids: Iterable[str] | None
         if sids is not None:
             db.execute("DELETE FROM identities WHERE sid = ?", (sid,))
             db.execute("DELETE FROM locations WHERE sid = ?", (sid,))
+            db.execute("DELETE FROM events WHERE sid = ?", (sid,))
         manifest = read_manifest(root, sid)
         for identity in manifest["identities"]:
             db.execute(
@@ -380,7 +571,7 @@ class SessionArchive:
         self._clock = clock
         self._meter = meter
         self._lock = threading.Lock()
-        self._seqs: dict[str, int] = {}
+        self._volumes: dict[tuple[str, str], _Volume] = {}
         self._staged: set[PreparedDump] = set()
 
     # ---- construction -----------------------------------------------------
@@ -431,6 +622,7 @@ class SessionArchive:
         stat list that also adopts sessions written before metering reached them."""
         manifest = read_manifest(Path(root), sid)
         archive = cls(Path(root), sid, manifest, clock=clock, meter=meter)
+        archive._repack_instances()
         if meter is not None:
             with meter.txn() as tx:
                 archive._reconcile_meter(tx)
@@ -508,7 +700,9 @@ class SessionArchive:
                 add(file, "history")
         for identity in self._manifest["identities"]:
             instance = self._instance_dir(identity["backend"], identity["iid"])
-            add(instance / "events.jsonl", "history")
+            for volume in instance.glob("events*.jsonl"):
+                if VOLUME.fullmatch(volume.name):
+                    add(volume, "history")
             dumps = instance / "dumps"
             if dumps.is_dir():
                 for file in dumps.iterdir():
@@ -598,74 +792,145 @@ class SessionArchive:
 
     # ---- events -------------------------------------------------------------
 
-    def _next_seq(self, instance: Instance) -> int:
-        cached = self._seqs.get(instance.iid)
-        if cached is not None:
-            return cached
-        events = self._instance_dir(instance.backend, instance.iid) / "events.jsonl"
-        seq = 0
-        if events.is_file():
-            tail = io.last_line(events)
-            if tail:
-                record = json.loads(tail)
-                if not isinstance(record.get("seq"), int):
-                    raise ArchiveError(f"Instance {instance.iid} has a malformed event log.")
-                seq = record["seq"]
-        self._seqs[instance.iid] = seq
-        return seq
+    def _volume(self, backend: str, iid: str) -> _Volume:
+        """The instance's newest volume and last event, read from the log's tail once and then kept."""
+        volume = self._volumes.get((backend, iid))
+        if volume is not None:
+            return volume
+        paths = _volumes(self._instance_dir(backend, iid))
+        volume = _Volume(max(len(paths) - 1, 0), 0, 0, None, False)
+        if paths:
+            volume.size = _file_bytes(paths[-1])
+            tail = io.last_line(paths[-1]) if volume.size else io.last_line(paths[-2]) if len(paths) > 1 else b""
+            record = json.loads(tail) if tail else {}
+            if _is_seal(record) and isinstance(record.get("last"), int):
+                volume.last, volume.sealed = record["last"], volume.size > 0
+            elif volume.size and isinstance(record.get("seq"), int):
+                volume.last, volume.turn = record["seq"], record.get("turn")
+            elif tail:
+                raise ArchiveError(f"Instance {iid} has a malformed event log.")
+        self._volumes[(backend, iid)] = volume
+        return volume
 
     def append_event(self, instance: Instance, record: Mapping[str, Any]) -> dict:
         """Append one event to the instance's log with a stable ``e-<iid>-<seq>`` id and its session order;
-        resuming an instance continues the same file. A copy with the assigned ids is returned.
+        resuming an instance continues the same log. A copy with the assigned ids is returned.
 
-        With a meter the capacity check, the append, the ledger credit and the index row share one
-        serialized window: a refused write appends nothing, and a failed append is truncated back
-        to the size the log had before."""
+        A volume past ``VOLUME_SEAL`` takes the rest of its turn; the next turn, or an event that would grow
+        it past ``VOLUME_HARD``, seals it and goes to the next volume. With a meter the capacity check, the
+        appends, the ledger credit and the index rows share one serialized window: a refused write appends
+        nothing, and a failed append is truncated back to the size the log had before."""
         self._check_instance(instance)
         event = dict(record)
         with self._lock:
-            seq = self._next_seq(instance) + 1
+            volume = self._volume(instance.backend, instance.iid)
+            seq = volume.last + 1
             event["id"] = f"e-{instance.iid}-{seq:06d}"
             event["seq"] = seq
             event.setdefault("turn", 0)
-            path = self._instance_dir(instance.backend, instance.iid) / "events.jsonl"
-            line = json.dumps(event, ensure_ascii=False)
+            data = json.dumps(event, ensure_ascii=False).encode("utf-8") + b"\n"
+            roll = volume.sealed or _rolls(volume.size, len(data), event["turn"], volume.turn)
+            if roll and volume.number >= VOLUME_LAST:
+                raise ArchiveError(f"Instance {instance.iid} has no event-log volume left.")
+            seal = _seal_line(volume) if roll and not volume.sealed else b""
             if self._meter is None:
                 with _index(self._root).write() as db:
-                    io.append_line(path, line)
-                    db.execute(
-                        "INSERT OR REPLACE INTO locations (sid, record_id, generation, backend, iid, file, pos)"
-                        " VALUES (?, ?, NULL, ?, ?, ?, ?)",
-                        (self.sid, event["id"], instance.backend, instance.iid,
-                         f"{instance.backend}/{instance.iid}/events.jsonl", seq))
-                self._seqs[instance.iid] = seq
+                    self._write_event(instance, volume, roll, seal, event, data, db, None)
             else:
-                data = line.encode("utf-8") + b"\n"
-                old_size = _file_bytes(path)
                 with self._meter.txn() as tx:
-                    tx.check("history", len(data))
-                    try:
-                        io.append_line(path, line)
-                    except OSError:
-                        _rollback_append(path, old_size, data)
-                        raise
-                    self._seqs[instance.iid] = seq
-                    tx.record(f"{self.sid}/{instance.backend}/{instance.iid}/events.jsonl",
-                              "history", _file_bytes(path))
-                    tx.db.execute(
-                        "INSERT OR REPLACE INTO locations (sid, record_id, generation, backend, iid, file, pos)"
-                        " VALUES (?, ?, NULL, ?, ?, ?, ?)",
-                        (self.sid, event["id"], instance.backend, instance.iid,
-                         f"{instance.backend}/{instance.iid}/events.jsonl", seq))
+                    tx.check("history", len(seal) + len(data))
+                    self._write_event(instance, volume, roll, seal, event, data, tx.db, tx)
             return event
 
+    def _write_event(self, instance: Instance, volume: _Volume, roll: bool, seal: bytes, event: dict,
+                     data: bytes, db: sqlite3.Connection, tx: storage_meter.MeterTxn | None) -> None:
+        """Inside the index writer transaction ``db``: seal and roll the volume when asked, append the event,
+        then credit and index what landed."""
+        directory = self._instance_dir(instance.backend, instance.iid)
+        prefix = f"{self.sid}/{instance.backend}/{instance.iid}"
+        if seal:
+            full = directory / _volume_name(volume.number)
+            _append(full, seal)
+            volume.sealed = True
+            if tx is not None:
+                tx.record(f"{prefix}/{full.name}", "history", _file_bytes(full))
+        if roll:
+            volume = _Volume(volume.number + 1, 0, volume.last, None, False)
+            self._volumes[(instance.backend, instance.iid)] = volume
+        path = directory / _volume_name(volume.number)
+        offset = _file_bytes(path)
+        _append(path, data)
+        volume.size, volume.last, volume.turn = offset + len(data), event["seq"], event["turn"]
+        row = _Row(f"{instance.backend}/{instance.iid}/{path.name}", offset, len(data) - 1, event["id"],
+                   event["seq"], event.get("source"), event.get("index"))
+        if tx is not None:
+            tx.record(f"{prefix}/{path.name}", "history", _file_bytes(path))
+        _index_event(db, self.sid, instance.backend, instance.iid, row)
+
     def events(self, instance: Instance) -> list[dict]:
-        """This instance's own events in session order; another session's log is never opened."""
+        """This instance's own events in session order across its volumes; another session's log is never opened."""
         self._check_instance(instance)
-        path = self._instance_dir(instance.backend, instance.iid) / "events.jsonl"
-        if not path.is_file():
-            return []
-        return [json.loads(line) for line in io.read_lines(path) if line.strip()]
+        records = (json.loads(line) for path in _volumes(self._instance_dir(instance.backend, instance.iid))
+                   for line in io.read_lines(path) if line.strip())
+        return [record for record in records if not _is_seal(record)]
+
+    def source_events(self, source: str) -> list[tuple[Any, str]]:
+        """``(item index, event id)`` of every event one controller archived in this session, by item index.
+
+        Answered by the index. An instance whose rows do not match its log's tail (written by an older build,
+        a crash between an append and its row, the first open after an upgrade) is re-indexed first, reading
+        its volumes a line at a time: no log is ever loaded whole for this."""
+        with self._lock:
+            for identity in self._manifest["identities"]:
+                self._reindex_if_stale(identity["backend"], identity["iid"])
+            rows = _index(self._root).query(
+                "SELECT item_index, record_id FROM events WHERE sid = ? AND source = ? ORDER BY item_index, seq",
+                (self.sid, source))
+        return [(row["item_index"], row["record_id"]) for row in rows]
+
+    def _reindex_if_stale(self, backend: str, iid: str) -> None:
+        last = self._volume(backend, iid).last
+        index = _index(self._root)
+        (held,) = index.query(
+            "SELECT COUNT(*) AS n, COALESCE(MAX(seq), 0) AS top FROM events WHERE sid = ? AND backend = ? AND iid = ?",
+            (self.sid, backend, iid))
+        if held["n"] == held["top"] == last:
+            return
+        rows = list(_scan(self._instance_dir(backend, iid), self.sid, f"{backend}/{iid}"))
+        if len(rows) != last:
+            raise ArchiveError("The session archive has a gap in its event log.")
+        with index.write() as db:
+            self._reindex(db, backend, iid, rows)
+
+    def _reindex(self, db, backend: str, iid: str, rows: list[_Row]) -> None:
+        """Replace one instance's live-event rows; locations that already name a committed dump stay."""
+        db.execute("DELETE FROM events WHERE sid = ? AND backend = ? AND iid = ?", (self.sid, backend, iid))
+        db.execute("DELETE FROM locations WHERE sid = ? AND backend = ? AND iid = ? AND generation IS NULL",
+                   (self.sid, backend, iid))
+        for row in rows:
+            _index_event(db, self.sid, backend, iid, row, keep=True)
+
+    def _repack_instances(self) -> None:
+        """Migrate, once, every instance log with a volume past ``VOLUME_HARD`` into conforming volumes.
+
+        Runs under the index's writer lock, so two openers never re-pack the same log. A re-pack that cannot
+        finish leaves the original log as it was; appends still work on it and roll at the next event."""
+        identities = [(item["backend"], item["iid"]) for item in self._manifest["identities"]]
+        if not any(_needs_repack(self._instance_dir(backend, iid)) for backend, iid in identities):
+            return
+        with self._lock, _index(self._root).write() as db:
+            for backend, iid in identities:
+                directory = self._instance_dir(backend, iid)
+                try:
+                    if not (_finish_repack(directory) | _repack(directory, self.sid)):
+                        continue
+                    self._reindex(db, backend, iid, list(_scan(directory, self.sid, f"{backend}/{iid}")))
+                except (ArchiveError, OSError, ValueError):
+                    log.warning("Could not re-pack the event log of instance %s; it stays as it was.", iid,
+                                exc_info=True)
+                    if (directory / REPACK).is_dir() and not (directory / REPACK / REPACK_DONE).is_file():
+                        shutil.rmtree(directory / REPACK, ignore_errors=True)
+                self._volumes.pop((backend, iid), None)
 
     def _check_instance(self, instance: Instance) -> None:
         if (not isinstance(instance, Instance) or instance.sid != self.sid

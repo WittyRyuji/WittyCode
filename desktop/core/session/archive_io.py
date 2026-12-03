@@ -46,6 +46,8 @@ RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"
 MAX_PATH = 260
 """The Windows path limit the archive enforces on the final absolute path (temp name included)."""
 SQLITE_TIMEOUT = 10.0
+READ_LIMIT = 64 * 1024 * 1024
+"""The most one archive file may put in memory at once; an event-log volume is rolled before it reaches this."""
 
 
 def is_link(path: Path) -> bool:
@@ -162,7 +164,7 @@ def append_line(path: Path, line: str) -> None:
 
 def read_json(path: Path) -> Any:
     reject_link(path)
-    limit = 64 * 1024 * 1024
+    limit = READ_LIMIT
     with path.open("rb") as stream:
         size = os.fstat(stream.fileno()).st_size
         if size > limit:
@@ -173,7 +175,7 @@ def read_json(path: Path) -> Any:
     return json.loads(data.decode("utf-8"))
 
 
-def read_lines(path: Path, *, limit: int = 64 * 1024 * 1024) -> list[bytes]:
+def read_lines(path: Path, *, limit: int = READ_LIMIT) -> list[bytes]:
     reject_link(path)
     lines: list[bytes] = []
     total = 0
@@ -187,16 +189,35 @@ def read_lines(path: Path, *, limit: int = 64 * 1024 * 1024) -> list[bytes]:
     return lines
 
 
+def iter_lines(path: Path, *, line_limit: int = READ_LIMIT) -> Iterator[tuple[int, bytes]]:
+    """Each non-empty line of a log with its byte offset, one at a time: memory holds a line, never the file."""
+    reject_link(path)
+    offset = 0
+    with path.open("rb") as stream:
+        while raw := stream.readline(line_limit + 1):
+            if len(raw) > line_limit:
+                raise ArchiveIOError(f"An archive line is too large to load: {path}")
+            if raw.strip():
+                yield offset, raw.rstrip(b"\r\n")
+            offset += len(raw)
+
+
 def last_line(path: Path, *, window: int = 1 << 20) -> bytes:
-    """The last non-empty line of a log file, reading only the tail."""
+    """The last non-empty line of a log file, reading only the tail; the window widens until that line is whole."""
     reject_link(path)
     with path.open("rb") as stream:
-        stream.seek(0, os.SEEK_END)
-        size = stream.tell()
-        stream.seek(max(0, size - window))
-        tail = stream.read()
-    lines = [line for line in tail.split(b"\n") if line.strip()]
-    return lines[-1].rstrip(b"\r") if lines else b""
+        size = stream.seek(0, os.SEEK_END)
+        while True:
+            start = max(0, size - window)
+            stream.seek(start)
+            lines = stream.read().split(b"\n")
+            while lines and not lines[-1].strip():
+                lines.pop()
+            if start == 0 or len(lines) > 1:
+                return lines[-1].rstrip(b"\r") if lines else b""
+            if window > READ_LIMIT:
+                raise ArchiveIOError(f"The last line of an archive log is too large to load: {path}")
+            window *= 2
 
 
 def sha256_file(path: Path, *, limit: int = 256 * 1024 * 1024) -> str:
@@ -262,6 +283,20 @@ CREATE TABLE IF NOT EXISTS locations (
     pos INTEGER NOT NULL,
     PRIMARY KEY (sid, record_id)
 );
+CREATE TABLE IF NOT EXISTS events (
+    sid TEXT NOT NULL,
+    backend TEXT NOT NULL,
+    iid TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    record_id TEXT NOT NULL,
+    source TEXT,
+    item_index INTEGER,
+    file TEXT NOT NULL,
+    byte_offset INTEGER NOT NULL,
+    byte_length INTEGER NOT NULL,
+    PRIMARY KEY (sid, backend, iid, seq)
+);
+CREATE INDEX IF NOT EXISTS events_source ON events(sid, source, item_index);
 """
 
 

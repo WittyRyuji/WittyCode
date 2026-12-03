@@ -54,18 +54,13 @@ class ArchiveBinding:
 
     def _log_ids(self) -> list[str]:
         if self._ids is None:
-            found: dict[int, str] = {}
-            for identity in self.archive.manifest['identities']:
-                inst = Instance(self.archive.sid, identity['backend'], identity['iid'], identity['connection'], identity['native'])
-                for event in self.archive.events(inst):
-                    if event.get('source') == self.native_id:
-                        index = event['index']
-                        if not isinstance(index, int) or index < 0 or index in found:
-                            raise ArchiveError('Ambiguous controller event position in the session archive.')
-                        found[index] = event['id']
-            if set(found) != set(range(len(found))):
+            rows = self.archive.source_events(self.native_id)
+            indices = [index for index, _ in rows]
+            if any(not isinstance(index, int) or index < 0 for index in indices) or len(set(indices)) != len(indices):
+                raise ArchiveError('Ambiguous controller event position in the session archive.')
+            if indices != list(range(len(indices))):
                 raise ArchiveError('The session archive has a gap in its event log.')
-            self._ids = [found[index] for index in range(len(found))]
+            self._ids = [record_id for _, record_id in rows]
         return self._ids
 
     def sync(self, items: Sequence[dict], turns: Sequence[Any]) -> None:
