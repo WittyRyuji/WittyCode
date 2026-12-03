@@ -402,3 +402,22 @@ def test_lines_stream_with_their_byte_offsets(tmp_path: Path) -> None:
     assert list(io.iter_lines(path)) == [(0, b"first"), (8, b"second"), (15, b"third")]
     with pytest.raises(io.ArchiveIOError, match="too large"):
         list(io.iter_lines(path, line_limit=4))
+
+
+def test_opening_a_session_marks_an_unmarked_index_without_a_lookup(
+        root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    archive = SessionArchive.create(root)
+    _binding(archive).sync(_items(2), _turns(0))
+    assert _user_version(root) == 1
+    with io.Index(root / io.INDEX_NAME).write() as db:
+        db.execute("PRAGMA user_version = 0")
+
+    def interrupted(*_args: object) -> None:
+        raise OSError("interrupted index rebuild")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(archive_mod, "_index_events", interrupted)
+        SessionArchive.open(root, archive.sid)
+        assert _user_version(root) == 0, "a failed rebuild stays unmarked and does not block the open"
+    SessionArchive.open(root, archive.sid)
+    assert _user_version(root) == 1

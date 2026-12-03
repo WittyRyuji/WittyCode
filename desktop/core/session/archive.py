@@ -584,6 +584,16 @@ def rebuild_index(root: Path, sids: Iterable[str] | None = None) -> int:
         return _rebuild_rows(db, root, sids)
 
 
+def _mark_ready(root: Path) -> None:
+    """Make the root's index ready when a session is created or opened, not only at the first lookup.
+
+    A failed rebuild leaves the index unmarked and is retried by the next lookup; it never blocks the open."""
+    try:
+        _ready_index(root)
+    except (ArchiveError, OSError):
+        log.warning("The session archive index is not ready yet; the next lookup retries.", exc_info=True)
+
+
 class SessionArchive:
     """One logical session bound at runtime. All reads and writes stay under ``<root>/<sid>``."""
 
@@ -635,6 +645,7 @@ class SessionArchive:
                 except OSError:
                     pass  # a dir that is not provably empty stays; nothing unsafe is deleted
                 raise
+        _mark_ready(root)
         return archive
 
     @classmethod
@@ -647,6 +658,7 @@ class SessionArchive:
         manifest = read_manifest(Path(root), sid)
         archive = cls(Path(root), sid, manifest, clock=clock, meter=meter)
         archive._repack_instances()
+        _mark_ready(archive._root)
         if meter is not None:
             with meter.txn() as tx:
                 archive._reconcile_meter(tx)
