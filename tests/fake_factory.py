@@ -37,6 +37,7 @@ def finish(*, reason="completed", text="Factory local answer."):
     (ROOT / (native + ".json")).write_text(json.dumps({"session": session, "settings": settings}), encoding="utf-8")
 
 
+sys.stdin.reconfigure(encoding="utf-8")  # the client writes UTF-8 lines; a pipe would otherwise decode them in the ANSI code page
 for line in sys.stdin:
     message = json.loads(line)
     assert message.get("jsonrpc") == "2.0"
