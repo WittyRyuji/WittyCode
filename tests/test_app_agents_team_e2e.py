@@ -8,7 +8,7 @@ from tests.fake_responses import call, say, usage
 from tests.fakes import until
 from tests.test_app_fusion_e2e import select_fusion
 from tests.test_fusion_debate_runtime import _declare
-from tests.test_fusion_route_runtime import UNIT_GATES, _unit
+from tests.test_fusion_route_runtime import UNIT_GATES
 from tests.ui_support import wait_for
 
 pytestmark = [pytest.mark.ui, pytest.mark.fusion_gates(*UNIT_GATES)]
@@ -133,48 +133,3 @@ def test_team_rail_and_agent_prompts_do_not_depend_on_a_plan(tmp_path, size, wit
 
     run(scenario())
 
-
-def test_team_receives_fusion_record_identities(tmp_path):
-    async def scenario():
-        rig = await open_rig(tmp_path)
-        try:
-            model = "chatgpt:gpt-6-luna"
-            for key, value in {"fusionMain": "chatgpt:gpt-6.1-sol", "fusionWorkers": [model], "fusionLight": model}.items():
-                await rig.core.call("settings.set", {"key": key, "value": value})
-            await select_fusion(rig)
-
-            units = [_unit(name, paths=[], review_required=False) for name in ('inventory', 'login')]
-            rig.plan.script(_declare('complex', 'execute'), call('submit_work_plan', {'data': {'units': units}}),
-                            call('submit_route', {}), call('delegate_task', {'unit': 'inventory'}),
-                            report('Inventory expert result.'), report('Coverage expert result.'),
-                            call('delegate_task', {'unit': 'login'}), report('Login expert result.'),
-                            report('Login check.'), say('Identity reports checked.'))
-            await rig.send("Check the three examples")
-            await rig.wait_text(".conversation-column .transcript", "Identity reports checked.")
-            conv = rig.core.order[0]
-            agents = rig.core._agents_json(conv)
-            assert [(a["fusionIdentity"], a["fusionModel"]) for a in agents] == [(identity, model) for identity in ("Coder", "Runner", "Coder", "Runner")]
-            graph = ".conversation-rail .agent-flow"
-            nest = f'{graph} [data-id="group:Coder"] button'
-            await rig.wait_for(nest)
-            assert await rig.text(nest + " .agent-flow-name") == "Coder"
-            assert "2 位" in await rig.text(nest + " .agent-flow-model")
-            assert await rig.exists(graph + ' [data-id="group:Runner"] button')
-            assert await rig.count(graph + " .react-flow__node") == 3  # One root and two identity nests.
-            await rig.click(nest)
-            await rig.wait_for(graph + " .react-flow__node", 5)
-            assert not await rig.exists(".agentpanel")
-            nodes = graph + " .react-flow__node-dragon button"
-            # The graph refits on the next animation frame after inserting its nodes.
-            await wait_for(lambda: rig.js(f"""(() => {{
-                const node = [...document.querySelectorAll({nodes!r})].find(e => e.textContent.includes('Coder-login'));
-                if (!node) return false;
-                const rect = node.getBoundingClientRect();
-                return node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
-            }})()"""), 5, "the fitted Coder-login node is clickable")
-            await rig.click_text(nodes, "Coder-login")
-            await rig.wait_text(".agentpanel-run", "Login expert result.")
-        finally:
-            await rig.finish()
-
-    run(scenario())

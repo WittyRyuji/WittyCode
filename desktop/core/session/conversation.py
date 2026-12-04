@@ -231,6 +231,10 @@ class DesktopSessionStore(SessionStore):
             return None
 
 
+WORK_ORDER_POLL = 1.0
+"""Seconds between re-reads of the running work orders while a Main turn waits for one to end."""
+
+
 @dataclass(eq=False)
 class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSessionState):
     """Owns one conversation: its transcript, the running turn and the pending approvals."""
@@ -645,7 +649,14 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
     def _work_order_notice(self, value: dict[str, Any]) -> None:
         """Keep the end of a task turn for the Main turn that waits for it; other events are in the receipts."""
         if value.get("event") == "turn_ended":
+            self._work_order_ended().add((value.get("task_id"), value.get("run_turn")))
             self._work_order_queue().put_nowait(value)
+
+    def _work_order_ended(self) -> set[tuple[Any, Any]]:
+        ended = getattr(self, "_work_orders_ended", None)
+        if ended is None:
+            ended = self._work_orders_ended = set()
+        return ended
 
     def _work_order_queue(self) -> asyncio.Queue[dict[str, Any]]:
         queue = getattr(self, "_work_order_notices", None)
@@ -654,12 +665,19 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
         return queue
 
     async def _await_work_orders(self) -> dict[str, Any] | None:
-        """The next ended task turn; None at once when nothing was pushed that is still running."""
+        """The next ended task turn; None once no pushed task is still running unannounced.
+
+        A settling task announces its end before it leaves the driver's live set, and one that fails
+        to settle may never announce it: so the live set is re-read while waiting, not only once."""
         queue = self._work_order_queue()
-        cached = getattr(self, "_work_orders", None)
-        if queue.empty() and (cached is None or not cached[2]._live):
-            return None
-        return await queue.get()
+        while queue.empty():
+            cached = getattr(self, "_work_orders", None)
+            ended = {task for task, _ in self._work_order_ended()}
+            if cached is None or all(ticket.task in ended for ticket in cached[2]._live):
+                return None
+            with contextlib.suppress(TimeoutError):
+                return await asyncio.wait_for(queue.get(), WORK_ORDER_POLL)
+        return queue.get_nowait()
 
     async def _ensure_tools(self) -> HarnessTools:
         if self._mcp_task is not None and not self._mcp_task.done():

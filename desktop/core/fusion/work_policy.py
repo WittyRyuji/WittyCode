@@ -12,7 +12,7 @@
 from __future__ import annotations
 
 import json
-import uuid
+import time
 from collections.abc import Mapping
 from functools import partial
 from typing import TYPE_CHECKING, Any
@@ -25,6 +25,7 @@ from desktop.core.harness.planning import generation_prompt
 from desktop.core.provider.inference import Shape, build_request, user_message
 
 if TYPE_CHECKING:
+    from desktop.core.fusion.registry import Expert
     from desktop.core.fusion.runtime import FusionRuntime
     from desktop.core.harness.runtime import Status
     from desktop.core.session.turn_flow import ExecutionFacts
@@ -111,11 +112,17 @@ def _packet(task: Mapping[str, Any], previous: Mapping[str, Any] | None) -> str:
     return "\n".join(lines)
 
 
-def _formal(child: Any, facts: ExecutionFacts, status: Status) -> Mapping[str, Any]:
-    """Settle one attempt into the protocol's formal result; nothing is inferred beyond the facts."""
+def _formal(runtime: FusionRuntime, expert: Expert, child: Any, facts: ExecutionFacts,
+            status: Status) -> Mapping[str, Any]:
+    """Settle one attempt into the protocol's formal result; nothing is inferred beyond the facts.
+
+    The expert's row in the team bar follows the same outcome."""
 
     code, reason = (status[0], status[1]) if isinstance(status, (list, tuple)) and len(status) > 1 else (status, "")
     done = code == 0 and facts.committed
+    expert.status, expert.finished_at = ("done" if done else "failed"), time.time()
+    runtime._checkpoint()
+    runtime.parent._changed()
     used = getattr(child, "usage", None)
     steps = facts.end.steps if facts.end is not None else 0
     return {"outcome": "completed" if done else "failed",
@@ -135,19 +142,29 @@ async def prepare_order(runtime: FusionRuntime, task: Mapping[str, Any],
     The plan's paths are not a grant by themselves: the expert may write them only when Main itself
     may edit without asking; otherwise it reads."""
 
-    from desktop.core.fusion.runtime import native_model
+    from desktop.core.fusion.runtime import ExpertView, native_model
     from desktop.core.session.conversation import HarnessSession
 
     parent = runtime.parent
     level = (await parent._ensure_tools()).level
     writes = tuple(task.get("paths") or ()) if level in WRITING_LEVELS else ()
-    professor = uuid.uuid4().hex
     model = runtime.registry.policy.seat_model("L2")
-    child = HarnessSession(manager=parent.manager, project=parent.project, requested_model=native_model(model),
-                           reasoning=runtime.reasoning_for(model, "worker") or "", autonomy=parent.autonomy,
-                           _fusion_parent=parent)
-    child.saved.origin = {"app": "fusion", "parent": parent.session_id, "expert": professor}
+    # One expert per pushed task, shown in the team bar like any Fusion expert and named by the task goal.
+    goal = " ".join(str(task.get("goal", "")).split())
+    label = goal if len(goal) <= 80 else goal[:79] + "…"
+    expert = runtime.registry.assign_workstream(label or task["task_id"], tuple(task.get("paths") or ()),
+                                                model, "worker", seat="L2", reuse=False)
+    expert.task, expert.status, expert.started_at = str(task.get("goal", "")), "running", time.time()
+    runtime._checkpoint()
+    view = runtime.agents.setdefault(expert.id, ExpertView(expert))
+    child = HarnessSession(manager=parent.manager, project=parent.project, session_id=expert.session_id,
+                           requested_model=native_model(model), reasoning=runtime.reasoning_for(model, "worker") or "",
+                           autonomy=parent.autonomy, _fusion_parent=parent)
+    child.saved.origin = {"app": "fusion", "parent": parent.session_id, "expert": expert.id}
     parent.manager.controllers.append(child)
+    view.controller = child
     await child.open_new()
     await child._save_durable(required=True)
-    return PreparedOrder(professor, child, _packet(task, previous), partial(_formal, child), write_paths=writes)
+    parent._changed()
+    return PreparedOrder(expert.id, child, _packet(task, previous), partial(_formal, runtime, expert, child),
+                         write_paths=writes)

@@ -160,3 +160,39 @@ def test_plans_are_drafted_by_the_first_directly_callable_seat() -> None:
     with pytest.raises(DomainError) as refused:
         planner("devin:main", "factory:worker")
     assert refused.value.code == 409
+
+
+def test_main_does_not_wait_for_a_task_that_already_announced_its_end(monkeypatch) -> None:
+    """A settling task stays live while it retains its record; an announced or silently ended one is not awaited."""
+
+    from functools import partial
+    from types import SimpleNamespace
+
+    from desktop.core.fusion.job_store import Ticket
+    from desktop.core.session import conversation
+    from desktop.core.session.conversation import HarnessSession
+
+    async def scenario() -> None:
+        monkeypatch.setattr(conversation, "WORK_ORDER_POLL", 0.05)
+        driver = SimpleNamespace(_live={Ticket("A" * 16, 1): object()})
+        main = SimpleNamespace(_work_orders=(None, "t1", driver, None))
+        main._work_order_queue = partial(HarnessSession._work_order_queue, main)
+        main._work_order_ended = partial(HarnessSession._work_order_ended, main)
+        wait = partial(HarnessSession._await_work_orders, main)
+
+        waiting = asyncio.create_task(wait())
+        await asyncio.sleep(0.12)
+        assert not waiting.done()  # running and not announced: Main waits
+        notice = {"event": "turn_ended", "plan_id": "P" * 16, "task_id": "A" * 16, "run_turn": 0}
+        HarnessSession._work_order_notice(main, notice)
+        assert await asyncio.wait_for(waiting, 1) == notice
+        # Still live while it retains its record, but announced: the final answer must not hang.
+        assert await asyncio.wait_for(wait(), 1) is None
+
+        driver._live = {Ticket("B" * 16, 1): object()}
+        silent = asyncio.create_task(wait())
+        await asyncio.sleep(0.12)
+        driver._live = {}  # it ended without a notice (could not settle)
+        assert await asyncio.wait_for(silent, 1) is None
+
+    asyncio.run(scenario())
