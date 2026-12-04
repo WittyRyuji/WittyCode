@@ -169,11 +169,24 @@ def test_legacy_module_archive_and_transferred_owner_can_adopt_a_workstream(tmp_
     assert final.agents[replacement.id].paths == ("frontend/auth", "desktop/auth.py")
 
 
+
 @pytest.mark.fusion_gates
-def test_acp_main_uses_the_guarded_batch_bridge_for_parallel_workers(tmp_path):
+def test_acp_main_pushes_two_independent_work_orders_that_run_together(tmp_path):
+    """A Devin Main queues and pushes two tasks; both experts run at once and each writes only its planned file."""
     from tests.app_support import ready_core
     from tests.fusion_acp_support import make_guarded_engine
-    from tests.test_fusion_route_runtime import _report, _unit
+
+    names = ("login", "icons")
+    proposal = {"tasks": [{"id": name, "goal": f"Deliver {name}.txt", "paths": [f"{name}.txt"],
+                           "acceptance": "The file exists."} for name in names]}
+
+    def expert_step(body):
+        """Write the file named in this expert's packet, then answer once the write is reported."""
+        if any(item.get("type") == "function_call_output" for item in body["input"]):
+            return say("Delivered.")
+        packet = json.dumps(body["input"])
+        (name,) = [n for n in names if f"{n}.txt" in packet]
+        return call("create_file", {"file_path": f"{name}.txt", "content": name}, call_id=f"write-{name}")
 
     async def go():
         harness = make_guarded_engine(tmp_path)
@@ -183,35 +196,18 @@ def test_acp_main_uses_the_guarded_batch_bridge_for_parallel_workers(tmp_path):
             cid = (await core.call('session.new', {'projectId': str(tmp_path / 'proj'), 'settings': {'autonomy': 'full'}}))['id']
             main = core._by_cid[cid].controller
             main.enable_fusion(Policy('devin:swe-2-high', (WORKER,), WORKER, 0))
-            main.mode = 'spec'
-            names = ('login', 'icons')
-            units = [_unit(name, paths=[f'{name}.txt'], review_required=False) for name in names]
-            assert main.send_prompt('[fusion-batch-plan] ' + json.dumps(units))
-            await finish_turn(main, timeout=30)
-            rt = main._fusion
-            plan, = rt.registry.plans.values()
-            assert not plan['activated'] and main.saved.plan['status'] == 'pending'
-            inspect = call('list_dir', {'directory_path': '.'}, call_id='inspect')
-            fake.script([('hold', 'one'), *inspect], [('hold', 'two'), *inspect])
-            assert main.approve_plan(main.saved.plan['id'])
-            await until(lambda: len(fake.requests) == 2 or not main.busy, timeout=30)
-            assert len(fake.requests) == 2 and len(rt._active) == 2
-            assert all(view.record.status == 'running' for view in main.agents.values())
-            for request, hold in zip(fake.requests[:2], ('one', 'two')):
-                packet = request['input'][-1]['content'][0]['text']
-                name, = [n for n in names if f'{n}.txt' in packet]
-                fake.script(call('create_file', {'file_path': f'{name}.txt', 'content': name}, call_id=f'write-{name}'),
-                            _report(evidence=[f'{name} delivered.']), _report(evidence=[f'{name} checked.']))
-                fake.release(hold)
-                await until(lambda: plan['cases'][name]['next'] == 'done' or not main.busy)
-                assert plan['cases'][name]['next'] == 'done'
-                assert (main.project / f'{name}.txt').read_text() == name
-            await finish_turn(main, timeout=30)
-            assert len(main.agents) == 4 and all(view.record.status == 'done' for view in main.agents.values())
-            assert sum(item.get('name') == 'delegate_tasks' for item in main.saved.items) == 1
-            assert rt.registry.tokens == 1200 and main.saved.turns[-1].fusion_outcome == 'verified'
+            fake.script(say(json.dumps(proposal)), *[expert_step] * 4)
+            assert main.send_prompt('[fusion-v12-batch] Deliver both modules.')
+            await finish_turn(main, timeout=45)
+            experts = [c for c in main.manager.controllers if c.saved.origin.get("app") == "fusion"]
+            assert len(experts) == 2 and all(e._tools.frozen_paths in (("login.txt",), ("icons.txt",)) for e in experts)
+            for name in names:
+                assert (main.project / f"{name}.txt").read_text() == name
+            ledger = main.manager.sessions.outputs(main.session_id).root.parent / "work_orders.sqlite"
+            import sqlite3
+            with sqlite3.connect(ledger) as db:
+                assert sorted(row[0] for row in db.execute("SELECT state FROM tasks")) == ["completed", "completed"]
+            assert [t.status for t in main.saved.turns] == ["done"]
         finally:
-            fake.release("one")
-            fake.release("two")
             await core.shutdown()
     asyncio.run(go())

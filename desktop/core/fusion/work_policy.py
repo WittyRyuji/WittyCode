@@ -142,9 +142,10 @@ async def prepare_order(runtime: FusionRuntime, task: Mapping[str, Any],
     level = (await parent._ensure_tools()).level
     writes = tuple(task.get("paths") or ()) if level in WRITING_LEVELS else ()
     professor = uuid.uuid4().hex
-    child = HarnessSession(manager=parent.manager, project=parent.project,
-                           requested_model=native_model(runtime.registry.policy.seat_model("L2")),
-                           autonomy=parent.autonomy, _fusion_parent=parent)
+    model = runtime.registry.policy.seat_model("L2")
+    child = HarnessSession(manager=parent.manager, project=parent.project, requested_model=native_model(model),
+                           reasoning=runtime.reasoning_for(model, "worker") or "", autonomy=parent.autonomy,
+                           _fusion_parent=parent)
     child.saved.origin = {"app": "fusion", "parent": parent.session_id, "expert": professor}
     parent.manager.controllers.append(child)
     await child.open_new()
