@@ -83,14 +83,36 @@ def serve():
             answer = "线协议验收" if action == "title" else "Factory handoff summary."
         else:
             tool = ""
-            if any(marker in current for marker in ('[fusion-frozen-matrix] ', '[fusion-matrix-evidence]', '[fusion-frozen-recheck]')):
+            v12 = ('[fusion-v12-matrix] ' in current or 'Fusion work-order notification' in current
+                   or 'Work order task.' in current)
+            if v12 or any(marker in current for marker in ('[fusion-frozen-matrix] ', '[fusion-matrix-evidence]', '[fusion-frozen-recheck]')):
                 def invoke(name, arguments):
                     assert any(item['name'] == name for item in mcp('tools/list', {})['tools']), name
                     assert factory_guard._hook({'hook_event_name': 'PreToolUse', 'tool_name': f'{SERVER}___{name}',
                                                 'tool_input': arguments}) == 0
                     return mcp('tools/call', {'name': name, 'arguments': arguments})['content'][0]['text']
 
-                if '@@FPACK v1' not in current and '[fusion-frozen-matrix] ' in current:
+                if 'Work order task.' in current:
+                    action = 'expert'
+                    assert 'Matrix evidence' in invoke('read_file', {'file_path': 'evidence.txt'})
+                    answer = 'Matrix evidence from the worktree.'
+                elif 'Fusion work-order notification' in current:
+                    action = 'delegate'
+                    notice = json.loads(current.split('): ', 1)[1].splitlines()[0])
+                    answer = 'Reviewed: ' + invoke('task_get_result', {'task_id': notice['task_id'], 'run_turn': notice['run_turn']})
+                elif '[fusion-v12-matrix] ' in current:
+                    action = 'delegate'
+                    goal = current.split('[fusion-v12-matrix] ', 1)[1].splitlines()[0]
+                    invoke('declare_topic', {'kind': 'simple', 'intent': 'execute', 'topic': 'Check matrix evidence.'})
+                    receipt = json.loads(invoke('plan_init', {'goal': goal}))
+                    if receipt[0] != 0:
+                        answer = 'Planning refused: ' + json.dumps(receipt)
+                    else:
+                        task = receipt[1]['tasks'][0]['task_id']
+                        invoke('task_join', {'task_id': task})
+                        invoke('task_budget', {'task_id': task, 'is_newrun': 1})
+                        answer = 'Pushed: ' + invoke('task_push', {'task_id': task})
+                elif '@@FPACK v1' not in current and '[fusion-frozen-matrix] ' in current:
                     action = 'delegate'
                     unit = json.loads(current.split('[fusion-frozen-matrix] ', 1)[1].splitlines()[0])
                     invoke('declare_topic', {'kind': 'simple', 'intent': 'execute', 'topic': 'Check matrix evidence.'})

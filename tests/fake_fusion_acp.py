@@ -118,6 +118,11 @@ class GuardedFake(Fake):
             action = "summary" if summary else match[1] if match else "report"
             if not summary and not match and '请执行我刚批准的方案。' in current and '[fusion-batch-run]' in text:
                 action = 'batch-run'
+            if not summary and ('[fusion-v12-matrix] ' in current or '[fusion-v12-batch] ' in current
+                                or 'Fusion work-order notification' in current):
+                action = 'v12-main'
+            elif not summary and 'Work order task.' in current:
+                action = 'v12-expert'
             if not summary and '@@FPACK v1' in current:
                 if '[fusion-matrix-evidence]' in current:
                     action = 'matrix-evidence'  # The packet's goal may contain the Main marker as data.
@@ -141,7 +146,7 @@ class GuardedFake(Fake):
                     stop = "cancelled"
                     return
             tool, arguments = "", {}
-            if action in ('frozen-matrix', 'matrix-evidence', 'frozen-recheck', 'batch-plan', 'batch-run'):
+            if action in ('frozen-matrix', 'matrix-evidence', 'frozen-recheck', 'batch-plan', 'batch-run', 'v12-main', 'v12-expert'):
                 async def invoke(name, arguments):
                     manifest = (await self.mcp(sid, 'tools/list', {}))['result']['tools']
                     assert any(item['name'] == name for item in manifest), name
@@ -151,6 +156,32 @@ class GuardedFake(Fake):
                         await self.approve_tool(sid, PREFIX + name, arguments)
                     return (await self.mcp(sid, 'tools/call', {'name': name, 'arguments': arguments}))['result']
 
+                async def text_of(name, arguments):
+                    return (await invoke(name, arguments))['content'][0]['text']
+
+                if action == 'v12-expert':
+                    assert 'Matrix evidence' in await text_of('read_file', {'file_path': 'evidence.txt'})
+                    answer = 'Matrix evidence from the worktree.'
+                elif action == 'v12-main' and 'Fusion work-order notification' in current:
+                    notice = json.loads(current.split('): ', 1)[1].splitlines()[0])
+                    answer = 'Reviewed: ' + await text_of('task_get_result', {'task_id': notice['task_id'], 'run_turn': notice['run_turn']})
+                elif action == 'v12-main':
+                    marker = '[fusion-v12-batch] ' if '[fusion-v12-batch] ' in current else '[fusion-v12-matrix] '
+                    goal = current.split(marker, 1)[1].splitlines()[0]
+                    await invoke('declare_topic', {'kind': 'simple', 'intent': 'execute', 'topic': 'Check matrix evidence.'})
+                    receipt = json.loads(await text_of('plan_init', {'goal': goal}))
+                    if receipt[0] != 0:
+                        answer = 'Planning refused: ' + json.dumps(receipt)
+                    else:
+                        tasks = [item['task_id'] for item in receipt[1]['tasks']]
+                        for task in tasks:
+                            await invoke('task_join', {'task_id': task})
+                            await invoke('task_budget', {'task_id': task, 'is_newrun': 1})
+                        answer = 'Pushed: ' + ' '.join([await text_of('task_push', {'task_id': task}) for task in tasks])
+                if action in ('v12-main', 'v12-expert'):
+                    self.update(sid, {'sessionUpdate': 'agent_message_chunk', 'content': {'type': 'text', 'text': answer}})
+                    self.call(sid, session, turn, 1200, 20, 400)
+                    return
                 if action == 'batch-plan':
                     units = json.loads(current.split('[fusion-batch-plan] ', 1)[1].splitlines()[0])
                     await invoke('declare_topic', {'kind': 'simple', 'intent': 'plan', 'topic': 'Plan two deliverables.'})

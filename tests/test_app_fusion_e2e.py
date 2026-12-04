@@ -1,7 +1,6 @@
 """Fusion settings, new conversation, and expert panel through the real Electron page."""
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import shutil
@@ -289,9 +288,19 @@ def test_configure_and_start_fusion_with_a_local_fake(tmp_path, monkeypatch):
             await rig.wait_text(".chip-model .chip-v", "Fusion")
             assert not await rig.exists(".chip-reasoning")
             assert not await rig.exists(".hint .fusion-choice, .fusion-badge")
-            rig.plan.script(_declare(), call('delegate_task', {'task': 'Inspect the module.', 'paths': [], 'acceptance': 'Report findings.'}),
-                            call('submit_report', {'status': 'done', 'summary': '专家检查完成。', 'evidence': ['Inspected src.']}, text='专家检查完成。'),
-                            _report(evidence=['Verified src.']), say('主代理已检查报告。'))
+            proposal = {"tasks": [{"id": "inspect", "goal": "Inspect the module.", "paths": [], "acceptance": "Report findings."}]}
+
+            def task(body):
+                output = next(i["output"] for i in body["input"] if i.get("type") == "function_call_output" and i.get("call_id") == "plan")
+                return json.loads(output)[1]["tasks"][0]["task_id"]
+
+            rig.plan.script(_declare(), call("plan_init", {"goal": "Inspect the module."}, call_id="plan"), say(json.dumps(proposal)),
+                            lambda body: call("task_join", {"task_id": task(body)}, call_id="join"),
+                            lambda body: call("task_budget", {"task_id": task(body), "is_newrun": 1}, call_id="budget"),
+                            lambda body: call("task_push", {"task_id": task(body)}, call_id="push"),
+                            say("专家检查完成。"), say("工单已推送。"),
+                            lambda body: call("task_get_result", {"task_id": task(body), "run_turn": 0}, call_id="result"),
+                            say("主代理已检查报告。"))
             await rig.send("请检查模块")
             await rig.wait_text(".chip-model .chip-v", "Fusion")
             await rig.wait_text(".transcript", "主代理已检查报告")
@@ -301,12 +310,13 @@ def test_configure_and_start_fusion_with_a_local_fake(tmp_path, monkeypatch):
             assert title not in await rig.text(".transcript")
             await rig.wait_for(".agent-history-toggle")
             await rig.click(".agent-history-toggle")
-            await rig.wait_text('.agentbar', 'Coder-task')
+            await rig.wait_text('.agentbar', 'Inspect the module.')
             assert len(rig.core.order) == 1
-            assert [request["model"] for request in rig.plan.requests] == ['gpt-6.1-sol', 'gpt-6.1-sol', 'gpt-6-luna', 'gpt-6-luna', 'gpt-6.1-sol']
-            assert [request["reasoning"]["effort"] for request in rig.plan.requests] == ['high', 'high', 'low', 'low', 'high']
+            # Main drafts the plan and runs the six operations on Sol; the one pushed expert runs on Luna at its own level.
+            assert [request["model"] for request in rig.plan.requests] == ['gpt-6.1-sol'] * 6 + ['gpt-6-luna'] + ['gpt-6.1-sol'] * 3
+            assert [r["reasoning"]["effort"] for r in rig.plan.requests if r["model"] == "gpt-6-luna"] == ["low"]
             assert rig.core.order[0].controller._fusion.registry.policy.reasoning == levels
-            await rig.click_text('.agent-chip', 'Coder-task')
+            await rig.click_text('.agent-chip', 'Inspect the module.')
             await rig.wait_text(".agentpanel", "专家检查完成")
             await rig.capture(tmp_path / "fusion-expert.png")
             main = rig.core.order[0].controller
@@ -323,11 +333,11 @@ def test_configure_and_start_fusion_with_a_local_fake(tmp_path, monkeypatch):
             assert "chatgpt:gpt-6.1-sol" not in main._fusion.registry.policy.workers
             await rig.capture(tmp_path / "fusion-settings-shortcut.png")
             await rig.click('.settings-body button[aria-label="关闭"]')
-            assert len(rig.plan.requests) == 5 and len(main.agents) == 2
-            assert all(view.record.plan and view.record.status != 'retired' for view in main.agents.values())
+            assert len(rig.plan.requests) == 10 and len(main.agents) == 1
+            assert all(view.record.status == 'done' for view in main.agents.values())
             assert not await rig.exists(".fusion-budget")
             assert (main._fusion.registry.policy.max_calls, main._fusion.registry.policy.max_tokens, main._fusion.registry.policy.preference) == (0, 0, 100)
-            assert all('@@FPACK' in str(req['input']) for req in rig.plan.requests[2:4])
+            assert "Work order task." in str(rig.plan.requests[6]['input'])
             await rig.click(".tab.current .tab-x")
             await rig.wait_text(".srow:not(.open) .stitle", title)
             await rig.click_text(".srow:not(.open)", title)

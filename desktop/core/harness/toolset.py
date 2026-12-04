@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import replace
@@ -69,6 +70,11 @@ def ui_call(registry: ToolRegistry, name: str, args: Mapping[str, Any]) -> tuple
     return name, dict(args)
 
 
+
+def _work_order_names() -> frozenset[str]:
+    from desktop.core.fusion import work_order_tools
+    return work_order_tools.NAMES
+
 class HarnessTools:
     def __init__(self, registry: ToolRegistry, context: ToolContext, level: str, clients: Sequence[McpClient] = (), *, asker: Asker | None = None) -> None:
         self.registry = registry
@@ -86,6 +92,7 @@ class HarnessTools:
         self.plan_submitter: Callable[[str], None] | None = None
         self.unit_runner: Callable[..., Awaitable[Outcome]] | None = None
         self.single_unit_runner: Callable[..., Awaitable[Outcome]] | None = None
+        self.work_orders: Any = None  # A Fusion Main's FusionProtocol: the V1.2 operations replace delegation.
         self.identity_tools: frozenset[str] | None = None
         self.read_only_brief = False
         self.frozen_paths: tuple[str, ...] | None = None
@@ -154,7 +161,10 @@ class HarnessTools:
             declared.append(dict(asking.DECLARATION))
         if self.plan_submitter is not None:
             declared.append(dict(plan_approval.DECLARATION))
-        if self._frozen_units():
+        if self.work_orders is not None:
+            from desktop.core.fusion import work_order_tools
+            declared.extend(work_order_tools.declarations())
+        elif self._frozen_units():
             from desktop.core.fusion.tool_contract import UNIT_BATCH, UNIT_DELEGATE
             declared.extend((UNIT_DELEGATE, UNIT_BATCH))
         elif self._simple_unit():
@@ -166,7 +176,7 @@ class HarnessTools:
             declared.append(dict(READ_JOURNAL))
         if self.report_submitter is not None:
             declared.append(dict(fusion_tools.REPORT_DECLARATION))
-        if self.route_submitter is not None:
+        if self.route_submitter is not None and self.work_orders is None:
             from desktop.core.fusion.tool_contract import UNIT_ROUTE
             declared.append(dict(UNIT_ROUTE))
         if self.rating_submitter is not None:
@@ -226,7 +236,8 @@ class HarnessTools:
                 or (name == fusion_tools.READ_RECORD and self.record_reader is not None)
                 or (name == READ_JOURNAL['name'] and self.journal_reader is not None)
                 or (name == fusion_tools.SUBMIT_REPORT and self.report_submitter is not None)
-                or (name == fusion_tools.SUBMIT_ROUTE and self.route_submitter is not None)
+                or (name == fusion_tools.SUBMIT_ROUTE and self.route_submitter is not None and self.work_orders is None)
+                or (self.work_orders is not None and name in _work_order_names())
                 or (name == fusion_tools.RATE_RECORDS and self.rating_submitter is not None)
                 or (name == fusion_tools.READ_MAP and self.map_reader is not None)
                 or (name == fusion_tools.CHOOSE_MAP and self.map_chooser is not None)
@@ -376,6 +387,9 @@ class HarnessTools:
             return Verdict(ALLOW) if self.topic_declarer is not None else Verdict(DENY, "Fusion debate is unavailable.")
         if call.name == debate_bridge.SUBMIT_WORK_PLAN:  # (read-only too: it only records the turn's validated plan)
             return Verdict(ALLOW) if self.work_plan_submitter is not None else Verdict(DENY, "Fusion work plans are unavailable.")
+        if self.work_orders is not None and call.name in _work_order_names():
+            # The protocol authorizes each start itself; planning mode may plan, estimate and read, not start.
+            return Verdict(DENY, PLAN_REFUSAL) if plan and call.name in ("task_push", "resume") else Verdict(ALLOW)
         spec = self.registry.get(call.name)
         if spec is not None:
             if plan:
@@ -481,6 +495,11 @@ class HarnessTools:
         return outcome
 
     async def _run(self, call: Call) -> Outcome:
+        if self.work_orders is not None and call.name in _work_order_names():
+            from desktop.core.fusion import work_order_tools
+            receipt = await work_order_tools.dispatch(self.work_orders, call.name, call.args)
+            ok = receipt == 0 or isinstance(receipt, list) and bool(receipt) and receipt[0] == 0
+            return Outcome(json.dumps(receipt, ensure_ascii=False), not ok)
         if call.name == debate_bridge.DECLARE_TOPIC:
             verdict = self.check(call)
             if verdict.verdict != ALLOW or self.topic_declarer is None:

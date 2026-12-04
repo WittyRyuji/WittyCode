@@ -101,6 +101,8 @@ class FakeApi:
                     else:
                         fake.posts.append(post)
                         turn = fake._turns.pop(0) if fake._turns else []
+                        if callable(turn):  # A turn computed from the request, e.g. from an earlier tool output.
+                            turn = turn(post[2])
                 if isinstance(turn, http_error):
                     payload = json.dumps(turn.body).encode()
                     self.send_response(turn.status)
