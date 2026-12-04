@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The context WittyCode adds to a message for the model, and how it is told from…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The context WittyCode adds to a message for the model, and how it is told from what the user typed.
 
 It goes **after** the typed text, in one tagged block: an engine names a conversation after its first message (Codex and

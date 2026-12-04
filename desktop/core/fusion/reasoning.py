@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Bounded role/model Fusion effort overrides, with legacy per-model fallback.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-16
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Bounded role/model Fusion effort overrides, with legacy per-model fallback."""
 
 from __future__ import annotations

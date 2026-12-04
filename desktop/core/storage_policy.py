@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Managed-data budget: one global cap split into fixed per-category shares.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Managed-data budget: one global cap split into fixed per-category shares.
 
 The Storage page's Max is a cap on application-managed data only. A category's budget is

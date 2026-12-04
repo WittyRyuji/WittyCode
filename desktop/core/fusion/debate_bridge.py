@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The debate bridge module.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The real bridge from a declared complex topic to a read-only L1–L2 debate.
 
 ``discuss`` is called by the controller's ``declare_topic`` handler only when the main Fusion model declared the

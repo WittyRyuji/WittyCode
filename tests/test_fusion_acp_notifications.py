@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Guarded-bridge rejection diagnosis from staged ACP tool notifications.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-21
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Guarded-bridge rejection diagnosis from staged ACP tool notifications.
 
 Verified real-CLI shapes (recorded traces in this project): a ``tool_call`` update carries the name and

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``core.chatgpt.accounts``: the credential record, the store on disk (atomic…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``core.chatgpt.accounts``: the credential record, the store on disk (atomic writes, hostile names, unreadable files,
 the host id, the active account), and the token provider against the fake OpenAI sign-in server (renewal before expiry,
 one renewal for many callers and for two processes, dead refresh tokens, failures that keep the tokens, signing out)."""

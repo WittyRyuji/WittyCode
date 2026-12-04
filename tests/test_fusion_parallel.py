@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Functional expert affinity and actual overlapping model execution, using only…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-18
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Functional expert affinity and actual overlapping model execution, using only local fakes."""
 
 from __future__ import annotations

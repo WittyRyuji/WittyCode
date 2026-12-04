@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Chat Completions: the request for ``POST {base}/chat/completions`` and its stream…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Chat Completions: the request for ``POST {base}/chat/completions`` and its stream, as the loop's items and events.
 
 Every OpenAI-compatible server speaks this (DeepSeek, OpenRouter, Ollama, LM Studio, vLLM, Together ...), with differences

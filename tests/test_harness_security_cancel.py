@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   R2: stopping a tool call must stop the work, not only the await.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """R2: stopping a tool call must stop the work, not only the await.
 
 The file tools are synchronous and run in a worker thread (``asyncio.to_thread``). Cancelling the awaiting task does

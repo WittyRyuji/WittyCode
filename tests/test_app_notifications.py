@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Significant session activity and three configurable, non-replayed notification…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-15
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Significant session activity and three configurable, non-replayed notification sounds."""
 
 from __future__ import annotations

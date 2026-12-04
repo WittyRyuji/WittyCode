@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Project-local Fusion Drive index and content-addressed session pages.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-19
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Project-local Fusion Drive index and content-addressed session pages.
 
 Candidates are the injection boundary; get and read are explicit historical access.

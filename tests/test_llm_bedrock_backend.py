@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Models on Amazon Bedrock through the API backend: what the entries become, and a…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Models on Amazon Bedrock through the API backend: what the entries become, and a request to a server on this machine that answers
 the way Bedrock does (an AWS event stream), signed or sent with a Bedrock API key."""
 

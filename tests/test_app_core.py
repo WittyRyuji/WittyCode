@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The application core behind the page, driven without a window: the own loop signed…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The application core behind the page, driven without a window: the own loop signed in to the loopback ChatGPT Plan fake
 (and the fake Devin for engine changes), a fake platform, an event log."""
 

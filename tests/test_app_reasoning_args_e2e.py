@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The real Provider editor validates, persists and restores per-effort request…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-16
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The real Provider editor validates, persists and restores per-effort request overrides."""
 
 from __future__ import annotations

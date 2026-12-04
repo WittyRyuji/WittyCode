@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Exact documented API windows, provider precedence and reasoning levels.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-12
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Exact documented API windows, provider precedence and reasoning levels. No real accounts or model calls."""
 
 import asyncio

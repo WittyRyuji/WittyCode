@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The API providers' models inside the application, end to end: the real…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The API providers' models inside the application, end to end: the real ``AppCore``, the real engine with the real agent loop and
 tools, and the real ``ApiBackend``, talking to servers on this machine. Nobody is signed in to ChatGPT: an API provider's
 model needs its key and nothing else."""

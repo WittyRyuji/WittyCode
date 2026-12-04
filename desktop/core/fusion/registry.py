@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Session-scoped model policy and durable ownership of expert work.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-16
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Session-scoped model policy and durable ownership of expert work.
 
 This module does not call a model or execute a tool. The caller checkpoints each transition before performing any

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   What the user keeps, learned from the user's own verdicts on the application's…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """What the user keeps, learned from the user's own verdicts on the application's notes (``core/memory/learn``)."""
 
 from __future__ import annotations

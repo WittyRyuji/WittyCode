@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Devin ACP as a guarded model runner inside the persistent WittyCode session.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-16
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Devin ACP as a guarded model runner inside the persistent WittyCode session.
 
 Native I/O is disabled in an app-owned scratch workspace. Every useful tool runs through the private MCP bridge and

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Only ChatGPT Plan requests with a conversation use its id for cache routing.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-24
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Only ChatGPT Plan requests with a conversation use its id for cache routing."""
 
 from __future__ import annotations

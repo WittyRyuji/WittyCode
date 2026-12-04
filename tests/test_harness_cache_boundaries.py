@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Cache-prefix boundary cases: delayed/dead memory and compaction, using real local…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-13
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Cache-prefix boundary cases: delayed/dead memory and compaction, using real local servers."""
 
 from __future__ import annotations

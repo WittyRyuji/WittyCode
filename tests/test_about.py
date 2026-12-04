@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Opt-in whole-window check: build isolated About pages without reading local dotenv…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-20
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Opt-in whole-window check: build isolated About pages without reading local dotenv files."""
 
 from __future__ import annotations

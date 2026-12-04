@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``evals.inventory_resume_case``: the interrupted inventory-posting recovery scene.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``evals.inventory_resume_case``: the interrupted inventory-posting recovery scene.
 
 Covers both commit boundaries (a genuinely killed child leaves different books under an identical task sheet),

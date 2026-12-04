@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Opt-in, text-only live Fusion transport matrix.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-25
+# Guide     :   Part of the offline evals: python -m evals.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Opt-in, text-only live Fusion transport matrix. With no arguments, list cells without reading accounts.
 
 Run from the project root via desktop/core/test_runs.py -- <python> -m evals.live_fusion_matrix

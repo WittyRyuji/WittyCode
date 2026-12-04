@@ -1,4 +1,12 @@
 #!/usr/bin/env python3
+# --------------------------------------------------------------------------
+# Info      :   Warehouse ledger: post batches, book transfers and count adjustments, then close…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-23
+# Guide     :   Part of the offline evals: python -m evals.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Warehouse ledger: post batches, book transfers and count adjustments, then close and report."""
 
 from __future__ import annotations

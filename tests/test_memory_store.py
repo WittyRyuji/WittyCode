@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The shared memory's files: what is written, found, kept apart between projects…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The shared memory's files: what is written, found, kept apart between projects, undone, and survives writers at once."""
 
 from __future__ import annotations

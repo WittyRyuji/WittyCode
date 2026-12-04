@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Model changes summarise with the source model, then re-inject scoped context; no…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-18
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Model changes summarise with the source model, then re-inject scoped context; no real services."""
 
 from __future__ import annotations

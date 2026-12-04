@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Helpers of the side questions every engine can ask (``core/<engine>/side.py``)…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-12
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Helpers of the side questions every engine can ask (``core/<engine>/side.py``): which model is the cheap one, the
 weakest effort, waiting for a request still on its way, cleaning up, and the reason for the log."""
 

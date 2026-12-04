@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``core.chatgpt.errors``: what the user is told when sign-in or a request fails.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``core.chatgpt.errors``: what the user is told when sign-in or a request fails."""
 
 from __future__ import annotations

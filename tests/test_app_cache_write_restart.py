@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Cache Write survives the real AppCore/cache/engine restart path, not just Tokens…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-13
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Cache Write survives the real AppCore/cache/engine restart path, not just Tokens arithmetic."""
 
 from __future__ import annotations

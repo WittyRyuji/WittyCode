@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The real Electron page keeps square frames while sharing the newer reading layout.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-13
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The real Electron page keeps square frames while sharing the newer reading layout."""
 
 from __future__ import annotations

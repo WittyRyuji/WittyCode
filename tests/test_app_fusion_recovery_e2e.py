@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Use the normal desktop bundle and Electron preload for the durable Fusion question.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-27
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Use the normal desktop bundle and Electron preload for the durable Fusion question."""
 
 from __future__ import annotations

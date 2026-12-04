@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   OpenAI's Responses API with an API key: the ChatGPT plan's language…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """OpenAI's Responses API with an API key: the ChatGPT plan's language (``chatgpt.responses``) on ``POST {base}/responses``.
 
 The plan route's request is already this one; what an API key route changes is what the model accepts. A model without reasoning

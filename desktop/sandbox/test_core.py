@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Standalone unit tests for the sandbox policy core: no Qt, no real backend.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-21
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Standalone unit tests for the sandbox policy core: no Qt, no real backend.
 
 Runs three ways from the repository root::

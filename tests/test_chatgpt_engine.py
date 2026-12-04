@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``ChatGPTEngine`` by itself: signing in and out against the loopback fake of…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``ChatGPTEngine`` by itself: signing in and out against the loopback fake of OpenAI's sign-in server, the model list and
 how long it is kept, the stream it hands the agent loop."""
 

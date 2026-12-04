@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Tests of fusion planned budget.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """A validated plan's ``budget`` becomes local delegation advice: plan ``turns`` and ``seconds``
 cap each delegation inside the configured band and the session limit — never widening either —
 and plan ``tokens`` stays an estimate threshold the runtime checks honestly against this turn's

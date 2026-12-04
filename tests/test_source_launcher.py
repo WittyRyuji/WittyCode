@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The source entry opens the built Electron host and passes absolute arguments.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-03
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The source entry opens the built Electron host and passes absolute arguments."""
 
 from __future__ import annotations

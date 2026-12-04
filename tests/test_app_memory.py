@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The shared memory in the application: given to every engine's conversations, the…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The shared memory in the application: given to every engine's conversations, the note before a new one, the page's calls."""
 
 from __future__ import annotations

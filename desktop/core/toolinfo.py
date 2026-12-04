@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Tool categories, one-line input descriptions and the Chinese summary formats.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Tool categories, one-line input descriptions and the Chinese summary formats.
 
 Everything here is pure string formatting so it can be unit-tested and shared

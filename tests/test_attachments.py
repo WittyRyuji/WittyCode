@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Attachments without a window: what each kind of file becomes and the limits.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Attachments without a window: what each kind of file becomes and the limits."""
 
 from __future__ import annotations

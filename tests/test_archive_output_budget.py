@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Tests of archive output budget.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``read_output`` inside an archive-bound session: this turn's own tool output reads directly because the
 runtime — not the model — proved the reference belongs to the live turn. A reference an earlier turn's log
 recorded is session-archive evidence and passes only through the turn's shared recall ledger: need-gated,

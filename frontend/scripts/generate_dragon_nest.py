@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Generate the four role nests and the labeled sheet with Python and Pillow.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-19
+# Guide     :   Build-time tool of the frontend; run from frontend/.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Generate the four role nests and the labeled sheet with Python and Pillow.
 
     python frontend/scripts/generate_dragon_nest.py

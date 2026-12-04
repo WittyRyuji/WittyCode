@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The transcript as the React page wants it: plain JSON-able dicts (camelCase keys…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The transcript as the React page wants it: plain JSON-able dicts (camelCase keys of ``frontend/src/types.ts``).
 
 Pure: no Qt. The reducer (``core/transcript.py``) owns the state; this only reads it. Nothing here may contain a secret.

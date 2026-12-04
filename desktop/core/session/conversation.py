@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Writable Harness-backed conversation state and session lifecycle.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Writable Harness-backed conversation state and session lifecycle."""
 
 from __future__ import annotations

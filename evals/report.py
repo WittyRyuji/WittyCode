@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   A run as a table for a person, and two runs side by side (the words are Chinese…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-15
+# Guide     :   Part of the offline evals: python -m evals.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """A run as a table for a person, and two runs side by side (the words are Chinese: the reader is the project's owner)."""
 
 from __future__ import annotations

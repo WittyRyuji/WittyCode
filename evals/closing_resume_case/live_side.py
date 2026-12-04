@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Drive one frozen product through a scripted month end, then its native resume path.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-23
+# Guide     :   Part of the offline evals: python -m evals.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Drive one frozen product through a scripted month end, then its native resume path."""
 
 from __future__ import annotations

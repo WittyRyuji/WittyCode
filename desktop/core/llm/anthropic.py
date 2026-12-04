@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Anthropic's Messages API: the request for ``POST {base}/v1/messages`` and its…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Anthropic's Messages API: the request for ``POST {base}/v1/messages`` and its stream, as the loop's items and events.
 
 What differs from the loop's own language, and what the code below does about it:

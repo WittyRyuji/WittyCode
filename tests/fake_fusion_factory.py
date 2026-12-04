@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Model-free Factory 1.18.0 JSONL peer, packaged as a temporary Windows Python…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-25
+# Guide     :   Imported by tests only; product code never imports it.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Model-free Factory 1.18.0 JSONL peer, packaged as a temporary Windows Python console launcher."""
 
 import json

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The recall budget module.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The shared per-turn ledger of history recall (final design §6.5).
 
 8,192 tokens is the cumulative delivery ceiling of one real user turn, not of one call: expansion, pagination,

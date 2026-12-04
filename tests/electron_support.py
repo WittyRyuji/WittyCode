@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Drive the real Electron page while pytest owns the synthetic model and application…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-03
+# Guide     :   Imported by tests only; product code never imports it.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Drive the real Electron page while pytest owns the synthetic model and application state."""
 
 from __future__ import annotations

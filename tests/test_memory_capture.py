@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   A message that says plainly "remember this" is written down by the application…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """A message that says plainly "remember this" is written down by the application itself (``core/memory/capture``)."""
 
 from __future__ import annotations

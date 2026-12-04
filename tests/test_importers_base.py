@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``core.importers.base``: the Builder every source fills (secret scrubbing…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``core.importers.base``: the Builder every source fills (secret scrubbing, streamed answers, tool lines) and the
 file helpers the sources share."""
 

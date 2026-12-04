@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Frozen work-item allocations: N comes from the session preference, seats from the…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Frozen work-item allocations: N comes from the session preference, seats from the dispatch curve.
 
 The route freezes items once; write delegations then must run on the frozen seat's model, inside

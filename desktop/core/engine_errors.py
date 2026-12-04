@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Errors of talking to an engine's process over JSON-RPC (``desktop.core.jsonrpc``)…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-12
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Errors of talking to an engine's process over JSON-RPC (``desktop.core.jsonrpc``); each engine words them itself."""
 
 from __future__ import annotations

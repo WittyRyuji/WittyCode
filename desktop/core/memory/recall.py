@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Which notes bear on a message the user is about to send.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Which notes bear on a message the user is about to send.
 
 The application asks this before the first message of a new conversation (``MemoryLaunch.prompt_hook``), so the notes reach the

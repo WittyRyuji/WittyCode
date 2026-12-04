@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The memory as an MCP server over stdio: the protocol, the five tools, what a…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The memory as an MCP server over stdio: the protocol, the five tools, what a conversation may see, and a real process."""
 
 from __future__ import annotations

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   JSON-RPC over the stdio of ``devin acp`` (the Agent Client Protocol): one message…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """JSON-RPC over the stdio of ``devin acp`` (the Agent Client Protocol): one message per line, in both directions.
 
 The framing is the Codex app-server's (newline-delimited JSON, requests in both directions), so the client is the same

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The session archive wired into the production controller…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The session archive wired into the production controller (``chatgpt/archive_binding`` + ``harness/recall_tool``):
 a new conversation mirrors its durable log into a runtime-bound archive at its checkpoints and moves its output
 store there, a verified compaction commits a snapshot generation while every failure path aborts or refuses, a

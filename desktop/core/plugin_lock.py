@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Cross-process locks for small file transactions (never hold one in the UI thread).
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-15
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Cross-process locks for small file transactions (never hold one in the UI thread)."""
 
 from contextlib import contextmanager

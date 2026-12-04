@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Private stdio MCP bridge and native-tool guard for a Fusion ACP process.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-16
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Private stdio MCP bridge and native-tool guard for a Fusion ACP process.
 
 The address and ephemeral credential exist only in the child environment. This server never executes tools itself.

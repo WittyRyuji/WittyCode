@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The notes that bear on a message (``memory/recall``), the application's hooks…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The notes that bear on a message (``memory/recall``), the application's hooks (``core/hooks``) and the block of context
 put after the typed text (``core/context_envelope``)."""
 

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The ``ask_user`` tool of the application's own harness: the model asks the user a…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The ``ask_user`` tool of the application's own harness: the model asks the user a few short questions while it works.
 
 Droid has its AskUser tool and Codex its request-for-input; this engine had no such tool, so its model could only write the

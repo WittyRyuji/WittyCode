@@ -1,4 +1,12 @@
 #!/usr/bin/env python3
+# --------------------------------------------------------------------------
+# Info      :   Small stock ledger for one shop: post inbox batch CSVs into a SQLite book, then…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Part of the offline evals: python -m evals.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Small stock ledger for one shop: post inbox batch CSVs into a SQLite book, then reconcile per SKU.
 
 Commands (``--db`` is the books file; ``<db-stem>.journal`` next to it is the audit log)::

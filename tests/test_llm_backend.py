@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``ApiBackend`` against servers on this machine: the models of the providers in…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``ApiBackend`` against servers on this machine: the models of the providers in settings.json, a request to each kind of API with its
 key and headers, the events that come back, and what the user is told when it fails."""
 

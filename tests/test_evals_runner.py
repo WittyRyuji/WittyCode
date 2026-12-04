@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``evals.runner``: tasks given to the application's own loop (the real engine…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-15
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``evals.runner``: tasks given to the application's own loop (the real engine, controller, tools and permissions,
 against the loopback fake of the Responses API) with a scripted model: what a task took is measured from what the loop
 keeps, the pilot allows, leaves questions and stops a task at its tokens or its time, and a run stays inside its budget."""

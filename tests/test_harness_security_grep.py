@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   R6: a pathological regular expression must not stall the event loop and must not…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """R6: a pathological regular expression must not stall the event loop and must not run for ever.
 
 Python's ``re`` can backtrack catastrophically (``^(a+)+$`` on 25 characters took 0.33 s and held the GIL, so the

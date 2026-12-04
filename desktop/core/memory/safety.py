@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   What must never be written into the shared memory: secrets.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """What must never be written into the shared memory: secrets.
 
 The memory is read back into the context of other conversations (other engines, other projects for the global part), so

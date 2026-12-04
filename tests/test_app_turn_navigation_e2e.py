@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The Electron page navigates actual turns and keeps the reading position while…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-12
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The Electron page navigates actual turns and keeps the reading position while streaming."""
 
 from __future__ import annotations

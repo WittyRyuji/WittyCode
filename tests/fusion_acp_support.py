@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   A Devin account whose guarded Fusion processes use a local scripted ACP + real MCP…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-16
+# Guide     :   Imported by tests only; product code never imports it.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """A Devin account whose guarded Fusion processes use a local scripted ACP + real MCP bridge."""
 
 from __future__ import annotations

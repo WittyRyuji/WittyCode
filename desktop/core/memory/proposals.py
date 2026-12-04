@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Notes the application thinks are worth keeping, waiting for the user's word.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Notes the application thinks are worth keeping, waiting for the user's word.
 
 After a turn the curator (``core/memory/curator``) asks the engine what in the exchange is worth keeping for later

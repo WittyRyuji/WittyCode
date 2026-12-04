@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Pieces of a conversation that more than one engine writes the same way: tool…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-12
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Pieces of a conversation that more than one engine writes the same way: tool names, the exit-code marker after a
 command's output, a text file as a block of its own after the typed text, a saved user message with its pictures and
 files, and the mark of a conversation another engine handed over (``core/handoff``)."""

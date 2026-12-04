@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Bounded, content-free request diagnostics.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-13
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Bounded, content-free request diagnostics. Never persist response ids, text, URLs or error bodies."""
 
 from __future__ import annotations

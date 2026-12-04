@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Local Connections: read-only Codex-format discovery, explicit import/trust…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-13
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Local Connections: read-only Codex-format discovery, explicit import/trust, switches, config and stdio MCP.
 
 Only this application's registry is written. Discovering a project never executes its config. An import previews all

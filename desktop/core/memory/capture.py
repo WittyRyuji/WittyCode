@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The capture module.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Notes the user asks for in so many words: "记住：提交信息用中文", "从现在起回答都用中文", "remember that the tests need the db".
 
 This needs no model: the application sees the message before it is sent (``MemoryLaunch.prompt_hook``) and, when it says

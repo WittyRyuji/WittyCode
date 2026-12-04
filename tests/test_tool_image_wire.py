@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Tool pictures expand only at the wire, without splitting a parallel tool batch.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-19
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Tool pictures expand only at the wire, without splitting a parallel tool batch."""
 
 import base64

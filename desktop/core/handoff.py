@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   What goes along when a conversation changes engine (Droid <-> Codex).
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """What goes along when a conversation changes engine (Droid <-> Codex).
 
 Neither engine can read the other's own record of a session, so the new one starts a fresh native session and the first

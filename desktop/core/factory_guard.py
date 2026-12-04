@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   One-turn Factory JSON-RPC transport for a fresh Fusion tool bridge.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-25
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """One-turn Factory JSON-RPC transport for a fresh Fusion tool bridge.
 
     bridge = factory_bridge(host, tools, watcher, history, instructions, steps_used=spent)

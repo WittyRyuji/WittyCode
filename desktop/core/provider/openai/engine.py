@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The ChatGPT Plan engine: the user's ChatGPT plan, run by WittyCode's own agent…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The ChatGPT Plan engine: the user's ChatGPT plan, run by WittyCode's own agent loop, next to ``CodexEngine`` and ``DevinEngine``.
 
 It owns what is common to all the conversations of this kind: the signed-in accounts (``accounts``, OAuth tokens that renew

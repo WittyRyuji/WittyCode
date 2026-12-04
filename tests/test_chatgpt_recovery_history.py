@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The page of a saved ChatGPT Plan conversation (``chatgpt.history``) for turns that…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The page of a saved ChatGPT Plan conversation (``chatgpt.history``) for turns that did not end the ordinary way: cut off
 by a crash, stopped at the step limit, with an answer cut short."""
 

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Fusion main transcript placement in the real Electron page, driven by fake…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-26
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Fusion main transcript placement in the real Electron page, driven by fake Responses."""
 
 from __future__ import annotations

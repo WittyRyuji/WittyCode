@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The single-file download: unpacks its bundled copy of the release once, then…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-21
+# Guide     :   Run from the repository root with the project's Python.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 r"""The single-file download: unpacks its bundled copy of the release once, then starts it.
 
     WittyCode-<version>-win-x64.exe = this program (frozen with PyInstaller) + the release zip + a footer.

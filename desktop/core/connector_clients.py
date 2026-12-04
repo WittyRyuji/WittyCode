@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Public OAuth client identifiers supplied by the application publisher, never…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-16
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Public OAuth client identifiers supplied by the application publisher, never client secrets."""
 
 from __future__ import annotations

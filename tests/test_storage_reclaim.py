@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The autoclean reclaim pass on the real write path…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The autoclean reclaim pass on the real write path (``desktop.core.storage_reclaim``).
 
 Synthetic roots only — nothing outside ``tmp_path`` is touched. The pass runs inside the

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Local history stays visible while connecting, even when older than the remote row…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-12
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Local history stays visible while connecting, even when older than the remote row or the connection fails."""
 
 from __future__ import annotations

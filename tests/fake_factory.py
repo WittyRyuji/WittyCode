@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   A local Factory stream-jsonrpc peer.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-13
+# Guide     :   Imported by tests only; product code never imports it.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """A local Factory stream-jsonrpc peer. Validates the native wire contract, never imports the Factory SDK."""
 
 import json

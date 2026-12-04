@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Fakes for driving ``AppCore`` without a window: a platform, an event collector…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Imported by tests only; product code never imports it.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Fakes for driving ``AppCore`` without a window: a platform, an event collector, and the application's own loop signed in
 to a ChatGPT Plan service on this machine (``tests/fake_responses``)."""
 

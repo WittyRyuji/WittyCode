@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Only a native session proven never prompted may be recreated after CLI…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-17
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Only a native session proven never prompted may be recreated after CLI empty-session cleanup."""
 
 from __future__ import annotations

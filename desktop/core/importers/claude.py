@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Claude Code: its instruction files and auto memory as notes, its transcripts as…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Claude Code: its instruction files and auto memory as notes, its transcripts as conversations.
 
 Where things are (``CLAUDE_CONFIG_DIR``, else ``~/.claude``; from code.claude.com/docs/en/memory, /sessions and

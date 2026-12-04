@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``evals.taskset``: the tasks of the evaluation set are sound without any model…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-15
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``evals.taskset``: the tasks of the evaluation set are sound without any model (each check fails on the task as given
 and passes on its reference solution), a task's folder stands apart from the folders around it, and a check cannot be
 passed by changing what it protects."""

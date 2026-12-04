@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The notes the application wrote on its own, waiting for the user's look: one batch…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The notes the application wrote on its own, waiting for the user's look: one batch about once a week.
 
 After a turn the curator (``core/memory/curator``) writes what it judges worth keeping straight into the shared memory,

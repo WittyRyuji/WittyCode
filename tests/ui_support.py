@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Polling and bounded asyncio test helpers.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Imported by tests only; product code never imports it.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Polling and bounded asyncio test helpers."""
 
 from __future__ import annotations

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   G3 G4 G5 of the harness review of 2026-11-08…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """G3 G4 G5 of the harness review of 2026-11-08 (``docs/harness-review-2026-11-08.md``): a ChatGPT Plan conversation kept
 inside its model's window, against a service that is strict about it.
 

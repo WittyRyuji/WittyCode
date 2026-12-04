@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The Factory title must not outlive the credentials that opened its seat.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-28
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The Factory title must not outlive the credentials that opened its seat."""
 
 from __future__ import annotations

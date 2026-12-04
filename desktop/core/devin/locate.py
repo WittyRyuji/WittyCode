@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Find the Devin command line: settings, PATH, the Devin desktop app's own copy.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Find the Devin command line: settings, PATH, the Devin desktop app's own copy.
 
 Order (the first one that answers ``--version`` wins): the path in the settings (and nothing else when one is set, so a

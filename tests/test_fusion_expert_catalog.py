@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Versioned expert catalog CRUD, indexes, frozen versions, permissions and storage…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-26
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Versioned expert catalog CRUD, indexes, frozen versions, permissions and storage safety."""
 
 import os

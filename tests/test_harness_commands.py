@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   What WittyCode's own loop does for the commands typed with a slash: ``/compact``…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """What WittyCode's own loop does for the commands typed with a slash: ``/compact`` (the whole conversation becomes a summary now),
 the rules of ``/goal`` (the driver is the application's, for every engine: ``test_app_commands``) and Plan mode (``/plan``: look,
 do not touch)."""

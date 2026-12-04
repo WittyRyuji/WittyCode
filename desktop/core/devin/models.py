@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The models of a Devin account, as ACP reports them.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The models of a Devin account, as ACP reports them.
 
 A session's ``configOptions`` hold a ``model`` select (the ids the account may use: about fifty families, and seventy

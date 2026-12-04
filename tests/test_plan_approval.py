@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Explicit approval of a durable, versioned plan; all model traffic is local.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-16
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Explicit approval of a durable, versioned plan; all model traffic is local."""
 
 from __future__ import annotations

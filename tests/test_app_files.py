@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Files named in the conversation: shown in the side panel, opened outside the…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Files named in the conversation: shown in the side panel, opened outside the window (``files.read`` / ``open`` / ``resolve``)."""
 
 from __future__ import annotations

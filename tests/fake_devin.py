@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   A stand-in for the Devin CLI (tests only: no network).
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Imported by tests only; product code never imports it.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """A stand-in for the Devin CLI (tests only: no network). It answers what ``desktop.core.devin`` asks of the real one,
 with the message shapes of Devin 3000.11 as seen on the real program.
 

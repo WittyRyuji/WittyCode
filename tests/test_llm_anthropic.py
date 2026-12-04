@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Anthropic's Messages API (``core/llm/anthropic``): the request built from the…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Anthropic's Messages API (``core/llm/anthropic``): the request built from the loop's items, and the stream read back into its events."""
 
 from __future__ import annotations

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Hooks of the application itself: the places where WittyCode stands between the…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Hooks of the application itself: the places where WittyCode stands between the user and each engine's conversation.
 
 Droid, Codex and Devin each have hooks of their own (files in their configuration, run by the engine); these are the

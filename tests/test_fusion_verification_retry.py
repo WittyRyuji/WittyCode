@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   A failed check recovers inside its original tool call, never by asking the main…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-25
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """A failed check recovers inside its original tool call, never by asking the main model to replay the batch."""
 
 from __future__ import annotations

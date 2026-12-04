@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Facts and replay-safe judgement for a single Fusion expert.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-19
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Facts and replay-safe judgement for a single Fusion expert."""
 
 import json

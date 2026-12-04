@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   A small set of tasks for measuring WittyCode's own agent loop: does a change to…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-15
+# Guide     :   Part of the offline evals: python -m evals.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """A small set of tasks for measuring WittyCode's own agent loop: does a change to the harness solve more of them, with
 fewer tokens, in less time?
 

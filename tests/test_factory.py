@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Factory's optional native CLI path is exercised through a real local JSONL…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-13
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Factory's optional native CLI path is exercised through a real local JSONL subprocess, without a Factory SDK or account."""
 
 import asyncio

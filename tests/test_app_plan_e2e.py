@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The real Electron page follows structured plan updates without repeating the…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-12
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The real Electron page follows structured plan updates without repeating the checklist inside thinking."""
 
 from __future__ import annotations

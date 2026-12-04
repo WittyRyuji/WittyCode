@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Line diffs for file changes.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Line diffs for file changes.
 
 Sources, best first: the Edit tool result (``diffLines`` JSON, what actually

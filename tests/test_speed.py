@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   How fast the model wrote: a turn's output tokens over the time the model had…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """How fast the model wrote: a turn's output tokens over the time the model had (``core/speed.py``, and the timing the
 transcript keeps for it)."""
 

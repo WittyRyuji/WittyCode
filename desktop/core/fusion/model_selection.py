@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Deterministic Fusion seat and model selection.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-26
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Deterministic Fusion seat and model selection.
 
 Pure Python: no I/O, no network and no model request. The harness supplies raw facts and trusted

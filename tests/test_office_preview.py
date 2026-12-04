@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Bounded Office preview inputs, including ZIP metadata that cannot be trusted by…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-19
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Bounded Office preview inputs, including ZIP metadata that cannot be trusted by the browser."""
 
 from __future__ import annotations

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Codex: its memories and global instructions as notes, its rollout files as…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Codex: its memories and global instructions as notes, its rollout files as conversations.
 
 Where things are (``CODEX_HOME``, else ``~/.codex``; from developers.openai.com/codex/memories, the memories README of

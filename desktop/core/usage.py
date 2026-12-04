@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Token use of a whole conversation, however many times it was disconnected, closed…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Token use of a whole conversation, however many times it was disconnected, closed, reopened or moved to another engine.
 
 Each engine counts per native session (an own-loop session, a Devin session) and keeps counting across a resume: what it

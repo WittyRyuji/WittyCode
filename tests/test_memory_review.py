@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The notes the application wrote on its own wait for one look a week; the user's…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The notes the application wrote on its own wait for one look a week; the user's word teaches the learner
 (``core/memory/review``, and the page's side of it in ``MemoryBridge``)."""
 

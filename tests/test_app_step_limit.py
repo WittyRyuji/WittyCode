@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The app exposes a validated, persisted-shape step budget shared with its running…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-12
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The app exposes a validated, persisted-shape step budget shared with its running own-loop engine."""
 
 from __future__ import annotations

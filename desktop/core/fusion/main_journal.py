@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Durable side-effect receipts for one frozen Main plan.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-28
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Durable side-effect receipts for one frozen Main plan. A logical page is 64 consecutive sequence numbers.
 
 Only the binding lives in the conversation snapshot. The call-id and pending-intent indexes are maintained

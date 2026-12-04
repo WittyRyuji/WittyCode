@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   API providers (Droid's ``customModels``): the store, the id rule, the connection…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """API providers (Droid's ``customModels``): the store, the id rule, the connection test. No network, no real profile."""
 
 from __future__ import annotations

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The one restricted business tool of the live inventory-resume case.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Part of the offline evals: python -m evals.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The one restricted business tool of the live inventory-resume case.
 
 A single ``shell`` tool is all the resumed model gets: it accepts only the fixed business forms below, matched

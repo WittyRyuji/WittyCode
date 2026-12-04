@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The public Artificial Analysis model leaderboard: the single external source of…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The public Artificial Analysis model leaderboard: the single external source of Fusion's model profiles.
 
 Each ``source()`` serves one refresh batch: it downloads the leaderboard page once, parses its HTML table and

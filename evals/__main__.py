@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``python -m evals``: list the tasks, check them without a model, give them to the…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-15
+# Guide     :   Part of the offline evals: python -m evals.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``python -m evals``: list the tasks, check them without a model, give them to the loop, compare two runs."""
 
 from __future__ import annotations

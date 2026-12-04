@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Direct-entry credentials: only DPAPI ciphertext persists, and only their endpoint…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-20
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Direct-entry credentials: only DPAPI ciphertext persists, and only their endpoint can use them."""
 
 from __future__ import annotations

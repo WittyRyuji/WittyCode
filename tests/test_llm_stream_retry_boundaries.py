@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   A role-only/start-only API response is accepted work, not a reason to blindly…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-13
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """A role-only/start-only API response is accepted work, not a reason to blindly resend on EOF."""
 
 from __future__ import annotations

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   A named first draft is one sidebar row at once: before the first output, never…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-21
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """A named first draft is one sidebar row at once: before the first output, never doubled, gone when it fails."""
 
 from __future__ import annotations

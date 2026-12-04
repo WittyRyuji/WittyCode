@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Fresh review findings: old history, walk boundaries and expired summary ownership.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-13
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Fresh review findings: old history, walk boundaries and expired summary ownership."""
 
 from __future__ import annotations

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   HTTP for the ChatGPT engine, from the standard library only.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """HTTP for the ChatGPT engine, from the standard library only.
 
 The project has no HTTP package, and the system proxy matters: ``urllib`` picks up the proxy settings of the environment

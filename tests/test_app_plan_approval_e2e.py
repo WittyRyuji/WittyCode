@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The plan decision card through the real Electron page and a local fake model.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-16
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The plan decision card through the real Electron page and a local fake model."""
 
 from __future__ import annotations

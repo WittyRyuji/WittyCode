@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Fusion's score/cost catalog and event-driven leaderboard refresh, with no external…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Fusion's score/cost catalog and event-driven leaderboard refresh, with no external requests."""
 
 from __future__ import annotations

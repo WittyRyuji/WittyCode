@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The shared memory: notes that Droid, Codex and Devin (and the user) read and…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The shared memory: notes that Droid, Codex and Devin (and the user) read and write, kept as plain files.
 
 Layout under the memory folder (``%APPDATA%\\WittyCode\\memory``)::

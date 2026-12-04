@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Shipping nest assets are repeatable, animated and distinguishable without colour.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-20
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Shipping nest assets are repeatable, animated and distinguishable without colour."""
 
 from itertools import combinations

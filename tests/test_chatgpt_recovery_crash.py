@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Opening a ChatGPT Plan conversation that the application left in the middle of a…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Opening a ChatGPT Plan conversation that the application left in the middle of a turn.
 
 A crash (or the process being killed, or the power going) does not run the clean-up a stop runs, so the file on disk is

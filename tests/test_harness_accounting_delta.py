@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Side requests count without changing context, and live block deltas do not resend…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-15
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Side requests count without changing context, and live block deltas do not resend retained evidence."""
 
 import asyncio

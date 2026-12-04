@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Drive the real Electron window and an isolated clipboard, with generated PNGs and…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-24
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Drive the real Electron window and an isolated clipboard, with generated PNGs and a loopback fake model."""
 
 from __future__ import annotations

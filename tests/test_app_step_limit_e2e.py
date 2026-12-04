@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The real settings UI saves a larger budget and updates an already running own-loop…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-12
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The real settings UI saves a larger budget and updates an already running own-loop turn."""
 
 from __future__ import annotations

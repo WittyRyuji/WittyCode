@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The application's own cache: what was last known, so the window shows it before…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The application's own cache: what was last known, so the window shows it before anything is connected.
 
 Lives in ``<settings folder>\\cache\\`` (``%APPDATA%\\WittyCode\\cache``):

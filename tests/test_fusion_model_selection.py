@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Offline tests for deterministic Fusion model selection: no network and no product…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-26
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Offline tests for deterministic Fusion model selection: no network and no product model calls."""
 
 from __future__ import annotations

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Browser OAuth for bundled connectors; tokens are protected by the current Windows…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-15
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Browser OAuth for bundled connectors; tokens are protected by the current Windows user's DPAPI."""
 
 from __future__ import annotations

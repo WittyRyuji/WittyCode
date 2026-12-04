@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   After a turn the engine is asked what is worth keeping; the answers wait as…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """After a turn the engine is asked what is worth keeping; the answers wait as suggestions (``core/memory/curator``, ``proposals``)."""
 
 from __future__ import annotations

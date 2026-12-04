@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Set every Windows icon group to the app's ICO, without replacing manifests or…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-14
+# Guide     :   Run from the repository root with the project's Python.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Set every Windows icon group to the app's ICO, without replacing manifests or version resources.
 
 Run with the release-build interpreter, which already has PyInstaller's Windows resource helpers.

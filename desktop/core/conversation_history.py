@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Durable, engine-neutral history preceding a native session; never pickle or…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-13
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Durable, engine-neutral history preceding a native session; never pickle or executable object loading.
 
 Only successful engine changes write here. The current segment remains owned by its engine; these closed turns and

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Bounded, non-redirecting HTTP for plugin catalogues, OAuth and connector APIs.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-15
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Bounded, non-redirecting HTTP for plugin catalogues, OAuth and connector APIs."""
 
 from __future__ import annotations

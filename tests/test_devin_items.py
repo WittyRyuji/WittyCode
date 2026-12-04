@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Devin's tool calls, prompts, statistics, permission levels and the replay of a…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Devin's tool calls, prompts, statistics, permission levels and the replay of a saved session: pure, no process."""
 
 from __future__ import annotations

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Factory has no guarded native resume.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-25
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Factory has no guarded native resume. Each prompt carries the host's current compacted view."""
 
 from contextlib import aclosing

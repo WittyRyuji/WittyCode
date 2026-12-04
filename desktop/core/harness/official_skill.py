@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   WittyCode's bundled official skills: real ``SKILL.md`` files that ship inside the…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-21
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """WittyCode's bundled official skills: real ``SKILL.md`` files that ship inside the client (``desktop/assets/skills``).
 
 The first one is ``numbered-reply``: a standing output-format rule for replies the user reads — a conclusion-first

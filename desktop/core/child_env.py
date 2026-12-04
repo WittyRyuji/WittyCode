@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Environment passed to agent-controlled subprocesses, never the application's…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-15
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Environment passed to agent-controlled subprocesses, never the application's credential environment."""
 
 from __future__ import annotations

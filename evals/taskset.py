@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The tasks: what one is, where they are kept, and how a task becomes a project…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-15
+# Guide     :   Part of the offline evals: python -m evals.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The tasks: what one is, where they are kept, and how a task becomes a project folder and a verdict.
 
 A task is a folder ``tasks/<source>/<name>`` holding ``task.json``::

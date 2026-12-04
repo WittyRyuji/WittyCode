@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The models a ChatGPT plan can run, from ``GET https://api.openai.com/v1/models``.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The models a ChatGPT plan can run, from ``GET https://api.openai.com/v1/models``.
 
 The documented shape is ``{"models": [{"slug", "display_name", "visibility", ...}]}`` and only ``visibility == "list"``

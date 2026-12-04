@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Direct MCP configuration and a real loopback Streamable HTTP peer, behind the…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-15
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Direct MCP configuration and a real loopback Streamable HTTP peer, behind the bundled stdio adapter."""
 
 import asyncio

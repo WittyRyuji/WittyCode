@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Tests of inventory plan meter.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Offline checks of ``evals.inventory_resume_case.plan_meter``: fake transport, temp ledger, temp
 account files — no network, no real account, no credentials."""
 

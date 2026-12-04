@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Source-model summaries and fresh, scoped context for model handoffs.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-18
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Source-model summaries and fresh, scoped context for model handoffs."""
 
 from __future__ import annotations

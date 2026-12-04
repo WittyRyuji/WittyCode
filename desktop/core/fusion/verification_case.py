@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Frozen unit snapshots and their separate, checkpointed execution cursors.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-26
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Frozen unit snapshots and their separate, checkpointed execution cursors.
 
 Only the tool-facing facts are model input. The program owns the snapshot, roster, revision,

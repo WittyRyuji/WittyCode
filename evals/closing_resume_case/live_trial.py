@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Run one foreground trial against frozen product source; keep only selected evidence.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-23
+# Guide     :   Part of the offline evals: python -m evals.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Run one foreground trial against frozen product source; keep only selected evidence."""
 
 from __future__ import annotations

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Tests of fusion candidate.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-21
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The Fusion main turn's last answer stays an internal candidate until the turn settles (design: A held as wait-input,
 then one merged answer — A plus the continuation's new information — publishes exactly once).
 

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Idle conversations switch Fusion mode without replaying work or losing expert…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-17
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Idle conversations switch Fusion mode without replaying work or losing expert ownership."""
 
 from __future__ import annotations

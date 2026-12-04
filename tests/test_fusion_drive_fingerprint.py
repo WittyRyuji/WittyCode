@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Fusion Drive fingerprints distinguish content, not just Git status letters.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-19
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Fusion Drive fingerprints distinguish content, not just Git status letters."""
 
 import hashlib

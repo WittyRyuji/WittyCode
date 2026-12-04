@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Tool-free, guarded ACP summary requests using the source model, never a cheaper…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-18
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Tool-free, guarded ACP summary requests using the source model, never a cheaper fallback."""
 
 from __future__ import annotations

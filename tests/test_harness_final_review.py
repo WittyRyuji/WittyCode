@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Findings from the single final review, reproduced without accounts or remote…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-15
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Findings from the single final review, reproduced without accounts or remote services."""
 
 from __future__ import annotations

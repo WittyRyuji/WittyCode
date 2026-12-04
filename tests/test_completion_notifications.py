@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Completion belongs to the entire conversation run, not its tool/plan steps, goal…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-15
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Completion belongs to the entire conversation run, not its tool/plan steps, goal rounds or queued turns."""
 
 import asyncio

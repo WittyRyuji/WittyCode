@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The recall tool contract and local backend transitions of an archived session.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-24
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The recall tool contract and local backend transitions of an archived session."""
 
 from __future__ import annotations

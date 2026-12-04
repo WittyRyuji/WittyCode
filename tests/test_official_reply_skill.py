@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The bundled official ``numbered-reply`` skill (``desktop/assets/skills``…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-21
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The bundled official ``numbered-reply`` skill (``desktop/assets/skills``, ``harness/official_skill``): a real SKILL.md
 that ships with the client, injected into every engine's user-facing message while the settings switch is on, left out
 of internal delegation prompts and of a message that explicitly names a same-named skill of the user's own."""

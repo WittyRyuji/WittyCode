@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Production dispatch has no unbound expert execution, including simple turns.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-01
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Production dispatch has no unbound expert execution, including simple turns."""
 
 import asyncio

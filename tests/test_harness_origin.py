@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``harness.store.SavedSession.origin``: where an imported conversation came from…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``harness.store.SavedSession.origin``: where an imported conversation came from, kept in its file only when set."""
 
 from __future__ import annotations

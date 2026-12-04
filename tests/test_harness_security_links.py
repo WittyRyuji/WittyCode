@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   R1: a directory junction inside the project must not become a way into the…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """R1: a directory junction inside the project must not become a way into the protected folder.
 
 The file tools resolve real paths, so they already refuse a link into ``ToolContext.protected``. These tests cover the

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Markdown memory files as candidate notes: split by headings, small neighbours…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Markdown memory files as candidate notes: split by headings, small neighbours merged, big sections cut.
 
 A file is read as a tree of sections (headings ``#`` to ``####``; deeper ones are text). A section whose whole subtree fits

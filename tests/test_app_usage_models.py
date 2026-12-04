@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Per-model token shares through the real application and engines, using only…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-12
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Per-model token shares through the real application and engines, using only loopback fakes."""
 
 from __future__ import annotations

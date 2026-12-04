@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   What every adapter shares: the route a request takes, server-sent events, and…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """What every adapter shares: the route a request takes, server-sent events, and small helpers for the items."""
 
 from __future__ import annotations

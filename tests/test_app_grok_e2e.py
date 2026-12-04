@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Sign in to a fake Grok subscription through the real Electron and React page and…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-28
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Sign in to a fake Grok subscription through the real Electron and React page and run a Harness tool turn."""
 
 from __future__ import annotations

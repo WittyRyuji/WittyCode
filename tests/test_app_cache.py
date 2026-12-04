@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The window shows what was last known at once, and the user never waits for a…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The window shows what was last known at once, and the user never waits for a connection (core level).
 
 The cache side runs on the own loop (the loopback ChatGPT Plan fake); the connecting side on Devin, whose sessions take a

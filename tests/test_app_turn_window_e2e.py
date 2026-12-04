@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Real Electron regression for local history pages and live code nodes.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-28
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Real Electron regression for local history pages and live code nodes."""
 
 import asyncio

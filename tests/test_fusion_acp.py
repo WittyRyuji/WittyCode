@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Guarded ACP uses the same tool policy and durable evidence as other Fusion models…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-16
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Guarded ACP uses the same tool policy and durable evidence as other Fusion models; no real model calls."""
 
 from __future__ import annotations

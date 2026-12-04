@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The resizable conversation rail persists a bounded preference, not a…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-18
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The resizable conversation rail persists a bounded preference, not a viewport-specific width."""
 
 import asyncio

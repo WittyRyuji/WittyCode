@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Verified filesystem primitives for the session archive…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Verified filesystem primitives for the session archive (``desktop.core.session.archive``).
 
 No archive concepts live here: this module only answers "is this path legal and really mine" and "did this write

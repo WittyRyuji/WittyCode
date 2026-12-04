@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   A goal the user gave a conversation (``/goal <text>``): the model works toward it…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """A goal the user gave a conversation (``/goal <text>``): the model works toward it turn after turn, on its own, on any engine.
 
 The goal is carried by the messages, so nothing here depends on how an engine runs its turns. The first message is the goal

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The Responses API as the ChatGPT plan allows it: the request we send and the…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The Responses API as the ChatGPT plan allows it: the request we send and the stream we read.
 
 The plan route (``POST https://api.openai.com/v1/responses`` with the OAuth access token) is stateless: ``store`` is false,

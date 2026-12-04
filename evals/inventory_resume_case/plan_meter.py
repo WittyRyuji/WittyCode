@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Minimal real-Plan transport for the inventory resume eval, with one shared serial…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Part of the offline evals: python -m evals.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Minimal real-Plan transport for the inventory resume eval, with one shared serial budget ledger.
 
 ``make_engine(account, root, budget, *, model, reasoning)`` builds the frozen ``ChatGPTEngine`` of the

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Foreground entry for ONE live trial.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Part of the offline evals: python -m evals.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Foreground entry for ONE live trial. The coordinator never opens a conversation inside test_runs.py.
 
 Each invocation owns a new sandbox, one product subprocess and one evidence folder. The budget database is

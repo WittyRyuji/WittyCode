@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Tests of session archive.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The new session archive (``desktop.core.session.archive``, final spec §1–§4): synthetic sessions only.
 
 Covered: identity bind/recover and the instance timeline, the case-insensitive atomic claim of ids, per-session

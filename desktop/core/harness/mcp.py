@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   A small MCP client over stdio, enough to give the agent loop the shared-memory…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """A small MCP client over stdio, enough to give the agent loop the shared-memory server (and any server like it).
 
 MCP over stdio is newline-delimited JSON-RPC 2.0, UTF-8, one message per line (the server's logs go to stderr). Only the

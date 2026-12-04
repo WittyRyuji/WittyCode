@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The Devin engine inside the application: models, sessions, the sidebar, settings…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The Devin engine inside the application: models, sessions, the sidebar, settings, the token total, an engine change.
 
 The engine here is the real one, talking to ``tests/fake_devin.py``; the own loop is signed in to the loopback ChatGPT Plan

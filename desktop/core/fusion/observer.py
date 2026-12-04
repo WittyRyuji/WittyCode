@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Fusion Observer facts and opt-in judgement (design 5.3 and 13.11).
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-19
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Fusion Observer facts and opt-in judgement (design 5.3 and 13.11)."""
 
 from __future__ import annotations

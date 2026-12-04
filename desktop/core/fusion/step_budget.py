@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The step budget band applied to every expert delegation, shared by all identities.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-21
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The step budget band applied to every expert delegation, shared by all identities.
 
 Each side of the configured band is either a manual number or *adaptive*:

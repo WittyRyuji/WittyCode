@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   G1 and G2: what a repository makes Git run, and never touching a network path to…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 r"""G1 and G2: what a repository makes Git run, and never touching a network path to find out.
 
 G1, reproduced end to end with Git 2.50.1.windows.1: ``git status`` and ``git diff`` refresh the index, and refreshing

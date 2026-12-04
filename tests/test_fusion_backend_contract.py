@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Independent one-backend lifecycles: naming, work, reopening and tool-free source…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-25
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Independent one-backend lifecycles: naming, work, reopening and tool-free source handoff."""
 
 import asyncio

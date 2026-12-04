@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Skills and custom slash commands (``harness/skills``): the files they are read…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Skills and custom slash commands (``harness/skills``): the files they are read from, who wins, how a message names one, and how
 they reach the model: by name for every engine (the prompt hook), by the model's choice in WittyCode's own loop (the ``skill``
 tool, the list in the instructions, the folders readable without asking)."""

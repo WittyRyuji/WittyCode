@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Devin engine: Cognition's Devin (the CLI / desktop app's agent), through ``devin…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Devin engine: Cognition's Devin (the CLI / desktop app's agent), through ``devin acp`` (the Agent Client Protocol,
 JSON-RPC over stdio, one message per line).
 

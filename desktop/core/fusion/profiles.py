@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Fusion's local model references: one score and USD per benchmark task per page…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Fusion's local model references: one score and USD per benchmark task per page model ID.
 
 Reads never fetch. Writes merge with the latest catalog under a cross-process lock; the public

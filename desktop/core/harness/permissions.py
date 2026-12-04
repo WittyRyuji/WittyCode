@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Permission levels, the decision for one tool call, and the approval card shown to…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Permission levels, the decision for one tool call, and the approval card shown to the user.
 
 Levels (``LEVELS``): ``ask`` lets reads inside the project through and asks for every write and command; ``code`` (the

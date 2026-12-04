@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Fusion efforts are role/model-scoped, validated, and frozen with each new…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-16
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Fusion efforts are role/model-scoped, validated, and frozen with each new conversation."""
 
 from __future__ import annotations

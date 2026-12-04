@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Transcript view model and the builder API every engine's controller writes it with.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Transcript view model and the builder API every engine's controller writes it with.
 
 Each engine's controller turns what its engine reports (live, or a saved session read back) into calls of the builder API

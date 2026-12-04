@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   After a turn the application writes what is worth keeping itself, and it waits for…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """After a turn the application writes what is worth keeping itself, and it waits for the weekly review
 (``core/memory/curator`` with a ``ReviewStore``); a note the user asks for in so many words is a lesson too."""
 

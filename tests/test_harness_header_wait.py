@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Header wait and cancellation use real HTTP connections with shortened deadlines.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-15
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Header wait and cancellation use real HTTP connections with shortened deadlines."""
 
 from __future__ import annotations

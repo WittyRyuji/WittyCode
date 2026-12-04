@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Built-in test lifecycle.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-19
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Built-in test lifecycle. Cleanup owns a directory it created, never a path nominated by a session."""
 
 from __future__ import annotations

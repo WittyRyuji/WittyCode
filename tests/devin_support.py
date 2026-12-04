@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Helpers for the Devin engine tests: an engine wired to ``tests/fake_devin.py`` (no…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Imported by tests only; product code never imports it.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Helpers for the Devin engine tests: an engine wired to ``tests/fake_devin.py`` (no network, no real Devin)."""
 
 from __future__ import annotations

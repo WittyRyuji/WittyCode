@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Exercise the real Electron video admission and private byte-range boundary.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-03
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Exercise the real Electron video admission and private byte-range boundary."""
 
 from __future__ import annotations

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Every registered backend can be the Fusion Main or the expert of a V1.2 work…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-18
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Every registered backend can be the Fusion Main or the expert of a V1.2 work order, through real transports to local test doubles."""
 
 from __future__ import annotations

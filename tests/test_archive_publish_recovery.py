@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Tests of archive publish recovery.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Conditional commit at ``SessionArchive.publish`` (the ``checkpoint`` hook) and its pass-through in
 ``chatgpt/archive_binding``: a companion save that fails inside the commit window must leave the
 previous ``latest``, the live record locations and the older committed generations untouched — the

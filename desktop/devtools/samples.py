@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Small files with known contents, for the tests and the live check of attachments.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Small files with known contents, for the tests and the live check of attachments.
 
 Nothing here is imported by the application itself.

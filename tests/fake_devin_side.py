@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``tests/fake_devin.py`` with what ``tests/test_devin_side.py`` needs, run the same…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Imported by tests only; product code never imports it.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``tests/fake_devin.py`` with what ``tests/test_devin_side.py`` needs, run the same way (``python tests/fake_devin_side.py
 acp`` and the CLI commands; the state, ``received.jsonl`` and the markers are the base fake's):
 

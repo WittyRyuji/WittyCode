@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The saved timeout pair, session policy and actual expert deadline agree.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-25
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The saved timeout pair, session policy and actual expert deadline agree."""
 
 from __future__ import annotations

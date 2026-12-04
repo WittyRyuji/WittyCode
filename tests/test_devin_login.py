@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   CLI login uses an interactive console and owns its process until cancellation has…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-18
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """CLI login uses an interactive console and owns its process until cancellation has finished; no real account."""
 
 from __future__ import annotations

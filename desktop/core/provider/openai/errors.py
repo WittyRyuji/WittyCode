@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   What can go wrong between WittyCode and OpenAI's sign-in and Responses endpoints.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """What can go wrong between WittyCode and OpenAI's sign-in and Responses endpoints.
 
 ``ChatGPTError`` carries what the server said (HTTP status, machine-readable ``code``, request id) so a failure is shown

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Selected sounds reach Chromium for previews and already-running conversation…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-16
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Selected sounds reach Chromium for previews and already-running conversation notifications."""
 
 from __future__ import annotations

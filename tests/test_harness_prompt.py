@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``core.harness.prompt``: what the model is told about where it is and what it may…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``core.harness.prompt``: what the model is told about where it is and what it may do."""
 
 from __future__ import annotations

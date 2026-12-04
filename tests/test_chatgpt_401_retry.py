@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   401 recovery reuses the selected account, refreshes once and never repeats a…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-13
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """401 recovery reuses the selected account, refreshes once and never repeats a started response."""
 
 from __future__ import annotations

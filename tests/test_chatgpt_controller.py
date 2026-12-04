@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The ChatGPT Plan engine and controller as the application uses them: a real agent…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The ChatGPT Plan engine and controller as the application uses them: a real agent loop, the real tools and the real
 shared-memory server (a subprocess), against the loopback fake of OpenAI's Responses API."""
 

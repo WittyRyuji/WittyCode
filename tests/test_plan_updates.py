@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Accepted plan snapshots follow update order rather than the position of a tool in…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-12
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Accepted plan snapshots follow update order rather than the position of a tool in the transcript."""
 
 from __future__ import annotations

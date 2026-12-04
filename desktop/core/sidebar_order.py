@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The sidebar's ordering helpers: one pinned zone ahead of the projects.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-21
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The sidebar's ordering helpers: one pinned zone ahead of the projects.
 
 ``AppSettings.pinned_sessions`` holds the pinned rows' persistent keys in display order across

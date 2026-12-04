@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   F1: a wildcard must be judged by what it actually picks, in the last segment and…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """F1: a wildcard must be judged by what it actually picks, in the last segment and behind another wildcard.
 
 ``_fixed_part`` answers for ``linked*`` with the folder in front of it (the current one), which is inside the project,

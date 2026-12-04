@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Remove known secret shapes and flag instruction-like data before storage.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-19
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Remove known secret shapes and flag instruction-like data before storage."""
 
 from __future__ import annotations

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Scripted ACP process that really starts the private MCP child and execution guard…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-16
+# Guide     :   Imported by tests only; product code never imports it.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Scripted ACP process that really starts the private MCP child and execution guard, never a model."""
 
 from __future__ import annotations

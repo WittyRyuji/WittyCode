@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   F2: whether a call was stopped and whether its write happens must be one decision.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """F2: whether a call was stopped and whether its write happens must be one decision.
 
 ``_write`` checked ``abort``, then wrote the temporary file, then replaced the target with no further check, and the

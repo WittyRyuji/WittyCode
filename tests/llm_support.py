@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Helpers for the tests of the API adapters (``core/llm``): canned server-sent…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Imported by tests only; product code never imports it.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Helpers for the tests of the API adapters (``core/llm``): canned server-sent events and a way to read an event stream whole."""
 
 from __future__ import annotations

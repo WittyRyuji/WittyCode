@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   What the memory page's import wizard asks of the other coding agents…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """What the memory page's import wizard asks of the other coding agents (``core/importers``).
 
 The page only ever sees a preview: the notes an app's memory files would become (split by heading, de-clashed against the

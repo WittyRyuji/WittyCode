@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   JSON Web Tokens: reading one, and checking an RS256 signature against a JSON Web…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """JSON Web Tokens: reading one, and checking an RS256 signature against a JSON Web Key Set, in pure Python.
 
 The project has no crypto package and needs none here: verifying RSASSA-PKCS1-v1_5 with SHA-256 (RFC 8017 section

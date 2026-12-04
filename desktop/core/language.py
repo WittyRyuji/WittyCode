@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The language the models think in.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-12
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The language the models think in.
 
 The user reads the models' thinking in the page (folded under each answer) and writes Chinese; left alone, most models think

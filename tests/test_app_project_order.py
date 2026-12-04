@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Tests of app project order.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-21
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Projects: a new one leads the list, and ``project.reorder`` drags them into place —
 neither one disturbs the pinned zone's order."""
 

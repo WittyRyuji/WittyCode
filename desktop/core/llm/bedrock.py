@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Amazon Bedrock Runtime: the request for ``converse-stream`` (and…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Amazon Bedrock Runtime: the request for ``converse-stream`` (and ``invoke-with-response-stream`` for Anthropic's own format) and the
 stream that answers it, as the loop's items and events.
 

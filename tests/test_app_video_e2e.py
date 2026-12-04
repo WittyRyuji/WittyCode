@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Real Electron window and MP4 decoder with a synthetic clip and fake conversation.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-19
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Real Electron window and MP4 decoder with a synthetic clip and fake conversation."""
 
 from __future__ import annotations

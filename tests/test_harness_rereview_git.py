@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   F4: a read-only Git command still runs whatever the repository's own configuration…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """F4: a read-only Git command still runs whatever the repository's own configuration tells Git to run.
 
 ``git status`` was auto-allowed at the ``code`` level, and in a repository whose ``.git/config`` sets ``core.fsmonitor``
