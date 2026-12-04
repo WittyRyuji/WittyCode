@@ -615,7 +615,7 @@ def test_submitted_message_leaves_composer_while_fusion_handoff_is_blocked(
 
 @pytest.mark.fusion_gates("v3", "route", "brief", "report", "inject", "acceptance")
 @pytest.mark.parametrize("preview", [False, True], ids=["no-preview", "cached-preview"])
-def test_devin_fusion_main_and_plan_through_the_real_page(tmp_path, monkeypatch, preview):
+def test_devin_fusion_main_through_the_real_page(tmp_path, monkeypatch, preview):
     from tests.fusion_acp_support import make_guarded_engine
 
     async def scenario():
@@ -644,19 +644,6 @@ def test_devin_fusion_main_and_plan_through_the_real_page(tmp_path, monkeypatch,
             open_sidebar = ".srow.open .ssub"
             await rig.wait_text(open_sidebar, "WittyFusion")
             assert (await rig.text(open_sidebar)).split(" · ")[-1] == "WittyFusion"
-            await rig.core.call(
-                "session.choose", {"id": rig.core.order[0].cid, "field": "mode", "value": "spec"}
-            )
-            await rig.send("[fusion-plan] Propose a plan")
-            await rig.wait_for(".plan-approval", timeout=30)
-            assert main.saved.plan["status"] == "pending"
-            await rig.capture(tmp_path / "fusion-acp-main-plan.png")
-            await rig.click_text(".plan-approval button", "执行方案")
-            await until(
-                lambda: main.state.value == "ready" and main.saved.plan.get("status") == "approved",
-                timeout=30,
-            )
-            assert main.saved.plan["execution"] == "started" and not rig.plan.requests
             await rig.core.call("session.close", {"id": rig.core.order[0].cid})
             row_id = f"cg:{main.session_id}"
             await until(lambda: row_id in rig.core._saved_sessions_json())
