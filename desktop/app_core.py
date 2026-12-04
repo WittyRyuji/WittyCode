@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The application behind the React page: what the page asks for, and what it is told…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The application behind the React page: what the page asks for, and what it is told when things change.
 
 The event loop has no GUI toolkit. Platform supplies dialogs and media services; the Electron host owns its window.

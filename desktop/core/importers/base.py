@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   What the importers share: the shapes they hand to the application, and the small…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """What the importers share: the shapes they hand to the application, and the small helpers every source uses.
 
 A source reads another app's own files, read-only; nothing here writes anywhere. Files change format without notice, so a

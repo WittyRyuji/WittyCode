@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   A fresh install: no default model chosen yet, only what the user signed in to.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """A fresh install: no default model chosen yet, only what the user signed in to. It starts quietly, offers what there is,
 starts conversations of it, and says what to do when there is nothing yet."""
 

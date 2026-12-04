@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   File tools: read_file, list_dir, glob, grep, create_file, edit_file.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """File tools: read_file, list_dir, glob, grep, create_file, edit_file.
 
 Paths are absolute or relative to the project folder and are resolved with ``Path.resolve()``, so ``..``, symlinks and

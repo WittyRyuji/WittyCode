@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The system prompt of the application's own harness (``instructions`` of a…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The system prompt of the application's own harness (``instructions`` of a Responses request).
 
 Short on purpose: the model already knows how to code; it needs to know where it is, what it may do without asking, and

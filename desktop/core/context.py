@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   How full a session's context is, and how that is put into words.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """How full a session's context is, and how that is put into words.
 
 Three numbers, all in tokens: ``used`` (what the last model call of the conversation carried; ``None`` until one was

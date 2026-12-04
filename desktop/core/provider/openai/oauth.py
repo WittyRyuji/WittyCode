@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Sign in with ChatGPT for an open-source app: OAuth 2.0 authorization code with…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Sign in with ChatGPT for an open-source app: OAuth 2.0 authorization code with PKCE (S256), as a public client.
 
 The protocol (``docs/chatgpt-plan-harness.md`` section 2, from OpenAI's "ChatGPT plan usage" pages):

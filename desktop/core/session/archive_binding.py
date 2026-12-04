@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Bridge a controller's append-only model log to one runtime-authorised logical…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Bridge a controller's append-only model log to one runtime-authorised logical archive.
 
 Indices in a controller log are local to its native session. Do not put archive ids into the

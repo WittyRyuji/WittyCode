@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Significant activity promotes a conversation; streams stay put and dragged order…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-12
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Significant activity promotes a conversation; streams stay put and dragged order persists until the next activity."""
 
 from __future__ import annotations

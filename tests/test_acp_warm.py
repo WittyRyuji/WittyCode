@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The warm timer owns a transport, not a conversation or expert.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-23
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The warm timer owns a transport, not a conversation or expert."""
 
 from __future__ import annotations

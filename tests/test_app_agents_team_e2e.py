@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The right-hand Agents Team keeps each Sub-Agent's records and prompts usable.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-18
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The right-hand Agents Team keeps each Sub-Agent's records and prompts usable."""
 
 from __future__ import annotations

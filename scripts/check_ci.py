@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   One validation entry point for local clean checkouts, CI and releases (no model…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-13
+# Guide     :   Run from the repository root with the project's Python.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """One validation entry point for local clean checkouts, CI and releases (no model calls).
 
 Run with --clean locally to copy only versioned/non-ignored files into a disposable checkout, install the pinned

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Model selection is durable intent; only a subsequent send may compact or use it.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-18
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Model selection is durable intent; only a subsequent send may compact or use it."""
 
 from __future__ import annotations

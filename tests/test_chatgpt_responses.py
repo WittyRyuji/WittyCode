@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``core.chatgpt.responses`` and ``models``: the request we build, the stream we…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``core.chatgpt.responses`` and ``models``: the request we build, the stream we read (from the loopback fake service
 over real HTTP), the history items we keep, the model list."""
 

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   One small request to the ChatGPT plan that is not part of any conversation…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """One small request to the ChatGPT plan that is not part of any conversation: nothing is sent to the user's
 conversation, nothing is stored (``store: false``), nothing is left in a list. The memory curator uses it to ask what a
 turn holds that is worth keeping."""

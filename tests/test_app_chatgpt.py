@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The ChatGPT Plan engine inside the application: the account, the models, the…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The ChatGPT Plan engine inside the application: the account, the models, the sessions, the sidebar, settings, an engine
 change. The engine is the real one (real agent loop, real tools) talking to the loopback fake of OpenAI's Responses API."""
 

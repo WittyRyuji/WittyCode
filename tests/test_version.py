@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The visible app and both package toolchains must ship the same requested version.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-13
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The visible app and both package toolchains must ship the same requested version."""
 
 import json

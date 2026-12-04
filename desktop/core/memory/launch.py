@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   How the application hands the memory to an engine: the command of the MCP server…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """How the application hands the memory to an engine: the command of the MCP server, and the note put before a new conversation.
 
 Nothing is written to an engine's own configuration: each engine is given the server as a parameter of the conversation

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``core.importers.convert``: an imported conversation as a ChatGPT Plan…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``core.importers.convert``: an imported conversation as a ChatGPT Plan conversation the harness can save, show and go
 on with."""
 

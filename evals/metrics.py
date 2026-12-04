@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   What a task took, read from the conversation the loop left behind (nothing here…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-15
+# Guide     :   Part of the offline evals: python -m evals.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """What a task took, read from the conversation the loop left behind (nothing here asks a model anything).
 
 The figures come from what the application itself keeps: the request diagnostics of the conversation

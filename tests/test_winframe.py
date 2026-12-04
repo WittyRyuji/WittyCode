@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Native geometry and recovery are owned by the Electron BrowserWindow.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Native geometry and recovery are owned by the Electron BrowserWindow."""
 
 from __future__ import annotations

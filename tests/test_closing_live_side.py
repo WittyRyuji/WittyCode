@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Offline month-end resume checks through the current product and its loopback fake…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-23
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Offline month-end resume checks through the current product and its loopback fake transport."""
 
 from __future__ import annotations

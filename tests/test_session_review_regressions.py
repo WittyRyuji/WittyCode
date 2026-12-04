@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Focused regressions found in the task's single formal review.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-13
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Focused regressions found in the task's single formal review."""
 
 from __future__ import annotations

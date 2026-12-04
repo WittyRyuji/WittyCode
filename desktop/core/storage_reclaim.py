@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The storage reclaim module.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Autoclean inside a refused write's serialized window (``session-context-recall-final.md`` §7).
 
 When the capacity gate refuses a write and the user's policy is ``autoclean``, the oldest

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Office files named in a real conversation cross the Electron bridge and render in…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-19
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Office files named in a real conversation cross the Electron bridge and render in its window."""
 
 from __future__ import annotations

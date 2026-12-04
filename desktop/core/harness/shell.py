@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The shell tool: one command in Windows PowerShell 5.1 (``/bin/sh`` elsewhere)…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The shell tool: one command in Windows PowerShell 5.1 (``/bin/sh`` elsewhere), merged output, hard limits.
 
 How the command reaches PowerShell, and why it is not ``-EncodedCommand``: with ``-EncodedCommand`` Windows PowerShell 5.1

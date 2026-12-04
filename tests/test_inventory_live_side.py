@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``evals.inventory_resume_case.live_side`` / ``live_tools``: offline interface…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``evals.inventory_resume_case.live_side`` / ``live_tools``: offline interface tests only.
 
 Nothing here touches a real account or the network: the loopback ``FakeResponses`` stands in for the model in both

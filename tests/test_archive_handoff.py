@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Tests of archive handoff.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The logical-session archive across an engine switch (``app_core._switch_engine`` hands the trusted sid to the
 freshly opened controller): GPT → native Devin → GPT stays one ``<sid>`` directory, every segment binds its real
 native session id, and the timeline keeps the entry order — no switch invents a second logical session."""

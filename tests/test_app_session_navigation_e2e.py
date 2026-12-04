@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Real Qt input: compact stationary markers, per-session reading state, and one row…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-13
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Real Qt input: compact stationary markers, per-session reading state, and one row across engine changes."""
 
 from __future__ import annotations

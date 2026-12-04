@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Metered session-archive usage and the write gate (``desktop.core.storage_meter`` +…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Metered session-archive usage and the write gate (``desktop.core.storage_meter`` + archive wiring).
 
 Synthetic roots only — nothing outside ``tmp_path`` is touched. Covered: per-write evidence counters

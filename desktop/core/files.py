@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Files the conversation talks about: finding one from the way the model wrote it…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Files the conversation talks about: finding one from the way the model wrote it, reading it for the side panel, and what may
 be opened with the system's default program.
 

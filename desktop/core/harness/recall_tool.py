@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The ``recall_history`` tool: on-demand recall of this session's archived original…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The ``recall_history`` tool: on-demand recall of this session's archived original text.
 
 The gate, the walk and the shared turn ledger live in ``session_recall`` / ``recall_budget``; this module is the

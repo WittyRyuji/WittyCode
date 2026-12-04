@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   A loopback stand-in for OpenAI's sign-in server and for the user's browser, for…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Imported by tests only; product code never imports it.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """A loopback stand-in for OpenAI's sign-in server and for the user's browser, for the tests of ``core.chatgpt``.
 
 ``FakeOpenAIAuth`` serves on 127.0.0.1 what WittyCode talks to at ``auth.openai.com``: the discovery document, the

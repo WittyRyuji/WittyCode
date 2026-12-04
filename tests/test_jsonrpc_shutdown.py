@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Real fake subprocesses: both the standalone and desktop service loops must close…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-18
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Real fake subprocesses: both the standalone and desktop service loops must close within a deadline."""
 
 from __future__ import annotations

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The closed history of an engine switch is durable data, not executable…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-13
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The closed history of an engine switch is durable data, not executable serialization or a disposable cache."""
 
 from __future__ import annotations

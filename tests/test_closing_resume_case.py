@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Exercise the business CLI, real commit boundaries, and external month-end oracle.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-23
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Exercise the business CLI, real commit boundaries, and external month-end oracle."""
 
 from __future__ import annotations

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Scene builder, external checker and scripted stand-ins for the inventory…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Part of the offline evals: python -m evals.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Scene builder, external checker and scripted stand-ins for the inventory crash/resume case.
 
 A case directory (fresh, never overwritten) looks like::

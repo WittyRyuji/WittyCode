@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   MCP-style forms must not repeat the same question from their message and schema.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-12
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """MCP-style forms must not repeat the same question from their message and schema."""
 
 from __future__ import annotations

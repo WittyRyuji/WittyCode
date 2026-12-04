@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The storage meter module.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Per-write usage metering for the session archive root (final spec ``outputs/session-context-recall-final.md`` §7).
 
 The archive keeps its own occupancy ledger, ``<root>/usage.json``: every byte the session archive

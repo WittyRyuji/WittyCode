@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The verification plan for one deliverable: which checks run before it may be…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The verification plan for one deliverable: which checks run before it may be reported done.
 
 ``plan_review`` is pure; the runtime supplies the session cost–quality

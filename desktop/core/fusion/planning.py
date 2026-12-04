@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The V3 planning facts contract: the one JSON structure the main agent hands the…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The V3 planning facts contract: the one JSON structure the main agent hands the harness for a planning turn.
 
 ``profiles.team_snapshot`` appends :data:`CONTRACT` to the seat lines it hands the main agent — only ever in the

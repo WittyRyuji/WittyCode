@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The V3 tiering curve deciding which seat a work item's score dispatches to.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The V3 tiering curve deciding which seat a work item's score dispatches to.
 
 Two rational thresholds bound the score band of the worker seat (L2): at or

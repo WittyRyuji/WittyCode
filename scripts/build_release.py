@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Build the Windows Electron application, Python service and installer.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run from the repository root with the project's Python.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Build the Windows Electron application, Python service and installer."""
 
 from __future__ import annotations

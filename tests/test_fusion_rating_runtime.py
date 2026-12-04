@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The main agent rates the Fusion Drive records it read before its turn ends (design…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-19
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The main agent rates the Fusion Drive records it read before its turn ends (design 8.2, the Q rules)."""
 
 from __future__ import annotations

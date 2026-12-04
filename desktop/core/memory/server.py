@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The memory as an MCP server over stdio: what an engine starts for each…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The memory as an MCP server over stdio: what an engine starts for each conversation it opens.
 
 MCP over stdio is newline-delimited JSON-RPC 2.0 (one message per line, UTF-8; logs go to stderr, never to stdout). Only

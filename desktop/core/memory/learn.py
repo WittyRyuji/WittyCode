@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   What the user keeps: a small classifier learned from the user's own word on the…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """What the user keeps: a small classifier learned from the user's own word on the notes the application wrote.
 
 The application writes notes on its own after a turn (``core/memory/curator``) and about once a week shows the user what

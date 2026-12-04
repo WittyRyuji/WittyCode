@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Automatic sounds use the same published session state as the conversation's status…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-16
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Automatic sounds use the same published session state as the conversation's status dot."""
 
 import asyncio

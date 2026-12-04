@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   One live side of the inventory resume case: a real product session interrupted…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Part of the offline evals: python -m evals.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """One live side of the inventory resume case: a real product session interrupted mid-post, natively reopened,
 then finished by the real model through the scene's single restricted business tool.
 

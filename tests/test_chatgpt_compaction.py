@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   A ChatGPT Plan conversation that outgrows the window of its model (a smaller model…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """A ChatGPT Plan conversation that outgrows the window of its model (a smaller model chosen, or a long task): the front of
 it becomes a summary the model reads, the log stays whole; and a turn stopped late does not leak into the next one."""
 

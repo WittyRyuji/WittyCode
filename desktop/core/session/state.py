@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   What every engine's session controller shares with the application: its state, the…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-12
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """What every engine's session controller shares with the application: its state, the labels the page shows for it, the
 answer to a steer, the four settings of an open session, a saved session read without opening it, and the session limit."""
 

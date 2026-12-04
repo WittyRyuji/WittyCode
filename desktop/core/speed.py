@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   How fast the model wrote: tokens per second, per turn, for the status bar (what…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """How fast the model wrote: tokens per second, per turn, for the status bar (what matters when a relay API is in between).
 
 A turn's speed is what the model wrote (``Turn.output_tokens``, thinking included, as the engine counts it) over the time

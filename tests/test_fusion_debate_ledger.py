@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The debate ledger: rounds are charged per real user request, when they start.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The debate ledger: rounds are charged per real user request, when they start.
 
 The topic string the model declares is free text — it cannot key the account. The ledger lives in

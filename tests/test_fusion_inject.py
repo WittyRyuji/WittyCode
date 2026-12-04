@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The Fusion prompt is assembled from role-specific context, never from L1 records.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-19
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The Fusion prompt is assembled from role-specific context, never from L1 records."""
 
 from dataclasses import replace

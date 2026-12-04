@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   On-demand session recall: the two judgements, the hard gate and the shared turn…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """On-demand session recall: the two judgements, the hard gate and the shared turn ledger.
 
 Fake archives only — the storage callbacks (``latest``/``generation``) are injected, nothing touches the

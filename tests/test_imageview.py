@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Headless decoding and bridge coverage for side-panel picture formats.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-19
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Headless decoding and bridge coverage for side-panel picture formats."""
 
 import base64

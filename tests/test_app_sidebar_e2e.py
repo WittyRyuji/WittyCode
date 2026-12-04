@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Real Electron regressions for sidebar dragging and cached history before a…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-12
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Real Electron regressions for sidebar dragging and cached history before a connection."""
 
 from __future__ import annotations

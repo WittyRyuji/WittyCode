@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Amazon Bedrock Runtime (``core/llm/bedrock``): the Converse request built from the…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Amazon Bedrock Runtime (``core/llm/bedrock``): the Converse request built from the loop's items, the event stream read back into events."""
 
 from __future__ import annotations

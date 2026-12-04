@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``recall_history`` as a built-in tool: declared for sessions that archive…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``recall_history`` as a built-in tool: declared for sessions that archive, answered through
 ``HarnessTools`` by the gate/walk/ledger service, budgeted by the shared turn ledger, and never replayable
 through ``read_output``.

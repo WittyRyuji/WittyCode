@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The page waits for a title before dispatching the first turn.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-20
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The page waits for a title before dispatching the first turn."""
 
 from __future__ import annotations

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Versioned Fusion expert catalog and its safe hand-off to runtime identities.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-26
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Versioned Fusion expert catalog and its safe hand-off to runtime identities.
 
 The catalog is a small backend API for the expert management UI and for delegation setup::

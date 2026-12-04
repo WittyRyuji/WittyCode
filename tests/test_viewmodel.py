@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The transcript as JSON for the React page: the shapes the page relies on.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The transcript as JSON for the React page: the shapes the page relies on."""
 
 from __future__ import annotations

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``python -m evals.inventory_resume_case``: build, score and self-check the…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Part of the offline evals: python -m evals.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``python -m evals.inventory_resume_case``: build, score and self-check the inventory crash/resume scene.
 
 Commands (run from the repository root)::

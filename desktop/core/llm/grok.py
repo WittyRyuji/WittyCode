@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Grok subscription device sign-in, separate from xAI Console API keys and Grok…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-28
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Grok subscription device sign-in, separate from xAI Console API keys and Grok Build sessions."""
 
 from __future__ import annotations

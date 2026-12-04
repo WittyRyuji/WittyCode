@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Run WittyCode-owned expert sessions under a fixed main conversation.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-16
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Run WittyCode-owned expert sessions under a fixed main conversation."""
 
 from __future__ import annotations

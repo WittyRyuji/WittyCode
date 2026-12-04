@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The pinned zone: one ordered strip of conversations ahead of all projects.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-21
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The pinned zone: one ordered strip of conversations ahead of all projects.
 
 Pins live in ``settings.pinned_sessions`` across projects; ``project.sessionIds`` still lists every

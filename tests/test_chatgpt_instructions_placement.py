@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Placement of stable instructions in Responses requests, without changing the saved…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-24
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Placement of stable instructions in Responses requests, without changing the saved history."""
 
 from __future__ import annotations

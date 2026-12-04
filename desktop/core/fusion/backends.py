@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Fusion seat capabilities.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-25
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Fusion seat capabilities. Catalog rows, settings validation and protocol contracts share this registry."""
 
 from dataclasses import dataclass

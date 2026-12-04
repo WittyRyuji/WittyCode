@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The tools of a conversation as the loop sees them: the built-in ones, the MCP…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The tools of a conversation as the loop sees them: the built-in ones, the MCP servers' tools, and the permission policy.
 
 ``HarnessTools`` joins what ``tools`` / ``permissions`` (the built-ins) and ``mcp`` (connected servers) provide into the

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Build an expert's initial context from its role and already selected L0 data.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-19
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Build an expert's initial context from its role and already selected L0 data."""
 
 from __future__ import annotations

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   A page's live transcript window; the engine/archive still owns the complete history.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-28
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """A page's live transcript window; the engine/archive still owns the complete history."""
 
 from __future__ import annotations

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   After a ChatGPT Plan turn the application asks the plan what is worth keeping and…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """After a ChatGPT Plan turn the application asks the plan what is worth keeping and writes what is sure enough into the memory
 itself; the user looks at the week's notes once, on the memory page."""
 

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Stable management rows are not the runtime's enabled-only skill catalog; all homes…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-13
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Stable management rows are not the runtime's enabled-only skill catalog; all homes stay isolated."""
 
 from pathlib import Path

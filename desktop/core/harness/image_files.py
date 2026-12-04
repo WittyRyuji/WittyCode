@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Read picture metadata without decoding pixels.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-19
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Read picture metadata without decoding pixels. The source suffix selects the media type."""
 
 from pathlib import Path

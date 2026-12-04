@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The Fusion main turn's last answer as an internal candidate ("A") until the turn…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-21
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The Fusion main turn's last answer as an internal candidate ("A") until the turn settles.
 
 Why: a Fusion main turn can still be sent back after the model's last words — missing acceptance checks, unrated

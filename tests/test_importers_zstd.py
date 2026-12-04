@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``core.importers.zstd``: the pure-Python zstd decoder Codex's compressed rollouts…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``core.importers.zstd``: the pure-Python zstd decoder Codex's compressed rollouts are read with.
 
 The frames are real zstd made by another implementation (``importer_support.ZSTD``, from Node's zlib): every block type,

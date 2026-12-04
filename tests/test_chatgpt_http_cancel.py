@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Cancelling a streamed request (``core.chatgpt.http.stream_lines``) in every phase…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Cancelling a streamed request (``core.chatgpt.http.stream_lines``) in every phase: before the connection is made, while it
 is being made, while the headers are coming, in the middle of the body (of an answer and of an error), after the end.
 

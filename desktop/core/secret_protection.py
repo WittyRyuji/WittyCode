@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Windows current-user DPAPI, shared by OAuth connectors and API providers.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-20
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Windows current-user DPAPI, shared by OAuth connectors and API providers."""
 
 from __future__ import annotations

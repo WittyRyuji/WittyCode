@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The model list the page shows, and the translation between the page's model ids…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The model list the page shows, and the translation between the page's model ids and the engines' own.
 
 Page ids: ChatGPT Plan's models are ``chatgpt:<id>``, Devin's ``devin:<id>``; an API provider's are

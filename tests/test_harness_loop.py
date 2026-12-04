@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``core.harness.loop``: the agent loop with a scripted model (the fake service's…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``core.harness.loop``: the agent loop with a scripted model (the fake service's turns, read by the real stream parser)
 and fake tools. What matters here is the history it leaves, which is what the next request sends."""
 

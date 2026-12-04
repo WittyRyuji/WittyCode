@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Errors of the Devin engine, and how they are put into words for the user.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Errors of the Devin engine, and how they are put into words for the user.
 
 The JSON-RPC client is ``desktop.core.jsonrpc``, so what it raises are the ``EngineError`` family

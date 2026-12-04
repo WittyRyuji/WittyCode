@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   AWS for Bedrock (``core/llm/aws``): the signature of a request, and where the…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """AWS for Bedrock (``core/llm/aws``): the signature of a request, and where the credentials come from."""
 
 from __future__ import annotations

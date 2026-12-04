@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Factory (Droid): its personal instruction files as notes, its session files as…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Factory (Droid): its personal instruction files as notes, its session files as conversations.
 
 Where things are (``~/.factory``; from docs.factory.ai (AGENTS.md, "Discovery and precedence") and the files of a droid 0.25x

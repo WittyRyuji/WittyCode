@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Saved ChatGPT speed model choices, from the application settings to the loopback…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-30
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Saved ChatGPT speed model choices, from the application settings to the loopback transport."""
 
 from __future__ import annotations

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   One literal business tool, installed before the product opens the conversation.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-23
+# Guide     :   Part of the offline evals: python -m evals.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """One literal business tool, installed before the product opens the conversation."""
 
 from __future__ import annotations

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``core.chatgpt.jwt``: RS256 verification (RFC 7515's own example, and keys the…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``core.chatgpt.jwt``: RS256 verification (RFC 7515's own example, and keys the tests make), what is refused (other
 algorithms, other keys, small keys, changed tokens), and the checks of an ID token's claims."""
 

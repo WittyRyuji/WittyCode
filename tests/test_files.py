@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``core.files``: a path the way the model wrote it, found and read for the side…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``core.files``: a path the way the model wrote it, found and read for the side panel."""
 
 from __future__ import annotations

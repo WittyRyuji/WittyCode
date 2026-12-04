@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The model's ``ask_user`` tool in the application's own harness: the questions, the…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The model's ``ask_user`` tool in the application's own harness: the questions, the card, the answers that go back."""
 
 from __future__ import annotations

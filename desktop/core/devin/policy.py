@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The page's Devin permission levels, and the approval buttons, in ACP terms.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The page's Devin permission levels, and the approval buttons, in ACP terms.
 
 A Devin session has a *mode* (``session/set_mode``; also the ``mode`` config option) and that is its permission level:

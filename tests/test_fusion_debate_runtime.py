@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The V3 intent gate: a turn may plan, route, delegate or change only within its…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The V3 intent gate: a turn may plan, route, delegate or change only within its declared intent.
 
 A main Fusion session gets ``declare_topic`` plus the ``declare_state`` receipt. Undeclared, failed and

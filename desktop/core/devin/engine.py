@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The optional Devin engine: the user's Devin account (Cognition's agent) through…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The optional Devin engine: the user's Devin account (Cognition's agent) through ``devin acp``, next to WittyCode's own
 loop (``core/chatgpt``).
 

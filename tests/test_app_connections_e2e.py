@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Connections and the optional Factory CLI, in the real React / Electron window with…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-13
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Connections and the optional Factory CLI, in the real React / Electron window with local-only peers."""
 
 import asyncio

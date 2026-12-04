@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   What the application does with the shared memory: lists it for the page, edits it…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """What the application does with the shared memory: lists it for the page, edits it for the user, says who wrote what.
 
 The page never touches the files: it asks (``memory.list`` and the rest, see ``AppCore``) and this module answers in the

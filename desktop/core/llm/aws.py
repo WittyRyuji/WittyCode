@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   AWS for Bedrock, from the standard library only: signing a request (Signature…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """AWS for Bedrock, from the standard library only: signing a request (Signature Version 4) and finding the credentials to sign with.
 
 What the user can configure is what Factory's Droid documents for a custom model's ``bedrock`` block, and it is read the same way:

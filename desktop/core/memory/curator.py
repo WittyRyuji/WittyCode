@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   After a turn: what in it is worth keeping?
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """After a turn: what in it is worth keeping?
 
 The application asks an engine (``Extractor``: one small request that leaves nothing behind in the user's conversation

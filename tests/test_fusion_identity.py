@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The built-in Fusion identities and their permission ceilings.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-19
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The built-in Fusion identities and their permission ceilings."""
 
 from dataclasses import FrozenInstanceError

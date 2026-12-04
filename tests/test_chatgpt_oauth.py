@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``core.chatgpt.oauth`` against a fake OpenAI sign-in server and a fake browser…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``core.chatgpt.oauth`` against a fake OpenAI sign-in server and a fake browser, both on the loopback: registration and
 re-authorization, every way a callback or an ID token can be wrong, timeouts and cancelling, refresh and revocation."""
 

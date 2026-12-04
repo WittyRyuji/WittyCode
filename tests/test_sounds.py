@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Format and locality checks for notification sounds, independent of Qt playback.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-19
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Format and locality checks for notification sounds, independent of Qt playback."""
 
 from __future__ import annotations

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The import wizard's application side (``core/import_bridge``): preview, confirm…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The import wizard's application side (``core/import_bridge``): preview, confirm, undo, over fake sources only."""
 
 from __future__ import annotations

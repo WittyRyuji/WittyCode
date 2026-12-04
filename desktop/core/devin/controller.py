@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   One Devin session as an open session, with the public surface of…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """One Devin session as an open session, with the public surface of ``SessionController`` (``core/session_manager``).
 
 The engine (``engine.DevinEngine``) owns the one ``devin acp`` process that all sessions share and hands each controller

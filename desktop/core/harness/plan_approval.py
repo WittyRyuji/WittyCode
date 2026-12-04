@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The model's explicit, complete plan, submitted for the user's decision.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-16
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The model's explicit, complete plan, submitted for the user's decision."""
 
 from __future__ import annotations

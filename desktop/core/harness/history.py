@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Provider-neutral history validation shared by the loop, recovery and wire adapters.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-15
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Provider-neutral history validation shared by the loop, recovery and wire adapters."""
 
 from __future__ import annotations

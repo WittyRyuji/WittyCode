@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Saved conversations of the application's own harness.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Saved conversations of the application's own harness.
 
 No engine keeps these for us (Droid and Codex keep their own sessions), so each conversation is a file,

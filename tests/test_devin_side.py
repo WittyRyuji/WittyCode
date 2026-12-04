@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The memory curator's side question to Devin (``devin/side.ask``) against…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The memory curator's side question to Devin (``devin/side.ask``) against ``tests/fake_devin_side.py``: the answer comes
 back from a free model in Devin's ``ask`` mode, in a session with no MCP server that no hook or listener hears of, and
 the session is deleted whatever happens to the question (an error, a stopped turn, a timeout, a cancellation, the

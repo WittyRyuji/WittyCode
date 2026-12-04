@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The application's own cache: what it keeps, and what it refuses to show.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The application's own cache: what it keeps, and what it refuses to show."""
 
 from __future__ import annotations

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The language the models think in (``core/language``): the setting, the own loop's…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-12
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The language the models think in (``core/language``): the setting, the own loop's instructions, the other engines' hook."""
 
 from __future__ import annotations

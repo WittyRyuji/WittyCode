@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Platform proof tests for the Windows MXC backend (desktop.sandbox.windows).
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-21
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Platform proof tests for the Windows MXC backend (desktop.sandbox.windows).
 
 These tests launch the real Microsoft MXC ProcessContainer through the

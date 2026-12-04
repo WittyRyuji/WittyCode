@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``core.importers.split``: Markdown memory files as candidate notes for the shared…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``core.importers.split``: Markdown memory files as candidate notes for the shared memory."""
 
 from __future__ import annotations

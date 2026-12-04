@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Keeping a conversation inside the context window of the model that reads it.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Keeping a conversation inside the context window of the model that reads it.
 
 A conversation is two lists. ``SavedSession.items`` is the log, with immutable references for long tool results (the

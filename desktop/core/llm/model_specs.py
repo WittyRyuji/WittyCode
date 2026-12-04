@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Documented context windows for exact API model ids, not guesses based on a model…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-12
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Documented context windows for exact API model ids, not guesses based on a model family.
 
 The bundled table is shared with the editor. Explicit provider limits always win; a gateway may impose a smaller window

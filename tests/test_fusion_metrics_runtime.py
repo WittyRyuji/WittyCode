@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Per-task metrics are counted for every Fusion conversation, with the gates on or…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-19
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Per-task metrics are counted for every Fusion conversation, with the gates on or off (design section 10)."""
 
 from __future__ import annotations

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   A rebuilt instruction snapshot supersedes context updates still in the Responses…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-24
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """A rebuilt instruction snapshot supersedes context updates still in the Responses history."""
 
 from __future__ import annotations

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The recall module.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """On-demand recall of this session's archived original text (final design §5-§6,
 ``outputs/session-context-recall-final.md``).
 

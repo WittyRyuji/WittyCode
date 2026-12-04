@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Giving the tasks to the loop, and standing in for the user while it works.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-15
+# Guide     :   Part of the offline evals: python -m evals.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Giving the tasks to the loop, and standing in for the user while it works.
 
 Each task gets a conversation of its own with ``ChatGPTEngine.open_new``: the controller, the loop, the tools, the

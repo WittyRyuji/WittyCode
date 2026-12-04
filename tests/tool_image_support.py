@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Synthetic image data, independent of any image library or binary fixture.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-19
+# Guide     :   Imported by tests only; product code never imports it.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Synthetic image data, independent of any image library or binary fixture."""
 
 import struct

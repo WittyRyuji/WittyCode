@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Provider editor round trip through the real Electron preload, using only a fake API.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-20
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Provider editor round trip through the real Electron preload, using only a fake API."""
 
 from __future__ import annotations

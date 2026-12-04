@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   A link nested deeper in the project, and a recursive command that walks into it…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """A link nested deeper in the project, and a recursive command that walks into it without any argument naming it.
 
 ``Get-ChildItem -Recurse -Include *.txt | Get-Content`` has no argument that leads out of the project; the walk does. A

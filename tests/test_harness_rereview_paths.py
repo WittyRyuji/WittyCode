@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   F5: a network or device path must be refused before anything resolves it.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """F5: a network or device path must be refused before anything resolves it.
 
 ``\\\\host\\share`` went through ``resolve_path`` (and so ``Path.resolve``) on the way to the permission decision, which

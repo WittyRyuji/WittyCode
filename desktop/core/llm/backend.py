@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The API providers' models for the engine: which models there are, and a request to…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The API providers' models for the engine: which models there are, and a request to one of them, sent and read.
 
 ``ApiBackend`` is what ``ChatGPTEngine`` hands a request whose model is an ``api:...`` one (the engine is the loop's whole

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Restricted media RPCs and opened-file semantics, without a window or a decoder.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-20
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Restricted media RPCs and opened-file semantics, without a window or a decoder."""
 
 from __future__ import annotations

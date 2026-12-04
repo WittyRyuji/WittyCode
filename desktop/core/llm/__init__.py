@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   WittyCode's own connection to a model API: the API providers' models run in the…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """WittyCode's own connection to a model API: the API providers' models run in the application's agent loop (``core/harness``),
 not in somebody else's program.
 

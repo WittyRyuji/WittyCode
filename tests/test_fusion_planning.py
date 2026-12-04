@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The V3 planning facts contract: the JSON structure the planning snapshot…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The V3 planning facts contract: the JSON structure the planning snapshot advertises, its standalone
 validator, and the contract text appended to the team snapshot. Pure local validation — nothing here touches
 the network or the disk beyond the tmp_path profile records.

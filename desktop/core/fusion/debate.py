@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The debate module.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Pre-Plan read-only L1–L2 debate coordinator for Fusion discussions.
 
 A debate is pure discussion: it ends in an answer or an honestly reported open

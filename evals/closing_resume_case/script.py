@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Deterministic proposals for the two setup turns and the optional offline smoke.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-23
+# Guide     :   Part of the offline evals: python -m evals.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Deterministic proposals for the two setup turns and the optional offline smoke."""
 
 from __future__ import annotations

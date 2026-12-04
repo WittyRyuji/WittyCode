@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   An MCP-style elicitation: an engine (Devin's ``elicitation/create``) or an MCP…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """An MCP-style elicitation: an engine (Devin's ``elicitation/create``) or an MCP server asking the user for something.
 
 The request (app-server schema, MCP 2025-11-25) carries ``serverName``, a ``message`` for the user and one of:

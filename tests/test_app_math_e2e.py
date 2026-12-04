@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Tests of app math e2e.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-21
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Chat markdown's local LaTeX: `$x$`, `$$x$$`, `\\(x\\)` and `\\[x\\]` all typeset offline (KaTeX → MathML,
 drawn by Electron's Chromium — no fonts, no network, no local TeX), while code, currency, link targets and broken
 input stay literal. Single-line `$$x$$` and `\\[x\\]` are display math; `\\(x\\)` stays inline.

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The real page retains an expanded long result across subsequent text-only turn…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-15
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The real page retains an expanded long result across subsequent text-only turn deltas."""
 
 import os

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``core.importers.devin``: Devin's rules, session summaries and its SQLite session…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``core.importers.devin``: Devin's rules, session summaries and its SQLite session database (read-only)."""
 
 from __future__ import annotations

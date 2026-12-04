@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   When a Fusion Drive record stops being used, and how its quality score moves.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-19
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """When a Fusion Drive record stops being used, and how its quality score moves.
 
 Fixed arithmetic (docs/fusion-route-design-2026-11-18.md, 8.2): nothing here reads a clock or a store, and nothing

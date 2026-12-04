@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Render actual synthetic PDF pages without importing a window toolkit.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Render actual synthetic PDF pages without importing a window toolkit."""
 
 from __future__ import annotations

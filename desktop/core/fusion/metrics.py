@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Task-local Fusion counts (design 10 and 13.4), without persistence or tuning.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-19
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Task-local Fusion counts (design 10 and 13.4), without persistence or tuning."""
 
 from __future__ import annotations

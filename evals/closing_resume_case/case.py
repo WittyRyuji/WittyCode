@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Fixed month-end inputs, an external checker, and scripted recovery mechanism checks.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-23
+# Guide     :   Part of the offline evals: python -m evals.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Fixed month-end inputs, an external checker, and scripted recovery mechanism checks."""
 
 from __future__ import annotations

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   One optional, tool-free title request from the accepted prompt's main source.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-19
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """One optional, tool-free title request from the accepted prompt's main source."""
 
 from __future__ import annotations

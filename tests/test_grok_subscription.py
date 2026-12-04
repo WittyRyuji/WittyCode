@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Grok device sign-in and routing against a fake subscription service; never use a…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-28
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Grok device sign-in and routing against a fake subscription service; never use a real account."""
 
 from __future__ import annotations

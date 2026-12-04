@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``todo_write`` (``core/harness/todo``): the model's checklist, how it is allowed…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``todo_write`` (``core/harness/todo``): the model's checklist, how it is allowed and shown, and the loop's reminder when the model
 makes the same call again and again. Both ideas come from DeepSeek Harness (its ``todo`` and ``guard`` packages)."""
 

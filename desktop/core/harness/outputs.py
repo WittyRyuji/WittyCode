@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Immutable, session-scoped tool output.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-15
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Immutable, session-scoped tool output. Model previews never replace the retained evidence.
 
 References are content hashes, not paths. A reader can only access this session's files; links, corrupt content and

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The ChatGPT Plan engine: a conversation run by WittyCode's own agent loop…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The ChatGPT Plan engine: a conversation run by WittyCode's own agent loop (``core/harness``) against OpenAI's
 Responses API, paid by the user's ChatGPT plan through "Sign in with ChatGPT".
 

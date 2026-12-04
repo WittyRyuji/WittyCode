@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Project maps use portable paths and stay independent of Fusion Drive state.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-19
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Project maps use portable paths and stay independent of Fusion Drive state."""
 
 import os

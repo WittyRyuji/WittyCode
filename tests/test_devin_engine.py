@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The Devin engine against the fake CLI: finding it, the account and signing in, the…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The Devin engine against the fake CLI: finding it, the account and signing in, the model list, the saved sessions."""
 
 from __future__ import annotations

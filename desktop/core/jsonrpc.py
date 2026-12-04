@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   JSON-RPC over the stdio of an engine's process (``devin acp``): one JSON message…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """JSON-RPC over the stdio of an engine's process (``devin acp``): one JSON message per line, in both directions.
 
 Requests are ``{"id", "method", "params"}``; answers carry ``result`` or ``error`` (``{code, message}``); notifications

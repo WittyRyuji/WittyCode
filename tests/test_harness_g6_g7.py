@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Review G6 and G7: a model chosen while a turn runs, and what one turn knows of the…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Review G6 and G7: a model chosen while a turn runs, and what one turn knows of the conversation's size for the next.
 
 G6: the request, the summary, the window the budget is measured against and the figure on the page all belong to the model the

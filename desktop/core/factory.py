@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Optional Factory CLI integration, using its documented stream-jsonrpc wire…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-13
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Optional Factory CLI integration, using its documented stream-jsonrpc wire protocol, never the Factory SDK.
 
 One process owns one native session. The CLI owns authentication and its own files; WittyCode keeps only an index of

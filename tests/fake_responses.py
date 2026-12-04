@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   A loopback stand-in for ``api.openai.com/v1`` as the ChatGPT plan route offers it…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Imported by tests only; product code never imports it.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """A loopback stand-in for ``api.openai.com/v1`` as the ChatGPT plan route offers it: ``GET /models`` and a scripted,
 streamed ``POST /responses`` (server-sent events in the shape the real service uses, per OpenAI's Responses reference).
 

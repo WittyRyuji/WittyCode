@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Titles are a separate LLM summary of the first question, never another visible…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-13
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Titles are a separate LLM summary of the first question, never another visible turn or a provider crossover."""
 
 from __future__ import annotations

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   API providers: the ``customModels`` list of WittyCode's own models file…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """API providers: the ``customModels`` list of WittyCode's own models file (``models.json``), as the settings page shows it.
 
 Nothing here imports Qt. The page talks to ``ProviderStore`` through the bridge; every value that crosses is JSON-shaped

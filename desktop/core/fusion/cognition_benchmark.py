@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Cognition's public FrontierCode 2.0 measurements, not an Artificial Analysis…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-28
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Cognition's public FrontierCode 2.0 measurements, not an Artificial Analysis substitute."""
 
 from __future__ import annotations

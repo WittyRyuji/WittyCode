@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   What an engine switch hands over (``core/handoff.py``): the text of the…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """What an engine switch hands over (``core/handoff.py``): the text of the conversation, newest first, within a budget,
 and the attachments the user picked, one by one."""
 

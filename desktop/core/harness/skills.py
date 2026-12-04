@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Skills and custom slash commands: workflows kept in files, for every engine.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Skills and custom slash commands: workflows kept in files, for every engine.
 
 A **skill** is a folder with a ``SKILL.md`` (front matter ``name`` and ``description``, then the instructions) and, beside it,

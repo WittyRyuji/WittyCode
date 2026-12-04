@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The context figures a session shows while its own session has not measured them…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The context figures a session shows while its own session has not measured them: the cache stands in, but never for a
 conversation that was compacted since, or one that moved to another model or window (review G8)."""
 

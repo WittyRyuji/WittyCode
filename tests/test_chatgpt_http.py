@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``core.chatgpt.http`` against a real loopback server: JSON and form bodies, HTTP…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``core.chatgpt.http`` against a real loopback server: JSON and form bodies, HTTP errors, streams, dropping a stream."""
 
 from __future__ import annotations

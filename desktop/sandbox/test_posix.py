@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Tests for desktop.sandbox.posix: compilers run anywhere, launches mocked, real…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-21
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Tests for desktop.sandbox.posix: compilers run anywhere, launches mocked,
 real isolation verified only on native Linux/macOS hosts.
 

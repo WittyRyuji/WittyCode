@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Explicit offline profiles; a newly registered backend without a peer is a contract…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-25
+# Guide     :   Imported by tests only; product code never imports it.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Explicit offline profiles; a newly registered backend without a peer is a contract failure, not a skip."""
 
 from contextlib import asynccontextmanager

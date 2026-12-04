@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The V3 acceptance verdict with a stub runtime: a self_check re-route never erases…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The V3 acceptance verdict with a stub runtime: a self_check re-route never erases the checks
 a delegated write owes, and only the latest check run that started after the last write,
 finished cleanly, reported done and kept evidence counts."""

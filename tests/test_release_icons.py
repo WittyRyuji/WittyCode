@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The launcher and its GUI interpreter must not fall back to a Python icon.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-14
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The launcher and its GUI interpreter must not fall back to a Python icon."""
 
 from pathlib import Path

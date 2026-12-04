@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The turn ledger on disk: one book shared across processes, strictly validated.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The turn ledger on disk: one book shared across processes, strictly validated.
 
 Synthetic only — subprocesses charge a tmp_path file and corruption is written bytes; nothing touches

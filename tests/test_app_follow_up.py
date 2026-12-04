@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Messages typed while a turn runs: queued behind it or given to it (core level)…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Messages typed while a turn runs: queued behind it or given to it (core level), and the token total.
 
 The turns run on the own loop against the loopback ChatGPT Plan fake: each turn holds (``("hold", "t1")``) until the test

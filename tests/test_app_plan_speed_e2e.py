@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Choose a ChatGPT subscription speed in the real Electron composer against a…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-30
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Choose a ChatGPT subscription speed in the real Electron composer against a loopback service."""
 
 from __future__ import annotations

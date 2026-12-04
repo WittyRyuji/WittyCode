@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Building transcripts in tests with the builder API every engine's controller…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-12
+# Guide     :   Imported by tests only; product code never imports it.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Building transcripts in tests with the builder API every engine's controller writes them with."""
 
 from __future__ import annotations

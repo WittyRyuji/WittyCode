@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Only temporary homes/configs and local peers: discovering a connection never…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-13
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Only temporary homes/configs and local peers: discovering a connection never executes it or changes its source."""
 
 import asyncio

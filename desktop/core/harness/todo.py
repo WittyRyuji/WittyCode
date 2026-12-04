@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``todo_write``: the model's checklist for a task of several steps.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``todo_write``: the model's checklist for a task of several steps.
 
 The model passes the whole list every time (a step starts, a step ends); the last call is the list. Nothing is stored apart from

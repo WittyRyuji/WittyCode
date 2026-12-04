@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Test support for the ChatGPT Plan engine: a signed-in account on disk, an engine…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Imported by tests only; product code never imports it.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Test support for the ChatGPT Plan engine: a signed-in account on disk, an engine that talks to the loopback fake service."""
 
 from __future__ import annotations

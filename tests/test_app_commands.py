@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``/compact``, ``/goal``, Plan mode, skills and custom commands through the real…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``/compact``, ``/goal``, Plan mode, skills and custom commands through the real ``AppCore``: conversations on an API provider's
 model (WittyCode's own loop, a server on this machine) and on ChatGPT Plan (the loopback fake, for turns that must stay running):
 what the page asks for, what Python answers, and what the model is sent."""

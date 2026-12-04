@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Synthetic files of Claude Code, Codex, Devin and Factory for the importer tests…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Imported by tests only; product code never imports it.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Synthetic files of Claude Code, Codex, Devin and Factory for the importer tests, shaped like the real ones (the
 docstrings of ``core/importers/*`` say what each looks like), all built in ``tmp_path``. No test reads the real home
 folder, ``%APPDATA%``, ``CODEX_HOME`` or the network; the content is made up.

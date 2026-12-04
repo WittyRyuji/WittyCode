@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The real Fusion page handles API effort controls, default resets and selected…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-16
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The real Fusion page handles API effort controls, default resets and selected hidden models."""
 
 from __future__ import annotations

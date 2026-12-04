@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Runner heartbeats stay local; only a final result or the enclosing deadline goes…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-26
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Runner heartbeats stay local; only a final result or the enclosing deadline goes to the model."""
 
 from __future__ import annotations

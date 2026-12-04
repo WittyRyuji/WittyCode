@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``skill``: the model loads one of the user's skills (``harness.skills``) when a…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``skill``: the model loads one of the user's skills (``harness.skills``) when a request matches its description.
 
 The instructions of the loop list the skills by name and description; this tool answers with the whole ``SKILL.md`` and the

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   A zstd decoder (RFC 8878) in pure Python: enough to read the compressed rollout…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """A zstd decoder (RFC 8878) in pure Python: enough to read the compressed rollout files Codex leaves behind
 (``rollout-*.jsonl.zst``; on the machine this was written on, 147 of 162 Codex sessions were compressed).
 
