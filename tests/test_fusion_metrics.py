@@ -12,7 +12,31 @@ import json
 
 import pytest
 
-from desktop.core.fusion.metrics import Recorder, TaskMetrics, Usage, load, summary
+from core.fusion.metrics import Recorder, TaskMetrics, Usage, load, summary
+from core.fusion.turn_metrics import TurnMetrics
+from core.session.tokens import Tokens
+
+
+def test_finish_uses_only_the_owning_turn_and_excludes_title_usage():
+    meter, owner = TurnMetrics(), object()
+    meter.begin(owner, "main", Tokens(10))
+    meter.request("main", known=True)
+    meter.exclude_side_usage(Tokens(3))
+    meter.summary_request("unrelated", known=False)
+    assert meter.finish(object(), Tokens(21)) is None
+    assert meter.finish(owner, Tokens(21))["main"]["tokens"] == 8
+    assert meter.finish(owner, Tokens(21)) is None
+
+
+def test_an_unmetered_main_summary_leaves_task_cost_unknown_and_receipts_are_consumed_once():
+    meter, owner = TurnMetrics(), object()
+    meter.begin(owner, "main", None)
+    meter.planning_reply(["submit_plan"], mixed=False, usage=Tokens(8, 2))
+    assert meter.take_planning_reply("submit_plan") == {"calls": 1, "usage": Tokens(8, 2).to_json()}
+    assert meter.take_planning_reply("submit_plan") == {"calls": None, "usage": None}
+    meter.summary_request("main", known=False)
+    record = meter.finish(owner, Tokens(8, 2))
+    assert record["main"]["tokens"] is None and record["main"]["unknown"] == 1
 
 
 @pytest.mark.parametrize(

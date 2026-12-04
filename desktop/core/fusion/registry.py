@@ -28,7 +28,7 @@ from core.fusion.expert import Expert
 from core.fusion.policy import FusionError, Policy, SEATS, valid_model
 from desktop.core.fusion import allocation, verification_case
 from core.fusion.identity import load
-from desktop.core.fusion.metrics import RETAINED_TASKS, retained_tasks
+from core.fusion.metrics import RETAINED_TASKS, retained_tasks
 
 _IDENTITIES = load(None).names
 _MAX_ALLOCATIONS = 1024

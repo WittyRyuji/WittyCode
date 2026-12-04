@@ -119,7 +119,7 @@ async def run(host, tools, watcher, history, sent, attachments, instructions, *,
         bridge._flush()
         fusion = host._fusion or getattr(host._fusion_parent, "_fusion", None)
         if requested:
-            fusion.metric_request(host.session_id, usage is not None)
+            fusion.metrics.request(host.session_id, usage is not None)
             if usage is None:
                 fusion.registry.unmetered = fusion.registry.had_unknown = True
                 fusion._checkpoint()

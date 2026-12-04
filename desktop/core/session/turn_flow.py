@@ -240,7 +240,7 @@ class SessionTurns:
             )
             if resume_target is not None and not recovery:
                 self.transcript.add_notice(saved_history.FUSION_RESUMING)
-            self._fusion.start_metrics(turn)
+            self._fusion.metrics.begin(turn, self.session_id, self.usage)
             self._fusion.start_ratings()
             self._fusion.start_route_turn()
         self._turn_done = asyncio.Event()

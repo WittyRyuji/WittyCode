@@ -361,7 +361,7 @@ class SessionWindow:
         ) -> None:
             if self._turn is owner:
                 if fusion is not None:
-                    fusion.metric_summary_request(
+                    fusion.metrics.summary_request(
                         self.session_id, response is not None and response.usage is not None
                     )
                     fusion.record_request(response, failed)
@@ -534,7 +534,7 @@ class SessionWindow:
         history[:] = result.view
         fusion = self._fusion or getattr(self._fusion_parent, "_fusion", None)
         if fusion is not None:
-            fusion.metric_compaction(self.session_id)
+            fusion.metrics.compaction(self.session_id)
         self._publish_context(replace(self.context, used=None, compacted=True))
         notice = (
             "已为模型切换压缩上下文；完整历史和执行证据仍保留。"

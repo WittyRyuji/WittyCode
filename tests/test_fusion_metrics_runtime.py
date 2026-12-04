@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import asyncio
 
-from desktop.core.fusion.metrics import RETAINED_TASKS, Recorder
+from core.fusion.metrics import RETAINED_TASKS, Recorder
 from core.fusion.policy import Policy
 from desktop.core.fusion.registry import FusionRegistry
 from tests.chatgpt_support import finish_turn, make_engine, until
@@ -56,7 +56,7 @@ def test_a_stopped_turn_still_closes_its_record(tmp_path):
                 assert (
                     task["main"]["runs"] == 1
                     and not task["experts"]
-                    and main._fusion.measurement is None
+                    and main._fusion.metrics.active is None
                 )
                 fake.release("main")
                 fake.script(say("Second turn."))

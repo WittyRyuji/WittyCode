@@ -299,9 +299,11 @@ class TurnObserver(Observer):
                 usage = finished.usage if finished is not None else None
                 if self.ctl._fusion is not None:
                     names, mixed = self._planning_outputs
-                    fusion.metric_planning_reply(names, mixed or failed, usage)
+                    fusion.metrics.planning_reply(
+                        names, mixed or failed, usage.tokens() if usage is not None else None
+                    )
                     self._planning_outputs = ([], False)
-                fusion.metric_request(
+                fusion.metrics.request(
                     self.ctl.session_id,
                     usage is not None,
                     usage.input_tokens if usage is not None else None,

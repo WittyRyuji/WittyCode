@@ -35,7 +35,6 @@ from desktop.core.fusion import (
     dispatch,
     gates,
     map as project_map,
-    metrics,
     observer,
     review_policy,
 )
@@ -45,7 +44,8 @@ from desktop.core.fusion import (
     task_assemble,
     verification_case,
 )
-from core.fusion import case_budget, identity, step_budget
+from core.fusion import case_budget, identity, metrics, step_budget
+from core.fusion.turn_metrics import TurnMetrics
 from core.fusion.expert_catalog import ExpertCatalog, ExpertCatalogError
 from desktop.core.fusion.drive.fingerprint import (
     Manifest,
@@ -474,63 +474,6 @@ class ObservedRun:
         self.report = report
 
 
-@dataclass(slots=True)
-class MeasuredUsage:
-    before: Tokens | None
-    started: float = field(default_factory=time.monotonic)
-    seen: bool = False
-    unknown: bool = False
-    first_input: int | None = None
-    calls: int = 0
-    summary_calls: int = 0
-    summary_unknown: bool = False
-
-    def request(self, known: bool, first_input: int | None) -> None:
-        self.calls += 1
-        if not self.seen:
-            self.first_input = first_input
-        self.seen = True
-        self.unknown |= not known
-
-    def total(self, after: Tokens | None) -> int | None:
-        if self.unknown or after is None:
-            return None
-        delta = after if self.before is None else after.since(self.before)
-        return delta.total if delta is not None else None
-
-    def unit_meter(self, after: Tokens | None, started: bool) -> dict:
-        calls = self.calls + self.summary_calls
-        if not calls:
-            # A sent turn without its terminal observation may have spent tokens. A preflight refusal did not.
-            return {
-                "calls": None if started else 0,
-                "usage": None if started else Tokens().to_json(),
-            }
-        delta = (
-            after
-            if self.before is None
-            else after.since(self.before)
-            if after is not None
-            else None
-        )
-        known = delta.to_json() if delta is not None else None
-        if self.unknown or self.summary_unknown:
-            return {"calls": calls, "usage": None, "knownUsage": known}
-        return {"calls": calls, "usage": known}
-
-
-@dataclass(slots=True)
-class TaskMeasurement:
-    owner: object
-    main: MeasuredUsage
-    recorder: metrics.Recorder = field(default_factory=metrics.Recorder)
-    experts: dict[str, MeasuredUsage] = field(default_factory=dict)
-    drive_before: dict | None = None
-    planning_reply: tuple[str, dict] | None = (
-        None  # Only the last isolated tool-producing Main request.
-    )
-
-
 _MAP_LOCKS: WeakValueDictionary[Path, asyncio.Lock] = WeakValueDictionary()
 _MAP_PROJECT = "写进项目目录（.witty_map.md）"
 _DRIVE_ERRORS = (DriveError, OSError, sqlite3.Error, ValueError)
@@ -570,7 +513,7 @@ class FusionRuntime:
         self.report_runs: dict[str, ReportRun] = {}
         self.observer_runs: dict[str, ObservedRun] = {}
         self.route_turn: RouteTurn | None = None
-        self.measurement: TaskMeasurement | None = None
+        self.metrics = TurnMetrics()
         self.main_used: set[str] = set()
         """Drive records the main agent read in the current user turn; it must rate them before the turn ends."""
         self.main_rated: set[str] = set()
@@ -586,29 +529,6 @@ class FusionRuntime:
         """A runtime that is not attached to an application (restored for inspection only) has every gate off."""
         settings = getattr(getattr(self.parent, "manager", None), "settings", None)
         return settings is not None and gates.enabled(settings, name)
-
-    def start_metrics(self, owner: object) -> None:
-        task = TaskMeasurement(owner, MeasuredUsage(self.parent.usage))
-        task.recorder.begin(uuid.uuid4().hex)
-        self.measurement = task
-
-    def metric_request(self, session: str, known: bool, first_input: int | None = None) -> None:
-        task = self.measurement
-        if task is not None:
-            run = task.main if session == self.parent.session_id else task.experts.get(session)
-            if run is not None:
-                run.request(known, first_input)
-
-    def metric_summary_request(self, session: str, known: bool) -> None:
-        run = self.measurement.experts.get(session) if self.measurement else None
-        if run is not None:
-            run.summary_calls += 1
-            run.summary_unknown |= not known
-
-    def metric_compaction(self, session: str) -> None:
-        task = self.measurement
-        if task is not None and (session == self.parent.session_id or session in task.experts):
-            task.recorder.compaction()
 
     def retention(self) -> Retention:
         settings = self.parent.manager.settings
@@ -628,7 +548,7 @@ class FusionRuntime:
         return self.drive.stats(self.retention()) if (root / key / "drive.sqlite").is_file() else {}
 
     async def sample_metrics(self, owner: object, *, start: bool = False) -> None:
-        task = self.measurement
+        task = self.metrics.active
         if (
             task is None
             or task.owner is not owner
@@ -640,49 +560,20 @@ class FusionRuntime:
             stats = await asyncio.wait_for(asyncio.to_thread(self._drive_stats), timeout=1.0)
         except (DriveError, OSError, sqlite3.Error, ValueError, TimeoutError):
             return  # Telemetry is best effort, never a tool or turn failure.
-        if self.measurement is task:
+        if self.metrics.active is task:
             if start:
                 task.drive_before = stats
             elif stats:
                 task.recorder.drive(metrics.drive_counts(task.drive_before or {}, stats))
 
     def finish_metrics(self, owner: object) -> None:
-        task = self.measurement
-        if task is not None and task.owner is owner:
-            self.measurement = None
-            task.recorder.main(
-                task.main.total(self.parent.usage), time.monotonic() - task.main.started
-            )
-            self.registry.record_task(task.recorder.finish())
+        if (record := self.metrics.finish(owner, self.parent.usage)) is not None:
+            self.registry.record_task(record)
             self.parent.saved.fusion = self.registry.to_json()
-
-    def metric_planning_reply(self, calls, mixed, usage):
-        task = self.measurement
-        if task is not None:
-            task.planning_reply = None
-            if len(calls) == 1 and calls[0] in ("submit_work_plan", "submit_plan"):
-                task.planning_reply = (
-                    calls[0],
-                    {
-                        "calls": 1,
-                        "usage": usage.tokens().to_json() if usage and not mixed else None,
-                    },
-                )
-
-    def _take_planning_meter(self, name):
-        task = self.measurement
-        if task and task.planning_reply and task.planning_reply[0] == name:
-            _, meter = task.planning_reply
-            task.planning_reply = None
-            return meter
-        return {
-            "calls": None,
-            "usage": None,
-        }  # Mixed tool batch or a native prompt without a per-response bill.
 
     def metric_plan_proposal(self):
         if plan := self.registry.plans.get(self._unit_key()):
-            plan.setdefault("planningUsage", {})["proposal"] = self._take_planning_meter(
+            plan.setdefault("planningUsage", {})["proposal"] = self.metrics.take_planning_reply(
                 "submit_plan"
             )
             self.parent.saved.fusion = (
@@ -876,8 +767,7 @@ class FusionRuntime:
         if self.route_turn is not None and receipt.get("approved") and self._unit_key():
             self.route_turn.route = Route("split", "Taken from the approved plan.", "runner")
             self.route_turn.from_plan = True
-            if self.measurement is not None:
-                self.measurement.recorder.route(self.route_turn.route.destination)
+            self.metrics.route(self.route_turn.route.destination)
 
     async def _retain_turn_record(
         self, kind: str, turn: RouteTurn, summary: str, data: Mapping[str, Any]
@@ -914,8 +804,7 @@ class FusionRuntime:
         if key and receipt.get("resume_source"):
             turn.route, turn.unit_plan = self._activate_units(key), key
             await self.reconcile_checkpoints()
-            if self.measurement is not None:
-                self.measurement.recorder.route(turn.route.destination)
+            self.metrics.route(turn.route.destination)
             await self._retain_route(turn, turn.route)
         elif turn.from_plan and turn.route is not None:
             if key and receipt.get("approved"):
@@ -1193,8 +1082,7 @@ class FusionRuntime:
         return AcceptanceVerdict(route, from_plan, checks, missing, signals, skip)
 
     async def retain_verdict(self, verdict: AcceptanceVerdict) -> None:
-        if self.measurement is not None:
-            self.measurement.recorder.accept(not verdict.missing)
+        self.metrics.accept(not verdict.missing)
         turn = self.route_turn
         if turn is not None:
             status = "unverified" if verdict.missing else "verified"

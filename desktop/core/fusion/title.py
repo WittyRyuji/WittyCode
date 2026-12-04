@@ -35,7 +35,6 @@ from desktop.core.fusion.summary import seat_stream
 from core.fusion.policy import FusionError
 from core.harness import compact
 from desktop.core.harness.diagnostics import MAX_RECORDS
-from core.session.tokens import Tokens
 
 if TYPE_CHECKING:
     from desktop.core.session.conversation import HarnessSession
@@ -172,10 +171,8 @@ async def generate(
         tokens = usage.tokens() if usage is not None else None
         if requested:
             if usage is not None:
-                task = controller._fusion.measurement if controller._fusion is not None else None
-                if task is not None:
-                    # The turn's measurement uses the session counter; exclude this independent request.
-                    task.main.before = (task.main.before or Tokens()).plus(tokens)
+                if controller._fusion is not None:
+                    controller._fusion.metrics.exclude_side_usage(tokens)
                 controller._add_usage(
                     usage, measures_context=False, counts_speed=False, model=model
                 )
