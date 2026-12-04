@@ -58,10 +58,15 @@ SINGLE_UNIT = {"name": "delegate_task", "description": "Freeze and run one simpl
                               "paths": {"type": "array", "items": {"type": "string"}},
                               "artifacts": {"type": "array", "items": {"type": "string"}, "description": "Required output files within paths."}},
                               "required": ["task", "acceptance", "paths"], "additionalProperties": False}}
-UNIT_DELEGATE = {"name": "delegate_task", "description": "Run a frozen unit through authorized checks or return its decision request.", "parameters": UNIT_PARAMETERS}
-UNIT_BATCH = {"name": "delegate_tasks", "description": "Advance or decide on independent frozen units.", "parameters": {
+UNIT_DELEGATE = {"name": "delegate_task", "description": (
+    "Run a frozen unit through authorized checks or return its decision request. First dispatch: give only unit. "
+    "Add at most one of resume, budget_decision, user_question or replan, and only when its decision request asks for it."),
+    "parameters": UNIT_PARAMETERS, "strict": False}
+UNIT_BATCH = {"name": "delegate_tasks", "description": (
+    "Advance or decide on independent frozen units. Each task follows delegate_task: first dispatch gives only unit; "
+    "at most one of resume, budget_decision, user_question or replan."), "parameters": {
     "type": "object", "properties": {"tasks": {"type": "array", "items": UNIT_PARAMETERS, "minItems": 1, "maxItems": 4}},
-    "required": ["tasks"], "additionalProperties": False}}
+    "required": ["tasks"], "additionalProperties": False}, "strict": False}
 
 
 def valid_unit_action(args):
