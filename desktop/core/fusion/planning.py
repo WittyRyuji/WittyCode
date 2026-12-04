@@ -30,6 +30,7 @@ The contract's invariants, all enforced here:
 
 Pure: no I/O, no Qt, no knowledge of the models; every validator here is local arithmetic on the given object.
 """
+
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -81,23 +82,46 @@ _MAX_ACCEPTANCE = 50_000
 _MAX_LINES = 64
 _MAX_LINE = 2000
 
-_PLAN_KEYS = frozenset(("delivery", "reason", "files", "facts", "uncertainties", "decisions", "acceptance",
-                        "items", "budget"))
+_PLAN_KEYS = frozenset(
+    (
+        "delivery",
+        "reason",
+        "files",
+        "facts",
+        "uncertainties",
+        "decisions",
+        "acceptance",
+        "items",
+        "budget",
+    )
+)
 _ITEM_KEYS = frozenset(("id", "workstream", "paths", "n", "evidence", "deps", "acceptance"))
 
 
 def _text(value: Any, field: str, limit: int, *, required: bool = True) -> str:
-    if not isinstance(value, str) or (required and not value.strip()) or len(value) > limit or any(
-            ord(c) < 32 for c in value):
+    if (
+        not isinstance(value, str)
+        or (required and not value.strip())
+        or len(value) > limit
+        or any(ord(c) < 32 for c in value)
+    ):
         raise ValueError(f"A Fusion plan needs a valid {field}.")
     return value.strip()
 
 
 def _lines(value: Any, field: str) -> tuple[str, ...]:
     """A bounded list of non-empty one-line strings; the field itself is required, its list may be empty."""
-    if not isinstance(value, (list, tuple)) or len(value) > _MAX_LINES or any(
-            not isinstance(line, str) or not line.strip() or len(line) > _MAX_LINE
-            or any(ord(c) < 32 for c in line) for line in value):
+    if (
+        not isinstance(value, (list, tuple))
+        or len(value) > _MAX_LINES
+        or any(
+            not isinstance(line, str)
+            or not line.strip()
+            or len(line) > _MAX_LINE
+            or any(ord(c) < 32 for c in line)
+            for line in value
+        )
+    ):
         raise ValueError(f"A Fusion plan's {field} must be a short list of non-empty strings.")
     return tuple(line.strip() for line in value)
 
@@ -107,8 +131,14 @@ def _paths(value: Any) -> tuple[str, ...]:
     ``files`` claims is only meaningful against the same normalization."""
     if value is None:
         return ()
-    if not isinstance(value, (list, tuple)) or len(value) > _MAX_PATHS or any(
-            not isinstance(path, str) or not path.strip() or any(c in path for c in "*?\0") for path in value):
+    if (
+        not isinstance(value, (list, tuple))
+        or len(value) > _MAX_PATHS
+        or any(
+            not isinstance(path, str) or not path.strip() or any(c in path for c in "*?\0")
+            for path in value
+        )
+    ):
         raise ValueError("A plan item's paths must be a list of concrete project-relative paths.")
     return tuple(dict.fromkeys(path.strip().replace("\\", "/") for path in value))
 
@@ -116,8 +146,11 @@ def _paths(value: Any) -> tuple[str, ...]:
 def _deps(value: Any) -> tuple[str, ...]:
     if value is None:
         return ()
-    if not isinstance(value, (list, tuple)) or len(value) > _MAX_DEPS or any(
-            not isinstance(dep, str) or not dep.strip() or len(dep) > _MAX_ID for dep in value):
+    if (
+        not isinstance(value, (list, tuple))
+        or len(value) > _MAX_DEPS
+        or any(not isinstance(dep, str) or not dep.strip() or len(dep) > _MAX_ID for dep in value)
+    ):
         raise ValueError("A plan item's deps must be a short list of other item ids.")
     return tuple(dep.strip() for dep in value)
 
@@ -146,7 +179,9 @@ def _item(raw: Any) -> dict[str, Any]:
         "n": _score(raw.get("n")),
         "evidence": _text(raw.get("evidence"), "item evidence", _MAX_EVIDENCE),
         "deps": _deps(raw.get("deps")),
-        "acceptance": _text(raw.get("acceptance", ""), "item acceptance", _MAX_ACCEPTANCE, required=False),
+        "acceptance": _text(
+            raw.get("acceptance", ""), "item acceptance", _MAX_ACCEPTANCE, required=False
+        ),
     }
 
 
@@ -162,7 +197,9 @@ def _budget(value: Any) -> dict[str, Any]:
     for field in BUDGET_FIELDS:
         side = value.get(field, ADAPTIVE)
         if side != ADAPTIVE and (isinstance(side, bool) or not isinstance(side, int) or side < 1):
-            raise ValueError(f"A Fusion plan's {field} budget must be 'adaptive' or a positive integer.")
+            raise ValueError(
+                f"A Fusion plan's {field} budget must be 'adaptive' or a positive integer."
+            )
         budget[field] = side
     return budget
 
@@ -185,9 +222,13 @@ def check(plan: object) -> dict[str, Any]:
         raise ValueError("A Fusion plan's delivery must be 'direct' or 'candidates'.")
     files = plan.get("files")
     if files is not None and (isinstance(files, bool) or not isinstance(files, int) or files < 0):
-        raise ValueError("A Fusion plan's files must be the estimated deduplicated file count or null.")
+        raise ValueError(
+            "A Fusion plan's files must be the estimated deduplicated file count or null."
+        )
     raw_items = plan.get("items")
-    if raw_items is not None and (not isinstance(raw_items, (list, tuple)) or len(raw_items) > _MAX_ITEMS):
+    if raw_items is not None and (
+        not isinstance(raw_items, (list, tuple)) or len(raw_items) > _MAX_ITEMS
+    ):
         raise ValueError("A Fusion plan's items must be a list of candidate workstreams.")
     items = [_item(raw) for raw in (raw_items or ())]
     if delivery == "direct":
@@ -201,7 +242,8 @@ def check(plan: object) -> dict[str, Any]:
     declared = len({path for item in items for path in item["paths"]})
     if files is not None and files < declared:
         raise ValueError(
-            f"A Fusion plan's files is {files}, below the {declared} declared concrete paths.")
+            f"A Fusion plan's files is {files}, below the {declared} declared concrete paths."
+        )
     message = check_deps([{"id": item["id"], "deps": item["deps"]} for item in items])
     if message:
         raise ValueError(message)
@@ -221,11 +263,11 @@ def check(plan: object) -> dict[str, Any]:
 UNIT_CONTRACT = generation_prompt(
     'submit_work_plan(data={"units":[{"id":"a","task":"deliverable","J":5,"I":4,"C":2,'
     '"basis":"observed facts","paths":["src"],"acceptance":"check"}]}) once. '
-    'J=judgment, I=importance, C=coordination (integers 0..10). Optional deps, expert or tags (author), '
-    'work_type (execute/manage/research/verify/review), review_required/risk/force_lead. List required output files '
-    'in artifacts within paths when delivery requires a file or patch; a report alone cannot prove them. '
-    'Optional data.budget {tokens,turns,seconds} caps the whole Plan; Fusion computes unit steps. '
-    'Use [] for Main-only delivery. Do not select a model. After approval or submit_route({}), '
+    "J=judgment, I=importance, C=coordination (integers 0..10). Optional deps, expert or tags (author), "
+    "work_type (execute/manage/research/verify/review), review_required/risk/force_lead. List required output files "
+    "in artifacts within paths when delivery requires a file or patch; a report alone cannot prove them. "
+    "Optional data.budget {tokens,turns,seconds} caps the whole Plan; Fusion computes unit steps. "
+    "Use [] for Main-only delivery. Do not select a model. After approval or submit_route({}), "
     'delegate_task({"unit":"a"}) advances the frozen unit. Read the receipt for its next step.'
 )
 
@@ -247,25 +289,53 @@ def _unit_facts(data: Mapping[str, Any]) -> tuple[list[dict], dict]:
     units = []
     for item in raw:
         if not isinstance(item, Mapping) or set(item) - {
-                "id", "task", "J", "I", "C", "basis", "acceptance", "paths", "deps", "expert", "tags", "work_type",
-                "risk", "review_required", "force_lead", "artifacts"}:
-            raise ValueError("Unknown unit field; supply facts, not a model, seat, budget or preference.")
+            "id",
+            "task",
+            "J",
+            "I",
+            "C",
+            "basis",
+            "acceptance",
+            "paths",
+            "deps",
+            "expert",
+            "tags",
+            "work_type",
+            "risk",
+            "review_required",
+            "force_lead",
+            "artifacts",
+        }:
+            raise ValueError(
+                "Unknown unit field; supply facts, not a model, seat, budget or preference."
+            )
         facts = {key: item.get(key) for key in ("J", "I", "C")}
         if any(type(v) is not int or not 0 <= v <= 10 for v in facts.values()):
             raise ValueError("Each unit needs integer J, I and C in 0..10.")
         signals = {key: item.get(key, False) for key in ("review_required", "risk", "force_lead")}
         if any(type(v) is not bool for v in signals.values()):
             raise ValueError("Hard review signals must be booleans.")
-        work_type = item.get('work_type', 'execute')
-        if work_type not in ('execute', 'manage', 'research', 'verify', 'review'):
-            raise ValueError('Unknown author work type (observe is reserved for the harness).')
-        artifacts = list(_paths(item.get('artifacts')))
-        units.append({**({'artifacts': artifacts} if artifacts else {}), "work_type": work_type, "id": _text(item.get("id"), "unit id", _MAX_ID),
-                      "task": _text(item.get("task"), "task", 2000), "basis": _text(item.get("basis"), "basis", 1000),
-                      "acceptance": _text(item.get("acceptance"), "acceptance", 2000), "paths": list(_paths(item.get("paths"))),
-                      "deps": list(_deps(item.get("deps"))), "expert": _text(item.get("expert", ""), "expert", 128, required=False),
-                      "tags": list(_lines(item.get("tags", []), "tags")), **facts, **signals})
-    if len({u['id'].casefold() for u in units}) != len(units):
+        work_type = item.get("work_type", "execute")
+        if work_type not in ("execute", "manage", "research", "verify", "review"):
+            raise ValueError("Unknown author work type (observe is reserved for the harness).")
+        artifacts = list(_paths(item.get("artifacts")))
+        units.append(
+            {
+                **({"artifacts": artifacts} if artifacts else {}),
+                "work_type": work_type,
+                "id": _text(item.get("id"), "unit id", _MAX_ID),
+                "task": _text(item.get("task"), "task", 2000),
+                "basis": _text(item.get("basis"), "basis", 1000),
+                "acceptance": _text(item.get("acceptance"), "acceptance", 2000),
+                "paths": list(_paths(item.get("paths"))),
+                "deps": list(_deps(item.get("deps"))),
+                "expert": _text(item.get("expert", ""), "expert", 128, required=False),
+                "tags": list(_lines(item.get("tags", []), "tags")),
+                **facts,
+                **signals,
+            }
+        )
+    if len({u["id"].casefold() for u in units}) != len(units):
         raise ValueError("Each unit needs a unique id.")
     if problem := check_deps(units):
         raise ValueError(problem)

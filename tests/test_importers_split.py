@@ -7,7 +7,14 @@ import re
 import pytest
 
 from desktop.core.importers.base import Report, text_digest
-from desktop.core.importers.split import MERGE_LIMIT, cut, front_matter, guess_kind, split_markdown, tidy
+from desktop.core.importers.split import (
+    MERGE_LIMIT,
+    cut,
+    front_matter,
+    guess_kind,
+    split_markdown,
+    tidy,
+)
 from desktop.core.memory.safety import find_secret
 from desktop.core.memory.store import MAX_TAG, MAX_TAGS, MAX_TEXT, MAX_TITLE, MemoryStore, agent
 from tests.importer_support import BEARER, FAKE_KEY
@@ -41,10 +48,18 @@ def test_a_heading_inside_a_code_block_is_text_not_a_section():
 
 
 def test_small_sections_are_merged_up_to_the_limit_and_keep_their_headings():
-    text = "# Rules\n\n" + "".join(f"## Topic {i}\n\nOne line about topic {i}.\n\n" for i in range(40)) + "intro " * 0
+    text = (
+        "# Rules\n\n"
+        + "".join(f"## Topic {i}\n\nOne line about topic {i}.\n\n" for i in range(40))
+        + "intro " * 0
+    )
     found = notes("# Guide\n\n" + "intro text " * 150 + "\n\n" + text)
     assert len(found) < 15
-    merged = [n for n in found if "## Topic 1" in n.text or "### Topic 1" in n.text or n.title.startswith("Topic")]
+    merged = [
+        n
+        for n in found
+        if "## Topic 1" in n.text or "### Topic 1" in n.text or n.title.startswith("Topic")
+    ]
     assert merged and all(len(n.text) <= MERGE_LIMIT for n in merged)
     assert any(" / " in n.title or " 等 " in n.title for n in found)
     body = "\n".join(n.text for n in found)
@@ -53,7 +68,9 @@ def test_small_sections_are_merged_up_to_the_limit_and_keep_their_headings():
 
 
 def test_a_section_with_its_small_subsections_is_one_note():
-    (note,) = notes("## 测试\n\n先跑单测。\n\n### 单测\n\n- pytest -q\n\n### e2e\n\n- 整文件连跑 20 次\n")
+    (note,) = notes(
+        "## 测试\n\n先跑单测。\n\n### 单测\n\n- pytest -q\n\n### e2e\n\n- 整文件连跑 20 次\n"
+    )
     assert note.title == "测试"
     assert "### 单测" in note.text and "### e2e" in note.text and "先跑单测。" in note.text
 
@@ -102,16 +119,23 @@ def test_deeper_headings_are_text():
 
 
 def test_front_matter_comments_and_imports_are_taken_out():
-    text = "---\npaths:\n  - \"src/**\"\nname: x\n---\n<!-- for maintainers -->\n@AGENTS.md\n- @~/.claude/mine.md\n\n# Rules\n\nSee @README for the overview.\n\n```html\n<!-- kept in code -->\n```\n"
+    text = '---\npaths:\n  - "src/**"\nname: x\n---\n<!-- for maintainers -->\n@AGENTS.md\n- @~/.claude/mine.md\n\n# Rules\n\nSee @README for the overview.\n\n```html\n<!-- kept in code -->\n```\n'
     (note,) = notes(text)
-    assert "for maintainers" not in note.text and "paths:" not in note.text and "@AGENTS.md" not in note.text
+    assert (
+        "for maintainers" not in note.text
+        and "paths:" not in note.text
+        and "@AGENTS.md" not in note.text
+    )
     assert "mine.md" not in note.text
     assert "See @README for the overview." in note.text and "<!-- kept in code -->" in note.text
 
 
 def test_a_file_of_only_imports_or_only_a_table_of_contents_gives_nothing():
     assert notes("@AGENTS.md\n@docs/rules.md\n") == []
-    assert notes("# Contents\n\n- [Setup](#setup)\n- [Testing](docs/testing.md)\n1. [More](more.md)\n") == []
+    assert (
+        notes("# Contents\n\n- [Setup](#setup)\n- [Testing](docs/testing.md)\n1. [More](more.md)\n")
+        == []
+    )
     assert notes("") == [] and notes("   \n\n") == []
     assert notes("# Empty\n\n## Also empty\n") == []
 
@@ -134,7 +158,7 @@ def test_lines_that_look_like_secrets_are_dropped_and_counted():
     text = (
         "# Keys\n\nThe key is kept in the vault.\n"
         f"OPENAI_API_KEY={FAKE_KEY}\n"
-        f"curl -H \"{BEARER}\" https://example.com\n"
+        f'curl -H "{BEARER}" https://example.com\n'
         "password = hunter2hunter2\n"
         "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\nabc\n-----END RSA PRIVATE KEY-----\n"
         "Rotate it every month.\n"
@@ -152,7 +176,9 @@ def test_the_same_text_gives_the_same_keys_and_other_places_other_keys():
     assert len({n.key for n in first}) == len(first)
     elsewhere = notes(text, origin_file="C:\\Users\\me\\other\\CLAUDE.md")
     assert not {n.key for n in first} & {n.key for n in elsewhere}
-    assert {n.key for n in notes(text, origin_file=FILE.upper())} == {n.key for n in first}  # (Windows: case does not matter)
+    assert {n.key for n in notes(text, origin_file=FILE.upper())} == {
+        n.key for n in first
+    }  # (Windows: case does not matter)
     assert notes(text, app="codex")[0].key != first[0].key
 
 
@@ -166,9 +192,16 @@ def test_titles_fit_the_memory_even_with_a_part_number():
 
 
 def test_tags_are_the_app_the_given_ones_and_heading_words():
-    (note,) = notes("# 项目约定\n\n## Commit messages and 提交信息\n\n- 中文\n", base_tags=("rules",))
+    (note,) = notes(
+        "# 项目约定\n\n## Commit messages and 提交信息\n\n- 中文\n", base_tags=("rules",)
+    )
     assert note.tags[:2] == ("claude", "rules")
-    assert "Commit" in note.tags and "messages" in note.tags and "提交信息" in note.tags and "项目约定" in note.tags
+    assert (
+        "Commit" in note.tags
+        and "messages" in note.tags
+        and "提交信息" in note.tags
+        and "项目约定" in note.tags
+    )
     assert "and" not in note.tags
     many = notes("# " + " ".join(f"word{i}" for i in range(20)) + "\n\ntext\n")[0]
     assert len(many.tags) <= MAX_TAGS and all(len(tag) <= MAX_TAG for tag in many.tags)
@@ -221,37 +254,69 @@ def test_windows_line_ends_and_a_byte_order_mark_are_read():
 
 
 def test_front_matter_reads_the_simple_keys():
-    meta, body = front_matter("---\nname: \"用户的角色\"\ndescription: 'short'\ntype: user\nlist:\n  - a\n---\n\nbody\n")
+    meta, body = front_matter(
+        "---\nname: \"用户的角色\"\ndescription: 'short'\ntype: user\nlist:\n  - a\n---\n\nbody\n"
+    )
     assert meta == {"name": "用户的角色", "description": "short", "type": "user", "list": ""}
     assert body == "body\n"
     assert front_matter("---\nunclosed: x\nbody") == ({}, "---\nunclosed: x\nbody")
 
 
 def test_cut_never_gives_a_part_over_the_limit_for_any_text():
-    sample = ("A sentence that ends here. " * 40 + "\n\n" + "一句话结束了。" * 200 + "\n" + "x" * 5000 + "\n\n- item\n" * 30)
+    sample = (
+        "A sentence that ends here. " * 40
+        + "\n\n"
+        + "一句话结束了。" * 200
+        + "\n"
+        + "x" * 5000
+        + "\n\n- item\n" * 30
+    )
     parts = cut(sample, 500)
     assert parts and all(len(part) <= 500 for part in parts)
-    assert "".join(parts).replace("\n", "").replace(" ", "") == sample.strip().replace("\n", "").replace(" ", "")
+    assert "".join(parts).replace("\n", "").replace(" ", "") == sample.strip().replace(
+        "\n", ""
+    ).replace(" ", "")
 
 
 def test_every_candidate_is_accepted_by_the_shared_memory(tmp_path):
     store = MemoryStore(tmp_path / "memory")
-    text = "# 偏好\n\n" + "\n\n".join(f"## 第 {i} 条\n\n" + f"内容 {i}：" + "说明。" * (i * 40) for i in range(1, 9))
+    text = "# 偏好\n\n" + "\n\n".join(
+        f"## 第 {i} 条\n\n" + f"内容 {i}：" + "说明。" * (i * 40) for i in range(1, 9)
+    )
     found = notes(text, scope="project", project=str(tmp_path / "work"))
     assert len(found) > 3
     for note in found:
-        store.create(title=note.title, text=note.text, scope=note.scope, project=note.project, kind=note.kind, tags=note.tags, by=agent("claude"))
+        store.create(
+            title=note.title,
+            text=note.text,
+            scope=note.scope,
+            project=note.project,
+            kind=note.kind,
+            tags=note.tags,
+            by=agent("claude"),
+        )
     assert len(store.entries()) == len(found)
 
 
 def test_titles_the_memory_would_call_the_same_get_the_heading_above_them(tmp_path):
-    text = "".join(f"# Task group {name}\n\n" + "intro " * 220 + f"\n\n## Pitfalls\n\n- {name} pitfall\n\n" for name in ("builds", "tests"))
+    text = "".join(
+        f"# Task group {name}\n\n" + "intro " * 220 + f"\n\n## Pitfalls\n\n- {name} pitfall\n\n"
+        for name in ("builds", "tests")
+    )
     found = tidy(notes(text))
     titles = [n.title for n in found]
     assert "Pitfalls" in titles and "Task group tests › Pitfalls" in titles
     store = MemoryStore(tmp_path / "memory")
     for note in found:
-        store.create(title=note.title, text=note.text, scope=note.scope, project=note.project, kind=note.kind, tags=note.tags, by=agent("codex"))
+        store.create(
+            title=note.title,
+            text=note.text,
+            scope=note.scope,
+            project=note.project,
+            kind=note.kind,
+            tags=note.tags,
+            by=agent("codex"),
+        )
     assert len(store.entries()) == len(found)
 
 

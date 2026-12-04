@@ -7,7 +7,15 @@ import json
 
 import pytest
 
-from desktop.core.prompt.attachment import SOFT_ATTACHMENTS, SOFT_TOTAL_BYTES, Attachment, Overage, image_attachment, pdf_attachment, text_attachment
+from desktop.core.prompt.attachment import (
+    SOFT_ATTACHMENTS,
+    SOFT_TOTAL_BYTES,
+    Attachment,
+    Overage,
+    image_attachment,
+    pdf_attachment,
+    text_attachment,
+)
 from desktop.core.engine_items import split_handoff
 from desktop.core.handoff import (
     AS_IMAGE,
@@ -57,10 +65,14 @@ def test_a_conversation_without_text_hands_over_nothing():
 def test_the_newest_message_goes_along_even_when_it_alone_is_bigger_than_the_whole_budget():
     """It used to end the loop at once: nothing at all was handed over, and nothing said so."""
     answer = "A" * (MAX_BYTES + 6000)
-    handoff = build_handoff(conversation(("early question", "early answer"), ("the question", answer)).turns)
+    handoff = build_handoff(
+        conversation(("early question", "early answer"), ("the question", answer)).turns
+    )
     assert not handoff.empty and handoff.clipped == 1 and not handoff.truncated
     got = entries(handoff.prefix)
-    assert [e["role"] for e in got] == ["user", "assistant", "user", "assistant"], "the earlier messages went along too"
+    assert [e["role"] for e in got] == ["user", "assistant", "user", "assistant"], (
+        "the earlier messages went along too"
+    )
     assert got[3]["content"].startswith("A" * 1000)
     assert "WittyCode cut the rest of this message" in got[3]["content"]
     assert f"of {len(answer)} characters are not shown" in got[3]["content"]
@@ -75,7 +87,9 @@ def test_a_message_that_fits_in_its_share_is_left_alone():
 
 
 def test_one_huge_pasted_document_does_not_push_out_the_conversation_after_it():
-    handoff = build_handoff(conversation(("D" * 200_000, "got it"), ("and the summary?", "here")).turns)
+    handoff = build_handoff(
+        conversation(("D" * 200_000, "got it"), ("and the summary?", "here")).turns
+    )
     got = entries(handoff.prefix)
     assert [e["content"] for e in got][1:] == ["got it", "and the summary?", "here"]
     assert got[0]["content"].startswith("D") and "cut the rest" in got[0]["content"]
@@ -97,7 +111,9 @@ def test_a_cut_never_splits_a_character_and_the_prefix_stays_valid_json():
     assert "\ufffd" not in answer
 
 
-@pytest.mark.parametrize("sizes", [[5], [70_000], [30_000, 30_000, 30_000], [100, 90_000, 100], [40_000] * 8])
+@pytest.mark.parametrize(
+    "sizes", [[5], [70_000], [30_000, 30_000, 30_000], [100, 90_000, 100], [40_000] * 8]
+)
 def test_what_goes_along_never_exceeds_the_budget_and_always_includes_the_newest_message(sizes):
     pairs = [(f"q{i}", chr(97 + i) * n) for i, n in enumerate(sizes)]
     handoff = build_handoff(conversation(*pairs).turns)
@@ -109,7 +125,9 @@ def test_what_goes_along_never_exceeds_the_budget_and_always_includes_the_newest
 def test_split_handoff_undoes_a_hand_over_that_cut_a_message():
     handoff = build_handoff(conversation(("q", "Z" * (MAX_BYTES * 2))).turns)
     assert handoff.clipped == 1
-    assert split_handoff(handoff.prefix + "typed") == ("typed", (2, True)), "a cut message makes it an excerpt too"
+    assert split_handoff(handoff.prefix + "typed") == ("typed", (2, True)), (
+        "a cut message makes it an excerpt too"
+    )
 
 
 @pytest.mark.parametrize(
@@ -136,7 +154,9 @@ def test_a_bigger_window_carries_a_conversation_the_default_budget_cuts():
     big = build_handoff(transcript.turns, window_tokens=872_000)
     assert small.truncated and small.carried == 4
     assert not big.truncated and big.carried == big.total == 10 and big.size <= CEILING_BYTES
-    assert build_handoff(transcript.turns, window_tokens=872_000, max_bytes=MAX_BYTES).truncated, "an explicit budget wins"
+    assert build_handoff(transcript.turns, window_tokens=872_000, max_bytes=MAX_BYTES).truncated, (
+        "an explicit budget wins"
+    )
 
 
 # ---------------------------------------------------------------------------------------------- attachments
@@ -186,21 +206,39 @@ def test_what_cannot_go_is_still_listed_with_the_reason():
         Attachment(kind="text", name="from-history.txt"),
         text_attachment("blank.txt", "\n  \n"),
     )
-    options = carry_options(transcript.turns, images_problem="「X」不支持图片输入。", scans_problem="Codex 只能读 PDF 里的文字。")
+    options = carry_options(
+        transcript.turns,
+        images_problem="「X」不支持图片输入。",
+        scans_problem="Codex 只能读 PDF 里的文字。",
+    )
     got = {o.attachment.name: o for o in options}
     assert not got["shot.png"].available and got["shot.png"].reason == "「X」不支持图片输入。"
     assert not got["scan.pdf"].available and got["scan.pdf"].reason == "Codex 只能读 PDF 里的文字。"
     assert "没有保留" in got["from-history.png"].reason and not got["from-history.png"].available
-    assert "没有保留" in got["from-history.pdf"].reason and "没有保留" in got["from-history.txt"].reason
+    assert (
+        "没有保留" in got["from-history.pdf"].reason
+        and "没有保留" in got["from-history.txt"].reason
+    )
     assert "只有空白" in got["blank.txt"].reason and not got["blank.txt"].available
     assert len(options) == 6, "all six are listed, available or not"
 
 
 def test_nothing_goes_along_unless_it_is_picked():
     transcript = Transcript()
-    attached(transcript, "check", text_attachment("notes.md", "remember the milk"), scan(), image_attachment("shot.png", PNG, "image/png"))
+    attached(
+        transcript,
+        "check",
+        text_attachment("notes.md", "remember the milk"),
+        scan(),
+        image_attachment("shot.png", PNG, "image/png"),
+    )
     handoff = build_handoff(transcript.turns)
-    assert handoff.files == 0 and handoff.attachments == () and "remember the milk" not in handoff.prefix and "Attached" not in handoff.prefix
+    assert (
+        handoff.files == 0
+        and handoff.attachments == ()
+        and "remember the milk" not in handoff.prefix
+        and "Attached" not in handoff.prefix
+    )
     assert (handoff.pictures, handoff.pdfs) == (0, 0)
 
 
@@ -215,20 +253,38 @@ def test_each_attachment_goes_along_by_its_own_pick():
         image_attachment("shot.png", PNG, "image/png"),
     )
     handoff = build_handoff(transcript.turns, carry=[notes, scanned, shot])
-    assert handoff.files == 1 and (handoff.pictures, handoff.pdfs) == (1, 1) and handoff.carried == handoff.total == 2
-    assert handoff.attachments == (scanned, shot), "the picture and the scan go out as attachments of the first message"
+    assert (
+        handoff.files == 1
+        and (handoff.pictures, handoff.pdfs) == (1, 1)
+        and handoff.carried == handoff.total == 2
+    )
+    assert handoff.attachments == (scanned, shot), (
+        "the picture and the scan go out as attachments of the first message"
+    )
     user = entries(handoff.prefix)[0]["content"]
-    assert user.startswith("please check these\n\n[Attached file \"notes.md\"]\n# Notes\nremember the milk")
+    assert user.startswith(
+        'please check these\n\n[Attached file "notes.md"]\n# Notes\nremember the milk'
+    )
     assert "Invoice 4417" not in handoff.prefix, "the invoice was not picked"
-    assert 'as [Attached file "name"]' in handoff.prefix and "2 earlier attachment(s)" in handoff.prefix
+    assert (
+        'as [Attached file "name"]' in handoff.prefix
+        and "2 earlier attachment(s)" in handoff.prefix
+    )
 
     only_invoice = build_handoff(transcript.turns, carry=[invoice])
-    assert only_invoice.files == 1 and only_invoice.attachments == () and '[Attached file "invoice.pdf"]\nInvoice 4417' in entries(only_invoice.prefix)[0]["content"]
+    assert (
+        only_invoice.files == 1
+        and only_invoice.attachments == ()
+        and '[Attached file "invoice.pdf"]\nInvoice 4417'
+        in entries(only_invoice.prefix)[0]["content"]
+    )
 
 
 def test_a_picked_picture_goes_along_even_when_the_conversation_has_no_text_to_hand_over():
     transcript = Transcript()
-    shot = Attachment(kind="image", name="shot.png", data=PNG, media_type="image/png", size=len(PNG))
+    shot = Attachment(
+        kind="image", name="shot.png", data=PNG, media_type="image/png", size=len(PNG)
+    )
     turn = transcript.start_turn("", [shot])  # a message of nothing but a picture, no answer yet
     handoff = build_handoff(transcript.turns, carry=list(turn.user_block.attachments))
     assert handoff.carried == 0 and not handoff.empty and handoff.prefix == ""
@@ -240,7 +296,10 @@ def test_a_message_that_is_only_files_goes_along_when_the_files_do():
     (spec,) = attached(transcript, "", text_attachment("spec.md", "the specification"))
     assert build_handoff(transcript.turns).carried == 1, "only the answer"
     with_files = build_handoff(transcript.turns, carry=[spec])
-    assert with_files.carried == 2 and entries(with_files.prefix)[0] == {"role": "user", "content": '[Attached file "spec.md"]\nthe specification'}
+    assert with_files.carried == 2 and entries(with_files.prefix)[0] == {
+        "role": "user",
+        "content": '[Attached file "spec.md"]\nthe specification',
+    }
 
 
 def test_a_huge_file_is_cut_but_the_typed_words_stay_in_front():
@@ -248,7 +307,10 @@ def test_a_huge_file_is_cut_but_the_typed_words_stay_in_front():
     (big,) = attached(transcript, "what is in here?", text_attachment("big.txt", "W" * 300_000))
     handoff = build_handoff(transcript.turns, carry=[big])
     user = entries(handoff.prefix)[0]["content"]
-    assert user.startswith("what is in here?\n\n[Attached file \"big.txt\"]\nWWW") and "cut the rest" in user
+    assert (
+        user.startswith('what is in here?\n\n[Attached file "big.txt"]\nWWW')
+        and "cut the rest" in user
+    )
     assert handoff.clipped == 1 and handoff.files == 1 and handoff.size <= MAX_BYTES
 
 
@@ -259,23 +321,42 @@ def test_files_of_messages_that_were_left_out_are_not_counted():
         picked += attached(transcript, f"q{i}", text_attachment(f"f{i}.txt", "n" * 25_000))
     handoff = build_handoff(transcript.turns, carry=picked)
     assert handoff.truncated and handoff.files < 4
-    assert "old.txt" not in handoff.prefix and handoff.files == sum(1 for e in entries(handoff.prefix) if "[Attached file" in e["content"])
+    assert "old.txt" not in handoff.prefix and handoff.files == sum(
+        1 for e in entries(handoff.prefix) if "[Attached file" in e["content"]
+    )
 
 
 def test_the_pictures_and_pdf_files_of_one_message_are_counted_against_what_a_message_usually_holds():
     many = [image_attachment(f"{i}.png", PNG, "image/png") for i in range(SOFT_ATTACHMENTS + 1)]
     held = carry_overage(many)
-    assert held.over and held.files == 1 and held.count == SOFT_ATTACHMENTS + 1 and not held.beyond_ceiling, "told, not refused"
+    assert (
+        held.over
+        and held.files == 1
+        and held.count == SOFT_ATTACHMENTS + 1
+        and not held.beyond_ceiling
+    ), "told, not refused"
     assert not carry_overage(many[:SOFT_ATTACHMENTS]).over
-    assert carry_overage(many[:3], other_count=SOFT_ATTACHMENTS - 2).files == 1, "what else the message has counts too"
-    big = [pdf_attachment("a.pdf", b"x" * 1000, parsed_text=""), pdf_attachment("b.pdf", b"x" * 1000, parsed_text="")]
+    assert carry_overage(many[:3], other_count=SOFT_ATTACHMENTS - 2).files == 1, (
+        "what else the message has counts too"
+    )
+    big = [
+        pdf_attachment("a.pdf", b"x" * 1000, parsed_text=""),
+        pdf_attachment("b.pdf", b"x" * 1000, parsed_text=""),
+    ]
     assert carry_overage(big, other_bytes=SOFT_TOTAL_BYTES).bytes == 2000
-    assert not carry_overage([text_attachment(f"{i}.txt", "x") for i in range(30)]).over, "words inside the text are not files of the message"
+    assert not carry_overage([text_attachment(f"{i}.txt", "x") for i in range(30)]).over, (
+        "words inside the text are not files of the message"
+    )
 
 
 def test_a_file_that_comes_after_the_cut_is_not_counted_as_carried():
     transcript = Transcript()
-    first, second = attached(transcript, "two files", text_attachment("first.txt", "A" * 40_000), text_attachment("second.txt", "B" * 40_000))
+    first, second = attached(
+        transcript,
+        "two files",
+        text_attachment("first.txt", "A" * 40_000),
+        text_attachment("second.txt", "B" * 40_000),
+    )
     handoff = build_handoff(transcript.turns, carry=[first, second])
     user = entries(handoff.prefix)[0]["content"]
     assert handoff.clipped == 1 and "first.txt" in user and "second.txt" not in user
@@ -284,9 +365,17 @@ def test_a_file_that_comes_after_the_cut_is_not_counted_as_carried():
 
 def test_files_before_the_cut_count_and_so_does_one_that_is_cut_in_the_middle():
     transcript = Transcript()
-    small = attached(transcript, "q1", text_attachment("a.txt", "a" * 1000), text_attachment("b.txt", "b" * 1000))
+    small = attached(
+        transcript, "q1", text_attachment("a.txt", "a" * 1000), text_attachment("b.txt", "b" * 1000)
+    )
     assert build_handoff(transcript.turns, carry=small).files == 2
-    middle = attached(transcript, "q2", text_attachment("c.txt", "c" * 20_000), text_attachment("d.txt", "d" * 30_000), text_attachment("e.txt", "e" * 30_000))
+    middle = attached(
+        transcript,
+        "q2",
+        text_attachment("c.txt", "c" * 20_000),
+        text_attachment("d.txt", "d" * 30_000),
+        text_attachment("e.txt", "e" * 30_000),
+    )
     handoff = build_handoff(transcript.turns, carry=middle)
     user = entries(handoff.prefix)[-2]["content"]
     assert handoff.clipped == 1 and "d.txt" in user and "e.txt" not in user
@@ -296,16 +385,27 @@ def test_files_before_the_cut_count_and_so_does_one_that_is_cut_in_the_middle():
 def test_the_pick_counts_what_the_message_box_already_holds_and_says_by_how_much_it_is_over():
     many = [image_attachment(f"{i}.png", PNG, "image/png") for i in range(3)]
     held = carry_overage(many, other_count=SOFT_ATTACHMENTS - 2)
-    assert (held.count, held.files) == (11, 1) and "多 1 个文件" in held.describe() and "这条消息有 11 个附件" in held.describe()
+    assert (
+        (held.count, held.files) == (11, 1)
+        and "多 1 个文件" in held.describe()
+        and "这条消息有 11 个附件" in held.describe()
+    )
     assert not carry_overage(many, other_count=SOFT_ATTACHMENTS - 3).over
     big = [pdf_attachment("a.pdf", b"x" * 1000, parsed_text="")]
     assert carry_overage(big, other_bytes=SOFT_TOTAL_BYTES).bytes == 1000
-    assert carry_overage([text_attachment("n.txt", "words")], other_count=99) == Overage(0, 0), "nothing of this pick is a file: not its matter"
+    assert carry_overage([text_attachment("n.txt", "words")], other_count=99) == Overage(0, 0), (
+        "nothing of this pick is a file: not its matter"
+    )
 
 
 def test_split_handoff_still_reads_a_hand_over_that_carries_attachments():
     transcript = Transcript()
-    notes, shot = attached(transcript, "q", text_attachment("n.txt", "words"), image_attachment("s.png", PNG, "image/png"))
+    notes, shot = attached(
+        transcript,
+        "q",
+        text_attachment("n.txt", "words"),
+        image_attachment("s.png", PNG, "image/png"),
+    )
     handoff = build_handoff(transcript.turns, carry=[notes, shot])
     assert split_handoff(handoff.prefix + "typed") == ("typed", (2, False))
 
@@ -314,4 +414,4 @@ def test_clip_message_keeps_the_beginning_and_counts_what_is_missing():
     assert clip_message("short", 100) == ("short", False)
     text, clipped = clip_message("abcdefghij" * 100, 300)
     assert clipped and text.startswith("abcdefghij") and len(text.encode()) <= 300 + 80
-    assert f"{1000 - text.index(chr(10) + '[') } of 1000 characters are not shown" in text
+    assert f"{1000 - text.index(chr(10) + '[')} of 1000 characters are not shown" in text

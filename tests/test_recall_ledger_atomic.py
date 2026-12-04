@@ -27,8 +27,12 @@ _WORKER = (
 def test_two_processes_charging_one_turn_never_exceed_the_limit(tmp_path):
     path = tmp_path / FILENAME
     workers = [
-        subprocess.Popen([sys.executable, "-c", _WORKER, str(path), tag, str(ROOT)],
-                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        subprocess.Popen(
+            [sys.executable, "-c", _WORKER, str(path), tag, str(ROOT)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
         for tag in ("p1", "p2")
     ]
     charged = []
@@ -48,11 +52,11 @@ def test_two_processes_charging_one_turn_never_exceed_the_limit(tmp_path):
 def test_a_corrupt_page_fails_closed_and_is_never_rewritten(tmp_path):
     path = tmp_path / FILENAME
     for raw in (
-        json.dumps({"turn": "t7", "total": 10, "spent": {"e1": 4}}),   # total ≠ the spent map's sum
-        json.dumps({"turn": "t7", "total": 0, "spent": "abc"}),       # spent is not a map at all
+        json.dumps({"turn": "t7", "total": 10, "spent": {"e1": 4}}),  # total ≠ the spent map's sum
+        json.dumps({"turn": "t7", "total": 0, "spent": "abc"}),  # spent is not a map at all
         "{not json",
     ):
         path.write_text(raw, encoding="utf-8")
         ledger = RecallLedger(path, "t7")
         assert ledger.corrupt and ledger.remaining() == 0 and ledger.spend("e2", "x") is None
-        assert path.read_text("utf-8") == raw    # the file is evidence: nothing rewrites it at zero
+        assert path.read_text("utf-8") == raw  # the file is evidence: nothing rewrites it at zero

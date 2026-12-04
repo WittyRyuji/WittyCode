@@ -23,7 +23,12 @@ SPEC = ToolSpec(
     ),
     parameters={
         "type": "object",
-        "properties": {"skill": {"type": "string", "description": "The name of the skill, as listed in your instructions."}},
+        "properties": {
+            "skill": {
+                "type": "string",
+                "description": "The name of the skill, as listed in your instructions.",
+            }
+        },
         "required": ["skill"],
     },
     ui_name="Skill",
@@ -33,11 +38,18 @@ SPEC = ToolSpec(
 
 def run(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     wanted = skills.slug(str(args.get("skill") or ""))
-    available = [skill for skill in skills.discover(ctx.project, connections=ctx.connections) if skill.model_invocable]
+    available = [
+        skill
+        for skill in skills.discover(ctx.project, connections=ctx.connections)
+        if skill.model_invocable
+    ]
     skill = next((item for item in available if item.name == wanted), None)
     if skill is None:
         names = ", ".join(item.name for item in available) or "none"
-        return ToolResult(f"There is no skill named {args.get('skill')!r}. Available skills: {names}.", is_error=True)
+        return ToolResult(
+            f"There is no skill named {args.get('skill')!r}. Available skills: {names}.",
+            is_error=True,
+        )
     return ToolResult(skills.load_text(skill), data={"skill": skill.name})
 
 

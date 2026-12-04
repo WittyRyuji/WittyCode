@@ -27,6 +27,7 @@ from desktop.core.diffs import FileDiff, input_diffs, result_diff
 from desktop.core.prompts import ActionView, OptionView, QuestionView
 from desktop.core.toolinfo import Category, TodoEntry, describe_input, plan_steps, tool_category
 
+
 class WorkingState(str, Enum):
     """What a running turn is doing (the page's labels are in ``toolinfo.working_label``)."""
 
@@ -40,7 +41,12 @@ class WorkingState(str, Enum):
 
 HIDDEN_MESSAGE_PREFIXES = ("context-", "todo-sug", "__internal__")
 PROGRESS_TAIL_CHARS = 4000
-_CANCEL_MARKERS = ("tool execution cancelled", "cancelled by user", "batch cancelled", "interrupted by user")
+_CANCEL_MARKERS = (
+    "tool execution cancelled",
+    "cancelled by user",
+    "batch cancelled",
+    "interrupted by user",
+)
 _ERROR_TRANSLATIONS = {
     "Permission interaction handler failed": "审批处理出错，已按「拒绝」处理这一步。",
     "Question interaction handler failed": "提问处理出错，已按「取消」处理这个问题。",
@@ -368,7 +374,7 @@ class Turn:
     fusion_opening: str = ""
     fusion_dispatches: list[str] = field(default_factory=list)
     """Fusion's opening and confirmed starts are display metadata, not conversation text."""
-    fusion_outcome: str = ''
+    fusion_outcome: str = ""
     recovery_prompts: list[Prompt] = field(default_factory=list)
     """Projection of durable Fusion requests, which are not expired with a model turn."""
 
@@ -391,7 +397,12 @@ class Turn:
         return first if isinstance(first, UserBlock) else None
 
     def activity_entries(self) -> list[ActivityEntry]:
-        return [entry for block in self.blocks if isinstance(block, ActivityBlock) for entry in block.entries]
+        return [
+            entry
+            for block in self.blocks
+            if isinstance(block, ActivityBlock)
+            for entry in block.entries
+        ]
 
     def stats(self) -> ActivityStats:
         return activity_stats(self.activity_entries())
@@ -424,7 +435,11 @@ class Transcript:
 
     @property
     def active_turn(self) -> Turn | None:
-        if self.turns and self.turns[-1].status is TurnStatus.RUNNING and not self.turns[-1].from_history:
+        if (
+            self.turns
+            and self.turns[-1].status is TurnStatus.RUNNING
+            and not self.turns[-1].from_history
+        ):
             return self.turns[-1]
         return None
 
@@ -440,7 +455,9 @@ class Transcript:
 
     def pending_prompts(self) -> list[Prompt]:
         recovery = self.turns[-1].recovery_prompts if self.turns else []
-        return [prompt for _, prompt in self._prompts.values() if prompt.status is PromptStatus.PENDING] + recovery
+        return [
+            prompt for _, prompt in self._prompts.values() if prompt.status is PromptStatus.PENDING
+        ] + recovery
 
     def set_recovery_prompts(self, prompts: list[Prompt]) -> None:
         if not self.turns:
@@ -476,9 +493,10 @@ class Transcript:
         if turn.blocked:
             turn.blocked_seconds += max(0.0, now - turn.ticked_at)
         turn.ticked_at = now
-        turn.blocked = any(item.status in (ToolStatus.RUNNING, ToolStatus.AWAITING_PERMISSION) for item in turn.tools.values()) or any(
-            prompt.status is PromptStatus.PENDING for prompt in turn.prompts
-        )
+        turn.blocked = any(
+            item.status in (ToolStatus.RUNNING, ToolStatus.AWAITING_PERMISSION)
+            for item in turn.tools.values()
+        ) or any(prompt.status is PromptStatus.PENDING for prompt in turn.prompts)
 
     def _note_output(self, turn: Turn) -> None:
         if turn.first_output_at is None and not turn.from_history:
@@ -498,7 +516,6 @@ class Transcript:
         group = ActivityBlock(id=self.new_id("b"))
         turn.blocks.append(group)
         return group
-
 
     def _own(self, attachments: Iterable[Attachment]) -> tuple[Attachment, ...]:
         """The transcript's copies of attachments (slimmed, with ids the page can refer to)."""
@@ -521,7 +538,9 @@ class Transcript:
         if item.category is Category.PLAN and item.status is ToolStatus.DONE and item.input_final:
             self.set_plan(turn, item.input.get("todos"), source_id=item.id)
 
-    def ensure_tool(self, turn: Turn, tool_use_id: str, name: str, *, message_id: str | None = None) -> ToolItem:
+    def ensure_tool(
+        self, turn: Turn, tool_use_id: str, name: str, *, message_id: str | None = None
+    ) -> ToolItem:
         item = turn.tools.get(tool_use_id)
         if item is None:
             item = ToolItem(
@@ -543,7 +562,15 @@ class Transcript:
             item.message_id = message_id
         return item
 
-    def set_tool_input(self, turn: Turn, item: ToolItem, data: Mapping[str, Any], *, final: bool, accept_plan: bool = True) -> None:
+    def set_tool_input(
+        self,
+        turn: Turn,
+        item: ToolItem,
+        data: Mapping[str, Any],
+        *,
+        final: bool,
+        accept_plan: bool = True,
+    ) -> None:
         if item.input_final and not final:
             return
         incoming = plain(data)
@@ -564,7 +591,9 @@ class Transcript:
         key = (message_id, block_index)
         block = turn.texts.get(key)
         if block is None:
-            block = TextBlockView(id=self.new_id("b"), message_id=message_id, block_index=block_index)
+            block = TextBlockView(
+                id=self.new_id("b"), message_id=message_id, block_index=block_index
+            )
             turn.texts[key] = block
             turn.blocks.append(block)
             self._note_output(turn)
@@ -574,7 +603,9 @@ class Transcript:
         key = (message_id, block_index)
         entry = turn.thinking.get(key)
         if entry is None:
-            entry = ThinkingEntry(id=self.new_id("k"), message_id=message_id, block_index=block_index)
+            entry = ThinkingEntry(
+                id=self.new_id("k"), message_id=message_id, block_index=block_index
+            )
             group = self._trailing_group(turn)
             group.entries.append(entry)
             turn.thinking[key] = entry
@@ -582,7 +613,15 @@ class Transcript:
             self._note_output(turn)
         return entry
 
-    def record_result(self, turn: Turn, item: ToolItem, content: Any, is_error: bool | None, *, at: float | None = None) -> None:
+    def record_result(
+        self,
+        turn: Turn,
+        item: ToolItem,
+        content: Any,
+        is_error: bool | None,
+        *,
+        at: float | None = None,
+    ) -> None:
         if item.result is not None:
             # Interrupts can deliver a second result for the same tool; the first one wins.
             item.duplicate_results += 1
@@ -628,7 +667,11 @@ class Transcript:
     ) -> None:
         self._tick(turn)  # (while it still runs: the last stretch of waiting is counted)
         turn.status = status
-        turn.finished_at = finished_at if finished_at is not None else (turn.finished_at if turn.from_history else self._clock())
+        turn.finished_at = (
+            finished_at
+            if finished_at is not None
+            else (turn.finished_at if turn.from_history else self._clock())
+        )
         if duration is None and turn.started_at is not None and turn.finished_at is not None:
             duration = max(0.0, turn.finished_at - turn.started_at)
         turn.duration = duration
@@ -677,7 +720,12 @@ class Transcript:
     # ---------------------------------------------------------------- live API
 
     def start_turn(
-        self, text: str, attachments: Iterable[Attachment] = (), handoff: tuple[int, bool] | None = None, *, system_notice: bool = False
+        self,
+        text: str,
+        attachments: Iterable[Attachment] = (),
+        handoff: tuple[int, bool] | None = None,
+        *,
+        system_notice: bool = False,
     ) -> Turn:
         previous = self.active_turn
         if previous is not None:
@@ -694,17 +742,35 @@ class Transcript:
         if system_notice:
             turn.blocks.append(NoticeBlock(id=self.new_id("b"), text=text))
         else:
-            turn.blocks.append(UserBlock(id=self.new_id("b"), text=text, attachments=self._own(attachments), handoff=handoff))
+            turn.blocks.append(
+                UserBlock(
+                    id=self.new_id("b"),
+                    text=text,
+                    attachments=self._own(attachments),
+                    handoff=handoff,
+                )
+            )
         self.turns.append(turn)
         self._touch(turn)
         return turn
 
     def add_steer(
-        self, turn: Turn, text: str, attachments: Iterable[Attachment] = (), message_id: str | None = None, *, pending: bool = True
+        self,
+        turn: Turn,
+        text: str,
+        attachments: Iterable[Attachment] = (),
+        message_id: str | None = None,
+        *,
+        pending: bool = True,
     ) -> UserBlock:
         """What the user said to the running turn: shown where it was said, waiting until the engine has taken it in."""
         block = UserBlock(
-            id=self.new_id("b"), text=text, message_id=message_id, attachments=self._own(attachments), steer=True, pending=pending
+            id=self.new_id("b"),
+            text=text,
+            message_id=message_id,
+            attachments=self._own(attachments),
+            steer=True,
+            pending=pending,
         )
         turn.blocks.append(block)
         self._touch(turn, block)
@@ -723,8 +789,11 @@ class Transcript:
 
     @staticmethod
     def pending_steers(turn: Turn | None) -> list[UserBlock]:
-        return [] if turn is None else [b for b in turn.blocks if isinstance(b, UserBlock) and b.steer and b.pending]
-
+        return (
+            []
+            if turn is None
+            else [b for b in turn.blocks if isinstance(b, UserBlock) and b.steer and b.pending]
+        )
 
     def mark_stopping(self) -> None:
         turn = self.active_turn
@@ -855,7 +924,6 @@ class Transcript:
 
     # ---------------------------------------------------------------- prompts
 
-
     def answer_permission(self, prompt_id: str, value: str) -> bool:
         found = self._prompts.get(prompt_id)
         if found is None:
@@ -892,8 +960,12 @@ class Transcript:
         if answers is None:
             pairs = [(question.question, "（已跳过）") for question in prompt.questions]
         else:
-            pairs = [(question.question, answer) for question, answer in zip(prompt.questions, answers)]
-        self._append_block(turn, QABlock(id=self.new_id("b"), pairs=pairs, cancelled=answers is None))
+            pairs = [
+                (question.question, answer) for question, answer in zip(prompt.questions, answers)
+            ]
+        self._append_block(
+            turn, QABlock(id=self.new_id("b"), pairs=pairs, cancelled=answers is None)
+        )
         item = turn.tools.get(prompt.tool_call_id)
         if item is not None and not item.terminal:
             item.status = ToolStatus.RUNNING
@@ -939,7 +1011,6 @@ class Transcript:
 
     # ---------------------------------------------------------------- event handlers
 
-
     def _first_location(self, turn: Turn, tool_ids: list[str]) -> tuple[ActivityBlock, int] | None:
         wanted = {turn.tools[tool_id].id for tool_id in tool_ids if tool_id in turn.tools}
         if not wanted:
@@ -951,10 +1022,11 @@ class Transcript:
                         return block, position
         return None
 
-
     # ---------------------------------------------------------------- builder API for engines without SDK events (Codex)
 
-    def append_text(self, turn: Turn, message_id: str, block_index: int, text: str) -> TextBlockView:
+    def append_text(
+        self, turn: Turn, message_id: str, block_index: int, text: str
+    ) -> TextBlockView:
         """Streamed answer text: appended to its block (created on first use), which streams until ``end_text``."""
         block = self.text_block(turn, message_id, block_index)
         block.text += text
@@ -962,7 +1034,9 @@ class Transcript:
         self._touch(turn, block)
         return block
 
-    def end_text(self, turn: Turn, message_id: str, block_index: int, text: str | None = None) -> TextBlockView | None:
+    def end_text(
+        self, turn: Turn, message_id: str, block_index: int, text: str | None = None
+    ) -> TextBlockView | None:
         """The block is complete. ``text`` is the final text (``None`` or empty keeps what streamed); a block that never
         streamed is only created when ``text`` has content."""
         block = turn.texts.get((message_id, block_index))
@@ -976,14 +1050,22 @@ class Transcript:
         self._touch(turn, block)
         return block
 
-    def append_thinking(self, turn: Turn, message_id: str, block_index: int, text: str) -> ThinkingEntry:
+    def append_thinking(
+        self, turn: Turn, message_id: str, block_index: int, text: str
+    ) -> ThinkingEntry:
         entry = self.thinking_entry(turn, message_id, block_index)
         entry.text += text
         self._touch_item(turn, entry)
         return entry
 
     def end_thinking(
-        self, turn: Turn, message_id: str, block_index: int, *, text: str | None = None, duration: float | None = None
+        self,
+        turn: Turn,
+        message_id: str,
+        block_index: int,
+        *,
+        text: str | None = None,
+        duration: float | None = None,
     ) -> ThinkingEntry | None:
         """Like ``end_text`` for a thinking entry (only created when ``text`` has content)."""
         entry = turn.thinking.get((message_id, block_index))
@@ -1009,12 +1091,16 @@ class Transcript:
                 item.started_at = self._clock()
         self._touch_item(turn, item)
 
-    def set_tool_diffs(self, turn: Turn, item: ToolItem, diffs: Sequence[FileDiff], *, source: str = "input") -> None:
+    def set_tool_diffs(
+        self, turn: Turn, item: ToolItem, diffs: Sequence[FileDiff], *, source: str = "input"
+    ) -> None:
         item.diffs = tuple(diffs)
         item.diff_source = source
         self._touch_item(turn, item)
 
-    def finish_tool(self, turn: Turn, item: ToolItem, text: str, *, status: ToolStatus, at: float | None = None) -> None:
+    def finish_tool(
+        self, turn: Turn, item: ToolItem, text: str, *, status: ToolStatus, at: float | None = None
+    ) -> None:
         """The tool ended the way the engine says (``record_result`` infers the outcome from a result's text instead)."""
         if item.result is not None:
             item.duplicate_results += 1
@@ -1029,14 +1115,19 @@ class Transcript:
         self._touch_item(turn, item)
 
     def add_permission_prompt(
-        self, tool_use_ids: Sequence[str], actions: Sequence[ActionView], options: Sequence[OptionView]
+        self,
+        tool_use_ids: Sequence[str],
+        actions: Sequence[ActionView],
+        options: Sequence[OptionView],
     ) -> PermissionPrompt | None:
         """``add_permission`` from display data instead of an SDK request; the tools must already be in the active turn."""
         turn = self.active_turn
         if turn is None:
             return None
         ids = tuple(tool_id for tool_id in tool_use_ids if tool_id in turn.tools)
-        prompt = PermissionPrompt(id=self.new_id("p"), tool_use_ids=ids, actions=tuple(actions), options=tuple(options))
+        prompt = PermissionPrompt(
+            id=self.new_id("p"), tool_use_ids=ids, actions=tuple(actions), options=tuple(options)
+        )
         stale = bool(ids) and all(turn.tools[tool_id].terminal for tool_id in ids)
         if stale:
             prompt.status = PromptStatus.EXPIRED
@@ -1055,13 +1146,17 @@ class Transcript:
         self._touch(turn, prompt)
         return prompt
 
-    def add_question_prompt(self, tool_call_id: str, questions: Sequence[QuestionView], *, who: str = "") -> QuestionPrompt | None:
+    def add_question_prompt(
+        self, tool_call_id: str, questions: Sequence[QuestionView], *, who: str = ""
+    ) -> QuestionPrompt | None:
         """``add_question`` from display data; the questions belong to an ``AskUser`` item of the active turn."""
         turn = self.active_turn
         if turn is None:
             return None
         item = self.ensure_tool(turn, tool_call_id, "AskUser")
-        prompt = QuestionPrompt(id=self.new_id("p"), tool_call_id=tool_call_id, questions=tuple(questions), who=who)
+        prompt = QuestionPrompt(
+            id=self.new_id("p"), tool_call_id=tool_call_id, questions=tuple(questions), who=who
+        )
         if item.terminal:
             prompt.status = PromptStatus.EXPIRED
         else:

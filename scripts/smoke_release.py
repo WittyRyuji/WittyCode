@@ -58,8 +58,13 @@ def smoke(folder: Path, profile: Path) -> None:
 
     host = folder / "resources" / "app"
     python = folder / "python" / "python.exe"
-    for expected in (folder / "WittyCode.exe", python, host / "entry.js", host / "preload.js",
-                     folder / "app" / "desktop" / "ui_dist" / "index.html"):
+    for expected in (
+        folder / "WittyCode.exe",
+        python,
+        host / "entry.js",
+        host / "preload.js",
+        folder / "app" / "desktop" / "ui_dist" / "index.html",
+    ):
         if not expected.is_file():
             raise RuntimeError(f"Missing packaged file: {expected.relative_to(folder)}")
     project = profile / "inventory"
@@ -70,13 +75,30 @@ def smoke(folder: Path, profile: Path) -> None:
         directory = profile / key.lower()
         directory.mkdir(exist_ok=True)
         environment[key] = str(directory)
-    subprocess.run([str(python), "-B", "-c", _MEDIA_PROBE, str(project)],
-                   cwd=folder, env=environment, timeout=20, check=True)
+    subprocess.run(
+        [str(python), "-B", "-c", _MEDIA_PROBE, str(project)],
+        cwd=folder,
+        env=environment,
+        timeout=20,
+        check=True,
+    )
     with (profile / "service.log").open("w+b") as error_log:
         proc = subprocess.Popen(
-            [str(python), "-B", "-m", "desktop.ui.service_entry", "--settings",
-             str(profile / "settings.json"), "--project", str(project)],
-            cwd=folder, env=environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=error_log,
+            [
+                str(python),
+                "-B",
+                "-m",
+                "desktop.ui.service_entry",
+                "--settings",
+                str(profile / "settings.json"),
+                "--project",
+                str(project),
+            ],
+            cwd=folder,
+            env=environment,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=error_log,
         )
         assert proc.stdin is not None and proc.stdout is not None
         source = proc.stdout

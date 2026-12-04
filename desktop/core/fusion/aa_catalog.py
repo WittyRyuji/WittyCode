@@ -8,6 +8,7 @@ The request is a plain unauthenticated GET to one fixed https URL: no keys, no c
 the workspace or its sessions ever leaves the machine. Pure: no Qt; the network lives behind the injectable
 ``download``.
 """
+
 from __future__ import annotations
 
 import math
@@ -28,11 +29,34 @@ TIMEOUT_SECONDS = 20.0
 
 _ANNOTATION = re.compile(r"^(?P<name>.+?)\s*\((?P<inside>[^()]{1,48})\)\s*$")
 _TRAILING_NOTE = re.compile(r",\s*(?:default(?:\s+fallback)?|fallback)\s*$", re.IGNORECASE)
-_EFFORT_TAIL = re.compile(r"^(?P<name>.+?)\s+(?P<effort>xhigh|max|high|medium|low|minimal|reasoning|standard)\s*$",
-                          re.IGNORECASE)
-_EFFORT_WORDS = frozenset(("minimal", "low", "medium", "high", "max", "xhigh", "off", "none", "nonreasoning",
-                           "noreasoning", "dynamic", "auto", "standard", "adaptive", "reasoning", "thinking",
-                           "minimaleffort", "loweffort", "mediumeffort", "higheffort"))
+_EFFORT_TAIL = re.compile(
+    r"^(?P<name>.+?)\s+(?P<effort>xhigh|max|high|medium|low|minimal|reasoning|standard)\s*$",
+    re.IGNORECASE,
+)
+_EFFORT_WORDS = frozenset(
+    (
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "max",
+        "xhigh",
+        "off",
+        "none",
+        "nonreasoning",
+        "noreasoning",
+        "dynamic",
+        "auto",
+        "standard",
+        "adaptive",
+        "reasoning",
+        "thinking",
+        "minimaleffort",
+        "loweffort",
+        "mediumeffort",
+        "higheffort",
+    )
+)
 _DEVIN_EFFORT_TAIL = re.compile(r"-(max|xhigh|high|medium|low|minimal)$", re.IGNORECASE)
 _NUMBER = re.compile(r"\d[\d,]*\.?\d*")
 
@@ -52,9 +76,9 @@ def native_id(page_id: str) -> str:
     ``api:p:custom:x`` -> ``x`` (the name the custom entry was given). Unknown forms keep their text."""
     for prefix in ("chatgpt:", "devin:", "factory:"):
         if page_id.startswith(prefix):
-            return page_id[len(prefix):]
+            return page_id[len(prefix) :]
     if page_id.startswith("api:"):
-        rest = page_id[len("api:"):]
+        rest = page_id[len("api:") :]
         marker = ":custom:"
         if marker in rest:
             return rest.partition(marker)[2]
@@ -152,23 +176,33 @@ def parse(html: str) -> list[Entry]:
     parser.close()
     entries: list[Entry] = []
     for table in parser.tables:
-        header_at = next((index for index, row in enumerate(table)
-                          if "model" in {_norm(cell) for cell in row}
-                          and any("intelligence" in _norm(cell) for cell in row)), None)
+        header_at = next(
+            (
+                index
+                for index, row in enumerate(table)
+                if "model" in {_norm(cell) for cell in row}
+                and any("intelligence" in _norm(cell) for cell in row)
+            ),
+            None,
+        )
         if header_at is None:
             continue
         header = [_norm(cell) for cell in table[header_at]]
         model_at = header.index("model")
         score_at = next((i for i, cell in enumerate(header) if "intelligence" in cell), None)
-        cost_at = next((i for i, cell in enumerate(header) if "cost" in cell and "task" in cell), None)
-        for row in table[header_at + 1:]:
+        cost_at = next(
+            (i for i, cell in enumerate(header) if "cost" in cell and "task" in cell), None
+        )
+        for row in table[header_at + 1 :]:
             if len(row) <= model_at or not row[model_at]:
                 continue
             name, effort = _split(row[model_at])
             if not name:
                 continue
+
             def cell(index: int | None) -> float | None:
                 return _number(row[index]) if index is not None and index < len(row) else None
+
             entries.append(Entry(name, effort, cell(score_at), cell(cost_at)))
     return entries
 
@@ -188,7 +222,11 @@ def offer(entries: list[Entry], model: str) -> dict[str, float | None] | None:
     if scored:
         reference = [entry for entry in scored if entry.effort == "max"] or scored
         score = max(entry.score for entry in reference)
-        costs = {entry.task_cost for entry in reference if entry.score == score and entry.task_cost is not None}
+        costs = {
+            entry.task_cost
+            for entry in reference
+            if entry.score == score and entry.task_cost is not None
+        }
     else:
         score = None
         priced = [entry for entry in candidates if entry.task_cost is not None]
@@ -201,7 +239,9 @@ def offer(entries: list[Entry], model: str) -> dict[str, float | None] | None:
 class _SameHostRedirect(urllib.request.HTTPRedirectHandler):
     """A redirect may only stay on the leaderboard host, still over https; anything else is refused."""
 
-    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Any:
+    def redirect_request(
+        self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> Any:
         parts = urllib.parse.urlsplit(newurl)
         if parts.scheme != "https" or parts.netloc != HOST:
             return None
@@ -214,14 +254,21 @@ def _urlopen(request: Any, timeout: float) -> Any:
     return urllib.request.build_opener(_SameHostRedirect()).open(request, timeout=timeout)
 
 
-def download(url: str = URL, *, timeout: float = TIMEOUT_SECONDS, limit: int = MAX_BYTES,
-             opener: Callable[..., Any] | None = None) -> str:
+def download(
+    url: str = URL,
+    *,
+    timeout: float = TIMEOUT_SECONDS,
+    limit: int = MAX_BYTES,
+    opener: Callable[..., Any] | None = None,
+) -> str:
     """The leaderboard page. The URL is fixed and https-locked to the public host, and the default opener cannot
     be redirected off it either: nothing else is ever asked. ``opener`` is resolved when called so the suite's
     no-network guard covers the default path too."""
     parts = urllib.parse.urlsplit(url)
     if parts.scheme != "https" or parts.netloc != HOST:
-        raise ValueError("Model profiles come only from the public Artificial Analysis leaderboard.")
+        raise ValueError(
+            "Model profiles come only from the public Artificial Analysis leaderboard."
+        )
     request = urllib.request.Request(url, headers={"User-Agent": "WittyCode Fusion model profiles"})
     opener = _urlopen if opener is None else opener
     with opener(request, timeout=timeout) as response:

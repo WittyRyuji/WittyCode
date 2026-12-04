@@ -31,7 +31,12 @@ CLIENT_ID = "b1a00492-073a-47ea-816f-4c329264a828"
 SCOPE = "openid profile email offline_access grok-cli:access api:access"
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 _ENTROPY = b"WittyCode/GrokSubscription/v1"
-_KNOWN_WINDOWS = {"grok-4.7": 500_000, "grok-4.3": 1_000_000, "grok-build": 128_000, "grok-build-0.1": 128_000}
+_KNOWN_WINDOWS = {
+    "grok-4.7": 500_000,
+    "grok-4.3": 1_000_000,
+    "grok-build": 128_000,
+    "grok-build-0.1": 128_000,
+}
 # https://docs.x.ai/developers/model-capabilities/text/reasoning
 _KNOWN_REASONING = {
     "grok-4.3": (("off", "low", "medium"), "low"),
@@ -51,10 +56,18 @@ def _positive(value: object) -> int | None:
 
 
 def _verification_url(value: object) -> str:
-    if isinstance(value, str) and len(value) <= 2048 and not any(c.isspace() or c == "\\" for c in value):
+    if (
+        isinstance(value, str)
+        and len(value) <= 2048
+        and not any(c.isspace() or c == "\\" for c in value)
+    ):
         try:
             url = urlsplit(value)
-            if url.scheme == "https" and url.netloc in {"accounts.x.ai", "auth.x.ai"} and not url.fragment:
+            if (
+                url.scheme == "https"
+                and url.netloc in {"accounts.x.ai", "auth.x.ai"}
+                and not url.fragment
+            ):
                 return value
         except ValueError:
             pass
@@ -77,8 +90,13 @@ def _tokens(data: dict[str, Any], previous_refresh: str = "") -> _Tokens:
     access = data.get("access_token")
     refresh = data.get("refresh_token", previous_refresh)
     expires = _positive(data.get("expires_in"))
-    if not (isinstance(access, str) and _CREDENTIAL.fullmatch(access)
-            and isinstance(refresh, str) and _CREDENTIAL.fullmatch(refresh) and expires is not None):
+    if not (
+        isinstance(access, str)
+        and _CREDENTIAL.fullmatch(access)
+        and isinstance(refresh, str)
+        and _CREDENTIAL.fullmatch(refresh)
+        and expires is not None
+    ):
         raise GrokError("xAI 没有返回完整的 Grok 订阅凭据。")
     return _Tokens(access, refresh, int(time.time()) + expires)
 
@@ -92,8 +110,12 @@ def _effort(value: object) -> str:
     return level if level in _EFFORTS else ""
 
 
-def _reasoning(model_id: str, listed: tuple[str, ...] | list[str] | None, default: str) -> tuple[tuple[str, ...], str]:
-    known, documented_default = _KNOWN_REASONING.get(model_id.lower().removesuffix("-latest"), ((), ""))
+def _reasoning(
+    model_id: str, listed: tuple[str, ...] | list[str] | None, default: str
+) -> tuple[tuple[str, ...], str]:
+    known, documented_default = _KNOWN_REASONING.get(
+        model_id.lower().removesuffix("-latest"), ((), "")
+    )
     if listed is None:
         levels = known
     else:
@@ -108,15 +130,30 @@ class _Model:
     id: str
     window: int
     images: bool
-    reasoning_efforts: tuple[str, ...] | list[str] | None = None  # old encrypted records have no catalog metadata
+    reasoning_efforts: tuple[str, ...] | list[str] | None = (
+        None  # old encrypted records have no catalog metadata
+    )
     default_effort: str = ""
 
     def spec(self) -> ApiModelSpec:
         efforts, default = _reasoning(self.id, self.reasoning_efforts, self.default_effort)
         return ApiModelSpec(
-            id=PREFIX + self.id, native=self.id, display=self.id, provider_id=PROVIDER_ID, provider_name="Grok 订阅",
-            kind="openai", base_url=SUBSCRIPTION_URL, window=self.window, max_output=None, reasoning=default, images=self.images,
-            bearer=False, headers=(), extra_args={}, key=_NO_KEY, supported_efforts=efforts,
+            id=PREFIX + self.id,
+            native=self.id,
+            display=self.id,
+            provider_id=PROVIDER_ID,
+            provider_name="Grok 订阅",
+            kind="openai",
+            base_url=SUBSCRIPTION_URL,
+            window=self.window,
+            max_output=None,
+            reasoning=default,
+            images=self.images,
+            bearer=False,
+            headers=(),
+            extra_args={},
+            key=_NO_KEY,
+            supported_efforts=efforts,
         )
 
 
@@ -133,34 +170,57 @@ def _models(payload: dict[str, Any], access: str) -> tuple[_Model, ...]:
         if native.startswith("grok-imagine") or "multi-agent" in native:
             continue
         backend = row.get("api_backend") or row.get("apiBackend") or row.get("backend")
-        if not (isinstance(backend, str) and backend.lower() in {"responses", "chat", "language"}
-                or backend is None and native in _KNOWN_WINDOWS):
+        if not (
+            isinstance(backend, str)
+            and backend.lower() in {"responses", "chat", "language"}
+            or backend is None
+            and native in _KNOWN_WINDOWS
+        ):
             continue
-        window = _positive(row.get("context_window")) or _positive(row.get("contextWindow")) or _KNOWN_WINDOWS.get(native)
+        window = (
+            _positive(row.get("context_window"))
+            or _positive(row.get("contextWindow"))
+            or _KNOWN_WINDOWS.get(native)
+        )
         if window is not None:
             modalities = row.get("input_modalities")
-            images = ("image" in modalities if isinstance(modalities, list)
-                      else row.get("supports_images") is True or native in {"grok-4.7", "grok-4.3"})
+            images = (
+                "image" in modalities
+                if isinstance(modalities, list)
+                else row.get("supports_images") is True or native in {"grok-4.7", "grok-4.3"}
+            )
             supports = row.get("supports_reasoning_effort", row.get("supportsReasoningEffort"))
             listed = row.get("reasoning_efforts", row.get("reasoningEfforts"))
-            efforts = tuple(e for value in listed if (e := _effort(value))) if isinstance(listed, list) else None
+            efforts = (
+                tuple(e for value in listed if (e := _effort(value)))
+                if isinstance(listed, list)
+                else None
+            )
             if supports is False:
                 efforts = ()
-            default = _effort(row.get("default_reasoning_effort", row.get("defaultReasoningEffort")))
+            default = _effort(
+                row.get("default_reasoning_effort", row.get("defaultReasoningEffort"))
+            )
             result.setdefault(model, _Model(model, window, images, efforts, default))
     return tuple(result.values())
 
 
 def inference_headers(model: str) -> dict[str, str]:
     # This is the proxy's routing protocol, independent of how the app runs the agent or bills API-key models.
-    return {"X-XAI-Token-Auth": "xai-grok-cli", "x-grok-client-version": _PROXY_CLIENT_VERSION, "x-grok-model-override": model}
+    return {
+        "X-XAI-Token-Auth": "xai-grok-cli",
+        "x-grok-client-version": _PROXY_CLIENT_VERSION,
+        "x-grok-model-override": model,
+    }
 
 
 def prepare_responses(body: dict[str, Any], request: Mapping[str, Any], spec: ApiModelSpec) -> None:
-    for field in ("prompt_cache_key", "prompt_cache_retention", "service_tier"):
+    for field in ("prompt_cache_key", "prompt_cache_retention", "service_tier"):  # noqa: F402
         body.pop(field, None)  # OpenAI-specific cache/routing fields
     reasoning = body.get("reasoning")
-    effort = request.get("wc_reasoning_effort") or (reasoning.get("effort") if isinstance(reasoning, Mapping) else None)
+    effort = request.get("wc_reasoning_effort") or (
+        reasoning.get("effort") if isinstance(reasoning, Mapping) else None
+    )
     if not effort:
         return  # omit the field to use the subscription model's default
     level = _effort(effort)
@@ -170,13 +230,18 @@ def prepare_responses(body: dict[str, Any], request: Mapping[str, Any], spec: Ap
         body["reasoning"] = {"effort": "none"}
         body.pop("include", None)
     else:
-        body["reasoning"] = {**(reasoning if isinstance(reasoning, Mapping) else {}), "effort": level}
+        body["reasoning"] = {
+            **(reasoning if isinstance(reasoning, Mapping) else {}),
+            "effort": level,
+        }
 
 
 class GrokSubscription:
     """Owns one account. The GUI sees only the user code and status; only this backend reads the tokens."""
 
-    def __init__(self, path: Path, *, open_browser: Callable[[str], None], http: HttpClient | None = None) -> None:
+    def __init__(
+        self, path: Path, *, open_browser: Callable[[str], None], http: HttpClient | None = None
+    ) -> None:
         self.path = path
         self.http = http if http is not None else HttpClient()
         self.open_browser = open_browser
@@ -190,7 +255,9 @@ class GrokSubscription:
 
     def _load(self) -> None:
         try:
-            data = json.loads(secret_protection.crypt(self.path.read_bytes(), decrypt=True, entropy=_ENTROPY))
+            data = json.loads(
+                secret_protection.crypt(self.path.read_bytes(), decrypt=True, entropy=_ENTROPY)
+            )
             tokens = _Tokens(**data["tokens"])
             models = tuple(_Model(**row) for row in data["models"])
             self._tokens, self._models = tokens, models
@@ -203,7 +270,10 @@ class GrokSubscription:
         data = {"tokens": vars(tokens), "models": [vars(model) for model in models]}
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            atomic_write(self.path, secret_protection.crypt(json.dumps(data).encode("utf-8"), entropy=_ENTROPY))
+            atomic_write(
+                self.path,
+                secret_protection.crypt(json.dumps(data).encode("utf-8"), entropy=_ENTROPY),
+            )
         except (OSError, secret_protection.ProtectionError):
             raise GrokError("无法加密保存 Grok 登录。") from None
         self._tokens, self._models = tokens, models
@@ -212,8 +282,19 @@ class GrokSubscription:
         return [model.spec() for model in self._models] if self._tokens is not None else []
 
     def account(self) -> dict[str, Any]:
-        auth = "signing-in" if self._login is not None else "signed-in" if self._tokens is not None else "signed-out"
-        return {"auth": auth, "code": self._code, "canOpen": bool(self._verify), "error": self._error}
+        auth = (
+            "signing-in"
+            if self._login is not None
+            else "signed-in"
+            if self._tokens is not None
+            else "signed-out"
+        )
+        return {
+            "auth": auth,
+            "code": self._code,
+            "canOpen": bool(self._verify),
+            "error": self._error,
+        }
 
     def login(self) -> None:
         if self._login is None and self._tokens is None:
@@ -246,12 +327,16 @@ class GrokSubscription:
         self._tokens, self._models = None, ()
         self.on_models_changed()
 
-    async def _request(self, url: str, *, form: dict[str, str] | None = None, access: str = "") -> tuple[int, dict[str, Any]]:
+    async def _request(
+        self, url: str, *, form: dict[str, str] | None = None, access: str = ""
+    ) -> tuple[int, dict[str, Any]]:
         headers = {"Accept": "application/json"}
         if access:
             headers["Authorization"] = f"Bearer {access}"
         try:
-            r = await self.http.request("POST" if form is not None else "GET", url, form=form, headers=headers, timeout=12.0)
+            r = await self.http.request(
+                "POST" if form is not None else "GET", url, form=form, headers=headers, timeout=12.0
+            )
         except ChatGPTError:
             raise GrokError("连不上 xAI，检查网络后重试。") from None
         try:
@@ -262,13 +347,20 @@ class GrokSubscription:
 
     async def _device_login(self) -> None:
         try:
-            status, data = await self._request(DEVICE_URL, form={"client_id": CLIENT_ID, "scope": SCOPE})
+            status, data = await self._request(
+                DEVICE_URL, form={"client_id": CLIENT_ID, "scope": SCOPE}
+            )
             if status != 200:
                 raise GrokError(f"xAI 未接受 Grok 设备登录（HTTP {status}）。")
             code, user_code = data.get("device_code"), data.get("user_code")
             verify = _verification_url(data.get("verification_uri"))
-            if not (isinstance(code, str) and 0 < len(code) <= 2048 and isinstance(user_code, str)
-                    and re.fullmatch(r"[A-Za-z0-9-]{4,32}", user_code) and verify):
+            if not (
+                isinstance(code, str)
+                and 0 < len(code) <= 2048
+                and isinstance(user_code, str)
+                and re.fullmatch(r"[A-Za-z0-9-]{4,32}", user_code)
+                and verify
+            ):
                 raise GrokError("xAI 返回了无效的设备授权信息。")
             self._code = user_code
             self._verify = _verification_url(data.get("verification_uri_complete")) or verify
@@ -280,7 +372,9 @@ class GrokSubscription:
                 tokens = await self._poll(code, interval)
             status, data = await self._request(SUBSCRIPTION_URL + "/models", access=tokens.access)
             if status in (401, 403):
-                raise GrokError(f"xAI 不允许此账号访问 Grok 订阅模型（HTTP {status}）。请检查订阅、地区和模型权限。")
+                raise GrokError(
+                    f"xAI 不允许此账号访问 Grok 订阅模型（HTTP {status}）。请检查订阅、地区和模型权限。"
+                )
             if status != 200:
                 raise GrokError(f"无法获取 Grok 订阅模型（HTTP {status}）。")
             models = _models(data, tokens.access)
@@ -299,9 +393,14 @@ class GrokSubscription:
     async def _poll(self, device_code: str, interval: int) -> _Tokens:
         while True:
             await sleep(interval)
-            status, data = await self._request(TOKEN_URL, form={
-                "grant_type": DEVICE_GRANT, "client_id": CLIENT_ID, "device_code": device_code,
-            })
+            status, data = await self._request(
+                TOKEN_URL,
+                form={
+                    "grant_type": DEVICE_GRANT,
+                    "client_id": CLIENT_ID,
+                    "device_code": device_code,
+                },
+            )
             if status == 200:
                 return _tokens(data)
             error = data.get("error")
@@ -321,10 +420,17 @@ class GrokSubscription:
                 raise GrokError("请先在「账号与模型」登录 Grok 订阅。")
             if old.expires > time.time() + 60:
                 return old.access
-            status, data = await self._request(TOKEN_URL, form={
-                "grant_type": "refresh_token", "client_id": CLIENT_ID, "refresh_token": old.refresh,
-            })
-            if self._tokens is not old:  # a sign-out or new login happened while the request was on the wire
+            status, data = await self._request(
+                TOKEN_URL,
+                form={
+                    "grant_type": "refresh_token",
+                    "client_id": CLIENT_ID,
+                    "refresh_token": old.refresh,
+                },
+            )
+            if (
+                self._tokens is not old
+            ):  # a sign-out or new login happened while the request was on the wire
                 raise GrokError("Grok 登录已更改，未发送模型请求。")
             if status == 400 and data.get("error") == "invalid_grant":
                 self._error = "Grok 登录已失效，请重新登录。"

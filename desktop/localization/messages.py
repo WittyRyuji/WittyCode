@@ -43,7 +43,11 @@ def read_catalog(text: str) -> dict[str, str]:
             value = json.loads(match[2])
         except ValueError as error:
             raise CatalogError(f"Invalid JSON string on line {number}") from error
-        if not isinstance(value, str) or not value.strip() or any(c in ARG.sub("", value) for c in "{}"):
+        if (
+            not isinstance(value, str)
+            or not value.strip()
+            or any(c in ARG.sub("", value) for c in "{}")
+        ):
             raise CatalogError(f"Invalid text or placeholder on line {number}")
         result[match[1]] = value
     return result
@@ -57,7 +61,10 @@ def arguments(value: str) -> set[str]:
 def catalogs(root: Path = ROOT) -> dict[str, dict[str, str]]:
     """Every language file next to this module, checked against the base: same keys, same arguments."""
 
-    tables = {path.stem: read_catalog(path.read_text(encoding="utf-8")) for path in sorted(root.glob("*.md"))}
+    tables = {
+        path.stem: read_catalog(path.read_text(encoding="utf-8"))
+        for path in sorted(root.glob("*.md"))
+    }
     if BASE not in tables:
         raise CatalogError(f"The base catalog {BASE} is missing")
     base = tables[BASE]
@@ -80,7 +87,14 @@ def language_of(requested: str | None = None, system: str | None = None) -> str:
         if not wanted:
             continue
         exact = next((name for name in available if name.lower() == wanted.lower()), None)
-        family = next((name for name in available if name.split("-")[0].lower() == wanted.split("-")[0].lower()), None)
+        family = next(
+            (
+                name
+                for name in available
+                if name.split("-")[0].lower() == wanted.split("-")[0].lower()
+            ),
+            None,
+        )
         if exact or family:
             return exact or family
     return BASE

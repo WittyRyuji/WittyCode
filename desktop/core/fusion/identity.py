@@ -1,4 +1,5 @@
 """Fusion identities and their local Markdown overrides."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
@@ -82,7 +83,7 @@ def split_front_matter(text: str, *, require_name: bool = True) -> tuple[dict[st
         if line.strip() == "---":
             if require_name and not fields.get("name"):
                 raise ValueError("Front matter needs a name.")
-            return fields, "".join(lines[index + 1:]).strip("\r\n")
+            return fields, "".join(lines[index + 1 :]).strip("\r\n")
         if not line.strip():
             continue
         key, separator, value = line.partition(":")
@@ -126,11 +127,22 @@ def _identity(fields: dict[str, str], body: str, base: Identity | None = None) -
         if value and not (value.isascii() and value.isdecimal() and 1 <= int(value) <= 100):
             raise ValueError("compact_at must be an integer from 1 to 100 or empty.")
         compact_at = int(value) if value else None
-    return Identity(base.name if base else fields["name"], fields.get("description", base.description if base else ""),
-                    role, fields.get("reasoning", base.reasoning if base else ""), tools, compact_at, reuse, body)
+    return Identity(
+        base.name if base else fields["name"],
+        fields.get("description", base.description if base else ""),
+        role,
+        fields.get("reasoning", base.reasoning if base else ""),
+        tools,
+        compact_at,
+        reuse,
+        body,
+    )
 
 
-_BUILTINS = Identities(tuple(_identity(*_front_matter(f"{text}\n{_EXPERT_BOUNDARY}")) for text in _BUILTIN_TEXT), DECOMPOSITION)
+_BUILTINS = Identities(
+    tuple(_identity(*_front_matter(f"{text}\n{_EXPERT_BOUNDARY}")) for text in _BUILTIN_TEXT),
+    DECOMPOSITION,
+)
 _BUILTIN_MARKDOWN: dict[str, str] = {}
 for _text in _BUILTIN_TEXT:
     _markdown = f"{_text}\n{_EXPERT_BOUNDARY}"
@@ -140,7 +152,9 @@ for _text in _BUILTIN_TEXT:
 def builtin_markdown(name: str) -> str | None:
     """The immutable built-in Markdown for ``name`` (case-insensitive), or ``None`` for a custom identity."""
     key = name.casefold()
-    return next((text for identity, text in _BUILTIN_MARKDOWN.items() if identity.casefold() == key), None)
+    return next(
+        (text for identity, text in _BUILTIN_MARKDOWN.items() if identity.casefold() == key), None
+    )
 
 
 def parse_controlled(markdown: str, *, name: str, ceiling: Identity) -> Identity:
@@ -168,7 +182,11 @@ def parse_controlled(markdown: str, *, name: str, ceiling: Identity) -> Identity
         raise ValueError("reuse cannot exceed the controlled permission ceiling.")
     parsed = replace(_identity(fields, body, ceiling), name=name)
     if parsed.instructions.split("\n")[-1] != _EXPERT_BOUNDARY:
-        instructions = f"{parsed.instructions}\n{_EXPERT_BOUNDARY}" if parsed.instructions else _EXPERT_BOUNDARY
+        instructions = (
+            f"{parsed.instructions}\n{_EXPERT_BOUNDARY}"
+            if parsed.instructions
+            else _EXPERT_BOUNDARY
+        )
         parsed = replace(parsed, instructions=instructions)
     return parsed
 
@@ -178,12 +196,16 @@ def load(folder: Path | None) -> Identities:
     if folder is None:
         return _BUILTINS
     try:
-        paths = sorted((path for path in folder.iterdir() if path.suffix.casefold() == ".md"),
-                       key=lambda path: (path.name.casefold(), path.name))
+        paths = sorted(
+            (path for path in folder.iterdir() if path.suffix.casefold() == ".md"),
+            key=lambda path: (path.name.casefold(), path.name),
+        )
     except FileNotFoundError:
         return _BUILTINS  # Nobody has written an identity file: the usual case, not a problem to report.
     except OSError as error:
-        return Identities(_BUILTINS._entries, DECOMPOSITION, (f"Cannot read identity folder: {error.strerror}.",))
+        return Identities(
+            _BUILTINS._entries, DECOMPOSITION, (f"Cannot read identity folder: {error.strerror}.",)
+        )
     entries = {entry.name: entry for entry in _BUILTINS._entries}
     main = DECOMPOSITION
     problems: list[str] = []

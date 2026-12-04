@@ -33,9 +33,42 @@ PANEL_LINES = 6_000
 
 MARKDOWN = {".md", ".markdown", ".mdx"}
 RUNNABLE = {
-    ".exe", ".com", ".bat", ".cmd", ".msi", ".msp", ".scr", ".pif", ".lnk", ".url", ".reg", ".hta", ".cpl", ".dll", ".sys",
-    ".ps1", ".psm1", ".psd1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".jar", ".appx", ".msix", ".application",
-    ".py", ".pyw", ".pyz", ".sh", ".bash", ".pl", ".rb", ".php",
+    ".exe",
+    ".com",
+    ".bat",
+    ".cmd",
+    ".msi",
+    ".msp",
+    ".scr",
+    ".pif",
+    ".lnk",
+    ".url",
+    ".reg",
+    ".hta",
+    ".cpl",
+    ".dll",
+    ".sys",
+    ".ps1",
+    ".psm1",
+    ".psd1",
+    ".vbs",
+    ".vbe",
+    ".js",
+    ".jse",
+    ".wsf",
+    ".wsh",
+    ".jar",
+    ".appx",
+    ".msix",
+    ".application",
+    ".py",
+    ".pyw",
+    ".pyz",
+    ".sh",
+    ".bash",
+    ".pl",
+    ".rb",
+    ".php",
 }
 """Opening one of these with the default program usually runs it."""
 
@@ -56,8 +89,12 @@ PREVIEW_IMAGES = {
 }
 """Pictures the page draws directly (an SVG in an ``<img>`` runs no script)."""
 CONVERTED_IMAGES = frozenset(".tif .tiff .tga .pbm .pgm .ppm .xbm .xpm .icns .wbmp .svgz".split())
-_UNSUPPORTED_IMAGES = frozenset(".heic .heif .heics .heifs .hif .dng .cr2 .cr3 .nef .arw .raw .psd .eps .jxl .jp2 .j2k .dds .exr".split())
-PREVIEW_VIDEOS = frozenset(".mp4 .m4v .mov .webm .mkv .avi .wmv .mpg .mpeg .ogv .3gp .ts .m2ts".split())
+_UNSUPPORTED_IMAGES = frozenset(
+    ".heic .heif .heics .heifs .hif .dng .cr2 .cr3 .nef .arw .raw .psd .eps .jxl .jp2 .j2k .dds .exr".split()
+)
+PREVIEW_VIDEOS = frozenset(
+    ".mp4 .m4v .mov .webm .mkv .avi .wmv .mpg .mpeg .ogv .3gp .ts .m2ts".split()
+)
 # The assistant body opts into a narrower set than an explicitly opened file inspector.
 INLINE_IMAGES = frozenset(".png .apng .jpg .jpeg .jfif .jpe .gif .webp".split())
 INLINE_VIDEOS = frozenset(".mp4 .m4v .mov .3gp .webm .mkv".split())
@@ -159,15 +196,20 @@ _INLINE_PATH = "正文媒体必须是项目内的普通本地文件，不支持�
 _INLINE_NAME = re.compile(r'[^\x00-\x1f<>:"|?*#%]+\Z')
 
 
-def _inline_parts(raw: str, project: str | Path, suffixes: frozenset[str]) -> tuple[Path, tuple[str, ...]]:
+def _inline_parts(
+    raw: str, project: str | Path, suffixes: frozenset[str]
+) -> tuple[Path, tuple[str, ...]]:
     # Do not use parse_ref/resolve: they intentionally accept paths suitable only for an explicit file-panel click.
     if not isinstance(raw, str) or not 1 <= len(raw) <= 512 or raw != raw.strip():
         raise FileProblem(_INLINE_PATH)
     text = raw.replace("\\", "/").removeprefix("./")
     parts = tuple(text.split("/"))
     if len(parts) > 32 or any(
-        not _INLINE_NAME.fullmatch(part) or part in (".", "..") or part.endswith((" ", "."))
-        or part.startswith("~") or PureWindowsPath(part).is_reserved()
+        not _INLINE_NAME.fullmatch(part)
+        or part in (".", "..")
+        or part.endswith((" ", "."))
+        or part.startswith("~")
+        or PureWindowsPath(part).is_reserved()
         for part in parts
     ):
         raise FileProblem(_INLINE_PATH)
@@ -185,8 +227,12 @@ def _open_inline_windows(root: Path, parts: tuple[str, ...]) -> int:
     from ctypes import wintypes as w
 
     kernel = c.WinDLL("kernel32", use_last_error=True)
-    drive_type, create, attrs, close = (kernel.GetDriveTypeW, kernel.CreateFileW,
-                                       kernel.GetFileInformationByHandleEx, kernel.CloseHandle)
+    drive_type, create, attrs, close = (
+        kernel.GetDriveTypeW,
+        kernel.CreateFileW,
+        kernel.GetFileInformationByHandleEx,
+        kernel.CloseHandle,
+    )
     drive_type.argtypes, drive_type.restype = [w.LPCWSTR], w.UINT
     create.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, w.LPVOID, w.DWORD, w.DWORD, w.HANDLE]
     create.restype = w.HANDLE
@@ -208,7 +254,10 @@ def _open_inline_windows(root: Path, parts: tuple[str, ...]) -> int:
             error = c.WinError(c.get_last_error())
             close(handle)
             raise error
-        if info[0] & stat.FILE_ATTRIBUTE_REPARSE_POINT or bool(info[0] & stat.FILE_ATTRIBUTE_DIRECTORY) != directory:
+        if (
+            info[0] & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            or bool(info[0] & stat.FILE_ATTRIBUTE_DIRECTORY) != directory
+        ):
             close(handle)
             raise FileProblem(_INLINE_PATH)
         return handle
@@ -240,7 +289,9 @@ def _open_inline_posix(root: Path, parts: tuple[str, ...]) -> int:
         os.close(directory)
 
 
-def _open_inline(raw: str, project: str | Path, suffixes: frozenset[str], limit: int) -> tuple[Path, BinaryIO]:
+def _open_inline(
+    raw: str, project: str | Path, suffixes: frozenset[str], limit: int
+) -> tuple[Path, BinaryIO]:
     root, parts = _inline_parts(raw, project, suffixes)
     path = root.joinpath(*parts)
     try:
@@ -276,7 +327,9 @@ def inline_image(
         raise FileProblem("图片太大，不能在正文中预览。")
     mime = PREVIEW_IMAGES[path.suffix.lower()]
     actual = sniff_image(data)
-    dimensions = image_size(data) if actual == ("image/png" if mime == "image/apng" else mime) else None
+    dimensions = (
+        image_size(data) if actual == ("image/png" if mime == "image/apng" else mime) else None
+    )
     if dimensions is None or min(dimensions) <= 0:
         raise FileProblem("图片格式不符或文件已损坏，不能在正文中预览。")
     if dimensions[0] * dimensions[1] > INLINE_IMAGE_PIXELS:
@@ -296,6 +349,7 @@ class InlineVideoSource(str):
 
     The decoder must use ``file`` and never reopen the path (which could have been swapped since validation).
     """
+
     file: BinaryIO
 
     def __new__(cls, path: Path, file: BinaryIO) -> InlineVideoSource:
@@ -313,7 +367,9 @@ def open_inline_video(raw: str, project: str | Path) -> InlineVideoSource:
         if path.suffix.lower() in (".webm", ".mkv"):
             valid = header.startswith(b"\x1a\x45\xdf\xa3")  # EBML
         else:
-            valid = len(header) == 12 and header[4:8] == b"ftyp"  # require an ISO BMFF file-type box, not a playlist
+            valid = (
+                len(header) == 12 and header[4:8] == b"ftyp"
+            )  # require an ISO BMFF file-type box, not a playlist
         if not valid:
             raise FileProblem("这不是支持的本地视频容器，不能在正文中预览。")
         os.lseek(fd, 0, os.SEEK_SET)
@@ -362,7 +418,9 @@ def preview_kind(path: Path) -> str | None:
 
 
 def _too_large(size: int) -> FileProblem:
-    return FileProblem(f"文件有 {size / 1_000_000:.0f} MB，太大了，不在侧栏里预览：用默认程序打开。")
+    return FileProblem(
+        f"文件有 {size / 1_000_000:.0f} MB，太大了，不在侧栏里预览：用默认程序打开。"
+    )
 
 
 def preview_size(path: Path, kind: str) -> int:
@@ -410,7 +468,7 @@ def _check_office_entry(data: bytes, archive: zipfile.ZipFile, entry: zipfile.Zi
         remaining, crc = entry.file_size, 0
         inflater = zlib.decompressobj(-15) if entry.compress_type == zipfile.ZIP_DEFLATED else None
         for at in range(start, end, 65_536):
-            raw = data[at:min(at + 65_536, end)]
+            raw = data[at : min(at + 65_536, end)]
             while raw:
                 chunk = inflater.decompress(raw, min(remaining + 1, 256_000)) if inflater else raw
                 remaining -= len(chunk)
@@ -418,7 +476,11 @@ def _check_office_entry(data: bytes, archive: zipfile.ZipFile, entry: zipfile.Zi
                     raise zipfile.BadZipFile("entry exceeds declared size")
                 crc = zlib.crc32(chunk, crc)
                 raw = inflater.unconsumed_tail if inflater else b""
-        if remaining or crc != entry.CRC or (inflater and (not inflater.eof or inflater.unused_data)):
+        if (
+            remaining
+            or crc != entry.CRC
+            or (inflater and (not inflater.eof or inflater.unused_data))
+        ):
             raise zipfile.BadZipFile("incomplete entry or incorrect checksum")
 
 
@@ -435,24 +497,49 @@ def office_data_url(path: Path, kind: str) -> str:
     mime = _OFFICE_MIME[kind]
     if path.suffix.lower() == ".xls":
         # Excel 97–2003 compound binary files and earlier raw BIFF workbooks, not arbitrary SheetJS inputs.
-        if not data.startswith((bytes.fromhex("D0 CF 11 E0 A1 B1 1A E1"), b"\x09\x00", b"\x09\x02", b"\x09\x04", b"\x09\x08")):
+        if not data.startswith(
+            (
+                bytes.fromhex("D0 CF 11 E0 A1 B1 1A E1"),
+                b"\x09\x00",
+                b"\x09\x02",
+                b"\x09\x04",
+                b"\x09\x08",
+            )
+        ):
             raise FileProblem("这不是有效的 Excel 工作簿：用默认程序打开。")
         mime = "application/vnd.ms-excel"
     else:
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
                 entries = archive.infolist()
-                if len(entries) > OFFICE_ZIP_ENTRIES or sum(e.file_size for e in entries) > OFFICE_ZIP_BYTES:
-                    raise FileProblem("Office 文件解压后太大或文件过多，不能在侧栏里预览：用默认程序打开。")
+                if (
+                    len(entries) > OFFICE_ZIP_ENTRIES
+                    or sum(e.file_size for e in entries) > OFFICE_ZIP_BYTES
+                ):
+                    raise FileProblem(
+                        "Office 文件解压后太大或文件过多，不能在侧栏里预览：用默认程序打开。"
+                    )
                 names = {e.filename for e in entries}
-                if len(names) != len(entries) or not {"[Content_Types].xml", "_rels/.rels"} <= names:
+                if (
+                    len(names) != len(entries)
+                    or not {"[Content_Types].xml", "_rels/.rels"} <= names
+                ):
                     raise zipfile.BadZipFile("missing or duplicate package entries")
                 for entry in entries:
                     if entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
                         raise zipfile.BadZipFile("unsupported compression")
                     _check_office_entry(data, archive, entry)
-        except (zipfile.BadZipFile, RuntimeError, NotImplementedError, struct.error, UnicodeError, zlib.error) as error:
-            raise FileProblem("这不是有效的 Office 文件，或文件已损坏、加密：用默认程序打开。") from error
+        except (
+            zipfile.BadZipFile,
+            RuntimeError,
+            NotImplementedError,
+            struct.error,
+            UnicodeError,
+            zlib.error,
+        ) as error:
+            raise FileProblem(
+                "这不是有效的 Office 文件，或文件已损坏、加密：用默认程序打开。"
+            ) from error
     return f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
 
 
@@ -485,7 +572,9 @@ def read_for_panel(path: Path, *, limit: int = PANEL_BYTES) -> PanelFile:
     if suffix in _UNSUPPORTED_IMAGES:
         raise FileProblem(f"{suffix.upper()} 图片不能在侧栏里预览：用默认程序打开。")
     if suffix in _LEGACY_OFFICE:
-        raise FileProblem(f"旧版 Office 格式（{suffix}）不能在侧栏里预览：用默认程序打开，或另存为 {_LEGACY_OFFICE[suffix]}。")
+        raise FileProblem(
+            f"旧版 Office 格式（{suffix}）不能在侧栏里预览：用默认程序打开，或另存为 {_LEGACY_OFFICE[suffix]}。"
+        )
     try:
         size = path.stat().st_size
         with path.open("rb") as handle:

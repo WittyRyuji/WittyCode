@@ -29,14 +29,14 @@ _RETIRED = {"delegate_task", "delegate_tasks", "submit_route", "plan_join"}
 def _names(request: dict[str, Any]) -> set[str]:
     """Inspect both supported wire formats without consulting the local registry."""
 
-    return {
-        item["name"] for outer in request["tools"] for item in outer.get("tools", [outer])
-    }
+    return {item["name"] for outer in request["tools"] for item in outer.get("tools", [outer])}
 
 
 @pytest.mark.parametrize("fusion", [True, False], ids=["main", "ordinary"])
 def test_work_order_operations_cross_the_model_wire_only_for_main(
-    tmp_path: Path, *, fusion: bool,
+    tmp_path: Path,
+    *,
+    fusion: bool,
 ) -> None:
     async def scenario() -> None:
         core, model, _, _, _ = await ready_core(tmp_path)
@@ -45,16 +45,24 @@ def test_work_order_operations_cross_the_model_wire_only_for_main(
             core.settings.fusion_workers = [OTHER_MODEL]
             core.settings.fusion_light = OTHER_MODEL
             core.settings.fusion_preference = 25
-            cid = (await core.call("session.new", {
-                "projectId": str(tmp_path / "proj"), "fusion": fusion,
-            }))["id"]
+            cid = (
+                await core.call(
+                    "session.new",
+                    {
+                        "projectId": str(tmp_path / "proj"),
+                        "fusion": fusion,
+                    },
+                )
+            )["id"]
             main = core._by_cid[cid].controller
             await until(lambda: main.state.value == "ready")
             declare = {"kind": "simple", "intent": "execute", "topic": "Inspect inventory"}
             if fusion:
                 model.script(call("declare_topic", declare, call_id="declare"))
-            model.script(call("task_get_result", {"task_id": "X" * 16, "run_turn": 0},
-                              call_id="fetch"), say("No result."))
+            model.script(
+                call("task_get_result", {"task_id": "X" * 16, "run_turn": 0}, call_id="fetch"),
+                say("No result."),
+            )
             await core.call("session.send", {"id": cid, "text": "Look up the inventory result."})
             await finish_turn(main)
             names = _names(model.requests[-1])
@@ -63,8 +71,11 @@ def test_work_order_operations_cross_the_model_wire_only_for_main(
             if fusion:
                 assert _OPS <= names, f"Missing work-order operations: {sorted(_OPS - names)}"
                 assert not names.intersection(_RETIRED)
-                output = next(i["output"] for i in model.requests[-1]["input"]
-                              if i.get("call_id") == "fetch" and i["type"] == "function_call_output")
+                output = next(
+                    i["output"]
+                    for i in model.requests[-1]["input"]
+                    if i.get("call_id") == "fetch" and i["type"] == "function_call_output"
+                )
                 code, reason = json.loads(output)
                 assert code == 404 and reason
             else:
@@ -78,8 +89,13 @@ def test_work_order_operations_cross_the_model_wire_only_for_main(
 def _receipt(body: dict[str, Any], call_id: str) -> Any:
     """The JSON receipt Main received for one of its earlier calls."""
 
-    return json.loads(next(i["output"] for i in body["input"]
-                           if i.get("type") == "function_call_output" and i.get("call_id") == call_id))
+    return json.loads(
+        next(
+            i["output"]
+            for i in body["input"]
+            if i.get("type") == "function_call_output" and i.get("call_id") == call_id
+        )
+    )
 
 
 def _task(body: dict[str, Any]) -> str:
@@ -100,23 +116,43 @@ def test_main_runs_one_work_order_through_the_v12_operations(tmp_path: Path, aut
             core.settings.fusion_main = MODEL
             core.settings.fusion_workers = [OTHER_MODEL]
             core.settings.fusion_light = OTHER_MODEL
-            cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}))["id"]
+            cid = (
+                await core.call(
+                    "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
+                )
+            )["id"]
             main = core._by_cid[cid].controller
             await until(lambda: main.state.value == "ready")
             main.autonomy = autonomy
             (tmp_path / "proj" / "notes").mkdir(parents=True, exist_ok=True)
-            proposal = {"tasks": [{"id": "count", "goal": "Count the parts", "paths": ["notes"],
-                                   "acceptance": "State the count"}]}
+            proposal = {
+                "tasks": [
+                    {
+                        "id": "count",
+                        "goal": "Count the parts",
+                        "paths": ["notes"],
+                        "acceptance": "State the count",
+                    }
+                ]
+            }
             model.script(
-                call("declare_topic", {"kind": "simple", "intent": "execute", "topic": "Count parts"}, call_id="declare"),
+                call(
+                    "declare_topic",
+                    {"kind": "simple", "intent": "execute", "topic": "Count parts"},
+                    call_id="declare",
+                ),
                 call("plan_init", {"goal": "Count the parts"}, call_id="plan"),
                 say(json.dumps(proposal)),  # the plan draft request
                 lambda body: call("task_join", {"task_id": _task(body)}, call_id="join"),
-                lambda body: call("task_budget", {"task_id": _task(body), "is_newrun": 1}, call_id="budget"),
+                lambda body: call(
+                    "task_budget", {"task_id": _task(body), "is_newrun": 1}, call_id="budget"
+                ),
                 lambda body: call("task_push", {"task_id": _task(body)}, call_id="push"),
                 say("There are 4 parts."),  # the expert's answer
                 say("The task is running."),
-                lambda body: call("task_get_result", {"task_id": _task(body), "run_turn": 0}, call_id="result"),
+                lambda body: call(
+                    "task_get_result", {"task_id": _task(body), "run_turn": 0}, call_id="result"
+                ),
                 say("The expert counted 4 parts."),
             )
             await core.call("session.send", {"id": cid, "text": "Count the parts with an expert."})
@@ -125,15 +161,20 @@ def test_main_runs_one_work_order_through_the_v12_operations(tmp_path: Path, aut
             assert _receipt(last, "join") == 0 and _receipt(last, "push") == 0
             code, estimated = _receipt(last, "budget")
             assert code == 0 and estimated["seconds"] > 0
-            notices = [i for i in last["input"] if i.get("role") == "developer"
-                       and "work-order notification" in json.dumps(i)]
+            notices = [
+                i
+                for i in last["input"]
+                if i.get("role") == "developer" and "work-order notification" in json.dumps(i)
+            ]
             assert len(notices) == 1 and '"event": "turn_ended"' in notices[0]["content"][0]["text"]
             code, result = _receipt(last, "result")
             assert code == 0 and result["outcome"] == "completed", result
             assert [str(getattr(t.status, "value", t.status)) for t in main.saved.turns] == ["done"]
             draft = next(r for r in model.requests if not r.get("tools"))
             assert "Count the parts" in json.dumps(draft["input"])
-            expert = next(c for c in main.manager.controllers if c.saved.origin.get("app") == "fusion")
+            expert = next(
+                c for c in main.manager.controllers if c.saved.origin.get("app") == "fusion"
+            )
             assert expert._tools.frozen_paths == (("notes",) if autonomy == "code" else ())
             # The expert's tool checks defer to Main's live permissions, including approvals Main grants later.
             assert expert._tools.permission_parent is main._tools

@@ -1,4 +1,5 @@
 """A changed Fusion preset is applied at the next send, with local fake models only."""
+
 from __future__ import annotations
 
 import asyncio
@@ -10,7 +11,12 @@ import pytest
 
 from desktop.app_core import AppError
 from desktop.core.fusion import tools
-from desktop.setting.profile import default_settings_path, load_settings, save_settings, settings_to_dict
+from desktop.setting.profile import (
+    default_settings_path,
+    load_settings,
+    save_settings,
+    settings_to_dict,
+)
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import call, say
@@ -20,19 +26,31 @@ SOL, LUNA = "chatgpt:gpt-6.1-sol", "chatgpt:gpt-6-luna"
 
 
 async def configure(core, *, main=SOL, worker=LUNA, light=LUNA, reasoning=None):
-    for key, value in {"fusionMain": main, "fusionWorkers": [worker], "fusionLight": light,
-                       "fusionReasoning": reasoning or {}}.items():
+    for key, value in {
+        "fusionMain": main,
+        "fusionWorkers": [worker],
+        "fusionLight": light,
+        "fusionReasoning": reasoning or {},
+    }.items():
         await core.call("settings.set", {"key": key, "value": value})
 
 
 def assignment(model=LUNA, **extra):
-    return {"workstream": "Login flow", "paths": ["src/auth", "tests/auth"], "model": model,
-            "role": "worker", "task": "Inspect current evidence and implement the next step.", **extra}
+    return {
+        "workstream": "Login flow",
+        "paths": ["src/auth", "tests/auth"],
+        "model": model,
+        "role": "worker",
+        "task": "Inspect current evidence and implement the next step.",
+        **extra,
+    }
 
 
 async def open_fusion(core, tmp_path):
     await configure(core)
-    cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}))["id"]
+    cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}))[
+        "id"
+    ]
     return cid, core._by_cid[cid].controller
 
 
@@ -49,8 +67,9 @@ def test_main_only_change_keeps_all_34_experts_and_session_authorisations(tmp_pa
             assert (await core.call("fusion.authorizeModel", {"id": cid, "model": SOL}))["ok"]
             runtime = main._fusion
             for i in range(34):
-                record = runtime.registry.assign_workstream(f"Sample {i}", (), SOL if i < 14 else LUNA,
-                                                            "worker", identity="Coder")
+                record = runtime.registry.assign_workstream(
+                    f"Sample {i}", (), SOL if i < 14 else LUNA, "worker", identity="Coder"
+                )
                 record.status, record.started_at, record.finished_at = "done", 1.0, 2.0
                 runtime.agents[record.id] = ExpertView(record)
             runtime._checkpoint()
@@ -62,7 +81,11 @@ def test_main_only_change_keeps_all_34_experts_and_session_authorisations(tmp_pa
             await finish_turn(main)
             assert [record.to_json() for record in runtime.registry.agents.values()] == before
             assert runtime.registry.policy.workers == (LUNA, SOL)
-            assert len(main.agents) == 34 and runtime.registry.calls == 0 and len(fake.requests) == count + 2
+            assert (
+                len(main.agents) == 34
+                and runtime.registry.calls == 0
+                and len(fake.requests) == count + 2
+            )
         finally:
             await core.shutdown()
 
@@ -74,7 +97,11 @@ def test_running_turn_keeps_policy_and_queued_turn_applies_latest(tmp_path):
         core, fake, _, _, _ = await ready_core(tmp_path)
         try:
             cid, main = await open_fusion(core, tmp_path)
-            fake.script([("hold", "first"), *say("First result.")], say("First result summary."), say("Second result."))
+            fake.script(
+                [("hold", "first"), *say("First result.")],
+                say("First result summary."),
+                say("Second result."),
+            )
             await core.call("session.send", {"id": cid, "text": "First"})
             await until(lambda: len(fake.requests) == 1)
             await configure(core, main=LUNA)
@@ -84,15 +111,22 @@ def test_running_turn_keeps_policy_and_queued_turn_applies_latest(tmp_path):
             fake.release("first")
             await until(lambda: len(fake.requests) == 3)
             await finish_turn(main)
-            assert [request["model"] for request in fake.requests] == ["gpt-6.1-sol", "gpt-6.1-sol", "gpt-6-luna"]
+            assert [request["model"] for request in fake.requests] == [
+                "gpt-6.1-sol",
+                "gpt-6.1-sol",
+                "gpt-6-luna",
+            ]
             assert not core._by_cid[cid].queue and main.model == "gpt-6-luna"
         finally:
             fake.release("first")
             await core.shutdown()
+
     asyncio.run(go())
 
 
-def test_stopping_preset_cleanup_returns_the_prepared_message_and_settles_send(tmp_path, monkeypatch):
+def test_stopping_preset_cleanup_returns_the_prepared_message_and_settles_send(
+    tmp_path, monkeypatch
+):
     async def go():
         core, fake, events, _, _ = await ready_core(tmp_path)
         task = None
@@ -109,8 +143,10 @@ def test_stopping_preset_cleanup_returns_the_prepared_message_and_settles_send(t
             text = "  Keep the original draft  "
             task = asyncio.create_task(core.call("session.send", {"id": cid, "text": text}))
             await asyncio.wait_for(entered.wait(), 5)
-            assert any(event["id"] == cid and (event["patch"].get("preparing") or {}).get("text") == text
-                       for event in events.of("session"))
+            assert any(
+                event["id"] == cid and (event["patch"].get("preparing") or {}).get("text") == text
+                for event in events.of("session")
+            )
             assert not main.transcript.turns and not fake.requests
             await core.call("session.stop", {"id": cid})
             with pytest.raises(AppError, match="已停止"):
@@ -128,6 +164,7 @@ def test_stopping_preset_cleanup_returns_the_prepared_message_and_settles_send(t
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
             await core.shutdown()
+
     asyncio.run(go())
 
 
@@ -140,12 +177,18 @@ def test_refresh_failure_never_sends_message_or_changes_policy(tmp_path, monkeyp
             fake.script(say("Before."))
             await core.call("session.send", {"id": cid, "text": "First"})
             await finish_turn(main)
-            previous, history, count = main._fusion.registry.to_json(), deepcopy(main.saved.items), len(fake.requests)
+            previous, history, count = (
+                main._fusion.registry.to_json(),
+                deepcopy(main.saved.items),
+                len(fake.requests),
+            )
             await configure(core, main="chatgpt:unavailable" if failure == "unavailable" else LUNA)
+
             async def fail(*args):
                 if failure == "cancel":
                     raise asyncio.CancelledError()
                 raise RuntimeError("test summary failure")
+
             monkeypatch.setattr(main, "compact_for_switch", fail)
             with pytest.raises(AppError):
                 await core.call("session.send", {"id": cid, "text": "Must not be sent"})
@@ -154,6 +197,7 @@ def test_refresh_failure_never_sends_message_or_changes_policy(tmp_path, monkeyp
             assert core._by_cid[cid].switch_task is None and not core._by_cid[cid].switching
         finally:
             await core.shutdown()
+
     asyncio.run(go())
 
 
@@ -169,7 +213,11 @@ def test_changed_settings_survive_reopen_without_starting_work(tmp_path):
             await configure(core, main=LUNA)
             await core.call("session.close", {"id": cid})
             await until(lambda: main.state.value == "closed")
-            cid = (await core.call("session.openSaved", {"projectId": str(tmp_path / "proj"), "id": "cg:" + native}))["id"]
+            cid = (
+                await core.call(
+                    "session.openSaved", {"projectId": str(tmp_path / "proj"), "id": "cg:" + native}
+                )
+            )["id"]
             main = core._by_cid[cid].controller
             await until(lambda: main.state.value == "ready")
             assert len(fake.requests) == 1 and main.model == "gpt-6.1-sol"
@@ -179,6 +227,7 @@ def test_changed_settings_survive_reopen_without_starting_work(tmp_path):
             assert main.model == "gpt-6-luna" and len(fake.requests) == 3
         finally:
             await core.shutdown()
+
     asyncio.run(go())
 
 
@@ -197,6 +246,7 @@ def test_explicit_single_model_selection_takes_priority_over_changed_fusion_pres
             assert "delegate_task" not in {tool["name"] for tool in fake.requests[0]["tools"]}
         finally:
             await core.shutdown()
+
     asyncio.run(go())
 
 
@@ -205,7 +255,9 @@ def test_summary_unknown_usage_survives_policy_replacement_and_blocks_legacy_bud
         core, fake, _, _, _ = await ready_core(tmp_path)
         try:
             cid, main = await open_fusion(core, tmp_path)
-            main._fusion.registry.policy = replace(main._fusion.registry.policy, max_tokens=5_000_000)
+            main._fusion.registry.policy = replace(
+                main._fusion.registry.policy, max_tokens=5_000_000
+            )
             main._fusion._checkpoint()
             fake.script(say("Initial result."))
             await core.call("session.send", {"id": cid, "text": "Initial"})
@@ -221,26 +273,43 @@ def test_summary_unknown_usage_survives_policy_replacement_and_blocks_legacy_bud
             assert main.model == "gpt-6.1-sol" and len(main.saved.turns) == 1
         finally:
             await core.shutdown()
+
     asyncio.run(go())
 
 
 @pytest.mark.parametrize("target_images", [False, True])
-def test_image_support_is_checked_against_destination_not_old_fusion_main(tmp_path, monkeypatch, target_images):
+def test_image_support_is_checked_against_destination_not_old_fusion_main(
+    tmp_path, monkeypatch, target_images
+):
     from desktop.core.prompt.attachment import Attachment, IMAGE
+
     async def go():
         core, fake, _, _, _ = await ready_core(tmp_path)
         try:
             cid, main = await open_fusion(core, tmp_path)
             lookup = main.manager.model_info
+
             def info(model):
                 result = lookup(model)
-                return replace(result, supports_images=target_images if model == "gpt-6-luna" else not target_images) if result else None
+                return (
+                    replace(
+                        result,
+                        supports_images=target_images
+                        if model == "gpt-6-luna"
+                        else not target_images,
+                    )
+                    if result
+                    else None
+                )
+
             monkeypatch.setattr(main.manager, "model_info", info)
             fake.script(say("Initial result."))
             await core.call("session.send", {"id": cid, "text": "Initial"})
             await finish_turn(main)
             await configure(core, main=LUNA)
-            core._by_cid[cid].drafts = [Attachment(IMAGE, "sample.png", b"test-image", "image/png", id="image")]
+            core._by_cid[cid].drafts = [
+                Attachment(IMAGE, "sample.png", b"test-image", "image/png", id="image")
+            ]
             fake.script(say("Initial result summary."), say("Image checked."))
             if target_images:
                 assert (await core.call("session.send", {"id": cid, "text": "Inspect image"}))["ok"]
@@ -254,13 +323,17 @@ def test_image_support_is_checked_against_destination_not_old_fusion_main(tmp_pa
             assert main.model == "gpt-6-luna"
         finally:
             await core.shutdown()
+
     asyncio.run(go())
 
 
-def test_cross_engine_fusion_restore_checks_images_after_latest_preset_is_applied(tmp_path, monkeypatch):
+def test_cross_engine_fusion_restore_checks_images_after_latest_preset_is_applied(
+    tmp_path, monkeypatch
+):
     from desktop.core.prompt.attachment import Attachment, IMAGE
     from tests.devin_support import make_engine
     from tests.test_fusion_switch import choose
+
     async def go():
         harness = make_engine(tmp_path)
         core, fake, _, _, _ = await ready_core(tmp_path, devin_engine=harness.engine)
@@ -268,8 +341,13 @@ def test_cross_engine_fusion_restore_checks_images_after_latest_preset_is_applie
             await until(lambda: any(model["source"] == "devin" for model in core.catalog.models))
             cid, main = await open_fusion(core, tmp_path)
             lookup = main.manager.model_info
-            monkeypatch.setattr(main.manager, "model_info", lambda model: replace(lookup(model), supports_images=False)
-                                if model == "gpt-6.1-sol" else lookup(model))
+            monkeypatch.setattr(
+                main.manager,
+                "model_info",
+                lambda model: replace(lookup(model), supports_images=False)
+                if model == "gpt-6.1-sol"
+                else lookup(model),
+            )
             fake.script(say("Initial result."), say("Initial result summary."))
             await core.call("session.send", {"id": cid, "text": "Initial"})
             await finish_turn(main)
@@ -277,7 +355,9 @@ def test_cross_engine_fusion_restore_checks_images_after_latest_preset_is_applie
             conv = core._by_cid[cid]
             assert conv.engine == "devin"
             await configure(core, main=LUNA)
-            assert (await core.call("session.choose", {"id": cid, "field": "model", "value": "fusion"}))["ok"]
+            assert (
+                await core.call("session.choose", {"id": cid, "field": "model", "value": "fusion"})
+            )["ok"]
             conv.drafts = [Attachment(IMAGE, "sample.png", b"test-image", "image/png", id="image")]
             fake.script(say("Image checked."))
             assert (await core.call("session.send", {"id": cid, "text": "Inspect image"}))["ok"]
@@ -287,6 +367,7 @@ def test_cross_engine_fusion_restore_checks_images_after_latest_preset_is_applie
             assert fake.requests[-1]["model"] == "gpt-6-luna" and len(fake.requests) == 3
         finally:
             await core.shutdown()
+
     asyncio.run(go())
 
 
@@ -297,7 +378,9 @@ def test_resume_flag_requires_a_boolean():
 
 def test_light_pool_legacy_migration_and_settings_bridge_contract(tmp_path):
     legacy = tmp_path / "settings.json"
-    legacy.write_text(json.dumps({"fusion_light": LUNA, "fusion_lights": [SOL, SOL]}), encoding="utf-8")
+    legacy.write_text(
+        json.dumps({"fusion_light": LUNA, "fusion_lights": [SOL, SOL]}), encoding="utf-8"
+    )
     loaded = load_settings(legacy)
     assert loaded.fusion_lights == [LUNA, SOL]
     assert loaded.fusion_light == LUNA
@@ -322,6 +405,7 @@ def test_light_pool_legacy_migration_and_settings_bridge_contract(tmp_path):
             assert core.settings.fusion_lights == [SOL] and core.settings.fusion_light == SOL
         finally:
             await core.shutdown()
+
     asyncio.run(go())
 
 
@@ -339,32 +423,77 @@ def test_expert_catalog_bridge_crud_uses_lazy_controlled_settings_root(tmp_path,
             assert root.is_dir() and catalog_root == str(root.resolve())
             assert initial["revision"] == 0
             assert initial["experts"] and all(entry["builtin"] for entry in initial["experts"])
-            assert {item["id"] for item in initial["workTypes"]} == {"execute", "manage", "review", "research", "verify", "observe"}
+            assert {item["id"] for item in initial["workTypes"]} == {
+                "execute",
+                "manage",
+                "review",
+                "research",
+                "verify",
+                "observe",
+            }
 
-            created = await core.call("experts.create", {
-                "stableId": "review-security", "name": "安全检查", "workType": "review",
-                "markdown": markdown, "tags": "security api security", "enabled": True,
-            })
-            entry = next(item for item in created["experts"] if item["stableId"] == "review-security")
-            assert (entry["version"], entry["enabled"], entry["tags"], entry["builtin"]) == (1, True, ["security", "api"], False)
+            created = await core.call(
+                "experts.create",
+                {
+                    "stableId": "review-security",
+                    "name": "安全检查",
+                    "workType": "review",
+                    "markdown": markdown,
+                    "tags": "security api security",
+                    "enabled": True,
+                },
+            )
+            entry = next(
+                item for item in created["experts"] if item["stableId"] == "review-security"
+            )
+            assert (entry["version"], entry["enabled"], entry["tags"], entry["builtin"]) == (
+                1,
+                True,
+                ["security", "api"],
+                False,
+            )
             detail = await core.call("experts.get", {"stableId": "review-security"})
-            assert detail["markdown"] == markdown and detail["expert"]["contentHash"] == entry["contentHash"]
+            assert (
+                detail["markdown"] == markdown
+                and detail["expert"]["contentHash"] == entry["contentHash"]
+            )
 
-            updated = await core.call("experts.update", {
-                "stableId": "review-security", "name": "安全复核", "workType": "verify",
-                "tags": "security verify", "markdown": markdown + "\n保留证据路径。",
-            })
-            entry = next(item for item in updated["experts"] if item["stableId"] == "review-security")
-            assert (entry["name"], entry["workType"], entry["version"], entry["tags"]) == ("安全复核", "verify", 2, ["security", "verify"])
-            disabled = await core.call("experts.setEnabled", {"stableId": "review-security", "enabled": False})
-            entry = next(item for item in disabled["experts"] if item["stableId"] == "review-security")
+            updated = await core.call(
+                "experts.update",
+                {
+                    "stableId": "review-security",
+                    "name": "安全复核",
+                    "workType": "verify",
+                    "tags": "security verify",
+                    "markdown": markdown + "\n保留证据路径。",
+                },
+            )
+            entry = next(
+                item for item in updated["experts"] if item["stableId"] == "review-security"
+            )
+            assert (entry["name"], entry["workType"], entry["version"], entry["tags"]) == (
+                "安全复核",
+                "verify",
+                2,
+                ["security", "verify"],
+            )
+            disabled = await core.call(
+                "experts.setEnabled", {"stableId": "review-security", "enabled": False}
+            )
+            entry = next(
+                item for item in disabled["experts"] if item["stableId"] == "review-security"
+            )
             assert not entry["enabled"] and entry["version"] == 3
             detail = await core.call("experts.get", {"stableId": "review-security"})
             assert detail["expert"]["version"] == 3
 
-            await core.call("experts.update", {"stableId": "Coder", "name": "实现", "expectedVersion": 0})
+            await core.call(
+                "experts.update", {"stableId": "Coder", "name": "实现", "expectedVersion": 0}
+            )
             with pytest.raises(AppError, match="已有新版本"):
-                await core.call("experts.update", {"stableId": "Coder", "name": "旧草稿", "expectedVersion": 0})
+                await core.call(
+                    "experts.update", {"stableId": "Coder", "name": "旧草稿", "expectedVersion": 0}
+                )
             with pytest.raises(AppError, match="受保护"):
                 await core.call("experts.update", {"stableId": "Coder", "enabled": False})
             coder = await core.call("experts.get", {"stableId": "Coder"})
@@ -377,4 +506,5 @@ def test_expert_catalog_bridge_crud_uses_lazy_controlled_settings_root(tmp_path,
                 await core.call("experts.get", {"stableId": "review-security"})
         finally:
             await core.shutdown()
+
     asyncio.run(go())

@@ -1,9 +1,17 @@
 """The fixed retention and quality rules of the Fusion Drive (design 8.2)."""
+
 import math
 
 import pytest
 
-from desktop.core.fusion.drive.retention import Retention, exit_age_days, in_use, next_q, position, temperature
+from desktop.core.fusion.drive.retention import (
+    Retention,
+    exit_age_days,
+    in_use,
+    next_q,
+    position,
+    temperature,
+)
 
 # Project period in days -> the day a record becomes old, then the day it leaves use for Warm 0.3, 0.5, 0.7 and 1.0
 # (the table in the design, keep period 7 days).
@@ -80,6 +88,13 @@ def test_quality_moves_only_by_explicit_ratings():
 def test_warm_zero_keeps_everything_and_bad_settings_are_refused():
     assert exit_age_days(365, Retention(warm=0.0)) == math.inf
     assert in_use(364, 365, -1.0, Retention(warm=0.0))
-    for kwargs in ({"warm": 1.5}, {"warm": -0.1}, {"keep_days": 0}, {"qk": 2}, {"warm": math.nan}, {"keep_days": True}):
+    for kwargs in (
+        {"warm": 1.5},
+        {"warm": -0.1},
+        {"keep_days": 0},
+        {"qk": 2},
+        {"warm": math.nan},
+        {"keep_days": True},
+    ):
         with pytest.raises(ValueError):
             Retention(**kwargs)

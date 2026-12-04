@@ -63,7 +63,17 @@ class DevinEvents:
 
     def _on_update(self, update: Mapping[str, Any]) -> None:
         kind = update.get("sessionUpdate")
-        if kind in ("user_message_chunk", "agent_message_chunk", "agent_thought_chunk", "tool_call", "plan") and self._live():
+        if (
+            kind
+            in (
+                "user_message_chunk",
+                "agent_message_chunk",
+                "agent_thought_chunk",
+                "tool_call",
+                "plan",
+            )
+            and self._live()
+        ):
             self._keep_possible_delivery()
         if kind == "agent_message_chunk":
             self._on_words("text", update)
@@ -134,13 +144,20 @@ class DevinEvents:
         if turn is None or self._block != "thinking":
             return
         milliseconds = params.get("durationMs")
-        duration = milliseconds / 1000.0 if isinstance(milliseconds, (int, float)) and not isinstance(milliseconds, bool) else None
+        duration = (
+            milliseconds / 1000.0
+            if isinstance(milliseconds, (int, float)) and not isinstance(milliseconds, bool)
+            else None
+        )
         self.transcript.end_thinking(turn, f"devin-thinking-{self._blocks}", 0, duration=duration)
         self._block = ""
         self._changed()
 
     def _prompting(self, turn: Turn, call_id: str) -> bool:
-        return any(prompt.status is PromptStatus.PENDING and call_id in getattr(prompt, "tool_use_ids", ()) for prompt in turn.prompts)
+        return any(
+            prompt.status is PromptStatus.PENDING and call_id in getattr(prompt, "tool_use_ids", ())
+            for prompt in turn.prompts
+        )
 
     def _on_tool_call(self, update: Mapping[str, Any]) -> None:
         turn, call_id = self._live(), _text(update.get("toolCallId"))
@@ -157,7 +174,9 @@ class DevinEvents:
             self.transcript.set_tool_diffs(turn, tool, diffs)
         status = items.call_status(update.get("status"))
         if tool.name == "TodoWrite" and status is not None:
-            self.transcript.finish_tool(turn, tool, items.content_text(update.get("content")), status=status)
+            self.transcript.finish_tool(
+                turn, tool, items.content_text(update.get("content")), status=status
+            )
         elif not self._prompting(turn, call_id):
             self.transcript.tool_running(turn, tool)
         self.transcript.set_working_state("executing_tool")
@@ -174,9 +193,19 @@ class DevinEvents:
             self.transcript.set_tool_input(turn, tool, data, final=False)
         if tool.name == "TodoWrite" and isinstance(update.get("rawInput"), Mapping):
             self.transcript.set_tool_input(
-                turn, tool, {**tool.input, **update["rawInput"]}, final=True, accept_plan=items.call_status(update.get("status")) is not ToolStatus.ERROR
+                turn,
+                tool,
+                {**tool.input, **update["rawInput"]},
+                final=True,
+                accept_plan=items.call_status(update.get("status")) is not ToolStatus.ERROR,
             )
-        shown = items.content_text([c for c in update.get("content") or () if not (isinstance(c, Mapping) and c.get("type") == "diff")])
+        shown = items.content_text(
+            [
+                c
+                for c in update.get("content") or ()
+                if not (isinstance(c, Mapping) and c.get("type") == "diff")
+            ]
+        )
         if shown:
             # (the output arrives as ever longer snapshots of the whole text: the latest one replaces the rest)
             self._outputs[call_id] = shown[-OUTPUT_KEEP_CHARS:]
@@ -212,7 +241,13 @@ class DevinEvents:
             self.manager._learn_window(self.model, size)
         context = self.context
         self._publish_context(
-            replace(context, used=used if used is not None else context.used, window=size or context.window, model=self.model, compacted=False)
+            replace(
+                context,
+                used=used if used is not None else context.used,
+                window=size or context.window,
+                model=self.model,
+                compacted=False,
+            )
         )
         self._changed()
 

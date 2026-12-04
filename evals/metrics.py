@@ -43,7 +43,13 @@ class Price:
     output: float = 5.0
 
     def units(self, tokens: Mapping[str, int]) -> float:
-        return round(tokens["input"] + tokens["cacheWrite"] * self.write + tokens["cacheRead"] * self.read + tokens["output"] * self.output, 1)
+        return round(
+            tokens["input"]
+            + tokens["cacheWrite"] * self.write
+            + tokens["cacheRead"] * self.read
+            + tokens["output"] * self.output,
+            1,
+        )
 
 
 def no_tokens() -> dict[str, int]:
@@ -51,7 +57,14 @@ def no_tokens() -> dict[str, int]:
 
 
 def no_seconds() -> dict[str, float]:
-    return {"turn": 0.0, "requests": 0.0, "tools": 0.0, "other": 0.0, "first_output": 0.0, "check": 0.0}
+    return {
+        "turn": 0.0,
+        "requests": 0.0,
+        "tools": 0.0,
+        "other": 0.0,
+        "first_output": 0.0,
+        "check": 0.0,
+    }
 
 
 @dataclass
@@ -96,7 +109,10 @@ class TaskResult:
 
     @property
     def hit_rate(self) -> float | None:
-        read, base = self.tokens["cacheRead"], self.tokens["input"] + self.tokens["cacheWrite"] + self.tokens["cacheRead"]
+        read, base = (
+            self.tokens["cacheRead"],
+            self.tokens["input"] + self.tokens["cacheWrite"] + self.tokens["cacheRead"],
+        )
         return read / base if base else None
 
     @property
@@ -114,7 +130,11 @@ class TaskResult:
 
 
 def _number(value: Any) -> int:
-    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else 0
+    return (
+        int(value)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
+        else 0
+    )
 
 
 def tokens_of(usage: Any) -> dict[str, int]:
@@ -135,7 +155,11 @@ def tokens_of(usage: Any) -> dict[str, int]:
 
 def request_input(record: Mapping[str, Any]) -> int:
     """All the input of one request, cached or not."""
-    return _number(record.get("input")) + _number(record.get("cacheWrite")) + _number(record.get("cacheRead"))
+    return (
+        _number(record.get("input"))
+        + _number(record.get("cacheWrite"))
+        + _number(record.get("cacheRead"))
+    )
 
 
 def request_total(record: Mapping[str, Any]) -> int:
@@ -166,12 +190,22 @@ def _saved_end(controller: Any, turn: Any) -> tuple[str, str]:
     """How the turn ended and what the harness said about it."""
     record = controller.saved.turns[-1] if controller.saved.turns else None
     if record is not None and record.finished is not None:
-        end = record.status if record.status in ("done", "limit", "incomplete", "failed", "interrupted") else "done"
+        end = (
+            record.status
+            if record.status in ("done", "limit", "incomplete", "failed", "interrupted")
+            else "done"
+        )
         return end, (record.error or record.note or "").strip()
     # (a turn of which nothing came is not kept in the saved conversation: the page's turn says what happened)
     status = getattr(getattr(turn, "status", None), "value", "")
-    errors = [block.message for block in getattr(turn, "blocks", ()) if getattr(block, "kind", "") == "error"]
-    return {"failed": "failed", "interrupted": "interrupted", "done": "done"}.get(status, "failed"), (errors[-1] if errors else "").strip()
+    errors = [
+        block.message
+        for block in getattr(turn, "blocks", ())
+        if getattr(block, "kind", "") == "error"
+    ]
+    return {"failed": "failed", "interrupted": "interrupted", "done": "done"}.get(
+        status, "failed"
+    ), (errors[-1] if errors else "").strip()
 
 
 def measure(controller: Any, price: Price = Price()) -> dict[str, Any]:
@@ -185,13 +219,27 @@ def measure(controller: Any, price: Price = Price()) -> dict[str, Any]:
     names: dict[str, int] = {}
     for item in items:
         names[item.name] = names.get(item.name, 0) + 1
-    spans = [(item.started_at, item.finished_at) for item in items if item.started_at is not None and item.finished_at is not None]
+    spans = [
+        (item.started_at, item.finished_at)
+        for item in items
+        if item.started_at is not None and item.finished_at is not None
+    ]
     whole = float(turn.duration or 0.0) if turn is not None else 0.0
     asked = sum(float(record.get("seconds") or 0.0) for record in records)
     worked = _covered(spans)
-    first = turn.first_output_at - turn.started_at if turn is not None and turn.first_output_at is not None and turn.started_at is not None else 0.0
+    first = (
+        turn.first_output_at - turn.started_at
+        if turn is not None and turn.first_output_at is not None and turn.started_at is not None
+        else 0.0
+    )
     seconds = no_seconds()
-    seconds.update(turn=round(whole, 2), requests=round(asked, 2), tools=round(worked, 2), other=round(max(whole - asked - worked, 0.0), 2), first_output=round(max(first, 0.0), 2))
+    seconds.update(
+        turn=round(whole, 2),
+        requests=round(asked, 2),
+        tools=round(worked, 2),
+        other=round(max(whole - asked - worked, 0.0), 2),
+        first_output=round(max(first, 0.0), 2),
+    )
     return {
         "end": end,
         "note": note,
@@ -212,11 +260,19 @@ def measure(controller: Any, price: Price = Price()) -> dict[str, Any]:
 
 def _clip(text: str, limit: int) -> str:
     text = text.strip()
-    return text if len(text) <= limit else f"{text[: limit * 2 // 3]}\n[... {len(text) - limit} characters ...]\n{text[-(limit // 3):]}"
+    return (
+        text
+        if len(text) <= limit
+        else f"{text[: limit * 2 // 3]}\n[... {len(text) - limit} characters ...]\n{text[-(limit // 3) :]}"
+    )
 
 
 def _said(item: Mapping[str, Any]) -> str:
-    return "".join(str(part.get("text") or "") for part in item.get("content") or () if isinstance(part, Mapping)).strip()
+    return "".join(
+        str(part.get("text") or "")
+        for part in item.get("content") or ()
+        if isinstance(part, Mapping)
+    ).strip()
 
 
 def transcript_text(items: Sequence[Mapping[str, Any]]) -> str:
@@ -230,7 +286,9 @@ def transcript_text(items: Sequence[Mapping[str, Any]]) -> str:
             if text:
                 out.append(f"## {item.get('role', 'assistant')}\n\n{text}")
         elif kind == "function_call":
-            out.append(f"### call {item.get('name')}\n\n```\n{_clip(str(item.get('arguments') or ''), _ARGS_SHOWN)}\n```")
+            out.append(
+                f"### call {item.get('name')}\n\n```\n{_clip(str(item.get('arguments') or ''), _ARGS_SHOWN)}\n```"
+            )
         elif kind == "function_call_output":
             out.append(f"```\n{_clip(str(item.get('output') or ''), _OUTPUT_SHOWN)}\n```")
     return "\n\n".join(out) + "\n"

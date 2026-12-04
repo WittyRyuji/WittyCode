@@ -41,33 +41,42 @@ def _sse(payload: dict) -> list[str]:
 
 
 def _completed(inp: int = 10, out: int = 5, cached: int = 3, reasoning: int = 2) -> list[str]:
-    return _sse({
-        "type": "response.completed",
-        "response": {
-            "id": "resp_test",
-            "status": "completed",
-            "model": MODEL,
-            "usage": {
-                "input_tokens": inp,
-                "output_tokens": out,
-                "total_tokens": inp + out,
-                "input_tokens_details": {"cached_tokens": cached},
-                "output_tokens_details": {"reasoning_tokens": reasoning},
+    return _sse(
+        {
+            "type": "response.completed",
+            "response": {
+                "id": "resp_test",
+                "status": "completed",
+                "model": MODEL,
+                "usage": {
+                    "input_tokens": inp,
+                    "output_tokens": out,
+                    "total_tokens": inp + out,
+                    "input_tokens_details": {"cached_tokens": cached},
+                    "output_tokens_details": {"reasoning_tokens": reasoning},
+                },
             },
-        },
-    })
+        }
+    )
 
 
 class _FakeInner:
     """An ``HttpClient``-shaped fake: canned SSE lines or a canned error; records what was asked."""
 
-    def __init__(self, lines: list[str] | None = None, error: BaseException | None = None, response: object = None) -> None:
+    def __init__(
+        self,
+        lines: list[str] | None = None,
+        error: BaseException | None = None,
+        response: object = None,
+    ) -> None:
         self.lines = lines or []
         self.error = error
         self.response = response
         self.calls: list[tuple[str, str]] = []
 
-    async def stream_lines(self, method, url, *, headers=None, json_body=None, body=None, timeout=None):
+    async def stream_lines(
+        self, method, url, *, headers=None, json_body=None, body=None, timeout=None
+    ):
         self.calls.append((method, url))
         if self.error is not None:
             raise self.error
@@ -103,9 +112,13 @@ def _body(model: str = MODEL, effort: str | None = EFFORT) -> dict:
     return request
 
 
-async def _drain(http: _MeteredHttp, body: dict | None = None, url: str = OFFICIAL_RESPONSES) -> list[str]:
+async def _drain(
+    http: _MeteredHttp, body: dict | None = None, url: str = OFFICIAL_RESPONSES
+) -> list[str]:
     out: list[str] = []
-    async for line in http.stream_lines("POST", url, headers={"Authorization": "Bearer x"}, json_body=body or _body()):
+    async for line in http.stream_lines(
+        "POST", url, headers={"Authorization": "Bearer x"}, json_body=body or _body()
+    ):
         out.append(line)
     return out
 
@@ -153,9 +166,16 @@ def test_hard_limit(tmp_path: Path) -> None:
     ledger = BudgetLedger(tmp_path / "budget.db")
     post_id = ledger.begin(MODEL, EFFORT)
     ledger.settle(
-        post_id, used=LIMIT - RESERVE + 1, input_tokens=LIMIT - RESERVE + 1, output_tokens=0,
-        cached_tokens=0, reasoning_tokens=0, cache_write_tokens=None, seconds=1.0,
-        response_id="r", outcome="completed",
+        post_id,
+        used=LIMIT - RESERVE + 1,
+        input_tokens=LIMIT - RESERVE + 1,
+        output_tokens=0,
+        cached_tokens=0,
+        reasoning_tokens=0,
+        cache_write_tokens=None,
+        seconds=1.0,
+        response_id="r",
+        outcome="completed",
     )
     with pytest.raises(MeterBlocked):
         ledger.begin(MODEL, EFFORT)
@@ -228,9 +248,15 @@ def test_catalog_rejects_unknown_or_oversized(tmp_path: Path) -> None:
     http = _MeteredHttp(_FakeInner(), BudgetLedger(tmp_path / "b.db"), model=MODEL, effort=EFFORT)
     for name, payload in (
         ("window_too_large", {"models": [{**CATALOG["models"][0], "context_window": RESERVE + 1}]}),
-        ("window_missing", {"models": [{k: v for k, v in CATALOG["models"][0].items() if k != "context_window"}]}),
+        (
+            "window_missing",
+            {"models": [{k: v for k, v in CATALOG["models"][0].items() if k != "context_window"}]},
+        ),
         ("model_absent", {"models": []}),
-        ("effort_not_declared", {"models": [{**CATALOG["models"][0], "supported_reasoning_efforts": ["low"]}]}),
+        (
+            "effort_not_declared",
+            {"models": [{**CATALOG["models"][0], "supported_reasoning_efforts": ["low"]}]},
+        ),
     ):
         with pytest.raises(MeterBlocked, match="plan_meter"):
             http.note_catalog(payload)
@@ -239,10 +265,14 @@ def test_catalog_rejects_unknown_or_oversized(tmp_path: Path) -> None:
 
 def test_catalog_recheck_drops_old_proof(tmp_path: Path) -> None:
     ledger = BudgetLedger(tmp_path / "budget.db")
-    http = _MeteredHttp(_FakeInner(response=_FakeResponse(CATALOG)), ledger, model=MODEL, effort=EFFORT)
+    http = _MeteredHttp(
+        _FakeInner(response=_FakeResponse(CATALOG)), ledger, model=MODEL, effort=EFFORT
+    )
     run(http.request("GET", OFFICIAL_MODELS))
     assert http._window == 400_000
-    http._inner = _FakeInner(response=_FakeResponse({"models": []}))  # the model is gone: old proof dies
+    http._inner = _FakeInner(
+        response=_FakeResponse({"models": []})
+    )  # the model is gone: old proof dies
     with pytest.raises(MeterBlocked):
         run(http.request("GET", OFFICIAL_MODELS))
     assert http._window is None
@@ -250,7 +280,9 @@ def test_catalog_recheck_drops_old_proof(tmp_path: Path) -> None:
         run(_drain(http))
     assert ledger.rows() == []
     http.note_catalog(CATALOG)
-    http._inner = _FakeInner(response=_FakeResponse({}, status=503))  # a failed re-check also drops it
+    http._inner = _FakeInner(
+        response=_FakeResponse({}, status=503)
+    )  # a failed re-check also drops it
     run(http.request("GET", OFFICIAL_MODELS))
     assert http._window is None
 
@@ -270,7 +302,12 @@ def test_stream_lines_rejects_get(tmp_path: Path) -> None:
 
 def test_usage_requires_strict_ints(tmp_path: Path) -> None:
     def lines(usage: dict) -> list[str]:
-        return _sse({"type": "response.completed", "response": {"id": "r", "status": "completed", "model": MODEL, "usage": usage}})
+        return _sse(
+            {
+                "type": "response.completed",
+                "response": {"id": "r", "status": "completed", "model": MODEL, "usage": usage},
+            }
+        )
 
     for name, usage in (
         ("missing_output", {"input_tokens": 10}),
@@ -297,7 +334,7 @@ def test_http_error_leaves_pending_and_blocks(tmp_path: Path) -> None:
 
 def test_stream_without_terminal_leaves_pending(tmp_path: Path) -> None:
     ledger = BudgetLedger(tmp_path / "budget.db")
-    http = _metered(_FakeInner(["data: {\"type\":\"response.created\"}", ""]), ledger)
+    http = _metered(_FakeInner(['data: {"type":"response.created"}', ""]), ledger)
     run(_drain(http))
     row = ledger.rows()[0]
     assert row["status"] == "pending" and row["error"] == "no_terminal_event"
@@ -313,7 +350,9 @@ def test_usage_missing_or_substituted_model_not_settled(tmp_path: Path) -> None:
     echoed[0] = echoed[0].replace(f'"model": "{MODEL}"', '"model": "other-model"')
     ledger2 = BudgetLedger(tmp_path / "budget2.db")
     run(_drain(_metered(_FakeInner(echoed), ledger2)))
-    assert ledger2.rows()[0]["status"] == "pending" and ledger2.rows()[0]["error"] == "invalid_usage"
+    assert (
+        ledger2.rows()[0]["status"] == "pending" and ledger2.rows()[0]["error"] == "invalid_usage"
+    )
 
 
 # ------------------------------------------------------------------ engine wiring
@@ -364,7 +403,9 @@ def test_make_engine_wiring(tmp_path: Path) -> None:
 
     async def stream() -> list:
         out = []
-        async for event in engine.stream({"model": MODEL, "reasoning": {"effort": EFFORT}, "input": []}):
+        async for event in engine.stream(
+            {"model": MODEL, "reasoning": {"effort": EFFORT}, "input": []}
+        ):
             out.append(event)
         return out
 
@@ -377,7 +418,9 @@ def test_expired_token_fails_closed(tmp_path: Path) -> None:
     from desktop.core.provider.openai.errors import AuthError
 
     account = _fake_account(tmp_path, expired=True)
-    engine = make_engine(account, tmp_path / "side", tmp_path / "budget.db", model=MODEL, reasoning=EFFORT)
+    engine = make_engine(
+        account, tmp_path / "side", tmp_path / "budget.db", model=MODEL, reasoning=EFFORT
+    )
 
     async def tokens() -> str:
         return await engine.tokens.access_token()

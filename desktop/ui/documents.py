@@ -67,7 +67,9 @@ class PdfReader:
                 with closing(document[page]) as source:
                     w, h = source.get_size()
                     scale = _scale(w, h, min(MAX_WIDTH, max(MIN_WIDTH, width)))
-                    with closing(source.render(scale=scale, fill_color=(255, 255, 255, 255))) as bitmap:
+                    with closing(
+                        source.render(scale=scale, fill_color=(255, 255, 255, 255))
+                    ) as bitmap:
                         result = encode(bitmap.to_pil().convert("RGB"))
             except (pdfium.PdfiumError, OSError, ValueError) as error:
                 raise files.FileProblem("这一页画不出来。") from error

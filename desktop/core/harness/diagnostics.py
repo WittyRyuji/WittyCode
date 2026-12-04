@@ -1,4 +1,5 @@
 """Bounded, content-free request diagnostics. Never persist response ids, text, URLs or error bodies."""
+
 from __future__ import annotations
 
 import hashlib
@@ -11,22 +12,41 @@ from desktop.core.provider.inference import Finished
 from desktop.core.harness.history import message_text
 
 MAX_RECORDS = 128
-_REASONS = frozenset({
-    "tools_changed", "input_changed", "instructions_changed", "reasoning_effort_changed", "context_compacted",
-    "model_changed", "prompt_cache_key_changed", "prefix_mismatch", "cache_expired", "cache_not_found",
-    "no_matching_cache", "below_minimum_length", "cache_hit", "cache_miss",
-})
+_REASONS = frozenset(
+    {
+        "tools_changed",
+        "input_changed",
+        "instructions_changed",
+        "reasoning_effort_changed",
+        "context_compacted",
+        "model_changed",
+        "prompt_cache_key_changed",
+        "prefix_mismatch",
+        "cache_expired",
+        "cache_not_found",
+        "no_matching_cache",
+        "below_minimum_length",
+        "cache_hit",
+        "cache_miss",
+    }
+)
 
 
 def fingerprint(value: Any) -> str:
-    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    return hashlib.sha256(
+        json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
 
 
 def _reasons(value: Any) -> list[str]:
     found: set[str] = set()
     if isinstance(value, Mapping):
         for key, part in value.items():
-            if key in ("reason", "code", "reason_code") and isinstance(part, str) and part in _REASONS:
+            if (
+                key in ("reason", "code", "reason_code")
+                and isinstance(part, str)
+                and part in _REASONS
+            ):
                 found.add(part)
             elif key in ("reasons", "miss_reasons", "reason_codes"):
                 found.update(_reasons(part))
@@ -54,8 +74,15 @@ class RequestTrace:
         self._items: list[str] = []
         self._cache: dict[Any, str] = {}
 
-    def record(self, request: Mapping[str, Any], finished: Finished | None, seconds: float, failed: bool = False) -> dict[str, Any]:
+    def record(
+        self,
+        request: Mapping[str, Any],
+        finished: Finished | None,
+        seconds: float,
+        failed: bool = False,
+    ) -> dict[str, Any]:
         cache: dict[Any, str] = {}
+
         def digest(value: Any) -> str:
             key = _frozen(value)
             result = cache.get(key) or self._cache.get(key)
@@ -63,14 +90,24 @@ class RequestTrace:
                 result = fingerprint(value)
             cache[key] = result
             return result
+
         # Compare the fixed fields outside input separately. A developer prefix participates in the item-wise comparison.
-        fixed = digest([request.get(key) for key in ("model", "instructions", "tools", "reasoning", "wc_reasoning_effort")])
+        fixed = digest(
+            [
+                request.get(key)
+                for key in ("model", "instructions", "tools", "reasoning", "wc_reasoning_effort")
+            ]
+        )
         inputs = request.get("input") or ()
         items = [digest(item) for item in inputs]
         instructions = request.get("instructions")
         if "instructions" not in request and inputs:
             first = inputs[0]
-            if isinstance(first, Mapping) and first.get("type") == "message" and first.get("role") == "developer":
+            if (
+                isinstance(first, Mapping)
+                and first.get("type") == "message"
+                and first.get("role") == "developer"
+            ):
                 instructions = message_text(first)
         shared = 0
         if self._fixed == fixed:
@@ -80,10 +117,18 @@ class RequestTrace:
                 shared += 1
         self._fixed, self._items = fixed, items
         record: dict[str, Any] = {
-            "at": round(time.time(), 3), "seconds": round(max(seconds, 0), 3), "failed": failed,
-            "model_hash": digest(request.get("model")), "instructions_hash": digest(instructions),
-            "tools_hash": digest(request.get("tools")), "reasoning_hash": digest([request.get("reasoning"), request.get("wc_reasoning_effort")]),
-            "input_hash": digest(items), "input_items": len(items), "shared_prefix_items": shared,
+            "at": round(time.time(), 3),
+            "seconds": round(max(seconds, 0), 3),
+            "failed": failed,
+            "model_hash": digest(request.get("model")),
+            "instructions_hash": digest(instructions),
+            "tools_hash": digest(request.get("tools")),
+            "reasoning_hash": digest(
+                [request.get("reasoning"), request.get("wc_reasoning_effort")]
+            ),
+            "input_hash": digest(items),
+            "input_items": len(items),
+            "shared_prefix_items": shared,
         }
         self._cache = cache  # bound to this request: compaction/other contexts release obsolete text references
         if finished is not None:
@@ -91,12 +136,20 @@ class RequestTrace:
                 record.update(finished.usage.tokens().to_json())
             diagnostics = finished.diagnostics
             reasoning = diagnostics.get("reasoning")
-            if isinstance(reasoning, Mapping) and reasoning.get("context") in ("all_turns", "current_turn"):
+            if isinstance(reasoning, Mapping) and reasoning.get("context") in (
+                "all_turns",
+                "current_turn",
+            ):
                 record["reasoning_context"] = reasoning["context"]
             cache = diagnostics.get("prompt_cache_diagnostics")
             if isinstance(cache, Mapping):
                 status = cache.get("type", cache.get("status"))
-                if status in ("cache_hit", "cache_miss", "comparison_response_not_found", "unavailable"):
+                if status in (
+                    "cache_hit",
+                    "cache_miss",
+                    "comparison_response_not_found",
+                    "unavailable",
+                ):
                     record["cache_status"] = status
                 record["cache_reasons"] = _reasons(cache)
                 for key in ("comparison_reusable_tokens", "cache_missed_tokens"):

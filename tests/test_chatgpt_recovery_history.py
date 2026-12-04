@@ -10,11 +10,20 @@ from desktop.core.harness.tools import ToolRegistry
 from desktop.core.transcript import ToolStatus, Transcript, TurnStatus
 
 USER = {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "go"}]}
-ANSWER = {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Done."}]}
+ANSWER = {
+    "type": "message",
+    "role": "assistant",
+    "content": [{"type": "output_text", "text": "Done."}],
+}
 
 
 def call(call_id: str) -> dict:
-    return {"type": "function_call", "call_id": call_id, "name": "shell", "arguments": '{"command": "dir"}'}
+    return {
+        "type": "function_call",
+        "call_id": call_id,
+        "name": "shell",
+        "arguments": '{"command": "dir"}',
+    }
 
 
 def output(call_id: str, text: str) -> dict:
@@ -31,13 +40,26 @@ def kinds(turn) -> list[str]:
 
 
 def test_a_result_that_never_reached_the_disk_is_shown_as_cancelled_whatever_else_the_file_says():
-    (turn,) = page([USER, call("c1"), output("c1", LOST)], [SavedTurn(0, 10.0, 20.0, "interrupted")], tools={"c1": {"status": "done", "diffs": []}})
+    (turn,) = page(
+        [USER, call("c1"), output("c1", LOST)],
+        [SavedTurn(0, 10.0, 20.0, "interrupted")],
+        tools={"c1": {"status": "done", "diffs": []}},
+    )
     (tool,) = turn.tools.values()
     assert tool.status is ToolStatus.CANCELLED and tool.result == LOST
 
 
 def test_a_stopped_call_is_still_cancelled_and_a_finished_one_done():
-    (turn,) = page([USER, call("c1"), output("c1", "Volume in drive D"), call("c2"), output("c2", INTERRUPTED)], [SavedTurn(0, 10.0, 20.0, "interrupted")])
+    (turn,) = page(
+        [
+            USER,
+            call("c1"),
+            output("c1", "Volume in drive D"),
+            call("c2"),
+            output("c2", INTERRUPTED),
+        ],
+        [SavedTurn(0, 10.0, 20.0, "interrupted")],
+    )
     assert [tool.status for tool in turn.tools.values()] == [ToolStatus.DONE, ToolStatus.CANCELLED]
 
 
@@ -51,12 +73,28 @@ def test_the_note_of_a_turn_is_shown_at_its_end_and_limit_and_incomplete_are_fin
     turns = page(
         [USER, ANSWER, USER, ANSWER, USER, call("c1"), output("c1", LOST)],
         [
-            SavedTurn(0, 10.0, 20.0, "limit", "", "m", "这一轮用了 80 步还没结束，先停在这里；可以回复「继续」。"),
-            SavedTurn(2, 30.0, 40.0, "incomplete", "", "m", "回答太长，被截断了；可以回复「继续」。"),
-            SavedTurn(4, 50.0, 70.0, "interrupted", "", "m", "WittyCode 在这一轮进行中被关闭或崩溃了"),
+            SavedTurn(
+                0,
+                10.0,
+                20.0,
+                "limit",
+                "",
+                "m",
+                "这一轮用了 80 步还没结束，先停在这里；可以回复「继续」。",
+            ),
+            SavedTurn(
+                2, 30.0, 40.0, "incomplete", "", "m", "回答太长，被截断了；可以回复「继续」。"
+            ),
+            SavedTurn(
+                4, 50.0, 70.0, "interrupted", "", "m", "WittyCode 在这一轮进行中被关闭或崩溃了"
+            ),
         ],
     )
-    assert [turn.status for turn in turns] == [TurnStatus.DONE, TurnStatus.DONE, TurnStatus.INTERRUPTED]
+    assert [turn.status for turn in turns] == [
+        TurnStatus.DONE,
+        TurnStatus.DONE,
+        TurnStatus.INTERRUPTED,
+    ]
     assert [kinds(turn)[-1] for turn in turns] == ["notice", "notice", "notice"]
     assert [turn.blocks[-1].text[:6] for turn in turns] == ["这一轮用了 ", "回答太长，被", "WittyC"]
     assert turns[2].duration == 20.0

@@ -1,4 +1,5 @@
 """Task-local Fusion counts and summaries from JSON-ready snapshots."""
+
 import json
 
 import pytest
@@ -6,12 +7,22 @@ import pytest
 from desktop.core.fusion.metrics import Recorder, TaskMetrics, Usage, load, summary
 
 
-@pytest.mark.parametrize("method, args, kwargs", [
-    ("route", ("self",), {}), ("expert", ("Coder",), {"tokens": 1, "seconds": 1}),
-    ("main", (1, 1), {}), ("runner", (True,), {}), ("sampler", (False,), {}),
-    ("misroute", (), {}), ("observer", (), {}), ("compaction", (), {}),
-    ("drive", ({"unrated": 1},), {}), ("accept", (True,), {}), ("finish", (), {}),
-])
+@pytest.mark.parametrize(
+    "method, args, kwargs",
+    [
+        ("route", ("self",), {}),
+        ("expert", ("Coder",), {"tokens": 1, "seconds": 1}),
+        ("main", (1, 1), {}),
+        ("runner", (True,), {}),
+        ("sampler", (False,), {}),
+        ("misroute", (), {}),
+        ("observer", (), {}),
+        ("compaction", (), {}),
+        ("drive", ({"unrated": 1},), {}),
+        ("accept", (True,), {}),
+        ("finish", (), {}),
+    ],
+)
 def test_recorder_operations_need_an_open_task(method, args, kwargs):
     recorder = Recorder()
     with pytest.raises(ValueError):
@@ -58,7 +69,9 @@ def test_recorder_json_round_trip_preserves_usage_and_counts():
     recorder.observer(wrong=True)
     recorder.compaction()
     recorder.compaction()
-    recorder.drive({"shared_hits": 2, "out_of_use": 1, "above_qk": 2, "rating_-1": 1, "rating_0": 1})
+    recorder.drive(
+        {"shared_hits": 2, "out_of_use": 1, "above_qk": 2, "rating_-1": 1, "rating_0": 1}
+    )
     recorder.drive({"shared_hits": 1, "rating_1": 2, "unrated": 3})
     recorder.accept(False)
     raw = json.loads(json.dumps(recorder.finish(), allow_nan=False))
@@ -73,8 +86,15 @@ def test_recorder_json_round_trip_preserves_usage_and_counts():
         observer_reports=2,
         observer_wrong=1,
         compactions=2,
-        drive={"shared_hits": 3, "out_of_use": 1, "above_qk": 2, "rating_-1": 1,
-               "rating_0": 1, "rating_1": 2, "unrated": 3},
+        drive={
+            "shared_hits": 3,
+            "out_of_use": 1,
+            "above_qk": 2,
+            "rating_-1": 1,
+            "rating_0": 1,
+            "rating_1": 2,
+            "unrated": 3,
+        },
         accepted=False,
     )
 
@@ -96,14 +116,23 @@ def test_known_zero_tokens_and_first_request_missing_are_independent_of_total():
     assert task.sampler_blocking is False
 
 
-@pytest.mark.parametrize("method, args, kwargs", [
-    ("route", ("other",), {}), ("expert", ("",), {"tokens": 1, "seconds": 0}),
-    ("expert", ("Coder",), {"tokens": -1, "seconds": 0}),
-    ("expert", ("Coder",), {"tokens": 1, "seconds": 0, "first_request_tokens": True}),
-    ("main", (True, 0), {}), ("main", (0, -1), {}), ("main", (0, float("inf")), {}),
-    ("runner", (1,), {}), ("sampler", (None,), {}), ("observer", (1,), {}),
-    ("drive", ({"unrated": 1, "above_qk": -1},), {}), ("accept", ("yes",), {}),
-])
+@pytest.mark.parametrize(
+    "method, args, kwargs",
+    [
+        ("route", ("other",), {}),
+        ("expert", ("",), {"tokens": 1, "seconds": 0}),
+        ("expert", ("Coder",), {"tokens": -1, "seconds": 0}),
+        ("expert", ("Coder",), {"tokens": 1, "seconds": 0, "first_request_tokens": True}),
+        ("main", (True, 0), {}),
+        ("main", (0, -1), {}),
+        ("main", (0, float("inf")), {}),
+        ("runner", (1,), {}),
+        ("sampler", (None,), {}),
+        ("observer", (1,), {}),
+        ("drive", ({"unrated": 1, "above_qk": -1},), {}),
+        ("accept", ("yes",), {}),
+    ],
+)
 def test_invalid_measurements_do_not_partly_mutate_the_task(method, args, kwargs):
     recorder = Recorder()
     recorder.begin("turn-1")
@@ -117,16 +146,58 @@ def test_load_discards_non_snapshots(raw):
     assert load(raw) is None
 
 
-@pytest.mark.parametrize("damage", [
-    {"destination": "other"}, {"experts": []}, {"experts": {"Coder": {}}},
-    {"runner_first_pass": 1}, {"sampler_blocking": "false"}, {"accepted": 0},
-    {"compactions": -1}, {"misroutes": True}, {"observer_wrong": 1},
-    {"drive": {"unrated": "1"}}, {"drive": {1: 2}},
-    {"main": {"runs": 1, "seconds": float("nan"), "tokens": 0, "unknown": 0, "first_request_tokens": None}},
-    {"main": {"runs": 1, "seconds": 1, "tokens": None, "unknown": 0, "first_request_tokens": None}},
-    {"main": {"runs": 1, "seconds": 1, "tokens": None, "unknown": 2, "first_request_tokens": None}},
-    {"main": {"runs": 0, "seconds": 0, "tokens": 1, "unknown": 0, "first_request_tokens": None}},
-])
+@pytest.mark.parametrize(
+    "damage",
+    [
+        {"destination": "other"},
+        {"experts": []},
+        {"experts": {"Coder": {}}},
+        {"runner_first_pass": 1},
+        {"sampler_blocking": "false"},
+        {"accepted": 0},
+        {"compactions": -1},
+        {"misroutes": True},
+        {"observer_wrong": 1},
+        {"drive": {"unrated": "1"}},
+        {"drive": {1: 2}},
+        {
+            "main": {
+                "runs": 1,
+                "seconds": float("nan"),
+                "tokens": 0,
+                "unknown": 0,
+                "first_request_tokens": None,
+            }
+        },
+        {
+            "main": {
+                "runs": 1,
+                "seconds": 1,
+                "tokens": None,
+                "unknown": 0,
+                "first_request_tokens": None,
+            }
+        },
+        {
+            "main": {
+                "runs": 1,
+                "seconds": 1,
+                "tokens": None,
+                "unknown": 2,
+                "first_request_tokens": None,
+            }
+        },
+        {
+            "main": {
+                "runs": 0,
+                "seconds": 0,
+                "tokens": 1,
+                "unknown": 0,
+                "first_request_tokens": None,
+            }
+        },
+    ],
+)
 def test_load_discards_damaged_fields(damage):
     recorder = Recorder()
     recorder.begin("turn-1")
@@ -202,11 +273,18 @@ def test_summary_propagates_unknown_tokens_to_affected_costs_not_time():
 
 def test_summary_zero_cases():
     assert summary([]) == {
-        "tasks": 0, "accepted": 0, "tokens_per_accepted": 0.0, "seconds_per_accepted": 0.0,
+        "tasks": 0,
+        "accepted": 0,
+        "tokens_per_accepted": 0.0,
+        "seconds_per_accepted": 0.0,
         "destinations": {"": 0, "self": 0, "coder": 0, "split": 0},
-        "unrouted": {"tokens": 0, "seconds": 0.0}, "self": {"tokens": 0, "seconds": 0.0},
-        "runner_first_pass_rate": 0.0, "misroutes": 0, "observer_false_report_rate": 0.0,
-        "rating_shares": {"-1": 0.0, "0": 0.0, "1": 0.0}, "unrated": 0,
+        "unrouted": {"tokens": 0, "seconds": 0.0},
+        "self": {"tokens": 0, "seconds": 0.0},
+        "runner_first_pass_rate": 0.0,
+        "misroutes": 0,
+        "observer_false_report_rate": 0.0,
+        "rating_shares": {"-1": 0.0, "0": 0.0, "1": 0.0},
+        "unrated": 0,
     }
     recorder = Recorder()
     recorder.begin("turn-1")

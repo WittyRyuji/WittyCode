@@ -12,7 +12,14 @@ from collections.abc import Mapping
 from pathlib import PureWindowsPath
 from typing import Any
 
-from desktop.core.prompt.attachment import IMAGE, PDF, TEXT, Attachment, image_attachment, sniff_image
+from desktop.core.prompt.attachment import (
+    IMAGE,
+    PDF,
+    TEXT,
+    Attachment,
+    image_attachment,
+    sniff_image,
+)
 from desktop.core.context_envelope import strip as strip_context
 
 
@@ -81,7 +88,9 @@ def _picture(url: str, number: int) -> Attachment:
     return Attachment(kind=IMAGE, name=name)
 
 
-def user_message_parts(item: Mapping[str, Any] | None) -> tuple[str, list[Attachment], tuple[int, bool] | None]:
+def user_message_parts(
+    item: Mapping[str, Any] | None,
+) -> tuple[str, list[Attachment], tuple[int, bool] | None]:
     """A saved ``userMessage``: (what the user typed, attachments as chips/pictures, handoff mark)."""
     if not isinstance(item, Mapping):
         return "", [], None
@@ -97,7 +106,13 @@ def user_message_parts(item: Mapping[str, Any] | None) -> tuple[str, list[Attach
             head = _ATTACHMENT_HEAD.match(body)
             if head and texts:
                 media_type = head.group(2)
-                attachments.append(Attachment(kind=PDF if media_type == "application/pdf" else TEXT, name=head.group(1) or "文档", media_type=media_type))
+                attachments.append(
+                    Attachment(
+                        kind=PDF if media_type == "application/pdf" else TEXT,
+                        name=head.group(1) or "文档",
+                        media_type=media_type,
+                    )
+                )
                 continue
             texts.append(body)
         elif kind == "image":
@@ -106,7 +121,9 @@ def user_message_parts(item: Mapping[str, Any] | None) -> tuple[str, list[Attach
         elif kind == "localImage":
             pictures += 1
             path = _text(part.get("path"))
-            attachments.append(Attachment(kind=IMAGE, name=_name(path) or f"图片 {pictures}", path=path))
+            attachments.append(
+                Attachment(kind=IMAGE, name=_name(path) or f"图片 {pictures}", path=path)
+            )
     typed, handoff = split_handoff("\n".join(texts))
     return typed, attachments, handoff
 

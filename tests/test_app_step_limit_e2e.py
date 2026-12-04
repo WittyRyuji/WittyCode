@@ -1,4 +1,5 @@
 """The real settings UI saves a larger budget and updates an already running own-loop turn."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -13,7 +14,9 @@ from tests.ui_support import wait_for
 pytestmark = pytest.mark.ui
 
 
-def test_the_step_limit_can_be_saved_in_settings_and_raised_while_a_turn_runs(tmp_path: Path) -> None:
+def test_the_step_limit_can_be_saved_in_settings_and_raised_while_a_turn_runs(
+    tmp_path: Path,
+) -> None:
     async def scenario() -> None:
         rig = await open_rig(tmp_path)
         try:
@@ -41,12 +44,16 @@ def test_the_step_limit_can_be_saved_in_settings_and_raised_while_a_turn_runs(tm
             assert await rig.js("document.querySelector('.step-limit-setting .btn').disabled")
             assert rig.core.settings.max_steps == 80
             await type_limit("240")
-            assert rig.core.settings.max_steps == 80, "typing a prefix must not change a running turn's budget"
+            assert rig.core.settings.max_steps == 80, (
+                "typing a prefix must not change a running turn's budget"
+            )
             await rig.click(".step-limit-setting .btn")
             await wait_for(lambda: rig.core.settings.max_steps == 240)
             await rig.press("Escape")
             await settings()
-            assert await rig.js("document.querySelector('.step-limit-setting input').value") == "240"
+            assert (
+                await rig.js("document.querySelector('.step-limit-setting input').value") == "240"
+            )
             await save_limit(1)
             await rig.press("Escape")
             model.next(call("list_dir", {"directory_path": str(rig.project)}))

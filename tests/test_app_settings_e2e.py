@@ -34,9 +34,13 @@ def test_notification_controls_are_last_show_paths_and_select_reset_preview_and_
             await rig.press(",", modifiers=2)
             await rig.click_text(".snav", "会话")
             await rig.wait_for(".sound-setting", 3)
-            assert await rig.js("document.querySelector('.settings-scroll').lastElementChild.classList.contains('sound-settings')")
+            assert await rig.js(
+                "document.querySelector('.settings-scroll').lastElementChild.classList.contains('sound-settings')"
+            )
             for kind in sounds.KINDS:
-                assert await rig.js(f"document.querySelector('#sound-{kind}').value") == sounds.sound_path(kind)
+                assert await rig.js(
+                    f"document.querySelector('#sound-{kind}').value"
+                ) == sounds.sound_path(kind)
             assert await rig.count('.sound-settings [role="switch"]') == 1
             await rig.click('[aria-label="选择问题提示音"]')
             await wait_for(lambda: rig.core.settings.sound_question == str(custom))
@@ -44,16 +48,27 @@ def test_notification_controls_are_last_show_paths_and_select_reset_preview_and_
             await wait_for(lambda: played == [str(custom)])
             await rig.click('[aria-label="提示音总开关"]')
             await wait_for(lambda: not rig.core.settings.sound_enabled)
-            assert await rig.js("[...document.querySelectorAll('.sound-setting button')].filter(b => b.textContent === '试听').every(b => b.disabled)")
-            assert await rig.js("document.querySelector('#sound-question').value") == str(custom), "muting never hides the chosen paths"
+            assert await rig.js(
+                "[...document.querySelectorAll('.sound-setting button')].filter(b => b.textContent === '试听').every(b => b.disabled)"
+            )
+            assert await rig.js("document.querySelector('#sound-question').value") == str(custom), (
+                "muting never hides the chosen paths"
+            )
             await rig.click('[aria-label="恢复默认问题提示音"]')
             await wait_for(lambda: rig.core.settings.sound_question == "")
-            assert await rig.js("document.querySelector('#sound-question').value") == sounds.sound_path("question")
+            assert await rig.js(
+                "document.querySelector('#sound-question').value"
+            ) == sounds.sound_path("question")
             await rig.reload()
             await rig.wait_for(".boot", 0)
             await rig.press(",", modifiers=2)
             await rig.click_text(".snav", "会话")
-            assert await rig.js("document.querySelector('[aria-label=\"提示音总开关\"]').getAttribute('aria-checked')") == "false"
+            assert (
+                await rig.js(
+                    "document.querySelector('[aria-label=\"提示音总开关\"]').getAttribute('aria-checked')"
+                )
+                == "false"
+            )
             assert played == [str(custom)], "reloading does not replay sounds"
         finally:
             await rig.finish()
@@ -71,7 +86,9 @@ def test_reconnect_settings_save_and_control_the_next_conversation_turn(tmp_path
             interval, limit = ('input[aria-label="重连间隔"]', 'input[aria-label="重连上限"]')
             assert await rig.js(f"document.querySelector({json.dumps(interval)}).value") == "30"
             assert await rig.js(f"document.querySelector({json.dumps(limit)}).value") == "5"
-            await rig.js("document.querySelector('.reconnect-settings').scrollIntoView({block: 'center'})")
+            await rig.js(
+                "document.querySelector('.reconnect-settings').scrollIntoView({block: 'center'})"
+            )
             if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
                 await rig.shot(".reconnect-settings", Path(evidence) / "reconnect-settings.png")
 
@@ -98,7 +115,9 @@ def test_reconnect_settings_save_and_control_the_next_conversation_turn(tmp_path
 
 
 @pytest.mark.parametrize("theme,size", [("light", (1320, 860)), ("dark", (900, 600))])
-def test_program_forms_align_in_auto_and_custom_modes_and_api_provider_is_last(tmp_path, theme, size):
+def test_program_forms_align_in_auto_and_custom_modes_and_api_provider_is_last(
+    tmp_path, theme, size
+):
     async def scenario():
         rig = await open_rig(tmp_path, size=size)
         try:
@@ -106,7 +125,12 @@ def test_program_forms_align_in_auto_and_custom_modes_and_api_provider_is_last(t
             await rig.press(",", modifiers=2)
             await rig.click_text(".snav", "账号与模型")
             await rig.wait_for(".factory-card")
-            assert await rig.texts(".providers > .pcard h4") == ["ChatGPT Plan", "Devin 账号", "Factory CLI（可选）", "API Provider"]
+            assert await rig.texts(".providers > .pcard h4") == [
+                "ChatGPT Plan",
+                "Devin 账号",
+                "Factory CLI（可选）",
+                "API Provider",
+            ]
             await rig.click_text(".snav", "外部程序")
             await rig.wait_for(".program-path")
             geometry = """(() => {
@@ -122,14 +146,19 @@ def test_program_forms_align_in_auto_and_custom_modes_and_api_provider_is_last(t
             assert abs(labels[0]["left"] - labels[1]["left"]) < 1
             assert abs(pathboxes[0]["left"] - pathboxes[1]["left"]) < 1
             assert abs(pathboxes[0]["width"] - pathboxes[1]["width"]) < 1
-            assert all(abs(label["left"] - pathbox["left"]) < 1 for label, pathbox in zip(labels, pathboxes))
+            assert all(
+                abs(label["left"] - pathbox["left"]) < 1
+                for label, pathbox in zip(labels, pathboxes)
+            )
             await rig.click(".devin-program .segc button", 1)
             await rig.wait_for('.devin-program input[aria-label="Devin 命令行 路径"]')
             await rig.click('.devin-program input[aria-label="Devin 命令行 路径"]')
             await rig.type("C:\\Apps\\Devin\\devin.exe")
             await rig.press("Enter")
             await wait_for(lambda: rig.core.settings.devin_path == "C:\\Apps\\Devin\\devin.exe")
-            assert await rig.js("(() => { const a=document.querySelector('.devin-program .pathbox').getBoundingClientRect(), b=document.querySelector('.devin-program input').getBoundingClientRect(); return Math.abs(a.left-b.left)<1 && Math.abs(a.width-b.width)<1 && document.querySelector('.settings-scroll').scrollWidth<=document.querySelector('.settings-scroll').clientWidth; })()")
+            assert await rig.js(
+                "(() => { const a=document.querySelector('.devin-program .pathbox').getBoundingClientRect(), b=document.querySelector('.devin-program input').getBoundingClientRect(); return Math.abs(a.left-b.left)<1 && Math.abs(a.width-b.width)<1 && document.querySelector('.settings-scroll').scrollWidth<=document.querySelector('.settings-scroll').clientWidth; })()"
+            )
         finally:
             await rig.finish()
 

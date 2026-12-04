@@ -31,8 +31,19 @@ def validate_url(url, *, loopback_http=False):
             raise ValueError()
     except ValueError as error:
         raise PluginError("服务地址或端口不合法。") from error
-    local = loopback_http and parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "::1", "localhost")
-    if parsed.scheme != "https" and not local or not parsed.hostname or parsed.username or parsed.password or parsed.fragment:
+    local = (
+        loopback_http
+        and parsed.scheme == "http"
+        and parsed.hostname in ("127.0.0.1", "::1", "localhost")
+    )
+    if (
+        parsed.scheme != "https"
+        and not local
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or parsed.fragment
+    ):
         raise PluginError("服务地址只接受 HTTPS 或本机回环 HTTP，不包含账号密码及片段。")
     return parsed
 
@@ -51,7 +62,9 @@ def _read_rpc_stream(response, ident, limit, timeout):
         if len(body) > limit:
             raise PluginError("服务返回内容超过安全大小限制。")
         if line in (b"\n", b"\r\n"):
-            data = b"\n".join(part[5:].lstrip() for part in event.splitlines() if part.startswith(b"data:"))
+            data = b"\n".join(
+                part[5:].lstrip() for part in event.splitlines() if part.startswith(b"data:")
+            )
             event.clear()
             if data:
                 try:
@@ -64,8 +77,21 @@ def _read_rpc_stream(response, ident, limit, timeout):
 
 
 class PluginHttp:
-    async def request(self, method, url, *, headers=None, form=None, json_body=None, limit=8_000_000, timeout=30, allow_loopback=False, rpc_id=None):
+    async def request(
+        self,
+        method,
+        url,
+        *,
+        headers=None,
+        form=None,
+        json_body=None,
+        limit=8_000_000,
+        timeout=30,
+        allow_loopback=False,
+        rpc_id=None,
+    ):
         validate_url(url, loopback_http=allow_loopback)
+
         def send():
             merged = {"User-Agent": "WittyCode", "Accept": "application/json", **(headers or {})}
             data = None
@@ -84,13 +110,24 @@ class PluginHttp:
                 raise PluginError("无法连接服务，请检查网络或代理。") from error
             try:
                 with response:
-                    streamed = rpc_id is not None and "text/event-stream" in response.headers.get("Content-Type", "")
-                    body = _read_rpc_stream(response, rpc_id, limit, timeout) if streamed else response.read(limit + 1)
+                    streamed = rpc_id is not None and "text/event-stream" in response.headers.get(
+                        "Content-Type", ""
+                    )
+                    body = (
+                        _read_rpc_stream(response, rpc_id, limit, timeout)
+                        if streamed
+                        else response.read(limit + 1)
+                    )
                     if len(body) > limit:
                         raise PluginError("服务返回内容超过安全大小限制。")
-                    return HttpResponse(response.status if hasattr(response, "status") else response.code, {k.lower(): v for k, v in response.headers.items()}, body)
+                    return HttpResponse(
+                        response.status if hasattr(response, "status") else response.code,
+                        {k.lower(): v for k, v in response.headers.items()},
+                        body,
+                    )
             except (OSError, http.client.HTTPException) as error:
                 raise PluginError("服务连接中断，请重试。") from error
+
         return await asyncio.to_thread(send)
 
 

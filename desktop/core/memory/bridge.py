@@ -26,7 +26,18 @@ from desktop.core.memory.learn import Learner
 from desktop.core.memory.proposals import Proposal, ProposalStore
 from desktop.core.memory.review import REVIEW_SIZE, ReviewItem, ReviewStore
 from desktop.core.memory.store import (
-    APP, KINDS, MAX_ACTIVE, MAX_TEXT, MAX_TITLE, SCOPES, Change, Entry, MemoryRejected, MemoryStore, agent, project_path,
+    APP,
+    KINDS,
+    MAX_ACTIVE,
+    MAX_TEXT,
+    MAX_TITLE,
+    SCOPES,
+    Change,
+    Entry,
+    MemoryRejected,
+    MemoryStore,
+    agent,
+    project_path,
 )
 
 MAX_RUNS = 600
@@ -58,7 +69,12 @@ def _ms(seconds: float) -> int:
 
 class MemoryBridge:
     def __init__(
-        self, launch: MemoryLaunch, *, row_id: Callable[[str, str], str], review_mode: bool = False, clock: Callable[[], float] = time.time
+        self,
+        launch: MemoryLaunch,
+        *,
+        row_id: Callable[[str, str], str],
+        review_mode: bool = False,
+        clock: Callable[[], float] = time.time,
     ) -> None:
         self.launch = launch
         self.row_id = row_id
@@ -103,7 +119,10 @@ class MemoryBridge:
         if isinstance(raw, Mapping):
             for run, entry in raw.items():
                 if isinstance(run, str) and isinstance(entry, Mapping):
-                    self.runs[run] = {key: str(entry.get(key) or "") for key in ("engine", "native", "title", "project")}
+                    self.runs[run] = {
+                        key: str(entry.get(key) or "")
+                        for key in ("engine", "native", "title", "project")
+                    }
 
     def note_run(self, run: str, engine: str, native: str, title: str, project: str) -> bool:
         """Remember that ``run`` is this conversation (``True``: it is news, ``flush_runs`` has something to write)."""
@@ -193,14 +212,46 @@ class MemoryBridge:
         engine = str(params.get("engine") or "") or None
         query = str(params.get("query") or "").strip()
         if query:
-            hits = self.store.search(query, project=None, scope="all", limit=LIST_LIMIT, status=status)
+            hits = self.store.search(
+                query, project=None, scope="all", limit=LIST_LIMIT, status=status
+            )
             entries = [hit.entry for hit in hits]
-            entries = [e for e in entries if (not scope or e.scope == scope) and (not kind or e.kind == kind) and (not project or (e.project and project_path(e.project) == project_path(project)))]
+            entries = [
+                e
+                for e in entries
+                if (not scope or e.scope == scope)
+                and (not kind or e.kind == kind)
+                and (
+                    not project or (e.project and project_path(e.project) == project_path(project))
+                )
+            ]
             if engine:
-                entries = [e for e in entries if (e.source.get("engine") if isinstance(e.source, Mapping) else APP if e.source == APP else "user") == engine]
+                entries = [
+                    e
+                    for e in entries
+                    if (
+                        e.source.get("engine")
+                        if isinstance(e.source, Mapping)
+                        else APP
+                        if e.source == APP
+                        else "user"
+                    )
+                    == engine
+                ]
         else:
-            entries = self.store.entries(scope=scope, project=project, kind=kind, engine=engine, status=status, limit=LIST_LIMIT)
-        return {"entries": [self.entry_json(entry) for entry in entries], "counts": self.store.counts(), **self.state()}
+            entries = self.store.entries(
+                scope=scope,
+                project=project,
+                kind=kind,
+                engine=engine,
+                status=status,
+                limit=LIST_LIMIT,
+            )
+        return {
+            "entries": [self.entry_json(entry) for entry in entries],
+            "counts": self.store.counts(),
+            **self.state(),
+        }
 
     def state(self) -> dict[str, Any]:
         """The newest change's number, how many changes by agents the user has not looked at yet, and how many suggestions
@@ -229,11 +280,16 @@ class MemoryBridge:
         since = since if isinstance(since, int) and not isinstance(since, bool) else 0
         agent_changes = [c for c in self.store.journal(since=since) if not c.by_user]
         agent_changes = [c for c in agent_changes if c.by != APP]
-        return {"changes": [self.change_json(c) for c in reversed(agent_changes[-RECENT_CHANGES:])], **self.state()}
+        return {
+            "changes": [self.change_json(c) for c in reversed(agent_changes[-RECENT_CHANGES:])],
+            **self.state(),
+        }
 
     def seen(self) -> int:
         try:
-            value = json.loads((self.root / "state.json").read_text(encoding="utf-8")).get("seen", 0)
+            value = json.loads((self.root / "state.json").read_text(encoding="utf-8")).get(
+                "seen", 0
+            )
         except (OSError, ValueError, AttributeError):
             return 0
         return value if isinstance(value, int) and not isinstance(value, bool) else 0
@@ -276,10 +332,16 @@ class MemoryBridge:
         return {"entry": self.entry_json(entry), **self.state()}
 
     def forget(self, params: Mapping[str, Any]) -> dict[str, Any]:
-        return {"entry": self.entry_json(self.store.forget(str(params.get("id") or ""), by="user")), **self.state()}
+        return {
+            "entry": self.entry_json(self.store.forget(str(params.get("id") or ""), by="user")),
+            **self.state(),
+        }
 
     def restore(self, params: Mapping[str, Any]) -> dict[str, Any]:
-        return {"entry": self.entry_json(self.store.restore(str(params.get("id") or ""), by="user")), **self.state()}
+        return {
+            "entry": self.entry_json(self.store.restore(str(params.get("id") or ""), by="user")),
+            **self.state(),
+        }
 
     def undo(self, params: Mapping[str, Any]) -> dict[str, Any]:
         seq = params.get("seq")
@@ -307,7 +369,10 @@ class MemoryBridge:
         }
 
     def suggestions(self, params: Mapping[str, Any]) -> dict[str, Any]:
-        return {"proposals": [self.proposal_json(p) for p in self.proposals.pending()], **self.state()}
+        return {
+            "proposals": [self.proposal_json(p) for p in self.proposals.pending()],
+            **self.state(),
+        }
 
     def accept(self, params: Mapping[str, Any]) -> dict[str, Any]:
         """Make a suggestion a note (the user may have changed its words, kind or scope first). It is written as the engine
@@ -315,8 +380,12 @@ class MemoryBridge:
         proposal_id = str(params.get("id") or "")
         news_before = self.state()["unseen"]
         edited = self.proposals.edited(
-            proposal_id, title=_optional(params, "title"), text=_optional(params, "text"), kind=_optional(params, "kind"),
-            scope=_optional(params, "scope"), tags=tuple(_tags(params["tags"]) or ()) if "tags" in params else None,
+            proposal_id,
+            title=_optional(params, "title"),
+            text=_optional(params, "text"),
+            kind=_optional(params, "kind"),
+            scope=_optional(params, "scope"),
+            tags=tuple(_tags(params["tags"]) or ()) if "tags" in params else None,
             project=_optional(params, "project"),
         )
         if edited is not None and edited.scope == "global":
@@ -325,12 +394,19 @@ class MemoryBridge:
             raise MemoryRejected("not_found", "That suggestion is gone.")
         try:
             entry = self.store.create(
-                title=edited.title, text=edited.text, scope=edited.scope, project=edited.project, kind=edited.kind, tags=edited.tags,
+                title=edited.title,
+                text=edited.text,
+                scope=edited.scope,
+                project=edited.project,
+                kind=edited.kind,
+                tags=edited.tags,
                 by=agent(edited.engine),
             )
         except MemoryRejected as rejected:
             if rejected.code == "duplicate":
-                self.proposals.settle(proposal_id)  # (it is there already: the suggestion has nothing left to do)
+                self.proposals.settle(
+                    proposal_id
+                )  # (it is there already: the suggestion has nothing left to do)
             raise
         self.proposals.settle(proposal_id)
         if news_before == 0:
@@ -388,10 +464,16 @@ class MemoryBridge:
         they are now."""
         size = params.get("size", REVIEW_SIZE)
         if isinstance(size, bool) or not isinstance(size, int) or not 1 <= size <= REVIEW_SIZE:
-            raise MemoryRejected("bad_request", f"size must be a whole number from 1 to {REVIEW_SIZE}.")
+            raise MemoryRejected(
+                "bad_request", f"size must be a whole number from 1 to {REVIEW_SIZE}."
+            )
         items = self.review.batch(self._clock(), size, store=self.store, learner=self.learner)
         state = self.review_state()
-        return {"items": [self.review_item_json(item) for item in items], "total": state["pending"], **state}
+        return {
+            "items": [self.review_item_json(item) for item in items],
+            "total": state["pending"],
+            **state,
+        }
 
     def review_apply(self, params: Mapping[str, Any]) -> dict[str, Any]:
         """The user's word on a review: ``keep`` and ``drop`` (note ids), ``edits`` (``{id: {title?, text?, kind?, scope?,
@@ -400,7 +482,9 @@ class MemoryBridge:
         keep, drop, edits = _ids(params, "keep"), _ids(params, "drop"), _edits(params.get("edits"))
         if set(keep) & set(drop):
             raise MemoryRejected("bad_request", "A note cannot be kept and dropped at once.")
-        done = self.review.apply(keep, drop, edits, store=self.store, learner=self.learner, by="user", now=self._clock())
+        done = self.review.apply(
+            keep, drop, edits, store=self.store, learner=self.learner, by="user", now=self._clock()
+        )
         return {
             "kept": done["kept"],
             "dropped": done["dropped"],
@@ -447,7 +531,9 @@ def _edits(value: Any) -> dict[str, dict[str, Any]]:
         for key, field in change.items():
             if key not in _EDITABLE:
                 raise MemoryRejected("bad_request", f"{key!r} cannot be changed in a review.")
-            if key == "tags" and not (isinstance(field, list) and all(isinstance(tag, str) for tag in field)):
+            if key == "tags" and not (
+                isinstance(field, list) and all(isinstance(tag, str) for tag in field)
+            ):
                 raise MemoryRejected("bad_request", "tags must be a list of words.")
             if key != "tags" and not isinstance(field, str):
                 raise MemoryRejected("bad_request", f"{key} must be text.")

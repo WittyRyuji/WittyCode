@@ -49,7 +49,16 @@ from desktop.core.transcript import is_hidden_message
 FULL_SCAN = 8 * 1024 * 1024
 HEAD = 1024 * 1024
 TAIL = 1024 * 1024
-INSTRUCTION_NAMES = ("AGENTS.md", "agents.md", "Agents.md", "CLAUDE.md", "Claude.md", "DESIGN.md", "Design.md", "design.md")
+INSTRUCTION_NAMES = (
+    "AGENTS.md",
+    "agents.md",
+    "Agents.md",
+    "CLAUDE.md",
+    "Claude.md",
+    "DESIGN.md",
+    "Design.md",
+    "design.md",
+)
 
 
 def _typed(content: Any) -> str:
@@ -57,7 +66,11 @@ def _typed(content: Any) -> str:
         return strip_context(content)
     if not isinstance(content, list):
         return ""
-    texts = [as_text(block.get("text")) for block in content if isinstance(block, dict) and block.get("type") == "text"]
+    texts = [
+        as_text(block.get("text"))
+        for block in content
+        if isinstance(block, dict) and block.get("type") == "text"
+    ]
     return strip_context("".join(text for text in texts if not is_system_reminder(text)))
 
 
@@ -104,7 +117,9 @@ class _Reading:
                 if block.get("type") == "text":
                     self.builder.assistant(as_text(block.get("text")), at, key)
                 elif block.get("type") == "tool_use":
-                    self.builder.tool(as_text(block.get("name")), subject_of(block.get("input")), at, key)
+                    self.builder.tool(
+                        as_text(block.get("name")), subject_of(block.get("input")), at, key
+                    )
 
 
 class FactorySource:
@@ -141,7 +156,16 @@ class FactorySource:
                 text = read_text(path, self.report)
                 if text is not None:
                     tags = ("design",) if name.lower() == "design.md" else ("AGENTS.md",)
-                    out.extend(split_markdown(text, app=self.app, origin_file=str(path), scope="global", base_tags=tags, report=self.report))
+                    out.extend(
+                        split_markdown(
+                            text,
+                            app=self.app,
+                            origin_file=str(path),
+                            scope="global",
+                            base_tags=tags,
+                            report=self.report,
+                        )
+                    )
         return tidy(out)
 
     def _files(self) -> list[Path]:
@@ -186,7 +210,9 @@ class FactorySource:
             key=session_key(self.app, native),
             app=self.app,
             native_id=native,
-            title=first_words(reading.title) or (first_words(first.text) if first is not None else "") or "Droid 会话",
+            title=first_words(reading.title)
+            or (first_words(first.text) if first is not None else "")
+            or "Droid 会话",
             project=reading.cwd,
             started=reading.first or mtime(path),
             updated=max(reading.last, mtime(path)) if reading.last else mtime(path),

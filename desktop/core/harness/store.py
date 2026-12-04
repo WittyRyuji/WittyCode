@@ -154,15 +154,31 @@ def diff_from_json(raw: Any) -> FileDiff | None:
     if not isinstance(raw, Mapping):
         return None
     try:
-        lines = tuple(DiffLine(kind, text, old, new) for kind, text, old, new in raw.get("lines") or ())
-        return FileDiff(str(raw.get("path") or ""), lines, int(raw.get("added") or 0), int(raw.get("removed") or 0), int(raw.get("truncated") or 0), bool(raw.get("new")))
+        lines = tuple(
+            DiffLine(kind, text, old, new) for kind, text, old, new in raw.get("lines") or ()
+        )
+        return FileDiff(
+            str(raw.get("path") or ""),
+            lines,
+            int(raw.get("added") or 0),
+            int(raw.get("removed") or 0),
+            int(raw.get("truncated") or 0),
+            bool(raw.get("new")),
+        )
     except (TypeError, ValueError):
         return None
 
 
 def _turn_json(turn: SavedTurn) -> dict[str, Any]:
-    data = {"start": turn.start, "at": turn.at, "finished": turn.finished, "status": turn.status,
-            "error": turn.error, "model": turn.model, "note": turn.note}
+    data = {
+        "start": turn.start,
+        "at": turn.at,
+        "finished": turn.finished,
+        "status": turn.status,
+        "error": turn.error,
+        "model": turn.model,
+        "note": turn.note,
+    }
     if turn.opening:
         data["opening"] = turn.opening
     if turn.dispatches:
@@ -184,31 +200,49 @@ def _turn_json(turn: SavedTurn) -> dict[str, Any]:
 
 def _turn_from(raw: Mapping[str, Any]) -> SavedTurn:
     opening, dispatches = raw.get("opening"), raw.get("dispatches")
-    labels = (label for label in dispatches if isinstance(label, str) and label.strip()) if isinstance(dispatches, list) else ()
-    task, kind, source = raw.get('fusionTask'), raw.get('fusionKind'), raw.get('fusionResumeSource')
-    bound = isinstance(task, str) and _ID.fullmatch(task) and kind in ('simple', 'complex')
-    return SavedTurn(int(raw["start"]), float(raw["at"]), raw.get("finished"), str(raw.get("status") or "done"),
-                     str(raw.get("error") or ""), str(raw.get("model") or ""), str(raw.get("note") or ""),
-                     opening=opening if isinstance(opening, str) else "", dispatches=list(dict.fromkeys(labels)),
-                     fusion_plan=str(raw.get('fusionPlan') or ''), fusion_outcome=str(raw.get('fusionOutcome') or ''),
-                     fusion_recovery=raw.get('fusionRecovery') is True, fusion_resumed=raw.get('fusionResumed') is True,
-                     fusion_task=task if bound else '', fusion_kind=kind if bound else '',
-                     fusion_resume_source=source if bound and source in ('manual', 'automatic') else '')
+    labels = (
+        (label for label in dispatches if isinstance(label, str) and label.strip())
+        if isinstance(dispatches, list)
+        else ()
+    )
+    task, kind, source = raw.get("fusionTask"), raw.get("fusionKind"), raw.get("fusionResumeSource")
+    bound = isinstance(task, str) and _ID.fullmatch(task) and kind in ("simple", "complex")
+    return SavedTurn(
+        int(raw["start"]),
+        float(raw["at"]),
+        raw.get("finished"),
+        str(raw.get("status") or "done"),
+        str(raw.get("error") or ""),
+        str(raw.get("model") or ""),
+        str(raw.get("note") or ""),
+        opening=opening if isinstance(opening, str) else "",
+        dispatches=list(dict.fromkeys(labels)),
+        fusion_plan=str(raw.get("fusionPlan") or ""),
+        fusion_outcome=str(raw.get("fusionOutcome") or ""),
+        fusion_recovery=raw.get("fusionRecovery") is True,
+        fusion_resumed=raw.get("fusionResumed") is True,
+        fusion_task=task if bound else "",
+        fusion_kind=kind if bound else "",
+        fusion_resume_source=source if bound and source in ("manual", "automatic") else "",
+    )
 
 
 def _session_json(session: SavedSession) -> dict[str, Any]:
     from desktop.core.harness.outputs import RETAIN_CHARS, hint
     from desktop.core.harness.command_call import clip_output
+
     # Full results are immutable sidecars written once, not re-encoded at every checkpoint. Remove the reference
     # before clipping so it cannot displace the tail; leave room for clip_output's omission marker on later saves.
     def preview(item: dict[str, Any]) -> dict[str, Any]:
-        reference = item.get("wc_output_ref") if item.get("type") == "function_call_output" else None
+        reference = (
+            item.get("wc_output_ref") if item.get("type") == "function_call_output" else None
+        )
         if not reference:
             return item
         suffix = "\n" + hint(reference)
         text = str(item.get("output") or "")
         while text.endswith(suffix):
-            text = text[:-len(suffix)]
+            text = text[: -len(suffix)]
         if len(text) > RETAIN_CHARS + 64:
             text = clip_output(text, RETAIN_CHARS)
         return {**item, "output": text + suffix}
@@ -253,7 +287,11 @@ def _session_json(session: SavedSession) -> dict[str, Any]:
 
 def _compaction_from(raw: Any, count: int) -> dict[str, Any]:
     """The compaction of a file, or nothing when it is not one the model could be given (the whole log is read then)."""
-    if not isinstance(raw, Mapping) or not isinstance(raw.get("summary"), str) or not raw["summary"].strip():
+    if (
+        not isinstance(raw, Mapping)
+        or not isinstance(raw.get("summary"), str)
+        or not raw["summary"].strip()
+    ):
         return {}
     upto = raw.get("upto")
     if isinstance(upto, bool) or not isinstance(upto, int) or not 0 <= upto <= count:
@@ -263,11 +301,18 @@ def _compaction_from(raw: Any, count: int) -> dict[str, Any]:
 
 def _plan_from(raw: Any) -> dict[str, str]:
     from desktop.core.harness.planning import MAX_PLAN_CHARS
+
     if not isinstance(raw, Mapping):
         return {}
     ident, text, status = raw.get("id"), raw.get("text"), raw.get("status")
-    if (not isinstance(ident, str) or not _ID.fullmatch(ident) or not isinstance(text, str) or not text.strip()
-            or len(text) > MAX_PLAN_CHARS or status not in ("pending", "approved")):
+    if (
+        not isinstance(ident, str)
+        or not _ID.fullmatch(ident)
+        or not isinstance(text, str)
+        or not text.strip()
+        or len(text) > MAX_PLAN_CHARS
+        or status not in ("pending", "approved")
+    ):
         return {}
     result = {"id": ident, "text": text, "status": status}
     execution, warning = raw.get("execution"), raw.get("warning")
@@ -279,7 +324,11 @@ def _plan_from(raw: Any) -> dict[str, str]:
 
 
 def _session_from(raw: Any) -> SavedSession | None:
-    if not isinstance(raw, Mapping) or raw.get("version") != VERSION or not _ID.match(str(raw.get("id") or "")):
+    if (
+        not isinstance(raw, Mapping)
+        or raw.get("version") != VERSION
+        or not _ID.match(str(raw.get("id") or ""))
+    ):
         return None
     if "fusion" in raw and (not isinstance(raw["fusion"], Mapping) or not raw["fusion"]):
         return None  # Never silently reopen a damaged Fusion session as an ordinary conversation.
@@ -299,15 +348,45 @@ def _session_from(raw: Any) -> SavedSession | None:
             modified_at=float(raw.get("modified_at") or 0.0),
             items=items,
             turns=turns,
-            tools={str(k): dict(v) for k, v in (raw.get("tools") or {}).items() if isinstance(v, Mapping)},
-            usage={str(k): int(v) for k, v in (raw.get("usage") or {}).items() if isinstance(v, (int, float))},
-            prompt={key: value for key, value in raw.get("prompt", {}).items() if (
-                key in ("instructions", "current") and isinstance(value, str)
-                or key == "sections" and isinstance(value, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in value.items())
-                or key == "mcp" and isinstance(value, dict)
-            )} if isinstance(raw.get("prompt"), Mapping) else {},
-            requests=[dict(entry) for entry in raw.get("requests", [])[-128:] if isinstance(entry, Mapping)] if isinstance(raw.get("requests"), list) else [],
-            usage_models={str(k): dict(v) for k, v in raw.get("usage_models", {}).items() if isinstance(v, Mapping)} if isinstance(raw.get("usage_models"), Mapping) else {},
+            tools={
+                str(k): dict(v)
+                for k, v in (raw.get("tools") or {}).items()
+                if isinstance(v, Mapping)
+            },
+            usage={
+                str(k): int(v)
+                for k, v in (raw.get("usage") or {}).items()
+                if isinstance(v, (int, float))
+            },
+            prompt={
+                key: value
+                for key, value in raw.get("prompt", {}).items()
+                if (
+                    key in ("instructions", "current")
+                    and isinstance(value, str)
+                    or key == "sections"
+                    and isinstance(value, dict)
+                    and all(isinstance(k, str) and isinstance(v, str) for k, v in value.items())
+                    or key == "mcp"
+                    and isinstance(value, dict)
+                )
+            }
+            if isinstance(raw.get("prompt"), Mapping)
+            else {},
+            requests=[
+                dict(entry)
+                for entry in raw.get("requests", [])[-128:]
+                if isinstance(entry, Mapping)
+            ]
+            if isinstance(raw.get("requests"), list)
+            else [],
+            usage_models={
+                str(k): dict(v)
+                for k, v in raw.get("usage_models", {}).items()
+                if isinstance(v, Mapping)
+            }
+            if isinstance(raw.get("usage_models"), Mapping)
+            else {},
             goal=dict(raw["goal"]) if isinstance(raw.get("goal"), Mapping) else {},
             plan=_plan_from(raw.get("plan")),
             fusion=dict(raw["fusion"]) if isinstance(raw.get("fusion"), Mapping) else {},
@@ -331,7 +410,9 @@ def _is_user(item: Mapping[str, Any]) -> bool:
     return item.get("type") == "message" and item.get("role") == "user"
 
 
-def _pair(items: list[dict[str, Any]], missing: str = LOST) -> tuple[list[dict[str, Any]], list[int]] | None:
+def _pair(
+    items: list[dict[str, Any]], missing: str = LOST
+) -> tuple[list[dict[str, Any]], list[int]] | None:
     """``None`` when every ``function_call`` already has exactly one ``function_call_output`` after it. Else the items with
     that made true, and ``position[i]``: where item ``i`` went (where what followed it went, when it was left out).
 
@@ -396,7 +477,9 @@ def pair_calls(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return items if paired is None else paired[0]
 
 
-def _remapped(session: SavedSession, items: list[dict[str, Any]], position: list[int], *, copy: bool) -> tuple[list[SavedTurn], dict[str, Any]]:
+def _remapped(
+    session: SavedSession, items: list[dict[str, Any]], position: list[int], *, copy: bool
+) -> tuple[list[SavedTurn], dict[str, Any]]:
     """The turns and the compaction of ``session`` for ``items``, the paired version of its items: every index that
     pointed into the old list (where a turn begins, where the summary stops) is moved to where that item went. The turns
     are changed where they are, or copied (``copy``)."""
@@ -463,7 +546,12 @@ def recover(session: SavedSession) -> bool:
         upto = int(session.compaction.get("upto") or 0)
         mended = mend_boundary(session.items, upto)
         if mended != upto:
-            log.warning("the summary of the conversation %s stopped inside a step (at %d); moved to %d", session.id, upto, mended)
+            log.warning(
+                "the summary of the conversation %s stopped inside a step (at %d); moved to %d",
+                session.id,
+                upto,
+                mended,
+            )
             session.compaction = {**session.compaction, "upto": mended}
             changed = True
     for number, turn in enumerate(session.turns):
@@ -471,17 +559,24 @@ def recover(session: SavedSession) -> bool:
             continue
         following = session.turns[number + 1] if number + 1 < len(session.turns) else None
         end = following.start if following is not None else len(session.items)
-        unknown = sum(1 for item in session.items[turn.start : end] if item.get("type") == "function_call_output" and item.get("output") == LOST)
+        unknown = sum(
+            1
+            for item in session.items[turn.start : end]
+            if item.get("type") == "function_call_output" and item.get("output") == LOST
+        )
         turn.status = "interrupted"
         turn.finished = max(turn.at, following.at if following is not None else session.modified_at)
         turn.note = CUT_OFF_UNKNOWN.format(count=unknown) if unknown else CUT_OFF
         if turn.fusion_plan:
-            turn.fusion_outcome = 'unverified'
+            turn.fusion_outcome = "unverified"
             turn.fusion_recovery = True
-            turn.note += '\nFusion：原任务尚未验收。已保留检查点；先核对未取得结果的动作，不自动重放。'
+            turn.note += (
+                "\nFusion：原任务尚未验收。已保留检查点；先核对未取得结果的动作，不自动重放。"
+            )
             for item in session.items[turn.start : end]:
-                if item.get('type') == 'message' and item.get('role') == 'assistant':
+                if item.get("type") == "message" and item.get("role") == "assistant":
                     from desktop.core.fusion.candidate import CANDIDATE
+
                     item.pop(CANDIDATE, None)
         changed = True
     return changed
@@ -507,7 +602,9 @@ def _write(path: Path, data: Any) -> None:
 class SessionStore:
     def __init__(self, root: str | os.PathLike[str]) -> None:
         self.root = Path(root)
-        self._index_lock = RLock()  # All in-process writes/rebuilds of this index are one read-modify-write operation.
+        self._index_lock = (
+            RLock()
+        )  # All in-process writes/rebuilds of this index are one read-modify-write operation.
 
     def _path(self, session_id: str) -> Path:
         if not _ID.match(session_id):
@@ -516,6 +613,7 @@ class SessionStore:
 
     def outputs(self, session_id: str):
         from desktop.core.harness.outputs import OutputStore
+
         self._path(session_id)
         return OutputStore(self.root / "outputs" / session_id)
 
@@ -531,7 +629,9 @@ class SessionStore:
             _try_lock(handle)
         except OSError:
             handle.close()
-            raise OSError("这个会话正在另一个窗口中打开；请先关闭那个窗口里的会话，再重试。") from None
+            raise OSError(
+                "这个会话正在另一个窗口中打开；请先关闭那个窗口里的会话，再重试。"
+            ) from None
         return handle
 
     @staticmethod
@@ -568,9 +668,15 @@ class SessionStore:
         """
         with self._index_lock:
             saved = self.load(session_id)
-            if (saved is None or saved.origin.get(FIRST_PROMPT) is not True or len(saved.turns) != 1
-                    or saved.turns[0].status != "running" or saved.turns[0].start != 0
-                    or len(saved.items) != 1 or saved.items[0].get("role") != "user"):
+            if (
+                saved is None
+                or saved.origin.get(FIRST_PROMPT) is not True
+                or len(saved.turns) != 1
+                or saved.turns[0].status != "running"
+                or saved.turns[0].start != 0
+                or len(saved.items) != 1
+                or saved.items[0].get("role") != "user"
+            ):
                 return
             index = self._index()  # take the existing index before unlinking, so it need not be rebuilt for this removal
             self._path(session_id).unlink()
@@ -585,6 +691,7 @@ class SessionStore:
                 pass
             if not self._path(session_id).exists():
                 from desktop.core.harness.tools import ToolError
+
                 try:
                     self.outputs(session_id).delete()
                 except (OSError, ToolError):
@@ -604,8 +711,13 @@ class SessionStore:
                 continue
             rows.append(
                 SavedRow(
-                    session_id, str(raw.get("project") or ""), str(raw.get("title") or ""), float(raw.get("modified_at") or 0.0),
-                    int(raw.get("messages") or 0), str(raw.get("model") or ""), float(raw.get("created_at") or 0.0),
+                    session_id,
+                    str(raw.get("project") or ""),
+                    str(raw.get("title") or ""),
+                    float(raw.get("modified_at") or 0.0),
+                    int(raw.get("messages") or 0),
+                    str(raw.get("model") or ""),
+                    float(raw.get("created_at") or 0.0),
                     fusion=raw.get("fusion") is True,
                 )
             )
@@ -616,7 +728,14 @@ class SessionStore:
 
     @staticmethod
     def _row_json(session: SavedSession) -> dict[str, Any]:
-        row = {"project": session.project, "title": session.title, "created_at": session.created_at, "modified_at": session.modified_at, "messages": session.messages, "model": session.model}
+        row = {
+            "project": session.project,
+            "title": session.title,
+            "created_at": session.created_at,
+            "modified_at": session.modified_at,
+            "messages": session.messages,
+            "model": session.model,
+        }
         row["fusion"] = bool(session.fusion) and session.fusion.get("enabled", True) is True
         if session.origin.get("app") == "fusion":
             row["fusion_expert"] = True
@@ -626,7 +745,11 @@ class SessionStore:
         path = self.root / INDEX
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
-            index = raw.get("sessions") if isinstance(raw, Mapping) and raw.get("version") == VERSION else None
+            index = (
+                raw.get("sessions")
+                if isinstance(raw, Mapping) and raw.get("version") == VERSION
+                else None
+            )
             if isinstance(index, dict) and self._consistent(index):
                 return {str(k): dict(v) for k, v in index.items() if isinstance(v, Mapping)}
         except (OSError, ValueError):
@@ -634,7 +757,12 @@ class SessionStore:
         return self._rebuild()
 
     def _consistent(self, index: Mapping[str, Any]) -> bool:
-        if any(not isinstance(row, Mapping) or "created_at" not in row or not isinstance(row.get("fusion"), bool) for row in index.values()):
+        if any(
+            not isinstance(row, Mapping)
+            or "created_at" not in row
+            or not isinstance(row.get("fusion"), bool)
+            for row in index.values()
+        ):
             return False  # old indices lack creation times or the active Fusion flag; rebuild the cache once
         folder = self.root / SESSIONS
         try:

@@ -20,7 +20,7 @@ from typing import Any, Protocol
 
 from desktop.core.importers import zstd
 from desktop.core.memory.safety import find_secret
-from desktop.core.memory.store import MAX_TAG, MAX_TAGS, MAX_TEXT, MAX_TITLE
+from desktop.core.memory.store import MAX_TAG, MAX_TAGS, MAX_TEXT, MAX_TITLE  # noqa: F401 (re-exported)
 
 APPS = ("claude", "codex", "devin", "factory")
 LABELS = {"claude": "Claude Code", "codex": "Codex", "devin": "Devin", "factory": "Factory Droid"}
@@ -32,8 +32,18 @@ TEXT_FILE_LIMIT = 1024 * 1024
 """A memory file larger than this is not read (it is not a note file; a CLAUDE.md that size would not even load)."""
 
 __all__ = [
-    "APPS", "LABELS", "Builder", "ImportFailed", "MemoryCandidate", "Message", "Report", "SessionInfo", "Source", "session_key",
-    "saved_id", "text_digest",
+    "APPS",
+    "LABELS",
+    "Builder",
+    "ImportFailed",
+    "MemoryCandidate",
+    "Message",
+    "Report",
+    "SessionInfo",
+    "Source",
+    "session_key",
+    "saved_id",
+    "text_digest",
 ]
 
 
@@ -188,7 +198,22 @@ def tool_line(name: str, subject: str = "") -> str:
     return f"{TOOL_PREFIX} {one_line(name, 60) or '?'}" + (f" {subject}" if subject else "")
 
 
-_SUBJECT_KEYS = ("file_path", "filePath", "notebook_path", "command", "cmd", "pattern", "query", "url", "path", "description", "prompt", "message", "task_name", "name")
+_SUBJECT_KEYS = (
+    "file_path",
+    "filePath",
+    "notebook_path",
+    "command",
+    "cmd",
+    "pattern",
+    "query",
+    "url",
+    "path",
+    "description",
+    "prompt",
+    "message",
+    "task_name",
+    "name",
+)
 
 
 def subject_of(arguments: Any) -> str:
@@ -276,7 +301,10 @@ class Builder:
 # ---------------------------------------------------------------------------------------------- time
 
 
-_ISO = re.compile(r"^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:[.,](\d+))?)?\s*(Z|[+-]\d{2}:?\d{2})?$", re.IGNORECASE)
+_ISO = re.compile(
+    r"^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:[.,](\d+))?)?\s*(Z|[+-]\d{2}:?\d{2})?$",
+    re.IGNORECASE,
+)
 
 
 def parse_time(value: Any) -> float | None:
@@ -302,7 +330,15 @@ def parse_time(value: Any) -> float | None:
         digits = zone[1:].replace(":", "")
         offset = sign * _dt.timedelta(hours=int(digits[:2]), minutes=int(digits[2:4] or 0))
     try:
-        moment = _dt.datetime(int(year), int(month), int(day), int(hour), int(minute), int(second or 0), int((fraction or "0")[:6].ljust(6, "0")))
+        moment = _dt.datetime(
+            int(year),
+            int(month),
+            int(day),
+            int(hour),
+            int(minute),
+            int(second or 0),
+            int((fraction or "0")[:6].ljust(6, "0")),
+        )
         return (moment.replace(tzinfo=_dt.timezone.utc) - offset).timestamp()
     except (ValueError, OverflowError):
         return None
@@ -383,7 +419,9 @@ def tail_lines(path: Path, size: int) -> list[bytes]:
     return [part.rstrip(b"\r") for part in parts if part.strip()]
 
 
-def records(raw_lines: Iterator[bytes] | list[bytes], report: Report | None) -> Iterator[dict[str, Any]]:
+def records(
+    raw_lines: Iterator[bytes] | list[bytes], report: Report | None
+) -> Iterator[dict[str, Any]]:
     """The lines that are JSON objects; the others are counted in ``report.bad_records``."""
     for line in raw_lines:
         try:

@@ -16,7 +16,10 @@ class DevinNotFoundError(DevinError):
     """No usable Devin command line was found."""
 
     def __init__(self, message: str = "") -> None:
-        super().__init__(message or "找不到 Devin 命令行：请安装 Devin 桌面版或 Devin CLI，或在设置里指定 devin 的路径。")
+        super().__init__(
+            message
+            or "找不到 Devin 命令行：请安装 Devin 桌面版或 Devin CLI，或在设置里指定 devin 的路径。"
+        )
 
 
 class DevinSignedOutError(DevinError):

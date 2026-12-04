@@ -59,9 +59,19 @@ class Proposal:
 
     def to_json(self) -> dict[str, Any]:
         return {
-            "id": self.id, "title": self.title, "text": self.text, "scope": self.scope, "project": self.project, "kind": self.kind,
-            "tags": list(self.tags), "engine": self.engine, "conversation": self.conversation, "row": self.row, "why": self.why,
-            "at": self.at, "digest": self.digest,
+            "id": self.id,
+            "title": self.title,
+            "text": self.text,
+            "scope": self.scope,
+            "project": self.project,
+            "kind": self.kind,
+            "tags": list(self.tags),
+            "engine": self.engine,
+            "conversation": self.conversation,
+            "row": self.row,
+            "why": self.why,
+            "at": self.at,
+            "digest": self.digest,
         }
 
     @classmethod
@@ -72,9 +82,18 @@ class Proposal:
             if not title.strip() or not text.strip() or scope not in SCOPES or kind not in KINDS:
                 return None
             return cls(
-                id=str(raw["id"]), title=title, text=text, scope=scope, project=str(raw.get("project", "")), kind=kind,
-                tags=tuple(str(t) for t in raw.get("tags") or ()), engine=str(raw.get("engine", "")), conversation=str(raw.get("conversation", "")),
-                row=str(raw.get("row", "")), why=str(raw.get("why", "")), at=float(raw.get("at", 0)),
+                id=str(raw["id"]),
+                title=title,
+                text=text,
+                scope=scope,
+                project=str(raw.get("project", "")),
+                kind=kind,
+                tags=tuple(str(t) for t in raw.get("tags") or ()),
+                engine=str(raw.get("engine", "")),
+                conversation=str(raw.get("conversation", "")),
+                row=str(raw.get("row", "")),
+                why=str(raw.get("why", "")),
+                at=float(raw.get("at", 0)),
                 digest=str(raw.get("digest") or digest_of(title, text)),
             )
         except (KeyError, TypeError, ValueError):
@@ -82,14 +101,35 @@ class Proposal:
 
 
 def make(
-    *, title: str, text: str, scope: str, project: str, kind: str, tags: Iterable[str], engine: str, conversation: str, row: str = "",
-    why: str = "", now: float | None = None,
+    *,
+    title: str,
+    text: str,
+    scope: str,
+    project: str,
+    kind: str,
+    tags: Iterable[str],
+    engine: str,
+    conversation: str,
+    row: str = "",
+    why: str = "",
+    now: float | None = None,
 ) -> Proposal:
     stamp = time.time() if now is None else now
     title, text = " ".join(title.split())[:MAX_TITLE], text.strip()[:MAX_TEXT]
     return Proposal(
-        f"p-{int(stamp)}-{secrets.token_hex(3)}", title, text, scope, project if scope == "project" else "", kind, tuple(tags), engine,
-        conversation, row, why.strip()[:120], stamp, digest_of(title, text),
+        f"p-{int(stamp)}-{secrets.token_hex(3)}",
+        title,
+        text,
+        scope,
+        project if scope == "project" else "",
+        kind,
+        tuple(tags),
+        engine,
+        conversation,
+        row,
+        why.strip()[:120],
+        stamp,
+        digest_of(title, text),
     )
 
 
@@ -107,7 +147,15 @@ class ProposalStore:
             return [], []
         if not isinstance(raw, Mapping):
             return [], []
-        pending = [p for p in (Proposal.from_json(item) for item in raw.get("pending") or () if isinstance(item, Mapping)) if p is not None]
+        pending = [
+            p
+            for p in (
+                Proposal.from_json(item)
+                for item in raw.get("pending") or ()
+                if isinstance(item, Mapping)
+            )
+            if p is not None
+        ]
         dismissed = [str(d) for d in raw.get("dismissed") or () if isinstance(d, str)]
         return pending, dismissed
 
@@ -147,7 +195,11 @@ class ProposalStore:
                 kept.append(item)
             if not kept:
                 return []
-            pending = (pending + kept)[-MAX_PENDING:] if len(pending) + len(kept) > MAX_PENDING else pending + kept
+            pending = (
+                (pending + kept)[-MAX_PENDING:]
+                if len(pending) + len(kept) > MAX_PENDING
+                else pending + kept
+            )
             self._write(pending, dismissed)
             return kept
 
@@ -156,7 +208,11 @@ class ProposalStore:
         found = self.get(proposal_id)
         if found is None:
             return None
-        allowed = {key: value for key, value in changes.items() if key in ("title", "text", "scope", "kind", "project", "tags") and value is not None}
+        allowed = {
+            key: value
+            for key, value in changes.items()
+            if key in ("title", "text", "scope", "kind", "project", "tags") and value is not None
+        }
         return replace(found, **allowed) if allowed else found
 
     def dismiss(self, proposal_id: str) -> bool:
@@ -166,7 +222,10 @@ class ProposalStore:
             found = next((p for p in pending if p.id == proposal_id), None)
             if found is None:
                 return False
-            self._write([p for p in pending if p.id != proposal_id], [*[d for d in dismissed if d != found.digest], found.digest])
+            self._write(
+                [p for p in pending if p.id != proposal_id],
+                [*[d for d in dismissed if d != found.digest], found.digest],
+            )
             return True
 
     def dismiss_all(self) -> int:

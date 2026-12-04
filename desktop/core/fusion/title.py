@@ -1,4 +1,5 @@
 """One optional, tool-free title request from the accepted prompt's main source."""
+
 from __future__ import annotations
 
 import asyncio
@@ -11,7 +12,16 @@ from typing import TYPE_CHECKING, Any
 
 from desktop.core import session_title
 from desktop.core.provider.openai.errors import ChatGPTError, RequestNotSent
-from desktop.core.provider.openai.responses import CallBegun, CallDone, Finished, Started, TextDelta, TextDone, build_request, user_message
+from desktop.core.provider.openai.responses import (
+    CallBegun,
+    CallDone,
+    Finished,
+    Started,
+    TextDelta,
+    TextDone,
+    build_request,
+    user_message,
+)
 from desktop.core.fusion.backends import GUARDED
 from desktop.core.fusion.summary import seat_stream
 from desktop.core.fusion.registry import FusionError
@@ -36,7 +46,9 @@ class _FactoryCredentialSnapshot:
         self.__value = value.encode()
 
     def __eq__(self, other: object) -> bool:
-        return isinstance(other, _FactoryCredentialSnapshot) and hmac.compare_digest(self.__value, other.__value)
+        return isinstance(other, _FactoryCredentialSnapshot) and hmac.compare_digest(
+            self.__value, other.__value
+        )
 
     def __reduce_ex__(self, protocol: int) -> Any:
         raise TypeError("Factory title credentials cannot be serialized.")
@@ -60,17 +72,34 @@ def source(controller: HarnessSession, model: str) -> Any:
     return manager.accounts.active_id()
 
 
-async def generate(controller: HarnessSession, question: str, model: str, account: Any,
-                   allowed: Callable[[], bool], *, draft: bool = False) -> str | None:
+async def generate(
+    controller: HarnessSession,
+    question: str,
+    model: str,
+    account: Any,
+    allowed: Callable[[], bool],
+    *,
+    draft: bool = False,
+) -> str | None:
     fusion = controller._fusion
     origin = controller.saved.origin
 
     def still_allowed() -> bool:
-        return (not controller._close_requested and controller._fusion is fusion and controller.model == model
-                and allowed() and source(controller, model) == account)
+        return (
+            not controller._close_requested
+            and controller._fusion is fusion
+            and controller.model == model
+            and allowed()
+            and source(controller, model) == account
+        )
 
-    if ((not draft and (fusion is None or not controller.history_ready or ATTEMPT in origin)) or not still_allowed()
-            or fusion is not None and fusion.registry.policy.max_tokens and (fusion._active or fusion._delegations)):
+    if (
+        (not draft and (fusion is None or not controller.history_ready or ATTEMPT in origin))
+        or not still_allowed()
+        or fusion is not None
+        and fusion.registry.policy.max_tokens
+        and (fusion._active or fusion._delegations)
+    ):
         return None
     instructions = session_title.FIRST_SYSTEM if draft else session_title.SYSTEM
     items = [user_message(session_title.prompt(question, first=draft))]
@@ -81,8 +110,14 @@ async def generate(controller: HarnessSession, question: str, model: str, accoun
         return
 
     native = model.startswith(GUARDED)
-    request = build_request(model=model, instructions=instructions, items=items, tools=[],
-                            reasoning=controller._summary_effort(), shape=controller.manager.shape)
+    request = build_request(
+        model=model,
+        instructions=instructions,
+        items=items,
+        tools=[],
+        reasoning=controller._summary_effort(),
+        shape=controller.manager.shape,
+    )
     stream = seat_stream(controller, model, before_prompt=still_allowed)
 
     if not draft:
@@ -116,7 +151,9 @@ async def generate(controller: HarnessSession, question: str, model: str, accoun
             title = session_title.clean(text, first=draft)
     except Exception as error:
         if isinstance(error, RequestNotSent):
-            requested = False  # A proven local preparation failure cannot have consumed model tokens.
+            requested = (
+                False  # A proven local preparation failure cannot have consumed model tokens.
+            )
         if draft and isinstance(error, ChatGPTError):
             raise
         log.info("Fusion title request did not complete: %s", type(error).__name__)
@@ -131,8 +168,16 @@ async def generate(controller: HarnessSession, question: str, model: str, accoun
                 if task is not None:
                     # The turn's measurement uses the session counter; exclude this independent request.
                     task.main.before = (task.main.before or Tokens()).plus(tokens)
-                controller._add_usage(usage, measures_context=False, counts_speed=False, model=model)
-            controller.saved.requests.append({"kind": "title", "model": model, "usage": tokens.to_json() if tokens is not None else None})
+                controller._add_usage(
+                    usage, measures_context=False, counts_speed=False, model=model
+                )
+            controller.saved.requests.append(
+                {
+                    "kind": "title",
+                    "model": model,
+                    "usage": tokens.to_json() if tokens is not None else None,
+                }
+            )
             del controller.saved.requests[:-MAX_RECORDS]
             if usage is None and fusion is not None:
                 fusion.registry.unmetered = fusion.registry.had_unknown = True

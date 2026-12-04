@@ -58,13 +58,20 @@ class Usage:
             _count(details_in.get("cached_tokens")) if isinstance(details_in, Mapping) else 0,
             _count(raw.get("output_tokens")),
             _count(details_out.get("reasoning_tokens")) if isinstance(details_out, Mapping) else 0,
-            _count(details_in["cache_write_tokens"]) if isinstance(details_in, Mapping) and "cache_write_tokens" in details_in else None,
+            _count(details_in["cache_write_tokens"])
+            if isinstance(details_in, Mapping) and "cache_write_tokens" in details_in
+            else None,
         )
 
     def tokens(self) -> Tokens:
         """The page's disjoint counters: ordinary input, output, cache write and cache read."""
         written = self.cache_write_tokens or 0
-        return Tokens(max(self.input_tokens - self.cached_tokens - written, 0), self.output_tokens, self.cache_write_tokens, self.cached_tokens)
+        return Tokens(
+            max(self.input_tokens - self.cached_tokens - written, 0),
+            self.output_tokens,
+            self.cache_write_tokens,
+            self.cached_tokens,
+        )
 
     @property
     def context(self) -> int:
@@ -73,7 +80,11 @@ class Usage:
 
 
 def _count(value: Any) -> int:
-    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else 0
+    return (
+        int(value)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
+        else 0
+    )
 
 
 # ---------------------------------------------------------------------- events
@@ -141,7 +152,17 @@ class Started:
     """The server acknowledged this request: a later stream failure must not resend it blindly."""
 
 
-Event = Started | TextDelta | TextDone | ReasoningDelta | ReasoningDone | CallBegun | CallDone | ItemDone | Finished
+Event = (
+    Started
+    | TextDelta
+    | TextDone
+    | ReasoningDelta
+    | ReasoningDone
+    | CallBegun
+    | CallDone
+    | ItemDone
+    | Finished
+)
 
 
 ToolEncoder = Callable[[Sequence[Mapping[str, Any]], Shape], list[dict[str, Any]]]
@@ -151,19 +172,33 @@ def declare_tools(tools: Sequence[Mapping[str, Any]], shape: Shape) -> list[dict
     """Encode the default neutral function declarations with the negotiated packing."""
 
     functions = [
-        {"type": "function", "name": tool["name"], "description": tool.get("description", ""),
-         "parameters": dict(tool.get("parameters") or {"type": "object", "properties": {}})}
+        {
+            "type": "function",
+            "name": tool["name"],
+            "description": tool.get("description", ""),
+            "parameters": dict(tool.get("parameters") or {"type": "object", "properties": {}}),
+        }
         for tool in tools
     ]
     if shape.flat_tools or not functions:
         return functions
-    return [{"type": "namespace", "name": "wittycode",
-             "description": "Tools for working in the user's project.", "tools": functions}]
+    return [
+        {
+            "type": "namespace",
+            "name": "wittycode",
+            "description": "Tools for working in the user's project.",
+            "tools": functions,
+        }
+    ]
 
 
 def developer_message(text: str) -> dict[str, Any]:
     """Reusable instructions as a leading developer message: cached like the rest of ``input`` on GPT-6.2+."""
-    return {"type": "message", "role": "developer", "content": [{"type": "input_text", "text": text}]}
+    return {
+        "type": "message",
+        "role": "developer",
+        "content": [{"type": "input_text", "text": text}],
+    }
 
 
 def build_request(
@@ -182,7 +217,11 @@ def build_request(
 
     request: dict[str, Any] = {"model": model}
     inputs = [dict(item) for item in items]
-    if shape.cache_developer_instructions and cache_developer is not None and cache_developer(model):
+    if (
+        shape.cache_developer_instructions
+        and cache_developer is not None
+        and cache_developer(model)
+    ):
         # GPT-6.2+ appends top-level instructions after the cacheable prefix. The Plan Responses endpoint
         # documents requests without that field, so omit it rather than sending an uncached placeholder.
         if instructions:
@@ -195,20 +234,26 @@ def build_request(
         request["tool_choice"] = "auto"
         request["parallel_tool_calls"] = shape.parallel_tool_calls
     options: dict[str, Any] = {}
-    if reasoning and reasoning != "off":  # ("off" is a choice of the menu, not a level the API knows)
+    if (
+        reasoning and reasoning != "off"
+    ):  # ("off" is a choice of the menu, not a level the API knows)
         options["effort"] = reasoning
     if shape.reasoning_summary:
         options["summary"] = shape.reasoning_summary
     if options:
         request["reasoning"] = options
     if reasoning == "off" and model.startswith("api:"):
-        request["wc_reasoning_effort"] = "off"  # internal only; API adapters must not lose an explicit disable
+        request["wc_reasoning_effort"] = (
+            "off"  # internal only; API adapters must not lose an explicit disable
+        )
     if shape.encrypted_reasoning:
         request["include"] = ["reasoning.encrypted_content"]
     if shape.cache_key and conversation:
         request["prompt_cache_key"] = conversation
     if shape.session_header and conversation:
-        request["wc_session"] = conversation  # internal only; the Plan transport sends it as a header
+        request["wc_session"] = (
+            conversation  # internal only; the Plan transport sends it as a header
+        )
     return request
 
 
@@ -218,7 +263,9 @@ def history_item(item: Mapping[str, Any]) -> dict[str, Any] | None:
     Unencrypted Responses reasoning cannot be replayed; adapter-local thoughts (including a signature with no visible
     text) remain available to their original provider. Transport cleanup belongs to ``for_responses``.
     """
-    if item.get("type") == "reasoning" and not any(item.get(key) for key in ("encrypted_content", "wc_reasoning", "wc_signature", "wc_data")):
+    if item.get("type") == "reasoning" and not any(
+        item.get(key) for key in ("encrypted_content", "wc_reasoning", "wc_signature", "wc_data")
+    ):
         return None
     return copy.deepcopy(dict(item)) if item.get("type") else None
 

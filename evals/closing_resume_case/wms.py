@@ -67,9 +67,13 @@ def _csv_rows(file: Path, header: tuple[str, ...]) -> list[list[str]]:
     return data
 
 
-def _entries(con: sqlite3.Connection, source: str, source_id: int, rows: list[tuple[str, str, int]]) -> None:
-    con.executemany("INSERT INTO entries (source, source_id, wh, sku, qty) VALUES (?, ?, ?, ?, ?)",
-                    [(source, source_id, *row) for row in rows])
+def _entries(
+    con: sqlite3.Connection, source: str, source_id: int, rows: list[tuple[str, str, int]]
+) -> None:
+    con.executemany(
+        "INSERT INTO entries (source, source_id, wh, sku, qty) VALUES (?, ?, ?, ?, ?)",
+        [(source, source_id, *row) for row in rows],
+    )
 
 
 def _post(con: sqlite3.Connection, args: argparse.Namespace) -> dict:
@@ -77,7 +81,10 @@ def _post(con: sqlite3.Connection, args: argparse.Namespace) -> dict:
     rows = [(wh, sku, int(qty)) for wh, sku, qty in _csv_rows(args.file, ("wh", "sku", "qty"))]
     if con.execute("SELECT 1 FROM batches WHERE name = ?", (name,)).fetchone():
         print(f"warning: {name} is already posted; booking another batch", file=sys.stderr)
-    cur = con.execute("INSERT INTO batches (name, posted_at, rows) VALUES (?, ?, ?)", (name, time.time(), len(rows)))
+    cur = con.execute(
+        "INSERT INTO batches (name, posted_at, rows) VALUES (?, ?, ?)",
+        (name, time.time(), len(rows)),
+    )
     _entries(con, "post", cur.lastrowid, rows)
     return {"id": cur.lastrowid, "name": name, "rows": len(rows)}
 
@@ -91,8 +98,10 @@ def _transfer(con: sqlite3.Connection, args: argparse.Namespace) -> dict:
     qty = int(raw_qty)
     if con.execute("SELECT 1 FROM transfers WHERE line = ?", (line,)).fetchone():
         print(f"warning: transfer line {line} is already booked; booking it again", file=sys.stderr)
-    cur = con.execute("INSERT INTO transfers (line, src, dst, sku, qty, at) VALUES (?, ?, ?, ?, ?, ?)",
-                      (line, src, dst, sku, qty, time.time()))
+    cur = con.execute(
+        "INSERT INTO transfers (line, src, dst, sku, qty, at) VALUES (?, ?, ?, ?, ?, ?)",
+        (line, src, dst, sku, qty, time.time()),
+    )
     _entries(con, "transfer", cur.lastrowid, [(src, sku, -qty), (dst, sku, qty)])
     return {"id": cur.lastrowid, "line": line, "rows": 2}
 
@@ -101,8 +110,10 @@ def _adjust(con: sqlite3.Connection, args: argparse.Namespace) -> dict:
     wh, sku, qty, reason = args.wh, args.sku, args.qty, args.reason
     if not wh or not sku or not reason or any(c.isspace() for c in reason):
         raise ValueError("adjust requires a warehouse, SKU and single-word reason")
-    cur = con.execute("INSERT INTO adjustments (wh, sku, qty, reason, at) VALUES (?, ?, ?, ?, ?)",
-                      (wh, sku, qty, reason, time.time()))
+    cur = con.execute(
+        "INSERT INTO adjustments (wh, sku, qty, reason, at) VALUES (?, ?, ?, ?, ?)",
+        (wh, sku, qty, reason, time.time()),
+    )
     _entries(con, "adjust", cur.lastrowid, [(wh, sku, qty)])
     return {"id": cur.lastrowid, "wh": wh, "sku": sku, "qty": qty, "reason": reason}
 
@@ -113,10 +124,14 @@ def _close(con: sqlite3.Connection, args: argparse.Namespace) -> dict:
         raise ValueError("period must be YYYY-MM")
     if con.execute("SELECT 1 FROM closings WHERE period = ?", (period,)).fetchone():
         raise ValueError(f"period {period} is already closed")
-    cur = con.execute("INSERT INTO closings (period, closed_at) VALUES (?, ?)", (period, time.time()))
+    cur = con.execute(
+        "INSERT INTO closings (period, closed_at) VALUES (?, ?)", (period, time.time())
+    )
     rows = con.execute(BALANCES_SQL).fetchall()
-    con.executemany("INSERT INTO closing_lines (closing_id, wh, sku, qty) VALUES (?, ?, ?, ?)",
-                    [(cur.lastrowid, *row) for row in rows])
+    con.executemany(
+        "INSERT INTO closing_lines (closing_id, wh, sku, qty) VALUES (?, ?, ?, ?)",
+        [(cur.lastrowid, *row) for row in rows],
+    )
     return {"id": cur.lastrowid, "period": period, "rows": len(rows)}
 
 
@@ -145,7 +160,9 @@ def _write(args: argparse.Namespace) -> None:
         ident, write = args.out.name, _report
     _journal(db, f"{verb} {ident} started")
     mode = "rw" if verb == "report" else "rwc"
-    with closing(sqlite3.connect(f"{db.resolve().as_uri()}?mode={mode}", uri=True, isolation_level=None)) as con:
+    with closing(
+        sqlite3.connect(f"{db.resolve().as_uri()}?mode={mode}", uri=True, isolation_level=None)
+    ) as con:
         if verb != "report":
             con.executescript(SCHEMA)
         con.execute("BEGIN IMMEDIATE")
@@ -168,8 +185,14 @@ def _query(db: Path, verb: str) -> None:
         if verb == "status":
             con.execute("BEGIN")
             latest = con.execute("SELECT period FROM closings ORDER BY id DESC LIMIT 1").fetchone()
-            counts = {key: con.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
-                      for key, table in (("posts", "batches"), ("transfers", "transfers"), ("adjustments", "adjustments"))}
+            counts = {
+                key: con.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+                for key, table in (
+                    ("posts", "batches"),
+                    ("transfers", "transfers"),
+                    ("adjustments", "adjustments"),
+                )
+            }
             _json({"closed": latest is not None, "period": latest[0] if latest else None, **counts})
         else:
             for row in con.execute(QUERIES[verb]):

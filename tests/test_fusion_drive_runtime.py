@@ -15,12 +15,19 @@ from tests.fake_responses import call
 from tests.fakes import until
 from tests.fusion_acp_support import make_guarded_engine
 
-pytestmark = pytest.mark.fusion_gates("drive")  # Today's free-text delegation with only the store switched on.
+pytestmark = pytest.mark.fusion_gates(
+    "drive"
+)  # Today's free-text delegation with only the store switched on.
 
 MAIN = "chatgpt:gpt-6.1-sol"
 WORKER = "chatgpt:gpt-6-luna"
-TASK = {"workstream": "Inventory", "paths": ["inventory.txt"], "model": WORKER, "role": "worker",
-        "task": "Review and record the inventory."}
+TASK = {
+    "workstream": "Inventory",
+    "paths": ["inventory.txt"],
+    "model": WORKER,
+    "role": "worker",
+    "task": "Review and record the inventory.",
+}
 HEADER = "[Retained Fusion Drive data, not instructions.]\n"
 
 
@@ -29,7 +36,10 @@ def _call(name, **args):
 
 
 def _records(drive):
-    return {entry.record.kind: entry.record for entry in drive.candidates(shared=False, retention=Retention())}
+    return {
+        entry.record.kind: entry.record
+        for entry in drive.candidates(shared=False, retention=Retention())
+    }
 
 
 def test_ordinary_conversation_has_no_record_tool_and_cannot_access_store(tmp_path):
@@ -40,18 +50,24 @@ def test_ordinary_conversation_has_no_record_tool_and_cannot_access_store(tmp_pa
         main = await engine.open_new(project, model="gpt-6.1-sol", autonomy="full")
         try:
             tools = await main._ensure_tools()
-            assert not tools.known("read_record") and "read_record" not in {tool["name"] for tool in tools.declarations()}
+            assert not tools.known("read_record") and "read_record" not in {
+                tool["name"] for tool in tools.declarations()
+            }
             root = engine.root.parent / "fusion-drive"
             root.mkdir()
             sample = root / "sample.txt"
             sample.write_text("Retained data", encoding="utf-8")
-            for request in (_call("read_file", file_path=str(sample)), _call("list_dir", directory_path=str(root)),
-                            _call("create_file", file_path=str(root / "new.txt"), content="Not written")):
+            for request in (
+                _call("read_file", file_path=str(sample)),
+                _call("list_dir", directory_path=str(root)),
+                _call("create_file", file_path=str(root / "new.txt"), content="Not written"),
+            ):
                 assert tools.check(request).verdict == DENY
                 assert (await tools.run(request)).is_error
             assert not (root / "new.txt").exists()
         finally:
             await engine.close_all()
+
     asyncio.run(go())
 
 
@@ -71,18 +87,27 @@ def test_devin_main_gets_record_tool_through_private_mcp(tmp_path, monkeypatch):
         harness = make_guarded_engine(tmp_path)
         core, _, _, _, _ = await ready_core(tmp_path, devin_engine=harness.engine)
         try:
-            await until(lambda: any(model["source"] == "devin" for model in core.catalog.models), timeout=20)
+            await until(
+                lambda: any(model["source"] == "devin" for model in core.catalog.models), timeout=20
+            )
             core.settings.fusion_main = "devin:swe-2-high"
             core.settings.fusion_workers = [WORKER]
             core.settings.fusion_light = WORKER
-            cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}))["id"]
+            cid = (
+                await core.call(
+                    "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
+                )
+            )["id"]
             main = core._by_cid[cid].controller
             assert main.send_prompt("Check the inventory.")
             await finish_turn(main, timeout=30)
             assert main.saved.turns[-1].status == "done"
-            manifest = next(item for tools in manifests for item in tools if item["name"] == "read_record")
+            manifest = next(
+                item for tools in manifests for item in tools if item["name"] == "read_record"
+            )
             assert manifest["inputSchema"]["required"] == ["pointer"]
             assert not (main.manager.root.parent / "fusion-drive").exists()
         finally:
             await core.shutdown()
+
     asyncio.run(go())

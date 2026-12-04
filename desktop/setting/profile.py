@@ -60,7 +60,11 @@ INSPECTOR_WIDTH_RANGE = (340, 4000)
 
 
 def valid_inspector_width(value: object) -> bool:
-    return type(value) is int and (value == 0 or INSPECTOR_WIDTH_RANGE[0] <= value <= INSPECTOR_WIDTH_RANGE[1])
+    return type(value) is int and (
+        value == 0 or INSPECTOR_WIDTH_RANGE[0] <= value <= INSPECTOR_WIDTH_RANGE[1]
+    )
+
+
 MAX_OPEN_SESSIONS_RANGE = (1, 16)
 DEFAULT_MAX_OPEN_SESSIONS = 4
 STEP_BUDGET_RANGE = (1, 1000)
@@ -138,7 +142,9 @@ class AppSettings:
     fusion_reasoning: dict[str, str] = field(default_factory=dict)
     """Role:page-model-id -> effort for new Fusion sessions; legacy per-model keys remain readable."""
     fusion_preference: int = 50
-    fusion_max_calls: int = 8  # Legacy defaults are kept for settings compatibility, not applied to new sessions.
+    fusion_max_calls: int = (
+        8  # Legacy defaults are kept for settings compatibility, not applied to new sessions.
+    )
     fusion_max_tokens: int = 500_000
     fusion_max_seconds: int = 900  # Remembered manual limit, not an adaptive ceiling.
     fusion_max_seconds_adaptive: bool = True
@@ -170,13 +176,17 @@ class AppSettings:
     """Local PCM WAV or MP3 paths; empty means the corresponding bundled sound (resolved for display by ``core/sounds``)."""
     storage_max_bytes: int = storage_policy.DEFAULT_MAX_BYTES
     """The Storage page's Max: the global cap on application-managed data, see ``core/storage_policy``."""
-    storage_shares: dict[str, float] = field(default_factory=lambda: dict(storage_policy.DEFAULT_SHARES))
+    storage_shares: dict[str, float] = field(
+        default_factory=lambda: dict(storage_policy.DEFAULT_SHARES)
+    )
     """Category -> percent of the cap; the split must total 100 and no category borrows another's headroom."""
     storage_alert_at: int = storage_policy.DEFAULT_ALERT_AT
     """Percent of total occupancy at which the page warns (independent of the split)."""
     storage_full_policy: str = "stop"
     """``stop``: refuse new writes at the cap; ``autoclean``: the writer may drop the oldest eligible objects first."""
-    storage_autoclean: list[str] = field(default_factory=lambda: list(storage_policy.DEFAULT_AUTOCLEAN))
+    storage_autoclean: list[str] = field(
+        default_factory=lambda: list(storage_policy.DEFAULT_AUTOCLEAN)
+    )
     """Categories auto-clean may touch: cache and the rebuildable index by default; history and dumps need explicit picks."""
     mode: str = "auto"
     projects: list[str] = field(default_factory=list)
@@ -205,6 +215,7 @@ class AppSettings:
     removals never change it. A file written before this field has its per-project ``session_pins`` merged in."""
     session_created: dict[str, float] = field(default_factory=dict)
     """Stable creation times, including old rows without one and conversations that changed engine."""
+
 
 def _roaming_folder(env: Mapping[str, str]) -> Path:
     appdata = env.get("APPDATA", "").strip()
@@ -271,7 +282,11 @@ def settings_from_dict(raw: object) -> AppSettings:
 
     def integer(name: str, bounds: tuple[int, int]) -> int:
         value = raw.get(name)
-        return value if type(value) is int and bounds[0] <= value <= bounds[1] else getattr(defaults, name)
+        return (
+            value
+            if type(value) is int and bounds[0] <= value <= bounds[1]
+            else getattr(defaults, name)
+        )
 
     projects = decode_projects(raw.get("projects"))
 
@@ -285,7 +300,10 @@ def settings_from_dict(raw: object) -> AppSettings:
     if not isinstance(sidebar, int) or isinstance(sidebar, bool) or not low_w <= sidebar <= high_w:
         sidebar = defaults.sidebar_width
     conversation = raw.get("conversation_width")
-    if type(conversation) is not int or not CONVERSATION_WIDTH_RANGE[0] <= conversation <= CONVERSATION_WIDTH_RANGE[1]:
+    if (
+        type(conversation) is not int
+        or not CONVERSATION_WIDTH_RANGE[0] <= conversation <= CONVERSATION_WIDTH_RANGE[1]
+    ):
         conversation = defaults.conversation_width
     devin_enabled = raw.get("devin_enabled")
     if not isinstance(devin_enabled, bool):
@@ -314,8 +332,14 @@ def settings_from_dict(raw: object) -> AppSettings:
     if isinstance(memory_engines, list):
         chosen = [name for name in MEMORY_ENGINES if name in memory_engines]
         version = raw.get("version")
-        if (not isinstance(version, int) or version < 2) and "chatgpt" not in chosen and "devin" in chosen:
-            chosen.append("chatgpt")  # (a file from before the own loop joined the memory, with every engine then known on)
+        if (
+            (not isinstance(version, int) or version < 2)
+            and "chatgpt" not in chosen
+            and "devin" in chosen
+        ):
+            chosen.append(
+                "chatgpt"
+            )  # (a file from before the own loop joined the memory, with every engine then known on)
         memory_engines = chosen
     else:
         memory_engines = list(defaults.memory_engines)
@@ -330,10 +354,18 @@ def settings_from_dict(raw: object) -> AppSettings:
         chatgpt_compact = defaults.chatgpt_compact
     compact_at = raw.get("chatgpt_compact_at")
     low_at, high_at = COMPACT_AT_RANGE
-    if not isinstance(compact_at, int) or isinstance(compact_at, bool) or not low_at <= compact_at <= high_at:
+    if (
+        not isinstance(compact_at, int)
+        or isinstance(compact_at, bool)
+        or not low_at <= compact_at <= high_at
+    ):
         compact_at = defaults.chatgpt_compact_at
     max_steps = raw.get("max_steps")
-    if not isinstance(max_steps, int) or isinstance(max_steps, bool) or not MAX_STEPS_RANGE[0] <= max_steps <= MAX_STEPS_RANGE[1]:
+    if (
+        not isinstance(max_steps, int)
+        or isinstance(max_steps, bool)
+        or not MAX_STEPS_RANGE[0] <= max_steps <= MAX_STEPS_RANGE[1]
+    ):
         max_steps = defaults.max_steps
     think_chinese = raw.get("think_chinese")
     if not isinstance(think_chinese, bool):
@@ -343,20 +375,37 @@ def settings_from_dict(raw: object) -> AppSettings:
     except ValueError:
         fusion_reasoning = {}
     raw_gates = raw.get("fusion_gates")
-    fusion_gates = {name: raw_gates[name] for name in GATES if isinstance(raw_gates.get(name), bool)} if isinstance(raw_gates, dict) else {}
+    fusion_gates = (
+        {name: raw_gates[name] for name in GATES if isinstance(raw_gates.get(name), bool)}
+        if isinstance(raw_gates, dict)
+        else {}
+    )
     seconds = raw.get("fusion_max_seconds")
     has_seconds = type(seconds) is int and 1 <= seconds <= 86_400
     adaptive = raw.get("fusion_max_seconds_adaptive")
     # Old files with a valid explicit timeout keep that limit; loading does not rewrite them.
     seconds_adaptive = adaptive if type(adaptive) is bool else not has_seconds
     steps_min, steps_max = raw.get("fusion_steps_min"), raw.get("fusion_steps_max")
-    min_adaptive, max_adaptive = raw.get("fusion_steps_min_adaptive"), raw.get("fusion_steps_max_adaptive")
+    min_adaptive, max_adaptive = (
+        raw.get("fusion_steps_min_adaptive"),
+        raw.get("fusion_steps_max_adaptive"),
+    )
     # The group stands or falls together: a half-saved or both-manual-inverted range must not clamp a delegation sideways.
-    if not (type(steps_min) is int and type(steps_max) is int and type(min_adaptive) is bool and type(max_adaptive) is bool
-            and STEP_BUDGET_RANGE[0] <= steps_min <= STEP_BUDGET_RANGE[1]
-            and STEP_BUDGET_RANGE[0] <= steps_max <= STEP_BUDGET_RANGE[1]
-            and (min_adaptive or max_adaptive or steps_min <= steps_max)):
-        steps_min, steps_max, min_adaptive, max_adaptive = STEP_BUDGET_DEFAULT[0], STEP_BUDGET_DEFAULT[1], True, True
+    if not (
+        type(steps_min) is int
+        and type(steps_max) is int
+        and type(min_adaptive) is bool
+        and type(max_adaptive) is bool
+        and STEP_BUDGET_RANGE[0] <= steps_min <= STEP_BUDGET_RANGE[1]
+        and STEP_BUDGET_RANGE[0] <= steps_max <= STEP_BUDGET_RANGE[1]
+        and (min_adaptive or max_adaptive or steps_min <= steps_max)
+    ):
+        steps_min, steps_max, min_adaptive, max_adaptive = (
+            STEP_BUDGET_DEFAULT[0],
+            STEP_BUDGET_DEFAULT[1],
+            True,
+            True,
+        )
 
     def fusion_float(name: str, low: float, high: float) -> float:
         value = raw.get(name)
@@ -368,12 +417,16 @@ def settings_from_dict(raw: object) -> AppSettings:
         values = raw.get(name)
         if not isinstance(values, list):
             return []
-        return list(dict.fromkeys(item.strip() for item in values if isinstance(item, str) and item.strip()))[:FUSION_SEAT_MODEL_LIMIT]
+        return list(
+            dict.fromkeys(item.strip() for item in values if isinstance(item, str) and item.strip())
+        )[:FUSION_SEAT_MODEL_LIMIT]
 
     # New files keep the first L3 model in the legacy scalar too. If the two disagree, the scalar goes first:
     # that is the value an older build would have kept using, so loading must not drop it.
     legacy_light = text("fusion_light")
-    fusion_lights = list(dict.fromkeys(([legacy_light] if legacy_light else []) + model_pool("fusion_lights")))[:FUSION_SEAT_MODEL_LIMIT]
+    fusion_lights = list(
+        dict.fromkeys(([legacy_light] if legacy_light else []) + model_pool("fusion_lights"))
+    )[:FUSION_SEAT_MODEL_LIMIT]
 
     splitter = raw.get("splitter_sizes")
     if not (
@@ -386,22 +439,47 @@ def settings_from_dict(raw: object) -> AppSettings:
     raw_archived = raw.get("archived_sessions")
     if isinstance(raw_archived, dict):
         for key, stamp in raw_archived.items():
-            if isinstance(key, str) and key and isinstance(stamp, int) and not isinstance(stamp, bool) and stamp >= 0 and len(archived) < MAX_REMEMBERED_SESSIONS:
+            if (
+                isinstance(key, str)
+                and key
+                and isinstance(stamp, int)
+                and not isinstance(stamp, bool)
+                and stamp >= 0
+                and len(archived) < MAX_REMEMBERED_SESSIONS
+            ):
                 archived[key] = stamp
     titles: dict[str, str] = {}
     raw_titles = raw.get("session_titles")
     if isinstance(raw_titles, dict):
         for key, name in raw_titles.items():
-            if isinstance(key, str) and key and isinstance(name, str) and name.strip() and len(titles) < MAX_REMEMBERED_SESSIONS:
+            if (
+                isinstance(key, str)
+                and key
+                and isinstance(name, str)
+                and name.strip()
+                and len(titles) < MAX_REMEMBERED_SESSIONS
+            ):
                 titles[key] = " ".join(name.split())[:MAX_SESSION_TITLE]
 
     auto_titles: dict[str, str] = {}
     if isinstance(raw.get("session_auto_titles"), dict):
-        auto_titles = {k: " ".join(v.split())[:MAX_SESSION_TITLE] for k, v in raw["session_auto_titles"].items() if isinstance(k, str) and k and isinstance(v, str) and v.strip()}
+        auto_titles = {
+            k: " ".join(v.split())[:MAX_SESSION_TITLE]
+            for k, v in raw["session_auto_titles"].items()
+            if isinstance(k, str) and k and isinstance(v, str) and v.strip()
+        }
         auto_titles = dict(list(auto_titles.items())[:MAX_REMEMBERED_SESSIONS])
     links: dict[str, str] = {}
     if isinstance(raw.get("session_links"), dict):
-        links = {k: v for k, v in raw["session_links"].items() if isinstance(k, str) and isinstance(v, str) and k != v and k.startswith(("cg:", "dv:", "fy:")) and v.startswith(("cg:", "dv:", "fy:"))}
+        links = {
+            k: v
+            for k, v in raw["session_links"].items()
+            if isinstance(k, str)
+            and isinstance(v, str)
+            and k != v
+            and k.startswith(("cg:", "dv:", "fy:"))
+            and v.startswith(("cg:", "dv:", "fy:"))
+        }
         links = dict(list(links.items())[:MAX_REMEMBERED_SESSIONS])
         for key in list(links):
             if key not in links:
@@ -417,16 +495,29 @@ def settings_from_dict(raw: object) -> AppSettings:
     order: list[str] = []
     raw_order = raw.get("session_order")
     if isinstance(raw_order, list):
-        order = list(dict.fromkeys(item for item in raw_order if isinstance(item, str) and item))[:MAX_REMEMBERED_SESSIONS]
+        order = list(dict.fromkeys(item for item in raw_order if isinstance(item, str) and item))[
+            :MAX_REMEMBERED_SESSIONS
+        ]
     pins: dict[str, list[str]] = {}
     raw_pins = raw.get("session_pins")
     if isinstance(raw_pins, dict):
         for folder, items in raw_pins.items():
-            if not isinstance(folder, str) or not Path(folder).is_absolute() or "\0" in folder or not isinstance(items, list):
+            if (
+                not isinstance(folder, str)
+                or not Path(folder).is_absolute()
+                or "\0" in folder
+                or not isinstance(items, list)
+            ):
                 continue
             # The writer stores canonical paths. Normalize spelling without visiting old/removed projects on load.
             key = os.path.normcase(os.path.normpath(folder))
-            valid = (item for item in items if isinstance(item, str) and item.startswith(("cg:", "dv:", "fy:")) and item[3:].strip())
+            valid = (
+                item
+                for item in items
+                if isinstance(item, str)
+                and item.startswith(("cg:", "dv:", "fy:"))
+                and item[3:].strip()
+            )
             ordered = list(dict.fromkeys([*pins.get(key, ()), *valid]))[:MAX_REMEMBERED_SESSIONS]
             if ordered:
                 pins[key] = ordered
@@ -435,7 +526,14 @@ def settings_from_dict(raw: object) -> AppSettings:
     seen: set[str] = set()
     valid_pinned: list[str] = []
     for item in raw_pinned if isinstance(raw_pinned, list) else ():
-        if not (isinstance(item, str) and item.startswith(("cg:", "dv:", "fy:")) and item[3:].strip()) or item in seen:
+        if (
+            not (
+                isinstance(item, str)
+                and item.startswith(("cg:", "dv:", "fy:"))
+                and item[3:].strip()
+            )
+            or item in seen
+        ):
             continue
         seen.add(item)
         # The field alone caps at MAX; a verified mirror member past it keeps its global slot, not a re-appended tail.
@@ -444,7 +542,9 @@ def settings_from_dict(raw: object) -> AppSettings:
 
     def pin_folder_key(folder: str) -> str:
         try:
-            return os.path.normcase(os.path.normpath(folder))  # stored spelling only: do not resolve an old project on load
+            return os.path.normcase(
+                os.path.normpath(folder)
+            )  # stored spelling only: do not resolve an old project on load
         except (OSError, RuntimeError, ValueError):
             return ""  # never a legacy pin key: the folder's pins are taken as leftovers below
 
@@ -455,12 +555,21 @@ def settings_from_dict(raw: object) -> AppSettings:
     raw_created = raw.get("session_created")
     if isinstance(raw_created, dict):
         for key, stamp in raw_created.items():
-            if isinstance(key, str) and key and isinstance(stamp, (int, float)) and not isinstance(stamp, bool) and 0 < stamp < 253402300800 and len(created) < MAX_REMEMBERED_SESSIONS:
+            if (
+                isinstance(key, str)
+                and key
+                and isinstance(stamp, (int, float))
+                and not isinstance(stamp, bool)
+                and 0 < stamp < 253402300800
+                and len(created) < MAX_REMEMBERED_SESSIONS
+            ):
                 created[key] = float(stamp)
 
     return AppSettings(
         factory_path=text("factory_path"),
-        factory_enabled=raw.get("factory_enabled") if isinstance(raw.get("factory_enabled"), bool) else defaults.factory_enabled,
+        factory_enabled=raw.get("factory_enabled")
+        if isinstance(raw.get("factory_enabled"), bool)
+        else defaults.factory_enabled,
         factory_autonomy=text("factory_autonomy", ("off", "low", "medium", "high")),
         devin_path=text("devin_path"),
         devin_enabled=devin_enabled,
@@ -475,7 +584,9 @@ def settings_from_dict(raw: object) -> AppSettings:
         follow_up=text("follow_up", FOLLOW_UPS),
         sidebar_width=sidebar,
         conversation_width=conversation,
-        inspector_width=raw["inspector_width"] if valid_inspector_width(raw.get("inspector_width")) else defaults.inspector_width,
+        inspector_width=raw["inspector_width"]
+        if valid_inspector_width(raw.get("inspector_width"))
+        else defaults.inspector_width,
         default_model=text("default_model"),
         reasoning_effort=text("reasoning_effort"),
         devin_autonomy=text("devin_autonomy", DEVIN_PERMISSIONS),
@@ -492,9 +603,21 @@ def settings_from_dict(raw: object) -> AppSettings:
         fusion_lights=fusion_lights,
         fusion_light=fusion_lights[0] if fusion_lights else "",
         fusion_reasoning=fusion_reasoning,
-        fusion_preference=raw.get("fusion_preference") if isinstance(raw.get("fusion_preference"), int) and not isinstance(raw.get("fusion_preference"), bool) and 0 <= raw["fusion_preference"] <= 100 else defaults.fusion_preference,
-        fusion_max_calls=raw.get("fusion_max_calls") if isinstance(raw.get("fusion_max_calls"), int) and not isinstance(raw.get("fusion_max_calls"), bool) and 1 <= raw["fusion_max_calls"] <= 1000 else defaults.fusion_max_calls,
-        fusion_max_tokens=raw.get("fusion_max_tokens") if isinstance(raw.get("fusion_max_tokens"), int) and not isinstance(raw.get("fusion_max_tokens"), bool) and 1 <= raw["fusion_max_tokens"] <= 2**53 - 1 else defaults.fusion_max_tokens,
+        fusion_preference=raw.get("fusion_preference")
+        if isinstance(raw.get("fusion_preference"), int)
+        and not isinstance(raw.get("fusion_preference"), bool)
+        and 0 <= raw["fusion_preference"] <= 100
+        else defaults.fusion_preference,
+        fusion_max_calls=raw.get("fusion_max_calls")
+        if isinstance(raw.get("fusion_max_calls"), int)
+        and not isinstance(raw.get("fusion_max_calls"), bool)
+        and 1 <= raw["fusion_max_calls"] <= 1000
+        else defaults.fusion_max_calls,
+        fusion_max_tokens=raw.get("fusion_max_tokens")
+        if isinstance(raw.get("fusion_max_tokens"), int)
+        and not isinstance(raw.get("fusion_max_tokens"), bool)
+        and 1 <= raw["fusion_max_tokens"] <= 2**53 - 1
+        else defaults.fusion_max_tokens,
         fusion_max_seconds=seconds if has_seconds else defaults.fusion_max_seconds,
         fusion_max_seconds_adaptive=seconds_adaptive,
         fusion_steps_min=steps_min,
@@ -502,18 +625,31 @@ def settings_from_dict(raw: object) -> AppSettings:
         fusion_steps_max=steps_max,
         fusion_steps_max_adaptive=max_adaptive,
         fusion_gates=fusion_gates,
-        fusion_drive_shared=raw.get("fusion_drive_shared") if isinstance(raw.get("fusion_drive_shared"), bool) else defaults.fusion_drive_shared,
+        fusion_drive_shared=raw.get("fusion_drive_shared")
+        if isinstance(raw.get("fusion_drive_shared"), bool)
+        else defaults.fusion_drive_shared,
         fusion_drive_warm=fusion_float("fusion_drive_warm", 0, 1),
-        fusion_drive_keep_days=raw.get("fusion_drive_keep_days") if type(raw.get("fusion_drive_keep_days")) is int and 1 <= raw["fusion_drive_keep_days"] <= 3650 else defaults.fusion_drive_keep_days,
+        fusion_drive_keep_days=raw.get("fusion_drive_keep_days")
+        if type(raw.get("fusion_drive_keep_days")) is int
+        and 1 <= raw["fusion_drive_keep_days"] <= 3650
+        else defaults.fusion_drive_keep_days,
         fusion_drive_qk=fusion_float("fusion_drive_qk", -1, 1),
-        fusion_drive_auto_delete=raw.get("fusion_drive_auto_delete") if isinstance(raw.get("fusion_drive_auto_delete"), bool) else defaults.fusion_drive_auto_delete,
+        fusion_drive_auto_delete=raw.get("fusion_drive_auto_delete")
+        if isinstance(raw.get("fusion_drive_auto_delete"), bool)
+        else defaults.fusion_drive_auto_delete,
         fusion_drive_max_gb=fusion_float("fusion_drive_max_gb", 0.1, 1000),
-        fusion_observer_judgement=raw.get("fusion_observer_judgement") if isinstance(raw.get("fusion_observer_judgement"), bool) else defaults.fusion_observer_judgement,
+        fusion_observer_judgement=raw.get("fusion_observer_judgement")
+        if isinstance(raw.get("fusion_observer_judgement"), bool)
+        else defaults.fusion_observer_judgement,
         think_chinese=think_chinese,
         answer_language=text("answer_language", LANGUAGES),
         thinking_language=text("thinking_language", ("", *LANGUAGES)),
-        numbered_reply=raw.get("numbered_reply") if isinstance(raw.get("numbered_reply"), bool) else defaults.numbered_reply,
-        sound_enabled=raw.get("sound_enabled") if isinstance(raw.get("sound_enabled"), bool) else defaults.sound_enabled,
+        numbered_reply=raw.get("numbered_reply")
+        if isinstance(raw.get("numbered_reply"), bool)
+        else defaults.numbered_reply,
+        sound_enabled=raw.get("sound_enabled")
+        if isinstance(raw.get("sound_enabled"), bool)
+        else defaults.sound_enabled,
         sound_question=text("sound_question").strip(),
         sound_complete=text("sound_complete").strip(),
         sound_error=text("sound_error").strip(),
@@ -541,7 +677,11 @@ def settings_from_dict(raw: object) -> AppSettings:
 
 def settings_to_dict(settings: AppSettings) -> dict[str, Any]:
     data = {"version": SETTINGS_VERSION, **asdict(settings)}
-    lights = list(dict.fromkeys(item for item in data.get("fusion_lights", []) if isinstance(item, str) and item.strip()))
+    lights = list(
+        dict.fromkeys(
+            item for item in data.get("fusion_lights", []) if isinstance(item, str) and item.strip()
+        )
+    )
     if not lights and isinstance(data.get("fusion_light"), str) and data["fusion_light"].strip():
         lights = [data["fusion_light"].strip()]
     data["fusion_lights"] = lights[:FUSION_SEAT_MODEL_LIMIT]

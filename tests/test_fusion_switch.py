@@ -1,4 +1,5 @@
 """Idle conversations switch Fusion mode without replaying work or losing expert ownership."""
+
 from __future__ import annotations
 
 import asyncio
@@ -87,19 +88,33 @@ def test_entering_fusion_from_native_engine_keeps_attachment_confirmation(tmp_pa
         try:
             configure(core)
             await until(lambda: any(m["source"] == "devin" for m in core.catalog.models))
-            cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "modelId": "devin:swe-2-high"}))["id"]
+            cid = (
+                await core.call(
+                    "session.new",
+                    {"projectId": str(tmp_path / "proj"), "modelId": "devin:swe-2-high"},
+                )
+            )["id"]
             original = core._by_cid[cid].controller
-            turn = original.transcript.new_history_turn("Read these notes", attachments=(text_attachment("notes.txt", "Carry these reviewed notes."),))
+            turn = original.transcript.new_history_turn(
+                "Read these notes",
+                attachments=(text_attachment("notes.txt", "Carry these reviewed notes."),),
+            )
             turn.status = TurnStatus.DONE
             original.transcript.add_history_turns([turn])
             result = await choose(core, cid, "fusion")
             assert not result["ok"] and result["choose"]["attachments"][0]["name"] == "notes.txt"
             assert core._by_cid[cid].controller is original and not fake.requests
             with pytest.raises(AppError):
-                await core.call("session.choose", {"id": cid, "field": "model", "value": "fusion", "attachments": ["missing"]})
+                await core.call(
+                    "session.choose",
+                    {"id": cid, "field": "model", "value": "fusion", "attachments": ["missing"]},
+                )
             assert core._by_cid[cid].controller is original
             picked = [result["choose"]["attachments"][0]["id"]]
-            result = await core.call("session.choose", {"id": cid, "field": "model", "value": "fusion", "attachments": picked})
+            result = await core.call(
+                "session.choose",
+                {"id": cid, "field": "model", "value": "fusion", "attachments": picked},
+            )
             assert result["ok"] and core._by_cid[cid].controller is original and not fake.requests
             fake.script(say("Continued with the selected notes."))
             await core.call("session.send", {"id": cid, "text": "Continue"})
@@ -109,6 +124,7 @@ def test_entering_fusion_from_native_engine_keeps_attachment_confirmation(tmp_pa
             assert "Carry these reviewed notes." in str(fake.requests[-1]["input"])
         finally:
             await core.shutdown()
+
     asyncio.run(go())
 
 
@@ -147,21 +163,31 @@ def test_mode_switch_is_blocked_until_idle_with_no_pending_work(tmp_path, active
                 conv.controller.saved.plan = {}
             fake.release("busy")
             await core.shutdown()
+
     asyncio.run(go())
 
 
 @pytest.mark.parametrize("active", [False, True], ids=["enter", "leave"])
-def test_mode_save_failure_restores_model_mode_and_retained_configuration(tmp_path, monkeypatch, active):
+def test_mode_save_failure_restores_model_mode_and_retained_configuration(
+    tmp_path, monkeypatch, active
+):
     async def go():
         core, fake, _, _, _ = await ready_core(tmp_path)
         store = core.chatgpt.sessions
         try:
             configure(core)
-            cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "modelId": SOL, "fusion": active}))["id"]
+            cid = (
+                await core.call(
+                    "session.new",
+                    {"projectId": str(tmp_path / "proj"), "modelId": SOL, "fusion": active},
+                )
+            )["id"]
             conv = core._by_cid[cid]
             main = conv.controller
             fake.script(say("Persist this turn before switching modes."))
-            assert (await core.call("session.send", {"id": cid, "text": "Inspect the inventory."}))["ok"]
+            assert (await core.call("session.send", {"id": cid, "text": "Inspect the inventory."}))[
+                "ok"
+            ]
             await finish_turn(main)
             if conv.controller._fusion_title_task is not None:
                 await conv.controller._fusion_title_task
@@ -169,14 +195,26 @@ def test_mode_save_failure_restores_model_mode_and_retained_configuration(tmp_pa
             archived = store.load(native)
             assert archived is not None and [turn.status for turn in archived.turns] == ["done"]
             assert conv.in_history and bool(archived.fusion) is active
-            before = (main.model, main.reasoning, deepcopy(main.saved.fusion), deepcopy(main.saved.origin))
+            before = (
+                main.model,
+                main.reasoning,
+                deepcopy(main.saved.fusion),
+                deepcopy(main.saved.origin),
+            )
             runtimes = (main._fusion, main._paused_fusion)
             requests = (len(fake.requests), len(fake.fake.title_requests))
             writes = []
             disk_error = OSError("Simulated disk failure")
 
             def fail_save(snapshot):
-                writes.append((snapshot.id, snapshot.model, bool(snapshot.fusion), snapshot.fusion.get("enabled", True)))
+                writes.append(
+                    (
+                        snapshot.id,
+                        snapshot.model,
+                        bool(snapshot.fusion),
+                        snapshot.fusion.get("enabled", True),
+                    )
+                )
                 raise disk_error
 
             # Keep the native model fixed so no source summary can fail before the mode checkpoint.
@@ -187,11 +225,14 @@ def test_mode_save_failure_restores_model_mode_and_retained_configuration(tmp_pa
             assert error.value.code == "checkpoint" and error.value.__cause__ is disk_error
             assert writes == [(native, before[0], True, not active)]
             assert before == (main.model, main.reasoning, main.saved.fusion, main.saved.origin)
-            assert (main._fusion, main._paused_fusion) == runtimes and (main._fusion is not None) is active
+            assert (main._fusion, main._paused_fusion) == runtimes and (
+                main._fusion is not None
+            ) is active
             assert store.load(native) == archived
             assert (len(fake.requests), len(fake.fake.title_requests)) == requests
         finally:
             await core.shutdown()
+
     asyncio.run(go())
 
 
@@ -209,22 +250,32 @@ def test_empty_draft_can_enter_and_leave_fusion_without_saving(tmp_path, monkeyp
         monkeypatch.setattr(store, "save", record_save)
         try:
             configure(core)
-            cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "modelId": LUNA}))["id"]
+            cid = (
+                await core.call(
+                    "session.new", {"projectId": str(tmp_path / "proj"), "modelId": LUNA}
+                )
+            )["id"]
             main = core._by_cid[cid].controller
             native = main.session_id
             for selected, model, active in (("fusion", SOL, True), (LUNA, LUNA, False)):
                 assert (await choose(core, cid, selected))["ok"]
-                assert main.model == model.removeprefix("chatgpt:") and (main._fusion is not None) is active
+                assert (
+                    main.model == model.removeprefix("chatgpt:")
+                    and (main._fusion is not None) is active
+                )
                 assert store.load(native) is None and core.project_rows()[0]["sessionIds"] == []
             await core.call("session.close", {"id": cid})
         finally:
             await core.shutdown()
         assert not writes and store.load(native) is None
         assert not fake.requests and not fake.fake.title_requests
+
     asyncio.run(go())
 
 
-def test_fusion_is_not_a_default_model_and_invalid_configuration_does_not_change_the_session(tmp_path):
+def test_fusion_is_not_a_default_model_and_invalid_configuration_does_not_change_the_session(
+    tmp_path,
+):
     async def go():
         core, fake, _, _, _ = await ready_core(tmp_path)
         try:
@@ -243,4 +294,5 @@ def test_fusion_is_not_a_default_model_and_invalid_configuration_does_not_change
             assert core.defaults() == defaults
         finally:
             await core.shutdown()
+
     asyncio.run(go())

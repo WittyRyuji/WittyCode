@@ -19,7 +19,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON_VERSION = "3.11.9"
-EMBED_URL = f"https://www.python.org/ftp/python/{PYTHON_VERSION}/python-{PYTHON_VERSION}-embed-amd64.zip"
+EMBED_URL = (
+    f"https://www.python.org/ftp/python/{PYTHON_VERSION}/python-{PYTHON_VERSION}-embed-amd64.zip"
+)
 EMBED_MD5 = "6d9aa08531d48fcc261ba667e2df17c4"
 """From https://www.python.org/downloads/release/python-3119/ (the embeddable package, 64-bit)."""
 RUNTIME_ROOTS = ("Pillow", "pypdf", "pypdfium2")
@@ -30,7 +32,9 @@ def normalized(name: str) -> str:
 
 
 def project_version() -> str:
-    return tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    return tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"][
+        "version"
+    ]
 
 
 def runtime_distributions() -> list[metadata.Distribution]:
@@ -63,7 +67,9 @@ def fetch_embedded_python(cache: Path) -> Path:
     digest = hashlib.md5(target.read_bytes()).hexdigest()  # noqa: S324 (the checksum python.org publishes is an MD5)
     if digest != EMBED_MD5:
         target.unlink()
-        raise SystemExit(f"{target.name}: MD5 {digest} is not the {EMBED_MD5} python.org publishes; removed it")
+        raise SystemExit(
+            f"{target.name}: MD5 {digest} is not the {EMBED_MD5} python.org publishes; removed it"
+        )
     return target
 
 
@@ -91,6 +97,7 @@ def copy_app(target: Path) -> None:
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
     from desktop.core.connector_clients import from_environment
+
     try:
         clients = from_environment()
     except ValueError as error:
@@ -100,8 +107,13 @@ def copy_app(target: Path) -> None:
     def exclude(folder: str, names: list[str]) -> set[str]:
         if Path(folder) == ROOT / "desktop" / "ui":
             return set(names) - {
-                "__init__.py", "documents.py", "electron_platform.py", "pictures.py",
-                "service.py", "service_entry.py", "video_files.py",
+                "__init__.py",
+                "documents.py",
+                "electron_platform.py",
+                "pictures.py",
+                "service.py",
+                "service_entry.py",
+                "video_files.py",
             }
         if Path(folder) == ROOT / "desktop":
             return set(ignore(folder, names)) | {"__main__.py"}
@@ -117,13 +129,31 @@ def copy_app(target: Path) -> None:
 
 def write_path_file(python_folder: Path) -> None:
     """The embeddable Python reads ``python311._pth`` instead of looking for PYTHONPATH, the registry or site-packages."""
-    (python_folder / "python311._pth").write_text("python311.zip\n.\n..\\site-packages\n..\\app\n", encoding="utf-8")
+    (python_folder / "python311._pth").write_text(
+        "python311.zip\n.\n..\\site-packages\n..\\app\n", encoding="utf-8"
+    )
 
 
 def precompile(python: Path, folders: list[Path]) -> None:
     """Byte code that is never compared with its source: the release is read-only in spirit, and a zip drops file times."""
-    done = subprocess.run([str(python), "-m", "compileall", "-q", "-j", "0", "--invalidation-mode", "unchecked-hash", *map(str, folders)], capture_output=True, text=True)
-    if done.returncode != 0:  # (a data file with a .py name that is not Python: it then compiles at the first import that needs it, or never)
+    done = subprocess.run(
+        [
+            str(python),
+            "-m",
+            "compileall",
+            "-q",
+            "-j",
+            "0",
+            "--invalidation-mode",
+            "unchecked-hash",
+            *map(str, folders),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if (
+        done.returncode != 0
+    ):  # (a data file with a .py name that is not Python: it then compiles at the first import that needs it, or never)
         print("compileall reported:\n" + "\n".join(done.stdout.splitlines()[-5:]))
 
 
@@ -132,10 +162,18 @@ def build_venv_python() -> Path:
     if not build_python.is_file():
         subprocess.run([sys.executable, "-m", "venv", str(ROOT / ".venv-build")], check=True)
     pinned = ROOT / "requirements-build.txt"
-    wanted = next(line.split("==", 1)[1].strip() for line in pinned.read_text(encoding="utf-8").splitlines() if line.startswith("pyinstaller=="))
-    found = subprocess.run([str(build_python), "-m", "PyInstaller", "--version"], capture_output=True, text=True)
+    wanted = next(
+        line.split("==", 1)[1].strip()
+        for line in pinned.read_text(encoding="utf-8").splitlines()
+        if line.startswith("pyinstaller==")
+    )
+    found = subprocess.run(
+        [str(build_python), "-m", "PyInstaller", "--version"], capture_output=True, text=True
+    )
     if found.returncode != 0 or found.stdout.strip() != wanted:
-        subprocess.run([str(build_python), "-m", "pip", "install", "--quiet", "-r", str(pinned)], check=True)
+        subprocess.run(
+            [str(build_python), "-m", "pip", "install", "--quiet", "-r", str(pinned)], check=True
+        )
     return build_python
 
 
@@ -146,20 +184,34 @@ def copy_electron(target: Path) -> None:
     runtime = host / "node_modules" / "electron" / "dist"
     compiled = host / "build"
     if not (runtime / "electron.exe").is_file() or not (compiled / "entry.js").is_file():
-        raise SystemExit("Build desktop/ui with npm ci, electron/install.js and npm run build first")
-    shutil.copytree(runtime, target, dirs_exist_ok=True,
-                    ignore=shutil.ignore_patterns("default_app.asar", "electron.exe"))
+        raise SystemExit(
+            "Build desktop/ui with npm ci, electron/install.js and npm run build first"
+        )
+    shutil.copytree(
+        runtime,
+        target,
+        dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns("default_app.asar", "electron.exe"),
+    )
     shutil.copy2(runtime / "electron.exe", target / "WittyCode.exe")
     icon = target / "WittyCode.ico"
     shutil.copy2(ROOT / "desktop" / "assets" / "icon.ico", icon)
     app = target / "resources" / "app"
     app.mkdir(parents=True)
-    (app / "package.json").write_text(json.dumps({"name": "WittyCode", "main": "entry.js"}),
-                                      encoding="utf-8")
+    (app / "package.json").write_text(
+        json.dumps({"name": "WittyCode", "main": "entry.js"}), encoding="utf-8"
+    )
     for path in compiled.glob("*.js"):
         shutil.copy2(path, app / path.name)
-    subprocess.run([str(build_venv_python()), str(ROOT / "scripts/set_exe_icon.py"),
-                    str(target / "WittyCode.exe"), str(icon)], check=True)
+    subprocess.run(
+        [
+            str(build_venv_python()),
+            str(ROOT / "scripts/set_exe_icon.py"),
+            str(target / "WittyCode.exe"),
+            str(icon),
+        ],
+        check=True,
+    )
 
 
 SETUP_MAGIC = b"WCPKG1\0\0"
@@ -172,9 +224,23 @@ def build_setup_exe(archive: Path, work: Path, version: str) -> None:
     build_python = build_venv_python()
     subprocess.run(
         [
-            str(build_python), "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--noconsole",
-            "--name", "WittyCode-Setup", "--icon", str(ROOT / "desktop" / "assets" / "icon.ico"),
-            "--distpath", str(work / "setup"), "--workpath", str(work / "setup-build"), "--specpath", str(work),
+            str(build_python),
+            "-m",
+            "PyInstaller",
+            "--noconfirm",
+            "--clean",
+            "--onefile",
+            "--noconsole",
+            "--name",
+            "WittyCode-Setup",
+            "--icon",
+            str(ROOT / "desktop" / "assets" / "icon.ico"),
+            "--distpath",
+            str(work / "setup"),
+            "--workpath",
+            str(work / "setup-build"),
+            "--specpath",
+            str(work),
             str(ROOT / "scripts" / "self_extract.py"),
         ],
         check=True,
@@ -183,7 +249,9 @@ def build_setup_exe(archive: Path, work: Path, version: str) -> None:
     )
     stub = (work / "setup" / "WittyCode-Setup.exe").read_bytes()
     payload = archive.read_bytes()
-    footer = struct.pack("<Q", len(payload)) + version.encode("utf-8").ljust(32, b"\0") + SETUP_MAGIC
+    footer = (
+        struct.pack("<Q", len(payload)) + version.encode("utf-8").ljust(32, b"\0") + SETUP_MAGIC
+    )
     exe = archive.with_suffix(".exe")
     exe.write_bytes(stub + payload + footer)
     report = work / "selftest.txt"
@@ -192,7 +260,9 @@ def build_setup_exe(archive: Path, work: Path, version: str) -> None:
     if done.returncode != 0:
         raise SystemExit(f"the single-file exe failed its self-test: {text}")
     digest = hashlib.sha256(exe.read_bytes()).hexdigest()
-    (archive.parent / (exe.name + ".sha256")).write_text(f"{digest} *{exe.name}\n", encoding="ascii")
+    (archive.parent / (exe.name + ".sha256")).write_text(
+        f"{digest} *{exe.name}\n", encoding="ascii"
+    )
     print(f"exe: {exe} ({exe.stat().st_size / 1e6:.0f} MB) — {text}\nsha256: {digest}")
 
 
@@ -208,7 +278,9 @@ def write_notices(dists: list[metadata.Distribution], target: Path, python_folde
         "WittyCode itself is under the Apache License 2.0 (LICENSE, NOTICE). The folders next to it hold software of other authors,",
         "each under its own license; the license texts are in the folder licenses\\.",
         "",
-        "Python " + PYTHON_VERSION + " (python\\) — PSF License (licenses\\python\\LICENSE.txt). https://www.python.org/",
+        "Python "
+        + PYTHON_VERSION
+        + " (python\\) — PSF License (licenses\\python\\LICENSE.txt). https://www.python.org/",
         "Electron (MIT) and Chromium: see LICENSE.electron.txt and LICENSES.chromium.html.",
     ]
     packaged = licenses / "python"
@@ -220,7 +292,14 @@ def write_notices(dists: list[metadata.Distribution], target: Path, python_folde
         meta = dist.metadata
         name, version = meta["Name"], dist.version
         expression = meta.get("License-Expression") or meta.get("License") or "see the package"
-        home = next((value.split(",", 1)[1].strip() for value in meta.get_all("Project-URL") or [] if value.lower().startswith(("homepage", "source", "repository"))), meta.get("Home-page") or "")
+        home = next(
+            (
+                value.split(",", 1)[1].strip()
+                for value in meta.get_all("Project-URL") or []
+                if value.lower().startswith(("homepage", "source", "repository"))
+            ),
+            meta.get("Home-page") or "",
+        )
         lines.append(f"- {name} {version} — {expression}" + (f" — {home}" if home else ""))
         kept = [entry for entry in dist.files or [] if "licenses" in Path(str(entry)).parts]
         for entry in kept:
@@ -258,13 +337,18 @@ def zip_folder(folder: Path, target: Path) -> str:
     with target.open("rb") as handle:
         for block in iter(lambda: handle.read(1 << 20), b""):
             digest.update(block)
-    (target.parent / (target.name + ".sha256")).write_text(f"{digest.hexdigest()} *{target.name}\n", encoding="ascii")
+    (target.parent / (target.name + ".sha256")).write_text(
+        f"{digest.hexdigest()} *{target.name}\n", encoding="ascii"
+    )
     return digest.hexdigest()
 
 
 def smoke(folder: Path) -> None:
-    subprocess.run([sys.executable, str(ROOT / "scripts" / "smoke_release.py"), str(folder)],
-                   check=True, timeout=90)
+    subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "smoke_release.py"), str(folder)],
+        check=True,
+        timeout=90,
+    )
 
 
 def main() -> int:

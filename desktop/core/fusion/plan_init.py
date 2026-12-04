@@ -42,7 +42,9 @@ def _proposal(raw: object) -> list[dict[str, Any]]:
             values = task.get(field, [])
             if not isinstance(values, list) or not all(isinstance(v, str) and v for v in values):
                 raise ValueError(f"Task {field} must be an array of nonempty strings")
-        clean.append({**task, "deps": list(task.get("deps", [])), "paths": list(task.get("paths", []))})
+        clean.append(
+            {**task, "deps": list(task.get("deps", [])), "paths": list(task.get("paths", []))}
+        )
     if len({task["id"] for task in clean}) != len(clean):
         raise ValueError("Task local ids must be unique")
     if problem := check_deps(clean):
@@ -54,15 +56,25 @@ def plan_view(db: sqlite3.Connection, owner: str, plan_id: str) -> dict[str, Any
     """Read a plan including the stable task ids of historical or current members."""
 
     plan = plan_of(db, owner, plan_id)
-    tasks = db.execute("""SELECT * FROM tasks WHERE plan=? OR id IN
-                          (SELECT task FROM members WHERE plan=?) ORDER BY name""", (plan_id, plan_id))
-    return {"plan_id": plan_id, "goal": plan["goal"], "constraints": json.loads(plan["constraints_json"]),
-            "state": plan["state"], "successor": plan["successor"], "held": bool(plan["held"]),
-            "tasks": [{**task_view(t), "plan_id": plan_id} for t in tasks]}
+    tasks = db.execute(
+        """SELECT * FROM tasks WHERE plan=? OR id IN
+                          (SELECT task FROM members WHERE plan=?) ORDER BY name""",
+        (plan_id, plan_id),
+    )
+    return {
+        "plan_id": plan_id,
+        "goal": plan["goal"],
+        "constraints": json.loads(plan["constraints_json"]),
+        "state": plan["state"],
+        "successor": plan["successor"],
+        "held": bool(plan["held"]),
+        "tasks": [{**task_view(t), "plan_id": plan_id} for t in tasks],
+    }
 
 
-async def plan_init(api: FusionProtocol, goal: str, constraints: Any = None,
-                    plan_id: str | None = None) -> list[Any]:
+async def plan_init(
+    api: FusionProtocol, goal: str, constraints: Any = None, plan_id: str | None = None
+) -> list[Any]:
     """Prepare a proposal and commit it only to a still-writable plan of this user turn."""
 
     if not isinstance(goal, str) or not goal.strip() or len(goal) > 32_000:
@@ -76,51 +88,79 @@ async def plan_init(api: FusionProtocol, goal: str, constraints: Any = None,
             existing = plan_of(db, api.owner, plan_id)
             _amendable(existing, api.user_turn)
     try:
-        tasks = parse_plan(await api.driver.draft(goal, constraints), validate=_proposal, structured=True)
+        tasks = parse_plan(
+            await api.driver.draft(goal, constraints), validate=_proposal, structured=True
+        )
     except ValueError as error:
         raise DomainError(400, str(error)) from error
     with api.store.transaction(write=True) as db:
         if plan_id is None:
             plan_id = identifier()
-            db.execute("INSERT INTO plans(id,owner,user_turn,goal,constraints_json,state) VALUES(?,?,?,?,?,'planning')",
-                       (plan_id, api.owner, api.user_turn, goal.strip(), encoded))
+            db.execute(
+                "INSERT INTO plans(id,owner,user_turn,goal,constraints_json,state) VALUES(?,?,?,?,?,'planning')",
+                (plan_id, api.owner, api.user_turn, goal.strip(), encoded),
+            )
         else:
             _amendable(plan_of(db, api.owner, plan_id), api.user_turn)
-            db.execute("UPDATE plans SET goal=?, constraints_json=? WHERE id=?",
-                       (goal.strip(), encoded, plan_id))
+            db.execute(
+                "UPDATE plans SET goal=?, constraints_json=? WHERE id=?",
+                (goal.strip(), encoded, plan_id),
+            )
         old = {r["name"]: r for r in db.execute("SELECT * FROM tasks WHERE plan=?", (plan_id,))}
-        ids = {spec["id"]: (old[spec["id"]]["id"] if spec["id"] in old else identifier()) for spec in tasks}
+        ids = {
+            spec["id"]: (old[spec["id"]]["id"] if spec["id"] in old else identifier())
+            for spec in tasks
+        }
         for spec in tasks:
             name = spec["id"]
-            facts = encode({k: v for k, v in spec.items() if k not in ("id", "deps")} |
-                           {"deps": [ids[dep] for dep in spec["deps"]]})
+            facts = encode(
+                {k: v for k, v in spec.items() if k not in ("id", "deps")}
+                | {"deps": [ids[dep] for dep in spec["deps"]]}
+            )
             if name in old:
                 prior = old[name]
                 # A withdrawn task that never ran may return in the same plan under its old id.
                 # A formally cancelled execution is history, not a new dispatch opportunity.
-                withdrawn = prior["state"] == "cancelled" and not db.execute(
-                    "SELECT 1 FROM dispatch WHERE task=? AND run_turn IS NOT NULL", (prior["id"],),
-                ).fetchone()
+                withdrawn = (
+                    prior["state"] == "cancelled"
+                    and not db.execute(
+                        "SELECT 1 FROM dispatch WHERE task=? AND run_turn IS NOT NULL",
+                        (prior["id"],),
+                    ).fetchone()
+                )
                 if withdrawn or prior["specification"] != facts:
                     if not withdrawn and prior["state"] != "planned":
-                        raise DomainError(409, f"Task {prior['id']} already has an execution binding")
-                    db.execute("UPDATE tasks SET specification=?, state='planned', estimate=NULL WHERE id=?",
-                               (facts, ids[name]))
+                        raise DomainError(
+                            409, f"Task {prior['id']} already has an execution binding"
+                        )
+                    db.execute(
+                        "UPDATE tasks SET specification=?, state='planned', estimate=NULL WHERE id=?",
+                        (facts, ids[name]),
+                    )
             else:
-                db.execute("INSERT INTO tasks(id,plan,name,specification,state) VALUES(?,?,?,?,'planned')",
-                           (ids[name], plan_id, name, facts))
+                db.execute(
+                    "INSERT INTO tasks(id,plan,name,specification,state) VALUES(?,?,?,?,'planned')",
+                    (ids[name], plan_id, name, facts),
+                )
         for name in old.keys() - ids.keys():
             prior = old[name]
-            if prior["state"] == "running" or db.execute(
-                "SELECT 1 FROM dispatch WHERE task=? AND phase='claimed'", (prior["id"],),
-            ).fetchone():
+            if (
+                prior["state"] == "running"
+                or db.execute(
+                    "SELECT 1 FROM dispatch WHERE task=? AND phase='claimed'",
+                    (prior["id"],),
+                ).fetchone()
+            ):
                 raise DomainError(409, f"Task {prior['id']} is still in flight")
             if prior["state"] not in ("completed", "failed", "cancelled"):
-                db.execute("""UPDATE dispatch SET phase='void'
+                db.execute(
+                    """UPDATE dispatch SET phase='void'
                               WHERE task=? AND generation=? AND phase IN ('queued','reserved')""",
-                           (prior["id"], prior["generation"]))
-                db.execute("UPDATE tasks SET state='cancelled', estimate=NULL WHERE id=?",
-                           (prior["id"],))
+                    (prior["id"], prior["generation"]),
+                )
+                db.execute(
+                    "UPDATE tasks SET state='cancelled', estimate=NULL WHERE id=?", (prior["id"],)
+                )
         plan = plan_view(db, api.owner, plan_id)
         # Planned additions are visible immediately; only task_join may make them dispatchable.
     api._notice("plan_ready", plan_id)
@@ -130,5 +170,11 @@ async def plan_init(api: FusionProtocol, goal: str, constraints: Any = None,
 def _amendable(plan: sqlite3.Row, user_turn: str) -> None:
     """Prevent a stale planning response from taking over another user turn."""
 
-    if plan["user_turn"] != user_turn or plan["state"] not in ("planning", "active") or plan["held"]:
-        raise DomainError(409, "Plan is not writable in this user turn; reconcile or resume it first")
+    if (
+        plan["user_turn"] != user_turn
+        or plan["state"] not in ("planning", "active")
+        or plan["held"]
+    ):
+        raise DomainError(
+            409, "Plan is not writable in this user turn; reconcile or resume it first"
+        )

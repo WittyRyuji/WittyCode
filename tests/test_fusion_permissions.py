@@ -1,4 +1,5 @@
 """Exercise Fusion permissions through real tool execution with local scripted model runners only."""
+
 from __future__ import annotations
 
 import asyncio
@@ -23,7 +24,9 @@ async def new_main(core, tmp_path, main_model, worker, autonomy):
     core.settings.fusion_main = main_model
     core.settings.fusion_workers = [worker]
     core.settings.fusion_light = worker
-    cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}))["id"]
+    cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}))[
+        "id"
+    ]
     main = core._by_cid[cid].controller
     assert await main.update_settings(autonomy=autonomy)
     assert main.model == main_model.removeprefix("chatgpt:")
@@ -37,7 +40,12 @@ def start_shell(model, main):
 
 
 def start_expert_shell(model, main, worker):
-    task = {"scope": "src", "model": worker, "role": "worker", "task": "[fusion-shell] Create the marker with a command."}
+    task = {
+        "scope": "src",
+        "model": worker,
+        "role": "worker",
+        "task": "[fusion-shell] Create the marker with a command.",
+    }
     script = []
     if not main.model.startswith("devin:"):
         script.append(call("delegate_task", task))
@@ -98,8 +106,11 @@ def test_inherited_mcp_approval_is_tool_specific_and_does_not_bypass_plan(tmp_pa
         assert child_client.calls == [("one", {})] and observer.asked == [other.name]
         parent.plan = True
         assert (await loop._execute(approved)).cancelled
-        assert child_client.calls == [("one", {})]  # Neither a remembered grant nor the child's full snapshot overrides Plan.
+        assert child_client.calls == [
+            ("one", {})
+        ]  # Neither a remembered grant nor the child's full snapshot overrides Plan.
         assert not child.remembered and parent_client.calls == []
+
     asyncio.run(go())
 
 
@@ -111,8 +122,20 @@ def test_actual_file_execution_uses_the_main_live_level_and_plan_over_child_snap
         child.permission_parent = parent
         observer = Decline()
         loop = execution(child, observer)
-        allowed = Call("allow", "allow", "create_file", "{}", {"file_path": "allowed.txt", "content": "allowed"})
-        restricted = Call("ask", "ask", "create_file", "{}", {"file_path": "restricted.txt", "content": "must not be written"})
+        allowed = Call(
+            "allow",
+            "allow",
+            "create_file",
+            "{}",
+            {"file_path": "allowed.txt", "content": "allowed"},
+        )
+        restricted = Call(
+            "ask",
+            "ask",
+            "create_file",
+            "{}",
+            {"file_path": "restricted.txt", "content": "must not be written"},
+        )
         assert not (await loop._execute(allowed)).is_error
         assert (tmp_path / "allowed.txt").read_text() == "allowed"
         parent.level = "ask"
@@ -123,6 +146,7 @@ def test_actual_file_execution_uses_the_main_live_level_and_plan_over_child_snap
         parent.remember(restricted)
         assert (await loop._execute(restricted)).cancelled
         assert not (tmp_path / "restricted.txt").exists() and observer.asked == ["create_file"]
+
     asyncio.run(go())
 
 
@@ -137,11 +161,18 @@ def test_main_and_child_protected_paths_win_over_full_access_and_grants(tmp_path
         observer = Decline()
         loop = execution(child, observer)
         for name in ("main-private.txt", "child-private.txt"):
-            tool_call = Call(name, name, "create_file", "{}", {"file_path": name, "content": "must not be written"})
+            tool_call = Call(
+                name,
+                name,
+                "create_file",
+                "{}",
+                {"file_path": name, "content": "must not be written"},
+            )
             parent.remember(tool_call)
             child.remember(tool_call)
             outcome = await loop._execute(tool_call)
             assert outcome.cancelled and "protected" in outcome.output
             assert not (tmp_path / name).exists()
         assert not observer.asked
+
     asyncio.run(go())

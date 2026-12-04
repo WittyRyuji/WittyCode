@@ -240,7 +240,9 @@ def _rolls(size: int, incoming: int, turn: Any, last_turn: Any, seq: int) -> boo
     reserve = len(_seal_line(1, seq))  # every successor name has the same width
     if incoming + reserve > VOLUME_HARD:
         raise ArchiveError("One event and its seal exceed the event-log volume limit.")
-    return size > 0 and (size + incoming + reserve > VOLUME_HARD or size >= VOLUME_SEAL and turn != last_turn)
+    return size > 0 and (
+        size + incoming + reserve > VOLUME_HARD or size >= VOLUME_SEAL and turn != last_turn
+    )
 
 
 def _event_record(line: bytes, iid: str) -> dict:
@@ -252,7 +254,11 @@ def _event_record(line: bytes, iid: str) -> dict:
         raise ArchiveCorruption("Expected an event-log record.")
     if not _is_seal(record):
         seq = record.get("seq")
-        if type(seq) is not int or not 1 <= seq <= _SQLITE_MAX or record.get("id") != f"e-{iid}-{seq:06d}":
+        if (
+            type(seq) is not int
+            or not 1 <= seq <= _SQLITE_MAX
+            or record.get("id") != f"e-{iid}-{seq:06d}"
+        ):
             raise ArchiveCorruption("Malformed event identity in the event log.")
         index = record.get("index")
         if isinstance(index, int) and not 0 <= index <= _SQLITE_MAX:
@@ -272,8 +278,11 @@ def _records(paths: Iterable[Path], iid: str) -> Iterator[tuple[Path, int, bytes
             if sealed:
                 raise ArchiveCorruption("Unexpected data after an event-log seal.")
             if _is_seal(record):
-                if (type(record.get("last")) is not int or record["last"] != seq or
-                        record.get("next") != _volume_name(_volume_number(path) + 1)):
+                if (
+                    type(record.get("last")) is not int
+                    or record["last"] != seq
+                    or record.get("next") != _volume_name(_volume_number(path) + 1)
+                ):
                     raise ArchiveCorruption("Invalid event-log seal.")
                 sealed = True
                 continue
@@ -286,8 +295,15 @@ def _records(paths: Iterable[Path], iid: str) -> Iterator[tuple[Path, int, bytes
 def _scan(directory: Path, sid: str, prefix: str) -> Iterator[_Row]:
     """An instance's index rows in event order, read from its volumes a line at a time."""
     for path, offset, line, record in _records(_volumes(directory), directory.name):
-        yield _Row(f"{prefix}/{path.name}", offset, len(line), record["id"], record["seq"],
-                   record.get("source"), record.get("index"))
+        yield _Row(
+            f"{prefix}/{path.name}",
+            offset,
+            len(line),
+            record["id"],
+            record["seq"],
+            record.get("source"),
+            record.get("index"),
+        )
 
 
 def _outdated(paths: list[Path]) -> bool:
@@ -337,7 +353,9 @@ def _finish_repack(directory: Path) -> bool:
         name = _volume_name(number)
         staged, live = io.descend(staging, name), io.descend(directory, name)
         candidate = staged if staged.exists() else live
-        if not candidate.is_file() or (isinstance(proof, list) and io.sha256_file(candidate) != proof[number - 1]):
+        if not candidate.is_file() or (
+            isinstance(proof, list) and io.sha256_file(candidate) != proof[number - 1]
+        ):
             raise ArchiveCorruption("A verified event-log volume is missing or changed.")
         candidates.append(candidate)
     if isinstance(proof, int):
@@ -400,7 +418,9 @@ def _stage_volumes(paths: list[Path], staging: Path, iid: str) -> None:
         copy.update(line + b"\n")
     if copy.digest() != original.digest():
         raise ArchiveCorruption(f"Instance {iid} could not be re-packed faithfully.")
-    io.atomic_write_text(staging / REPACK_DONE, json.dumps([io.sha256_file(path) for path in staged]))
+    io.atomic_write_text(
+        staging / REPACK_DONE, json.dumps([io.sha256_file(path) for path in staged])
+    )
 
 
 def _index_event(db, sid: str, backend: str, iid: str, row: _Row, *, keep: bool = False) -> None:
@@ -409,12 +429,24 @@ def _index_event(db, sid: str, backend: str, iid: str, row: _Row, *, keep: bool 
     db.execute(
         f"INSERT OR {'IGNORE' if keep else 'REPLACE'} INTO locations"
         " (sid, record_id, generation, backend, iid, file, pos) VALUES (?, ?, NULL, ?, ?, ?, ?)",
-        (sid, row.record_id, backend, iid, row.file, row.seq))
+        (sid, row.record_id, backend, iid, row.file, row.seq),
+    )
     db.execute(
         "INSERT OR REPLACE INTO events (sid, backend, iid, seq, record_id, source, item_index, file,"
         " byte_offset, byte_length) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (sid, backend, iid, row.seq, row.record_id, row.source if isinstance(row.source, str) else None,
-         row.index if isinstance(row.index, int) else None, row.file, row.offset, row.length))
+        (
+            sid,
+            backend,
+            iid,
+            row.seq,
+            row.record_id,
+            row.source if isinstance(row.source, str) else None,
+            row.index if isinstance(row.index, int) else None,
+            row.file,
+            row.offset,
+            row.length,
+        ),
+    )
 
 
 def _index(root: Path) -> io.Index:
@@ -434,29 +466,45 @@ def _dump_name(generation: int) -> str:
 
 
 def _validate_manifest(data: Any, sid: str) -> dict:
-    if not isinstance(data, dict) or data.get("format") != MANIFEST_FORMAT or data.get("sid") != sid:
+    if (
+        not isinstance(data, dict)
+        or data.get("format") != MANIFEST_FORMAT
+        or data.get("sid") != sid
+    ):
         raise ArchiveError(f"Not a session manifest for {sid}.")
     if not isinstance(data.get("identities"), list) or not isinstance(data.get("timeline"), list):
         raise ArchiveError(f"Session manifest {sid} is missing its identity records.")
     for entry in data["identities"]:
-        if (not isinstance(entry, dict) or BACKEND.fullmatch(entry.get("backend") or "") is None
-                or IID.fullmatch(entry.get("iid") or "") is None
-                or not isinstance(entry.get("connection"), str) or not isinstance(entry.get("native"), str)):
+        if (
+            not isinstance(entry, dict)
+            or BACKEND.fullmatch(entry.get("backend") or "") is None
+            or IID.fullmatch(entry.get("iid") or "") is None
+            or not isinstance(entry.get("connection"), str)
+            or not isinstance(entry.get("native"), str)
+        ):
             raise ArchiveError(f"Session manifest {sid} has a malformed identity record.")
     pairs = {(item["backend"], item["iid"]) for item in data["identities"]}
-    if len(pairs) != len(data["identities"]) or len({item["iid"] for item in data["identities"]}) != len(pairs):
+    if len(pairs) != len(data["identities"]) or len(
+        {item["iid"] for item in data["identities"]}
+    ) != len(pairs):
         raise ArchiveError(f"Session manifest {sid} repeats an instance id.")
     generations = data.get("generations")
     latest = data.get("latest")
     if not isinstance(generations, list) or (latest is not None and not isinstance(latest, int)):
         raise ArchiveError(f"Session manifest {sid} is missing its generation records.")
     for entry in generations:
-        if (not isinstance(entry, dict) or not isinstance(entry.get("gen"), int)
-                or not isinstance(entry.get("sha256"), str) or not isinstance(entry.get("evicted"), list)
-                or GENERATION.fullmatch(entry.get("file") or "") is None):
+        if (
+            not isinstance(entry, dict)
+            or not isinstance(entry.get("gen"), int)
+            or not isinstance(entry.get("sha256"), str)
+            or not isinstance(entry.get("evicted"), list)
+            or GENERATION.fullmatch(entry.get("file") or "") is None
+        ):
             raise ArchiveError(f"Session manifest {sid} has a malformed generation record.")
     if generations and latest != max(item["gen"] for item in generations):
-        raise ArchiveError(f"Session manifest {sid} does not point at its newest committed generation.")
+        raise ArchiveError(
+            f"Session manifest {sid} does not point at its newest committed generation."
+        )
     return data
 
 
@@ -517,11 +565,19 @@ def read_generation(root: Path, sid: str, generation: int) -> dict:
     if not lines:
         raise GapError(f"Generation {generation} of session {sid} is empty.")
     header = json.loads(lines[0])
-    if (header.get("format") != DUMP_FORMAT or header.get("sid") != sid
-            or header.get("generation") != generation):
+    if (
+        header.get("format") != DUMP_FORMAT
+        or header.get("sid") != sid
+        or header.get("generation") != generation
+    ):
         raise GapError(f"Generation {generation} of session {sid} is not the manifest's dump.")
-    return {"header": header, "records": [json.loads(line) for line in lines[1:]],
-            "evicted": list(entry["evicted"]), "summary": dict(entry["summary"]), "parent": entry["parent"]}
+    return {
+        "header": header,
+        "records": [json.loads(line) for line in lines[1:]],
+        "evicted": list(entry["evicted"]),
+        "summary": dict(entry["summary"]),
+        "parent": entry["parent"],
+    }
 
 
 def _ready_index(root: Path) -> io.Index | None:
@@ -555,7 +611,8 @@ def locate_record(root: Path, sid: str, record_id: str) -> dict | None:
         return None
     rows = index.query(
         "SELECT generation, backend, iid, file, pos FROM locations WHERE sid = ? AND record_id = ?",
-        (sid, record_id))
+        (sid, record_id),
+    )
     return rows[0] if rows else None
 
 
@@ -567,7 +624,8 @@ def resolve_local(root: Path, connection: str, native_id: str) -> dict | None:
         return None
     rows = index.query(
         "SELECT sid, backend, iid FROM identities WHERE connection = ? AND native_id = ?",
-        (connection, native_id))
+        (connection, native_id),
+    )
     return rows[0] if rows else None
 
 
@@ -579,7 +637,8 @@ def resolve_native(root: Path, sid: str, backend: str, iid: str) -> dict | None:
         return None
     rows = index.query(
         "SELECT connection, native_id FROM identities WHERE sid = ? AND backend = ? AND iid = ?",
-        (sid, backend, iid))
+        (sid, backend, iid),
+    )
     return rows[0] if rows else None
 
 
@@ -594,7 +653,9 @@ def _index_events(db, root: Path, sid: str, manifest: Mapping) -> None:
                 _index_event(db, sid, backend, iid, row)
         except (ArchiveCorruption, ValueError):
             db.execute("ROLLBACK TO instance_events")
-            log.warning("Malformed log for instance %s; not publishing partial rows.", iid, exc_info=True)
+            log.warning(
+                "Malformed log for instance %s; not publishing partial rows.", iid, exc_info=True
+            )
         db.execute("RELEASE instance_events")
 
 
@@ -618,14 +679,27 @@ def _index_dumps(db, root: Path, sid: str, manifest: Mapping) -> None:
                     " ON CONFLICT (sid, record_id) DO UPDATE SET"
                     " generation = excluded.generation, file = excluded.file, pos = excluded.pos"
                     " WHERE locations.generation IS NULL",
-                    (sid, record_id, entry["gen"], entry["backend"], entry["iid"], relative, positions[record_id]))
+                    (
+                        sid,
+                        record_id,
+                        entry["gen"],
+                        entry["backend"],
+                        entry["iid"],
+                        relative,
+                        positions[record_id],
+                    ),
+                )
 
 
 def _manifest_names(root: Path) -> Iterable[str]:
     """Find real manifests without creating an index for an unused root."""
 
     for entry in root.iterdir():
-        if SID.fullmatch(entry.name) and not io.is_link(entry) and (entry / "manifest.json").is_file():
+        if (
+            SID.fullmatch(entry.name)
+            and not io.is_link(entry)
+            and (entry / "manifest.json").is_file()
+        ):
             yield entry.name
 
 
@@ -653,7 +727,13 @@ def _rebuild_rows(db: sqlite3.Connection, root: Path, sids: Iterable[str] | None
             for identity in manifest["identities"]:
                 db.execute(
                     "INSERT INTO identities (sid, backend, iid, connection, native_id) VALUES (?, ?, ?, ?, ?)",
-                    (sid, identity["backend"], identity["iid"], identity["connection"], identity["native"]),
+                    (
+                        sid,
+                        identity["backend"],
+                        identity["iid"],
+                        identity["connection"],
+                        identity["native"],
+                    ),
                 )
             _index_events(db, root, sid, manifest)
             _index_dumps(db, root, sid, manifest)
@@ -662,7 +742,11 @@ def _rebuild_rows(db: sqlite3.Connection, root: Path, sids: Iterable[str] | None
         except (ArchiveError, ValueError):
             # A damaged session must not blind every other one; opening it re-indexes its instances.
             # An I/O failure still aborts, so the unready index is rebuilt again instead of trusted.
-            log.warning("Could not index session %s; its logs are re-read when it opens.", sid, exc_info=True)
+            log.warning(
+                "Could not index session %s; its logs are re-read when it opens.",
+                sid,
+                exc_info=True,
+            )
         count += 1
     if sids is None:
         db.execute(f"PRAGMA user_version = {_INDEX_COMPLETE}")
@@ -687,14 +771,23 @@ def _mark_ready(root: Path) -> None:
     try:
         _ready_index(root)
     except (ArchiveError, OSError, sqlite3.Error):
-        log.warning("The session archive index is not ready yet; the next lookup retries.", exc_info=True)
+        log.warning(
+            "The session archive index is not ready yet; the next lookup retries.", exc_info=True
+        )
 
 
 class SessionArchive:
     """One logical session bound at runtime. All reads and writes stay under ``<root>/<sid>``."""
 
-    def __init__(self, root: Path, sid: str, manifest: dict, *, clock: Callable[[], float] = time.time,
-                 meter: storage_meter.ArchiveMeter | None = None) -> None:
+    def __init__(
+        self,
+        root: Path,
+        sid: str,
+        manifest: dict,
+        *,
+        clock: Callable[[], float] = time.time,
+        meter: storage_meter.ArchiveMeter | None = None,
+    ) -> None:
         self._root = Path(root)
         self.sid = sid
         self._manifest = manifest
@@ -708,9 +801,14 @@ class SessionArchive:
     # ---- construction -----------------------------------------------------
 
     @classmethod
-    def create(cls, root: Path | str, *, name_source: Callable[[], str] | None = None,
-               clock: Callable[[], float] = time.time,
-               meter: storage_meter.ArchiveMeter | None = None) -> SessionArchive:
+    def create(
+        cls,
+        root: Path | str,
+        *,
+        name_source: Callable[[], str] | None = None,
+        clock: Callable[[], float] = time.time,
+        meter: storage_meter.ArchiveMeter | None = None,
+    ) -> SessionArchive:
         """Claim a fresh ``sid`` directory under the explicit archive root and bind it.
 
         With ``meter`` the first manifest write already passes the capacity gate; a refused create
@@ -746,8 +844,14 @@ class SessionArchive:
         return archive
 
     @classmethod
-    def open(cls, root: Path | str, sid: str, *, clock: Callable[[], float] = time.time,
-             meter: storage_meter.ArchiveMeter | None = None) -> SessionArchive:
+    def open(
+        cls,
+        root: Path | str,
+        sid: str,
+        *,
+        clock: Callable[[], float] = time.time,
+        meter: storage_meter.ArchiveMeter | None = None,
+    ) -> SessionArchive:
         """Bind a runtime-authorized sid that already exists; the manifest must validate.
 
         With ``meter`` the session's own files are re-synced into the ledger once — the explicit
@@ -762,8 +866,14 @@ class SessionArchive:
         return archive
 
     @classmethod
-    def bind(cls, root: Path | str, sid: str, *, clock: Callable[[], float] = time.time,
-             meter: storage_meter.ArchiveMeter | None = None) -> SessionArchive:
+    def bind(
+        cls,
+        root: Path | str,
+        sid: str,
+        *,
+        clock: Callable[[], float] = time.time,
+        meter: storage_meter.ArchiveMeter | None = None,
+    ) -> SessionArchive:
         """Alias of ``open``: the runtime binds the sid it was authorized for; no arbitrary id or path is taken."""
         return cls.open(root, sid, clock=clock, meter=meter)
 
@@ -796,8 +906,10 @@ class SessionArchive:
         return io.descend(self.dir, backend, iid)
 
     def _write_manifest(self) -> None:
-        io.atomic_write_text(self.dir / "manifest.json",
-                             json.dumps(self._manifest, ensure_ascii=False, indent=2) + "\n")
+        io.atomic_write_text(
+            self.dir / "manifest.json",
+            json.dumps(self._manifest, ensure_ascii=False, indent=2) + "\n",
+        )
 
     def _manifest_write_gated(self, tx: storage_meter.MeterTxn, content: str | None = None) -> None:
         """Inside a meter transaction: gate the manifest's growth, write it, credit the actual bytes.
@@ -805,7 +917,11 @@ class SessionArchive:
         Only growth is gated — a rewrite that does not enlarge the file can never push usage up,
         so it is never refused (cleanup paths must not be able to brick themselves)."""
         path = self.dir / "manifest.json"
-        content = content if content is not None else json.dumps(self._manifest, ensure_ascii=False, indent=2) + "\n"
+        content = (
+            content
+            if content is not None
+            else json.dumps(self._manifest, ensure_ascii=False, indent=2) + "\n"
+        )
         delta = len(content.encode("utf-8")) - _file_bytes(path)
         if delta > 0:
             tx.check("history", delta)
@@ -835,7 +951,9 @@ class SessionArchive:
             instance = self._instance_dir(identity["backend"], identity["iid"])
             # Meter observed bytes without treating a refused volume name as writable.
             for volume in instance.glob("events*.jsonl"):
-                if volume.name in (LEGACY_LOG, "events.0000.jsonl") or VOLUME.fullmatch(volume.name):
+                if volume.name in (LEGACY_LOG, "events.0000.jsonl") or VOLUME.fullmatch(
+                    volume.name
+                ):
                     add(volume, "history")
             dumps = instance / "dumps"
             if dumps.is_dir():
@@ -849,11 +967,23 @@ class SessionArchive:
             tx.record(rel, category, _file_bytes(self._root / rel))
 
     def _identity_of(self, connection: str, native_id: str) -> dict | None:
-        return next((entry for entry in self._manifest["identities"]
-                     if entry["connection"] == connection and entry["native"] == native_id), None)
+        return next(
+            (
+                entry
+                for entry in self._manifest["identities"]
+                if entry["connection"] == connection and entry["native"] == native_id
+            ),
+            None,
+        )
 
-    def enter(self, backend: str, connection: str, native_id: str, *,
-              id_source: Callable[[], str] | None = None) -> Instance:
+    def enter(
+        self,
+        backend: str,
+        connection: str,
+        native_id: str,
+        *,
+        id_source: Callable[[], str] | None = None,
+    ) -> Instance:
         """Bind a backend instance to this session: re-entering the same ``(connection, native session id)``
         resumes its ``iid``; only a newly established native session claims a new ``iid``.
 
@@ -861,15 +991,26 @@ class SessionArchive:
         though the third reuses the first ``iid``. A native id already bound to another session is refused."""
         if BACKEND.fullmatch(backend or "") is None:
             raise ArchiveError(f"Illegal backend name: {backend!r}")
-        if not isinstance(connection, str) or not connection or not isinstance(native_id, str) or not native_id:
-            raise ArchiveError("An instance bind needs a connection identifier and a native session id.")
+        if (
+            not isinstance(connection, str)
+            or not connection
+            or not isinstance(native_id, str)
+            or not native_id
+        ):
+            raise ArchiveError(
+                "An instance bind needs a connection identifier and a native session id."
+            )
         with self._lock:
             found = self._identity_of(connection, native_id)
             if found is not None and found["backend"] != backend:
-                raise ArchiveError(f"Native session {native_id!r} is already bound to backend {found['backend']!r}.")
+                raise ArchiveError(
+                    f"Native session {native_id!r} is already bound to backend {found['backend']!r}."
+                )
             owner = resolve_local(self._root, connection, native_id)
             if owner is not None and owner["sid"] != self.sid:
-                raise ArchiveError(f"Native session {native_id!r} is already bound to another session.")
+                raise ArchiveError(
+                    f"Native session {native_id!r} is already bound to another session."
+                )
             if found is not None:
                 iid, identities, result = found["iid"], self._manifest["identities"], "resumed"
             else:
@@ -877,20 +1018,30 @@ class SessionArchive:
                 io.reject_link(parent)
                 parent.mkdir(exist_ok=True)
                 iid = _new_iid(parent, id_source)
-                found = {"backend": backend, "iid": iid, "connection": connection, "native": native_id}
+                found = {
+                    "backend": backend,
+                    "iid": iid,
+                    "connection": connection,
+                    "native": native_id,
+                }
                 identities = self._manifest["identities"] + [found]
                 result = "new"
-            entry = {"n": len(self._manifest["timeline"]) + 1,
-                     "backend": backend, "iid": iid,
-                     "connection": connection, "native": native_id,
-                     "result": result}
-            updated = {**self._manifest, "identities": identities,
-                       "timeline": self._manifest["timeline"] + [entry],
-                       "current": {"backend": backend, "iid": iid}}
+            entry = {
+                "n": len(self._manifest["timeline"]) + 1,
+                "backend": backend,
+                "iid": iid,
+                "connection": connection,
+                "native": native_id,
+                "result": result,
+            }
+            updated = {
+                **self._manifest,
+                "identities": identities,
+                "timeline": self._manifest["timeline"] + [entry],
+                "current": {"backend": backend, "iid": iid},
+            }
             content = json.dumps(updated, ensure_ascii=False, indent=2) + "\n"
-            insert = (
-                "INSERT INTO identities (sid, backend, iid, connection, native_id) VALUES (?, ?, ?, ?, ?)"
-            )
+            insert = "INSERT INTO identities (sid, backend, iid, connection, native_id) VALUES (?, ?, ?, ?, ?)"
             identity = (self.sid, backend, iid, connection, native_id)
             try:
                 if self._meter is None:
@@ -921,8 +1072,16 @@ class SessionArchive:
         current = self._manifest["current"]
         if current is None:
             return None
-        identity = next(item for item in self._manifest["identities"] if item["iid"] == current["iid"])
-        return Instance(self.sid, identity["backend"], identity["iid"], identity["connection"], identity["native"])
+        identity = next(
+            item for item in self._manifest["identities"] if item["iid"] == current["iid"]
+        )
+        return Instance(
+            self.sid,
+            identity["backend"],
+            identity["iid"],
+            identity["connection"],
+            identity["native"],
+        )
 
     # ---- events -------------------------------------------------------------
 
@@ -948,8 +1107,11 @@ class SessionArchive:
             path = paths[-1] if size else paths[-2]
             record = _event_record(io.last_line(path, require_newline=True), iid)
             if _is_seal(record):
-                if (type(record.get("last")) is not int or record["last"] <= 0 or
-                        record.get("next") != _volume_name(_volume_number(path) + 1)):
+                if (
+                    type(record.get("last")) is not int
+                    or record["last"] <= 0
+                    or record.get("next") != _volume_name(_volume_number(path) + 1)
+                ):
                     raise ArchiveCorruption(f"Instance {iid} has an invalid seal.")
                 volume.last, volume.sealed = record["last"], bool(size)
             elif size:
@@ -959,7 +1121,9 @@ class SessionArchive:
         self._volumes[(backend, iid)] = volume
         return volume
 
-    def append_event(self, instance: Instance, record: Mapping[str, Any], *, check_position: bool = False) -> dict:
+    def append_event(
+        self, instance: Instance, record: Mapping[str, Any], *, check_position: bool = False
+    ) -> dict:
         """Append one event to the instance's log with a stable ``e-<iid>-<seq>`` id and its session order;
         resuming an instance continues the same log. A copy with the assigned ids is returned.
 
@@ -980,12 +1144,16 @@ class SessionArchive:
                 volume = self._volume(instance.backend, instance.iid)
                 top = self._indexed_tail(db, instance.backend, instance.iid)
                 if top != volume.last:
-                    raise ArchiveUnavailable("The event log and index differ; reopen before writing.")
+                    raise ArchiveUnavailable(
+                        "The event log and index differ; reopen before writing."
+                    )
                 if check_position:
                     # A binding caches its controller positions. Another handle may have advanced
                     # them since sync() read the index; never append the same controller item twice.
-                    previous = db.execute("SELECT MAX(item_index) FROM events WHERE sid = ? AND source = ?",
-                                          (self.sid, event["source"])).fetchone()[0]
+                    previous = db.execute(
+                        "SELECT MAX(item_index) FROM events WHERE sid = ? AND source = ?",
+                        (self.sid, event["source"]),
+                    ).fetchone()[0]
                     expected = 0 if previous is None else previous + 1
                     if type(event.get("index")) is not int or event["index"] != expected:
                         raise ArchiveError("Ambiguous controller position or gap in the event log.")
@@ -995,20 +1163,35 @@ class SessionArchive:
                 try:
                     data = json.dumps(event, ensure_ascii=False).encode("utf-8") + b"\n"
                 except (TypeError, ValueError) as error:
-                    raise ArchiveError("The supplied event cannot be encoded as UTF-8 JSON.") from error
-                roll = _rolls(volume.size, len(data), event["turn"], volume.turn, seq) or volume.sealed
+                    raise ArchiveError(
+                        "The supplied event cannot be encoded as UTF-8 JSON."
+                    ) from error
+                roll = (
+                    _rolls(volume.size, len(data), event["turn"], volume.turn, seq) or volume.sealed
+                )
                 if roll and volume.number >= VOLUME_LAST:
                     raise ArchiveError(f"Instance {instance.iid} has no event-log volume left.")
                 seal = _seal_line(volume.number, volume.last) if roll and not volume.sealed else b""
                 if seal and volume.size + len(seal) > VOLUME_HARD:
-                    raise ArchiveUnavailable("The old volume has no room for its seal; reopen to migrate.")
+                    raise ArchiveUnavailable(
+                        "The old volume has no room for its seal; reopen to migrate."
+                    )
                 if tx:
                     tx.check("history", len(seal) + len(data))
                 self._write_event(instance, volume, roll, seal, event, data, db, tx)
         return event
 
-    def _write_event(self, instance: Instance, volume: _Volume, roll: bool, seal: bytes, event: dict,
-                     data: bytes, db: sqlite3.Connection, tx: storage_meter.MeterTxn | None) -> None:
+    def _write_event(
+        self,
+        instance: Instance,
+        volume: _Volume,
+        roll: bool,
+        seal: bytes,
+        event: dict,
+        data: bytes,
+        db: sqlite3.Connection,
+        tx: storage_meter.MeterTxn | None,
+    ) -> None:
         """Inside the index writer transaction ``db``: seal and roll the volume when asked, append the event,
         then credit and index what landed."""
         directory = self._instance_dir(instance.backend, instance.iid)
@@ -1026,8 +1209,15 @@ class SessionArchive:
         offset = volume.size
         _append(path, data, offset)
         volume.size, volume.last, volume.turn = offset + len(data), event["seq"], event["turn"]
-        row = _Row(f"{instance.backend}/{instance.iid}/{path.name}", offset, len(data) - 1, event["id"],
-                   event["seq"], event.get("source"), event.get("index"))
+        row = _Row(
+            f"{instance.backend}/{instance.iid}/{path.name}",
+            offset,
+            len(data) - 1,
+            event["id"],
+            event["seq"],
+            event.get("source"),
+            event.get("index"),
+        )
         if tx is not None:
             tx.record(f"{prefix}/{path.name}", "history", volume.size)
         _index_event(db, self.sid, instance.backend, instance.iid, row)
@@ -1052,8 +1242,11 @@ class SessionArchive:
                 backend, iid = identity["backend"], identity["iid"]
                 with self._guard_io(backend, iid):
                     directory = self._instance_dir(backend, iid)
-                    if ((backend, iid) in self._blocked and not (directory / REPACK).exists()
-                            and _volumes(directory) == [directory / LEGACY_LOG]):
+                    if (
+                        (backend, iid) in self._blocked
+                        and not (directory / REPACK).exists()
+                        and _volumes(directory) == [directory / LEGACY_LOG]
+                    ):
                         # A failed pre-swap migration left the single original intact. It may
                         # still answer verified reads, but no code may reopen it as volume zero.
                         self._reindex(db, backend, iid)
@@ -1061,38 +1254,51 @@ class SessionArchive:
                         self._reindex_if_stale(db, backend, iid)
             rows = db.execute(
                 "SELECT item_index, record_id FROM events WHERE sid = ? AND source = ? ORDER BY item_index, seq",
-                (self.sid, source)).fetchall()
+                (self.sid, source),
+            ).fetchall()
         return [(row["item_index"], row["record_id"]) for row in rows]
 
     def _indexed_tail(self, db, backend: str, iid: str) -> int:
-        return db.execute("SELECT COALESCE(MAX(seq), 0) FROM events WHERE sid = ? AND backend = ? AND iid = ?",
-                          (self.sid, backend, iid)).fetchone()[0]
+        return db.execute(
+            "SELECT COALESCE(MAX(seq), 0) FROM events WHERE sid = ? AND backend = ? AND iid = ?",
+            (self.sid, backend, iid),
+        ).fetchone()[0]
 
     def _reindex_if_stale(self, db, backend: str, iid: str) -> None:
         volume = self._volume(backend, iid)
         count, top = db.execute(
             "SELECT COUNT(*), COALESCE(MAX(seq), 0) FROM events WHERE sid = ? AND backend = ? AND iid = ?",
-            (self.sid, backend, iid)).fetchone()
+            (self.sid, backend, iid),
+        ).fetchone()
         if count == top == volume.last:
             if not top:
                 return
             # Older releases could retire the repack marker before commit. A correct
             # count alone doesn't tell us that the tail row names the current layout.
-            tail = db.execute("SELECT file, byte_offset + byte_length + 1 FROM events"
-                              " WHERE sid = ? AND backend = ? AND iid = ? AND seq = ?",
-                              (self.sid, backend, iid, top)).fetchone()
+            tail = db.execute(
+                "SELECT file, byte_offset + byte_length + 1 FROM events"
+                " WHERE sid = ? AND backend = ? AND iid = ? AND seq = ?",
+                (self.sid, backend, iid, top),
+            ).fetchone()
             number = volume.number if volume.size else volume.number - 1
             if tail[0] == f"{backend}/{iid}/{_volume_name(number)}" and (
-                    not volume.size or tail[1] + (len(_seal_line(volume.number, volume.last)) if volume.sealed else 0) == volume.size):
+                not volume.size
+                or tail[1] + (len(_seal_line(volume.number, volume.last)) if volume.sealed else 0)
+                == volume.size
+            ):
                 return
         self._reindex(db, backend, iid)
 
     def _reindex(self, db, backend: str, iid: str) -> None:
         """Replace one instance atomically. Never erase committed events or evicted-record ownership."""
         top = self._indexed_tail(db, backend, iid)
-        db.execute("DELETE FROM events WHERE sid = ? AND backend = ? AND iid = ?", (self.sid, backend, iid))
-        db.execute("DELETE FROM locations WHERE sid = ? AND backend = ? AND iid = ? AND generation IS NULL",
-                   (self.sid, backend, iid))
+        db.execute(
+            "DELETE FROM events WHERE sid = ? AND backend = ? AND iid = ?", (self.sid, backend, iid)
+        )
+        db.execute(
+            "DELETE FROM locations WHERE sid = ? AND backend = ? AND iid = ? AND generation IS NULL",
+            (self.sid, backend, iid),
+        )
         last = 0
         for row in _scan(self._instance_dir(backend, iid), self.sid, f"{backend}/{iid}"):
             _index_event(db, self.sid, backend, iid, row, keep=True)
@@ -1113,7 +1319,9 @@ class SessionArchive:
             else:
                 raise
             self._volumes.pop((backend, iid), None)
-            self._blocked[backend, iid] = type(failure)(str(failure))  # do not retain frames and event bodies
+            self._blocked[backend, iid] = type(failure)(
+                str(failure)
+            )  # do not retain frames and event bodies
             raise failure from error
 
     def _repack_instances(self) -> None:
@@ -1141,12 +1349,23 @@ class SessionArchive:
                         # A marker from an older build may itself have installed oversized volumes.
             except ArchiveError as error:
                 self._blocked[backend, iid] = type(error)(str(error))
-                log.warning("Event-log recovery failed for %s; writes require a successful reopen.", iid, exc_info=True)
+                log.warning(
+                    "Event-log recovery failed for %s; writes require a successful reopen.",
+                    iid,
+                    exc_info=True,
+                )
 
     def _check_instance(self, instance: Instance) -> None:
-        identity = self._identity_of(instance.connection, instance.native_id) if isinstance(instance, Instance) else None
-        if (identity is None or instance.sid != self.sid or
-                (instance.backend, instance.iid) != (identity["backend"], identity["iid"])):
+        identity = (
+            self._identity_of(instance.connection, instance.native_id)
+            if isinstance(instance, Instance)
+            else None
+        )
+        if (
+            identity is None
+            or instance.sid != self.sid
+            or (instance.backend, instance.iid) != (identity["backend"], identity["iid"])
+        ):
             raise ArchiveError("The instance is not bound to this session.")
 
     # ---- snapshots: prepare, publish, abort ---------------------------------
@@ -1156,8 +1375,13 @@ class SessionArchive:
         io.reject_link(directory)
         return directory
 
-    def prepare_dump(self, instance: Instance, records: Iterable[Mapping[str, Any]], *,
-                     evicted: Iterable[str] = ()) -> PreparedDump:
+    def prepare_dump(
+        self,
+        instance: Instance,
+        records: Iterable[Mapping[str, Any]],
+        *,
+        evicted: Iterable[str] = (),
+    ) -> PreparedDump:
         """Stage one snapshot: fix the input boundary (``records`` as given), save it, then verify it by
         reading the staged gzip back. Nothing is published; the manifest still points at the old latest."""
         self._check_instance(instance)
@@ -1199,12 +1423,21 @@ class SessionArchive:
                     tx.check("dump", _file_bytes(staging))
                     tx.record(
                         f"{self.sid}/{instance.backend}/{instance.iid}/dumps/{staging.name}",
-                        "dump", _file_bytes(staging))
+                        "dump",
+                        _file_bytes(staging),
+                    )
             except BaseException:
                 staging.unlink(missing_ok=True)
                 raise
-        prepared = PreparedDump(generation, parent, instance, staging, io.sha256_file(staging),
-                                evicted_ids, len(materialized))
+        prepared = PreparedDump(
+            generation,
+            parent,
+            instance,
+            staging,
+            io.sha256_file(staging),
+            evicted_ids,
+            len(materialized),
+        )
         with self._lock:
             self._staged.add(prepared)
         return prepared
@@ -1221,10 +1454,14 @@ class SessionArchive:
             raise ArchiveError("The staged snapshot belongs to another session.")
         self._check_instance(instance)
         if prepared not in self._staged:
-            raise ArchiveError("The staged snapshot was not issued by this archive or has already ended.")
+            raise ArchiveError(
+                "The staged snapshot was not issued by this archive or has already ended."
+            )
         name = prepared.staging.name if isinstance(prepared.staging, Path) else ""
         pattern = rf"g{prepared.generation:06d}-[0-9a-f]{{8}}\.staging"
-        if re.fullmatch(pattern, name) is None or prepared.staging.parent != self._dumps_dir(instance):
+        if re.fullmatch(pattern, name) is None or prepared.staging.parent != self._dumps_dir(
+            instance
+        ):
             raise ArchiveError("The staged snapshot path is not the one this archive issued.")
         return prepared
 
@@ -1235,14 +1472,26 @@ class SessionArchive:
         self._require_writable(prepared.instance.backend, prepared.instance.iid)
         expected = (self._manifest["latest"] or 0) + 1
         if prepared not in self._staged:
-            raise ArchiveError("The staged snapshot was not issued by this archive or has already ended.")
-        if (prepared.generation != expected or prepared.parent != self._manifest["latest"]
-                or final.exists()):
-            raise ArchiveError("The staged snapshot is stale; it cannot replace the current latest.")
+            raise ArchiveError(
+                "The staged snapshot was not issued by this archive or has already ended."
+            )
+        if (
+            prepared.generation != expected
+            or prepared.parent != self._manifest["latest"]
+            or final.exists()
+        ):
+            raise ArchiveError(
+                "The staged snapshot is stale; it cannot replace the current latest."
+            )
 
-    def publish(self, prepared: PreparedDump, summary: Mapping[str, Any],
-                evicted: Iterable[str] | None = None,
-                *, checkpoint: Callable[[Mapping[str, Any]], None] | None = None) -> dict:
+    def publish(
+        self,
+        prepared: PreparedDump,
+        summary: Mapping[str, Any],
+        evicted: Iterable[str] | None = None,
+        *,
+        checkpoint: Callable[[Mapping[str, Any]], None] | None = None,
+    ) -> dict:
         """Commit a staged snapshot: verify it is unchanged, move it to its final ``gNNNNNN.jsonl.gz`` name,
         then point the manifest's ``latest`` at it — inside one index transaction, so a failed publish leaves
         the previous generation latest, the old view intact and no half-committed snapshot.
@@ -1265,19 +1514,32 @@ class SessionArchive:
         if any(not isinstance(item, str) or not item for item in evicted_ids):
             raise ArchiveError("The evicted range must be event ids of this session.")
         if not set(evicted_ids) <= set(prepared.evicted):
-            raise ArchiveError("The evicted range cannot widen past the boundary fixed at prepare_dump.")
+            raise ArchiveError(
+                "The evicted range cannot widen past the boundary fixed at prepare_dump."
+            )
         staging = prepared.staging
         dumps = self._dumps_dir(prepared.instance)
         final = dumps / _dump_name(prepared.generation)
         if final.exists() or io.is_link(final):
-            raise ArchiveError(f"Generation {prepared.generation} already has a committed snapshot.")
-        if not staging.is_file() or io.is_link(staging) or io.sha256_file(staging) != prepared.sha256:
+            raise ArchiveError(
+                f"Generation {prepared.generation} already has a committed snapshot."
+            )
+        if (
+            not staging.is_file()
+            or io.is_link(staging)
+            or io.sha256_file(staging) != prepared.sha256
+        ):
             raise ArchiveError("The staged snapshot changed or is missing; publish refuses it.")
         lines = io.gzip_read_lines(staging)
         header = json.loads(lines[0]) if lines else {}
-        expected = {"format": DUMP_FORMAT, "sid": self.sid, "backend": prepared.instance.backend,
-                    "iid": prepared.instance.iid, "generation": prepared.generation,
-                    "parent": prepared.parent}
+        expected = {
+            "format": DUMP_FORMAT,
+            "sid": self.sid,
+            "backend": prepared.instance.backend,
+            "iid": prepared.instance.iid,
+            "generation": prepared.generation,
+            "parent": prepared.parent,
+        }
         if any(header.get(key) != value for key, value in expected.items()):
             raise ArchiveError("The staged snapshot's header does not match its handle.")
         positions: dict[str, int] = {}
@@ -1306,11 +1568,15 @@ class SessionArchive:
                 self._staged.discard(prepared)
                 os.replace(staging, final)
                 try:
-                    updated = {**self._manifest,
-                               "generations": self._manifest["generations"] + [entry],
-                               "latest": prepared.generation}
-                    io.atomic_write_text(self.dir / "manifest.json",
-                                         json.dumps(updated, ensure_ascii=False, indent=2) + "\n")
+                    updated = {
+                        **self._manifest,
+                        "generations": self._manifest["generations"] + [entry],
+                        "latest": prepared.generation,
+                    }
+                    io.atomic_write_text(
+                        self.dir / "manifest.json",
+                        json.dumps(updated, ensure_ascii=False, indent=2) + "\n",
+                    )
                 except BaseException:
                     final.unlink(missing_ok=True)
                     raise
@@ -1323,17 +1589,27 @@ class SessionArchive:
                         " ON CONFLICT (sid, record_id) DO UPDATE SET"
                         " generation = excluded.generation, file = excluded.file, pos = excluded.pos"
                         " WHERE locations.generation IS NULL",
-                        (self.sid, record_id, prepared.generation, prepared.instance.backend,
-                         prepared.instance.iid, relative, positions[record_id]))
+                        (
+                            self.sid,
+                            record_id,
+                            prepared.generation,
+                            prepared.instance.backend,
+                            prepared.instance.iid,
+                            relative,
+                            positions[record_id],
+                        ),
+                    )
         else:
             inst = prepared.instance
             staging_rel = f"{self.sid}/{inst.backend}/{inst.iid}/dumps/{staging.name}"
             final_rel = f"{self.sid}/{inst.backend}/{inst.iid}/dumps/{final.name}"
             with self._lock, self._meter.txn() as tx:
                 self._require_committable(prepared, final)
-                updated = {**self._manifest,
-                           "generations": self._manifest["generations"] + [entry],
-                           "latest": prepared.generation}
+                updated = {
+                    **self._manifest,
+                    "generations": self._manifest["generations"] + [entry],
+                    "latest": prepared.generation,
+                }
                 content = json.dumps(updated, ensure_ascii=False, indent=2) + "\n"
                 manifest_path = self.dir / "manifest.json"
                 delta = len(content.encode("utf-8")) - _file_bytes(manifest_path)
@@ -1350,8 +1626,12 @@ class SessionArchive:
                     raise
                 tx.move(staging_rel, final_rel)
                 tx.record(f"{self.sid}/manifest.json", "history", _file_bytes(manifest_path))
-                self._commit_checkpoint(checkpoint, entry, final,
-                                        restore=lambda: self._restore_committed(tx, manifest_path, final_rel))
+                self._commit_checkpoint(
+                    checkpoint,
+                    entry,
+                    final,
+                    restore=lambda: self._restore_committed(tx, manifest_path, final_rel),
+                )
                 self._manifest = updated
                 for record_id in evicted_ids:
                     tx.db.execute(
@@ -1360,13 +1640,25 @@ class SessionArchive:
                         " ON CONFLICT (sid, record_id) DO UPDATE SET"
                         " generation = excluded.generation, file = excluded.file, pos = excluded.pos"
                         " WHERE locations.generation IS NULL",
-                        (self.sid, record_id, prepared.generation, prepared.instance.backend,
-                         prepared.instance.iid, relative, positions[record_id]))
+                        (
+                            self.sid,
+                            record_id,
+                            prepared.generation,
+                            prepared.instance.backend,
+                            prepared.instance.iid,
+                            relative,
+                            positions[record_id],
+                        ),
+                    )
         return dict(entry)
 
-    def _commit_checkpoint(self, checkpoint: Callable[[Mapping[str, Any]], None] | None,
-                           entry: Mapping[str, Any], final: Path,
-                           restore: Callable[[], None] | None = None) -> None:
+    def _commit_checkpoint(
+        self,
+        checkpoint: Callable[[Mapping[str, Any]], None] | None,
+        entry: Mapping[str, Any],
+        final: Path,
+        restore: Callable[[], None] | None = None,
+    ) -> None:
         """Run the caller's conditional-commit hook inside the commit window. On a hook failure the
         previous manifest is written back and the just-landed snapshot removed, so a file committed
         mid-fault is never left as ``latest``; ``self._manifest`` and the index rows are untouched
@@ -1393,7 +1685,9 @@ class SessionArchive:
                 restore()
             raise
 
-    def _restore_committed(self, tx: storage_meter.MeterTxn, manifest_path: Path, final_rel: str) -> None:
+    def _restore_committed(
+        self, tx: storage_meter.MeterTxn, manifest_path: Path, final_rel: str
+    ) -> None:
         """Meter bookkeeping for a checkpoint rollback, flushed before the transaction unwinds."""
         tx.drop(final_rel)
         tx.record(f"{self.sid}/manifest.json", "history", _file_bytes(manifest_path))
@@ -1406,7 +1700,9 @@ class SessionArchive:
         self._claim_staged(prepared, "abort()")
         with self._lock:
             if prepared not in self._staged:
-                raise ArchiveError("The staged snapshot was not issued by this archive or has already ended.")
+                raise ArchiveError(
+                    "The staged snapshot was not issued by this archive or has already ended."
+                )
             self._staged.discard(prepared)
         if self._meter is None:
             prepared.staging.unlink(missing_ok=True)
@@ -1440,18 +1736,28 @@ class SessionArchive:
         if not path.is_file():
             return None
         data = io.read_json(path)
-        if (not isinstance(data, dict) or not isinstance(data.get("turn"), str)
-                or not isinstance(data.get("ranges"), list) or not isinstance(data.get("tokens"), int)):
+        if (
+            not isinstance(data, dict)
+            or not isinstance(data.get("turn"), str)
+            or not isinstance(data.get("ranges"), list)
+            or not isinstance(data.get("tokens"), int)
+        ):
             raise ArchiveError(f"Session {self.sid} has a malformed turn-budget ledger.")
         return data
 
     def save_budget(self, ledger: Mapping[str, Any]) -> None:
         """Persist the recall ledger atomically; ``{"turn": str, "ranges": [...], "tokens": int}``."""
         data = dict(ledger)
-        if (not isinstance(data.get("turn"), str) or not data["turn"]
-                or not isinstance(data.get("ranges"), list) or not isinstance(data.get("tokens"), int)
-                or data["tokens"] < 0):
-            raise ArchiveError("The recall ledger needs a turn id, delivered ranges and a token total.")
+        if (
+            not isinstance(data.get("turn"), str)
+            or not data["turn"]
+            or not isinstance(data.get("ranges"), list)
+            or not isinstance(data.get("tokens"), int)
+            or data["tokens"] < 0
+        ):
+            raise ArchiveError(
+                "The recall ledger needs a turn id, delivered ranges and a token total."
+            )
         content = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
         if self._meter is None:
             io.atomic_write_text(self.dir / "turn-budget.json", content)
@@ -1470,7 +1776,9 @@ class _MeteredOutputs:
     credits the bytes actually written; ``delete`` frees what the ledger held. Reads, expansion and
     listing delegate unchanged."""
 
-    def __init__(self, store: OutputStore, archive: SessionArchive, meter: storage_meter.ArchiveMeter) -> None:
+    def __init__(
+        self, store: OutputStore, archive: SessionArchive, meter: storage_meter.ArchiveMeter
+    ) -> None:
         self._store, self._archive, self._meter = store, archive, meter
 
     @property
@@ -1483,8 +1791,11 @@ class _MeteredOutputs:
         with self._meter.txn() as tx:
             tx.check("history", len(data))
             reference = self._store.put(text)
-            tx.record(f"{prefix}/{reference}.txt", "history",
-                      _file_bytes(self._store.root / (reference + ".txt")))
+            tx.record(
+                f"{prefix}/{reference}.txt",
+                "history",
+                _file_bytes(self._store.root / (reference + ".txt")),
+            )
         return reference
 
     def delete(self) -> None:

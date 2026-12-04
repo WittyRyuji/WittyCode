@@ -96,17 +96,32 @@ class MemoryLaunch:
             self._store = MemoryStore(self.root)
         return self._store
 
-    def server_for(self, engine: str, project: str | os.PathLike[str], run: str) -> McpCommand | None:
+    def server_for(
+        self, engine: str, project: str | os.PathLike[str], run: str
+    ) -> McpCommand | None:
         """The server to start for a conversation of ``engine`` (``None``: the memory is off for that engine)."""
         if not self.enabled(engine):
             return None
         env = {"PYTHONPATH": str(PACKAGE_ROOT), "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
-        if os.environ.get("WITTYCODE_MEMORY_LOG"):  # (for looking at what an engine says to the server)
+        if os.environ.get(
+            "WITTYCODE_MEMORY_LOG"
+        ):  # (for looking at what an engine says to the server)
             env["WITTYCODE_MEMORY_LOG"] = os.environ["WITTYCODE_MEMORY_LOG"]
         return McpCommand(
             SERVER_NAME,
             self.python,
-            ("-m", "desktop.core.memory", "--store", str(self.root), "--engine", engine, "--project", project_path(project), "--run", run),
+            (
+                "-m",
+                "desktop.core.memory",
+                "--store",
+                str(self.root),
+                "--engine",
+                engine,
+                "--project",
+                project_path(project),
+                "--run",
+                run,
+            ),
             env,
             trusted_annotations=True,
         )
@@ -125,8 +140,13 @@ class MemoryLaunch:
             return "", ""
         try:
             entry = self.store.create(
-                title=found.title, text=found.text, scope=found.scope, project=str(event.project) if found.scope == "project" else "",
-                kind=found.kind, tags=found.tags, by="user",
+                title=found.title,
+                text=found.text,
+                scope=found.scope,
+                project=str(event.project) if found.scope == "project" else "",
+                kind=found.kind,
+                tags=found.tags,
+                by="user",
             )
         except MemoryRejected as rejected:
             if rejected.code == "secret":
@@ -138,7 +158,9 @@ class MemoryLaunch:
             try:
                 remembered(self.learner, entry, event.engine)
             except Exception:
-                log.warning("the memory could not learn from a note the user asked for", exc_info=True)
+                log.warning(
+                    "the memory could not learn from a note the user asked for", exc_info=True
+                )
         return f"已记下「{entry.title}」（设置 › 共享记忆 里可以改或忘记）", entry.id
 
     def prompt_hook(self, event: PromptEvent) -> PromptContext | None:
@@ -151,26 +173,41 @@ class MemoryLaunch:
         said, made = self._remember(event) if self.capture() else ("", "")
         picked = []
         if event.first and self.recall():
-            picked = [n for n in pick(self.store.candidates(str(event.project) if event.project else None), event.text, seen=event.seen) if n.id != made]
+            picked = [
+                n
+                for n in pick(
+                    self.store.candidates(str(event.project) if event.project else None),
+                    event.text,
+                    seen=event.seen,
+                )
+                if n.id != made
+            ]
         if not picked:
             return PromptContext("", said, frozenset()) if said else None
         text, shown = render(picked)
         titles = "、".join(f"「{' '.join(note.title.split())}」" for note in shown)
         line = f"带上了 {len(shown)} 条相关记忆：{titles}"
-        return PromptContext(text, f"{said}；{line}" if said else line, frozenset(note.id for note in shown))
+        return PromptContext(
+            text, f"{said}；{line}" if said else line, frozenset(note.id for note in shown)
+        )
 
 
 def build_brief(store: MemoryStore, project: str | os.PathLike[str]) -> str:
     here = project_path(project) if project else None
     lines = [
         "[Shared memory of the user's coding agents is available: tools memory_search, memory_read, memory_write, "
-        "memory_update, memory_forget. " + BRIEF_NOTE + " Notes are handed over only here, with the first message: later, call "
+        "memory_update, memory_forget. "
+        + BRIEF_NOTE
+        + " Notes are handed over only here, with the first message: later, call "
         "memory_search yourself whenever the work may depend on something remembered. Save what is worth keeping for later "
         "conversations with memory_write.]"
     ]
     sections = (
         ("Global notes", store.search("", scope="global", limit=BRIEF_GLOBAL)),
-        ("Notes for this project", store.search("", project=here, scope="project", limit=BRIEF_PROJECT) if here else []),
+        (
+            "Notes for this project",
+            store.search("", project=here, scope="project", limit=BRIEF_PROJECT) if here else [],
+        ),
     )
     for title, hits in sections:
         if hits:

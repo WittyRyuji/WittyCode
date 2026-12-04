@@ -28,16 +28,24 @@ def test_draft_has_a_tab_but_never_enters_saved_history(tmp_path, fusion):
             core.settings.fusion_main = "chatgpt:gpt-6.1-sol"
             core.settings.fusion_light = "chatgpt:gpt-6-luna"
             core.settings.fusion_workers = [core.settings.fusion_light]
-            cid = (await core.call("session.new", {"projectId": str(project), "fusion": fusion}))["id"]
+            cid = (await core.call("session.new", {"projectId": str(project), "fusion": fusion}))[
+                "id"
+            ]
             controller = core._by_cid[cid].controller
             native = controller.session_id
             assert events.last("tabs")["tabs"] == [cid]
-            assert (await core.call("attachments.add", {"id": cid, "files": [png_upload("draft.png")]}))["added"]
+            assert (
+                await core.call("attachments.add", {"id": cid, "files": [png_upload("draft.png")]})
+            )["added"]
             with pytest.raises(AppError, match="没有内容"):
                 await core.call("session.send", {"id": cid, "text": " ", "attachmentIds": []})
             await core.call("project.refresh", {"id": str(project)})
             assert project_ids(core) == [] and core.chatgpt.sessions.load(native) is None
-            assert not core.settings.session_created and not core.settings.session_order and not plan.requests
+            assert (
+                not core.settings.session_created
+                and not core.settings.session_order
+                and not plan.requests
+            )
             await core.call("session.close", {"id": cid})
         finally:
             await core.shutdown()
@@ -63,16 +71,23 @@ def test_first_refusal_does_not_list_or_name_and_can_be_retried(tmp_path):
             cid = await new_session(core, events, project)
             native = core._by_cid[cid].controller.session_id
             row = "cg:" + native
-            plan.script([("hold", "refuse"), *fail("subscription_sharing_usage_limit_exceeded")], say("accepted"))
+            plan.script(
+                [("hold", "refuse"), *fail("subscription_sharing_usage_limit_exceeded")],
+                say("accepted"),
+            )
             assert (await core.call("session.send", {"id": cid, "text": "first attempt"}))["ok"]
             await until(lambda: len(plan.requests) == 1)
             await core.call("project.refresh", {"id": str(project)})
-            assert project_ids(core) == [cid, "cg:known"], "the named draft is a sidebar row before the first dispatch"
+            assert project_ids(core) == [cid, "cg:known"], (
+                "the named draft is a sidebar row before the first dispatch"
+            )
             plan.release("refuse")
             await idle(core, cid)
             await until(lambda: events.of("restore"))
             assert events.last("restore")["text"] == "first attempt"
-            assert core.chatgpt.sessions.load(native) is None and not core.settings.session_auto_titles
+            assert (
+                core.chatgpt.sessions.load(native) is None and not core.settings.session_auto_titles
+            )
             assert len(plan.fake.title_requests) == 1
             assert row not in core.settings.session_created
             await core.call("project.refresh", {"id": str(project)})
@@ -94,7 +109,9 @@ def test_first_refusal_does_not_list_or_name_and_can_be_retried(tmp_path):
     asyncio.run(scenario())
 
 
-def test_local_preparation_failure_does_not_create_an_archive_after_close_or_restart(tmp_path, monkeypatch):
+def test_local_preparation_failure_does_not_create_an_archive_after_close_or_restart(
+    tmp_path, monkeypatch
+):
     async def scenario():
         cache = Cache(tmp_path / "cache")
         core, plan, events, _, _ = await ready_core(tmp_path, cache=cache)
@@ -123,7 +140,10 @@ def test_local_preparation_failure_does_not_create_an_archive_after_close_or_res
         try:
             await again.call("project.refresh", {"id": str(project)})
             assert project_ids(again) == []
-            assert again.chatgpt.sessions.load(native) is None and cache.load_session("cg:" + native) is None
+            assert (
+                again.chatgpt.sessions.load(native) is None
+                and cache.load_session("cg:" + native) is None
+            )
         finally:
             await again.shutdown()
 
@@ -141,7 +161,9 @@ def test_a_dispatched_first_message_is_recoverable_on_close_and_restart(tmp_path
             await core.call("session.send", {"id": cid, "text": "possibly delivered"})
             await until(lambda: len(plan.requests) == 1)
             checkpoint = core.chatgpt.sessions.load(native)
-            assert checkpoint.turns[0].status == "running" and "possibly delivered" in str(checkpoint.items)
+            assert checkpoint.turns[0].status == "running" and "possibly delivered" in str(
+                checkpoint.items
+            )
             assert checkpoint.title == plan.fake.title_answer
         finally:
             await core.shutdown()
@@ -170,7 +192,9 @@ def test_failure_after_first_output_keeps_the_conversation(tmp_path):
             saved = core.chatgpt.sessions.load(native)
             assert saved.turns[0].status == "failed" and "partial response" in str(saved.items)
             assert project_ids(core) == [cid]
-            assert not events.of("restore"), "an actual first answer is not returned as an unsent draft"
+            assert not events.of("restore"), (
+                "an actual first answer is not returned as an unsent draft"
+            )
             await core.call("session.close", {"id": cid})
             await core.call("project.refresh", {"id": str(project)})
             assert project_ids(core) == ["cg:" + native]
@@ -187,7 +211,6 @@ def test_api_missing_key_is_a_draft_until_a_request_is_actually_sent(tmp_path):
     async def scenario():
         with FakeApi() as api:
             core, _, events, engine, store = await api_core(tmp_path, api, key=None)
-            project = tmp_path / "proj"
             try:
                 cid = await api_session(core, events, tmp_path, api_model_id(events))
                 native = core._by_cid[cid].controller.session_id
@@ -195,7 +218,11 @@ def test_api_missing_key_is_a_draft_until_a_request_is_actually_sent(tmp_path):
                     await core.call("session.send", {"id": cid, "text": "without a key"})
                 await idle(core, cid)
                 await until(lambda: events.of("restore"))
-                assert project_ids(core) == [] and engine.sessions.load(native) is None and api.posts == []
+                assert (
+                    project_ids(core) == []
+                    and engine.sessions.load(native) is None
+                    and api.posts == []
+                )
                 store._environ["TEST_API_KEY"] = "sk-" + "demo-retry"
                 api.script(says("received"))
                 await core.call("session.send", {"id": cid, "text": "with a key"})

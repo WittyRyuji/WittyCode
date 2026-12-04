@@ -83,18 +83,28 @@ def _front_matter_values(lines: Sequence[str]) -> dict[str, Any]:
             continue
         key, rest = found.group(1), found.group(2).strip()
         block: list[str] = []
-        while index < len(lines) and (not lines[index].strip() or _indent(lines[index]) or (not rest and lines[index].startswith("- "))):
+        while index < len(lines) and (
+            not lines[index].strip()
+            or _indent(lines[index])
+            or (not rest and lines[index].startswith("- "))
+        ):
             block.append(lines[index])
             index += 1
         while block and not block[-1].strip():
             block.pop()
         if rest[:1] in (">", "|"):
             text = [part.strip() for part in block]
-            data[key] = (" " if rest[0] == ">" else "\n").join(part for part in text if part or rest[0] == "|").strip()
+            data[key] = (
+                (" " if rest[0] == ">" else "\n")
+                .join(part for part in text if part or rest[0] == "|")
+                .strip()
+            )
         elif rest.startswith("["):
             data[key] = [_unquote(part) for part in rest.strip("[]").split(",") if part.strip()]
         elif rest:
-            continuation = [part.strip() for part in block if part.strip() and not part.strip().startswith("- ")]
+            continuation = [
+                part.strip() for part in block if part.strip() and not part.strip().startswith("- ")
+            ]
             data[key] = _unquote(" ".join([rest, *continuation]) if continuation else rest)
         else:
             items = [_unquote(part.strip()[2:]) for part in block if part.strip().startswith("- ")]
@@ -168,7 +178,10 @@ def _repository_folders(project: Path, home: Path) -> list[Path]:
     folder = project
     real = Path.home()
     for _ in range(12):
-        if folder not in (home, real):  # (a home folder's own ``.factory`` is the user's, listed as such)
+        if folder not in (
+            home,
+            real,
+        ):  # (a home folder's own ``.factory`` is the user's, listed as such)
             found.append(folder)
         if (folder / ".git").exists() or folder in (home, real) or folder.parent == folder:
             break
@@ -224,13 +237,20 @@ def _plugins(home: Path) -> list[Path]:
     kept = []
     for root in roots:
         name = ""
-        for meta in (root / ".factory-plugin" / "plugin.json", root / ".claude-plugin" / "plugin.json"):
+        for meta in (
+            root / ".factory-plugin" / "plugin.json",
+            root / ".claude-plugin" / "plugin.json",
+        ):
             data = _settings(meta)
             if isinstance(data.get("name"), str):
                 name = data["name"]
                 break
         name = name or root.name
-        if any(key.split("@")[0] == name and value is False for key, value in switched.items() if isinstance(key, str)):
+        if any(
+            key.split("@")[0] == name and value is False
+            for key, value in switched.items()
+            if isinstance(key, str)
+        ):
             continue
         kept.append(root)
     return kept
@@ -245,6 +265,7 @@ def skill_sources(
     for folder in _repository_folders(project, home):
         out += [Source("project", folder / part / "skills") for part in SKILL_FOLDERS]
     from desktop.core.connections import ConnectionError, _local, codex_home
+
     for part in SKILL_FOLDERS:
         folder = home / part / "skills"
         if part == ".codex":
@@ -261,7 +282,11 @@ def skill_sources(
 
 def command_sources(project: Path, home: Path | None = None) -> list[Source]:
     home = _home(home)
-    out = [Source("project", folder / part / "commands") for folder in _repository_folders(project, home) for part in COMMAND_FOLDERS]
+    out = [
+        Source("project", folder / part / "commands")
+        for folder in _repository_folders(project, home)
+        for part in COMMAND_FOLDERS
+    ]
     out += [Source("personal", home / part / "commands") for part in COMMAND_FOLDERS]
     out += [Source("plugin", root / "commands", root) for root in _plugins(home)]
     return out
@@ -326,7 +351,11 @@ def _walk_for(folder: Path, marker: str) -> Iterator[Path]:
             yield current
             continue
         if depth < DEPTH:
-            stack.extend((Path(entry.path), depth + 1) for entry in reversed(entries) if entry.is_dir(follow_symlinks=False) and entry.name not in _SKIP)
+            stack.extend(
+                (Path(entry.path), depth + 1)
+                for entry in reversed(entries)
+                if entry.is_dir(follow_symlinks=False) and entry.name not in _SKIP
+            )
 
 
 def _skill_of(path: Path, source: Source) -> Skill | None:
@@ -354,8 +383,11 @@ def _skill_of(path: Path, source: Source) -> Skill | None:
 
 
 def discover(
-    project: Path | str, home: Path | None = None, *,
-    connections: ConnectionStore | None = None, include_disabled: bool = False,
+    project: Path | str,
+    home: Path | None = None,
+    *,
+    connections: ConnectionStore | None = None,
+    include_disabled: bool = False,
 ) -> list[Skill]:
     """The winner of each name, in source order. Management can ignore WittyCode switches without changing runtime rules."""
     project = Path(project)
@@ -369,8 +401,12 @@ def discover(
             skill = _skill_of(folder / SKILL_FILE, source)
             if skill is None or skill.name in found or skill.name in off:
                 continue
-            if not include_disabled and connections is not None and not connections.skill_allowed(
-                skill.path, project, name=skill.name, source=source.label
+            if (
+                not include_disabled
+                and connections is not None
+                and not connections.skill_allowed(
+                    skill.path, project, name=skill.name, source=source.label
+                )
             ):
                 continue
             found[skill.name] = skill
@@ -398,7 +434,11 @@ def skills_prompt(skills: Sequence[Skill]) -> str:
         "carries that skill's instructions, so do not load it again. Available skills:"
     ]
     for skill in usable[:LISTED]:
-        description = skill.description if len(skill.description) <= DESCRIPTION_LIMIT else skill.description[: DESCRIPTION_LIMIT - 1] + "…"
+        description = (
+            skill.description
+            if len(skill.description) <= DESCRIPTION_LIMIT
+            else skill.description[: DESCRIPTION_LIMIT - 1] + "…"
+        )
         lines.append(f"- {skill.name}: {description}")
     if len(usable) > LISTED:
         lines.append(f"({len(usable) - LISTED} more; the user can name them as /name.)")
@@ -410,7 +450,11 @@ def load_text(skill: Skill) -> str:
     files = skill.files()
     head = f'Skill "{skill.name}" ({skill.source}); its folder is {skill.folder}.'
     if files:
-        head += " Files beside the instructions (read them with read_file when the instructions point to them): " + ", ".join(files) + "."
+        head += (
+            " Files beside the instructions (read them with read_file when the instructions point to them): "
+            + ", ".join(files)
+            + "."
+        )
     return f"{head}\n\n<instructions>\n{skill.body()}\n</instructions>"
 
 
@@ -451,9 +495,13 @@ def _command_of(path: Path, source: Source) -> Command | None:
     name = slug(path.stem)
     if not name:
         return None
-    first = next((line.strip().lstrip("#").strip() for line in body.splitlines() if line.strip()), "")
+    first = next(
+        (line.strip().lstrip("#").strip() for line in body.splitlines() if line.strip()), ""
+    )
     description = " ".join(str(data.get("description") or first).split())
-    return Command(name, description, str(data.get("argument-hint") or ""), path, source.label, source.plugin)
+    return Command(
+        name, description, str(data.get("argument-hint") or ""), path, source.label, source.plugin
+    )
 
 
 def discover_commands(project: Path | str, home: Path | None = None) -> list[Command]:
@@ -465,7 +513,9 @@ def discover_commands(project: Path | str, home: Path | None = None) -> list[Com
             continue
         for current, folders, names in os.walk(source.folder):
             depth = len(Path(current).relative_to(source.folder).parts)
-            folders[:] = sorted(name for name in folders if name not in _SKIP) if depth < DEPTH else []
+            folders[:] = (
+                sorted(name for name in folders if name not in _SKIP) if depth < DEPTH else []
+            )
             for name in sorted(names):
                 if name.lower().endswith(".md"):
                     command = _command_of(Path(current) / name, source)
@@ -493,11 +543,27 @@ def listing(
     custom commands."""
     items: list[dict[str, Any]] = []
     for command in discover_commands(project, home):
-        items.append({"name": command.name, "description": command.description, "hint": command.hint, "kind": "command", "source": command.source})
+        items.append(
+            {
+                "name": command.name,
+                "description": command.description,
+                "hint": command.hint,
+                "kind": "command",
+                "source": command.source,
+            }
+        )
     names = {item["name"] for item in items}
     for skill in discover(project, home, connections=connections):
         if skill.user_invocable and skill.name not in names:
-            items.append({"name": skill.name, "description": skill.description, "hint": "", "kind": "skill", "source": skill.source})
+            items.append(
+                {
+                    "name": skill.name,
+                    "description": skill.description,
+                    "hint": "",
+                    "kind": "skill",
+                    "source": skill.source,
+                }
+            )
     return items
 
 
@@ -510,17 +576,23 @@ def prompt_hook(
         if called is not None:
             command, arguments = called
             return PromptContext(
-                text=f"The user ran the custom command /{command.name}. Do what it asks.\n<command name=\"{command.name}\">\n{command.prompt(arguments)}\n</command>",
+                text=f'The user ran the custom command /{command.name}. Do what it asks.\n<command name="{command.name}">\n{command.prompt(arguments)}\n</command>',
                 notice=f"已载入命令 /{command.name}",
             )
         used = named_in(event.text, discover(event.project, connections=connections))
         if not used:
             return None
         names = ", ".join(skill.name for skill in used)
-        parts = [f"The user named the skill{'s' if len(used) > 1 else ''} {names}. Follow {'their' if len(used) > 1 else 'its'} instructions for this request."]
+        parts = [
+            f"The user named the skill{'s' if len(used) > 1 else ''} {names}. Follow {'their' if len(used) > 1 else 'its'} instructions for this request."
+        ]
         for skill in used:
-            parts.append(f'<skill name="{skill.name}" folder="{skill.folder}">\n{skill.body()}\n</skill>')
-        return PromptContext(text="\n".join(parts), notice="已载入技能 " + "、".join(skill.name for skill in used))
+            parts.append(
+                f'<skill name="{skill.name}" folder="{skill.folder}">\n{skill.body()}\n</skill>'
+            )
+        return PromptContext(
+            text="\n".join(parts), notice="已载入技能 " + "、".join(skill.name for skill in used)
+        )
     except Exception:
         log.exception("reading skills for a message failed")
         return None

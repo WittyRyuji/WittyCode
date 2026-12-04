@@ -1,4 +1,5 @@
 """Only the configured Fusion main can name its conversation, outside the conversation history."""
+
 from __future__ import annotations
 
 import asyncio
@@ -44,19 +45,28 @@ def test_main_title_precedes_main_and_uses_the_fusion_budget(tmp_path):
             ctl = core._by_cid[cid].controller
             row = core._row_of(core._by_cid[cid])
             ctl._fusion.update_budget(1, 200_000, accept_unknown=False)
-            plan.script([("hold", "main"), *say("主营结果", used=usage(400, 30))], say("后续结果", used=usage(600, 20)))
+            plan.script(
+                [("hold", "main"), *say("主营结果", used=usage(400, 30))],
+                say("后续结果", used=usage(600, 20)),
+            )
             plan.fake.title_turn = [("hold", "title"), *say("库存导入去重", used=usage(40, 5))]
             question = "我发现一个错误。\n批量导入库存时重复条目不该计数两次。"
             send = asyncio.create_task(core.call("session.send", {"id": cid, "text": question}))
             await until(lambda: len(plan.fake.title_requests) == 1)
             assert not plan.requests and not ctl.transcript.turns
             request = plan.fake.title_requests[0]
-            assert request["model"] == "gpt-6.1-sol" and request["store"] is False and not request.get("tools")
+            assert (
+                request["model"] == "gpt-6.1-sol"
+                and request["store"] is False
+                and not request.get("tools")
+            )
             assert "重复条目" in str(request["input"]) and "再看事务" not in str(request["input"])
             plan.release("title")
             assert (await send)["ok"] and ctl._fusion.known_tokens() == 45
             await until(lambda: len(plan.requests) == 1)
-            assert (await core.call("session.send", {"id": cid, "text": "再看事务", "how": "queue"}))["queued"]
+            assert (
+                await core.call("session.send", {"id": cid, "text": "再看事务", "how": "queue"})
+            )["queued"]
             plan.release("main")
             await until(lambda: len(plan.requests) == 2)
             await idle(core, cid)
@@ -71,8 +81,12 @@ def test_main_title_precedes_main_and_uses_the_fusion_budget(tmp_path):
             await until(lambda: sessions_of(events)[cid].get("title") == "库存导入去重")
             await core.call("session.close", {"id": cid})
             await until(lambda: ctl.state.value == "closed")
-            await until(lambda: (core._saved_sessions_json().get(row) or {}).get("title") == "库存导入去重")
-            cid = (await core.call("session.openSaved", {"id": row, "projectId": str(project)}))["id"]
+            await until(
+                lambda: (core._saved_sessions_json().get(row) or {}).get("title") == "库存导入去重"
+            )
+            cid = (await core.call("session.openSaved", {"id": row, "projectId": str(project)}))[
+                "id"
+            ]
             await idle(core, cid)
             assert core._title_of(core._by_cid[cid]) == "库存导入去重"
             await talk(core, plan, cid, "再检查日志")
@@ -83,7 +97,9 @@ def test_main_title_precedes_main_and_uses_the_fusion_budget(tmp_path):
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("outcome", ["manual", "invalid", "missing usage", "insufficient", "unknown"])
+@pytest.mark.parametrize(
+    "outcome", ["manual", "invalid", "missing usage", "insufficient", "unknown"]
+)
 def test_optional_title_respects_names_and_budget_without_failing_the_main_turn(tmp_path, outcome):
     async def scenario():
         core, plan, events, _, engine = await ready_core(tmp_path)
@@ -97,7 +113,9 @@ def test_optional_title_respects_names_and_budget_without_failing_the_main_turn(
             assert ctl.send_prompt("Previous question without a title.")  # Legacy archive.
             await idle(core, cid)
             ctl._fusion.update_budget(1, 200_000, accept_unknown=False)
-            main = say("Main task completed", used=usage(199_000 if outcome == "insufficient" else 400, 30))
+            main = say(
+                "Main task completed", used=usage(199_000 if outcome == "insufficient" else 400, 30)
+            )
             if outcome == "unknown":
                 main[-1]["response"].pop("usage")
             plan.script(main)
@@ -149,7 +167,9 @@ def test_slow_title_does_not_block_a_second_turn_or_overwrite_a_later_choice(tmp
             await talk(core, plan, cid, "检查库存导入")
             await until(lambda: bool(plan.fake.title_requests))
             await talk(core, plan, cid, "继续检查")
-            assert ctl.fusion_title_running and all(t.status is TurnStatus.DONE for t in ctl.transcript.turns)
+            assert ctl.fusion_title_running and all(
+                t.status is TurnStatus.DONE for t in ctl.transcript.turns
+            )
             if action == "rename":
                 await core.call("session.rename", {"id": cid, "title": "手动名字"})
                 plan.release("title")
@@ -159,7 +179,10 @@ def test_slow_title_does_not_block_a_second_turn_or_overwrite_a_later_choice(tmp
                 await core.call("session.close", {"id": cid})
                 await until(lambda: ctl.state.value == "closed")
                 assert not ctl.fusion_title_running
-            assert not engine.sessions.load(ctl.session_id).title and len(plan.fake.title_requests) == 1
+            assert (
+                not engine.sessions.load(ctl.session_id).title
+                and len(plan.fake.title_requests) == 1
+            )
         finally:
             plan.release("title")
             await core.shutdown()
@@ -186,9 +209,16 @@ def test_legacy_untitled_fusion_is_only_named_when_a_user_sends_again(tmp_path, 
             old = engine.sessions.load(old_id)
             first = "修复入库时重复计数"
             old.items[0]["content"][0]["text"] = first
-            old.fusion = FusionRegistry(project, Policy(MODEL, (OTHER_MODEL,), OTHER_MODEL, max_calls=0)).to_json()
+            old.fusion = FusionRegistry(
+                project, Policy(MODEL, (OTHER_MODEL,), OTHER_MODEL, max_calls=0)
+            ).to_json()
             engine.sessions.save(old)
-            cid = (await core.call("session.openSaved", {"id": "cg:" + old_id, "projectId": str(project), "title": "（无标题）"}))["id"]
+            cid = (
+                await core.call(
+                    "session.openSaved",
+                    {"id": "cg:" + old_id, "projectId": str(project), "title": "（无标题）"},
+                )
+            )["id"]
             await idle(core, cid)
             assert not plan.fake.title_requests
             ctl = core._by_cid[cid].controller
@@ -199,9 +229,13 @@ def test_legacy_untitled_fusion_is_only_named_when_a_user_sends_again(tmp_path, 
             (request,) = plan.fake.title_requests
             assert request["input"][0]["content"][0]["text"] == title_prompt(current)
             assert first not in str(request["input"])
-            deadline.assert_called_once_with(12.0)  # An existing session keeps the short deadline; only a draft waits 30 s.
+            deadline.assert_called_once_with(
+                12.0
+            )  # An existing session keeps the short deadline; only a draft waits 30 s.
             saved = engine.sessions.load(old_id)
-            assert saved.title == plan.fake.title_answer and saved.items[:len(old.items)] == old.items
+            assert (
+                saved.title == plan.fake.title_answer and saved.items[: len(old.items)] == old.items
+            )
         finally:
             await core.shutdown()
 
@@ -257,7 +291,11 @@ def test_guarded_devin_main_titles_with_the_same_native_model(tmp_path):
             await core.call("session.send", {"id": cid, "text": "请检查库存重复行和事务"})
             assert core._title_of(conv) == "库存事务与去重"
             await until(lambda: ctl.history_ready and conv.in_history, timeout=10)
-            assert ctl.busy and ctl._acp.active and sessions_of(events)[cid].get("title") == "库存事务与去重"
+            assert (
+                ctl.busy
+                and ctl._acp.active
+                and sessions_of(events)[cid].get("title") == "库存事务与去重"
+            )
             assert engine.sessions.load(ctl.session_id).title == "库存事务与去重"
             release.touch()
             await idle(core, cid)
@@ -266,23 +304,49 @@ def test_guarded_devin_main_titles_with_the_same_native_model(tmp_path):
             archive = ctl._archive_binding.archive
             (identity,) = archive.manifest["identities"]
             assert (identity["backend"], identity["connection"], identity["native"]) == (
-                "fusion", "devin", saved.origin["fusionAcp"]["session"],
+                "fusion",
+                "devin",
+                saved.origin["fusionAcp"]["session"],
             )  # Only the main session is archived; the naming session does not have an instance.
             assert [turn.status for turn in ctl.transcript.turns] == [TurnStatus.DONE]
             assert saved.turns[0].status == "done" and "ACP report." in str(saved.items)
             assert saved.title not in str(saved.items) and "[fusion-refuse]" not in str(saved.items)
             assert not plan.requests and not plan.fake.title_requests
-            assert len([entry for entry in saved.requests if entry.get("kind") == "title" and entry["model"] == model and entry["usage"]]) == 1
-            logs = {path.parent.name: [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
-                    for path in (tmp_path / "guarded").glob("*/received.jsonl")}
+            assert (
+                len(
+                    [
+                        entry
+                        for entry in saved.requests
+                        if entry.get("kind") == "title"
+                        and entry["model"] == model
+                        and entry["usage"]
+                    ]
+                )
+                == 1
+            )
+            logs = {
+                path.parent.name: [
+                    json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()
+                ]
+                for path in (tmp_path / "guarded").glob("*/received.jsonl")
+            }
             assert len(logs) == 2
             (name_log,) = [log for key, log in logs.items() if key.startswith("summary-")]
             for log in logs.values():
-                assert [r["params"]["value"] for r in log if r.get("method") == "session/set_config_option"
-                        and r["params"]["configId"] == "model"] == ["swe-2-high"]
-            (prompt,) = [r["params"]["prompt"] for r in name_log if r.get("method") == "session/prompt"]
+                assert [
+                    r["params"]["value"]
+                    for r in log
+                    if r.get("method") == "session/set_config_option"
+                    and r["params"]["configId"] == "model"
+                ] == ["swe-2-high"]
+            (prompt,) = [
+                r["params"]["prompt"] for r in name_log if r.get("method") == "session/prompt"
+            ]
             assert len(prompt) == 1 and prompt[0]["text"].startswith(FIRST_SYSTEM)
-            assert "请检查库存重复行和事务" in prompt[0]["text"] and "ACP report." not in prompt[0]["text"]
+            assert (
+                "请检查库存重复行和事务" in prompt[0]["text"]
+                and "ACP report." not in prompt[0]["text"]
+            )
             assert any(r.get("method") == "session/close" for r in name_log)
         finally:
             await core.shutdown()
@@ -306,6 +370,7 @@ def test_api_fusion_main_uses_its_provider_without_a_plan_account(tmp_path):
                 for event in says(" Done."):
                     data = event if isinstance(event, str) else json.dumps(event)
                     yield f"data: {data}\n\n".encode()
+
             try:
                 assert engine.cached_account()["auth"] == "signed-out"
                 model = api_model_id(events)
@@ -316,7 +381,9 @@ def test_api_fusion_main_uses_its_provider_without_a_plan_account(tmp_path):
                 api.title_turn = says("Stock QC")
                 cid = await new_session(core, events, tmp_path / "proj", fusion=True)
                 ctl = core._by_cid[cid].controller
-                await core.call("session.send", {"id": cid, "text": "Check duplicate inventory imports"})
+                await core.call(
+                    "session.send", {"id": cid, "text": "Check duplicate inventory imports"}
+                )
                 assert ctl.saved.title == "Stock QC"
                 await until(lambda: ctl.history_ready)
                 assert ctl.busy and ctl.history_ready and len(ctl.saved.turns) == 1
@@ -324,7 +391,9 @@ def test_api_fusion_main_uses_its_provider_without_a_plan_account(tmp_path):
                 release.set()
                 await idle(core, cid)
                 (title,) = api.title_posts
-                assert title[2]["model"] == api.posts[0][2]["model"] == "deep-chat" and not title[2].get("tools")
+                assert title[2]["model"] == api.posts[0][2]["model"] == "deep-chat" and not title[
+                    2
+                ].get("tools")
                 assert ctl.saved.usage_models[model] == Tokens(400, 40).to_json()
                 assert ctl._fusion.registry.task_metrics[-1]["main"]["tokens"] == 220
             finally:
@@ -335,7 +404,9 @@ def test_api_fusion_main_uses_its_provider_without_a_plan_account(tmp_path):
 
 
 @pytest.mark.parametrize("sent", [False, True], ids=["missing-local-key", "posted-no-usage"])
-def test_api_title_failure_only_locks_a_finite_budget_if_it_could_have_spent_tokens(tmp_path, monkeypatch, sent):
+def test_api_title_failure_only_locks_a_finite_budget_if_it_could_have_spent_tokens(
+    tmp_path, monkeypatch, sent
+):
     from tests.llm_support import FakeApi
     from tests.test_app_api import api_core, api_model_id, says
 
@@ -368,16 +439,24 @@ def test_api_title_failure_only_locks_a_finite_budget_if_it_could_have_spent_tok
                     return key(spec)
 
                 monkeypatch.setattr(store, "api_key", lookup)
-                assert (await core.call("session.send", {"id": cid, "text": "Check inventory imports"}))["ok"]
+                assert (
+                    await core.call("session.send", {"id": cid, "text": "Check inventory imports"})
+                )["ok"]
                 await idle(core, cid)
                 saved = engine.sessions.load(ctl.session_id)
                 assert saved.turns[-1].status == "done" and "First main answer." in str(saved.items)
                 assert not saved.title and len(saved.turns) == len(ctl.transcript.turns) == 2
-                assert key_lookups == 2 and len(api.posts) == 1 and len(api.title_posts) == int(sent)
+                assert (
+                    key_lookups == 2 and len(api.posts) == 1 and len(api.title_posts) == int(sent)
+                )
                 assert saved.fusion["unmetered"] == sent
-                assert len([entry for entry in saved.requests if entry.get("kind") == "title"]) == int(sent)
+                assert len(
+                    [entry for entry in saved.requests if entry.get("kind") == "title"]
+                ) == int(sent)
 
-                assert (await core.call("session.send", {"id": cid, "text": "Check inventory exports"}))["ok"]
+                assert (
+                    await core.call("session.send", {"id": cid, "text": "Check inventory exports"})
+                )["ok"]
                 await idle(core, cid)
                 assert len(api.title_posts) == int(sent)
                 if sent:
@@ -385,7 +464,9 @@ def test_api_title_failure_only_locks_a_finite_budget_if_it_could_have_spent_tok
                     assert ctl.transcript.turns[-1].status is TurnStatus.FAILED
                 else:
                     assert len(api.posts) == 2 and key_lookups == 3
-                    assert ctl.saved.turns[-1].status == "done" and "Second main answer." in str(ctl.saved.items)
+                    assert ctl.saved.turns[-1].status == "done" and "Second main answer." in str(
+                        ctl.saved.items
+                    )
             finally:
                 await core.shutdown()
 

@@ -35,7 +35,10 @@ SPEC = ToolSpec(
                 "items": {
                     "type": "object",
                     "properties": {
-                        "content": {"type": "string", "description": "What the step is, in a few words."},
+                        "content": {
+                            "type": "string",
+                            "description": "What the step is, in a few words.",
+                        },
                         "status": {"type": "string", "enum": list(STATES)},
                     },
                     "required": ["content", "status"],
@@ -66,7 +69,9 @@ def read_todos(value: Any) -> list[dict[str, str]]:
         if not isinstance(content, str) or not content.strip():
             problems.append(f"step {index} has no `content`")
         elif status not in STATES:
-            problems.append(f"step {index} has the status {status!r}: use one of {', '.join(STATES)}")
+            problems.append(
+                f"step {index} has the status {status!r}: use one of {', '.join(STATES)}"
+            )
         else:
             todos.append({"content": content.strip()[:MAX_TEXT], "status": status})
     if sum(1 for todo in todos if todo["status"] == "in_progress") > 1:
@@ -93,7 +98,11 @@ def todo_write(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
 
 def ui_input(args: Mapping[str, Any]) -> dict[str, Any]:
     todos = args.get("todos") if isinstance(args, Mapping) else None
-    return {"todos": [dict(todo) for todo in todos if isinstance(todo, Mapping)]} if isinstance(todos, list) else {}
+    return (
+        {"todos": [dict(todo) for todo in todos if isinstance(todo, Mapping)]}
+        if isinstance(todos, list)
+        else {}
+    )
 
 
 def register(registry: ToolRegistry) -> None:

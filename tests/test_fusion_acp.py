@@ -1,4 +1,5 @@
 """Guarded ACP uses the same tool policy and durable evidence as other Fusion models; no real model calls."""
+
 from __future__ import annotations
 
 import asyncio
@@ -19,8 +20,20 @@ from tests.fakes import until
 
 def test_guard_denies_native_tools_and_keeps_only_the_private_bridge():
     config = guard_config()
-    assert {"read", "write", "edit", "exec", "get_output", "grep", "glob", "mcp_list_servers", "mcp_read_resource"} <= set(config["permissions"]["deny"])
-    assert config["permissions"]["allow"] == [PREFIX + "*"] and {MCP_LIST, MCP_CALL} <= set(config["permissions"]["ask"])
+    assert {
+        "read",
+        "write",
+        "edit",
+        "exec",
+        "get_output",
+        "grep",
+        "glob",
+        "mcp_list_servers",
+        "mcp_read_resource",
+    } <= set(config["permissions"]["deny"])
+    assert config["permissions"]["allow"] == [PREFIX + "*"] and {MCP_LIST, MCP_CALL} <= set(
+        config["permissions"]["ask"]
+    )
     assert {MCP_LIST, MCP_CALL} <= set(guard_config(tool_free=True)["permissions"]["deny"])
     assert config["subagents_enabled"] is False
     assert all(not value for value in config["read_config_from"].values())
@@ -29,41 +42,73 @@ def test_guard_denies_native_tools_and_keeps_only_the_private_bridge():
         assert code == 2 and result["decision"] == "block"
 
 
-@pytest.mark.parametrize(("name", "arguments", "allowed"), [
-    (MCP_LIST, {"server_name": SERVER}, True),
-    (MCP_LIST, None, False),
-    (MCP_LIST, {}, False),
-    (MCP_LIST, {"server_name": "other"}, False),
-    (MCP_CALL, {"server_name": SERVER, "tool_name": "read_file", "arguments": {}}, True),
-    (MCP_CALL, {"server_name": SERVER, "tool_name": "read_file", "arguments": []}, False),
-    (MCP_CALL, {"server_name": SERVER, "tool_name": "shell", "command": "echo misplaced"}, False),
-    (MCP_CALL, {"server_name": SERVER, "tool_name": "shell", "arguments": {"command": "echo nested"}}, True),
-    (MCP_CALL, {"server_name": SERVER, "tool_name": "exec", "arguments": {}}, False),
-    (MCP_CALL, {"server_name": "other", "tool_name": "read_file", "arguments": {}}, False),
-    (PREFIX + "read_file", None, True),
-    (PREFIX + "unregistered", None, False),
-    ("exec", {"server_name": SERVER, "tool_name": "read_file", "arguments": {}}, False),
-])
-def test_acp_wrappers_require_an_exact_private_target_at_every_check(monkeypatch, name, arguments, allowed):
+@pytest.mark.parametrize(
+    ("name", "arguments", "allowed"),
+    [
+        (MCP_LIST, {"server_name": SERVER}, True),
+        (MCP_LIST, None, False),
+        (MCP_LIST, {}, False),
+        (MCP_LIST, {"server_name": "other"}, False),
+        (MCP_CALL, {"server_name": SERVER, "tool_name": "read_file", "arguments": {}}, True),
+        (MCP_CALL, {"server_name": SERVER, "tool_name": "read_file", "arguments": []}, False),
+        (
+            MCP_CALL,
+            {"server_name": SERVER, "tool_name": "shell", "command": "echo misplaced"},
+            False,
+        ),
+        (
+            MCP_CALL,
+            {"server_name": SERVER, "tool_name": "shell", "arguments": {"command": "echo nested"}},
+            True,
+        ),
+        (MCP_CALL, {"server_name": SERVER, "tool_name": "exec", "arguments": {}}, False),
+        (MCP_CALL, {"server_name": "other", "tool_name": "read_file", "arguments": {}}, False),
+        (PREFIX + "read_file", None, True),
+        (PREFIX + "unregistered", None, False),
+        ("exec", {"server_name": SERVER, "tool_name": "read_file", "arguments": {}}, False),
+    ],
+)
+def test_acp_wrappers_require_an_exact_private_target_at_every_check(
+    monkeypatch, name, arguments, allowed
+):
     run = AcpRun(SimpleNamespace())
     run.session, run.active = "private", True
     run.tools = SimpleNamespace(known=lambda tool: tool in ("read_file", "shell"))
     call = {"toolCallId": name + ":0#1", "rawInput": arguments}
-    params = {"sessionId": run.session, "toolCall": call, "options": [{"kind": "allow_always", "optionId": "always"}]}
+    params = {
+        "sessionId": run.session,
+        "toolCall": call,
+        "options": [{"kind": "allow_always", "optionId": "always"}],
+    }
     assert asyncio.run(run._request("session/request_permission", params, 0)) == CANCELLED
     params["options"].append({"kind": "allow_once", "optionId": "once"})
     expected = {"outcome": {"outcome": "selected", "optionId": "once"}} if allowed else CANCELLED
     assert asyncio.run(run._request("session/request_permission", params, 1)) == expected
-    monkeypatch.setattr("desktop.core.fusion.acp_server.request", lambda method, payload: asyncio.run(run.dispatch(method, payload)))
+    monkeypatch.setattr(
+        "desktop.core.fusion.acp_server.request",
+        lambda method, payload: asyncio.run(run.dispatch(method, payload)),
+    )
     payload = {"hook_event_name": "PreToolUse", "tool_name": name, "tool_input": arguments}
     assert hook(payload)[1] == (0 if allowed else 2)
-    run._notify("session/update", {"sessionId": run.session, "update": {"sessionUpdate": "tool_call", **call}})
+    run._notify(
+        "session/update",
+        {"sessionId": run.session, "update": {"sessionUpdate": "tool_call", **call}},
+    )
     deferred = not allowed and name in MCP_WRAPPERS and not isinstance(arguments, dict)
     assert bool(run.violation) is (not allowed and not deferred)
     if deferred:  # A recognized wrapper may still complete its input on a later update.
         assert run._pending[call["toolCallId"]] == name
-        run._notify("session/update", {"sessionId": run.session, "update": {
-            "sessionUpdate": "tool_call_update", "toolCallId": call["toolCallId"], "rawInput": {"server_name": "other"}}})
+        run._notify(
+            "session/update",
+            {
+                "sessionId": run.session,
+                "update": {
+                    "sessionUpdate": "tool_call_update",
+                    "toolCallId": call["toolCallId"],
+                    "rawInput": {"server_name": "other"},
+                },
+            },
+        )
         assert "mcp_list_tools" in run.violation and "other" not in run.violation
     run.active = False
     assert hook(payload)[1] == 2
@@ -71,12 +116,24 @@ def test_acp_wrappers_require_an_exact_private_target_at_every_check(monkeypatch
     assert hook(payload)[1] == 2
 
 
-@pytest.mark.parametrize("python", [r"C:\Tools\Python\python.exe", r"C:\Tools With Spaces\python.exe", "C:/Tools' Profile/python.exe"])
+@pytest.mark.parametrize(
+    "python",
+    [
+        r"C:\Tools\Python\python.exe",
+        r"C:\Tools With Spaces\python.exe",
+        "C:/Tools' Profile/python.exe",
+    ],
+)
 def test_guard_command_uses_posix_quoting_even_for_windows_paths(monkeypatch, python):
     monkeypatch.setattr("desktop.core.fusion.acp.console_python", lambda: python)
     config = guard_config()
     for hooks in config["hooks"].values():
-        assert shlex.split(hooks[0]["hooks"][0]["command"]) == [python.replace("\\", "/"), "-m", "desktop.core.fusion.acp_server", "--hook"]
+        assert shlex.split(hooks[0]["hooks"][0]["command"]) == [
+            python.replace("\\", "/"),
+            "-m",
+            "desktop.core.fusion.acp_server",
+            "--hook",
+        ]
     assert config["read_config_from"]["cloud"] is False
 
 
@@ -87,21 +144,30 @@ def test_truncated_acp_tool_list_can_use_the_private_index(tmp_path):
         harness = make_guarded_engine(tmp_path, FAKE_FUSION_MCP_WRAPPERS="1")
         core, _, _, _, _ = await ready_core(tmp_path, devin_engine=harness.engine)
         try:
-            await until(lambda: any(item["source"] == "devin" for item in core.catalog.models), timeout=20)
+            await until(
+                lambda: any(item["source"] == "devin" for item in core.catalog.models), timeout=20
+            )
             core.settings.fusion_main = core.settings.fusion_light = "devin:swe-2-high"
             core.settings.fusion_workers = ["devin:swe-2-high"]
             project = tmp_path / "proj"
             (project / "evidence.txt").write_text("INDEX_RECOVERY_EVIDENCE", encoding="utf-8")
-            cid = (await core.call("session.new", {"projectId": str(project), "fusion": True}))["id"]
+            cid = (await core.call("session.new", {"projectId": str(project), "fusion": True}))[
+                "id"
+            ]
             main = core._by_cid[cid].controller
             assert main.send_prompt("[fusion-truncated-tools] Read the project note.")
             await finish_turn(main, timeout=30)
             turn = main.saved.turns[-1]
             assert turn.status == "done", turn.error
-            outputs = [item["output"] for item in main.saved.items if item.get("type") == "function_call_output"]
+            outputs = [
+                item["output"]
+                for item in main.saved.items
+                if item.get("type") == "function_call_output"
+            ]
             assert any("INDEX_RECOVERY_EVIDENCE" in result for result in outputs)
         finally:
             await core.shutdown()
+
     asyncio.run(go())
 
 
@@ -109,24 +175,35 @@ def test_pending_acp_wrapper_call_is_approved_once_its_input_arrives(tmp_path):
     from tests.fusion_acp_support import make_guarded_engine
 
     async def go():
-        harness = make_guarded_engine(tmp_path, FAKE_FUSION_MCP_WRAPPERS="1", FAKE_FUSION_STAGED="1")
+        harness = make_guarded_engine(
+            tmp_path, FAKE_FUSION_MCP_WRAPPERS="1", FAKE_FUSION_STAGED="1"
+        )
         core, _, _, _, _ = await ready_core(tmp_path, devin_engine=harness.engine)
         try:
-            await until(lambda: any(item["source"] == "devin" for item in core.catalog.models), timeout=20)
+            await until(
+                lambda: any(item["source"] == "devin" for item in core.catalog.models), timeout=20
+            )
             core.settings.fusion_main = core.settings.fusion_light = "devin:swe-2-high"
             core.settings.fusion_workers = ["devin:swe-2-high"]
             project = tmp_path / "proj"
             (project / "evidence.txt").write_text("STAGED_EVIDENCE", encoding="utf-8")
-            cid = (await core.call("session.new", {"projectId": str(project), "fusion": True}))["id"]
+            cid = (await core.call("session.new", {"projectId": str(project), "fusion": True}))[
+                "id"
+            ]
             main = core._by_cid[cid].controller
             assert main.send_prompt("[fusion-read] Read the project note.")
             await finish_turn(main, timeout=30)
             turn = main.saved.turns[-1]
             assert turn.status == "done", turn.error
-            outputs = [item["output"] for item in main.saved.items if item.get("type") == "function_call_output"]
+            outputs = [
+                item["output"]
+                for item in main.saved.items
+                if item.get("type") == "function_call_output"
+            ]
             assert any("STAGED_EVIDENCE" in result for result in outputs)
         finally:
             await core.shutdown()
+
     asyncio.run(go())
 
 
@@ -137,10 +214,16 @@ def test_acp_turn_fails_when_a_wrapper_call_is_never_completed(tmp_path):
         harness = make_guarded_engine(tmp_path)
         core, _, _, _, _ = await ready_core(tmp_path, devin_engine=harness.engine)
         try:
-            await until(lambda: any(item["source"] == "devin" for item in core.catalog.models), timeout=20)
+            await until(
+                lambda: any(item["source"] == "devin" for item in core.catalog.models), timeout=20
+            )
             core.settings.fusion_main = core.settings.fusion_light = "devin:swe-2-high"
             core.settings.fusion_workers = ["devin:swe-2-high"]
-            cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}))["id"]
+            cid = (
+                await core.call(
+                    "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
+                )
+            )["id"]
             main = core._by_cid[cid].controller
             assert main.send_prompt("[fusion-unresolved] Stall")
             await finish_turn(main, timeout=30)
@@ -148,6 +231,7 @@ def test_acp_turn_fails_when_a_wrapper_call_is_never_completed(tmp_path):
             assert turn.status == "failed" and "unverified tool calls" in turn.error
         finally:
             await core.shutdown()
+
     asyncio.run(go())
 
 
@@ -159,56 +243,92 @@ def test_acp_cannot_bypass_protected_paths_or_use_native_tools(tmp_path, action)
         harness = make_guarded_engine(tmp_path)
         core, _, _, _, _ = await ready_core(tmp_path, devin_engine=harness.engine)
         try:
-            await until(lambda: any(item["source"] == "devin" for item in core.catalog.models), timeout=20)
+            await until(
+                lambda: any(item["source"] == "devin" for item in core.catalog.models), timeout=20
+            )
             core.settings.fusion_main = "devin:swe-2-high"
             core.settings.fusion_workers = ["devin:swe-2-high"]
             core.settings.fusion_light = "devin:swe-2-high"
-            cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}))["id"]
+            cid = (
+                await core.call(
+                    "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
+                )
+            )["id"]
             main = core._by_cid[cid].controller
             if action == "read":
                 # Even full access must refuse an app-owned protected location through the bridge.
                 await main.update_settings(autonomy="full")
                 await main._ensure_tools()
-                main._context.protected = (*main._context.protected, tmp_path / "proj" / "evidence.txt")
-                (tmp_path / "proj" / "evidence.txt").write_text("PRIVATE_TEST_EVIDENCE", encoding="utf-8")
+                main._context.protected = (
+                    *main._context.protected,
+                    tmp_path / "proj" / "evidence.txt",
+                )
+                (tmp_path / "proj" / "evidence.txt").write_text(
+                    "PRIVATE_TEST_EVIDENCE", encoding="utf-8"
+                )
             assert main.send_prompt(f"[fusion-{action}] Inspect")
             await finish_turn(main, timeout=30)
             if action in ("native", "unknown-bridge"):
-                assert main.saved.turns[-1].status == "failed" and "guarded bridge" in main.saved.turns[-1].error
+                assert (
+                    main.saved.turns[-1].status == "failed"
+                    and "guarded bridge" in main.saved.turns[-1].error
+                )
                 assert not (tmp_path / "proj" / "forbidden.txt").exists()
             else:
-                outputs = [item["output"] for item in main.saved.items if item.get("type") == "function_call_output"]
+                outputs = [
+                    item["output"]
+                    for item in main.saved.items
+                    if item.get("type") == "function_call_output"
+                ]
                 assert outputs and all("PRIVATE_TEST_EVIDENCE" not in item for item in outputs)
                 assert "protected" in outputs[0]
         finally:
             await core.shutdown()
+
     asyncio.run(go())
 
 
 @pytest.mark.parametrize("missing", ["GUARD", "BRIDGE"])
-def test_missing_guard_or_bridge_stops_before_model_request_and_does_not_persist_bridge_secret(tmp_path, monkeypatch, missing):
+def test_missing_guard_or_bridge_stops_before_model_request_and_does_not_persist_bridge_secret(
+    tmp_path, monkeypatch, missing
+):
     from tests.fusion_acp_support import make_guarded_engine
+
     monkeypatch.setattr("desktop.core.fusion.acp.GUARD_SECONDS", 1.0)
 
     async def go():
         harness = make_guarded_engine(tmp_path, **{"FAKE_FUSION_NO_" + missing: "1"})
         core, _, _, _, _ = await ready_core(tmp_path, devin_engine=harness.engine)
         try:
-            await until(lambda: any(item["source"] == "devin" for item in core.catalog.models), timeout=20)
+            await until(
+                lambda: any(item["source"] == "devin" for item in core.catalog.models), timeout=20
+            )
             core.settings.fusion_main = core.settings.fusion_light = "devin:swe-2-high"
             core.settings.fusion_workers = ["devin:swe-2-high"]
-            cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}))["id"]
+            cid = (
+                await core.call(
+                    "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
+                )
+            )["id"]
             main = core._by_cid[cid].controller
             assert main.send_prompt("Do not run without protection")
             await finish_turn(main)
-            lines = [line for path in (tmp_path / "guarded").rglob("received.jsonl") for line in path.read_text(encoding="utf-8").splitlines()]
+            lines = [
+                line
+                for path in (tmp_path / "guarded").rglob("received.jsonl")
+                for line in path.read_text(encoding="utf-8").splitlines()
+            ]
             assert not any(json.loads(line).get("method") == "session/prompt" for line in lines)
             credential = main._acp.credential
-            assert all(credential not in path.read_text(encoding="utf-8") for path in tmp_path.rglob("*.json"))
+            assert all(
+                credential not in path.read_text(encoding="utf-8")
+                for path in tmp_path.rglob("*.json")
+            )
             assert all(credential not in line for line in lines)
             assert main._acp.client is None and main._acp.server is None
         finally:
             await core.shutdown()
+
     asyncio.run(go())
 
 
@@ -219,40 +339,59 @@ def test_acp_main_preserves_full_evidence_and_context_across_runner_changes(tmp_
         harness = make_guarded_engine(tmp_path)
         core, model, _, _, _ = await ready_core(tmp_path, devin_engine=harness.engine)
         try:
-            await until(lambda: any(item["source"] == "devin" for item in core.catalog.models), timeout=20)
+            await until(
+                lambda: any(item["source"] == "devin" for item in core.catalog.models), timeout=20
+            )
             core.settings.fusion_main = core.settings.fusion_light = "devin:swe-2-high"
             core.settings.fusion_workers = ["chatgpt:gpt-6-luna"]
-            cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}))["id"]
+            cid = (
+                await core.call(
+                    "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
+                )
+            )["id"]
             main = core._by_cid[cid].controller
             evidence = "".join(f"row {i}: " + "evidence " * 12 + "\n" for i in range(1800))
             (tmp_path / "proj" / "evidence.txt").write_text(evidence, encoding="utf-8")
             assert main.send_prompt("[fusion-read] Inspect the full evidence")
             await finish_turn(main)
-            reference = next(item["wc_output_ref"] for item in main.saved.items if item.get("wc_output_ref"))
+            reference = next(
+                item["wc_output_ref"] for item in main.saved.items if item.get("wc_output_ref")
+            )
             retained = main._outputs.read(reference)
             assert len(retained) > 40_000 and "row 0: " in retained and "row 200: " in retained
-            assert "Call read_file again with offset=" in retained  # Explicit file pagination is retained too.
+            assert (
+                "Call read_file again with offset=" in retained
+            )  # Explicit file pagination is retained too.
             native = main.saved.origin["fusionAcp"]["session"]
-            assert (await core.call("fusion.changeMain", {"id": cid, "model": "chatgpt:gpt-6-luna"}))["ok"]
+            assert (
+                await core.call("fusion.changeMain", {"id": cid, "model": "chatgpt:gpt-6-luna"})
+            )["ok"]
             model.script(say("The own runner reviewed the evidence."))
             assert main.send_prompt("Review the saved evidence")
             await finish_turn(main)
             assert main.saved.items and model.requests[-1]["model"] == "gpt-6-luna"
-            assert (await core.call("fusion.changeMain", {"id": cid, "model": "devin:swe-2-high"}))["ok"]
+            assert (await core.call("fusion.changeMain", {"id": cid, "model": "devin:swe-2-high"}))[
+                "ok"
+            ]
             assert main.send_prompt("Continue from the review")
             await finish_turn(main)
             assert main.saved.origin["fusionAcp"]["session"] != native
             assert any(item["session"] == native for item in main.saved.origin["fusionAcpHistory"])
             refreshed_native = main.saved.origin["fusionAcp"]["session"]
-            assert main._outputs.read(reference) == retained and main.saved.turns[-1].status == "done"
+            assert (
+                main._outputs.read(reference) == retained and main.saved.turns[-1].status == "done"
+            )
             saved = main.session_id
             await main.close()
             reopened = await main.manager.open_saved(tmp_path / "proj", saved)
             assert reopened._outputs.read(reference) == retained
             assert reopened.saved.origin["fusionAcp"]["session"] == refreshed_native
-            assert any(item["session"] == native for item in reopened.saved.origin["fusionAcpHistory"])
+            assert any(
+                item["session"] == native for item in reopened.saved.origin["fusionAcpHistory"]
+            )
         finally:
             await core.shutdown()
+
     asyncio.run(go())
 
 
@@ -265,10 +404,16 @@ def test_fusion_preset_switch_recovers_after_a_blocked_native_turn(tmp_path):
         harness = make_guarded_engine(tmp_path)
         core, model, _, _, _ = await ready_core(tmp_path, devin_engine=harness.engine)
         try:
-            await until(lambda: any(item["source"] == "devin" for item in core.catalog.models), timeout=20)
+            await until(
+                lambda: any(item["source"] == "devin" for item in core.catalog.models), timeout=20
+            )
             core.settings.fusion_main = core.settings.fusion_light = "devin:swe-2-high"
             core.settings.fusion_workers = ["chatgpt:gpt-6-luna"]
-            cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}))["id"]
+            cid = (
+                await core.call(
+                    "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
+                )
+            )["id"]
             main = core._by_cid[cid].controller
             assert main.send_prompt("[fusion-native] Check the workspace")
             await finish_turn(main)
@@ -278,21 +423,33 @@ def test_fusion_preset_switch_recovers_after_a_blocked_native_turn(tmp_path):
             await core.call("settings.set", {"key": "fusionMain", "value": "chatgpt:gpt-6-luna"})
             assert main.model == "devin:swe-2-high"
             model.script(say("Continued on the new main model."))
-            assert (await core.call("session.send", {"id": cid, "text": "Continue without replaying"}))["ok"]
+            assert (
+                await core.call("session.send", {"id": cid, "text": "Continue without replaying"})
+            )["ok"]
             await finish_turn(main)
-            assert len(main.transcript.turns) == 2 and main.saved.items[:len(original)] == original
+            assert len(main.transcript.turns) == 2 and main.saved.items[: len(original)] == original
             assert main.saved.compaction["upto"] == len(original)
             assert main.saved.origin["fusionAcpHistory"][-1]["session"] == native
             assert len(model.requests) == 1 and model.requests[0]["model"] == "gpt-6-luna"
             assert "ACP summary:" in str(model.requests[0]["input"])
             assert "Private reasoning" not in str(model.requests[0]["input"])
-            requests = [[json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
-                        for path in (tmp_path / "guarded").glob("summary-*/received.jsonl")]
-            summary = [item for group in requests for item in group if item.get("method") == "session/prompt"]
-            assert len(summary) == 1 and "Check the workspace" in str(summary[0]["params"]["prompt"])
+            requests = [
+                [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+                for path in (tmp_path / "guarded").glob("summary-*/received.jsonl")
+            ]
+            summary = [
+                item
+                for group in requests
+                for item in group
+                if item.get("method") == "session/prompt"
+            ]
+            assert len(summary) == 1 and "Check the workspace" in str(
+                summary[0]["params"]["prompt"]
+            )
             assert "Private reasoning" not in str(summary[0]["params"]["prompt"])
         finally:
             await core.shutdown()
+
     asyncio.run(go())
 
 
@@ -303,10 +460,16 @@ def test_duplicate_mcp_delivery_does_not_reexecute_or_reuse_an_id_for_other_argu
         harness = make_guarded_engine(tmp_path)
         core, _, _, _, _ = await ready_core(tmp_path, devin_engine=harness.engine)
         try:
-            await until(lambda: any(item["source"] == "devin" for item in core.catalog.models), timeout=20)
+            await until(
+                lambda: any(item["source"] == "devin" for item in core.catalog.models), timeout=20
+            )
             core.settings.fusion_main = core.settings.fusion_light = "devin:swe-2-high"
             core.settings.fusion_workers = ["devin:swe-2-high"]
-            cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}))["id"]
+            cid = (
+                await core.call(
+                    "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
+                )
+            )["id"]
             main = core._by_cid[cid].controller
             (tmp_path / "proj" / "evidence.txt").write_text("One execution", encoding="utf-8")
             for _ in range(2):
@@ -317,6 +480,7 @@ def test_duplicate_mcp_delivery_does_not_reexecute_or_reuse_an_id_for_other_argu
             assert not (tmp_path / "proj" / "forbidden.txt").exists()
         finally:
             await core.shutdown()
+
     asyncio.run(go())
 
 
@@ -330,11 +494,17 @@ def test_picture_tool_reply_reaches_the_fake_cli_and_replays_unchanged(tmp_path,
         harness = make_guarded_engine(tmp_path)
         core, _, _, _, _ = await ready_core(tmp_path, devin_engine=harness.engine)
         try:
-            await until(lambda: any(item["source"] == "devin" for item in core.catalog.models), timeout=20)
+            await until(
+                lambda: any(item["source"] == "devin" for item in core.catalog.models), timeout=20
+            )
             main_model = "devin:" + model
             core.settings.fusion_main = core.settings.fusion_light = main_model
             core.settings.fusion_workers = [main_model]
-            cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}))["id"]
+            cid = (
+                await core.call(
+                    "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
+                )
+            )["id"]
             main = core._by_cid[cid].controller
             assert main.model == main_model
             data = png()
@@ -350,13 +520,20 @@ def test_picture_tool_reply_reaches_the_fake_cli_and_replays_unchanged(tmp_path,
             assert text == {"type": "text", "text": item["output"]}
             if vision:
                 assert "picture.png (image/png, 2 x 3 px" in text["text"]
-                assert images == [{"type": "image", "data": base64.b64encode(data).decode("ascii"), "mimeType": "image/png"}]
+                assert images == [
+                    {
+                        "type": "image",
+                        "data": base64.b64encode(data).decode("ascii"),
+                        "mimeType": "image/png",
+                    }
+                ]
                 assert item["wc_images"] == [{"data": images[0]["data"], "media_type": "image/png"}]
             else:
                 assert "current model does not support images" in text["text"]
                 assert images == [] and "wc_images" not in item
         finally:
             await core.shutdown()
+
     asyncio.run(go())
 
 
@@ -377,10 +554,16 @@ def test_acp_startup_keeps_the_turns_reasoning_snapshot(tmp_path, monkeypatch):
         harness = make_guarded_engine(tmp_path)
         core, _, _, _, _ = await ready_core(tmp_path, devin_engine=harness.engine)
         try:
-            await until(lambda: any(item["source"] == "devin" for item in core.catalog.models), timeout=20)
+            await until(
+                lambda: any(item["source"] == "devin" for item in core.catalog.models), timeout=20
+            )
             core.settings.fusion_main = core.settings.fusion_light = "devin:swe-2-high"
             core.settings.fusion_workers = ["devin:swe-2-high"]
-            cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}))["id"]
+            cid = (
+                await core.call(
+                    "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
+                )
+            )["id"]
             main = core._by_cid[cid].controller
             await main.update_settings(reasoning="medium")
             assert main.send_prompt("First request")
@@ -396,12 +579,22 @@ def test_acp_startup_keeps_the_turns_reasoning_snapshot(tmp_path, monkeypatch):
             await finish_turn(main)
             assert main.send_prompt("Next request")
             await finish_turn(main)
-            requests = [json.loads(line) for path in (tmp_path / "guarded").rglob("received.jsonl") for line in path.read_text(encoding="utf-8").splitlines()]
-            efforts = [item["params"]["value"] for item in requests if item.get("method") == "session/set_config_option" and item["params"].get("configId") == "thought_level"]
+            requests = [
+                json.loads(line)
+                for path in (tmp_path / "guarded").rglob("received.jsonl")
+                for line in path.read_text(encoding="utf-8").splitlines()
+            ]
+            efforts = [
+                item["params"]["value"]
+                for item in requests
+                if item.get("method") == "session/set_config_option"
+                and item["params"].get("configId") == "thought_level"
+            ]
             assert efforts == ["medium", "max"]
         finally:
             proceed.set()
             await core.shutdown()
+
     asyncio.run(go())
 
 
@@ -412,10 +605,16 @@ def test_acp_stop_closes_its_bridge_without_automatically_replaying(tmp_path):
         harness = make_guarded_engine(tmp_path)
         core, _, _, _, _ = await ready_core(tmp_path, devin_engine=harness.engine)
         try:
-            await until(lambda: any(item["source"] == "devin" for item in core.catalog.models), timeout=20)
+            await until(
+                lambda: any(item["source"] == "devin" for item in core.catalog.models), timeout=20
+            )
             core.settings.fusion_main = core.settings.fusion_light = "devin:swe-2-high"
             core.settings.fusion_workers = ["devin:swe-2-high"]
-            cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}))["id"]
+            cid = (
+                await core.call(
+                    "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
+                )
+            )["id"]
             main = core._by_cid[cid].controller
             assert main.send_prompt("[fusion-slow] Wait")
             await until(lambda: main._acp is not None and main._acp.active, timeout=30)
@@ -423,9 +622,13 @@ def test_acp_stop_closes_its_bridge_without_automatically_replaying(tmp_path):
             await finish_turn(main)
             assert main._acp.client is None and main._acp.server is None
             assert main.transcript.turns[-1].status.value == "interrupted"
-            requests = [json.loads(line) for path in (tmp_path / "guarded").rglob("received.jsonl") for line in path.read_text(encoding="utf-8").splitlines()]
+            requests = [
+                json.loads(line)
+                for path in (tmp_path / "guarded").rglob("received.jsonl")
+                for line in path.read_text(encoding="utf-8").splitlines()
+            ]
             assert sum(item.get("method") == "session/prompt" for item in requests) == 1
         finally:
             await core.shutdown()
-    asyncio.run(go())
 
+    asyncio.run(go())

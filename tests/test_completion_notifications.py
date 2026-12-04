@@ -22,7 +22,15 @@ def test_tools_and_completed_plan_substeps_remain_silent_until_the_final_answer(
             cid = await new_session(core, events, tmp_path / "proj")
             (tmp_path / "proj/demo.txt").write_text("Demo input.", encoding="utf-8")
             plan.script(
-                call("todo_write", {"todos": [{"content": "Read the file", "status": "completed"}, {"content": "Summarize", "status": "in_progress"}]}),
+                call(
+                    "todo_write",
+                    {
+                        "todos": [
+                            {"content": "Read the file", "status": "completed"},
+                            {"content": "Summarize", "status": "in_progress"},
+                        ]
+                    },
+                ),
                 call("read_file", {"file_path": "demo.txt"}),
                 [("hold", "final-answer"), *say("The whole request is complete.")],
             )
@@ -41,17 +49,32 @@ def test_tools_and_completed_plan_substeps_remain_silent_until_the_final_answer(
             assert played(platform) == ["complete"]
         finally:
             await core.shutdown()
+
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("ending,expected", [("GOAL: DONE", ["complete"]), ("GOAL: BLOCKED Need a decision.", []), ("Still not finished.", [])])
+@pytest.mark.parametrize(
+    "ending,expected",
+    [
+        ("GOAL: DONE", ["complete"]),
+        ("GOAL: BLOCKED Need a decision.", []),
+        ("Still not finished.", []),
+    ],
+)
 def test_goal_rounds_do_not_sound_until_the_whole_goal_is_done(tmp_path, ending, expected):
     async def scenario():
         core, plan, events, platform, _ = await ready_core(tmp_path)
         try:
             cid = await new_session(core, events, tmp_path / "proj")
-            plan.script(say("The first subtask is complete, but more work remains."), [("hold", "goal-final"), *say(ending)])
-            assert (await core.call("session.goal", {"id": cid, "text": "Complete the entire demo task."}))["ok"]
+            plan.script(
+                say("The first subtask is complete, but more work remains."),
+                [("hold", "goal-final"), *say(ending)],
+            )
+            assert (
+                await core.call(
+                    "session.goal", {"id": cid, "text": "Complete the entire demo task."}
+                )
+            )["ok"]
             await until(lambda: len(plan.requests) == 2)
             assert core._by_cid[cid].goal is not None
             assert played(platform) == [], "the first goal round is not the end of the user's run"
@@ -62,23 +85,34 @@ def test_goal_rounds_do_not_sound_until_the_whole_goal_is_done(tmp_path, ending,
             assert played(platform) == expected
         finally:
             await core.shutdown()
+
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("ending,expected", [("success", ["complete"]), ("failure", ["error"]), ("stop", [])])
+@pytest.mark.parametrize(
+    "ending,expected", [("success", ["complete"]), ("failure", ["error"]), ("stop", [])]
+)
 def test_queued_turns_form_one_completion_boundary(tmp_path, ending, expected):
     async def scenario():
         core, plan, events, platform, _ = await ready_core(tmp_path)
         try:
             cid = await new_session(core, events, tmp_path / "proj")
-            last = fail("bad_request", "Expected demo failure") if ending == "failure" else say("All queued work is finished.")
-            plan.script([("hold", "first"), *say("First part finished.")], [("hold", "last"), *last])
+            last = (
+                fail("bad_request", "Expected demo failure")
+                if ending == "failure"
+                else say("All queued work is finished.")
+            )
+            plan.script(
+                [("hold", "first"), *say("First part finished.")], [("hold", "last"), *last]
+            )
             await core.call("session.send", {"id": cid, "text": "First part"})
             await until(lambda: len(plan.requests) == 1)
             assert (await core.call("session.send", {"id": cid, "text": "Second part"}))["queued"]
             plan.release("first")
             await until(lambda: len(plan.requests) == 2)
-            assert played(platform) == [], "draining the next message must precede completion notification"
+            assert played(platform) == [], (
+                "draining the next message must precede completion notification"
+            )
             if ending == "stop":
                 await core.call("session.stop", {"id": cid})
             plan.release("last")
@@ -87,6 +121,7 @@ def test_queued_turns_form_one_completion_boundary(tmp_path, ending, expected):
             assert played(platform) == expected
         finally:
             await core.shutdown()
+
     asyncio.run(scenario())
 
 
@@ -99,7 +134,9 @@ def test_unfinished_turns_are_not_announced_as_completed(tmp_path, ending):
             if ending == "incomplete":
                 answer = say("A partial result.")
                 answer[-1]["type"] = "response.incomplete"
-                answer[-1]["response"].update(status="incomplete", incomplete_details={"reason": "content_filter"})
+                answer[-1]["response"].update(
+                    status="incomplete", incomplete_details={"reason": "content_filter"}
+                )
             else:
                 core.settings.max_steps = 1
                 (tmp_path / "proj/demo.txt").write_text("Demo input.", encoding="utf-8")
@@ -112,4 +149,5 @@ def test_unfinished_turns_are_not_announced_as_completed(tmp_path, ending):
             assert played(platform) == []
         finally:
             await core.shutdown()
+
     asyncio.run(scenario())

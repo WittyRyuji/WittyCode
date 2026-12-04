@@ -75,24 +75,53 @@ def test_global_and_project_rules_are_distinct_snapshot_sections(tmp_path, monke
     view = customization.read_rules(file)
     customization.save_rules(file, "Global rule A.", view["revision"])
     before = {}
-    text = build_instructions(project, model="demo", level="ask", sections=before, global_rules=customization.global_instructions(file.parent.parent))
+    text = build_instructions(
+        project,
+        model="demo",
+        level="ask",
+        sections=before,
+        global_rules=customization.global_instructions(file.parent.parent),
+    )
     assert text.index("Global rule A.") < text.index("Project rules win.")
     same = {}
-    build_instructions(project, model="demo", level="ask", sections=same, global_rules=customization.global_instructions(file.parent.parent))
+    build_instructions(
+        project,
+        model="demo",
+        level="ask",
+        sections=same,
+        global_rules=customization.global_instructions(file.parent.parent),
+    )
     assert changed_context(before, same) is None
     view = customization.read_rules(file)
     customization.save_rules(file, "Global rule B.", view["revision"])
     after = {}
-    build_instructions(project, model="demo", level="ask", sections=after, global_rules=customization.global_instructions(file.parent.parent))
+    build_instructions(
+        project,
+        model="demo",
+        level="ask",
+        sections=after,
+        global_rules=customization.global_instructions(file.parent.parent),
+    )
     delta = str(changed_context(before, after))
-    assert "Global rule B." in delta and "Project rules win." not in delta and "PowerShell" not in delta
+    assert (
+        "Global rule B." in delta
+        and "Project rules win." not in delta
+        and "PowerShell" not in delta
+    )
     event = PromptEvent("devin", project, "hello")
     assert "Global rule B." in customization.prompt_hook(event, root=file.parent.parent).text
     customization.save_rules(file, "Global rule A.", customization.read_rules(file)["revision"])
     assert "Global rule A." in customization.prompt_hook(event, root=file.parent.parent).text
-    file.unlink(); (project / "AGENTS.md").unlink()
-    assert "No WittyCode custom instructions" in customization.prompt_hook(event, root=file.parent.parent).text
-    assert customization.prompt_hook(PromptEvent("chatgpt", project, "hello"), root=file.parent.parent) is None
+    file.unlink()
+    (project / "AGENTS.md").unlink()
+    assert (
+        "No WittyCode custom instructions"
+        in customization.prompt_hook(event, root=file.parent.parent).text
+    )
+    assert (
+        customization.prompt_hook(PromptEvent("chatgpt", project, "hello"), root=file.parent.parent)
+        is None
+    )
 
 
 @pytest.mark.parametrize("answer,thinking", [("auto", "auto"), ("zh-CN", "en"), ("en", "zh-CN")])
@@ -101,7 +130,9 @@ def test_language_preferences_round_trip_and_apply_to_both_engine_paths(tmp_path
     saved = settings_to_dict(settings)
     assert saved["answer_language"] == answer and saved["thinking_language"] == thinking
     rule = language.rules_for(answer, thinking)
-    assert rule in build_instructions(tmp_path, model="demo", level="ask", answer_language=answer, thinking_language=thinking)
+    assert rule in build_instructions(
+        tmp_path, model="demo", level="ask", answer_language=answer, thinking_language=thinking
+    )
     hook = language.prompt_hook(lambda: True, lambda: answer, lambda: thinking)
     assert hook(PromptEvent("devin", tmp_path, "hi")).text == rule
     if answer != "auto":
@@ -115,15 +146,25 @@ def test_core_rules_can_only_edit_registered_projects_and_the_app_private_global
         try:
             for project in ("", str(tmp_path / "proj")):
                 view = await core.call("customization.read", {"projectId": project})
-                result = await core.call("customization.save", {"projectId": project, "text": "Keep tests green.", "revision": view["revision"]})
+                result = await core.call(
+                    "customization.save",
+                    {
+                        "projectId": project,
+                        "text": "Keep tests green.",
+                        "revision": view["revision"],
+                    },
+                )
                 assert result["text"] == "Keep tests green."
             with pytest.raises(AppError):
                 await core.call("customization.read", {"projectId": str(tmp_path / "unregistered")})
             await core.call("settings.set", {"key": "answerLanguage", "value": "en"})
             await core.call("settings.set", {"key": "thinkingLanguage", "value": "auto"})
-            assert core.settings_view()["answerLanguage"] == "en" and not core.settings.think_chinese
+            assert (
+                core.settings_view()["answerLanguage"] == "en" and not core.settings.think_chinese
+            )
         finally:
             await core.shutdown()
+
     asyncio.run(scenario())
 
 
@@ -132,30 +173,59 @@ def test_temporary_session_options_do_not_change_the_saved_defaults(tmp_path):
         core, _, events, _, _ = await ready_core(tmp_path)
         try:
             initial = dict(core.defaults())
-            cid = await new_session(core, events, tmp_path / "proj", settings={"model": OTHER_MODEL, "reasoning": "low", "autonomy": "full", "mode": "spec"})
+            cid = await new_session(
+                core,
+                events,
+                tmp_path / "proj",
+                settings={
+                    "model": OTHER_MODEL,
+                    "reasoning": "low",
+                    "autonomy": "full",
+                    "mode": "spec",
+                },
+            )
             assert core.defaults() == initial
-            assert core._page_settings(core._by_cid[cid]) == {"model": OTHER_MODEL, "reasoning": "low", "autonomy": "full", "mode": "spec"}
-            for field, value in (("model", MODEL), ("reasoning", "high"), ("autonomy", "ask"), ("mode", "auto")):
+            assert core._page_settings(core._by_cid[cid]) == {
+                "model": OTHER_MODEL,
+                "reasoning": "low",
+                "autonomy": "full",
+                "mode": "spec",
+            }
+            for field, value in (
+                ("model", MODEL),
+                ("reasoning", "high"),
+                ("autonomy", "ask"),
+                ("mode", "auto"),
+            ):
                 await core.call("session.choose", {"id": cid, "field": field, "value": value})
                 assert core.defaults() == initial
             next_id = await new_session(core, events, tmp_path / "proj")
             assert core._page_settings(core._by_cid[next_id]) == initial
             for value in (True, [], {"model": False}, {"mode": "unknown"}, {"other": "value"}):
                 with pytest.raises(AppError):
-                    await core.call("session.new", {"projectId": str(tmp_path / "proj"), "settings": value})
+                    await core.call(
+                        "session.new", {"projectId": str(tmp_path / "proj"), "settings": value}
+                    )
         finally:
             await core.shutdown()
+
     asyncio.run(scenario())
 
 
 def test_explicit_defaults_are_durable_but_live_model_changes_never_rewrite_them(tmp_path):
     import json
     from desktop.setting.profile import default_settings_path
+
     async def scenario():
         core, _, events, _, _ = await ready_core(tmp_path)
         core.persist = True
         try:
-            for field, value in (("model", OTHER_MODEL), ("reasoning", "low"), ("autonomy", "code"), ("mode", "auto")):
+            for field, value in (
+                ("model", OTHER_MODEL),
+                ("reasoning", "low"),
+                ("autonomy", "code"),
+                ("mode", "auto"),
+            ):
                 await core.call("session.choose", {"field": field, "value": value})
             before = json.loads(default_settings_path().read_text(encoding="utf-8"))
             cid = await new_session(core, events, tmp_path / "proj")
@@ -168,4 +238,5 @@ def test_explicit_defaults_are_durable_but_live_model_changes_never_rewrite_them
             assert restored.default_model == OTHER_MODEL and restored.reasoning_effort == "low"
         finally:
             await core.shutdown()
+
     asyncio.run(scenario())

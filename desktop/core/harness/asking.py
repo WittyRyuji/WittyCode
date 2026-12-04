@@ -38,10 +38,25 @@ DECLARATION: dict[str, Any] = {
                 "items": {
                     "type": "object",
                     "properties": {
-                        "question": {"type": "string", "description": "The question, one sentence."},
-                        "header": {"type": "string", "description": "A topic of one to three words, shown above the question."},
-                        "options": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": MAX_OPTIONS, "description": "The answers to choose from."},
-                        "multi_select": {"type": "boolean", "description": "True when more than one option may be chosen."},
+                        "question": {
+                            "type": "string",
+                            "description": "The question, one sentence.",
+                        },
+                        "header": {
+                            "type": "string",
+                            "description": "A topic of one to three words, shown above the question.",
+                        },
+                        "options": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "minItems": 2,
+                            "maxItems": MAX_OPTIONS,
+                            "description": "The answers to choose from.",
+                        },
+                        "multi_select": {
+                            "type": "boolean",
+                            "description": "True when more than one option may be chosen.",
+                        },
                     },
                     "required": ["question", "options"],
                 },
@@ -61,7 +76,11 @@ USAGE = "ask_user needs `questions`: a list of one to four objects {question, he
 def _option(value: Any) -> str:
     if isinstance(value, Mapping):
         value = value.get("label") or value.get("text") or value.get("value")
-    return " ".join(str(value).split()) if isinstance(value, (str, int, float)) and not isinstance(value, bool) else ""
+    return (
+        " ".join(str(value).split())
+        if isinstance(value, (str, int, float)) and not isinstance(value, bool)
+        else ""
+    )
 
 
 def parse(args: Mapping[str, Any]) -> tuple[tuple[QuestionView, ...], str]:
@@ -84,7 +103,15 @@ def parse(args: Mapping[str, Any]) -> tuple[tuple[QuestionView, ...], str]:
             if label and label not in options:
                 options.append(label)
         header = " ".join(str(item.get("header") or "").split())[:HEADER_LIMIT]
-        views.append(QuestionView(index=len(views), topic=header, question=text, options=tuple(options[:MAX_OPTIONS]), multi_select=bool(item.get("multi_select"))))
+        views.append(
+            QuestionView(
+                index=len(views),
+                topic=header,
+                question=text,
+                options=tuple(options[:MAX_OPTIONS]),
+                multi_select=bool(item.get("multi_select")),
+            )
+        )
     return tuple(views), ""
 
 

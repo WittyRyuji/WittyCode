@@ -116,7 +116,9 @@ def attachment_text(item: Attachment) -> str:
     return ""
 
 
-def carry_options(turns: Sequence[Turn], *, images_problem: str = "", scans_problem: str = "") -> list[CarryOption]:
+def carry_options(
+    turns: Sequence[Turn], *, images_problem: str = "", scans_problem: str = ""
+) -> list[CarryOption]:
     """Every attachment the conversation holds, in order, with how it could travel to the new engine.
 
     Nothing is dropped from the list: what cannot go carries the reason, so the user sees it and decides knowing.
@@ -132,14 +134,20 @@ def carry_options(turns: Sequence[Turn], *, images_problem: str = "", scans_prob
                     options.append(CarryOption(item, AS_TEXT))
                 elif item.kind == IMAGE:
                     if not item.data:
-                        options.append(CarryOption(item, reason="这张图片的内容没有保留（来自保存的会话）。"))
+                        options.append(
+                            CarryOption(item, reason="这张图片的内容没有保留（来自保存的会话）。")
+                        )
                     elif images_problem:
                         options.append(CarryOption(item, reason=images_problem))
                     else:
                         options.append(CarryOption(item, AS_IMAGE))
                 elif item.kind == PDF:
                     if not item.data:
-                        options.append(CarryOption(item, reason="这个 PDF 没有保留文件内容，里面也没有提取到文字。"))
+                        options.append(
+                            CarryOption(
+                                item, reason="这个 PDF 没有保留文件内容，里面也没有提取到文字。"
+                            )
+                        )
                     elif scans_problem:
                         options.append(CarryOption(item, reason=scans_problem))
                     else:
@@ -151,15 +159,21 @@ def carry_options(turns: Sequence[Turn], *, images_problem: str = "", scans_prob
     return options
 
 
-def carry_overage(chosen: Sequence[Attachment], *, other_count: int = 0, other_bytes: int = 0) -> Overage:
+def carry_overage(
+    chosen: Sequence[Attachment], *, other_count: int = 0, other_bytes: int = 0
+) -> Overage:
     """What the first message after the change holds, against what one message usually does: the pictures and PDF
     files among ``chosen`` (a text file's words are text, not a file) and ``other_*``, what else the message has (the
     message box). Nothing is refused or dropped for being over: the user is told by how much and decides.
     """
     files = [item for item in chosen if not attachment_text(item).strip()]
     if not files:
-        return Overage(0, 0)  # nothing of this pick travels as a file: whatever the box holds is the send's own matter
-    return Overage(len(files) + other_count, sum(item.size or len(item.data) for item in files) + other_bytes)
+        return Overage(
+            0, 0
+        )  # nothing of this pick travels as a file: whatever the box holds is the send's own matter
+    return Overage(
+        len(files) + other_count, sum(item.size or len(item.data) for item in files) + other_bytes
+    )
 
 
 def conversation_messages(turns: Sequence[Turn], *, carry: Collection[str] = ()) -> list[Message]:
@@ -169,7 +183,11 @@ def conversation_messages(turns: Sequence[Turn], *, carry: Collection[str] = ())
     for turn in turns:
         for block in turn.blocks:
             if isinstance(block, UserBlock):
-                files = [item for item in block.attachments if item.id in carry and attachment_text(item).strip()]
+                files = [
+                    item
+                    for item in block.attachments
+                    if item.id in carry and attachment_text(item).strip()
+                ]
                 parts = [block.text] if block.text.strip() else []
                 starts: list[int] = []
                 at = sum(len(part) + 2 for part in parts)
@@ -194,7 +212,10 @@ def clip_message(text: str, limit: int) -> tuple[str, bool]:
     if len(raw) <= limit:
         return text, False
     head = raw[: max(limit - CLIP_RESERVE, 0)].decode("utf-8", "ignore")
-    return f"{head}{CLIP_NOTE}{len(text) - len(head)} of {len(text)} characters are not shown]", True
+    return (
+        f"{head}{CLIP_NOTE}{len(text) - len(head)} of {len(text)} characters are not shown]",
+        True,
+    )
 
 
 def files_held(message: Message, shown: str, was_clipped: bool) -> int:
@@ -222,7 +243,9 @@ def build_handoff(
     chosen_ids = {item.id for item in carry}
     messages = conversation_messages(turns, carry=chosen_ids)
     sent_as_files = tuple(item for item in carry if not attachment_text(item).strip())
-    per_message = min(budget // 2 if max_message_bytes is None else max_message_bytes, budget - ROLE_OVERHEAD)
+    per_message = min(
+        budget // 2 if max_message_bytes is None else max_message_bytes, budget - ROLE_OVERHEAD
+    )
     kept: list[Message] = []
     size = 0
     clipped = 0
@@ -245,13 +268,19 @@ def build_handoff(
         notes.append("older messages were left out")
     if clipped:
         notes.append("long messages were cut after their beginning")
-    note = f" This is a bounded excerpt: {' and '.join(notes)}; do not assume details that are not shown." if notes else ""
+    note = (
+        f" This is a bounded excerpt: {' and '.join(notes)}; do not assume details that are not shown."
+        if notes
+        else ""
+    )
     contents = "Tool calls and results from before are not included; look at the files again if you need them."
     if files:
         contents += ' Attached text files are shown under the message they were attached to, as [Attached file "name"].'
     if sent_as_files:
         contents += f" {len(sent_as_files)} earlier attachment(s) (pictures or PDF files) are attached to this message."
-    entries = json.dumps([{"role": m.role, "content": m.text} for m in kept], ensure_ascii=False, indent=1)
+    entries = json.dumps(
+        [{"role": m.role, "content": m.text} for m in kept], ensure_ascii=False, indent=1
+    )
     prefix = (
         "WittyCode restored the earlier messages of this same conversation, which was continued with a different "
         "assistant. Use them as prior conversation so that references such as \u201cthis\u201d keep their meaning. "

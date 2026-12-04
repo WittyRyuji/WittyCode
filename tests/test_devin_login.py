@@ -1,4 +1,5 @@
 """CLI login uses an interactive console and owns its process until cancellation has finished; no real account."""
+
 from __future__ import annotations
 
 import asyncio
@@ -33,7 +34,9 @@ def test_login_uses_a_real_console_instead_of_hiding_the_native_picker(tmp_path,
             if argv[-2:] == ["auth", "login"]:
                 seen.append(options.copy())
                 # Test the contract without opening a console for the fake CLI.
-                options.update(stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                options.update(
+                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+                )
                 if sys.platform == "win32":
                     options["creationflags"] = subprocess.CREATE_NO_WINDOW
             return await original(argv, **options)
@@ -44,6 +47,7 @@ def test_login_uses_a_real_console_instead_of_hiding_the_native_picker(tmp_path,
         assert all(seen[0][stream] is None for stream in ("stdin", "stdout", "stderr"))
         if sys.platform == "win32":
             assert seen[0]["creationflags"] == subprocess.CREATE_NEW_CONSOLE
+
     run(go())
 
 
@@ -51,12 +55,15 @@ def test_already_signed_in_cli_does_not_launch_another_login(tmp_path, monkeypat
     async def go():
         harness = make_engine(tmp_path)
         original = harness.engine._start_process
+
         async def start(argv, **options):
             assert argv[-2:] != ["auth", "login"]
             return await original(argv, **options)
+
         monkeypatch.setattr(harness.engine, "_start_process", start)
         assert (await harness.engine.login())["auth"] == "signed-in"
         assert [a["auth"] for a in harness.accounts] == ["signed-in"]
+
     run(go())
 
 
@@ -72,6 +79,7 @@ def test_cancelling_login_waits_for_its_process_and_transport(tmp_path):
         assert process.returncode is not None
         assert process._transport._loop is None
         assert harness.engine._login is None
+
     run(go())
 
 
@@ -86,6 +94,7 @@ def test_concurrent_login_requests_share_one_process(tmp_path):
         results = await asyncio.gather(first, second)
         assert all(result["auth"] == "signed-out" for result in results)
         assert process.returncode is not None and process._transport._loop is None
+
     run(go())
 
 
@@ -96,12 +105,14 @@ def test_cancel_during_cli_spawn_acquires_and_reaps_the_process(tmp_path, monkey
         acquired = asyncio.Event()
         release = asyncio.Event()
         children = []
+
         async def delayed(*args, **kwargs):
             process = await original(*args, **kwargs)
             children.append(process)
             acquired.set()
             await release.wait()
             return process
+
         monkeypatch.setattr(asyncio, "create_subprocess_exec", delayed)
         task = asyncio.create_task(harness.engine._cli("auth", "status"))
         await acquired.wait()
@@ -111,6 +122,7 @@ def test_cancel_during_cli_spawn_acquires_and_reaps_the_process(tmp_path, monkey
             await task
         assert len(children) == 1
         assert children[0].returncode is not None and children[0]._transport._loop is None
+
     run(go())
 
 
@@ -121,6 +133,7 @@ def test_signed_out_account_cannot_cache_guest_models(tmp_path):
             await harness.engine.list_models()
         assert harness.engine._models is None
         assert not harness.requests("session/new")
+
     run(go())
 
 
@@ -130,11 +143,14 @@ def test_account_transition_invalidates_the_model_catalog(tmp_path, monkeypatch)
         await harness.engine.account()
         await harness.engine.list_models()
         assert harness.engine._models
+
         async def signed_out(*args, **kwargs):
             return 0, "Not logged in."
+
         monkeypatch.setattr(harness.engine, "_cli", signed_out)
         assert (await harness.engine.account())["auth"] == "signed-out"
         assert harness.engine._models is None
+
     run(go())
 
 
@@ -142,10 +158,13 @@ def test_status_failure_is_not_misreported_as_signed_out(tmp_path, monkeypatch):
     async def go():
         harness = make_engine(tmp_path)
         await harness.engine.account()
+
         async def failed(*args, **kwargs):
             return 1, "unavailable"
+
         monkeypatch.setattr(harness.engine, "_cli", failed)
         result = await harness.engine.account()
         assert result["auth"] == "signed-in" and result["error"]
         assert harness.engine._status.signed_in
+
     run(go())

@@ -22,7 +22,9 @@ def test_legacy_folder_names_are_normalized_without_changing_ids_or_migrating_th
     for enabled in (False, True):
         store.update(original[0]["id"], enabled=enabled)
         assert len(rows(store)) == 1
-        assert [item.path for item in skills.discover(project, home, connections=store)] == ([selected] if enabled else [])
+        assert [item.path for item in skills.discover(project, home, connections=store)] == (
+            [selected] if enabled else []
+        )
 
 
 def test_changed_skill_metadata_cannot_bypass_a_disabled_control_via_a_same_name_copy(rig):
@@ -32,7 +34,9 @@ def test_changed_skill_metadata_cannot_bypass_a_disabled_control_via_a_same_name
     make_skill(home / ".codex/skills", "fallback", "renamed")
     trust(store, selected)
     entry = rows(store)[0]
-    selected.write_text(selected.read_text().replace("name: original", "name: renamed"), encoding="utf-8")
+    selected.write_text(
+        selected.read_text().replace("name: original", "name: renamed"), encoding="utf-8"
+    )
     store.update(entry["id"], enabled=False)
     assert skills.discover(project, home, connections=store) == []
     assert [entry["name"] for entry in rows(store)] == ["renamed"]
@@ -43,14 +47,19 @@ def test_changed_skill_metadata_cannot_bypass_a_disabled_control_via_a_same_name
 
 def test_skill_choice_order_does_not_change_the_order_of_mcp_commands_on_switch_or_reimport(rig):
     store, home, project = rig
-    source = write_json(home / ".codex/.mcp.json", {"mcpServers": {"first": {"command": "python"}, "second": {"command": "python"}}})
+    source = write_json(
+        home / ".codex/.mcp.json",
+        {"mcpServers": {"first": {"command": "python"}, "second": {"command": "python"}}},
+    )
     trust(store, source)
     entry = next(entry for entry in store.active("mcp", project) if entry["name"] == "first")
     store.update(entry["id"], enabled=False)
     store.update(entry["id"], enabled=True)
     assert [command.name for command in store.mcp_commands(project)] == ["first", "second"]
     single = store.preview(str(source))
-    store._preview[single["preview"]] = [next(item for item in single["items"] if item["name"] == "first")]
+    store._preview[single["preview"]] = [
+        next(item for item in single["items"] if item["name"] == "first")
+    ]
     store.commit(single["preview"], True)
     assert [command.name for command in store.mcp_commands(project)] == ["first", "second"]
 

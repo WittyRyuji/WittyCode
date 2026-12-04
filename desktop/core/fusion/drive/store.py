@@ -3,6 +3,7 @@
 Candidates are the injection boundary; get and read are explicit historical access.
 The caller supplies the storage root, fingerprinting and retention settings.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -130,11 +131,11 @@ def _page_text(text: str) -> Iterator[str]:
         low, high = 1, min(len(text) - pos, L1_TOKENS * 4)
         while low < high:
             mid = (low + high + 1) // 2
-            if estimate_text(text[pos:pos + mid]) <= L1_TOKENS:
+            if estimate_text(text[pos : pos + mid]) <= L1_TOKENS:
                 low = mid
             else:
                 high = mid - 1
-        yield text[pos:pos + low]
+        yield text[pos : pos + low]
         pos += low
 
 
@@ -157,7 +158,9 @@ def _reject_link(path: Path) -> None:
 
 
 def _is_link(info: os.stat_result) -> bool:
-    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+    return stat.S_ISLNK(info.st_mode) or bool(
+        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
 
 
 def _file_size(path: Path) -> int:
@@ -186,11 +189,22 @@ def _record(row: sqlite3.Row) -> Record:
 class Drive:
     """Use one WAL index per project, or one per session without a project."""
 
-    def __init__(self, root: Path, project: Path | None, session: str, *, clock: Callable[[], float] = time.time):
+    def __init__(
+        self,
+        root: Path,
+        project: Path | None,
+        session: str,
+        *,
+        clock: Callable[[], float] = time.time,
+    ):
         _session_id(session)
-        key = "session-" + session if project is None else hashlib.sha256(
-            os.path.normcase(str(Path(project).resolve())).encode("utf-8")
-        ).hexdigest()[:32]
+        key = (
+            "session-" + session
+            if project is None
+            else hashlib.sha256(
+                os.path.normcase(str(Path(project).resolve())).encode("utf-8")
+            ).hexdigest()[:32]
+        )
         self._session = session
         self._clock = clock
         self._root = Path(root).resolve() / key
@@ -215,12 +229,17 @@ class Drive:
             try:
                 # Keep SQLite's per-statement wait short so a failed attempt leaves time to retry.
                 with self._connect(timeout=min(0.1, remaining)) as db:
-                    if (db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
-                            or db.execute("PRAGMA journal_mode = WAL").fetchone()[0] == "wal"):
+                    if (
+                        db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+                        or db.execute("PRAGMA journal_mode = WAL").fetchone()[0] == "wal"
+                    ):
                         db.executescript("BEGIN IMMEDIATE;\n" + _SCHEMA + "\nCOMMIT;")
                         return
             except sqlite3.OperationalError as error:
-                if (error.sqlite_errorcode & 0xff) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                if (error.sqlite_errorcode & 0xFF) not in (
+                    sqlite3.SQLITE_BUSY,
+                    sqlite3.SQLITE_LOCKED,
+                ):
                     raise
                 last_lock = error
             delay = min(0.02, deadline - time.monotonic())
@@ -254,15 +273,24 @@ class Drive:
 
     def set_meta(self, key: str, value: str) -> None:
         with self._write() as db:
-            db.execute("INSERT INTO meta VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
+            db.execute(
+                "INSERT INTO meta VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, value),
+            )
 
     def supersede_map(self, key: str) -> None:
         with self._write() as db:
-            db.execute("UPDATE records SET status = 'superseded' WHERE kind = 'map' AND key = ? AND status = 'active'", (key,))
+            db.execute(
+                "UPDATE records SET status = 'superseded' WHERE kind = 'map' AND key = ? AND status = 'active'",
+                (key,),
+            )
 
     def refresh_map_fingerprint(self, key: str, fingerprint: str) -> None:
         with self._write() as db:
-            db.execute("UPDATE records SET fingerprint = ? WHERE kind = 'map' AND key = ? AND status = 'active'", (fingerprint, key))
+            db.execute(
+                "UPDATE records SET fingerprint = ? WHERE kind = 'map' AND key = ? AND status = 'active'",
+                (fingerprint, key),
+            )
 
     def _folder(self, session: str) -> Path:
         _session_id(session)
@@ -292,8 +320,15 @@ class Drive:
             Path(temporary).unlink(missing_ok=True)
 
     def put(
-        self, kind: str, key: str, summary: str, *, body: str = "", paths: Sequence[str] = (),
-        fingerprint: str = "", open: bool = False,
+        self,
+        kind: str,
+        key: str,
+        summary: str,
+        *,
+        body: str = "",
+        paths: Sequence[str] = (),
+        fingerprint: str = "",
+        open: bool = False,
     ) -> Record:
         """Store a scrubbed revision, retaining the previous active revision as history."""
         if kind not in KINDS:
@@ -306,18 +341,51 @@ class Drive:
         pointers = tuple(map(_pointer, pages))
         with self._write() as db:
             now = self._clock()
-            record = Record(uuid.uuid4().hex, key, kind, scope, self._session, now, now, paths, fingerprint,
-                            status, 0.0, clip_tokens(l0.text, L0_TOKENS), pointers, bool(open))
+            record = Record(
+                uuid.uuid4().hex,
+                key,
+                kind,
+                scope,
+                self._session,
+                now,
+                now,
+                paths,
+                fingerprint,
+                status,
+                0.0,
+                clip_tokens(l0.text, L0_TOKENS),
+                pointers,
+                bool(open),
+            )
             for pointer, data in zip(pointers, pages):
                 self._write_page(pointer, data)
-            db.execute("UPDATE records SET status = 'superseded' WHERE status = 'active' AND scope = ? AND key = ? "
-                       "AND (scope = 'project' OR session = ?)", (scope, key, self._session))
-            db.execute("INSERT INTO records VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (
-                record.id, key, kind, scope, self._session, now, now, json.dumps(paths), fingerprint, status,
-                record.q, record.summary, record.open,
-            ))
-            db.executemany("INSERT INTO pages (record_id, position, pointer) VALUES (?, ?, ?)",
-                           ((record.id, pos, pointer) for pos, pointer in enumerate(pointers)))
+            db.execute(
+                "UPDATE records SET status = 'superseded' WHERE status = 'active' AND scope = ? AND key = ? "
+                "AND (scope = 'project' OR session = ?)",
+                (scope, key, self._session),
+            )
+            db.execute(
+                "INSERT INTO records VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    record.id,
+                    key,
+                    kind,
+                    scope,
+                    self._session,
+                    now,
+                    now,
+                    json.dumps(paths),
+                    fingerprint,
+                    status,
+                    record.q,
+                    record.summary,
+                    record.open,
+                ),
+            )
+            db.executemany(
+                "INSERT INTO pages (record_id, position, pointer) VALUES (?, ?, ?)",
+                ((record.id, pos, pointer) for pos, pointer in enumerate(pointers)),
+            )
         return record
 
     def get(self, record_id: str) -> Record | None:
@@ -329,7 +397,10 @@ class Drive:
     def traces(self) -> list[Record]:
         """List retained run traces for local replay, not model injection."""
         with self._connect() as db:
-            rows = db.execute(_SELECT + " WHERE kind = 'trace' AND status = 'active' ORDER BY created, records.rowid").fetchall()
+            rows = db.execute(
+                _SELECT
+                + " WHERE kind = 'trace' AND status = 'active' ORDER BY created, records.rowid"
+            ).fetchall()
         return [_record(row) for row in rows]
 
     def set_open(self, record_id: str, open: bool) -> None:
@@ -350,17 +421,29 @@ class Drive:
             raise DriveError("Unknown Drive page.")
         with self._connect() as db, db:
             db.execute("BEGIN")
-            rows = db.execute("SELECT id, session, status, kind FROM pages JOIN records ON id = record_id "
-                              "WHERE available = 1 AND pointer = ? ORDER BY (session = ?) DESC, created DESC, records.rowid DESC",
-                              (pointer, self._session)).fetchall()
+            rows = db.execute(
+                "SELECT id, session, status, kind FROM pages JOIN records ON id = record_id "
+                "WHERE available = 1 AND pointer = ? ORDER BY (session = ?) DESC, created DESC, records.rowid DESC",
+                (pointer, self._session),
+            ).fetchall()
             if not rows:
-                known = db.execute("SELECT 1 FROM pages WHERE pointer = ? LIMIT 1", (pointer,)).fetchone()
+                known = db.execute(
+                    "SELECT 1 FROM pages WHERE pointer = ? LIMIT 1", (pointer,)
+                ).fetchone()
                 raise DriveError("Drive page was cleaned." if known else "Unknown Drive page.")
         if shared is not None:
-            rows = [row for row in rows if row["session"] == self._session or row["kind"] == "map"
-                    or (shared and row["kind"] in FACT_KINDS)]
+            rows = [
+                row
+                for row in rows
+                if row["session"] == self._session
+                or row["kind"] == "map"
+                or (shared and row["kind"] in FACT_KINDS)
+            ]
             if not rows:
-                raise DriveError("This Drive record belongs to another conversation" + ("." if shared else " and sharing is off."))
+                raise DriveError(
+                    "This Drive record belongs to another conversation"
+                    + ("." if shared else " and sharing is off.")
+                )
         warning = _WARNING if any(row["status"] == "suspect" for row in rows) else ""
         owners: dict[str, str] = {}
         for row in rows:
@@ -379,9 +462,11 @@ class Drive:
         if not isinstance(pointer, str) or not _POINTER.fullmatch(pointer):
             return None
         with self._connect() as db:
-            row = db.execute("SELECT id FROM pages JOIN records ON id = record_id WHERE available = 1 AND pointer = ? "
-                             "ORDER BY (session = ?) DESC, created DESC, records.rowid DESC LIMIT 1",
-                             (pointer, self._session)).fetchone()
+            row = db.execute(
+                "SELECT id FROM pages JOIN records ON id = record_id WHERE available = 1 AND pointer = ? "
+                "ORDER BY (session = ?) DESC, created DESC, records.rowid DESC LIMIT 1",
+                (pointer, self._session),
+            ).fetchone()
         return row[0] if row is not None else None
 
     def rate(self, record_id: str, score: int, reason: str = "") -> float:
@@ -395,13 +480,19 @@ class Drive:
                 raise DriveError("Unknown Drive record.")
             q = next_q(row["q"], score)
             db.execute("UPDATE records SET q = ? WHERE id = ?", (q, record_id))
-            db.execute("INSERT INTO ratings (record_id, session, score, reason, rated) VALUES (?, ?, ?, ?, ?)",
-                       (record_id, self._session, score, scrub(reason).text, self._clock()))
+            db.execute(
+                "INSERT INTO ratings (record_id, session, score, reason, rated) VALUES (?, ?, ?, ?, ?)",
+                (record_id, self._session, score, scrub(reason).text, self._clock()),
+            )
         return q
 
     def candidates(
-        self, *, shared: bool, retention: Retention,
-        fingerprint: Callable[[tuple[str, ...]], str] | None = None, include_map: bool = True,
+        self,
+        *,
+        shared: bool,
+        retention: Retention,
+        fingerprint: Callable[[tuple[str, ...]], str] | None = None,
+        include_map: bool = True,
         key_prefix: str = "",
     ) -> list[Candidate]:
         """Return retained records, excluding map rows before computing any workspace stamps if requested."""
@@ -427,9 +518,18 @@ class Drive:
                 result.append(Candidate(record, 1.0, False, False))
             elif shared and record.kind in FACT_KINDS and fingerprint is not None:
                 age = (now - record.updated) / _DAY
-                if in_use(age, period, record.q, retention) and fingerprint(record.paths) == record.fingerprint:
-                    result.append(Candidate(record, temperature(age, period, record.q, retention), True, False))
-        return sorted(result, key=lambda c: (c.record.q, c.temperature, c.record.updated), reverse=True)
+                if (
+                    in_use(age, period, record.q, retention)
+                    and fingerprint(record.paths) == record.fingerprint
+                ):
+                    result.append(
+                        Candidate(
+                            record, temperature(age, period, record.q, retention), True, False
+                        )
+                    )
+        return sorted(
+            result, key=lambda c: (c.record.q, c.temperature, c.record.updated), reverse=True
+        )
 
     @staticmethod
     def _period(db: sqlite3.Connection, now: float) -> float:
@@ -447,13 +547,18 @@ class Drive:
     def _live_pointers(self, db: sqlite3.Connection, session: str) -> set[str]:
         # On Windows, differently-cased session IDs can address the same physical folder.
         collation = "NOCASE" if os.name == "nt" else "BINARY"
-        rows = db.execute("SELECT DISTINCT pointer FROM pages JOIN records ON record_id = id "
-                          f"WHERE available = 1 AND session = ? COLLATE {collation}", (session,))
+        rows = db.execute(
+            "SELECT DISTINCT pointer FROM pages JOIN records ON record_id = id "
+            f"WHERE available = 1 AND session = ? COLLATE {collation}",
+            (session,),
+        )
         return {row[0] for row in rows}
 
     def _drop_session_pages(self, db: sqlite3.Connection, session: str) -> None:
-        db.execute("UPDATE pages SET available = 0 WHERE record_id IN (SELECT id FROM records WHERE session = ?)",
-                   (session,))
+        db.execute(
+            "UPDATE pages SET available = 0 WHERE record_id IN (SELECT id FROM records WHERE session = ?)",
+            (session,),
+        )
         folder = self._folder(session)
         if not folder.exists():
             return
@@ -462,7 +567,11 @@ class Drive:
             shutil.rmtree(folder)
         else:
             for path in _entries(folder):
-                if path.suffix == ".txt" and _POINTER.fullmatch(path.stem) and path.stem not in live:
+                if (
+                    path.suffix == ".txt"
+                    and _POINTER.fullmatch(path.stem)
+                    and path.stem not in live
+                ):
                     path.unlink(missing_ok=True)
 
     def _body_folders(self) -> Iterator[tuple[Path, os.stat_result]]:
@@ -480,24 +589,42 @@ class Drive:
 
     def usage(self) -> int:
         """Current logical bytes of the SQLite files and retained bodies."""
-        index = sum(_file_size(self._database.with_name(self._database.name + suffix))
-                    for suffix in ("", "-wal", "-shm", "-journal"))
-        return index + sum(_file_size(path) for folder, _ in self._body_folders() for path in _entries(folder))
+        index = sum(
+            _file_size(self._database.with_name(self._database.name + suffix))
+            for suffix in ("", "-wal", "-shm", "-journal")
+        )
+        return index + sum(
+            _file_size(path) for folder, _ in self._body_folders() for path in _entries(folder)
+        )
 
     def sessions(self) -> list[SessionUsage]:
         """List sessions oldest-updated first; per-session bytes exclude the shared index."""
         with self._connect() as db:
-            info = {row["session"]: (row["updated"], bool(row["open"])) for row in db.execute(
-                "SELECT session, MAX(updated) AS updated, MAX(open) AS open FROM records GROUP BY session"
-            )}
+            info = {
+                row["session"]: (row["updated"], bool(row["open"]))
+                for row in db.execute(
+                    "SELECT session, MAX(updated) AS updated, MAX(open) AS open FROM records GROUP BY session"
+                )
+            }
         sizes = {}
         aliases = {session.lower(): session for session in sorted(info)} if os.name == "nt" else {}
         for folder, stat_info in self._body_folders():
-            session = folder.name if folder.name in info else aliases.get(folder.name.lower(), folder.name)
-            sizes[session] = sizes.get(session, 0) + sum(_file_size(path) for path in _entries(folder))
+            session = (
+                folder.name
+                if folder.name in info
+                else aliases.get(folder.name.lower(), folder.name)
+            )
+            sizes[session] = sizes.get(session, 0) + sum(
+                _file_size(path) for path in _entries(folder)
+            )
             info.setdefault(session, (stat_info.st_mtime, False))
-        return sorted((SessionUsage(session, sizes.get(session, 0), updated, is_open)
-                       for session, (updated, is_open) in info.items()), key=lambda item: (item.updated, item.session))
+        return sorted(
+            (
+                SessionUsage(session, sizes.get(session, 0), updated, is_open)
+                for session, (updated, is_open) in info.items()
+            ),
+            key=lambda item: (item.updated, item.session),
+        )
 
     def clean(self, sessions: Sequence[str]) -> int:
         """Drop selected sessions' pages, keep L0 history and compact the shared index."""
@@ -509,10 +636,15 @@ class Drive:
             collation = "NOCASE" if os.name == "nt" else "BINARY"
             for session in selected:
                 # A task can start while the user is looking at the cleanup question.
-                if db.execute(f"SELECT 1 FROM records WHERE session = ? COLLATE {collation} AND open = 1 LIMIT 1",
-                              (session,)).fetchone():
+                if db.execute(
+                    f"SELECT 1 FROM records WHERE session = ? COLLATE {collation} AND open = 1 LIMIT 1",
+                    (session,),
+                ).fetchone():
                     continue
-                db.execute("UPDATE records SET status = 'cleaned' WHERE session = ? AND scope = 'session'", (session,))
+                db.execute(
+                    "UPDATE records SET status = 'cleaned' WHERE session = ? AND scope = 'session'",
+                    (session,),
+                )
                 self._drop_session_pages(db, session)
         with self._connect() as db:
             db.execute("VACUUM")
@@ -520,8 +652,11 @@ class Drive:
 
     def _expired(self, db: sqlite3.Connection, settings: Retention, now: float) -> list[Record]:
         period = self._period(db, now)
-        return [_record(row) for row in db.execute(_SELECT + " WHERE status = 'active' AND scope = 'session'")
-                if not in_use((now - row["updated"]) / _DAY, period, row["q"], settings)]
+        return [
+            _record(row)
+            for row in db.execute(_SELECT + " WHERE status = 'active' AND scope = 'session'")
+            if not in_use((now - row["updated"]) / _DAY, period, row["q"], settings)
+        ]
 
     def expired(self, retention: Retention) -> list[Record]:
         """Return active session records below warm, including any open tasks."""
@@ -532,7 +667,9 @@ class Drive:
     def auto_delete(self, retention: Retention) -> int:
         """Remove expired closed records and pages that no surviving record uses."""
         with self._write() as db:
-            expired = [record for record in self._expired(db, retention, self._clock()) if not record.open]
+            expired = [
+                record for record in self._expired(db, retention, self._clock()) if not record.open
+            ]
             db.executemany("DELETE FROM records WHERE id = ?", ((record.id,) for record in expired))
             removed: dict[str, set[str]] = {}
             for record in expired:
@@ -548,8 +685,10 @@ class Drive:
 
     @staticmethod
     def _increment(db: sqlite3.Connection, name: str, count: int) -> None:
-        db.execute("INSERT INTO counters VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = value + excluded.value",
-                   (name, count))
+        db.execute(
+            "INSERT INTO counters VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = value + excluded.value",
+            (name, count),
+        )
 
     def note_shared_hit(self, record_id: str) -> None:
         """Count use of an existing shared record without changing its quality or age."""
@@ -577,7 +716,9 @@ class Drive:
             return {
                 "records": records,
                 "expired": len(self._expired(db, retention, self._clock())),
-                "above_qk": db.execute("SELECT COUNT(*) FROM records WHERE q > ?", (retention.qk,)).fetchone()[0],
+                "above_qk": db.execute(
+                    "SELECT COUNT(*) FROM records WHERE q > ?", (retention.qk,)
+                ).fetchone()[0],
                 "ratings": ratings,
                 "unrated": counters.get("unrated", 0),
                 "shared_hits": counters.get("shared_hits", 0),

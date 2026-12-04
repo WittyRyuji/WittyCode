@@ -22,11 +22,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fake_devin  # noqa: E402
 
 DEFAULT_MODEL = "claude-opus-5-5-medium"
-fake_devin.MODELS.append(("swe-2-flash-medium", "SWE-2 Flash", True, ["high", "max", "medium"], "high", 262144, True))
+fake_devin.MODELS.append(
+    ("swe-2-flash-medium", "SWE-2 Flash", True, ["high", "max", "medium"], "high", 262144, True)
+)
 _free = os.environ.get("FAKE_SIDE_FREE")
 _drop = set(filter(None, os.environ.get("FAKE_SIDE_DROP", "").split(",")))
 fake_devin.MODELS[:] = [
-    (*row[:6], row[0] in _free.split(",")) if _free is not None else row for row in fake_devin.MODELS if row[0] not in _drop
+    (*row[:6], row[0] in _free.split(",")) if _free is not None else row
+    for row in fake_devin.MODELS
+    if row[0] not in _drop
 ]
 
 
@@ -34,7 +38,10 @@ class SideFake(fake_devin.Fake):
     def m_session_new(self, params: dict[str, Any]) -> Any:
         created = super().m_session_new(params)
         session = self.state["sessions"][created["sessionId"]]
-        session["model"], session["thought_level"] = DEFAULT_MODEL, fake_devin.model_row(DEFAULT_MODEL)[4]
+        session["model"], session["thought_level"] = (
+            DEFAULT_MODEL,
+            fake_devin.model_row(DEFAULT_MODEL)[4],
+        )
         self.save()
         created["configOptions"] = self.options(session)
         return created
@@ -42,7 +49,12 @@ class SideFake(fake_devin.Fake):
     async def on_request(self, message: dict[str, Any]) -> None:
         method = message["method"]
         if method == os.environ.get("FAKE_SIDE_FAIL"):
-            self.send({"id": message["id"], "error": {"code": -32603, "message": f"{method} failed on purpose"}})
+            self.send(
+                {
+                    "id": message["id"],
+                    "error": {"code": -32603, "message": f"{method} failed on purpose"},
+                }
+            )
             return
         slow, _, seconds = os.environ.get("FAKE_SIDE_SLOW", "").partition(":")
         if slow == method:

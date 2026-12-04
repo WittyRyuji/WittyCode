@@ -44,29 +44,55 @@ class SessionWindow:
     async def compact_for_switch(self, window: int = 0) -> str:
         """Finish a source-model summary before changing model; cancellation/failure never changes the model."""
         if not self.saved.items:
-            return (self.handoff.summary or self.handoff.prefix) if self.handoff is not None and not self.handoff.empty else ""
+            return (
+                (self.handoff.summary or self.handoff.prefix)
+                if self.handoff is not None and not self.handoff.empty
+                else ""
+            )
         if self.state is not SessionState.READY or self._turn is not None:
             raise ChatGPTError("会话尚未就绪，未切换模型。", code="compaction")
         record = self.saved.compaction
-        if (record and record.get("upto") == len(self.saved.items) and record.get("summary")
-                and (not window or compact.estimate_items(compact.view_of(self.saved.items, record)) <= compact.budget(window))):
+        if (
+            record
+            and record.get("upto") == len(self.saved.items)
+            and record.get("summary")
+            and (
+                not window
+                or compact.estimate_items(compact.view_of(self.saved.items, record))
+                <= compact.budget(window)
+            )
+        ):
             return str(record["summary"])
         # A handoff is part of sending, not a synthetic user command. Keep the ownership needed by _compact without
         # creating, completing or saving an independent /compact turn (or invoking prompt/stop hooks).
         turn = Turn(id=self.transcript.new_id("switch"))
         previous_task = self._turn_task
         self._turn, self._turn_task = turn, asyncio.current_task()
-        self._turn_model, self._turn_reasoning, self._turn_mode = self.model, self.reasoning, self.mode
+        self._turn_model, self._turn_reasoning, self._turn_mode = (
+            self.model,
+            self.reasoning,
+            self.mode,
+        )
         self._turn_start = len(self.saved.items)
         self.state = SessionState.RUNNING
         self._notify("state")
         try:
             view = compact.view_of(self.saved.items, self.saved.compaction)
-            done = await self._compact(turn, view, compact.estimate_items(view), False, manual=True,
-                                       for_switch=True, switch_window=window)
+            done = await self._compact(
+                turn,
+                view,
+                compact.estimate_items(view),
+                False,
+                manual=True,
+                for_switch=True,
+                switch_window=window,
+            )
             record = self.saved.compaction
             if not done or not record or record.get("upto") != len(self.saved.items):
-                raise ChatGPTError("交接摘要未能覆盖历史或放入目标窗口；原模型和历史保留，消息未发送。", code="compaction")
+                raise ChatGPTError(
+                    "交接摘要未能覆盖历史或放入目标窗口；原模型和历史保留，消息未发送。",
+                    code="compaction",
+                )
             return str(record["summary"])
         finally:
             self._turn, self._turn_task = None, previous_task
@@ -93,25 +119,42 @@ class SessionWindow:
         self.last_turn_end = None
         self.check_retry_reason = ""
         self._recovery_delay = None
-        self._turn_model, self._turn_reasoning, self._turn_mode = self.model, self.reasoning, self.mode
-        self._turn_start = len(self.saved.items)  # even setup failures belong to a new boundary, never the previous turn
+        self._turn_model, self._turn_reasoning, self._turn_mode = (
+            self.model,
+            self.reasoning,
+            self.mode,
+        )
+        self._turn_start = len(
+            self.saved.items
+        )  # even setup failures belong to a new boundary, never the previous turn
         self.transcript.output_probe = self._output_so_far
         turn = self.transcript.start_turn("/compact")
         self._turn = turn
         self._turn_done = asyncio.Event()
         self.transcript.set_working_state("compacting_conversation")
-        self._turn_task = self._spawn(self._run_compaction(turn, for_switch=for_switch, window=window))
+        self._turn_task = self._spawn(
+            self._run_compaction(turn, for_switch=for_switch, window=window)
+        )
         self._notify("state")
         self._changed()
         return None
 
-    async def _run_compaction(self, turn: Turn, *, for_switch: bool = False, window: int = 0) -> None:
+    async def _run_compaction(
+        self, turn: Turn, *, for_switch: bool = False, window: int = 0
+    ) -> None:
         failure: BaseException | None = None
         done = False
         try:
             view = compact.view_of(self.saved.items, self.saved.compaction)
-            done = await self._compact(turn, view, compact.estimate_items(view), False, manual=True,
-                                       for_switch=for_switch, switch_window=window)
+            done = await self._compact(
+                turn,
+                view,
+                compact.estimate_items(view),
+                False,
+                manual=True,
+                for_switch=for_switch,
+                switch_window=window,
+            )
         except asyncio.CancelledError:
             if self._turn is turn:
                 self.transcript.abort_turn("压缩已停止，对话没有改动。")
@@ -123,12 +166,21 @@ class SessionWindow:
             return
         if failure is not None:
             log.warning("a compaction the user asked for failed: %s", failure)
-            reason = friendly_failure(failure) if isinstance(failure, ChatGPTError) else f"{type(failure).__name__}: {failure}"
+            reason = (
+                friendly_failure(failure)
+                if isinstance(failure, ChatGPTError)
+                else f"{type(failure).__name__}: {failure}"
+            )
             self.transcript.fail_turn(f"没有压缩，对话没有改动：{reason}")
         else:
             if not done:
                 self.transcript.add_notice(
-                    "没有压缩：" + ("这段对话已经是一段摘要了。" if self.saved.compaction else "对话还太短，摘要不会比原文更小。")
+                    "没有压缩："
+                    + (
+                        "这段对话已经是一段摘要了。"
+                        if self.saved.compaction
+                        else "对话还太短，摘要不会比原文更小。"
+                    )
                 )
             self.transcript.finish_turn(turn, TurnStatus.DONE)
         await self._end_turn(turn)
@@ -140,7 +192,11 @@ class SessionWindow:
     def _keep_measure(self, loop: AgentLoop, model: str) -> None:
         """What the model counted at the end of the turn, for the first request of the next one (review G7)."""
         measured = loop.measured
-        self._measure = (model, self._record_marker(), measured[0], measured[1]) if measured is not None else None
+        self._measure = (
+            (model, self._record_marker(), measured[0], measured[1])
+            if measured is not None
+            else None
+        )
 
     def _carried_measure(self, model: str) -> dict[str, Any]:
         """What the next loop may know of the size of the conversation before its first request: the figure the model gave for
@@ -156,7 +212,9 @@ class SessionWindow:
 
     def refresh_context(self) -> None:
         model = self.running_model
-        window = self.manager.model_window(model) or (self.context.window if self.context.model in ("", model) else None)
+        window = self.manager.model_window(model) or (
+            self.context.window if self.context.model in ("", model) else None
+        )
         if window != self.context.window or model != self.context.model:
             self._publish_context(replace(self.context, window=window, model=model))
 
@@ -165,7 +223,14 @@ class SessionWindow:
             self.context = state
             self._notify("context")
 
-    def _add_usage(self, usage: Usage, *, measures_context: bool = True, counts_speed: bool = True, model: str = "") -> None:
+    def _add_usage(
+        self,
+        usage: Usage,
+        *,
+        measures_context: bool = True,
+        counts_speed: bool = True,
+        model: str = "",
+    ) -> None:
         tokens = usage.tokens()
         self._usage_total = tokens if self._usage_total is None else self._usage_total.plus(tokens)
         if counts_speed:
@@ -173,16 +238,22 @@ class SessionWindow:
         model = model or self.running_model
         if model:
             self._usage_models[model] = self._usage_models.get(model, Tokens()).plus(tokens)
-            self.saved.usage_models = {name: value.to_json() for name, value in self._usage_models.items()}
+            self.saved.usage_models = {
+                name: value.to_json() for name, value in self._usage_models.items()
+            }
         total = self._usage_total
         self.saved.usage = total.to_json()
-        if not measures_context:  # Summary and title requests say nothing about the conversation's context size.
+        if (
+            not measures_context
+        ):  # Summary and title requests say nothing about the conversation's context size.
             self._changed()
             return
         self.saved.context_used = usage.context
         model = self.running_model
         window = self.manager.model_window(model) or self.context.window
-        self._publish_context(replace(self.context, used=usage.context, window=window, model=model, compacted=False))
+        self._publish_context(
+            replace(self.context, used=usage.context, window=window, model=model, compacted=False)
+        )
         self._changed()
 
     def _economic_window(self, window: int | None) -> int | None:
@@ -204,8 +275,17 @@ class SessionWindow:
         return "low" if "low" in efforts else (efforts[0] if efforts else None)
 
     async def _compact(
-        self, owner: Turn, history: list[dict[str, Any]], estimate: int, overflow: bool, fixed: int = 0, *, must_fit: bool = False, manual: bool = False,
-        for_switch: bool = False, switch_window: int = 0,
+        self,
+        owner: Turn,
+        history: list[dict[str, Any]],
+        estimate: int,
+        overflow: bool,
+        fixed: int = 0,
+        *,
+        must_fit: bool = False,
+        manual: bool = False,
+        for_switch: bool = False,
+        switch_window: int = 0,
     ) -> bool:
         """Summarise the start of the conversation so that the next request fits the model's window (``harness.compact``).
         ``history`` is the view the loop holds: on success it is replaced in place and the log remembers where the summary
@@ -221,9 +301,15 @@ class SessionWindow:
         model = self.running_model
         window = self.manager.model_window(model)
         if not for_switch and self._tools is not None and self.saved.prompt.get("current"):
-            fixed = compact.fixed_tokens(self.saved.prompt["current"], self._tools.declarations(), self.manager.shape)
+            fixed = compact.fixed_tokens(
+                self.saved.prompt["current"], self._tools.declarations(), self.manager.shape
+            )
         # (refused although the estimate said it fits: aim well below what was refused; no window known: below the estimate)
-        target = min(window, int(estimate * 0.7)) if window and overflow else (window or int(estimate * 0.7))
+        target = (
+            min(window, int(estimate * 0.7))
+            if window and overflow
+            else (window or int(estimate * 0.7))
+        )
         if manual:
             target = window or MANUAL_WINDOW
         if for_switch and switch_window:
@@ -237,39 +323,72 @@ class SessionWindow:
         self.transcript.set_working_state("compacting_conversation")
         self._changed()
         prefix = None
-        if not for_switch and self._tools is not None and self.saved.prompt.get("instructions") and not model.startswith(("api:", *GUARDED)):
+        if (
+            not for_switch
+            and self._tools is not None
+            and self.saved.prompt.get("instructions")
+            and not model.startswith(("api:", *GUARDED))
+        ):
             prefix = build_request(
-                model=model, instructions=self.saved.prompt["instructions"], items=[], tools=self._tools.declarations(),
-                reasoning=(self._turn_reasoning if self._turn_model else self.reasoning) or None, shape=self.manager.shape, conversation=self.session_id,
+                model=model,
+                instructions=self.saved.prompt["instructions"],
+                items=[],
+                tools=self._tools.declarations(),
+                reasoning=(self._turn_reasoning if self._turn_model else self.reasoning) or None,
+                shape=self.manager.shape,
+                conversation=self.session_id,
             )
+
         def used(usage: Usage) -> None:
             if self._turn is owner:
                 self._add_usage(usage, measures_context=False)
+
         fusion = self._fusion or getattr(self._fusion_parent, "_fusion", None)
-        continuity = fusion.context_snapshot(expert_id=self.session_id if self._fusion_parent is not None else "") if fusion is not None else ""
+        continuity = (
+            fusion.context_snapshot(
+                expert_id=self.session_id if self._fusion_parent is not None else ""
+            )
+            if fusion is not None
+            else ""
+        )
         if not continuity and self.saved.plan.get("status") == "approved":
-            continuity = json.dumps({"approved_plan": self.saved.plan.get("text", "")}, ensure_ascii=False)
-        def requested(request: dict[str, Any], response: Finished | None, seconds: float, failed: bool) -> None:
+            continuity = json.dumps(
+                {"approved_plan": self.saved.plan.get("text", "")}, ensure_ascii=False
+            )
+
+        def requested(
+            request: dict[str, Any], response: Finished | None, seconds: float, failed: bool
+        ) -> None:
             if self._turn is owner:
                 if fusion is not None:
-                    fusion.metric_summary_request(self.session_id, response is not None and response.usage is not None)
+                    fusion.metric_summary_request(
+                        self.session_id, response is not None and response.usage is not None
+                    )
                     fusion.record_request(response, failed)
                 entry = self._trace.record(request, response, seconds, failed)
                 entry["kind"] = "summary"
                 self.saved.requests.append(entry)
                 del self.saved.requests[:-MAX_RECORDS]
+
         from desktop.core.fusion.summary import seat_stream
+
         stream = seat_stream(self, model)
+
         async def summary_stream(request: dict[str, Any]):
             if fusion is not None:
-                estimate = compact.estimate_items(request.get("input") or ()) + compact.estimate_text(str(request.get("instructions") or ""))
+                estimate = compact.estimate_items(
+                    request.get("input") or ()
+                ) + compact.estimate_text(str(request.get("instructions") or ""))
                 try:
                     fusion.check_budget(estimate)
                 except ValueError as error:
-                    raise ChatGPTError("Fusion 预算不足或用量未知，已暂停摘要请求。", code="fusion_budget") from error
+                    raise ChatGPTError(
+                        "Fusion 预算不足或用量未知，已暂停摘要请求。", code="fusion_budget"
+                    ) from error
             async with contextlib.aclosing(stream(request)) as events:
                 async for event in events:
                     yield event
+
         pending: PendingSnapshot | None = None
         if self._archive_pending and not self._archive_broken:
             # A compaction that precedes the first checkpoint opens the archive itself rather than run unarchived.
@@ -279,14 +398,23 @@ class SessionWindow:
             # A session that archives must not compact without it: stage first, and only a staged snapshot,
             # a finished summary and a committed publish together may swap the view and ``saved.compaction``.
             if binding is None or self._archive_broken:
-                raise ChatGPTError("会话归档不可用，未进行压缩；原始历史完整保留。请检查归档目录或存储设置后重试。", code="archive")
+                raise ChatGPTError(
+                    "会话归档不可用，未进行压缩；原始历史完整保留。请检查归档目录或存储设置后重试。",
+                    code="archive",
+                )
             self._archive_sync()
             if self._archive_broken:
-                raise ChatGPTError("会话归档同步失败，未进行压缩；原始历史完整保留。请检查归档目录或存储设置后重试。", code="archive")
+                raise ChatGPTError(
+                    "会话归档同步失败，未进行压缩；原始历史完整保留。请检查归档目录或存储设置后重试。",
+                    code="archive",
+                )
             try:
                 pending = binding.prepare(history, start, synthetic)
             except Exception as error:
-                raise ChatGPTError("会话归档暂存失败，未进行摘要；原始历史完整保留。请检查存储空间或归档目录。", code="archive") from error
+                raise ChatGPTError(
+                    "会话归档暂存失败，未进行摘要；原始历史完整保留。请检查存储空间或归档目录。",
+                    code="archive",
+                ) from error
 
         def drop() -> None:
             nonlocal pending
@@ -294,7 +422,11 @@ class SessionWindow:
                 try:
                     binding.abort(pending)
                 except Exception:
-                    log.warning("could not drop the staged archive snapshot of %s", self.session_id, exc_info=True)
+                    log.warning(
+                        "could not drop the staged archive snapshot of %s",
+                        self.session_id,
+                        exc_info=True,
+                    )
                 pending = None
 
         try:
@@ -321,7 +453,10 @@ class SessionWindow:
             )
         except compact.CompactionFailed as error:
             drop()
-            raise ChatGPTError("摘要未完成，已暂停；原始历史和执行证据仍保留，没有用用户请求清单替代。可以重试压缩或换更大窗口的模型。", code="compaction") from error
+            raise ChatGPTError(
+                "摘要未完成，已暂停；原始历史和执行证据仍保留，没有用用户请求清单替代。可以重试压缩或换更大窗口的模型。",
+                code="compaction",
+            ) from error
         except BaseException:
             drop()
             raise
@@ -335,19 +470,33 @@ class SessionWindow:
         entry: dict[str, Any] | None = None
         # A short conversation may have a slightly longer summary. Switching still needs a semantic handoff,
         # not raw replay; accept it only when it fits the destination window.
-        if result is not None and (result.fits or (for_switch and result.after + fixed <= compact.budget(target))):
+        if result is not None and (
+            result.fits or (for_switch and result.after + fixed <= compact.budget(target))
+        ):
             upto = compact.log_index(result.cut, start, synthetic)
             entry = {
-                "upto": upto, "summary": result.summary, "kept": result.kept, "at": time.time(), "before": result.before,
-                "after": result.after, "model": model, "mechanical": result.mechanical,
+                "upto": upto,
+                "summary": result.summary,
+                "kept": result.kept,
+                "at": time.time(),
+                "before": result.before,
+                "after": result.after,
+                "model": model,
+                "mechanical": result.mechanical,
             }
             if continuity:
                 entry["continuity"] = continuity
-            if ((for_switch and upto != len(self.saved.items))
-                    or not compact.boundary_ok(self.saved.items, upto, after_turn=for_switch)
-                    or compact.view_of(self.saved.items, entry) != result.view):
+            if (
+                (for_switch and upto != len(self.saved.items))
+                or not compact.boundary_ok(self.saved.items, upto, after_turn=for_switch)
+                or compact.view_of(self.saved.items, entry) != result.view
+            ):
                 # Do not publish a partial handoff or a view that does not match the durable log.
-                log.error("a compaction of the conversation %s does not match its log (upto %d); not kept", self.session_id, upto)
+                log.error(
+                    "a compaction of the conversation %s does not match its log (upto %d); not kept",
+                    self.session_id,
+                    upto,
+                )
                 entry = None
         if entry is None:
             drop()
@@ -362,8 +511,13 @@ class SessionWindow:
                 # The companion session save joins the archive's commit window as its checkpoint: the
                 # archive lock is held inside it, so it must save without syncing again. A failed save
                 # rolls the generation back — ``latest``, the staged file and this record all stay as before.
-                binding.publish(pending, entry,
-                                checkpoint=lambda _generation: self._save_now(required=True, already_synced=True))
+                binding.publish(
+                    pending,
+                    entry,
+                    checkpoint=lambda _generation: self._save_now(
+                        required=True, already_synced=True
+                    ),
+                )
                 pending = None
             elif for_switch:
                 self._save_now(required=True)
@@ -371,7 +525,9 @@ class SessionWindow:
             self.saved.compaction, self.saved.context_used = record, previous_used
             drop()
             if isinstance(error, Exception) and not isinstance(error, ChatGPTError):
-                raise ChatGPTError("摘要已生成，但归档提交失败；压缩未生效，原始历史完整保留。", code="archive") from error
+                raise ChatGPTError(
+                    "摘要已生成，但归档提交失败；压缩未生效，原始历史完整保留。", code="archive"
+                ) from error
             raise
         if not for_switch and self.saved.prompt.get("current"):
             self.saved.prompt["instructions"] = self.saved.prompt["current"]
@@ -380,16 +536,32 @@ class SessionWindow:
         if fusion is not None:
             fusion.metric_compaction(self.session_id)
         self._publish_context(replace(self.context, used=None, compacted=True))
-        notice = ("已为模型切换压缩上下文；完整历史和执行证据仍保留。" if for_switch
-                  else self._compaction_notice(result, model, window, overflow, manual))
+        notice = (
+            "已为模型切换压缩上下文；完整历史和执行证据仍保留。"
+            if for_switch
+            else self._compaction_notice(result, model, window, overflow, manual)
+        )
         self.transcript.add_notice(notice)
-        log.info("compacted the conversation %s: ~%d -> ~%d tokens%s", self.session_id, result.before, result.after, " (digest only)" if result.mechanical else "")
+        log.info(
+            "compacted the conversation %s: ~%d -> ~%d tokens%s",
+            self.session_id,
+            result.before,
+            result.after,
+            " (digest only)" if result.mechanical else "",
+        )
         if not for_switch:
             self._save_soon()
         self._changed()
         return True
 
-    def _compaction_notice(self, result: compact.Compacted, model: str, window: int | None, overflow: bool, manual: bool = False) -> str:
+    def _compaction_notice(
+        self,
+        result: compact.Compacted,
+        model: str,
+        window: int | None,
+        overflow: bool,
+        manual: bool = False,
+    ) -> str:
         info = self.manager.model_info(model)
         name = info.display_name if info is not None else model
         before, after = format_tokens(result.before), format_tokens(result.after)
@@ -405,7 +577,11 @@ class SessionWindow:
             text = f"对话约 {before}，已压缩到约 {after}"
         if len(result.view) == 1:
             text += "：到这里的对话（刚完成的这一步也在内）都变成了一段摘要"
-            text += "，你这一轮说的话原样附在摘要后面；上面的完整记录还在。" if result.kept else "；上面的完整记录还在。"
+            text += (
+                "，你这一轮说的话原样附在摘要后面；上面的完整记录还在。"
+                if result.kept
+                else "；上面的完整记录还在。"
+            )
         else:
             text += "：更早的对话变成了一段摘要，最近的原样保留；上面的完整记录还在。"
         if result.mechanical:
@@ -413,19 +589,37 @@ class SessionWindow:
         return text
 
     def _too_big(
-        self, model: str, window: int | None, result: compact.Compacted | None, estimate: int, fixed: int, overflow: bool
+        self,
+        model: str,
+        window: int | None,
+        result: compact.Compacted | None,
+        estimate: int,
+        fixed: int,
+        overflow: bool,
     ) -> ChatGPTError:
         """Why the turn ends: even compacted, its next request would not fit (the log keeps everything)."""
         info = self.manager.model_info(model)
         name = info.display_name if info is not None else model
         need = result.after + fixed if result is not None else estimate
-        where = f"「{name}」的窗口（{format_tokens(window)}）" if window else f"「{name}」能读的长度"
+        where = (
+            f"「{name}」的窗口（{format_tokens(window)}）" if window else f"「{name}」能读的长度"
+        )
         if result is None:
-            text = f"下一次请求约 {format_tokens(need)}，超出了{where}，也没有可以压缩成摘要的更早部分"
+            text = (
+                f"下一次请求约 {format_tokens(need)}，超出了{where}，也没有可以压缩成摘要的更早部分"
+            )
         else:
-            text = f"即使把更早的部分压缩成摘要，下一次请求仍约 {format_tokens(need)}，超出了{where}"
+            text = (
+                f"即使把更早的部分压缩成摘要，下一次请求仍约 {format_tokens(need)}，超出了{where}"
+            )
         if overflow:
             text = "服务器说对话太长。" + text
         text += "，所以没有发出。上面的完整记录还在；可以把消息缩短或分几次发、换一个窗口更大的模型，或开一个新会话。"
-        log.warning("the conversation %s cannot be brought inside the window of %s (~%d tokens, window %s)", self.session_id, model, need, window)
+        log.warning(
+            "the conversation %s cannot be brought inside the window of %s (~%d tokens, window %s)",
+            self.session_id,
+            model,
+            need,
+            window,
+        )
         return ChatGPTError(text, code=CONTEXT_FULL)

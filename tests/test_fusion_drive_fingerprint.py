@@ -1,4 +1,5 @@
 """Fusion Drive fingerprints distinguish content, not just Git status letters."""
+
 import hashlib
 import os
 import re
@@ -9,7 +10,12 @@ from pathlib import Path
 import pytest
 
 from desktop.core.fusion.drive import fingerprint as stamps
-from desktop.core.fusion.drive.fingerprint import Manifest, changed_since, fingerprint, workspace_kind
+from desktop.core.fusion.drive.fingerprint import (
+    Manifest,
+    changed_since,
+    fingerprint,
+    workspace_kind,
+)
 
 GIT = shutil.which("git")
 needs_git = pytest.mark.skipif(GIT is None, reason="Git is not installed")
@@ -17,8 +23,17 @@ needs_git = pytest.mark.skipif(GIT is None, reason="Git is not installed")
 
 @pytest.fixture(autouse=True)
 def isolated_git(tmp_path, monkeypatch):
-    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
-                 "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_TEMPLATE_DIR", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"):
+    for name in (
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_COMMON_DIR",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_TEMPLATE_DIR",
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_PARAMETERS",
+    ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -27,10 +42,25 @@ def isolated_git(tmp_path, monkeypatch):
 
 def _git(project: Path, *args: str) -> str:
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-    result = subprocess.run([GIT, "-c", "user.name=Test", "-c", "user.email=test@example.com",
-                             "-c", "core.autocrlf=false", *args],
-                            cwd=project, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8",
-                            errors="replace", timeout=10, creationflags=flags)
+    result = subprocess.run(
+        [
+            GIT,
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "core.autocrlf=false",
+            *args,
+        ],
+        cwd=project,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=10,
+        creationflags=flags,
+    )
     assert result.returncode == 0, result.stderr
     return result.stdout.strip()
 
@@ -147,9 +177,12 @@ def test_changed_since_includes_renames_and_uses_project_relative_names(tmp_path
     _git(tmp_path, "mv", renamed.relative_to(tmp_path).as_posix(), "sub/new name.txt")
     _put(project, "新.txt")
     _put(project, "file.ignored")
-    assert changed_since(project, base) == sorted(["committed.txt", "dirty.txt", "new name.txt", "old name.txt",
-                                                  "removed.txt", "新.txt"])
-    assert changed_since(project, "HEAD") == sorted(["dirty.txt", "new name.txt", "old name.txt", "removed.txt", "新.txt"])
+    assert changed_since(project, base) == sorted(
+        ["committed.txt", "dirty.txt", "new name.txt", "old name.txt", "removed.txt", "新.txt"]
+    )
+    assert changed_since(project, "HEAD") == sorted(
+        ["dirty.txt", "new name.txt", "old name.txt", "removed.txt", "新.txt"]
+    )
     assert changed_since(project, "unknown-commit") is None
     assert changed_since(project, "--all") is None
     assert fingerprint(project) != clean
@@ -165,7 +198,16 @@ def test_untracked_caches_and_build_output_are_not_changes_in_a_git_project(tmp_
     _git(tmp_path, "commit", "-qm", "Initial")
     base = _git(tmp_path, "rev-parse", "HEAD")
     clean, scoped = fingerprint(tmp_path), fingerprint(tmp_path, ("src",))
-    for name in ("node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".mypy_cache", ".pytest_cache"):
+    for name in (
+        "node_modules",
+        "__pycache__",
+        ".venv",
+        "venv",
+        "dist",
+        "build",
+        ".mypy_cache",
+        ".pytest_cache",
+    ):
         _put(tmp_path, f"src/{name}/made.bin")
     _put(tmp_path, "__PyCache__/main.cpython-311.pyc")
     assert changed_since(tmp_path, base) == []
@@ -179,7 +221,17 @@ def test_untracked_caches_and_build_output_are_not_changes_in_a_git_project(tmp_
 
 def test_plain_manifest_fields_and_skipped_folders(tmp_path):
     kept = _put(tmp_path, "sub/kept.txt")
-    for name in (".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".mypy_cache", ".pytest_cache"):
+    for name in (
+        ".git",
+        "node_modules",
+        "__pycache__",
+        ".venv",
+        "venv",
+        "dist",
+        "build",
+        ".mypy_cache",
+        ".pytest_cache",
+    ):
         _put(tmp_path, f"sub/{name}/ignored.txt")
     assert workspace_kind(tmp_path) == "plain"
     assert changed_since(tmp_path, "HEAD") is None
@@ -265,15 +317,26 @@ def test_manifest_caps_file_count_and_large_files_use_metadata(tmp_path, monkeyp
     assert Manifest.from_json(capped.to_json()) == capped
 
 
-@pytest.mark.parametrize("path", ["/src", "\\root", "C:/src", "C:src", "src/C:file", "../src", "src\\..\\dst", "a/../b", "\0"])
+@pytest.mark.parametrize(
+    "path",
+    ["/src", "\\root", "C:/src", "C:src", "src/C:file", "../src", "src\\..\\dst", "a/../b", "\0"],
+)
 def test_invalid_workspace_paths_are_rejected(tmp_path, path):
     with pytest.raises(ValueError):
         fingerprint(tmp_path, (path,))
 
 
-@pytest.mark.parametrize("text", ["{", "[]", '{"entries":{},"truncated":1}', '{"entries":{"../file":[1,0,null]},"truncated":false}',
-                                  '{"entries":{"file":[-1,0,null]},"truncated":false}',
-                                  '{"entries":{"file":[1,0,"no hash"]},"truncated":false}'])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "{",
+        "[]",
+        '{"entries":{},"truncated":1}',
+        '{"entries":{"../file":[1,0,null]},"truncated":false}',
+        '{"entries":{"file":[-1,0,null]},"truncated":false}',
+        '{"entries":{"file":[1,0,"no hash"]},"truncated":false}',
+    ],
+)
 def test_damaged_manifest_is_rejected(text):
     with pytest.raises(ValueError):
         Manifest.from_json(text)
@@ -320,7 +383,9 @@ def test_git_status_failure_falls_back_after_kind_detection(tmp_path, monkeypatc
 
     def fail_status(argv, **kwargs):
         if "status" in argv:
-            return subprocess.CompletedProcess(argv, 128, stdout=b"", stderr=b"fatal: invalid index")
+            return subprocess.CompletedProcess(
+                argv, 128, stdout=b"", stderr=b"fatal: invalid index"
+            )
         return real_run(argv, **kwargs)
 
     monkeypatch.setattr(subprocess, "run", fail_status)

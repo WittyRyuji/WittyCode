@@ -32,8 +32,12 @@ TURN_STATUS = {
     "running": TurnStatus.INTERRUPTED,
     "failed": TurnStatus.FAILED,
 }
-TOOL_STATUS = {"done": ToolStatus.DONE, "error": ToolStatus.ERROR, "cancelled": ToolStatus.CANCELLED}
-FUSION_RESUMING = 'Fusion 正在从检查点继续原任务。'
+TOOL_STATUS = {
+    "done": ToolStatus.DONE,
+    "error": ToolStatus.ERROR,
+    "cancelled": ToolStatus.CANCELLED,
+}
+FUSION_RESUMING = "Fusion 正在从检查点继续原任务。"
 
 
 def user_parts(item: Mapping[str, Any]) -> tuple[str, list[Any], tuple[int, bool] | None]:
@@ -51,11 +55,16 @@ def user_parts(item: Mapping[str, Any]) -> tuple[str, list[Any], tuple[int, bool
 
 def _assistant_text(item: Mapping[str, Any]) -> str:
     from desktop.core.harness.history import message_text
+
     return message_text(item)
 
 
 def _summary(item: Mapping[str, Any]) -> str:
-    return "\n\n".join(str(part.get("text") or "") for part in item.get("summary") or () if isinstance(part, Mapping) and part.get("text"))
+    return "\n\n".join(
+        str(part.get("text") or "")
+        for part in item.get("summary") or ()
+        if isinstance(part, Mapping) and part.get("text")
+    )
 
 
 def _arguments(item: Mapping[str, Any]) -> dict[str, Any]:
@@ -80,13 +89,23 @@ def _is_user(item: Mapping[str, Any]) -> bool:
     return item.get("type") == "message" and item.get("role") == "user"
 
 
-def build_turn(transcript: Transcript, registry: ToolRegistry, saved: SavedSession, number: int, meta: SavedTurn, items: Sequence[Mapping[str, Any]]) -> Turn:
+def build_turn(
+    transcript: Transcript,
+    registry: ToolRegistry,
+    saved: SavedSession,
+    number: int,
+    meta: SavedTurn,
+    items: Sequence[Mapping[str, Any]],
+) -> Turn:
     first = items[0] if items and _is_user(items[0]) else None
     text, attachments, handoff = user_parts(first) if first is not None else ("", [], None)
-    turn = transcript.new_history_turn(text if first is not None and not meta.fusion_resumed else None,
-                                       started_at=meta.at, attachments=attachments)
-    if meta.fusion_resumed or meta.fusion_resume_source == 'manual':
-        turn.blocks.append(NoticeBlock(id=transcript.new_id('b'), text=FUSION_RESUMING))
+    turn = transcript.new_history_turn(
+        text if first is not None and not meta.fusion_resumed else None,
+        started_at=meta.at,
+        attachments=attachments,
+    )
+    if meta.fusion_resumed or meta.fusion_resume_source == "manual":
+        turn.blocks.append(NoticeBlock(id=transcript.new_id("b"), text=FUSION_RESUMING))
     if handoff is not None and turn.user_block is not None:
         turn.user_block.handoff = handoff
     turn.finished_at = meta.finished or meta.at
@@ -123,10 +142,16 @@ def build_turn(transcript: Transcript, registry: ToolRegistry, saved: SavedSessi
                 continue
             output = str(item.get("output") or "")
             meta_of = saved.tools.get(call_id)
-            diffs = [d for d in (diff_from_json(raw) for raw in (meta_of or {}).get("diffs") or ()) if d is not None]
+            diffs = [
+                d
+                for d in (diff_from_json(raw) for raw in (meta_of or {}).get("diffs") or ())
+                if d is not None
+            ]
             if diffs:
                 transcript.set_tool_diffs(turn, tool, diffs, source="result")
-            transcript.finish_tool(turn, tool, output, status=_status_of(output, meta_of), at=turn.finished_at)
+            transcript.finish_tool(
+                turn, tool, output, status=_status_of(output, meta_of), at=turn.finished_at
+            )
     status = TURN_STATUS.get(meta.status, TurnStatus.DONE)
     if status is TurnStatus.FAILED and meta.error:
         transcript.append_error(turn, meta.error)
@@ -145,5 +170,7 @@ def build_turns(transcript: Transcript, registry: ToolRegistry, saved: SavedSess
     turns: list[Turn] = []
     for number, meta in enumerate(starts):
         end = starts[number + 1].start if number + 1 < len(starts) else len(saved.items)
-        turns.append(build_turn(transcript, registry, saved, number, meta, saved.items[meta.start : end]))
+        turns.append(
+            build_turn(transcript, registry, saved, number, meta, saved.items[meta.start : end])
+        )
     return turns

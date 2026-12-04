@@ -21,7 +21,11 @@ if TYPE_CHECKING:
 
 
 async def finish_answer(
-    fusion: FusionRuntime, end: TurnEnd, *, planning: bool, step_limit: Callable[[], int],
+    fusion: FusionRuntime,
+    end: TurnEnd,
+    *,
+    planning: bool,
+    step_limit: Callable[[], int],
     continue_turn: Callable[[str, int], Awaitable[TurnEnd]],
     release_answer: Callable[[], None],
 ) -> tuple[TurnEnd, AcceptanceVerdict | None]:
@@ -38,7 +42,9 @@ async def finish_answer(
         if stamp in seen:
             break
         seen.add(stamp)
-        continuation += " Then end with the answer to the user request, not with a report of these steps."
+        continuation += (
+            " Then end with the answer to the user request, not with a report of these steps."
+        )
         end = await continue_turn(continuation, end.steps)
         verdict = fusion.acceptance_verdict()
     release_answer()

@@ -20,7 +20,9 @@ AT_END = "(() => { const e = document.querySelector('.scroller'); return e.scrol
 
 
 @pytest.mark.parametrize("theme,width", [("light", 1500), ("dark", 900)])
-def test_typing_and_switching_sessions_keep_the_outline_and_each_reading_position(tmp_path, theme, width):
+def test_typing_and_switching_sessions_keep_the_outline_and_each_reading_position(
+    tmp_path, theme, width
+):
     async def scenario():
         rig = await open_rig(tmp_path, size=(width, 960))
         try:
@@ -34,37 +36,56 @@ def test_typing_and_switching_sessions_keep_the_outline_and_each_reading_positio
             await wait_for(lambda: rig.js(AT_END), 5, "latest messages")
             centered = "(() => { const n=document.querySelector('.turn-nav').getBoundingClientRect(), s=document.querySelector('.stage').getBoundingClientRect(); return Math.abs(n.top+n.height/2-s.top-s.height/2)<1; })()"
             assert await rig.js(centered)
-            assert await rig.js("[...document.querySelectorAll('.turn-marker')].every(e => e.getBoundingClientRect().height <= 6 && parseFloat(getComputedStyle(e.firstElementChild).height) === (e.getAttribute('aria-current') === 'step' ? 3 : 1.5))")
+            assert await rig.js(
+                "[...document.querySelectorAll('.turn-marker')].every(e => e.getBoundingClientRect().height <= 6 && parseFloat(getComputedStyle(e.firstElementChild).height) === (e.getAttribute('aria-current') === 'step' ? 3 : 1.5))"
+            )
             await rig.focus_composer()
             for _ in range(7):
                 await rig.type("输入多行草稿")
                 await rig.press("Enter", modifiers=8)
-                assert await rig.js(centered), "the outline stays vertically centered as the input grows"
+                assert await rig.js(centered), (
+                    "the outline stays vertically centered as the input grows"
+                )
             await wait_for(lambda: rig.js(AT_END), 5, "typing keeps latest-follow mode")
             await new_conversation(rig, tab_count=2)
             await rig.click(".tab", 0)
             await rig.wait_for(".turn-marker", 3)
             await wait_for(lambda: rig.js(AT_END), 5, "the restored latest position")
             await rig.click(".turn-marker", 1)
-            await wait_for(lambda: rig.js("""(() => {
+            await wait_for(
+                lambda: rig.js("""(() => {
                 const viewport = document.querySelector('.scroller').getBoundingClientRect();
                 const turn = document.querySelectorAll('.transcript > .turn')[1].getBoundingClientRect();
                 const marker = document.querySelectorAll('.turn-marker')[1];
                 return Math.abs(turn.top - viewport.top - 28) < 2 && marker.getAttribute('aria-current') === 'step'
                        && !!document.querySelector('.jump');
-            })()"""), 5, "the historical turn reached after smooth scrolling")
+            })()"""),
+                5,
+                "the historical turn reached after smooth scrolling",
+            )
             historical = await rig.js("document.querySelector('.scroller').scrollTop")
             await rig.click(".tab", 1)
             await rig.wait_for(".turn-marker", 0)
             await rig.click(".tab", 0)
             await rig.wait_for(".turn-marker", 3)
-            await wait_for(lambda: rig.js(f"Math.abs(document.querySelector('.scroller').scrollTop - {historical}) < 2"),
-                           5, "the same reading position restored")
-            assert await rig.js("document.querySelectorAll('.turn-marker')[1].getAttribute('aria-current') === 'step'")
+            await wait_for(
+                lambda: rig.js(
+                    f"Math.abs(document.querySelector('.scroller').scrollTop - {historical}) < 2"
+                ),
+                5,
+                "the same reading position restored",
+            )
+            assert await rig.js(
+                "document.querySelectorAll('.turn-marker')[1].getAttribute('aria-current') === 'step'"
+            )
             await rig.click(".jump")
             await rig.click(".tab", 1)
             await rig.click(".tab", 0)
-            await wait_for(lambda: rig.js(AT_END), 5, "a switch during smooth scrolling keeps the latest intent")
+            await wait_for(
+                lambda: rig.js(AT_END),
+                5,
+                "a switch during smooth scrolling keeps the latest intent",
+            )
             await rig.capture(tmp_path / f"session-navigation-{theme}.png")
             await rig.press(",", modifiers=2)
             await rig.wait_for(".settings")
@@ -77,7 +98,9 @@ def test_typing_and_switching_sessions_keep_the_outline_and_each_reading_positio
 
 def test_sidebar_pin_menus_survive_opening_refresh_reload_and_archive(tmp_path):
     async def scenario():
-        rig = await open_rig(tmp_path, saved=[("new", "Newer", 5), ("mid", "Middle", 20), ("old", "Older", 60)])
+        rig = await open_rig(
+            tmp_path, saved=[("new", "Newer", 5), ("mid", "Middle", 20), ("old", "Older", 60)]
+        )
         try:
             await rig.wait_for(".srow", 3)
             old = '.srow[data-session-id="cg:old"]'
@@ -103,11 +126,18 @@ def test_sidebar_pin_menus_survive_opening_refresh_reload_and_archive(tmp_path):
             await rig.js("window.__pinTestOldPage = true")
             # The page rejects its own navigation; load a new document through the host.
             await rig.reload()
-            await wait_for(lambda: rig.js("!window.__pinTestOldPage && !!document.querySelector('.srow.open .srow-pin')"), message="the pin on the reloaded page")
+            await wait_for(
+                lambda: rig.js(
+                    "!window.__pinTestOldPage && !!document.querySelector('.srow.open .srow-pin')"
+                ),
+                message="the pin on the reloaded page",
+            )
             assert await rig.texts(".side-pinned .srow .stitle") == ["Newer", "Older"]
             assert await rig.texts(".proj .slist .stitle") == ["Middle"]
             if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
-                await rig.js("document.querySelector('.ppath').textContent = 'C:\\\\Projects\\\\demo'")
+                await rig.js(
+                    "document.querySelector('.ppath').textContent = 'C:\\\\Projects\\\\demo'"
+                )
                 await asyncio.sleep(0.05)
                 await rig.capture(Path(evidence) / "session-pins.png")
 
@@ -142,7 +172,9 @@ def test_draft_and_rejected_first_send_stay_out_of_the_project_sidebar(tmp_path)
             await rig.click(".newbtn")
             await rig.focus_composer()
             await rig.type("landing draft")
-            assert not rig.core.order, "a draft in the landing composer does not open an engine session"
+            assert not rig.core.order, (
+                "a draft in the landing composer does not open an engine session"
+            )
             await rig.wait_for(".srow", 0)
             await rig.press("A", modifiers=2)
             await rig.press("Backspace")
@@ -159,7 +191,11 @@ def test_draft_and_rejected_first_send_stay_out_of_the_project_sidebar(tmp_path)
             model = await new_conversation(rig)
             model.next(fail("subscription_sharing_usage_limit_exceeded"), hold=False)
             await rig.send("first attempt")
-            await wait_for(lambda: rig.js("document.querySelector('.input').value === 'first attempt'"), 5, "draft restored")
+            await wait_for(
+                lambda: rig.js("document.querySelector('.input').value === 'first attempt'"),
+                5,
+                "draft restored",
+            )
             await rig.wait_for(".srow", 0)
             await rig.focus_composer()
             await rig.press("End")

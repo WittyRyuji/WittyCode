@@ -55,7 +55,9 @@ async def _select_by_drag(rig: Rig, selector: str, text: str) -> tuple[float, fl
         await wait_for(selected, 3, f"{text!r} selected by dragging")
     except AssertionError as error:
         actual = await rig.js("getSelection().toString()")
-        raise AssertionError(f"drag in {selector} expected {text!r}, selected {actual!r}") from error
+        raise AssertionError(
+            f"drag in {selector} expected {text!r}, selected {actual!r}"
+        ) from error
     raw = await rig.js("""(() => {
         const b = getSelection().getRangeAt(0).getBoundingClientRect();
         return JSON.stringify([b.left + b.width / 2, b.top + b.height / 2]);
@@ -134,7 +136,9 @@ async def _assert_focused_draft(rig: Rig, expected: str) -> None:
     await wait_for(matches, 5, f"focused draft with the caret at the end: {expected!r}")
 
 
-def test_chat_ask_it_appends_the_snapshot_to_the_current_draft_without_sending(tmp_path: Path, monkeypatch):
+def test_chat_ask_it_appends_the_snapshot_to_the_current_draft_without_sending(
+    tmp_path: Path, monkeypatch
+):
     async def scenario():
         rig = await open_rig(tmp_path, saved=[("other-chat", "Other chat", 5)])
         try:
@@ -243,7 +247,9 @@ def test_chat_copy_keeps_path_and_sidebar_menus_and_input_editing(tmp_path: Path
             docs.mkdir()
             file = docs / "sample.md"
             file.write_text("Example", encoding="utf-8")
-            await _answer(rig, "Show the link", "Open the [sample file](docs/sample.md) for details.")
+            await _answer(
+                rig, "Show the link", "Open the [sample file](docs/sample.md) for details."
+            )
             path_link = ".text-block .pathref"
             await rig.click(path_link, right=True)
             await rig.wait_for(".menu-item", 5)

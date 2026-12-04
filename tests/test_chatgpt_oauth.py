@@ -15,7 +15,13 @@ from dataclasses import replace
 import pytest
 
 from desktop.core.provider.openai.accounts import AccountRecord, AccountStore, TokenProvider
-from desktop.core.provider.openai.errors import REFRESH_TERMINAL_CODES, AuthError, ChatGPTError, PlanNotEnabled, friendly_failure
+from desktop.core.provider.openai.errors import (
+    REFRESH_TERMINAL_CODES,
+    AuthError,
+    ChatGPTError,
+    PlanNotEnabled,
+    friendly_failure,
+)
 from desktop.core.provider.openai.oauth import (
     PLAN_SCOPE,
     SCOPES,
@@ -49,7 +55,14 @@ def auth():
 
 
 def attempt(auth: FakeOpenAIAuth, open_browser, **options) -> SignIn:
-    return SignIn(no_proxy_client(), auth.endpoints, host_id=HOST_ID, app_name=APP_NAME, open_browser=open_browser, **options)
+    return SignIn(
+        no_proxy_client(),
+        auth.endpoints,
+        host_id=HOST_ID,
+        app_name=APP_NAME,
+        open_browser=open_browser,
+        **options,
+    )
 
 
 def run(sign_in: SignIn, timeout: float = 20.0) -> AccountRecord:
@@ -108,7 +121,10 @@ def test_the_default_endpoints_are_openais():
         jwks="https://auth.openai.com/.well-known/jwks.json",
         resource="https://api.openai.com/v1",
     )
-    assert Endpoints.for_issuer("http://127.0.0.1:5/").token == "http://127.0.0.1:5/api/accounts/oauth/token"
+    assert (
+        Endpoints.for_issuer("http://127.0.0.1:5/").token
+        == "http://127.0.0.1:5/api/accounts/oauth/token"
+    )
 
 
 def test_the_fake_server_describes_itself_like_openai(auth):
@@ -119,19 +135,31 @@ def test_the_fake_server_describes_itself_like_openai(auth):
     with opener.open(auth.base_url + "/.well-known/openid-configuration", timeout=10) as answer:
         discovery = json.load(answer)
     endpoints = auth.endpoints
-    assert (discovery["issuer"], discovery["authorization_endpoint"], discovery["token_endpoint"]) == (
+    assert (
+        discovery["issuer"],
+        discovery["authorization_endpoint"],
+        discovery["token_endpoint"],
+    ) == (
         endpoints.issuer,
         endpoints.authorize,
         endpoints.token,
     )
-    assert (discovery["revocation_endpoint"], discovery["jwks_uri"]) == (endpoints.revoke, endpoints.jwks)
+    assert (discovery["revocation_endpoint"], discovery["jwks_uri"]) == (
+        endpoints.revoke,
+        endpoints.jwks,
+    )
 
 
 def test_pkce_follows_rfc_7636():
     # the example of RFC 7636 appendix B
-    assert pkce_challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+    assert (
+        pkce_challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")
+        == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+    )
     verifier = pkce_verifier()
-    assert 43 <= len(verifier) <= 128 and set(verifier) <= set(string.ascii_letters + string.digits + "-_")
+    assert 43 <= len(verifier) <= 128 and set(verifier) <= set(
+        string.ascii_letters + string.digits + "-_"
+    )
     assert pkce_verifier() != verifier
     assert (len(pkce_verifier(43)), len(pkce_verifier(128))) == (43, 128)
     for wrong in (42, 129):
@@ -171,11 +199,17 @@ def test_the_authorization_url_of_a_registration_and_of_a_re_authorization():
     again = authorize_url(endpoints, **common, client_id="oaiapp_X", **hints, force_consent=True)
     params = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(again).query))
     assert params["client_id"] == "oaiapp_X" and "agent_name_hint" not in params
-    assert (params["id_token_hint"], params["login_hint"], params["prompt"]) == ("h.i.nt", "user@example.com", "consent")
+    assert (params["id_token_hint"], params["login_hint"], params["prompt"]) == (
+        "h.i.nt",
+        "user@example.com",
+        "consent",
+    )
     assert params["ext_agent_host_id"] == HOST_ID
     assert "login_hint=user%40example.com" in again
     # the hints belong to a re-authorization only
-    assert "hint=" not in authorize_url(endpoints, **common, **hints).replace("agent_name_hint=", "")
+    assert "hint=" not in authorize_url(endpoints, **common, **hints).replace(
+        "agent_name_hint=", ""
+    )
 
 
 def test_a_sign_in_checks_what_it_is_given(auth):
@@ -197,7 +231,11 @@ def test_a_first_registration_gives_the_verified_account(auth, tmp_path):
     record = run(sign_in)
     browser.wait()
     assert record.client_id == "oaiapp_FakeClient0001" == sign_in.issued_client_id
-    assert (record.email, record.subject, record.issuer) == ("dev@example.com", "user-fake-1", auth.base_url)
+    assert (record.email, record.subject, record.issuer) == (
+        "dev@example.com",
+        "user-fake-1",
+        auth.base_url,
+    )
     assert record.ext_agent_host_id == HOST_ID
     assert record.plan_enabled and record.signed_in and set(record.scopes) == set(SCOPES)
     assert (record.token_type, record.expires_in) == ("Bearer", 3600)
@@ -218,7 +256,11 @@ def test_a_first_registration_gives_the_verified_account(auth, tmp_path):
 def test_authorizing_again_uses_the_saved_client_and_the_hints(auth, tmp_path):
     store = AccountStore(tmp_path)
     first = signed_in(auth, store)
-    hints = {"client_id": first.client_id, "id_token_hint": first.id_token, "login_hint": first.email}
+    hints = {
+        "client_id": first.client_id,
+        "id_token_hint": first.id_token,
+        "login_hint": first.email,
+    }
     # (the fake browser checks the request: the saved client id, no agent_name_hint, the hints, the host id)
     again = signed_in(auth, store, **hints)
     assert (again.client_id, again.subject) == (first.client_id, first.subject)
@@ -230,7 +272,9 @@ def test_authorizing_again_uses_the_saved_client_and_the_hints(auth, tmp_path):
 
 
 def test_consent_can_be_asked_for_again(auth):
-    assert signed_in(auth, force_consent=True).plan_enabled  # (the fake browser checks prompt=consent)
+    assert signed_in(
+        auth, force_consent=True
+    ).plan_enabled  # (the fake browser checks prompt=consent)
 
 
 def test_a_chosen_port_is_used(auth):
@@ -252,7 +296,11 @@ def test_a_port_in_use_fails_the_attempt_at_once(auth):
 
 
 def declined(callback: dict) -> dict:
-    return {"error": "access_denied", "error_description": "The user declined.", "state": callback["state"]}
+    return {
+        "error": "access_denied",
+        "error_description": "The user declined.",
+        "state": callback["state"],
+    }
 
 
 def without(name: str):
@@ -266,13 +314,39 @@ def without(name: str):
         (without("state"), "state_mismatch", "no state"),
         (declined, "access_denied", "declined: The user declined."),
         (lambda callback: {**declined(callback), "state": "forged"}, "state_mismatch", "state"),
-        (lambda callback: {"error": "server_error", "error_description": "It broke", "state": callback["state"]}, "server_error", "It broke"),
+        (
+            lambda callback: {
+                "error": "server_error",
+                "error_description": "It broke",
+                "state": callback["state"],
+            },
+            "server_error",
+            "It broke",
+        ),
         (without("client_id"), "registration_incomplete", "registration incomplete"),
-        (lambda callback: {**callback, "client_id": "dynamic_agent_client"}, "registration_incomplete", "registration incomplete"),
+        (
+            lambda callback: {**callback, "client_id": "dynamic_agent_client"},
+            "registration_incomplete",
+            "registration incomplete",
+        ),
         (without("code"), "invalid_callback", "no authorization code"),
-        (lambda callback: [*callback.items(), ("state", callback["state"])], "invalid_callback", "repeats"),
+        (
+            lambda callback: [*callback.items(), ("state", callback["state"])],
+            "invalid_callback",
+            "repeats",
+        ),
     ],
-    ids=["other state", "no state", "declined", "declined, other state", "error", "no client id", "registration id", "no code", "twice"],
+    ids=[
+        "other state",
+        "no state",
+        "declined",
+        "declined, other state",
+        "error",
+        "no client id",
+        "registration id",
+        "no code",
+        "twice",
+    ],
 )
 def test_a_wrong_callback_ends_the_attempt_without_an_exchange(auth, tmp_path, answer, code, text):
     store = AccountStore(tmp_path)
@@ -288,7 +362,11 @@ def test_a_wrong_callback_ends_the_attempt_without_an_exchange(auth, tmp_path, a
 def test_a_re_authorization_refuses_a_callback_for_another_client(auth, tmp_path):
     store = AccountStore(tmp_path)
     first = signed_in(auth, store)
-    browser = FakeBrowser(auth, client_id=first.client_id, answer=lambda callback: {**callback, "client_id": "oaiapp_Somebody"})
+    browser = FakeBrowser(
+        auth,
+        client_id=first.client_id,
+        answer=lambda callback: {**callback, "client_id": "oaiapp_Somebody"},
+    )
     error = refused(attempt(auth, browser, store=store, client_id=first.client_id))
     assert error.code == "client_mismatch"
     assert len(auth.forms("token")) == 1  # (only the first sign-in's exchange)
@@ -296,19 +374,53 @@ def test_a_re_authorization_refuses_a_callback_for_another_client(auth, tmp_path
 
 
 BAD_ID_TOKENS = [
-    ("changed after signing", lambda auth: lambda h, c: swap_payload(auth.sign(h, c), {**c, "email": "x@evil.test"}), "does not verify"),
-    ("signed by another key", lambda auth: lambda h, c: sign_rs256(c, rsa_key("other"), kid=auth.key.kid), "does not verify"),
-    ("for another client", lambda auth: lambda h, c: auth.sign(h, {**c, "aud": "oaiapp_SomeoneElse"}), "not for this client"),
-    ("expired", lambda auth: lambda h, c: auth.sign(h, {**c, "exp": int(time.time()) - 3600}), "expired"),
+    (
+        "changed after signing",
+        lambda auth: lambda h, c: swap_payload(auth.sign(h, c), {**c, "email": "x@evil.test"}),
+        "does not verify",
+    ),
+    (
+        "signed by another key",
+        lambda auth: lambda h, c: sign_rs256(c, rsa_key("other"), kid=auth.key.kid),
+        "does not verify",
+    ),
+    (
+        "for another client",
+        lambda auth: lambda h, c: auth.sign(h, {**c, "aud": "oaiapp_SomeoneElse"}),
+        "not for this client",
+    ),
+    (
+        "expired",
+        lambda auth: lambda h, c: auth.sign(h, {**c, "exp": int(time.time()) - 3600}),
+        "expired",
+    ),
     ("another nonce", lambda auth: lambda h, c: auth.sign(h, {**c, "nonce": "replayed"}), "nonce"),
-    ("another issuer", lambda auth: lambda h, c: auth.sign(h, {**c, "iss": "https://auth.openai.com"}), "issuer"),
-    ("no subject", lambda auth: lambda h, c: auth.sign(h, {k: v for k, v in c.items() if k != "sub"}), "no subject"),
+    (
+        "another issuer",
+        lambda auth: lambda h, c: auth.sign(h, {**c, "iss": "https://auth.openai.com"}),
+        "issuer",
+    ),
+    (
+        "no subject",
+        lambda auth: lambda h, c: auth.sign(h, {k: v for k, v in c.items() if k != "sub"}),
+        "no subject",
+    ),
     ("alg none", lambda auth: lambda h, c: unsigned_jwt(c, kid=auth.key.kid), "'none'"),
-    ("alg HS256", lambda auth: lambda h, c: sign_hs256(c, auth.key.public_jwk()["n"].encode(), kid=auth.key.kid), "'HS256'"),
+    (
+        "alg HS256",
+        lambda auth: lambda h, c: sign_hs256(
+            c, auth.key.public_jwk()["n"].encode(), kid=auth.key.kid
+        ),
+        "'HS256'",
+    ),
 ]
 
 
-@pytest.mark.parametrize("make, text", [(make, text) for _, make, text in BAD_ID_TOKENS], ids=[name for name, _, _ in BAD_ID_TOKENS])
+@pytest.mark.parametrize(
+    "make, text",
+    [(make, text) for _, make, text in BAD_ID_TOKENS],
+    ids=[name for name, _, _ in BAD_ID_TOKENS],
+)
 def test_an_id_token_that_does_not_hold_fails_the_sign_in(auth, tmp_path, make, text):
     auth.mint_id_token = make(auth)
     store = AccountStore(tmp_path)
@@ -326,8 +438,13 @@ def test_a_re_authorization_must_come_back_with_the_same_account(auth, tmp_path)
     auth.subject = "user-somebody-else"
     # (the account to expect comes from the store, or else from the ID token hint)
     for options in ({"store": store}, {"id_token_hint": first.id_token}):
-        browser = FakeBrowser(auth, client_id=first.client_id, id_token_hint=options.get("id_token_hint"))
-        assert refused(attempt(auth, browser, client_id=first.client_id, **options)).code == "account_mismatch"
+        browser = FakeBrowser(
+            auth, client_id=first.client_id, id_token_hint=options.get("id_token_hint")
+        )
+        assert (
+            refused(attempt(auth, browser, client_id=first.client_id, **options)).code
+            == "account_mismatch"
+        )
     assert store.get(first.client_id) == first
 
 
@@ -399,11 +516,15 @@ def test_other_requests_and_idle_connections_do_not_end_the_attempt(auth):
 
     def open_browser(url: str) -> None:
         port = port_of(sign_in)
-        sockets.append(socket.create_connection(("127.0.0.1", port)))  # (a pre-connection that sends nothing)
+        sockets.append(
+            socket.create_connection(("127.0.0.1", port))
+        )  # (a pre-connection that sends nothing)
         junk = socket.create_connection(("127.0.0.1", port))
         junk.sendall(b"\x16\x03\x01\x00\x05hello\r\n\r\n")  # (not HTTP)
         post = socket.create_connection(("127.0.0.1", port))
-        post.sendall(b"POST /auth/callback?code=x&state=y HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n")
+        post.sendall(
+            b"POST /auth/callback?code=x&state=y HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n"
+        )
         sockets.extend((junk, post))
         browser(url)
 
@@ -441,7 +562,9 @@ def test_a_browser_that_cannot_be_opened_fails_the_attempt(auth):
 
 def test_a_failed_code_exchange_keeps_the_issued_client_id_for_the_retry(auth, tmp_path):
     store = AccountStore(tmp_path)
-    auth.fail_next("token", 400, {"error": "invalid_grant", "error_description": "the code expired"})
+    auth.fail_next(
+        "token", 400, {"error": "invalid_grant", "error_description": "the code expired"}
+    )
     browser = FakeBrowser(auth)
     sign_in = attempt(auth, browser, store=store)
     error = refused(sign_in)
@@ -451,7 +574,10 @@ def test_a_failed_code_exchange_keeps_the_issued_client_id_for_the_retry(auth, t
     assert sign_in.issued_client_id == auth.issued_client_id and store.accounts() == []
     assert "登录没有完成" in browser.pages[0][1]
     # the retry authorizes the issued client instead of registering another one
-    assert signed_in(auth, store, client_id=sign_in.issued_client_id).client_id == auth.issued_client_id
+    assert (
+        signed_in(auth, store, client_id=sign_in.issued_client_id).client_id
+        == auth.issued_client_id
+    )
 
 
 def test_a_network_failure_during_the_exchange_is_a_network_error(auth):
@@ -492,7 +618,10 @@ def test_signing_in_works_on_the_qt_event_loop(auth, loop):
 def test_a_refresh_rotates_the_tokens_and_keeps_the_identity(auth):
     record = signed_in(auth)
     renewed = asyncio.run(refresh(no_proxy_client(), auth.endpoints, record))
-    assert renewed.access_token != record.access_token and renewed.refresh_token != record.refresh_token
+    assert (
+        renewed.access_token != record.access_token
+        and renewed.refresh_token != record.refresh_token
+    )
     assert renewed.id_token != record.id_token and renewed.scopes == record.scopes
     kept = ("client_id", "subject", "email", "issuer", "ext_agent_host_id")
     assert [getattr(renewed, name) for name in kept] == [getattr(record, name) for name in kept]
@@ -520,7 +649,9 @@ def test_a_refresh_takes_the_scopes_that_come_back(auth):
 
 def test_a_new_id_token_for_another_account_is_not_taken(auth):
     record = signed_in(auth)
-    auth.mint_id_token = lambda header, claims: auth.sign(header, {**claims, "sub": "user-somebody-else"})
+    auth.mint_id_token = lambda header, claims: auth.sign(
+        header, {**claims, "sub": "user-somebody-else"}
+    )
     renewed = asyncio.run(refresh(no_proxy_client(), auth.endpoints, record))
     assert renewed.id_token == record.id_token and renewed.access_token != record.access_token
 
@@ -537,7 +668,9 @@ def test_unusable_refresh_tokens_are_terminal(auth, code):
 def test_invalid_client_is_a_configuration_error_not_a_dead_sign_in(auth):
     record = signed_in(auth)
     with pytest.raises(AuthError) as caught:
-        asyncio.run(refresh(no_proxy_client(), auth.endpoints, replace(record, client_id="oaiapp_Unknown")))
+        asyncio.run(
+            refresh(no_proxy_client(), auth.endpoints, replace(record, client_id="oaiapp_Unknown"))
+        )
     assert not caught.value.terminal and caught.value.code == "invalid_client"
     assert "configuration" in caught.value.message and "oaiapp_Unknown" in caught.value.message
 
@@ -576,7 +709,11 @@ def test_revoking_is_confirmed_by_a_200(auth):
     record = signed_in(auth)
     assert asyncio.run(revoke(no_proxy_client(), auth.endpoints, record)) is True
     [form] = auth.forms("revoke")
-    assert form == {"token": record.refresh_token, "token_type_hint": "refresh_token", "client_id": record.client_id}
+    assert form == {
+        "token": record.refresh_token,
+        "token_type_hint": "refresh_token",
+        "client_id": record.client_id,
+    }
     assert record.refresh_token in auth.revoked and record.refresh_token not in auth.live
 
 
@@ -603,8 +740,15 @@ def test_revoking_gives_up_without_confirmation(auth):
     assert asyncio.run(revoke(no_proxy_client(), auth.endpoints, synthetic(), sleep=sleep)) is False
     assert len(auth.forms("revoke")) == 4  # (a refusal is not retried)
     auth.fail_next("revoke", 204, b"")
-    assert asyncio.run(revoke(no_proxy_client(), auth.endpoints, synthetic(), sleep=sleep)) is False  # (only a 200 confirms)
-    assert asyncio.run(revoke(no_proxy_client(), auth.endpoints, synthetic(refresh_token=""), sleep=sleep)) is False
+    assert (
+        asyncio.run(revoke(no_proxy_client(), auth.endpoints, synthetic(), sleep=sleep)) is False
+    )  # (only a 200 confirms)
+    assert (
+        asyncio.run(
+            revoke(no_proxy_client(), auth.endpoints, synthetic(refresh_token=""), sleep=sleep)
+        )
+        is False
+    )
     assert len(auth.forms("revoke")) == 5
 
 
@@ -616,10 +760,16 @@ def test_no_token_code_or_verifier_reaches_the_log(auth, tmp_path, caplog):
     store = AccountStore(tmp_path)
     browser = FakeBrowser(auth)
     first = run(attempt(auth, browser, store=store))
-    hints = {"client_id": first.client_id, "id_token_hint": first.id_token, "login_hint": first.email}
+    hints = {
+        "client_id": first.client_id,
+        "id_token_hint": first.id_token,
+        "login_hint": first.email,
+    }
     again = FakeBrowser(auth, **hints)
     run(attempt(auth, again, store=store, **hints))
-    provider = TokenProvider(store, no_proxy_client(), auth.endpoints, clock=lambda: time.time() + 3500)
+    provider = TokenProvider(
+        store, no_proxy_client(), auth.endpoints, clock=lambda: time.time() + 3500
+    )
     asyncio.run(provider.access_token())
     auth.fail_next("token", 400, {"error": "invalid_grant", "error_description": "gone"})
     late = TokenProvider(store, no_proxy_client(), auth.endpoints, clock=lambda: time.time() + 7200)
@@ -629,5 +779,10 @@ def test_no_token_code_or_verifier_reaches_the_log(auth, tmp_path, caplog):
     again.wait()
     logged = "\n".join(entry.getMessage() for entry in caplog.records)
     assert first.client_id in logged  # (what is logged instead)
-    secrets = auth.issued | {browser.params["state"], browser.params["nonce"], again.params["state"], again.urls[0]}
+    secrets = auth.issued | {
+        browser.params["state"],
+        browser.params["nonce"],
+        again.params["state"],
+        again.urls[0],
+    }
     assert [secret for secret in secrets if secret in logged] == []

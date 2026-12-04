@@ -1,4 +1,5 @@
 """Goal checkpoints survive an AppCore restart, but never restart unattended work on their own."""
+
 from __future__ import annotations
 
 import asyncio
@@ -21,16 +22,24 @@ def test_goal_is_saved_paused_and_only_resumes_when_explicitly_requested(tmp_pat
             conv = core._by_cid[cid]
             await until(lambda: conv.goal is None and bool(conv.controller.saved.goal))
             native = conv.controller.session_id
-            assert Goal.from_json(engine.sessions.load(native).goal) == Goal("finish the demo", 1, 0)
+            assert Goal.from_json(engine.sessions.load(native).goal) == Goal(
+                "finish the demo", 1, 0
+            )
         finally:
             await core.shutdown()
         again, next_plan, next_events, _, next_engine = await ready_core(tmp_path)
         try:
-            reopened = (await again.call("session.openSaved", {"projectId": str(tmp_path / "proj"), "id": "cg:" + native}))["id"]
+            reopened = (
+                await again.call(
+                    "session.openSaved", {"projectId": str(tmp_path / "proj"), "id": "cg:" + native}
+                )
+            )["id"]
             conv = again._by_cid[reopened]
             await until(lambda: conv.controller.state is SessionState.READY)
-            await asyncio.sleep(.1)
-            assert conv.goal is None and next_plan.requests == [], "opening must not run a saved goal"
+            await asyncio.sleep(0.1)
+            assert conv.goal is None and next_plan.requests == [], (
+                "opening must not run a saved goal"
+            )
             next_plan.script(say("Verified.\nGOAL: DONE"))
             assert (await again.call("session.goal", {"id": reopened, "text": "resume"}))["ok"]
             await until(lambda: conv.goal is None and not conv.controller.saved.goal)
@@ -39,6 +48,7 @@ def test_goal_is_saved_paused_and_only_resumes_when_explicitly_requested(tmp_pat
             assert not next_engine.sessions.load(native).goal
         finally:
             await again.shutdown()
+
     asyncio.run(go())
 
 
@@ -54,4 +64,5 @@ def test_clearing_a_paused_checkpoint_does_not_call_a_model(tmp_path):
             assert not (await core.call("session.goal", {"id": cid, "text": "resume"}))["ok"]
         finally:
             await core.shutdown()
+
     asyncio.run(go())

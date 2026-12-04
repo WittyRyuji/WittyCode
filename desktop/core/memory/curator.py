@@ -36,7 +36,19 @@ from desktop.core.memory.proposals import Proposal, ProposalStore, digest_of, ma
 from desktop.core.memory.review import DAY, MAX_PENDING, ReviewStore, combined
 from desktop.core.memory.safety import find_secret
 from desktop.core.memory.store import (
-    APP, KINDS, MAX_TAG, MAX_TAGS, MAX_TEXT, MAX_TITLE, SCOPES, Entry, MemoryRejected, MemoryStore, _normal_title, _same_subject, project_path,
+    APP,
+    KINDS,
+    MAX_TAG,
+    MAX_TAGS,
+    MAX_TEXT,
+    MAX_TITLE,
+    SCOPES,
+    Entry,
+    MemoryRejected,
+    MemoryStore,
+    _normal_title,
+    _same_subject,
+    project_path,
 )
 
 log = logging.getLogger(__name__)
@@ -142,7 +154,12 @@ def _taste(kept: Sequence[Any], dropped: Sequence[Any]) -> str:
 
 
 def build_prompt(
-    exchange: Exchange, known: Iterable[str], *, kept: Sequence[Any] = (), dropped: Sequence[Any] = (), confidence: bool = False
+    exchange: Exchange,
+    known: Iterable[str],
+    *,
+    kept: Sequence[Any] = (),
+    dropped: Sequence[Any] = (),
+    confidence: bool = False,
 ) -> str:
     """The prompt: the instructions, the titles of the notes there already are, what the user kept and dropped before
     (``kept`` / ``dropped``: examples with a title and a text), the format (``confidence``: each note says how sure the
@@ -249,7 +266,9 @@ class Curator:
         self._clock = clock
         self.review = review
         """Where the notes the application writes on its own wait for the user's look; ``None``: it only suggests."""
-        self.learner = learner if learner is not None or review is None else Learner(review.path.parent)
+        self.learner = (
+            learner if learner is not None or review is None else Learner(review.path.parent)
+        )
         """What the user's verdicts taught (only with ``review``)."""
         self._busy = False
         self._last: dict[str, float] = {}
@@ -297,10 +316,16 @@ class Curator:
         self._asked.append(now)
         try:
             known = [c.title for c in self.store.candidates(exchange.project or None)]
-            reply = await self.extract(exchange.engine, exchange.project, self._prompt(exchange, known))
+            reply = await self.extract(
+                exchange.engine, exchange.project, self._prompt(exchange, known)
+            )
             if not reply:
                 return []
-            kept = self.proposals.add(self._suggestions(reply, exchange)) if self.review is None else self._record(reply, exchange)
+            kept = (
+                self.proposals.add(self._suggestions(reply, exchange))
+                if self.review is None
+                else self._record(reply, exchange)
+            )
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -316,8 +341,11 @@ class Curator:
         if self.review is None or self.learner is None:
             return build_prompt(exchange, known)
         return build_prompt(
-            exchange, known, kept=self.learner.examples(True, EXAMPLES, project=exchange.project),
-            dropped=self.learner.examples(False, EXAMPLES, project=exchange.project), confidence=True,
+            exchange,
+            known,
+            kept=self.learner.examples(True, EXAMPLES, project=exchange.project),
+            dropped=self.learner.examples(False, EXAMPLES, project=exchange.project),
+            confidence=True,
         )
 
     def _notes(self, reply: str, exchange: Exchange, out: list[Any]) -> Iterator[_Note]:
@@ -329,7 +357,13 @@ class Curator:
                 break
             title = " ".join(str(item.get("title") or "").split())
             text = str(item.get("text") or "").strip()
-            if not title or not text or len(title) > MAX_TITLE or len(text) > MAX_TEXT or find_secret(title, text):
+            if (
+                not title
+                or not text
+                or len(title) > MAX_TITLE
+                or len(text) > MAX_TEXT
+                or find_secret(title, text)
+            ):
                 continue
             kind = str(item.get("kind") or "fact")
             scope = str(item.get("scope") or "project")
@@ -338,17 +372,31 @@ class Curator:
             if scope == "project" and not exchange.project:
                 scope = "global"
             wanted = _normal_title(title)
-            if any(c.text.strip() == text or _same_subject(wanted, _normal_title(c.title)) for c in existing):
+            if any(
+                c.text.strip() == text or _same_subject(wanted, _normal_title(c.title))
+                for c in existing
+            ):
                 continue
-            yield _Note(title, text, kind, scope, _tags(item.get("tags")), str(item.get("why") or ""), item)
+            yield _Note(
+                title, text, kind, scope, _tags(item.get("tags")), str(item.get("why") or ""), item
+            )
 
     def _suggestions(self, reply: str, exchange: Exchange) -> list[Proposal]:
         out: list[Proposal] = []
         for note in self._notes(reply, exchange, out):
             out.append(
                 make(
-                    title=note.title, text=note.text, scope=note.scope, project=exchange.project, kind=note.kind, tags=note.tags,
-                    engine=exchange.engine, conversation=exchange.conversation, row=exchange.row, why=note.why, now=self._clock(),
+                    title=note.title,
+                    text=note.text,
+                    scope=note.scope,
+                    project=exchange.project,
+                    kind=note.kind,
+                    tags=note.tags,
+                    engine=exchange.engine,
+                    conversation=exchange.conversation,
+                    row=exchange.row,
+                    why=note.why,
+                    now=self._clock(),
                 )
             )
         return out
@@ -375,19 +423,45 @@ class Curator:
                 continue
             llm = confidence_of(note.raw.get("confidence"))
             project = exchange.project if note.scope == "project" else ""
-            learned = learner.score(Sample(note.title, note.text, tuple(note.tags), note.kind, note.scope, exchange.engine, project))
+            learned = learner.score(
+                Sample(
+                    note.title,
+                    note.text,
+                    tuple(note.tags),
+                    note.kind,
+                    note.scope,
+                    exchange.engine,
+                    project,
+                )
+            )
             score = combined(llm, learned, ready)
             if score < WRITE_AT:
                 unsure += 1
                 continue
             try:
-                entry = self.store.create(title=note.title, text=note.text, scope=note.scope, project=project, kind=note.kind, tags=note.tags, by=APP)
+                entry = self.store.create(
+                    title=note.title,
+                    text=note.text,
+                    scope=note.scope,
+                    project=project,
+                    kind=note.kind,
+                    tags=note.tags,
+                    by=APP,
+                )
             except MemoryRejected as rejected:
                 log.info("the memory curator did not write a note: %s", rejected.code)
                 continue
             review.add(
-                entry, engine=exchange.engine, conversation=exchange.conversation, row=exchange.row, why=note.why,
-                project=project_path(exchange.project) if exchange.project else "", score=score, llm=llm, learned=learned, now=now,
+                entry,
+                engine=exchange.engine,
+                conversation=exchange.conversation,
+                row=exchange.row,
+                why=note.why,
+                project=project_path(exchange.project) if exchange.project else "",
+                score=score,
+                llm=llm,
+                learned=learned,
+                now=now,
             )
             written.append(entry)
             known.append(gist)

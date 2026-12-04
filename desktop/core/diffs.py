@@ -43,7 +43,15 @@ def _lines(text: str | None) -> list[str]:
     return text.replace("\r\n", "\n").replace("\r", "\n").removesuffix("\n").split("\n")
 
 
-def _finish(path: str, lines: list[DiffLine], added: int, removed: int, limit: int, *, new_file: bool = False) -> FileDiff:
+def _finish(
+    path: str,
+    lines: list[DiffLine],
+    added: int,
+    removed: int,
+    limit: int,
+    *,
+    new_file: bool = False,
+) -> FileDiff:
     truncated = max(0, len(lines) - limit)
     return FileDiff(path, tuple(lines[:limit]), added, removed, truncated, new_file)
 
@@ -85,10 +93,14 @@ def diff_from_contents(
                     continue
                 if tag in ("replace", "delete"):
                     for index in range(i1, i2):
-                        lines.append(DiffLine("del", before[index], index + 1 if numbered else None))
+                        lines.append(
+                            DiffLine("del", before[index], index + 1 if numbered else None)
+                        )
                 if tag in ("replace", "insert"):
                     for index in range(j1, j2):
-                        lines.append(DiffLine("add", after[index], None, index + 1 if numbered else None))
+                        lines.append(
+                            DiffLine("add", after[index], None, index + 1 if numbered else None)
+                        )
     return _finish(path, lines, added, removed, limit, new_file=old is None)
 
 
@@ -106,7 +118,9 @@ def _int(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
-def diff_from_edit_result(content: str, fallback_path: str = "", *, limit: int = MAX_DIFF_LINES) -> FileDiff | None:
+def diff_from_edit_result(
+    content: str, fallback_path: str = "", *, limit: int = MAX_DIFF_LINES
+) -> FileDiff | None:
     """Parse the Edit tool result: ``{"success", "file_path", "diffLines": [...], "linesAdded", "linesRemoved"}``."""
     try:
         data = json.loads(content)
@@ -161,7 +175,9 @@ def diffs_from_patch(patch: str, *, limit: int = MAX_DIFF_LINES) -> list[FileDif
 
     current: list[DiffLine] | None = None
     for raw in _lines(patch):
-        if raw.startswith(("*** Begin Patch", "*** End Patch", "*** Move to:", "diff --git", "index ")):
+        if raw.startswith(
+            ("*** Begin Patch", "*** End Patch", "*** Move to:", "diff --git", "index ")
+        ):
             continue
         header = _PATCH_HEADER.match(raw)
         if header:
@@ -199,7 +215,11 @@ def diffs_from_patch(patch: str, *, limit: int = MAX_DIFF_LINES) -> list[FileDif
 def input_diffs(tool_name: str, data: dict[str, Any]) -> tuple[FileDiff, ...]:
     """Best-effort diff from a tool call's input alone."""
     path = data.get("file_path") if isinstance(data.get("file_path"), str) else ""
-    if tool_name == "Edit" and isinstance(data.get("old_str"), str) and isinstance(data.get("new_str"), str):
+    if (
+        tool_name == "Edit"
+        and isinstance(data.get("old_str"), str)
+        and isinstance(data.get("new_str"), str)
+    ):
         return (diff_from_fragments(path, data["old_str"], data["new_str"]),)
     if tool_name == "Create" and isinstance(data.get("content"), str):
         return (diff_for_new_file(path, data["content"]),)

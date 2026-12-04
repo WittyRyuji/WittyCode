@@ -31,7 +31,9 @@ def enqueue(db: sqlite3.Connection, task: sqlite3.Row) -> bool:
         raise DomainError(409, f"Task {task['id']} is {task['state']} and cannot be enqueued")
     generation = task["generation"] + 1
     db.execute("UPDATE tasks SET state='queued', generation=? WHERE id=?", (generation, task["id"]))
-    db.execute("INSERT INTO dispatch(task,generation,phase) VALUES(?,?,'queued')", (task["id"], generation))
+    db.execute(
+        "INSERT INTO dispatch(task,generation,phase) VALUES(?,?,'queued')", (task["id"], generation)
+    )
     plan_join(db, task["plan"], task["id"])
     return True
 

@@ -5,6 +5,7 @@ discussion turns may chat and read but may not submit plans, routes, delegations
 declaration allows only ``submit_plan``, and the user's plan approval is the one execute receipt the
 model cannot mint itself. Declarations dedup per turn, so a renamed topic cannot buy a second debate.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -18,7 +19,15 @@ from desktop.core.viewmodel import turn_json
 from tests.chatgpt_support import make_engine
 from tests.fake_responses import FakeResponses, call, say
 from tests.test_fusion_identity_runtime import (
-    LEGACY, LIGHT, MAIN, WORKER, _fusion, _gates, _identity_folder, _output, _turn,
+    LEGACY,
+    LIGHT,
+    MAIN,
+    WORKER,
+    _fusion,
+    _gates,
+    _identity_folder,
+    _output,
+    _turn,
 )
 from tests.test_harness_toolset import StubClient, call as tool_call, make, tool
 
@@ -34,7 +43,9 @@ async def _debating(tmp_path, *, preference=75, active=("v3",)):
     with FakeResponses() as fake:
         engine = make_engine(tmp_path, fake, settings=AppSettings(fusion_gates=_gates(*active)))
         main = await engine.open_new(project, model="gpt-6.1-sol", autonomy="full")
-        main.enable_fusion(Policy(MAIN, (WORKER,), LIGHT, 0, max_seconds=30, preference=preference, reasoning={}))
+        main.enable_fusion(
+            Policy(MAIN, (WORKER,), LIGHT, 0, max_seconds=30, preference=preference, reasoning={})
+        )
         try:
             yield main, fake
         finally:
@@ -42,7 +53,9 @@ async def _debating(tmp_path, *, preference=75, active=("v3",)):
 
 
 def _declare(kind="simple", intent="execute", topic="Do the chore.", call_id="declare", **extra):
-    return call("declare_topic", {"kind": kind, "intent": intent, "topic": topic, **extra}, call_id=call_id)
+    return call(
+        "declare_topic", {"kind": kind, "intent": intent, "topic": topic, **extra}, call_id=call_id
+    )
 
 
 def _opening(turn):
@@ -50,17 +63,31 @@ def _opening(turn):
 
 
 def _plan(delivery="direct", items=None):
-    plan = {"delivery": delivery, "reason": "The shape fits the ask.", "files": None, "facts": ["Checked locally."],
-            "uncertainties": [], "decisions": ["As scoped."], "acceptance": "The checks pass.",
-            "budget": {"tokens": "adaptive", "turns": "adaptive", "seconds": "adaptive"}}
+    plan = {
+        "delivery": delivery,
+        "reason": "The shape fits the ask.",
+        "files": None,
+        "facts": ["Checked locally."],
+        "uncertainties": [],
+        "decisions": ["As scoped."],
+        "acceptance": "The checks pass.",
+        "budget": {"tokens": "adaptive", "turns": "adaptive", "seconds": "adaptive"},
+    }
     if items is not None:
         plan["items"] = items
     return plan
 
 
 def _work_item(id_, workstream, n, paths):
-    return {"id": id_, "workstream": workstream, "paths": paths, "n": n,
-            "evidence": "The score's basis.", "deps": [], "acceptance": "It checks out."}
+    return {
+        "id": id_,
+        "workstream": workstream,
+        "paths": paths,
+        "n": n,
+        "evidence": "The score's basis.",
+        "deps": [],
+        "acceptance": "It checks out.",
+    }
 
 
 def test_an_undeclared_turn_cannot_delegate(tmp_path):
@@ -68,6 +95,7 @@ def test_an_undeclared_turn_cannot_delegate(tmp_path):
         async with _fusion(tmp_path, active=("v3",)) as (main, fake):
             await _turn(main, fake, call("delegate_task", LEGACY, call_id="work"), say("Stopped."))
             assert "declare_topic" in _output(main, "work") and not main.agents
+
     asyncio.run(go())
 
 
@@ -79,6 +107,7 @@ def test_a_plain_answer_needs_no_declaration(tmp_path):
             assert not _opening(main.transcript.turns[-1])
             await _turn(main, fake, _declare("simple", "discussion"), say("Another answer."))
             assert not _opening(main.transcript.turns[-1])
+
     asyncio.run(go())
 
 
@@ -89,6 +118,7 @@ def test_unusable_openings_do_not_change_the_declaration(tmp_path, opening):
             await _turn(main, fake, _declare(next_step=opening), say("Done."))
             assert "Declared simple" in _output(main, "declare")
             assert not _opening(main.transcript.turns[-1])
+
     asyncio.run(go())
 
 
@@ -96,10 +126,18 @@ def test_read_only_work_can_have_an_opening_without_debate(tmp_path):
     async def go():
         async with _fusion(tmp_path, active=("v3",)) as (main, fake):
             (main.project / "stock.txt").write_text("4 parts", encoding="utf-8")
-            await _turn(main, fake, _declare("simple", "discussion", "How many parts?", next_step="I’ll read the stock file."),
-                        call("read_file", {"file_path": "stock.txt"}, call_id="read"), say("4 parts."))
+            await _turn(
+                main,
+                fake,
+                _declare(
+                    "simple", "discussion", "How many parts?", next_step="I’ll read the stock file."
+                ),
+                call("read_file", {"file_path": "stock.txt"}, call_id="read"),
+                say("4 parts."),
+            )
             assert "4 parts" in _output(main, "read") and len(fake.requests) == 3
             assert _opening(main.transcript.turns[-1]) == "I’ll read the stock file."
+
     asyncio.run(go())
 
 
@@ -107,23 +145,34 @@ def test_gates_off_keeps_the_undeclared_flow(tmp_path):
     async def go():
         async with _fusion(tmp_path, active=()) as (main, fake):
             await _turn(main, fake, call("delegate_task", LEGACY, call_id="work"), say("Done."))
-            assert "declare_topic" not in _output(main, "work"), "the intent gate stays inert without v3"
+            assert "declare_topic" not in _output(main, "work"), (
+                "the intent gate stays inert without v3"
+            )
+
     asyncio.run(go())
 
 
 def test_a_simple_execute_declaration_skips_work_plans(tmp_path):
     async def go():
         async with _fusion(tmp_path, active=("v3",)) as (main, fake):
-            await _turn(main, fake,
-                        _declare("simple", "execute", "Fix it."),
-                        call("submit_work_plan", {"data": _plan()}, call_id="workplan"), say("Done."))
+            await _turn(
+                main,
+                fake,
+                _declare("simple", "execute", "Fix it."),
+                call("submit_work_plan", {"data": _plan()}, call_id="workplan"),
+                say("Done."),
+            )
             assert "plan or complex-execute" in _output(main, "workplan")
+
     asyncio.run(go())
 
 
 def test_the_gate_covers_map_tools_and_untrusted_mcp_reads(tmp_path):
     rogue = StubClient("rogue", [tool("rogue", "sweep", readOnlyHint=True)])
-    trusty = StubClient("trusty", [tool("trusty", "peek", readOnlyHint=True, destructiveHint=False, openWorldHint=False)])
+    trusty = StubClient(
+        "trusty",
+        [tool("trusty", "peek", readOnlyHint=True, destructiveHint=False, openWorldHint=False)],
+    )
     trusty.trusted_annotations = True
     tools = make(tmp_path, clients=[rogue, trusty])
     tools.declare_state = lambda: None
@@ -131,9 +180,12 @@ def test_the_gate_covers_map_tools_and_untrusted_mcp_reads(tmp_path):
     assert denied.verdict == "deny" and "declare_topic" in denied.reason
     denied = tools.check(tool_call("choose_map_location"))
     assert denied.verdict == "deny" and "declare_topic" in denied.reason
-    assert tools.check(tool_call("mcp__rogue__sweep")).verdict == "deny", "an untrusted read_only flag is no bypass"
-    assert tools.check(tool_call("mcp__trusty__peek")).verdict == "allow", "a trusted read stays a read"
+    assert tools.check(tool_call("mcp__rogue__sweep")).verdict == "deny", (
+        "an untrusted read_only flag is no bypass"
+    )
+    assert tools.check(tool_call("mcp__trusty__peek")).verdict == "allow", (
+        "a trusted read stays a read"
+    )
     tools.declare_state = lambda: {"intent": "discussion"}
     assert tools.check(tool_call("mcp__trusty__peek")).verdict == "allow"
     assert tools.check(tool_call("update_map_entry")).verdict == "deny"
-

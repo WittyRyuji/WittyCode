@@ -58,4 +58,6 @@ def order_sessions(
             return 2, ranks[key], key
         return 1, -active, key
 
-    return [{"id": ident, "key": key, "pinned": key in pins} for key, _, ident in sorted(rows, key=rank)]
+    return [
+        {"id": ident, "key": key, "pinned": key in pins} for key, _, ident in sorted(rows, key=rank)
+    ]

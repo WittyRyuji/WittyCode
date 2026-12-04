@@ -16,6 +16,7 @@ dependencies = [
 dev = [
     "pytest==9.2.0",
     "pytest-xdist==3.8.0",
+    "ruff==0.14.0",
 ]
 
 [tool.pytest.ini_options]
@@ -26,3 +27,15 @@ markers = [
     "ui: drives a real desktop window or event loop with synthetic services",
     "fusion_gates: use the production defaults for Fusion gates",
 ]
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["sandbox", "outputs", "spikes", "fixtures", "evals/tasks", "desktop/ui/node_modules", "frontend/node_modules"]
+
+[tool.ruff.lint]
+# Assigned lambdas and the J/I/C or l names follow the code's own vocabulary.
+ignore = ["E731", "E741"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests import pytest fixtures by name and use them only as parameters.
+"tests/*" = ["F401", "F811"]

@@ -54,14 +54,26 @@ def read_rules(path: Path) -> dict:
 
 
 def save_rules(path: Path, text: str, revision: str) -> dict:
-    if not isinstance(text, str) or not isinstance(revision, str) or len(text.encode("utf-8")) > MAX_RULE_BYTES:
+    if (
+        not isinstance(text, str)
+        or not isinstance(revision, str)
+        or len(text.encode("utf-8")) > MAX_RULE_BYTES
+    ):
         raise RulesError("规则内容不能超过 32 KiB。")
     current = read_rules(path)
     if current["revision"] != revision:
         raise RulesError("文件已被其他程序修改，请重新加载后再保存。")
     path = _safe(path)
     raw = path.read_bytes() if current["exists"] else b""
-    encoding = "utf-16-le" if raw.startswith(b"\xff\xfe") else "utf-16-be" if raw.startswith(b"\xfe\xff") else "utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8"
+    encoding = (
+        "utf-16-le"
+        if raw.startswith(b"\xff\xfe")
+        else "utf-16-be"
+        if raw.startswith(b"\xfe\xff")
+        else "utf-8-sig"
+        if raw.startswith(b"\xef\xbb\xbf")
+        else "utf-8"
+    )
     if "\r\n" in raw.decode(encoding):
         text = text.replace("\r\n", "\n").replace("\n", "\r\n")
     data = text.encode(encoding)
@@ -97,6 +109,7 @@ def prompt_hook(event: PromptEvent, *, root: Path) -> PromptContext | None:
     if event.engine == "chatgpt":
         return None
     from desktop.core.harness.prompt import load_agents
+
     texts = [global_instructions(root)]
     if event.project:
         texts.extend(item.text for item in load_agents(Path(event.project)).files)
@@ -118,4 +131,7 @@ def prompt_hook(event: PromptEvent, *, root: Path) -> PromptContext | None:
         return None  # no extra context for users who have never supplied custom rules
     # External CLIs own their system prompts: carry the current rules, including removal, just like the language hook.
     # The own loop instead keeps them in its sectioned instruction snapshot, without repeating unchanged text.
-    return PromptContext("Current WittyCode custom instructions replace earlier WittyCode custom instructions. Project rules override global rules.\n" + (text or "No WittyCode custom instructions are currently configured."))
+    return PromptContext(
+        "Current WittyCode custom instructions replace earlier WittyCode custom instructions. Project rules override global rules.\n"
+        + (text or "No WittyCode custom instructions are currently configured.")
+    )

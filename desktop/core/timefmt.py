@@ -1,4 +1,4 @@
-﻿"""Relative time strings for the session list."""
+"""Relative time strings for the session list."""
 
 from __future__ import annotations
 

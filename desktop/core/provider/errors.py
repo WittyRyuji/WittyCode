@@ -74,7 +74,15 @@ TRANSIENT_CODES = frozenset(
         "modelNotReadyException",
     }
 )
-PERMANENT_CODES = frozenset({"insufficient_quota", "billing_not_active", "invalid_api_key", "context_length_exceeded", "ServiceQuotaExceededException"})
+PERMANENT_CODES = frozenset(
+    {
+        "insufficient_quota",
+        "billing_not_active",
+        "invalid_api_key",
+        "context_length_exceeded",
+        "ServiceQuotaExceededException",
+    }
+)
 
 
 def is_transient(error: BaseException) -> bool:

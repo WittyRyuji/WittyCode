@@ -20,8 +20,11 @@ EVIDENCE = "WITTYCODE_TEST_EVIDENCE"
 
 def _identity(path: Path) -> tuple[int, int]:
     info = path.lstat()
-    if (not stat.S_ISDIR(info.st_mode) or not info.st_ino
-            or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+    if (
+        not stat.S_ISDIR(info.st_mode)
+        or not info.st_ino
+        or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    ):
         raise OSError(f"Not a verifiable ordinary directory: {path}")
     return info.st_dev, info.st_ino
 
@@ -40,8 +43,12 @@ class ManagedTestRun:
         if WORK in os.environ:
             raise RuntimeError("Do not nest managed runs; start each session's test separately.")
         base = Path(tempfile.gettempdir()).resolve(strict=True)
-        if base.is_relative_to(self.project) or any((p / ".git").exists() for p in (base, *base.parents)):
-            raise RuntimeError("The system temp directory must be outside the project and any Git working tree.")
+        if base.is_relative_to(self.project) or any(
+            (p / ".git").exists() for p in (base, *base.parents)
+        ):
+            raise RuntimeError(
+                "The system temp directory must be outside the project and any Git working tree."
+            )
         self._started = time.monotonic()
         self.work = Path(tempfile.mkdtemp(prefix="wittycode-test-", dir=base))
         self._owner = _identity(self.work)
@@ -64,9 +71,12 @@ class ManagedTestRun:
         return self
 
     def environment(self) -> dict[str, str]:
-        return {WORK: str(self.work), EVIDENCE: str(self.evidence),
-                **dict.fromkeys(("TEMP", "TMP", "TMPDIR", "PYTEST_DEBUG_TEMPROOT"), str(self.temp)),
-                "WITTYCODE_SETTINGS": str(self.work / "profile" / "settings.json")}
+        return {
+            WORK: str(self.work),
+            EVIDENCE: str(self.evidence),
+            **dict.fromkeys(("TEMP", "TMP", "TMPDIR", "PYTEST_DEBUG_TEMPROOT"), str(self.temp)),
+            "WITTYCODE_SETTINGS": str(self.work / "profile" / "settings.json"),
+        }
 
     def _cleanup(self) -> None:
         try:
@@ -87,9 +97,14 @@ class ManagedTestRun:
                 try:
                     info = file.lstat()
                     attrs = info.st_file_attributes
-                    if (stat.S_ISREG(info.st_mode) and info.st_nlink == 1
-                            and attrs & stat.FILE_ATTRIBUTE_READONLY and not attrs & stat.FILE_ATTRIBUTE_REPARSE_POINT
-                            and file.is_relative_to(self.work) and file.resolve(strict=True) == file):
+                    if (
+                        stat.S_ISREG(info.st_mode)
+                        and info.st_nlink == 1
+                        and attrs & stat.FILE_ATTRIBUTE_READONLY
+                        and not attrs & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                        and file.is_relative_to(self.work)
+                        and file.resolve(strict=True) == file
+                    ):
                         file.chmod(info.st_mode | stat.S_IWRITE)
                         file.unlink(missing_ok=True)
                         return
@@ -101,9 +116,14 @@ class ManagedTestRun:
         shutil.rmtree(self.work, onerror=onerror)
 
     def _report(self, result: dict) -> None:
-        if self.evidence.resolve(strict=True) != self.evidence or _identity(self.evidence) != self._evidence_owner:
+        if (
+            self.evidence.resolve(strict=True) != self.evidence
+            or _identity(self.evidence) != self._evidence_owner
+        ):
             raise OSError("Evidence directory changed during the test.")
-        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=self.evidence, delete=False) as pending:
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", dir=self.evidence, delete=False
+        ) as pending:
             path = Path(pending.name)
             try:
                 json.dump(result, pending, ensure_ascii=False, indent=2)
@@ -114,16 +134,31 @@ class ManagedTestRun:
                 pending.close()
                 path.unlink(missing_ok=True)
 
-    def __exit__(self, kind: type[BaseException] | None, error: BaseException | None,
-                 trace: TracebackType | None) -> None:
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        trace: TracebackType | None,
+    ) -> None:
         """Official completion hook: save the conclusion, then remove only this invocation's scratch."""
         if threading.get_ident() != self._owner_thread:
             raise RuntimeError("Only the thread that started this test can finish it.")
-        exit_code = (0 if error is None else 130 if isinstance(error, KeyboardInterrupt)
-                     else error.returncode if isinstance(error, subprocess.CalledProcessError) else 1)
-        result = {**self.details, "exit_code": exit_code, "seconds": round(time.monotonic() - self._started, 2),
-                  "status": "passed" if error is None else "cancelled" if exit_code == 130 else "failed",
-                  "cleanup": "pending"}
+        exit_code = (
+            0
+            if error is None
+            else 130
+            if isinstance(error, KeyboardInterrupt)
+            else error.returncode
+            if isinstance(error, subprocess.CalledProcessError)
+            else 1
+        )
+        result = {
+            **self.details,
+            "exit_code": exit_code,
+            "seconds": round(time.monotonic() - self._started, 2),
+            "status": "passed" if error is None else "cancelled" if exit_code == 130 else "failed",
+            "cleanup": "pending",
+        }
         report_error = cleanup_error = None
         try:
             self._report(result)
@@ -149,26 +184,35 @@ class ManagedTestRun:
         if cleanup_error:
             print(f"Test directory not fully removed: {self.work}", file=sys.stderr, flush=True)
         if error is None and (cleanup_error or report_error):
-            raise RuntimeError("The command passed, but test finalization did not complete.") from (cleanup_error or report_error)
+            raise RuntimeError("The command passed, but test finalization did not complete.") from (
+                cleanup_error or report_error
+            )
 
 
 def _test_command(command: list[str]) -> list[str]:
     executable = Path(command[0]).name.lower().removesuffix(".exe")
     module = 2 if command[1:2] == ["-B"] else 1
-    if executable in {"python", "python3", "python3.11"} and command[module:module + 2] == ["-m", "pytest"]:
+    if executable in {"python", "python3", "python3.11"} and command[module : module + 2] == [
+        "-m",
+        "pytest",
+    ]:
         # Pytest takes the last -n, so caller arguments still set the worker count.
-        return [*command[:module + 2], "-n", "16", *command[module + 2:]]
+        return [*command[: module + 2], "-n", "16", *command[module + 2 :]]
     return command
 
 
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if not args or args[0] != "--" or len(args) < 2:
-        print("Usage: python test_runs.py -- <foreground executable> [arguments ...]", file=sys.stderr)
+        print(
+            "Usage: python test_runs.py -- <foreground executable> [arguments ...]", file=sys.stderr
+        )
         return 2
     try:
         with ManagedTestRun(Path.cwd()) as run:
-            subprocess.run(_test_command(args[1:]), env={**os.environ, **run.environment()}, check=True)
+            subprocess.run(
+                _test_command(args[1:]), env={**os.environ, **run.environment()}, check=True
+            )
     except KeyboardInterrupt:
         return 130
     except subprocess.CalledProcessError as error:

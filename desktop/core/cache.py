@@ -80,7 +80,11 @@ class Cache:
     # ------------------------------------------------------------------ one session
 
     def session_path(self, key: str) -> Path | None:
-        return None if self.folder is None else self.folder / "sessions" / f"{_UNSAFE.sub('_', key)}.json"
+        return (
+            None
+            if self.folder is None
+            else self.folder / "sessions" / f"{_UNSAFE.sub('_', key)}.json"
+        )
 
     def load_session(self, key: str) -> dict[str, Any] | None:
         return self._read(self.session_path(key))
@@ -96,20 +100,31 @@ class Cache:
         if not isinstance(stamp, str) or re.fullmatch(r"[a-f0-9]{32}", stamp) is None:
             return False
         prefix = f'{{"stamp":"{stamp}",'.encode("ascii")
-        return stream.read(len(prefix)) == prefix and stream.seek(0, os.SEEK_END) == index.get("size")
+        return stream.read(len(prefix)) == prefix and stream.seek(0, os.SEEK_END) == index.get(
+            "size"
+        )
 
     def load_session_preview(self, key: str) -> dict[str, Any] | None:
         # Compatibility entry point for callers explicitly asking for a legacy snapshot.
         page = self.read_page(key)
-        return {**page.meta, "turns": page.turns, "pageStart": page.cursor.end} if page else self.load_session(key)
+        return (
+            {**page.meta, "turns": page.turns, "pageStart": page.cursor.end}
+            if page
+            else self.load_session(key)
+        )
 
-    def read_page(self, key: str, cursor: TurnCursor | None = None, *, project: str | None = None) -> TurnPage | None:
+    def read_page(
+        self, key: str, cursor: TurnCursor | None = None, *, project: str | None = None
+    ) -> TurnPage | None:
         path = self.session_path(key)
         index = self._read(self._page_index(path)) if path is not None else None
         if path is None or index is None or index.get("key") != key:
             return None
         from workspace.project import same_folder
-        if project is not None and (not index.get('project') or not same_folder(index['project'], project)):
+
+        if project is not None and (
+            not index.get("project") or not same_folder(index["project"], project)
+        ):
             return None
         stamp = index.get("stamp")
         if cursor and (key != cursor.key or stamp != cursor.stamp):
@@ -129,7 +144,9 @@ class Cache:
                 if not self._same_snapshot(stream, index):
                     return None
                 turns = turn_window.read_array(stream, lo, hi)
-            if len(turns) != end - start or not all(isinstance(t, dict) and isinstance(t.get("id"), str) for t in turns):
+            if len(turns) != end - start or not all(
+                isinstance(t, dict) and isinstance(t.get("id"), str) for t in turns
+            ):
                 return None
             return TurnPage(turns, TurnCursor(key, stamp, start), index)
         except (OSError, ValueError):
@@ -151,7 +168,11 @@ class Cache:
                     if size > MAX_SESSION_BYTES:
                         return False
                     snapshot = json.loads(turn_window.read_body(stream, size, phase="prepare"))
-                if snapshot.get("v") != CACHE_VERSION or snapshot.get("key") != key or not isinstance(snapshot.get("turns"), list):
+                if (
+                    snapshot.get("v") != CACHE_VERSION
+                    or snapshot.get("key") != key
+                    or not isinstance(snapshot.get("turns"), list)
+                ):
                     return False
                 snapshot.pop("stamp", None)
                 return self.save_session(key, snapshot)
@@ -169,12 +190,16 @@ class Cache:
             return False
         turns = data.get("turns")
         if not isinstance(turns, list):
-            return self._write(path, {"v": CACHE_VERSION, "key": key, **data}, limit=MAX_SESSION_BYTES)
+            return self._write(
+                path, {"v": CACHE_VERSION, "key": key, **data}, limit=MAX_SESSION_BYTES
+            )
         index_path = self._page_index(path)
         stamp = uuid.uuid4().hex
         meta = {"v": CACHE_VERSION, "key": key, **{k: v for k, v in data.items() if k != "turns"}}
         try:
-            encode = lambda value: json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            encode = lambda value: json.dumps(
+                value, ensure_ascii=False, separators=(",", ":")
+            ).encode("utf-8")
             blob = bytearray(encode({"stamp": stamp, **meta})[:-1] + b',"turns":[')
             offsets = []
             for i, turn in enumerate(turns):
@@ -194,8 +219,17 @@ class Cache:
             start = max(0, len(turns) - PAGE_SIZE)
             plans = (turn.get("plan") for turn in reversed(turns[:start]) if isinstance(turn, dict))
             plan = next((value for value in plans if value is not None), None)
-            return self._write(index_path, {**meta, "stamp": stamp, "size": len(blob), "offsets": offsets,
-                                            "pageStart": start, "olderPlan": plan})
+            return self._write(
+                index_path,
+                {
+                    **meta,
+                    "stamp": stamp,
+                    "size": len(blob),
+                    "offsets": offsets,
+                    "pageStart": start,
+                    "olderPlan": plan,
+                },
+            )
         except (OSError, TypeError, ValueError) as error:
             log.warning("could not write cache file %s: %s", path.name, error)
             return False
@@ -205,7 +239,7 @@ class Cache:
         if path is not None:
             self.forget_stale(path)
             self.forget_stale(self._page_index(path))
-            self.forget_stale(path.parent.parent / 'session-pages' / path.name)
+            self.forget_stale(path.parent.parent / "session-pages" / path.name)
 
     # ------------------------------------------------------------------ files
 

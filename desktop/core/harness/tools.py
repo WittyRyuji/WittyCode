@@ -139,9 +139,13 @@ class ToolResult:
     output: str
     is_error: bool = False
     diffs: tuple[FileDiff, ...] = ()
-    data: dict[str, Any] = field(default_factory=dict)  # the page's ToolItem input, i.e. ``ui_input``'s result
+    data: dict[str, Any] = field(
+        default_factory=dict
+    )  # the page's ToolItem input, i.e. ``ui_input``'s result
     images: list[dict[str, str]] = field(default_factory=list)  # media_type and base64 data
-    write_receipt: tuple[str, str, str] | None = None  # local-only (target, before digest or 'absent', written digest)
+    write_receipt: tuple[str, str, str] | None = (
+        None  # local-only (target, before digest or 'absent', written digest)
+    )
 
 
 Handler = Callable[[dict[str, Any], ToolContext], "ToolResult | Awaitable[ToolResult]"]
@@ -223,7 +227,9 @@ async def _in_thread(handler: Handler, args: dict[str, Any], ctx: ToolContext) -
         return await asyncio.shield(work)
     except asyncio.CancelledError:
         if not call.writes.stop():
-            log.warning("a call was stopped after its write had begun; the file may hold the new content")
+            log.warning(
+                "a call was stopped after its write had begun; the file may hold the new content"
+            )
         call.abort.set()
         work.add_done_callback(_retrieve)
         deadline = time.monotonic() + THREAD_WAIT_SECONDS
@@ -271,7 +277,9 @@ class ToolRegistry:
         skill_tool.register(registry)
         return registry
 
-    def register(self, spec: ToolSpec, handler: Handler, *, ui_input: UiInput, is_async: bool = False) -> None:
+    def register(
+        self, spec: ToolSpec, handler: Handler, *, ui_input: UiInput, is_async: bool = False
+    ) -> None:
         """Add a tool. A sync handler runs in a worker thread so that file and search work never blocks the loop."""
         if spec.name in self._entries:
             raise ValueError(f"tool {spec.name!r} is already registered")
@@ -314,5 +322,7 @@ class ToolRegistry:
         except ToolError as error:
             return ToolResult(str(error), is_error=True, data=shown)
         except Exception as error:
-            return ToolResult(f"{name} failed: {type(error).__name__}: {error}", is_error=True, data=shown)
+            return ToolResult(
+                f"{name} failed: {type(error).__name__}: {error}", is_error=True, data=shown
+            )
         return result

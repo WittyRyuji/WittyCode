@@ -58,14 +58,16 @@ def managed_test_prompt(_event: PromptEvent) -> PromptContext:
         return "'" + value.replace("'", "''") + "'"
 
     runner = f"& {quote(console_python())} {quote(str(Path(test_runs.__file__).resolve()))} -- "
-    return PromptContext(text=(
-        "If you run tests, use the built-in managed test runner from this session's project root "
-        f"(PowerShell: {runner}<executable> <args>), or a project test entry point that already manages its own run. "
-        "Keep test processes in the foreground. Put disposable files in WITTYCODE_TEST_WORK and only selected evidence "
-        "in WITTYCODE_TEST_EVIDENCE. Each session, thread, and delegated agent runs and cleans up only its own tests. "
-        "Do not run another session inside this runner, pass it another run's directory, or clean up for a parent, child "
-        "or sibling agent. Never scan or delete pre-existing files or session history. Report cleanup failures."
-    ))
+    return PromptContext(
+        text=(
+            "If you run tests, use the built-in managed test runner from this session's project root "
+            f"(PowerShell: {runner}<executable> <args>), or a project test entry point that already manages its own run. "
+            "Keep test processes in the foreground. Put disposable files in WITTYCODE_TEST_WORK and only selected evidence "
+            "in WITTYCODE_TEST_EVIDENCE. Each session, thread, and delegated agent runs and cleans up only its own tests. "
+            "Do not run another session inside this runner, pass it another run's directory, or clean up for a parent, child "
+            "or sibling agent. Never scan or delete pre-existing files or session history. Report cleanup failures."
+        )
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,8 +99,11 @@ class Hooks:
         self._prompt.append(hook)
 
     def builtin_prompt_hooks(self) -> list[dict[str, str]]:
-        return [{"id": hook.id, "name": hook.name, "description": hook.description}
-                for hook in self._prompt if isinstance(hook, BuiltinPromptHook)]
+        return [
+            {"id": hook.id, "name": hook.name, "description": hook.description}
+            for hook in self._prompt
+            if isinstance(hook, BuiltinPromptHook)
+        ]
 
     def prompt(self, event: PromptEvent) -> PromptContext:
         """What every hook adds to this message, joined."""

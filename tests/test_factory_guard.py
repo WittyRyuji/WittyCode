@@ -13,33 +13,65 @@ from desktop.core.fusion.acp import AcpRun
 
 
 def site_policy():
-    return {"strictEnabledPlugins": True, "strictKnownMarketplaces": [],
-            "mcpPolicy": {"enabled": True, "allowlist": ["desktop.core.fusion.acp_server"]}}
+    return {
+        "strictEnabledPlugins": True,
+        "strictKnownMarketplaces": [],
+        "mcpPolicy": {"enabled": True, "allowlist": ["desktop.core.fusion.acp_server"]},
+    }
 
 
 def tool_manifest(name="echo"):
-    return SimpleNamespace(known=lambda n: n == name, declarations=lambda: [
-        {"name": name, "description": "Test tool", "parameters": {"type": "object", "properties": {}}}])
+    return SimpleNamespace(
+        known=lambda n: n == name,
+        declarations=lambda: [
+            {
+                "name": name,
+                "description": "Test tool",
+                "parameters": {"type": "object", "properties": {}},
+            }
+        ],
+    )
 
 
-@pytest.mark.parametrize("changes", [None, {"hooks": {"SessionStart": []}}, {"strictEnabledPlugins": False},
-                                      {"mcpPolicy": {"enabled": True, "allowlist": []}}])
+@pytest.mark.parametrize(
+    "changes",
+    [
+        None,
+        {"hooks": {"SessionStart": []}},
+        {"strictEnabledPlugins": False},
+        {"mcpPolicy": {"enabled": True, "allowlist": []}},
+    ],
+)
 def test_fusion_refuses_before_creating_a_client_or_starting_mcp(tmp_path, monkeypatch, changes):
-    engine = FactoryEngine(SimpleNamespace(factory_path="", factory_enabled=True), tmp_path / "index")
+    engine = FactoryEngine(
+        SimpleNamespace(factory_path="", factory_enabled=True), tmp_path / "index"
+    )
     project = tmp_path / "project"
     policy = tmp_path / "site.json"
     if changes is not None:
         policy.write_text(json.dumps({**site_policy(), **changes}))
     monkeypatch.setattr(guard, "_SYSTEM_POLICY", policy)
-    monkeypatch.setattr(engine, "client", lambda *a, **kw: pytest.fail("standalone transport is not isolated"))
-    monkeypatch.setattr(engine, "binary", lambda: pytest.fail("must reject unsafe configuration before discovery"))
+    monkeypatch.setattr(
+        engine, "client", lambda *a, **kw: pytest.fail("standalone transport is not isolated")
+    )
+    monkeypatch.setattr(
+        engine, "binary", lambda: pytest.fail("must reject unsafe configuration before discovery")
+    )
     with pytest.raises(guard.FactoryGuardUnavailable, match="机器托管策略"):
         engine.guarded_client(project, model="demo", bridge=AcpRun(None))
     assert not (tmp_path / "peer").exists()
 
 
-@pytest.mark.parametrize(("case", "error"), [("same", None), ("remote", "组织策略来源"),
-    ("different-file", "组织策略来源"), ("missing-root", "SYSTEMROOT"), ("empty-root", "SYSTEMROOT")])
+@pytest.mark.parametrize(
+    ("case", "error"),
+    [
+        ("same", None),
+        ("remote", "组织策略来源"),
+        ("different-file", "组织策略来源"),
+        ("missing-root", "SYSTEMROOT"),
+        ("empty-root", "SYSTEMROOT"),
+    ],
+)
 def test_child_environment_must_match_the_verified_site(tmp_path, monkeypatch, case, error):
     policy = tmp_path / "site.json"
     policy.write_text(json.dumps(site_policy()))
@@ -88,22 +120,44 @@ def test_unverified_version_stops_before_mcp_or_initialize(tmp_path, monkeypatch
     bridge = AcpRun(None)
     bridge.tools = tool_manifest()
     # A real local --version subprocess but not a Factory executable. No policy or account is touched.
-    seat = guard._Seat(SimpleNamespace(binary=lambda: sys.executable), tmp_path / "project", "demo", "", bridge, None, tmp_path)
+    seat = guard._Seat(
+        SimpleNamespace(binary=lambda: sys.executable),
+        tmp_path / "project",
+        "demo",
+        "",
+        bridge,
+        None,
+        tmp_path,
+    )
+
     async def go():
         with pytest.raises(guard.FactoryGuardUnavailable, match="版本"):
             async with seat:
                 pytest.fail("unverified CLI version")
+
     asyncio.run(go())
     assert seat._client is None and seat.server is None and not any(tmp_path.iterdir())
 
 
-@pytest.mark.parametrize(("name", "allowed"), [("wittycode-fusion___echo", True), ("mcp__wittycode-fusion__echo", True),
-    ("ToolSearch", False), ("Read", False), ("Execute", False), ("unrelated___echo", False), ("wittycode-fusion___other", False)])
+@pytest.mark.parametrize(
+    ("name", "allowed"),
+    [
+        ("wittycode-fusion___echo", True),
+        ("mcp__wittycode-fusion__echo", True),
+        ("ToolSearch", False),
+        ("Read", False),
+        ("Execute", False),
+        ("unrelated___echo", False),
+        ("wittycode-fusion___other", False),
+    ],
+)
 def test_pretooluse_uses_exact_live_bridge_manifest(monkeypatch, name, allowed):
     bridge = AcpRun(None)
     bridge.tools, bridge.active = tool_manifest(), True
     monkeypatch.setattr(guard, "_check_site", lambda: None)
-    monkeypatch.setattr(guard.acp_server, "request", lambda m, p: asyncio.run(bridge.dispatch(m, p)))
+    monkeypatch.setattr(
+        guard.acp_server, "request", lambda m, p: asyncio.run(bridge.dispatch(m, p))
+    )
     payload = {"hook_event_name": "PreToolUse", "tool_name": name, "tool_input": {}}
     assert (guard._hook(payload) == 0) is allowed
     bridge.active = False
@@ -112,20 +166,31 @@ def test_pretooluse_uses_exact_live_bridge_manifest(monkeypatch, name, allowed):
 
 class Wire:
     """Only model-free request/notification ordering; the installed-CLI test covers the actual handshake."""
+
     running = True
 
     def __init__(self):
         self.called = []
         self.sent = asyncio.Event()
         self.release_ack: asyncio.Event | None = None
-        self.allowed = [("mcp_wittycode-fusion_echo", "wittycode-fusion___echo"), ("tool-search-cli", "ToolSearch")]
+        self.allowed = [
+            ("mcp_wittycode-fusion_echo", "wittycode-fusion___echo"),
+            ("tool-search-cli", "ToolSearch"),
+        ]
 
     async def request(self, method, params, *, timeout):
         self.called.append((method, params))
         if method == "droid.list_mcp_servers":
-            return {"servers": [{"source": "user", "name": "wittycode-fusion", "status": "connected"}]}
+            return {
+                "servers": [{"source": "user", "name": "wittycode-fusion", "status": "connected"}]
+            }
         if method == "droid.list_tools":
-            return {"tools": [{"id": ident, "llmId": name, "currentlyAllowed": True} for ident, name in self.allowed]}
+            return {
+                "tools": [
+                    {"id": ident, "llmId": name, "currentlyAllowed": True}
+                    for ident, name in self.allowed
+                ]
+            }
         if method == "droid.add_user_message":
             self.sent.set()
             if self.release_ack is not None:
@@ -137,19 +202,31 @@ class Wire:
 
 
 def opened(tmp_path, monkeypatch):
-    monkeypatch.setattr(guard, "_check_site", lambda: None)  # Only in the wire ordering tests below.
+    monkeypatch.setattr(
+        guard, "_check_site", lambda: None
+    )  # Only in the wire ordering tests below.
     bridge = AcpRun(None)
     bridge.watcher = SimpleNamespace(current=True, begin_step=lambda: None)
     bridge.dispatcher = object()
     bridge.tools = tool_manifest()
     seat = guard._Seat(None, tmp_path, "demo", "", bridge, None, tmp_path)
-    seat._client, seat.names, seat.session, seat.owns_bridge, seat.ready = Wire(), ("echo",), "test-session", True, True
+    seat._client, seat.names, seat.session, seat.owns_bridge, seat.ready = (
+        Wire(),
+        ("echo",),
+        "test-session",
+        True,
+        True,
+    )
     bridge.client, bridge.session = seat, seat.session
     return seat
 
 
-@pytest.mark.parametrize("failure", ["no-hook", "extra-native", "lookalike-id", "lost-private-tool"])
-def test_no_prompt_until_an_exclusive_manifest_and_hook_are_confirmed(tmp_path, monkeypatch, failure):
+@pytest.mark.parametrize(
+    "failure", ["no-hook", "extra-native", "lookalike-id", "lost-private-tool"]
+)
+def test_no_prompt_until_an_exclusive_manifest_and_hook_are_confirmed(
+    tmp_path, monkeypatch, failure
+):
     async def go():
         seat = opened(tmp_path, monkeypatch)
         if failure == "no-hook":
@@ -164,11 +241,14 @@ def test_no_prompt_until_an_exclusive_manifest_and_hook_are_confirmed(tmp_path, 
             await seat.prompt("inert")
         assert not seat._client.sent.is_set() and not seat.bridge.active
         await seat.close()
+
     asyncio.run(go())
 
 
 @pytest.mark.parametrize("terminal", ["completed", "cancel", "lost", "error", "boundary"])
-def test_ack_is_not_completion_and_only_private_tool_can_be_approved(tmp_path, monkeypatch, terminal):
+def test_ack_is_not_completion_and_only_private_tool_can_be_approved(
+    tmp_path, monkeypatch, terminal
+):
     async def go():
         seat = opened(tmp_path, monkeypatch)
         accepted = asyncio.Event()
@@ -180,9 +260,17 @@ def test_ack_is_not_completion_and_only_private_tool_can_be_approved(tmp_path, m
         await asyncio.wait_for(accepted.wait(), 1)
         assert not turn.done() and seat.bridge.active
         for name in ("wittycode-fusion___echo", "ToolSearch", "Execute", "other___echo"):
-            reply = await seat._request("droid.request_permission", {"toolUses": [{"toolUse": {"name": name}}],
-                                      "options": [{"value": "proceed_once"}, {"value": "proceed_always"}]}, "test")
-            assert reply["selectedOption"] == ("proceed_once" if name == "wittycode-fusion___echo" else "cancel")
+            reply = await seat._request(
+                "droid.request_permission",
+                {
+                    "toolUses": [{"toolUse": {"name": name}}],
+                    "options": [{"value": "proceed_once"}, {"value": "proceed_always"}],
+                },
+                "test",
+            )
+            assert reply["selectedOption"] == (
+                "proceed_once" if name == "wittycode-fusion___echo" else "cancel"
+            )
         if terminal == "cancel":
             await seat.cancel()
             with pytest.raises(asyncio.CancelledError):
@@ -196,11 +284,21 @@ def test_ack_is_not_completion_and_only_private_tool_can_be_approved(tmp_path, m
                 seat.bridge.boundary = "step_limit"
                 seat.bridge._stop()
                 await asyncio.sleep(0)
-            event = {"type": "error"} if terminal == "error" else {"type": "agent_turn_completed",
-                        "reason": "interrupted" if terminal == "boundary" else "completed"}
-            seat._notify("droid.session_notification", {"sessionId": "other", "notification": event})
+            event = (
+                {"type": "error"}
+                if terminal == "error"
+                else {
+                    "type": "agent_turn_completed",
+                    "reason": "interrupted" if terminal == "boundary" else "completed",
+                }
+            )
+            seat._notify(
+                "droid.session_notification", {"sessionId": "other", "notification": event}
+            )
             assert not turn.done()
-            seat._notify("droid.session_notification", {"sessionId": seat.session, "notification": event})
+            seat._notify(
+                "droid.session_notification", {"sessionId": seat.session, "notification": event}
+            )
             if terminal == "error":
                 with pytest.raises(RuntimeError):
                     await turn
@@ -211,6 +309,7 @@ def test_ack_is_not_completion_and_only_private_tool_can_be_approved(tmp_path, m
         assert interrupts == ([{}] if terminal in ("boundary", "cancel") else [])
         with pytest.raises(RuntimeError):
             await seat.prompt("must not replay")
+
     asyncio.run(go())
 
 
@@ -219,6 +318,7 @@ def test_factory_bridge_checks_permission_and_checkpoints_before_returning_outpu
     from desktop.core.harness.runtime import Observer
 
     events = []
+
     class Watcher(Observer):
         current = True
         answer = "cancel"
@@ -255,14 +355,23 @@ def test_factory_bridge_checks_permission_and_checkpoints_before_returning_outpu
         result = await bridge.dispatch("tools/call", params)
         assert result["content"] == [{"type": "text", "text": "inert result"}]
         assert events[3:] == ["asked", "executed", "retained", "saved"]
-        assert await bridge.dispatch("tools/call", params) == result and events.count("executed") == 1
+        assert (
+            await bridge.dispatch("tools/call", params) == result and events.count("executed") == 1
+        )
         assert bridge.steps == 2
+
     asyncio.run(go())
 
 
-@pytest.mark.parametrize(("name", "status", "is_error"), [
-    ("shell", "error", True), ("shell", "done", False), ("shell", "cancelled", False), ("echo", "error", False),
-])
+@pytest.mark.parametrize(
+    ("name", "status", "is_error"),
+    [
+        ("shell", "error", True),
+        ("shell", "done", False),
+        ("shell", "cancelled", False),
+        ("echo", "error", False),
+    ],
+)
 def test_factory_bridge_preserves_shell_result_status_and_replay(name, status, is_error):
     from desktop.core.harness.command_call import ALLOW, Outcome, Verdict
     from desktop.core.harness.runtime import Observer
@@ -273,7 +382,9 @@ def test_factory_bridge_preserves_shell_result_status_and_replay(name, status, i
         assert required
         events.append("saved")
 
-    host = SimpleNamespace(model="demo", turn_step_limit=lambda: 4, saved=SimpleNamespace(tools={}), _save_durable=save)
+    host = SimpleNamespace(
+        model="demo", turn_step_limit=lambda: 4, saved=SimpleNamespace(tools={}), _save_durable=save
+    )
 
     class Watcher(Observer):
         current = True
@@ -296,9 +407,13 @@ def test_factory_bridge_preserves_shell_result_status_and_replay(name, status, i
         bridge.active = True
         params = {"name": name, "arguments": {}, "bridgeCallId": "shell-probe"}
         reply = await bridge.dispatch("tools/call", params)
-        assert reply == {"content": [{"type": "text", "text": "shell probe"}], **({"isError": True} if is_error else {})}
+        assert reply == {
+            "content": [{"type": "text", "text": "shell probe"}],
+            **({"isError": True} if is_error else {}),
+        }
         assert await bridge.dispatch("tools/call", params) == reply
         assert events == ["executed", "saved"]
+
     asyncio.run(go())
 
 
@@ -310,13 +425,18 @@ def test_scratch_inside_project_or_with_inherited_config_is_not_started(tmp_path
     base = tmp_path / "other" / "scratch"
     base.mkdir(parents=True)
     (base.parent / ".factory").mkdir()
-    assert guard._scratch_ancestors(base) == (base, *base.parents)  # Production does not stop at the runner's root.
+    assert guard._scratch_ancestors(base) == (
+        base,
+        *base.parents,
+    )  # Production does not stop at the runner's root.
     with pytest.raises(guard.FactoryGuardUnavailable):
         guard._check_scratch(base, project)
 
 
 @pytest.mark.parametrize("marker", [".git", ".factory", ".agents", ".claude"])
-def test_offline_peer_still_rejects_real_config_inside_its_test_machine(tmp_path, monkeypatch, marker):
+def test_offline_peer_still_rejects_real_config_inside_its_test_machine(
+    tmp_path, monkeypatch, marker
+):
     from tests.fusion_backend_support import factory_peer
 
     factory_peer(tmp_path, monkeypatch)

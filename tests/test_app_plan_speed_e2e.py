@@ -16,13 +16,28 @@ from tests.ui_support import wait_for
 pytestmark = pytest.mark.ui
 
 
-def test_the_composer_sends_the_speed_selected_on_the_landing_page_and_in_the_open_session(tmp_path):
+def test_the_composer_sends_the_speed_selected_on_the_landing_page_and_in_the_open_session(
+    tmp_path,
+):
     async def scenario():
         sol, luna, _ = DEFAULT_MODELS
         models = [
-            {**sol, "slug": "gpt-6.2-sol", "display_name": "GPT-6.2-Sol", "service_tiers": ["priority", "ultrafast"]},
-            {"slug": "gpt-6.2-astra", "display_name": "GPT-6.2-Astra", "service_tiers": ["priority"]},
-            {"slug": "gpt-6.1-terra", "display_name": "GPT-6.1-Terra", "service_tiers": ["priority"]},
+            {
+                **sol,
+                "slug": "gpt-6.2-sol",
+                "display_name": "GPT-6.2-Sol",
+                "service_tiers": ["priority", "ultrafast"],
+            },
+            {
+                "slug": "gpt-6.2-astra",
+                "display_name": "GPT-6.2-Astra",
+                "service_tiers": ["priority"],
+            },
+            {
+                "slug": "gpt-6.1-terra",
+                "display_name": "GPT-6.1-Terra",
+                "service_tiers": ["priority"],
+            },
             {**luna, "service_tiers": ["priority"]},
         ]
         with FakeResponses(models=models, token=ACCESS_TOKEN) as fake:
@@ -35,10 +50,15 @@ def test_the_composer_sends_the_speed_selected_on_the_landing_page_and_in_the_op
                 await rig.wait_text(".menu-label", ultra)
                 labels = await rig.texts(".menu-label")
                 assert [label for label in labels if label.startswith("GPT-")] == [
-                    ordinary, fast, ultra,
-                    "GPT-6.2-Astra", "GPT-6.2-Astra  Fast",
-                    "GPT-6.1-Terra", "GPT-6.1-Terra  Fast",
-                    "GPT-6-Luna", "GPT-6-Luna  Fast",
+                    ordinary,
+                    fast,
+                    ultra,
+                    "GPT-6.2-Astra",
+                    "GPT-6.2-Astra  Fast",
+                    "GPT-6.1-Terra",
+                    "GPT-6.1-Terra  Fast",
+                    "GPT-6-Luna",
+                    "GPT-6-Luna  Fast",
                 ]
                 assert await rig.count(".menu-label .label-suffix") == 5
                 assert await rig.js("""[...document.querySelectorAll('.menu-label .label-suffix')].every(suffix => {
@@ -69,13 +89,23 @@ def test_the_composer_sends_the_speed_selected_on_the_landing_page_and_in_the_op
 
                 await rig.click(".chip-model")
                 await rig.click_text(".menu-label", ordinary)
-                await wait_for(lambda: rig.js(f"document.querySelector('.chip-model .chip-v').textContent === '{ordinary}'"))
+                await wait_for(
+                    lambda: rig.js(
+                        f"document.querySelector('.chip-model .chip-v').textContent === '{ordinary}'"
+                    )
+                )
                 await rig.send("Third message.")
                 await rig.wait_text(".text-block", "Third answer.")
                 await rig.wait_for(".send.stop", 0)
-                assert [request.get("service_tier") for request in fake.requests] == ["ultrafast", "priority", None]
+                assert [request.get("service_tier") for request in fake.requests] == [
+                    "ultrafast",
+                    "priority",
+                    None,
+                ]
                 assert {request["model"] for request in fake.requests} == {"gpt-6.2-sol"}
-                assert fake.title_requests and all("service_tier" not in request for request in fake.title_requests)
+                assert fake.title_requests and all(
+                    "service_tier" not in request for request in fake.title_requests
+                )
                 assert len({header["session_id"] for header in fake.headers}) == 1
                 assert await rig.count(".tab") == 1
             finally:
@@ -88,14 +118,23 @@ def test_speed_options_in_defaults_fusion_settings_and_an_active_fusion_session(
     async def scenario():
         sol, luna, _ = DEFAULT_MODELS
         models = [
-            {**sol, "slug": "gpt-6.2-sol", "display_name": "GPT-6.2-Sol", "service_tiers": ["priority", "ultrafast"]},
+            {
+                **sol,
+                "slug": "gpt-6.2-sol",
+                "display_name": "GPT-6.2-Sol",
+                "service_tiers": ["priority", "ultrafast"],
+            },
             {**luna, "service_tiers": ["priority"]},
         ]
         with FakeResponses(models=models, token=ACCESS_TOKEN) as fake:
             fake.script(say("Fusion first turn."), say("Fusion next turn."))
             rig = await open_rig(tmp_path, chatgpt_engine=make_engine(tmp_path, fake))
             try:
-                fast, ultra, light = "GPT-6.2-Sol  Fast", "GPT-6.2-Sol  UltraFast", "GPT-6-Luna  Fast"
+                fast, ultra, light = (
+                    "GPT-6.2-Sol  Fast",
+                    "GPT-6.2-Sol  UltraFast",
+                    "GPT-6-Luna  Fast",
+                )
                 await rig.press(",", modifiers=2)
                 await rig.click_text(".snav", "会话")
                 default = ".sessions-columns section:first-child .selectbox"
@@ -109,15 +148,23 @@ def test_speed_options_in_defaults_fusion_settings_and_an_active_fusion_session(
 
                 await rig.click_text(".snav", "Fusion")
                 for role, choice in (("main", ultra), ("worker", light), ("light", light)):
-                    picker = f'.fusion-model-row[data-role="{role}"] .fusion-model-picker .selectbox'
+                    picker = (
+                        f'.fusion-model-row[data-role="{role}"] .fusion-model-picker .selectbox'
+                    )
                     await rig.click(picker)
                     await rig.wait_text(".menu-label", choice)
                     await rig.click_text(".menu-label", choice)
                     await rig.wait_text(picker, choice)
                 assert rig.core.settings.fusion_main == "chatgpt:gpt-6.2-sol@ultrafast"
-                assert rig.core.settings.fusion_workers == rig.core.settings.fusion_lights == ["chatgpt:gpt-6-luna@priority"]
+                assert (
+                    rig.core.settings.fusion_workers
+                    == rig.core.settings.fusion_lights
+                    == ["chatgpt:gpt-6-luna@priority"]
+                )
                 if evidence:
-                    await rig.shot(".fusion-seats", Path(evidence) / "plan-speed-fusion-settings.png")
+                    await rig.shot(
+                        ".fusion-seats", Path(evidence) / "plan-speed-fusion-settings.png"
+                    )
 
                 await rig.click('.settings-body button[aria-label="关闭"]')
                 await rig.click(".chip-model")
@@ -133,13 +180,19 @@ def test_speed_options_in_defaults_fusion_settings_and_an_active_fusion_session(
                 if evidence:
                     await rig.shot(".menu", Path(evidence) / "plan-speed-fusion-session.png")
                 await rig.click_text(".menu-label", fast)
-                await wait_for(lambda: controller._fusion.registry.policy.main == "chatgpt:gpt-6.2-sol@priority")
+                await wait_for(
+                    lambda: controller._fusion.registry.policy.main
+                    == "chatgpt:gpt-6.2-sol@priority"
+                )
                 assert await rig.text(".chip-model .chip-v") == "Fusion"
                 await rig.send("Second question.")
                 await rig.wait_text(".transcript", "Fusion next turn.")
                 await finish_turn(controller)
                 assert controller.session_id == sid and not controller.saved.compaction
-                assert [(r["model"], r["service_tier"]) for r in fake.requests] == [("gpt-6.2-sol", "ultrafast"), ("gpt-6.2-sol", "priority")]
+                assert [(r["model"], r["service_tier"]) for r in fake.requests] == [
+                    ("gpt-6.2-sol", "ultrafast"),
+                    ("gpt-6.2-sol", "priority"),
+                ]
             finally:
                 await rig.finish()
 

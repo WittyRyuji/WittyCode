@@ -8,6 +8,7 @@ pinned at its declared high, midpoint and low anchors, so gate positions are
 stable, reproducible and comparable exactly. All arithmetic is ``Fraction``;
 scores are decimals in ``0..1`` and boundary scores keep their declared seat.
 """
+
 from __future__ import annotations
 
 import math
@@ -36,8 +37,11 @@ _MAX_SCORE_BITS = 160
 
 
 def _bounded_decimal(value: Decimal) -> Decimal:
-    if (not value.is_finite() or len(value.as_tuple().digits) > _SCORE_DIGITS
-            or abs(value.adjusted()) > _SCORE_DIGITS):
+    if (
+        not value.is_finite()
+        or len(value.as_tuple().digits) > _SCORE_DIGITS
+        or abs(value.adjusted()) > _SCORE_DIGITS
+    ):
         raise ValueError("The score must be a finite decimal in 0..1.")
     return value
 
@@ -65,7 +69,10 @@ def check_score(value: object) -> Fraction:
         score = Fraction(_bounded_decimal(parsed))
     else:
         raise ValueError("The score must be a decimal in 0..1.")
-    if score.denominator.bit_length() > _MAX_SCORE_BITS or score.numerator.bit_length() > _MAX_SCORE_BITS:
+    if (
+        score.denominator.bit_length() > _MAX_SCORE_BITS
+        or score.numerator.bit_length() > _MAX_SCORE_BITS
+    ):
         raise ValueError("The score must be a decimal in 0..1.")
     if not 0 <= score <= 1:
         raise ValueError("The score must be a decimal in 0..1.")

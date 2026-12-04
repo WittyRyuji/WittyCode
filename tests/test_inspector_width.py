@@ -34,4 +34,5 @@ def test_inspector_width_rpc_and_saved_preference(tmp_path):
             assert core.settings_view()["inspectorWidth"] == 0
         finally:
             await core.shutdown()
+
     asyncio.run(scenario())

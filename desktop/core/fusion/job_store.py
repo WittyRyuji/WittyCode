@@ -78,8 +78,9 @@ def encode(value: object) -> str:
     """Create a canonical JSON value for comparison with a committed record."""
 
     try:
-        return json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False,
-                          separators=(",", ":"))
+        return json.dumps(
+            value, ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(",", ":")
+        )
     except (TypeError, ValueError) as error:
         raise DomainError(400, "Expected finite JSON data") from error
 
@@ -130,8 +131,9 @@ class WorkPolicy(Protocol):
         """Generate proposed task facts without running a task."""
         ...
 
-    def estimate(self, task: Mapping[str, Any], previous: Mapping[str, Any] | None,
-                 used: Mapping[str, int]) -> Mapping[str, int]:
+    def estimate(
+        self, task: Mapping[str, Any], previous: Mapping[str, Any] | None, used: Mapping[str, int]
+    ) -> Mapping[str, int]:
         """Estimate remaining work without changing the authorization."""
         ...
 
@@ -220,12 +222,19 @@ def task_of(db: sqlite3.Connection, owner: str, task_id: str) -> sqlite3.Row:
 def task_view(row: sqlite3.Row) -> dict[str, Any]:
     """Expose stable task facts, leaving internal generations out of the public data."""
 
-    return {**json.loads(row["specification"]), "task_id": row["id"], "plan_id": row["plan"],
-            "state": row["state"], "professor_id": row["professor"], "session_id": row["session"]}
+    return {
+        **json.loads(row["specification"]),
+        "task_id": row["id"],
+        "plan_id": row["plan"],
+        "state": row["state"],
+        "professor_id": row["professor"],
+        "session_id": row["session"],
+    }
 
 
 def dispatch_of(db: sqlite3.Connection, ticket: Ticket) -> sqlite3.Row | None:
     """Read an exact delivery record without substituting the current batch."""
 
-    return db.execute("SELECT * FROM dispatch WHERE task=? AND generation=?",
-                      (ticket.task, ticket.generation)).fetchone()
+    return db.execute(
+        "SELECT * FROM dispatch WHERE task=? AND generation=?", (ticket.task, ticket.generation)
+    ).fetchone()

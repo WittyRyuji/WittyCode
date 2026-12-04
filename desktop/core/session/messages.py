@@ -106,5 +106,6 @@ def restored_draft(
     """Prepend returned attachments in message order and combine text in that same order."""
 
     return "\n\n".join(text for text, _ in items if text), [
-        *(attachment for _, attachments in items for attachment in attachments), *current,
+        *(attachment for _, attachments in items for attachment in attachments),
+        *current,
     ]

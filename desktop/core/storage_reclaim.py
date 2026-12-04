@@ -56,7 +56,8 @@ _DUMP_PATH = re.compile(
     rf"\A(?P<sid>[A-Za-z0-9]{{{session_archive.SID_LEN}}})/"
     rf"(?P<backend>[a-z0-9][a-z0-9_-]{{0,31}})/"
     rf"(?P<iid>[A-Za-z0-9]{{{session_archive.IID_LEN}}})/"
-    rf"dumps/(?P<file>g(?P<gen>\d{{6,}})\.jsonl\.gz)\Z")
+    rf"dumps/(?P<file>g(?P<gen>\d{{6,}})\.jsonl\.gz)\Z"
+)
 """A ledger path that can only be a committed snapshot; staging names never match."""
 
 
@@ -104,13 +105,22 @@ def _attested(path: Path, sid: str, backend: str, iid: str, gen: int) -> bool:
         header = json.loads(lines[0])
     except ValueError:
         return False
-    return (header.get("format") == session_archive.DUMP_FORMAT
-            and header.get("sid") == sid and header.get("backend") == backend
-            and header.get("iid") == iid and header.get("generation") == gen)
+    return (
+        header.get("format") == session_archive.DUMP_FORMAT
+        and header.get("sid") == sid
+        and header.get("backend") == backend
+        and header.get("iid") == iid
+        and header.get("generation") == gen
+    )
 
 
-def _candidate(tx: storage_meter.MeterTxn, rel: str, entry: dict, match: re.Match,
-               manifests: dict[str, dict | None]) -> _Candidate | None:
+def _candidate(
+    tx: storage_meter.MeterTxn,
+    rel: str,
+    entry: dict,
+    match: re.Match,
+    manifests: dict[str, dict | None],
+) -> _Candidate | None:
     """All eligibility proofs for one ledger path; any doubt returns None — the file stays."""
     root = tx._meter.root
     sid, backend, iid = match["sid"], match["backend"], match["iid"]
@@ -121,7 +131,11 @@ def _candidate(tx: storage_meter.MeterTxn, rel: str, entry: dict, match: re.Matc
     if manifest["latest"] == gen:
         return None  # the live recall head is in use by definition
     record = next((item for item in manifest["generations"] if item["gen"] == gen), None)
-    if record is None or (record["backend"], record["iid"], record["file"]) != (backend, iid, match["file"]):
+    if record is None or (record["backend"], record["iid"], record["file"]) != (
+        backend,
+        iid,
+        match["file"],
+    ):
         return None  # the manifest does not attest this file at this path — cannot attribute
     try:
         path = io.descend(root, sid, backend, iid, "dumps", match["file"])
@@ -132,8 +146,15 @@ def _candidate(tx: storage_meter.MeterTxn, rel: str, entry: dict, match: re.Matc
     if io.sha256_file(path) != record["sha256"] or not _attested(path, sid, backend, iid, gen):
         return None  # not provably the attested snapshot — never delete the uncertain
     at = record.get("at")
-    return _Candidate(rel, sid, gen, path, record["sha256"], entry["bytes"],
-                      float(at) if isinstance(at, (int, float)) else float(gen))
+    return _Candidate(
+        rel,
+        sid,
+        gen,
+        path,
+        record["sha256"],
+        entry["bytes"],
+        float(at) if isinstance(at, (int, float)) else float(gen),
+    )
 
 
 def _eligible(tx: storage_meter.MeterTxn) -> list[_Candidate]:

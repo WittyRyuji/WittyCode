@@ -40,7 +40,9 @@ def make_link(link: Path, target: Path) -> None:
     except OSError:
         pass
     if sys.platform == "win32":
-        done = subprocess.run(["cmd", "/d", "/c", "mklink", "/J", str(link), str(target)], capture_output=True)
+        done = subprocess.run(
+            ["cmd", "/d", "/c", "mklink", "/J", str(link), str(target)], capture_output=True
+        )
         if done.returncode == 0:
             return
     pytest.skip("cannot create a symlink or junction here")
@@ -53,9 +55,14 @@ def bind(archive: SessionArchive, backend="gpt", connection="acp-main", native="
 def test_identity_recovery_round_trip(archive: SessionArchive, root: Path):
     instance = bind(archive, backend="gpt", connection="conn-a", native="native-abc")
     assert archive_mod.resolve_local(root, "conn-a", "native-abc") == {
-        "sid": archive.sid, "backend": "gpt", "iid": instance.iid}
+        "sid": archive.sid,
+        "backend": "gpt",
+        "iid": instance.iid,
+    }
     assert archive_mod.resolve_native(root, archive.sid, "gpt", instance.iid) == {
-        "connection": "conn-a", "native_id": "native-abc"}
+        "connection": "conn-a",
+        "native_id": "native-abc",
+    }
 
     # A temporary disconnect re-enters with the same native id: it is a resume, not a new instance.
     again = bind(archive, backend="gpt", connection="conn-a", native="native-abc")
@@ -215,7 +222,9 @@ def test_a_failed_publish_rolls_back_file_manifest_and_index(archive: SessionArc
     instance = bind(archive)
     e1 = archive.append_event(instance, {"type": "user", "text": "x"})
     prepared = archive.prepare_dump(instance, [e1], evicted=[e1["id"]])
-    monkeypatch.setattr(io, "atomic_write_text", lambda *a, **k: (_ for _ in ()).throw(OSError("disk full")))
+    monkeypatch.setattr(
+        io, "atomic_write_text", lambda *a, **k: (_ for _ in ()).throw(OSError("disk full"))
+    )
     with pytest.raises(OSError):
         archive.publish(prepared, {"text": "summary"})
     assert archive.latest() == (None, None)
@@ -285,6 +294,7 @@ def test_unfinished_rebuild_is_retried_without_publishing_partial_rows(
     index = root / "index.sqlite"
     index.unlink()
     with monkeypatch.context() as patch:
+
         def fail(*args: object) -> None:
             """Interrupt recovery after the identity rows have been staged."""
 
@@ -295,7 +305,10 @@ def test_unfinished_rebuild_is_retried_without_publishing_partial_rows(
             archive_mod.resolve_local(root, instance.connection, instance.native_id)
         with sqlite3.connect(index) as connection:
             assert connection.execute("SELECT COUNT(*) FROM identities").fetchone() == (0,)
-    assert archive_mod.resolve_local(root, instance.connection, instance.native_id)["sid"] == archive.sid
+    assert (
+        archive_mod.resolve_local(root, instance.connection, instance.native_id)["sid"]
+        == archive.sid
+    )
     assert archive.locate(event["id"])["pos"] == 1
     assert archive.events(instance) == [event]
 
@@ -354,10 +367,16 @@ def test_concurrent_claims_and_appends_stay_unique(root: Path):
 
 def test_turn_budget_survives_switches_and_reopen(archive: SessionArchive, root: Path):
     bind(archive, backend="gpt", connection="conn-a", native="n-1")
-    archive.save_budget({"turn": "turn-1", "ranges": [{"record": "e-x", "generation": 1}], "tokens": 120})
+    archive.save_budget(
+        {"turn": "turn-1", "ranges": [{"record": "e-x", "generation": 1}], "tokens": 120}
+    )
     bind(archive, backend="devin", connection="conn-b", native="n-2")
     reopened = SessionArchive.open(root, archive.sid)
-    assert reopened.budget() == {"turn": "turn-1", "ranges": [{"record": "e-x", "generation": 1}], "tokens": 120}
+    assert reopened.budget() == {
+        "turn": "turn-1",
+        "ranges": [{"record": "e-x", "generation": 1}],
+        "tokens": 120,
+    }
     with pytest.raises(ArchiveError):
         archive.save_budget({"turn": "", "ranges": [], "tokens": 0})
 
@@ -382,7 +401,9 @@ def test_another_sessions_handle_cannot_publish_or_abort_here(archive: SessionAr
     assert not handle.staging.exists()
 
 
-def test_a_handle_issued_by_another_archive_object_of_the_same_sid_is_not_ours(archive: SessionArchive, root: Path):
+def test_a_handle_issued_by_another_archive_object_of_the_same_sid_is_not_ours(
+    archive: SessionArchive, root: Path
+):
     instance = bind(archive)
     e1 = archive.append_event(instance, {"type": "user", "text": "x"})
     handle = archive.prepare_dump(instance, [e1], evicted=[e1["id"]])
@@ -396,7 +417,9 @@ def test_a_handle_issued_by_another_archive_object_of_the_same_sid_is_not_ours(a
     assert archive.latest() == (1, None)
 
 
-def test_only_one_of_two_parallel_stages_publishes_and_the_loser_harms_nothing(archive: SessionArchive):
+def test_only_one_of_two_parallel_stages_publishes_and_the_loser_harms_nothing(
+    archive: SessionArchive,
+):
     instance = bind(archive)
     e1 = archive.append_event(instance, {"type": "user", "text": "x"})
     first = archive.prepare_dump(instance, [e1], evicted=[e1["id"]])
@@ -411,7 +434,9 @@ def test_only_one_of_two_parallel_stages_publishes_and_the_loser_harms_nothing(a
     assert not second.staging.exists()
     committed = archive.dir / "gpt" / instance.iid / "dumps" / "g000001.jsonl.gz"
     assert committed.is_file()
-    assert archive_mod.read_generation(archive.root, archive.sid, 1)["summary"] == {"text": "winner"}
+    assert archive_mod.read_generation(archive.root, archive.sid, 1)["summary"] == {
+        "text": "winner"
+    }
 
 
 def test_an_ended_handle_cannot_be_used_again(archive: SessionArchive):

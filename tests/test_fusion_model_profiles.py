@@ -1,4 +1,5 @@
 """Fusion's score/cost catalog and event-driven leaderboard refresh, with no external requests."""
+
 from __future__ import annotations
 
 import asyncio
@@ -56,9 +57,18 @@ def seed(root: Path, models: dict) -> None:
     path.write_text(json.dumps({"models": models}), encoding="utf-8")
 
 
-def old_row(model: str, effort: str, score: float, cost: float | None, confidence: str = "exact") -> dict:
-    return {"model": model, "effort": effort, "score": score, "taskCostUSD": cost, "confidence": confidence,
-            "timeMinutes": 12.0, "fetchedAt": 1_760_000_000.0}
+def old_row(
+    model: str, effort: str, score: float, cost: float | None, confidence: str = "exact"
+) -> dict:
+    return {
+        "model": model,
+        "effort": effort,
+        "score": score,
+        "taskCostUSD": cost,
+        "confidence": confidence,
+        "timeMinutes": 12.0,
+        "fetchedAt": 1_760_000_000.0,
+    }
 
 
 def seed_hash(root: Path, model: str, effort: str, row: dict) -> Path:
@@ -82,10 +92,15 @@ def test_stored_catalog_contains_only_two_metrics_per_exact_model_id(tmp_path):
 
 def test_old_per_effort_catalog_collapses_without_inventing_scores_or_mixing_costs(tmp_path):
     fallback, measured_twenty, max_ref = "devin:unlisted", "api:demo:measured", "chatgpt:reference"
-    seed(tmp_path, {SOL: {"high": old_row(SOL, "high", 48, 0.50), "max": old_row(SOL, "max", 51.5, 1.75)},
-                    fallback: {"high": old_row(fallback, "high", 20, None, "fallback")},
-                    measured_twenty: {"high": old_row(measured_twenty, "high", 20, 0.5)},
-                    max_ref: {"high": old_row(max_ref, "high", 64, 0.5, "max_reference")}})
+    seed(
+        tmp_path,
+        {
+            SOL: {"high": old_row(SOL, "high", 48, 0.50), "max": old_row(SOL, "max", 51.5, 1.75)},
+            fallback: {"high": old_row(fallback, "high", 20, None, "fallback")},
+            measured_twenty: {"high": old_row(measured_twenty, "high", 20, 0.5)},
+            max_ref: {"high": old_row(max_ref, "high", 64, 0.5, "max_reference")},
+        },
+    )
     before = catalog_path(tmp_path).read_bytes()
     assert profiles.load(tmp_path, SOL) == MEASURED
     assert catalog_path(tmp_path).read_bytes() == before
@@ -94,8 +109,12 @@ def test_old_per_effort_catalog_collapses_without_inventing_scores_or_mixing_cos
         raise OSError("offline")
 
     profiles.refresh(tmp_path, [], offline)
-    assert catalog_at(tmp_path) == {SOL: MEASURED, fallback: UNKNOWN, measured_twenty: {"score": 20, "cost": 0.5},
-                                    max_ref: {"score": 64, "cost": None}}
+    assert catalog_at(tmp_path) == {
+        SOL: MEASURED,
+        fallback: UNKNOWN,
+        measured_twenty: {"score": 20, "cost": 0.5},
+        max_ref: {"score": 64, "cost": None},
+    }
 
 
 def test_hashed_records_are_imported_without_removing_them(tmp_path):
@@ -110,20 +129,33 @@ def test_hashed_records_are_imported_without_removing_them(tmp_path):
     assert all(path.read_bytes() == content for path, content in before.items())
 
 
-def test_new_and_missing_references_can_be_refreshed_without_overwriting_known_values_with_a_miss(tmp_path):
+def test_new_and_missing_references_can_be_refreshed_without_overwriting_known_values_with_a_miss(
+    tmp_path,
+):
     assert profiles.ensure(tmp_path, MODEL, lambda _: None) == UNKNOWN
     assert profiles.ensure(tmp_path, MODEL, lambda _: MEASURED) == MEASURED
-    profiles.refresh(tmp_path, [OTHER_MODEL, MODEL], lambda model: {"score": None, "cost": 0.5} if model == OTHER_MODEL else None)
+    profiles.refresh(
+        tmp_path,
+        [OTHER_MODEL, MODEL],
+        lambda model: {"score": None, "cost": 0.5} if model == OTHER_MODEL else None,
+    )
     assert catalog_at(tmp_path) == {MODEL: MEASURED, OTHER_MODEL: {"score": None, "cost": 0.5}}
-    profiles.refresh(tmp_path, [], lambda model: {"score": 62, "cost": None} if model == MODEL else None)
-    assert profiles.load(tmp_path, MODEL) == {"score": 62, "cost": None}  # Don't attach an older reference's cost.
+    profiles.refresh(
+        tmp_path, [], lambda model: {"score": 62, "cost": None} if model == MODEL else None
+    )
+    assert profiles.load(tmp_path, MODEL) == {
+        "score": 62,
+        "cost": None,
+    }  # Don't attach an older reference's cost.
 
 
 def test_corruption_is_a_cache_miss_and_nonfinite_values_are_not_written(tmp_path):
     seed(tmp_path, {})
     catalog_path(tmp_path).write_text("{bad", encoding="utf-8")
     assert profiles.load(tmp_path, MODEL) is None
-    assert profiles.ensure(tmp_path, MODEL, lambda _: {"score": float("nan"), "cost": -1}) == UNKNOWN
+    assert (
+        profiles.ensure(tmp_path, MODEL, lambda _: {"score": float("nan"), "cost": -1}) == UNKNOWN
+    )
     assert catalog_at(tmp_path) == {MODEL: UNKNOWN}
     with pytest.raises(ValueError):
         profiles.load(tmp_path, "")
@@ -153,7 +185,10 @@ def test_concurrent_reads_of_one_model_share_the_fetch(tmp_path):
         return MEASURED
 
     with ThreadPoolExecutor(max_workers=8) as pool:
-        assert list(pool.map(lambda _: profiles.ensure(tmp_path, MODEL, fetch), range(8))) == [MEASURED] * 8
+        assert (
+            list(pool.map(lambda _: profiles.ensure(tmp_path, MODEL, fetch), range(8)))
+            == [MEASURED] * 8
+        )
     assert hits == [MODEL]
 
 
@@ -184,19 +219,28 @@ assert profiles.ensure(root, model, fetch)["score"] == 42
 """
 
     def run(pair):
-        return subprocess.run([sys.executable, "-c", worker, str(tmp_path), *pair], capture_output=True, text=True, timeout=30)
+        return subprocess.run(
+            [sys.executable, "-c", worker, str(tmp_path), *pair],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         for completed in pool.map(run, [("first", "second"), ("second", "first")]):
             assert completed.returncode == 0, completed.stderr
-    assert catalog_at(tmp_path) == {name: {"score": 42, "cost": 0.5} for name in ("first", "second")}
+    assert catalog_at(tmp_path) == {
+        name: {"score": 42, "cost": 0.5} for name in ("first", "second")
+    }
 
 
 def test_team_snapshot_reads_one_reference_for_different_efforts(tmp_path):
     seed(tmp_path, {MODEL: MEASURED, OTHER_MODEL: UNKNOWN})
     path = catalog_path(tmp_path)
     before = path.read_bytes()
-    snapshot = profiles.team_snapshot(tmp_path, {"main": (MODEL, "high"), "worker": (MODEL, "low"), "light": (OTHER_MODEL, "")})
+    snapshot = profiles.team_snapshot(
+        tmp_path, {"main": (MODEL, "high"), "worker": (MODEL, "low"), "light": (OTHER_MODEL, "")}
+    )
     assert snapshot.count("capability 51.5, task cost $1.75 per benchmark task") == 2
     assert "not a measurement at the seat's effort or a billing quote" in snapshot
     assert "capability unknown, task cost unknown" in snapshot
@@ -205,7 +249,9 @@ def test_team_snapshot_reads_one_reference_for_different_efforts(tmp_path):
 
 def test_benchmark_parser_and_reference_selection():
     rows = aa_catalog.parse(LEADERBOARD)
-    assert aa_catalog.offer(rows, SOL) == MEASURED  # Use the scored Max row, even if a lower tier happened to score higher.
+    assert (
+        aa_catalog.offer(rows, SOL) == MEASURED
+    )  # Use the scored Max row, even if a lower tier happened to score higher.
     assert aa_catalog.offer(rows, "devin:gpt-6-luna-high") == {"score": 54.2, "cost": 2.30}
     assert aa_catalog.offer(rows, "api:demo:custom:Claude Demo 5.2") == {"score": 65, "cost": 26.54}
     assert aa_catalog.offer(rows, "devin:grok-demo-xhigh") == {"score": 42, "cost": None}
@@ -246,21 +292,33 @@ class FakeResponse:
 
 
 SWE = "devin:swe-2-1-medium"
-COGNITION = {"harness": {"SWE-2.1": "Devin CLI"}, "data": {"SWE-2.1": {
-    "medium": {"main": {"new_score": 0.261, "cost": 0.77}},
-    "max": {"main": {"new_score": 0.413, "cost": 4.44}},
-}}}
+COGNITION = {
+    "harness": {"SWE-2.1": "Devin CLI"},
+    "data": {
+        "SWE-2.1": {
+            "medium": {"main": {"new_score": 0.261, "cost": 0.77}},
+            "max": {"main": {"new_score": 0.413, "cost": 4.44}},
+        }
+    },
+}
 
 
 def test_cognition_mapping_is_exact_and_does_not_infer_effort_from_model_id():
     for model in ("devin:swe-2-1", SWE, "devin:swe-2-1-max"):
         assert cognition_benchmark.matches(model)
-    for model in ("devin:swe-2-high", "devin:swe-2-1-ultrafast", "api:demo:swe-2-1-medium", "devin:swe-2-10-medium"):
+    for model in (
+        "devin:swe-2-high",
+        "devin:swe-2-1-ultrafast",
+        "api:demo:swe-2-1-medium",
+        "devin:swe-2-10-medium",
+    ):
         assert not cognition_benchmark.matches(model)
-    invalid = {"medium": {"main": {"new_score": True, "cost": 1}},
-               "high": {"main": {"new_score": 41.3, "cost": 1}},
-               "low": {"main": {"new_score": 0.1}},
-               "xhigh": {"main": {"new_score": 0.3, "cost": float("inf")}}}
+    invalid = {
+        "medium": {"main": {"new_score": True, "cost": 1}},
+        "high": {"main": {"new_score": 41.3, "cost": 1}},
+        "low": {"main": {"new_score": 0.1}},
+        "xhigh": {"main": {"new_score": 0.3, "cost": float("inf")}},
+    }
     payload = {**COGNITION, "data": {"SWE-2.1": {**COGNITION["data"]["SWE-2.1"], **invalid}}}
     assert cognition_benchmark.parse(payload) == {"max": {"new_score": 0.413, "cost": 4.44}}
     assert not cognition_benchmark.parse({**payload, "harness": {"SWE-2.1": "Other"}})
@@ -278,7 +336,11 @@ def test_frontiercode_download_is_bounded_and_not_redirected(monkeypatch):
     assert requested == [(cognition_benchmark.URL, 10)]
     handler = cognition_benchmark._NoRedirect()
     assert handler.redirect_request(None, None, 302, "", {}, "https://other.example/x") is None
-    monkeypatch.setattr(cognition_benchmark, "_urlopen", lambda *a, **k: FakeResponse(b"x" * (cognition_benchmark.MAX_BYTES + 1)))
+    monkeypatch.setattr(
+        cognition_benchmark,
+        "_urlopen",
+        lambda *a, **k: FakeResponse(b"x" * (cognition_benchmark.MAX_BYTES + 1)),
+    )
     with pytest.raises(ValueError, match="larger than expected"):
         cognition_benchmark.download()
 
@@ -305,7 +367,9 @@ def test_frontiercode_is_read_only_at_plan_time_and_separate_from_rankings(tmp_p
         assert not downloads
         profiles.refresh_frontiercode(root, [SWE, "devin:swe-2-1-max"])
         assert downloads == [cognition_benchmark.URL]
-        profiles.refresh_frontiercode(root, [SWE])  # An offline refresh must not erase the verified result.
+        profiles.refresh_frontiercode(
+            root, [SWE]
+        )  # An offline refresh must not erase the verified result.
         advisory = catalog_path(root).with_name(profiles.FRONTIERCODE_FILE)
         stored = advisory.read_bytes()
         policy = Policy(MODEL, (MODEL, SWE), MODEL, 0, reasoning={f"worker:{SWE}": "max"})
@@ -313,7 +377,9 @@ def test_frontiercode_is_read_only_at_plan_time_and_separate_from_rankings(tmp_p
             model_info=lambda model: SimpleNamespace(efforts=("medium", "max")), profile_root=root
         )
         parent = SimpleNamespace(manager=manager)
-        fusion = SimpleNamespace(registry=FusionRegistry(tmp_path, policy), unit_enabled=True, parent=parent)
+        fusion = SimpleNamespace(
+            registry=FusionRegistry(tmp_path, policy), unit_enabled=True, parent=parent
+        )
         fusion.reasoning_for = FusionRuntime.reasoning_for.__get__(fusion)
         ctl = SimpleNamespace(_fusion=fusion, manager=manager)
         ctl._frontiercode_reference = HarnessSession._frontiercode_reference.__get__(ctl)
@@ -322,7 +388,9 @@ def test_frontiercode_is_read_only_at_plan_time_and_separate_from_rankings(tmp_p
         assert f"L2: {SWE} @ max — 41.3%, $4.44" in plan and "26.1%" not in plan
         assert "not used for automatic ranking" in plan and cognition_benchmark.URL in plan
         for effort, expected in (("medium", "26.1%, $0.77"), (None, None), ("high", None)):
-            fusion.registry.policy = Policy(MODEL, (SWE,), MODEL, 0, reasoning={f"worker:{SWE}": effort} if effort else {})
+            fusion.registry.policy = Policy(
+                MODEL, (SWE,), MODEL, 0, reasoning={f"worker:{SWE}": effort} if effort else {}
+            )
             plan = await HarnessSession._team_snapshot(ctl)
             if expected:
                 assert expected in plan
@@ -335,7 +403,9 @@ def test_frontiercode_is_read_only_at_plan_time_and_separate_from_rankings(tmp_p
     asyncio.run(go())
 
 
-def test_startup_refreshes_frontiercode_without_polluting_artificial_analysis(tmp_path, monkeypatch):
+def test_startup_refreshes_frontiercode_without_polluting_artificial_analysis(
+    tmp_path, monkeypatch
+):
     async def go():
         root = default_settings_path().parent
         downloads = []
@@ -349,7 +419,9 @@ def test_startup_refreshes_frontiercode_without_polluting_artificial_analysis(tm
         core._profiles_source = aa_catalog.source(loader=lambda: LEADERBOARD)
         try:
             await core.call("app.init")
-            await until(lambda: "41.3%" in profiles.frontiercode_snapshot(root, [("L2", SWE, "max")]))
+            await until(
+                lambda: "41.3%" in profiles.frontiercode_snapshot(root, [("L2", SWE, "max")])
+            )
             assert profiles.load(root, SWE) == UNKNOWN
             await core.call("app.init")
             await asyncio.gather(*list(core._tasks))
@@ -373,18 +445,27 @@ def test_download_only_ever_asks_artificial_analysis():
     with pytest.raises(ValueError):
         aa_catalog.download("https://example.com/private.json", opener=opener)
     with pytest.raises(ValueError):
-        aa_catalog.download(opener=lambda r, timeout: FakeResponse(b"x" * (aa_catalog.MAX_BYTES + 1)))
+        aa_catalog.download(
+            opener=lambda r, timeout: FakeResponse(b"x" * (aa_catalog.MAX_BYTES + 1))
+        )
     assert asked == [(aa_catalog.URL, aa_catalog.TIMEOUT_SECONDS)]
 
 
 def test_the_default_opener_cannot_be_redirected_off_the_host(monkeypatch):
-    monkeypatch.setattr(aa_catalog, "_urlopen", lambda request, timeout: FakeResponse(b"<html></html>"))
+    monkeypatch.setattr(
+        aa_catalog, "_urlopen", lambda request, timeout: FakeResponse(b"<html></html>")
+    )
     assert aa_catalog.download() == "<html></html>"
     handler = aa_catalog._SameHostRedirect()
     req = urllib.request.Request(aa_catalog.URL)
-    assert handler.redirect_request(req, None, 302, "", {}, "https://artificialanalysis.ai/other") is not None
+    assert (
+        handler.redirect_request(req, None, 302, "", {}, "https://artificialanalysis.ai/other")
+        is not None
+    )
     assert handler.redirect_request(req, None, 302, "", {}, "https://other.example/x") is None
-    assert handler.redirect_request(req, None, 302, "", {}, "http://artificialanalysis.ai/x") is None
+    assert (
+        handler.redirect_request(req, None, 302, "", {}, "http://artificialanalysis.ai/x") is None
+    )
 
 
 def test_batch_uses_one_public_page_for_all_models(tmp_path):
@@ -394,10 +475,15 @@ def test_batch_uses_one_public_page_for_all_models(tmp_path):
         downloads.append(1)
         return LEADERBOARD
 
-    profiles.refresh(tmp_path, [SOL, "devin:gpt-6-luna-high", "devin:unlisted"], aa_catalog.source(loader=loader))
+    profiles.refresh(
+        tmp_path, [SOL, "devin:gpt-6-luna-high", "devin:unlisted"], aa_catalog.source(loader=loader)
+    )
     assert downloads == [1]
-    assert catalog_at(tmp_path) == {SOL: MEASURED, "devin:gpt-6-luna-high": {"score": 54.2, "cost": 2.30},
-                                   "devin:unlisted": UNKNOWN}
+    assert catalog_at(tmp_path) == {
+        SOL: MEASURED,
+        "devin:gpt-6-luna-high": {"score": 54.2, "cost": 2.30},
+        "devin:unlisted": UNKNOWN,
+    }
 
 
 def test_a_failed_download_is_not_retried_until_a_new_batch(tmp_path):
@@ -417,19 +503,32 @@ def test_a_failed_download_is_not_retried_until_a_new_batch(tmp_path):
     assert profiles.load(tmp_path, SOL) == MEASURED
 
 
-def test_startup_upgrades_old_estimates_and_uses_api_native_id_without_editing_provider_settings(tmp_path):
+def test_startup_upgrades_old_estimates_and_uses_api_native_id_without_editing_provider_settings(
+    tmp_path,
+):
     async def go():
         root = default_settings_path().parent
         custom = "api:demo:custom:My Favorite"
         unlisted = "devin:unlisted"
-        seed(root, {model: {"high": old_row(model, "high", 20, None, "fallback")} for model in (custom, unlisted)})
+        seed(
+            root,
+            {
+                model: {"high": old_row(model, "high", 20, None, "fallback")}
+                for model in (custom, unlisted)
+            },
+        )
         provider_config = root / "models.json"
         provider_config.write_text('{"customModels": []}\n', encoding="utf-8")
         before = provider_config.read_bytes()
-        providers = SimpleNamespace(list=lambda: [], api_models=lambda: [SimpleNamespace(id=custom, native="deepseek-flash")])
+        providers = SimpleNamespace(
+            list=lambda: [],
+            api_models=lambda: [SimpleNamespace(id=custom, native="deepseek-flash")],
+        )
         # Only the profile lookup needs the provider for this test; the engine does not need an actual connection.
         settings = AppSettings(default_model=custom, fusion_main=SOL)
-        core, _, _, _, _ = make_core(tmp_path, projects=False, plan=False, providers=providers, settings=settings)
+        core, _, _, _, _ = make_core(
+            tmp_path, projects=False, plan=False, providers=providers, settings=settings
+        )
         core._profiles_source = aa_catalog.source(loader=lambda: LEADERBOARD)
         deepseek = {"score": 32, "cost": 0.60}
         try:
@@ -439,6 +538,7 @@ def test_startup_upgrades_old_estimates_and_uses_api_native_id_without_editing_p
             assert provider_config.read_bytes() == before
         finally:
             await core.shutdown()
+
     asyncio.run(go())
 
 
@@ -464,20 +564,31 @@ def test_startup_checks_available_models_once_and_using_them_does_not_lookup_aga
             await core.call("session.new", {"projectId": str(tmp_path / "proj")})
             await core.call("session.choose", {"field": "model", "value": OTHER_MODEL})
             await core.call("settings.set", {"key": "fusionMain", "value": OTHER_MODEL})
-            await core.call("settings.set", {"key": "fusionReasoning", "value": {"main:" + OTHER_MODEL: "low"}})
+            await core.call(
+                "settings.set", {"key": "fusionReasoning", "value": {"main:" + OTHER_MODEL: "low"}}
+            )
             await asyncio.gather(*list(core._tasks))
             assert asked == startup_calls
         finally:
             await core.shutdown()
+
     asyncio.run(go())
 
 
-def test_adding_models_gets_one_fresh_batch_without_blocking_the_provider_save(tmp_path, monkeypatch):
+def test_adding_models_gets_one_fresh_batch_without_blocking_the_provider_save(
+    tmp_path, monkeypatch
+):
     async def go():
         root = default_settings_path().parent
         store = ProviderStore(root / "models.json", sidecar=root / "providers.json")
-        draft = {"id": "demo", "name": "Demo", "kind": "openai", "baseUrl": "https://example.invalid/v1",
-                 "keyMode": "none", "models": [{"id": "gpt-6.1-sol", "displayName": "Custom Sol"}]}
+        draft = {
+            "id": "demo",
+            "name": "Demo",
+            "kind": "openai",
+            "baseUrl": "https://example.invalid/v1",
+            "keyMode": "none",
+            "models": [{"id": "gpt-6.1-sol", "displayName": "Custom Sol"}],
+        }
         store.save(draft)
         saved_id = store.api_models()[0].id
         seed(root, {saved_id: UNKNOWN})
@@ -503,15 +614,22 @@ def test_adding_models_gets_one_fresh_batch_without_blocking_the_provider_save(t
             await until(lambda: len(events.of("models")) >= 2)
             assert len(threads) == 1
 
-            rows = [*draft["models"], {"id": "gpt-6-luna", "displayName": "Custom Luna"},
-                    {"id": "grok-demo", "displayName": "Custom Grok"}]
-            saved = await asyncio.wait_for(core.call("providers.save", {"draft": {**draft, "models": rows}}), 10)
+            rows = [
+                *draft["models"],
+                {"id": "gpt-6-luna", "displayName": "Custom Luna"},
+                {"id": "grok-demo", "displayName": "Custom Grok"},
+            ]
+            saved = await asyncio.wait_for(
+                core.call("providers.save", {"draft": {**draft, "models": rows}}), 10
+            )
             assert len(saved["models"]) == 3
             await until(lambda: len(threads) >= 2)
             ids = {spec.native: spec.id for spec in store.api_models()}
             assert profiles.load(root, ids["gpt-6-luna"]) is None
             gate.set()
-            await until(lambda: profiles.load(root, ids["gpt-6-luna"]) == {"score": 54.2, "cost": 2.30})
+            await until(
+                lambda: profiles.load(root, ids["gpt-6-luna"]) == {"score": 54.2, "cost": 2.30}
+            )
             assert profiles.load(root, ids["grok-demo"]) == {"score": 42, "cost": None}
             assert profiles.load(root, saved_id) == MEASURED
             assert len(threads) == 2 and threading.get_ident() not in threads
@@ -519,10 +637,14 @@ def test_adding_models_gets_one_fresh_batch_without_blocking_the_provider_save(t
             # A new native model can reuse the old display-based page ID, but not its score.
             rows[0] = {**rows[0], "id": "unlisted-model"}
             await core.call("providers.save", {"draft": {**draft, "models": rows}})
-            assert next(spec.id for spec in store.api_models() if spec.native == "unlisted-model") == saved_id
+            assert (
+                next(spec.id for spec in store.api_models() if spec.native == "unlisted-model")
+                == saved_id
+            )
             await until(lambda: profiles.load(root, saved_id) == UNKNOWN)
             assert len(threads) == 3
         finally:
             gate.set()
             await core.shutdown()
+
     asyncio.run(go())

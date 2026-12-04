@@ -75,17 +75,24 @@ def test_a_switch_to_native_devin_and_back_keeps_one_logical_archive(tmp_path):
         conv = core._by_cid[cid]
         gpt_first = conv.controller
         sid = gpt_first.saved.origin[ARCHIVE_ORIGIN]
-        assert sid and gpt_first._archive_binding is not None and gpt_first._archive_binding.archive.sid == sid
+        assert (
+            sid
+            and gpt_first._archive_binding is not None
+            and gpt_first._archive_binding.archive.sid == sid
+        )
 
         await core._switch_engine(conv, "devin:swe-2-high")
         devin = conv.controller
         assert devin is not gpt_first and devin.engine == "devin"
-        assert devin._archive_sid == sid and devin._archive.sid == sid, "the same sid follows into the Devin segment"
+        assert devin._archive_sid == sid and devin._archive.sid == sid, (
+            "the same sid follows into the Devin segment"
+        )
         manifest = manifest_of(tmp_path, sid)
         (devin_identity,) = [item for item in manifest["identities"] if item["backend"] == "devin"]
-        assert (devin_identity["connection"], devin_identity["native"]) == ("devin", devin.session_id), (
-            "the Devin segment binds the native id its endpoint actually returned"
-        )
+        assert (devin_identity["connection"], devin_identity["native"]) == (
+            "devin",
+            devin.session_id,
+        ), "the Devin segment binds the native id its endpoint actually returned"
 
         # A reopened native controller has only the native id, not its in-memory archive binding.
         devin._archive = None
@@ -94,8 +101,13 @@ def test_a_switch_to_native_devin_and_back_keeps_one_logical_archive(tmp_path):
         await core._switch_engine(conv, "chatgpt:gpt-6-luna")
         gpt_second = conv.controller
         assert gpt_second is not gpt_first and gpt_second.engine == "chatgpt"
-        assert gpt_second.saved.origin[ARCHIVE_ORIGIN] == sid, "the restored binding lands in the checkpointed origin"
-        assert gpt_second._archive_binding is not None and gpt_second._archive_binding.archive.sid == sid
+        assert gpt_second.saved.origin[ARCHIVE_ORIGIN] == sid, (
+            "the restored binding lands in the checkpointed origin"
+        )
+        assert (
+            gpt_second._archive_binding is not None
+            and gpt_second._archive_binding.archive.sid == sid
+        )
         assert not gpt_second._archive_pending
         assert gpt_second._outputs.root == archive_root(tmp_path) / sid / "output", (
             "one output store per logical session"
@@ -108,8 +120,12 @@ def test_a_switch_to_native_devin_and_back_keeps_one_logical_archive(tmp_path):
         )
         natives = {(item["backend"], item["native"]) for item in manifest["identities"]}
         assert natives == {
-            ("gpt", gpt_first.session_id), ("devin", devin.session_id), ("gpt", gpt_second.session_id)
-        }, "each segment binds its own native id; the new GPT session is a new iid, not a grafted old one"
+            ("gpt", gpt_first.session_id),
+            ("devin", devin.session_id),
+            ("gpt", gpt_second.session_id),
+        }, (
+            "each segment binds its own native id; the new GPT session is a new iid, not a grafted old one"
+        )
         await core.shutdown()
 
     run(scenario())
@@ -161,11 +177,15 @@ def test_closing_during_native_archive_lookup_cannot_open_a_replacement(
 def test_a_failed_switch_checkpoint_never_enters_the_archive(tmp_path):
     """``history.save`` failing rolls the switch back: the GPT controller stays the conversation's, and the
     archive's timeline and current never point at a Devin segment that never took over."""
+
     async def scenario() -> None:
         harness = make_devin(tmp_path)
         core, plan, events, _, _ = await ready_core(tmp_path, devin_engine=harness.engine)
         harness.engine.settings = core.settings
-        plan.script(say("the answer", used=usage(1000, 100)), say("SUMMARY OF THE EARLIER PART", used=usage(900, 40)))
+        plan.script(
+            say("the answer", used=usage(1000, 100)),
+            say("SUMMARY OF THE EARLIER PART", used=usage(900, 40)),
+        )
         cid = await new_session(core, events, tmp_path / "proj")
         await say_and_wait(core, events, cid, "hello")
 
@@ -182,8 +202,12 @@ def test_a_failed_switch_checkpoint_never_enters_the_archive(tmp_path):
 
         assert conv.controller is gpt_first and conv.controller._archive_binding.archive.sid == sid
         manifest = manifest_of(tmp_path, sid)
-        assert all(item["backend"] != "devin" for item in manifest["identities"]), "no devin identity was grafted"
-        assert all(entry["backend"] != "devin" for entry in manifest["timeline"]), "no devin entry was recorded"
+        assert all(item["backend"] != "devin" for item in manifest["identities"]), (
+            "no devin identity was grafted"
+        )
+        assert all(entry["backend"] != "devin" for entry in manifest["timeline"]), (
+            "no devin entry was recorded"
+        )
         assert manifest["current"]["backend"] == "gpt", "current still names the live GPT segment"
         await core.shutdown()
 

@@ -86,10 +86,20 @@ def model_entries(options: Any) -> list[tuple[str, str, bool]]:
     """``(id, name, supports images)`` of the ``model`` select, fusion pairings left out, in the account's order."""
     entries = []
     for item in (option_of(options, "model") or {}).get("options") or ():
-        if not isinstance(item, Mapping) or not _text(item.get("value")) or item["value"].startswith(FUSION_PREFIX):
+        if (
+            not isinstance(item, Mapping)
+            or not _text(item.get("value"))
+            or item["value"].startswith(FUSION_PREFIX)
+        ):
             continue
         meta = item.get("_meta") if isinstance(item.get("_meta"), Mapping) else {}
-        entries.append((item["value"], _text(item.get("name")) or item["value"], meta.get(SUPPORTS_IMAGES) is not False))
+        entries.append(
+            (
+                item["value"],
+                _text(item.get("name")) or item["value"],
+                meta.get(SUPPORTS_IMAGES) is not False,
+            )
+        )
     return entries
 
 
@@ -100,12 +110,18 @@ class FamilyInfo:
     family_label: str = ""
 
 
-def _trusted_family_label(family: Mapping[str, Any], variants: list[Mapping[str, Any]], slug: str) -> str:
+def _trusted_family_label(
+    family: Mapping[str, Any], variants: list[Mapping[str, Any]], slug: str
+) -> str:
     """A CLI family name only when the listing shows it is more than one variant's label copied upward."""
     label = _text(family.get("family_label"))
     if not label:
         return ""
-    distinct_label = any(_text(variant.get("label")).casefold() != label.casefold() for variant in variants if _text(variant.get("label")))
+    distinct_label = any(
+        _text(variant.get("label")).casefold() != label.casefold()
+        for variant in variants
+        if _text(variant.get("label"))
+    )
     distinct_variant = bool(slug) and any(variant["model_uid"] != slug for variant in variants)
     return label if distinct_label or distinct_variant else ""
 
@@ -118,7 +134,8 @@ def cli_info(listing: Any) -> dict[str, FamilyInfo]:
         if not isinstance(family, Mapping):
             continue
         variants = [
-            variant for variant in family.get("variants") or ()
+            variant
+            for variant in family.get("variants") or ()
             if isinstance(variant, Mapping) and _text(variant.get("model_uid"))
         ]
         slug = _text(family.get("slug"))
@@ -127,7 +144,11 @@ def cli_info(listing: Any) -> dict[str, FamilyInfo]:
         tiers = []
         for variant in variants:
             window = variant.get("max_context_tokens")
-            window = int(window) if isinstance(window, (int, float)) and not isinstance(window, bool) and window > 0 else None
+            window = (
+                int(window)
+                if isinstance(window, (int, float)) and not isinstance(window, bool) and window > 0
+                else None
+            )
             free = variant.get("cost_tier") == "Free"
             info[variant["model_uid"]] = FamilyInfo(window, free, family_label)
             if window:
@@ -154,7 +175,9 @@ def _name_key(text: str) -> str:
     return " ".join(text.casefold().split())
 
 
-def _display_name(model_id: str, name: str, efforts: tuple[str, ...], default: str, family_label: str = "") -> str:
+def _display_name(
+    model_id: str, name: str, efforts: tuple[str, ...], default: str, family_label: str = ""
+) -> str:
     """The model family's name when ACP repeated the default thought level as the name's last whole word."""
     if not default or default not in efforts or name == model_id:
         return name

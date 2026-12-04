@@ -61,7 +61,9 @@ class _Peer(_Driver):
 async def _scenario(folder: Path, action: str) -> int:
     driver = _Peer(folder, action)
     ledger = JobStore(folder / "work-orders.sqlite")
-    api = FusionProtocol(ledger, driver, owner="demo", user_turn="next" if action == "recover" else "first")
+    api = FusionProtocol(
+        ledger, driver, owner="demo", user_turn="next" if action == "recover" else "first"
+    )
     manifest = folder / "test-binding.json"
     if action != "recover":
         code, plan = await api.plan_init("Inspect a synthetic project")
@@ -69,8 +71,9 @@ async def _scenario(folder: Path, action: str) -> int:
         task = plan["tasks"][0]["task_id"]
         assert api.task_join(task) == 0 and api.task_budget(task, 1)[0] == 0
         ticket = capture(api, task)
-        manifest.write_text(json.dumps([plan["plan_id"], task, ticket.generation, action]),
-                            encoding="utf-8")
+        manifest.write_text(
+            json.dumps([plan["plan_id"], task, ticket.generation, action]), encoding="utf-8"
+        )
         assert await api.task_push(task) == 0
         if action == "paused_requeued":
             assert record_result(api, ticket, _formal("paused")) == 0

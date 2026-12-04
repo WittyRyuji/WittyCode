@@ -20,7 +20,15 @@ from dataclasses import dataclass
 from typing import Any
 
 from desktop.core.provider.inference import (
-    CallBegun, CallDone, Event, Finished, TextDelta, TextDone, Usage, build_request, user_message,
+    CallBegun,
+    CallDone,
+    Event,
+    Finished,
+    TextDelta,
+    TextDone,
+    Usage,
+    build_request,
+    user_message,
 )
 from desktop.core.transcript import TextBlockView, Turn, TurnStatus
 
@@ -93,7 +101,9 @@ class Deliverable:
 def text_of(turn: Turn) -> str:
     """Read the user-facing answer without including reasoning or prompts."""
 
-    return "\n\n".join(block.text for block in turn.blocks if isinstance(block, TextBlockView)).strip()
+    return "\n\n".join(
+        block.text for block in turn.blocks if isinstance(block, TextBlockView)
+    ).strip()
 
 
 def native_deliverable(turn: Turn, *, approved_design: str = "") -> Deliverable | None:
@@ -102,9 +112,13 @@ def native_deliverable(turn: Turn, *, approved_design: str = "") -> Deliverable 
     user = turn.user_block
     if turn.status is not TurnStatus.DONE or user is None:
         return None
-    if not requested(user.text, approved_design=bool(approved_design)) or not (answer := text_of(turn)):
+    if not requested(user.text, approved_design=bool(approved_design)) or not (
+        answer := text_of(turn)
+    ):
         return None
-    evidence = tuple((tool.result or "")[:2_000] for tool in turn.tools.values() if tool.result)[-20:]
+    evidence = tuple((tool.result or "")[:2_000] for tool in turn.tools.values() if tool.result)[
+        -20:
+    ]
     return Deliverable(approved_design or user.text, answer, evidence)
 
 
@@ -116,10 +130,14 @@ def parse(text: str, *, evidence_count: int) -> Rating:
     fields = json.loads(text)
     if not isinstance(fields, dict) or set(fields) != {"goal", "evidence", "citations", "reason"}:
         raise ValueError("Rating response does not match its rubric")
-    goal, support, ids, reason = (fields[key] for key in ("goal", "evidence", "citations", "reason"))
+    goal, support, ids, reason = (
+        fields[key] for key in ("goal", "evidence", "citations", "reason")
+    )
     if any(type(score) is not int or not 0 <= score <= 10 for score in (goal, support)):
         raise ValueError("Rating scores must be integers in 0..10")
-    if not isinstance(ids, list) or any(type(i) is not int or not 1 <= i <= evidence_count for i in ids):
+    if not isinstance(ids, list) or any(
+        type(i) is not int or not 1 <= i <= evidence_count for i in ids
+    ):
         raise ValueError("Rating cites evidence not provided")
     if support and not ids:
         raise ValueError("A positive evidence score needs citations")
@@ -130,16 +148,24 @@ def parse(text: str, *, evidence_count: int) -> Rating:
 
 async def evaluate(
     infer: Callable[[str, str], Awaitable[str]],
-    *, goal: str, deliverable: str, evidence: Sequence[str],
+    *,
+    goal: str,
+    deliverable: str,
+    evidence: Sequence[str],
 ) -> Rating | None:
     """Return an advisory rating or no rating; never change the delivered response."""
 
     if not goal.strip() or not deliverable.strip():
         return None
     observations = [entry[:2_000] for entry in evidence[:_MAX_EVIDENCE] if entry.strip()]
-    payload = json.dumps({
-        "goal": goal[:_MAX_INPUT], "deliverable": deliverable[:_MAX_INPUT], "evidence": observations,
-    }, ensure_ascii=False)
+    payload = json.dumps(
+        {
+            "goal": goal[:_MAX_INPUT],
+            "deliverable": deliverable[:_MAX_INPUT],
+            "evidence": observations,
+        },
+        ensure_ascii=False,
+    )
     try:
         async with asyncio.timeout(_TIMEOUT):
             response = await infer(INSTRUCTIONS, payload)
@@ -152,15 +178,23 @@ async def evaluate(
 
 async def evaluate_stream(
     stream: Callable[[dict[str, Any]], AsyncIterator[Event]],
-    *, model: str, delivery: Deliverable, on_usage: Callable[[Usage], None] | None = None,
+    *,
+    model: str,
+    delivery: Deliverable,
+    on_usage: Callable[[Usage], None] | None = None,
 ) -> Rating | None:
     """Call only the supplied tool-free binding; malformed output remains advisory failure."""
 
     async def infer(instructions: str, payload: str) -> str:
         """Read one complete response without giving any tool invocation a dispatcher."""
 
-        request = build_request(model=model, instructions=instructions, items=[user_message(payload)],
-                                tools=(), reasoning=None)
+        request = build_request(
+            model=model,
+            instructions=instructions,
+            items=[user_message(payload)],
+            tools=(),
+            reasoning=None,
+        )
         texts: dict[str, str] = {}
         size = 0
         async with aclosing(stream(request)) as events:
@@ -183,5 +217,6 @@ async def evaluate_stream(
                     break
         raise ValueError("Incomplete rating response")
 
-    return await evaluate(infer, goal=delivery.goal, deliverable=delivery.answer,
-                          evidence=delivery.evidence)
+    return await evaluate(
+        infer, goal=delivery.goal, deliverable=delivery.answer, evidence=delivery.evidence
+    )

@@ -73,7 +73,9 @@ class _Driver:
 
 
 def _api(path: Path, driver: _Driver, *, turn="first", notify=None) -> FusionProtocol:
-    return FusionProtocol(JobStore(path), driver, owner="synthetic-session", user_turn=turn, notify=notify)
+    return FusionProtocol(
+        JobStore(path), driver, owner="synthetic-session", user_turn=turn, notify=notify
+    )
 
 
 async def _plan(api: FusionProtocol) -> tuple[str, str, str]:
@@ -95,8 +97,14 @@ def _error(receipt: Any, code: int) -> None:
 
 
 def _formal(outcome: str, *, checkpoint: str | None = "native-checkpoint") -> dict[str, Any]:
-    return {"outcome": outcome, "reason": "Synthetic observation", "usage": {"tokens": 7},
-            "completed": ["inventory read"], "remaining": ["compare totals"], "checkpoint": checkpoint}
+    return {
+        "outcome": outcome,
+        "reason": "Synthetic observation",
+        "usage": {"tokens": 7},
+        "completed": ["inventory read"],
+        "remaining": ["compare totals"],
+        "checkpoint": checkpoint,
+    }
 
 
 def _queue(api: FusionProtocol, task: str) -> Ticket:
@@ -107,17 +115,23 @@ def _queue(api: FusionProtocol, task: str) -> Ticket:
 
 def test_v12_public_signatures_independent_join_and_notification_levels(tmp_path) -> None:
     required = {
-        "plan_init": ["goal", "constraints", "plan_id"], "task_join": ["task_id"],
-        "task_budget": ["task_id", "is_newrun", "last_run_result"], "task_push": ["task_id"],
-        "resume": ["typeid", "id"], "task_get_result": ["task_id", "run_turn"],
+        "plan_init": ["goal", "constraints", "plan_id"],
+        "task_join": ["task_id"],
+        "task_budget": ["task_id", "is_newrun", "last_run_result"],
+        "task_push": ["task_id"],
+        "resume": ["typeid", "id"],
+        "task_get_result": ["task_id", "run_turn"],
     }
 
     async def scenario() -> None:
         notices: list[dict] = []
         driver = _Driver()
         api = _api(tmp_path / "ledger.sqlite", driver, notify=notices.append)
-        methods = {n: list(inspect.signature(getattr(api, n)).parameters) for n in dir(api)
-                   if not n.startswith("_") and inspect.ismethod(getattr(api, n))}
+        methods = {
+            n: list(inspect.signature(getattr(api, n)).parameters)
+            for n in dir(api)
+            if not n.startswith("_") and inspect.ismethod(getattr(api, n))
+        }
         assert methods == required
         plan, a, b = await _plan(api)
         assert driver.starts == []
@@ -217,7 +231,8 @@ def test_takeover_blocks_all_dispatch_and_discards_an_unstarted_old_batch(tmp_pa
 
 
 @pytest.mark.parametrize(
-    "crash", ["before_send", "after_fence", "after_send", "after_commit", "paused_requeued"],
+    "crash",
+    ["before_send", "after_fence", "after_send", "after_commit", "paused_requeued"],
 )
 def test_real_process_restart_never_replays_the_native_start(tmp_path, crash: str) -> None:
     """Kill the fixture on each side of native and ledger acceptance, then restart it."""
@@ -305,7 +320,9 @@ def test_overlapping_write_leases_survive_reopen_until_the_original_delivery_set
 
 @pytest.mark.parametrize("acknowledged", [False, True])
 def test_cancelling_the_push_waiter_holds_only_an_unconfirmed_delivery(
-    tmp_path: Path, *, acknowledged: bool,
+    tmp_path: Path,
+    *,
+    acknowledged: bool,
 ) -> None:
     async def scenario() -> None:
         waiting, release = asyncio.Event(), asyncio.Event()
@@ -388,7 +405,9 @@ def test_takeover_fences_an_old_sender_that_has_not_entered_native_delivery(tmp_
 
 @pytest.mark.parametrize("reserved", [False, True])
 def test_same_turn_replan_can_restore_an_unstarted_task_without_reviving_old_delivery(
-    tmp_path: Path, *, reserved: bool,
+    tmp_path: Path,
+    *,
+    reserved: bool,
 ) -> None:
     async def scenario() -> None:
         preparing, release = asyncio.Event(), asyncio.Event()

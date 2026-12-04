@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from desktop.core.harness.skills import Skill, skills_prompt
-from desktop.core.language import THINK_CHINESE, rules_for
+from desktop.core.language import rules_for
 
 AGENTS_FILE = "AGENTS.md"
 AGENTS_LIMIT = 24_000
@@ -76,6 +76,7 @@ PLAN_RULES = (
     "execution or ask for revisions. Never assume that changing modes or an ordinary follow-up approves a plan."
 )
 
+
 @dataclass(frozen=True, slots=True)
 class Cut:
     """A section that did not go into the prompt whole."""
@@ -113,7 +114,9 @@ class AgentsContext:
         for item in self.files:
             if not item.cuts:
                 continue
-            names = "、".join(f"「{cut.heading or '开头'}」{cut.kept:,}/{cut.total:,} 字" for cut in item.cuts[:4])
+            names = "、".join(
+                f"「{cut.heading or '开头'}」{cut.kept:,}/{cut.total:,} 字" for cut in item.cuts[:4]
+            )
             more = f" 等 {len(item.cuts)} 节" if len(item.cuts) > 4 else ""
             out.append(
                 f"{item.path} 有 {item.total:,} 字，超过给模型的上限（{AGENTS_LIMIT:,} 字），已按章节缩减，规则、命令、约定这类章节尽量保留："
@@ -156,7 +159,10 @@ def fit(text: str, budget: int) -> tuple[str, tuple[Cut, ...]]:
     fixed = sum(len(heading) + 2 for heading, _ in sections)
     room = max(budget - fixed - _NOTE_ROOM, 0)
     wants = [len(body) for _, body in sections]
-    floor = [min(want, SECTION_SHARE * (2 if not heading else 1)) for (heading, _), want in zip(sections, wants)]
+    floor = [
+        min(want, SECTION_SHARE * (2 if not heading else 1))
+        for (heading, _), want in zip(sections, wants)
+    ]
     if sum(floor) > room:  # (even the minimum does not fit: everyone gets the same fraction of it)
         scale = room / max(sum(floor), 1)
         floor = [int(share * scale) for share in floor]
@@ -176,7 +182,9 @@ def fit(text: str, budget: int) -> tuple[str, tuple[Cut, ...]]:
     for (heading, body), share in zip(sections, grant):
         kept = _clip(body, share) if len(body) > share else body
         if len(kept) < len(body):
-            kept = (kept + "\n" if kept else "") + f"[... {len(body) - len(kept):,} characters of this section were left out ...]"
+            kept = (
+                kept + "\n" if kept else ""
+            ) + f"[... {len(body) - len(kept):,} characters of this section were left out ...]"
             cuts.append(Cut(re.sub(r"^#+\s*", "", heading), min(share, len(body)), len(body)))
         out.append("\n".join(part for part in (heading, kept) if part))
     return "\n\n".join(out), tuple(cuts)
@@ -241,23 +249,38 @@ def read_agents(project: Path) -> tuple[Path, str] | None:
 def context_update(instructions: str) -> dict[str, object]:
     """A normal developer message, supported without experimental configuration-update fields."""
     return {
-        "type": "message", "role": "developer", "wc_context_update": True,
-        "content": [{"type": "input_text", "text": (
-            "WittyCode context update: the following is the complete current instruction context. "
-            "These instructions replace the earlier environment, mode, permissions, skills, server notes and project rules "
-            "where they differ. Apply the current rules, not an older snapshot.\n\n" + instructions
-        )}],
+        "type": "message",
+        "role": "developer",
+        "wc_context_update": True,
+        "content": [
+            {
+                "type": "input_text",
+                "text": (
+                    "WittyCode context update: the following is the complete current instruction context. "
+                    "These instructions replace the earlier environment, mode, permissions, skills, server notes and project rules "
+                    "where they differ. Apply the current rules, not an older snapshot.\n\n"
+                    + instructions
+                ),
+            }
+        ],
     }
 
 
 def context_refresh() -> dict[str, object]:
     """Supersede earlier updates without introducing rules that would force a compaction cut."""
     return {
-        "type": "message", "role": "developer", "wc_context_refresh": True,
-        "content": [{"type": "input_text", "text": (
-            "WittyCode context update: the instruction snapshot at the start of the conversation now contains the complete current "
-            "rules. All context-update messages before this one no longer apply."
-        )}],
+        "type": "message",
+        "role": "developer",
+        "wc_context_refresh": True,
+        "content": [
+            {
+                "type": "input_text",
+                "text": (
+                    "WittyCode context update: the instruction snapshot at the start of the conversation now contains the complete current "
+                    "rules. All context-update messages before this one no longer apply."
+                ),
+            }
+        ],
     }
 
 
@@ -283,7 +306,11 @@ def build_instructions(
     may be changed). ``skills``: the skills the model may load itself (``harness.skills``). ``think_chinese``: the user's
     setting (``core/language``)."""
     day = today or datetime.date.today()
-    runs = "Only reading and searching run (Plan mode)." if plan else LEVEL_RULES.get(level, LEVEL_RULES["ask"])
+    runs = (
+        "Only reading and searching run (Plan mode)."
+        if plan
+        else LEVEL_RULES.get(level, LEVEL_RULES["ask"])
+    )
     fields = {
         "workflow": BASE,
         "language": rules_for(answer_language, thinking_language, legacy_chinese=think_chinese),
@@ -291,28 +318,45 @@ def build_instructions(
         "date": f"- Date: {day.isoformat()}",
         "model": f"- Model: {model}",
         "permissions": f"- What runs without asking: {runs}",
-        "mode": PLAN_RULES if plan else "Auto mode is on. Plan mode is off; work may proceed under the current permissions.",
+        "mode": PLAN_RULES
+        if plan
+        else "Auto mode is on. Plan mode is off; work may proceed under the current permissions.",
         "skills": skills_prompt(skills) if skills else "No skills are available.",
     }
     for name, text in sorted(servers):
         if text.strip():
-            fields[f"server:{name}"] = f"Notes from the connected tool server `{name}`:\n{text.strip()}"
+            fields[f"server:{name}"] = (
+                f"Notes from the connected tool server `{name}`:\n{text.strip()}"
+            )
     if global_rules:
-        fields["customization:global"] = "WittyCode global AGENTS.md instructions (project rules take precedence):\n" + global_rules
+        fields["customization:global"] = (
+            "WittyCode global AGENTS.md instructions (project rules take precedence):\n"
+            + global_rules
+        )
     agents = load_agents(project) if include_project_rules else AgentsContext()
     for index, item in enumerate(agents.files):
         nearest = index == len(agents.files) - 1
         where = "the working folder's" if nearest else "a parent folder's"
-        more = " Where two files disagree, the one nearer the working folder wins." if len(agents.files) > 1 and nearest else ""
+        more = (
+            " Where two files disagree, the one nearer the working folder wins."
+            if len(agents.files) > 1 and nearest
+            else ""
+        )
         short = (
             f" It has {item.total:,} characters; sections marked as left out were shortened to fit, so read the file with read_file when a task touches them."
             if item.cuts
             else ""
         )
-        fields[f"project:{item.path}"] = f"Instructions from {where} {AGENTS_FILE} ({item.path}). Follow them.{more}{short}\n{item.text}"
+        fields[f"project:{item.path}"] = (
+            f"Instructions from {where} {AGENTS_FILE} ({item.path}). Follow them.{more}{short}\n{item.text}"
+        )
     skipped = agents.left_out
     if skipped:
-        fields["omitted_files"] = "Instruction files not loaded for lack of room: " + ", ".join(str(path) for path in skipped) + ". Read them with read_file when they matter."
+        fields["omitted_files"] = (
+            "Instruction files not loaded for lack of room: "
+            + ", ".join(str(path) for path in skipped)
+            + ". Read them with read_file when they matter."
+        )
     if notes is not None:
         notes.extend(agents.notes())
     if sections is not None:
@@ -323,13 +367,25 @@ def build_instructions(
 def changed_context(previous: dict[str, str], current: dict[str, str]) -> dict[str, object] | None:
     """Append only replaced sections. Explicit removal prevents an old skill/server/rule staying effective forever."""
     changes = [f"[{key}]\n{value}" for key, value in current.items() if previous.get(key) != value]
-    changes += [f"[{key}]\nThis section is removed; its earlier instructions no longer apply." for key in previous if key not in current]
+    changes += [
+        f"[{key}]\nThis section is removed; its earlier instructions no longer apply."
+        for key in previous
+        if key not in current
+    ]
     if not changes:
         return None
     return {
-        "type": "message", "role": "developer", "wc_context_update": True,
-        "content": [{"type": "input_text", "text": (
-            "WittyCode context update: replace only the named sections below. All other current sections stay in force. "
-            "Apply these current rules rather than an older snapshot.\n\n" + "\n\n".join(changes)
-        )}],
+        "type": "message",
+        "role": "developer",
+        "wc_context_update": True,
+        "content": [
+            {
+                "type": "input_text",
+                "text": (
+                    "WittyCode context update: replace only the named sections below. All other current sections stay in force. "
+                    "Apply these current rules rather than an older snapshot.\n\n"
+                    + "\n\n".join(changes)
+                ),
+            }
+        ],
     }

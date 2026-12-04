@@ -32,7 +32,9 @@ def resolve_write_paths(project: Path, paths: Iterable[str]) -> tuple[Path, ...]
                 raise ValueError
             parts = raw.replace("\\", "/").split("/")
             if any(
-                part in ("", ".", "..") or part != part.strip() or part.endswith(".")
+                part in ("", ".", "..")
+                or part != part.strip()
+                or part.endswith(".")
                 or any(char in '<>:"|?*' or ord(char) < 32 for char in part)
                 or PureWindowsPath(part).is_reserved()
                 for part in parts
@@ -47,19 +49,30 @@ def resolve_write_paths(project: Path, paths: Iterable[str]) -> tuple[Path, ...]
         raise DomainError(409, "Work-order paths must be contained in the project") from error
 
 
-def verify(db: sqlite3.Connection, api: FusionProtocol, task: sqlite3.Row,
-           estimate: Mapping[str, int], previous: Mapping[str, Any] | None) -> None:
+def verify(
+    db: sqlite3.Connection,
+    api: FusionProtocol,
+    task: sqlite3.Row,
+    estimate: Mapping[str, int],
+    previous: Mapping[str, Any] | None,
+) -> None:
     """Refuse any new dispatch that lacks plan membership, scope, budget or evidence."""
 
-    if task["held"] or task["user_turn"] != api.user_turn or task["plan_state"] not in ("planning", "active"):
+    if (
+        task["held"]
+        or task["user_turn"] != api.user_turn
+        or task["plan_state"] not in ("planning", "active")
+    ):
         raise DomainError(409, "This plan must be reconciled and writable before dispatch")
-    if not db.execute("SELECT 1 FROM members WHERE plan=? AND task=?",
-                      (task["plan"], task["id"])).fetchone():
+    if not db.execute(
+        "SELECT 1 FROM members WHERE plan=? AND task=?", (task["plan"], task["id"])
+    ).fetchone():
         raise DomainError(409, "Task is not joined to its plan")
     view = task_view(task)
     for dependency in view["deps"]:
-        row = db.execute("SELECT state FROM tasks WHERE id=? AND plan=?",
-                         (dependency, task["plan"])).fetchone()
+        row = db.execute(
+            "SELECT state FROM tasks WHERE id=? AND plan=?", (dependency, task["plan"])
+        ).fetchone()
         if row is None or row["state"] != "completed":
             raise DomainError(409, f"Dependency {dependency} has not completed")
     if previous is not None:

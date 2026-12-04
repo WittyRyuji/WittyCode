@@ -2,6 +2,7 @@
 
 The address and ephemeral credential exist only in the child environment. This server never executes tools itself.
 """
+
 from __future__ import annotations
 
 import json
@@ -18,10 +19,34 @@ PREFIX = "mcp__" + SERVER + "__"
 MCP_LIST = "mcp_list_tools"
 MCP_CALL = "mcp_call_tool"
 MCP_WRAPPERS = (MCP_LIST, MCP_CALL)
-NATIVE_IO = ("read", "write", "edit", "multi_edit", "apply_patch", "notebook_read", "notebook_edit", "grep", "glob",
-             "find_file_by_name", "exec", "get_output",
-             "write_to_process", "kill_shell", "webfetch", "fetch", "web_search", "ask_user_question", "todo_write", "exit_plan_mode",
-             "skill", "run_subagent", "read_subagent", "request_scope", "mcp_list_servers", "mcp_read_resource")
+NATIVE_IO = (
+    "read",
+    "write",
+    "edit",
+    "multi_edit",
+    "apply_patch",
+    "notebook_read",
+    "notebook_edit",
+    "grep",
+    "glob",
+    "find_file_by_name",
+    "exec",
+    "get_output",
+    "write_to_process",
+    "kill_shell",
+    "webfetch",
+    "fetch",
+    "web_search",
+    "ask_user_question",
+    "todo_write",
+    "exit_plan_mode",
+    "skill",
+    "run_subagent",
+    "read_subagent",
+    "request_scope",
+    "mcp_list_servers",
+    "mcp_read_resource",
+)
 
 
 def private_mcp_name(name: Any, arguments: Any) -> str:
@@ -55,8 +80,14 @@ def request(method: str, params: Any = None) -> Any:
     address, credential = os.environ[ADDRESS], os.environ[AUTH]
     if not address.startswith("http://127.0.0.1:"):
         raise ValueError("The Fusion bridge must be local.")
-    data = json.dumps({"method": method, "params": params or {}}, ensure_ascii=False).encode("utf-8")
-    call = urllib.request.Request(address, data=data, headers={"Authorization": "Bearer " + credential, "Content-Type": "application/json"})
+    data = json.dumps({"method": method, "params": params or {}}, ensure_ascii=False).encode(
+        "utf-8"
+    )
+    call = urllib.request.Request(
+        address,
+        data=data,
+        headers={"Authorization": "Bearer " + credential, "Content-Type": "application/json"},
+    )
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with opener.open(call, timeout=None) as response:
         result = json.load(response)
@@ -72,7 +103,11 @@ def hook(payload: dict[str, Any]) -> tuple[dict[str, Any], int]:
         return {}, 0
     name, arguments = payload.get("tool_name"), payload.get("tool_input")
     if event == "PreToolUse":
-        if private_mcp_name(name, arguments) and request("guard", {"event": event, "name": name, "input": arguments}).get("allowed") is True:
+        if (
+            private_mcp_name(name, arguments)
+            and request("guard", {"event": event, "name": name, "input": arguments}).get("allowed")
+            is True
+        ):
             return {}, 0  # Execution and user approval still happen in the host's MCP bridge.
     reason = f"Fusion refused tool {tool_label(name)}; tools must run through WittyCode's permission bridge."
     return {"decision": "block", "reason": reason}, 2
@@ -96,10 +131,15 @@ def main() -> int:
                 continue
             method, params = message.get("method"), message.get("params", {})
             if method == "initialize":
-                request("tools/list")  # Verify inherited bridge access before advertising a usable MCP server.
-                result = {"protocolVersion": params.get("protocolVersion", "2025-11-25"), "capabilities": {"tools": {}},
-                          "serverInfo": {"name": SERVER, "version": "1.0.0"},
-                          "instructions": "Use only these WittyCode tools. Native tools are disabled. Follow the current Fusion task and permissions."}
+                request(
+                    "tools/list"
+                )  # Verify inherited bridge access before advertising a usable MCP server.
+                result = {
+                    "protocolVersion": params.get("protocolVersion", "2025-11-25"),
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {"name": SERVER, "version": "1.0.0"},
+                    "instructions": "Use only these WittyCode tools. Native tools are disabled. Follow the current Fusion task and permissions.",
+                }
             elif method == "ping":
                 result = {}
             elif method in ("tools/list", "tools/call"):
@@ -110,7 +150,11 @@ def main() -> int:
                 raise ValueError("Unsupported bridge method.")
             reply = {"jsonrpc": "2.0", "id": identifier, "result": result}
         except BaseException:
-            reply = {"jsonrpc": "2.0", "id": identifier, "error": {"code": -32603, "message": "The Fusion bridge request failed."}}
+            reply = {
+                "jsonrpc": "2.0",
+                "id": identifier,
+                "error": {"code": -32603, "message": "The Fusion bridge request failed."},
+            }
         print(json.dumps(reply, ensure_ascii=False), flush=True)
     return 0
 

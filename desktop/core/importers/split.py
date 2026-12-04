@@ -20,7 +20,18 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import PureWindowsPath
 
-from desktop.core.importers.base import KINDS, MAX_TAG, MAX_TAGS, MAX_TEXT, MAX_TITLE, MemoryCandidate, Report, norm_key, scrub, text_digest
+from desktop.core.importers.base import (
+    KINDS,
+    MAX_TAG,
+    MAX_TAGS,
+    MAX_TEXT,
+    MAX_TITLE,
+    MemoryCandidate,
+    Report,
+    norm_key,
+    scrub,
+    text_digest,
+)
 
 # (the memory's own rule for "the same title", so that what is offered is what it will take)
 from desktop.core.memory.store import _normal_title, _same_subject
@@ -41,14 +52,38 @@ _STOP_WORDS = frozenset(
 )
 
 _KIND_HEADING = (
-    ("pitfall", re.compile(r"坑|陷阱|踩|注意|警告|pitfall|gotcha|caveat|trap|warning|known issue|workaround|\bbugs?\b|troubleshoot", re.IGNORECASE)),
-    ("preference", re.compile(r"偏好|喜好|喜欢|习惯|风格|口味|prefer|preference|\bstyle\b|\btaste\b|\bfeedback\b", re.IGNORECASE)),
-    ("convention", re.compile(r"规则|约定|规范|惯例|准则|守则|纪律|禁止|必须|convention|\brules?\b|guideline|\bstandards?\b|\bmust\b|\bnever\b|\balways\b|policy|policies", re.IGNORECASE)),
+    (
+        "pitfall",
+        re.compile(
+            r"坑|陷阱|踩|注意|警告|pitfall|gotcha|caveat|trap|warning|known issue|workaround|\bbugs?\b|troubleshoot",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "preference",
+        re.compile(
+            r"偏好|喜好|喜欢|习惯|风格|口味|prefer|preference|\bstyle\b|\btaste\b|\bfeedback\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "convention",
+        re.compile(
+            r"规则|约定|规范|惯例|准则|守则|纪律|禁止|必须|convention|\brules?\b|guideline|\bstandards?\b|\bmust\b|\bnever\b|\balways\b|policy|policies",
+            re.IGNORECASE,
+        ),
+    ),
 )
 _KIND_TEXT = (
     ("pitfall", re.compile(r"踩过的坑|这个坑|陷阱|pitfall|gotcha|known issue", re.IGNORECASE)),
     ("preference", re.compile(r"偏好|我喜欢|I prefer|\bprefers?\b", re.IGNORECASE)),
-    ("convention", re.compile(r"必须|禁止|不要|务必|一律|不得|\bmust\b|\bnever\b|\balways\b|\bdo not\b|\bdon't\b", re.IGNORECASE)),
+    (
+        "convention",
+        re.compile(
+            r"必须|禁止|不要|务必|一律|不得|\bmust\b|\bnever\b|\balways\b|\bdo not\b|\bdon't\b",
+            re.IGNORECASE,
+        ),
+    ),
 )
 
 
@@ -117,7 +152,13 @@ def _outside_fences(text: str) -> list[tuple[bool, str]]:
     for line in text.split("\n"):
         found = _FENCE.match(line)
         inside = bool(fence)
-        if fence and found and found.group(1)[0] == fence[0] and len(found.group(1)) >= len(fence) and not found.group(2).strip():
+        if (
+            fence
+            and found
+            and found.group(1)[0] == fence[0]
+            and len(found.group(1)) >= len(fence)
+            and not found.group(2).strip()
+        ):
             fence = ""
         elif not fence and found:
             fence = found.group(1)
@@ -133,7 +174,9 @@ def strip_comments(text: str) -> str:
     """HTML comments taken out, except in code blocks (as Claude Code does before a CLAUDE.md reaches the model)."""
     if "<!--" not in text:
         return text
-    return "\n".join(run if inside else _COMMENT.sub("", run) for inside, run in _outside_fences(text))
+    return "\n".join(
+        run if inside else _COMMENT.sub("", run) for inside, run in _outside_fences(text)
+    )
 
 
 def drop_imports(text: str) -> str:
@@ -217,12 +260,20 @@ def _notes(section: _Section, path: tuple[str, ...], fallback: str) -> list[_Not
         nonlocal pack, size
         if len(pack) == 1:
             child = pack[0]
-            notes.append(_Note(child.title, path + (child.title,), child.render(with_heading=False)))
+            notes.append(
+                _Note(child.title, path + (child.title,), child.render(with_heading=False))
+            )
         elif pack:
             names = [child.title for child in pack]
             joined = " / ".join(names)
             label = joined if len(joined) <= MAX_TITLE else f"{names[0]} 等 {len(names)} 节"
-            notes.append(_Note(label, path + ("+".join(names),), "\n\n".join(child.render(with_heading=True) for child in pack)))
+            notes.append(
+                _Note(
+                    label,
+                    path + ("+".join(names),),
+                    "\n\n".join(child.render(with_heading=True) for child in pack),
+                )
+            )
         pack, size = [], 0
 
     for child in section.children:
@@ -304,7 +355,9 @@ def _cut_block(block: str, limit: int) -> list[str]:
     rest = block
     while len(rest) > limit:
         window = rest[:limit]
-        cut = max((m.end() for m in _SENTENCE_END.finditer(window) if m.end() > limit // 3), default=0)
+        cut = max(
+            (m.end() for m in _SENTENCE_END.finditer(window) if m.end() > limit // 3), default=0
+        )
         if not cut:
             cut = window.rfind("\n") + 1 if window.rfind("\n") > limit // 3 else 0
         if not cut:
@@ -374,7 +427,9 @@ def make_tags(app: str, base: Sequence[str], titles: Sequence[str]) -> tuple[str
     return tuple(tags)
 
 
-def candidate_key(app: str, origin_file: str, path: Sequence[str], part: int, occurrence: int) -> str:
+def candidate_key(
+    app: str, origin_file: str, path: Sequence[str], part: int, occurrence: int
+) -> str:
     raw = "\n".join([app, norm_key(origin_file), " › ".join(path), str(part), str(occurrence)])
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()
 
@@ -382,25 +437,37 @@ def candidate_key(app: str, origin_file: str, path: Sequence[str], part: int, oc
 # ---------------------------------------------------------------------------------------------- the whole
 
 
-def tidy(candidates: Sequence[MemoryCandidate], existing: Iterable[tuple[str, str, str]] = ()) -> list[MemoryCandidate]:
+def tidy(
+    candidates: Sequence[MemoryCandidate], existing: Iterable[tuple[str, str, str]] = ()
+) -> list[MemoryCandidate]:
     """The candidates as the shared memory will take them side by side: a text that came before is left out, and a title it
     would call the same as an earlier one of the same scope and project (``memory.store`` refuses those as duplicates)
     gets the heading above it, or the file's name, and a number if that is not enough. ``existing``: (scope, project,
     title) of notes already in the memory."""
     taken: dict[tuple[str, str], list[str]] = {}
     for scope, project, title in existing:
-        taken.setdefault((scope, norm_key(project) if project else ""), []).append(_normal_title(title))
+        taken.setdefault((scope, norm_key(project) if project else ""), []).append(
+            _normal_title(title)
+        )
     seen: set[str] = set()
     out: list[MemoryCandidate] = []
     for candidate in candidates:
         if candidate.digest in seen:
             continue
         seen.add(candidate.digest)
-        names = taken.setdefault((candidate.scope, norm_key(candidate.project) if candidate.project else ""), [])
+        names = taken.setdefault(
+            (candidate.scope, norm_key(candidate.project) if candidate.project else ""), []
+        )
         title = candidate.title
         if _clashes(title, names):
             places = candidate.origin.split(" › ")
-            above = next((p for p in reversed(places[1:-1]) if _normal_title(p) != _normal_title(title)), "") or PureWindowsPath(places[0]).stem
+            above = (
+                next(
+                    (p for p in reversed(places[1:-1]) if _normal_title(p) != _normal_title(title)),
+                    "",
+                )
+                or PureWindowsPath(places[0]).stem
+            )
             title = _fit_title(f"{above} › {candidate.title}")
             number = 2
             while _clashes(title, names):
@@ -436,7 +503,11 @@ def split_markdown(
     if not body.strip() or _only_contents(body):
         return []
     section, path = _tree(body), ()
-    while not title.strip() and not section.own() and len(shown := [child for child in section.children if child.has_text()]) == 1:
+    while (
+        not title.strip()
+        and not section.own()
+        and len(shown := [child for child in section.children if child.has_text()]) == 1
+    ):
         section = shown[0]
         path = path + (section.title,)
     notes = _notes(section, path, title.strip())

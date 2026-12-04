@@ -18,17 +18,28 @@ from tests.support import tiny_png
 
 def test_history_round_trips_tools_plans_attachments_and_handoff_without_id_collisions(tmp_path):
     transcript = Transcript()
-    turn = transcript.start_turn("检查图示", (image_attachment("diagram.png", tiny_png(), "image/png"),))
+    turn = transcript.start_turn(
+        "检查图示", (image_attachment("diagram.png", tiny_png(), "image/png"),)
+    )
     transcript.append_thinking(turn, "think", 0, "先看输入边界。")
     transcript.end_text(turn, "answer", 0, "补充校验。")
     item = transcript.ensure_tool(turn, "inspect-input", "read_file")
     transcript.set_tool_input(turn, item, {"file_path": "inventory.py"}, final=True)
     transcript.record_result(turn, item, "输入校验已检查。", False)
-    transcript.set_plan(turn, [{"content": "检查输入", "status": "completed"}, {"content": "补测试", "status": "in_progress"}])
+    transcript.set_plan(
+        turn,
+        [
+            {"content": "检查输入", "status": "completed"},
+            {"content": "补测试", "status": "in_progress"},
+        ],
+    )
     transcript.finish_turn(turn, TurnStatus.DONE)
     original = turn_json(turn, lambda _: None)
     history = ConversationHistory(tmp_path)
-    history.save("dv:segment", {"turns": transcript.turns, "ledger": {}, "handoff": build_handoff(transcript.turns)})
+    history.save(
+        "dv:segment",
+        {"turns": transcript.turns, "ledger": {}, "handoff": build_handoff(transcript.turns)},
+    )
     loaded = history.load("dv:segment")
     assert turn_json(loaded["turns"][0], lambda _: None) == original
     assert loaded["turns"][0].user_block.attachments[0].data == tiny_png()
@@ -55,7 +66,19 @@ def test_unknown_history_types_are_rejected_without_importing_or_constructing_th
 
 
 def test_title_and_segment_link_settings_round_trip_and_reject_cycles():
-    settings = settings_from_dict({"session_links": {"cg:a": "dv:b", "dv:b": "cg:a", "fy:c": "cg:d", "bad": "cg:x", "cg:self": "cg:self", "cg:list": []}, "session_auto_titles": {"cg:d": "  库存  校验  ", "bad": 1}})
+    settings = settings_from_dict(
+        {
+            "session_links": {
+                "cg:a": "dv:b",
+                "dv:b": "cg:a",
+                "fy:c": "cg:d",
+                "bad": "cg:x",
+                "cg:self": "cg:self",
+                "cg:list": [],
+            },
+            "session_auto_titles": {"cg:d": "  库存  校验  ", "bad": 1},
+        }
+    )
     assert settings.session_links == {"fy:c": "cg:d"}
     assert settings.session_auto_titles == {"cg:d": "库存 校验"}
     assert settings_from_dict(settings_to_dict(settings)) == settings

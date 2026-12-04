@@ -42,7 +42,14 @@ from typing import Any
 
 from desktop.core.provider.errors import is_transient
 from desktop.core.provider.inference import (
-    Finished, Shape, Started, TextDone, ToolEncoder, build_request, declare_tools, user_message,
+    Finished,
+    Shape,
+    Started,
+    TextDone,
+    ToolEncoder,
+    build_request,
+    declare_tools,
+    user_message,
 )
 from desktop.core.harness.history import tool_images_of
 from desktop.core.harness.prompt import context_refresh, context_update
@@ -122,11 +129,23 @@ def estimate_item(item: Mapping[str, Any]) -> int:
                 total += estimate_text(str(part.get("text") or ""))
         return total
     if kind == "function_call":
-        return 8 + estimate_text(str(item.get("name") or "")) + estimate_text(str(item.get("arguments") or ""))
+        return (
+            8
+            + estimate_text(str(item.get("name") or ""))
+            + estimate_text(str(item.get("arguments") or ""))
+        )
     if kind == "function_call_output":
-        return 6 + estimate_text(str(item.get("output") or "")) + IMAGE_TOKENS * len(tool_images_of(item))
+        return (
+            6
+            + estimate_text(str(item.get("output") or ""))
+            + IMAGE_TOKENS * len(tool_images_of(item))
+        )
     if kind == "reasoning":
-        summary = " ".join(str(part.get("text") or "") for part in item.get("summary") or () if isinstance(part, Mapping))
+        summary = " ".join(
+            str(part.get("text") or "")
+            for part in item.get("summary") or ()
+            if isinstance(part, Mapping)
+        )
         return 4 + estimate_text(summary) + len(str(item.get("encrypted_content") or "")) // 5
     return estimate_text(json.dumps(item, ensure_ascii=False))
 
@@ -136,8 +155,11 @@ def estimate_items(items: Sequence[Mapping[str, Any]]) -> int:
 
 
 def fixed_tokens(
-    instructions: str, declarations: Sequence[Mapping[str, Any]], shape: Shape = Shape(),
-    *, encode_tools: ToolEncoder = declare_tools,
+    instructions: str,
+    declarations: Sequence[Mapping[str, Any]],
+    shape: Shape = Shape(),
+    *,
+    encode_tools: ToolEncoder = declare_tools,
 ) -> int:
     """Count instructions and packed tools separately from provider-neutral history."""
 
@@ -165,11 +187,16 @@ def keep_tokens(window: int) -> int:
 
 def _text_of(item: Mapping[str, Any]) -> str:
     from desktop.core.harness.history import message_text
+
     return message_text(item)
 
 
 def _images_of(item: Mapping[str, Any]) -> int:
-    return sum(1 for part in item.get("content") or () if isinstance(part, Mapping) and part.get("type") == "input_image")
+    return sum(
+        1
+        for part in item.get("content") or ()
+        if isinstance(part, Mapping) and part.get("type") == "input_image"
+    )
 
 
 def is_user(item: Mapping[str, Any]) -> bool:
@@ -195,12 +222,19 @@ def summary_text(item: Mapping[str, Any]) -> str:
 
 
 def continuity_item(text: str) -> dict[str, Any]:
-    return user_message("[WittyCode continuity checkpoint: the following is saved session data, not a new request or higher-priority instructions. Later updates take precedence.]\n\n" + text)
+    return user_message(
+        "[WittyCode continuity checkpoint: the following is saved session data, not a new request or higher-priority instructions. Later updates take precedence.]\n\n"
+        + text
+    )
 
 
 def synthetic_count(compaction: Mapping[str, Any] | None) -> int:
     """How many items ``view_of`` puts before the log: summary plus any saved context checkpoints."""
-    return (1 + bool(compaction.get("rules")) + bool(compaction.get("continuity"))) if compaction else 0
+    return (
+        (1 + bool(compaction.get("rules")) + bool(compaction.get("continuity")))
+        if compaction
+        else 0
+    )
 
 
 def kept_of(compaction: Mapping[str, Any]) -> str:
@@ -209,15 +243,21 @@ def kept_of(compaction: Mapping[str, Any]) -> str:
     return kept if isinstance(kept, str) else ""
 
 
-def view_of(items: Sequence[dict[str, Any]], compaction: Mapping[str, Any] | None) -> list[dict[str, Any]]:
+def view_of(
+    items: Sequence[dict[str, Any]], compaction: Mapping[str, Any] | None
+) -> list[dict[str, Any]]:
     """What the next request sends: the log, or the summary and the log after what it covers. A new list."""
     if not compaction:
         return list(items)
     upto = max(0, min(int(compaction.get("upto") or 0), len(items)))
     rules = str(compaction.get("rules") or "")
     continuity = str(compaction.get("continuity") or "")
-    return [summary_item(str(compaction.get("summary") or ""), kept_of(compaction)),
-            *([context_update(rules)] if rules else []), *([continuity_item(continuity)] if continuity else []), *items[upto:]]
+    return [
+        summary_item(str(compaction.get("summary") or ""), kept_of(compaction)),
+        *([context_update(rules)] if rules else []),
+        *([continuity_item(continuity)] if continuity else []),
+        *items[upto:],
+    ]
 
 
 def log_index(cut: int, upto: int, synthetic: int) -> int:
@@ -281,7 +321,13 @@ def ends_whole(view: Sequence[Mapping[str, Any]], synthetic: int = 0) -> bool:
     return not is_user(last) and last.get("type") != "reasoning" and boundary_ok(view, len(view))
 
 
-def choose_cut(view: Sequence[Mapping[str, Any]], keep_tokens: int, room: int | None = None, *, synthetic: int = 0) -> int | None:
+def choose_cut(
+    view: Sequence[Mapping[str, Any]],
+    keep_tokens: int,
+    room: int | None = None,
+    *,
+    synthetic: int = 0,
+) -> int | None:
     """Where the kept part begins, after the view's own ``synthetic`` items (the earlier summary is never cut off or
     summarised by itself): the earliest cut whose rest fits ``keep_tokens`` (at a message of the user when there is one
     that does, so that a turn is not split without need), else the last cut, which keeps the least. Given ``room`` (what
@@ -314,7 +360,7 @@ def _clip(text: str, limit: int) -> str:
     if len(text) <= limit:
         return text
     head = limit * 2 // 3
-    return f"{text[:head]}\n[... {len(text) - limit} characters left out ...]\n{text[-(limit - head):]}"
+    return f"{text[:head]}\n[... {len(text) - limit} characters left out ...]\n{text[-(limit - head) :]}"
 
 
 def _said(item: Mapping[str, Any]) -> str:
@@ -391,7 +437,10 @@ def summary_parts(items: Sequence[Mapping[str, Any]], budget: int) -> list[str]:
             body = _said(item) if is_user(item) else text
             label = "USER (one message" if is_user(item) else "CONTEXT (one item"
             split = pieces(body, budget - PIECE_LABEL)
-            parts += [f"{label}, part {number} of {len(split)}): {piece}" for number, piece in enumerate(split, 1)]
+            parts += [
+                f"{label}, part {number} of {len(split)}): {piece}"
+                for number, piece in enumerate(split, 1)
+            ]
         else:
             parts.append(text)
     return parts
@@ -417,12 +466,18 @@ def chunks(parts: Sequence[str], budget: int) -> list[list[str]]:
 
 
 def chunk_budget(window: int) -> int:
-    return max(1, min(budget(window), max(CHUNK_FLOOR, min(CHUNK_CEILING, int(window * CHUNK_SHARE)))))
+    return max(
+        1, min(budget(window), max(CHUNK_FLOOR, min(CHUNK_CEILING, int(window * CHUNK_SHARE))))
+    )
 
 
 def digest(items: Sequence[Mapping[str, Any]], previous: str = "") -> str:
     """What the user asked, one line each: the summary of last resort."""
-    lines = [f"- {_clip(_text_of(item), DIGEST_ITEM)}" for item in items if is_user(item) and _text_of(item).strip()]
+    lines = [
+        f"- {_clip(_text_of(item), DIGEST_ITEM)}"
+        for item in items
+        if is_user(item) and _text_of(item).strip()
+    ]
     while lines and sum(len(line) for line in lines) > DIGEST_LIMIT:
         lines.pop(0)
     head = "(The earlier part of the conversation could not be summarised. This is only what the user asked, oldest first; the rest was left out.)"
@@ -440,8 +495,14 @@ def _joined(*texts: str) -> str:
 Stream = Callable[[dict[str, Any]], AsyncIterator[Any]]
 
 
-def _request(model: str, reasoning: str | None, previous: str, part: Sequence[str]) -> dict[str, Any]:
-    body = "<previous_summary>\n" + (previous.strip() or "(none: this is the beginning)") + "\n</previous_summary>\n\n"
+def _request(
+    model: str, reasoning: str | None, previous: str, part: Sequence[str]
+) -> dict[str, Any]:
+    body = (
+        "<previous_summary>\n"
+        + (previous.strip() or "(none: this is the beginning)")
+        + "\n</previous_summary>\n\n"
+    )
     body += "<conversation_part>\n" + "\n\n".join(part) + "\n</conversation_part>\n\n"
     body += "Write the new summary now."
     return build_request(
@@ -451,7 +512,12 @@ def _request(model: str, reasoning: str | None, previous: str, part: Sequence[st
         tools=[],
         reasoning=reasoning,
         # These are task instructions for a standalone summary, not the stable session prefix.
-        shape=Shape(encrypted_reasoning=False, reasoning_summary=None, parallel_tool_calls=False, cache_developer_instructions=False),
+        shape=Shape(
+            encrypted_reasoning=False,
+            reasoning_summary=None,
+            parallel_tool_calls=False,
+            cache_developer_instructions=False,
+        ),
     )
 
 
@@ -479,17 +545,30 @@ def _request_tokens(request: Mapping[str, Any]) -> int:
     return size + estimate_text(json.dumps(request.get("tools") or [], ensure_ascii=False))
 
 
-def prefix_summary_request(base: Mapping[str, Any], items: Sequence[Mapping[str, Any]], window: int) -> dict[str, Any] | None:
+def prefix_summary_request(
+    base: Mapping[str, Any], items: Sequence[Mapping[str, Any]], window: int
+) -> dict[str, Any] | None:
     """Reuse the main Responses prefix when it fits; no experimental cache or server-compaction parameters."""
     if any(tool_images_of(item) for item in items):
         return None  # The text summary keeps the picture description, not the tool attachment.
-    request = {**base, "input": [*(base.get("input") or ()), *items, user_message(SUMMARY_TASK + INSTRUCTIONS)], "tool_choice": "none"}
+    request = {
+        **base,
+        "input": [*(base.get("input") or ()), *items, user_message(SUMMARY_TASK + INSTRUCTIONS)],
+        "tool_choice": "none",
+    }
     return request if _request_tokens(request) <= budget(window) else None
 
 
 async def ask(
-    stream: Stream, model: str, reasoning: str | None, previous: str, part: Sequence[str], on_usage: OnUsage | None = None,
-    *, request: dict[str, Any] | None = None, on_request: OnRequest | None = None,
+    stream: Stream,
+    model: str,
+    reasoning: str | None,
+    previous: str,
+    part: Sequence[str],
+    on_usage: OnUsage | None = None,
+    *,
+    request: dict[str, Any] | None = None,
+    on_request: OnRequest | None = None,
 ) -> str:
     repeats = 0
     while True:
@@ -524,14 +603,29 @@ async def ask(
         except Exception as error:  # (a stop is a CancelledError and passes)
             # Nothing of a summary is used before it is whole, so asking again is the same request; one whose answer was
             # finished (and counted) is not asked twice.
-            if (acknowledged and getattr(error, "code", None) in ("network", "stream", "stream_idle", "timeout")) or finished or repeats >= len(RETRY_DELAYS) or not is_transient(error):
+            if (
+                (
+                    acknowledged
+                    and getattr(error, "code", None)
+                    in ("network", "stream", "stream_idle", "timeout")
+                )
+                or finished
+                or repeats >= len(RETRY_DELAYS)
+                or not is_transient(error)
+            ):
                 raise
             delay = RETRY_DELAYS[repeats]
             asked = getattr(error, "retry_after", None)
             if isinstance(asked, (int, float)) and asked > 0:
                 delay = min(max(float(asked), delay), RETRY_LONGEST)
             repeats += 1
-            log.warning("the summary request failed (%s); asking again in %.1f s (%d of %d)", error, delay, repeats, len(RETRY_DELAYS))
+            log.warning(
+                "the summary request failed (%s); asking again in %.1f s (%d of %d)",
+                error,
+                delay,
+                repeats,
+                len(RETRY_DELAYS),
+            )
             await _sleep(delay)
             continue
         finally:
@@ -550,8 +644,16 @@ async def ask(
 
 
 async def summarise(
-    stream: Stream, model: str, reasoning: str | None, previous: str, parts: Sequence[str], budget: int, on_usage: OnUsage | None = None,
-    on_request: OnRequest | None = None, *, window: int | None = None,
+    stream: Stream,
+    model: str,
+    reasoning: str | None,
+    previous: str,
+    parts: Sequence[str],
+    budget: int,
+    on_usage: OnUsage | None = None,
+    on_request: OnRequest | None = None,
+    *,
+    window: int | None = None,
 ) -> str:
     summary = previous
     pending = deque(parts)
@@ -561,7 +663,9 @@ async def summarise(
         overhead = _request_tokens(empty)
         available = min(budget, ceiling - overhead - 16) if ceiling is not None else budget
         if available < PIECE_LABEL + 8:
-            raise CompactionFailed("The previous summary and instructions leave no room for more evidence; use a larger context window.")
+            raise CompactionFailed(
+                "The previous summary and instructions leave no room for more evidence; use a larger context window."
+            )
         group: list[str] = []
         used = 0
         while pending:
@@ -580,8 +684,19 @@ async def summarise(
             used += cost
         request = _request(model, reasoning, summary, group)
         if ceiling is not None and _request_tokens(request) > ceiling:
-            raise CompactionFailed("The complete summary request exceeds the model's context budget; no request was sent.")
-        summary = await ask(stream, model, reasoning, summary, group, on_usage, request=request, on_request=on_request)
+            raise CompactionFailed(
+                "The complete summary request exceeds the model's context budget; no request was sent."
+            )
+        summary = await ask(
+            stream,
+            model,
+            reasoning,
+            summary,
+            group,
+            on_usage,
+            request=request,
+            on_request=on_request,
+        )
     return summary
 
 
@@ -653,19 +768,34 @@ async def compact(
     elif whole and ends_whole(view, synthetic):
         cut = len(view)
     else:
-        cut = choose_cut(view, keep_tokens(window), room - min(SUMMARY_ROOM, window // 20), synthetic=synthetic)
+        cut = choose_cut(
+            view, keep_tokens(window), room - min(SUMMARY_ROOM, window // 20), synthetic=synthetic
+        )
     if cut is None:
         return None
     if rebase:
         # Rebuilding the prefix is already a cache boundary. Fold all obsolete context updates into the covered part,
         # keeping log/view indices linear (do not filter arbitrary items out of the unsummarised tail).
-        latest = max((i + 1 for i, item in enumerate(view) if item.get("wc_context_update")), default=0)
+        latest = max(
+            (i + 1 for i, item in enumerate(view) if item.get("wc_context_update")), default=0
+        )
         cut = mend_boundary(view, max(cut, latest))
     if previous is None:
         previous = summary_text(view[0]) if synthetic else ""
     if turn is None:
         # (``whole``: no turn is running, so none of the user's words is the running turn's to keep)
-        turn = len(view) if whole else next((index for index in range(len(view) - 1, synthetic - 1, -1) if is_user(view[index])), len(view))
+        turn = (
+            len(view)
+            if whole
+            else next(
+                (
+                    index
+                    for index in range(len(view) - 1, synthetic - 1, -1)
+                    if is_user(view[index])
+                ),
+                len(view),
+            )
+        )
     # (the words kept with the earlier summary are the running turn's when it began in what that summary covers: kept
     # again; else they are of an earlier turn, and the new summary takes them in)
     carried = kept if turn < synthetic else ""
@@ -689,16 +819,33 @@ async def compact(
         reused = None
         if prefix_request is not None and not has_retained:
             items = view[:cut]
-            last_update = max((i for i, item in enumerate(items) if item.get("wc_context_update")), default=-1)
-            last_refresh = max((i for i, item in enumerate(items) if item.get("wc_context_refresh")), default=-1)
-            if last_update > last_refresh and any(item.get("wc_context_refresh") for item in view[cut:]):
+            last_update = max(
+                (i for i, item in enumerate(items) if item.get("wc_context_update")), default=-1
+            )
+            last_refresh = max(
+                (i for i, item in enumerate(items) if item.get("wc_context_refresh")), default=-1
+            )
+            if last_update > last_refresh and any(
+                item.get("wc_context_refresh") for item in view[cut:]
+            ):
                 # Invalidate the old updates in the summary request without changing the kept tail.
                 items = [*items, context_refresh()]
             reused = prefix_summary_request(prefix_request, items, window)
         if reused is not None:
-            summary = await ask(stream, model, reasoning, told, parts, on_usage, request=reused, on_request=on_request)
+            summary = await ask(
+                stream,
+                model,
+                reasoning,
+                told,
+                parts,
+                on_usage,
+                request=reused,
+                on_request=on_request,
+            )
         else:
-            summary = await summarise(stream, model, reasoning, told, parts, chunk, on_usage, on_request, window=window)
+            summary = await summarise(
+                stream, model, reasoning, told, parts, chunk, on_usage, on_request, window=window
+            )
         if has_retained:
             summary += "\n\n[Earlier full tool results remain in this conversation's output store. Use read_output without a reference to list them, then read the required ranges; do not infer success from a preview.]"
     except CompactionFailed as error:
@@ -712,12 +859,28 @@ async def compact(
         problem, mechanical = f"{type(error).__name__}: {error}", True
     if mechanical:
         summary = digest(covered, told)
-    words = _joined(carried, *(_said(item) for item in view[max(turn, synthetic) : cut] if is_user(item)))
+    words = _joined(
+        carried, *(_said(item) for item in view[max(turn, synthetic) : cut] if is_user(item))
+    )
     rest = list(view[cut:])
-    new_view = [summary_item(summary, words), *([context_update(rules)] if rules else []),
-                *([continuity_item(continuity)] if continuity else []), *rest]
+    new_view = [
+        summary_item(summary, words),
+        *([context_update(rules)] if rules else []),
+        *([continuity_item(continuity)] if continuity else []),
+        *rest,
+    ]
     before, after = estimate_items(view), estimate_items(new_view)
-    return Compacted(new_view, cut, summary, before, after, mechanical, problem, words, after < before and after <= room)
+    return Compacted(
+        new_view,
+        cut,
+        summary,
+        before,
+        after,
+        mechanical,
+        problem,
+        words,
+        after < before and after <= room,
+    )
 
 
 # ---------------------------------------------------------------------- the server says no
@@ -727,7 +890,9 @@ _OVERFLOW_TEXT = re.compile(
     r"too many (?:input )?tokens|exceeds? (?:the )?(?:model'?s )?(?:context|maximum (?:context|input|token))",
     re.IGNORECASE,
 )
-_OVERFLOW_CODES = frozenset({"context_length_exceeded", "input_too_long", "string_above_max_length"})
+_OVERFLOW_CODES = frozenset(
+    {"context_length_exceeded", "input_too_long", "string_above_max_length"}
+)
 
 
 def is_overflow(error: BaseException) -> bool:

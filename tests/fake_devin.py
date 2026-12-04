@@ -49,13 +49,34 @@ def is_title_prompt(text: str) -> bool:
     return text.startswith("Write a concise conversation title ")
 
 
-WORDS = ["cliff", "parrot", "magnetic", "stay", "lizard", "mechanic", "bold", "owner", "alpine", "jersey", "wood", "pullover"]
+WORDS = [
+    "cliff",
+    "parrot",
+    "magnetic",
+    "stay",
+    "lizard",
+    "mechanic",
+    "bold",
+    "owner",
+    "alpine",
+    "jersey",
+    "wood",
+    "pullover",
+]
 
 # (value, name, images, thought levels, default level, window, free)
 MODELS: list[tuple[str, str, bool, list[str], str, int, bool]] = [
     ("adaptive", "Adaptive", True, [], "", 0, False),
     ("swe-2-high", "SWE-2", True, ["medium", "high", "max"], "high", 262000, True),
-    ("claude-opus-5-5-medium", "Claude Opus 5.5", True, ["low", "medium", "high", "xhigh", "max"], "medium", 1000000, False),
+    (
+        "claude-opus-5-5-medium",
+        "Claude Opus 5.5",
+        True,
+        ["low", "medium", "high", "xhigh", "max"],
+        "medium",
+        1000000,
+        False,
+    ),
     ("glm-5-2", "GLM-5.2 High", False, ["none", "high", "max"], "high", 200000, False),
 ]
 FUSION = "fusion-claude-opus-5-5-medium-sidekick-swe-2-medium"
@@ -68,8 +89,16 @@ MODES = [
 ]
 PERMISSION_OPTIONS = [
     {"optionId": "allow_once", "name": "Allow", "kind": "allow_once"},
-    {"optionId": "allow_session", "name": "Yes, allow `rm` commands (this session)", "kind": "allow_always"},
-    {"optionId": "allow_always", "name": "Yes, always allow `rm` commands in `proj`", "kind": "allow_always"},
+    {
+        "optionId": "allow_session",
+        "name": "Yes, allow `rm` commands (this session)",
+        "kind": "allow_always",
+    },
+    {
+        "optionId": "allow_always",
+        "name": "Yes, always allow `rm` commands in `proj`",
+        "kind": "allow_always",
+    },
     {"optionId": "switch_bypass", "name": "Yes, switch to bypass mode", "kind": "allow_always"},
     {"optionId": "reject_once", "name": "Reject", "kind": "reject_once"},
 ]
@@ -118,7 +147,11 @@ class Fake:
     def load(self) -> dict[str, Any]:
         if STATE.is_file():
             return json.loads(STATE.read_text(encoding="utf-8"))
-        return {"account": os.environ.get("FAKE_DEVIN_ACCOUNT", "signed-in"), "sessions": {}, "counter": 0}
+        return {
+            "account": os.environ.get("FAKE_DEVIN_ACCOUNT", "signed-in"),
+            "sessions": {},
+            "counter": 0,
+        }
 
     def save(self) -> None:
         HOME.mkdir(parents=True, exist_ok=True)
@@ -127,7 +160,9 @@ class Fake:
         os.replace(temporary, STATE)
 
     def send(self, message: dict[str, Any]) -> None:
-        data = (json.dumps({"jsonrpc": "2.0", **message}, ensure_ascii=False) + "\n").encode("utf-8")
+        data = (json.dumps({"jsonrpc": "2.0", **message}, ensure_ascii=False) + "\n").encode(
+            "utf-8"
+        )
         with self.lock:
             sys.stdout.buffer.write(data)
             sys.stdout.buffer.flush()
@@ -137,7 +172,12 @@ class Fake:
 
     def update(self, sid: str, update: dict[str, Any], *, record: bool = True) -> None:
         self.notify("session/update", {"sessionId": sid, "update": update})
-        if record and update.get("sessionUpdate") not in ("usage_update", "config_option_update", "current_mode_update", "available_commands_update"):
+        if record and update.get("sessionUpdate") not in (
+            "usage_update",
+            "config_option_update",
+            "current_mode_update",
+            "available_commands_update",
+        ):
             self.state["sessions"][sid]["log"].append({"update": update})
 
     async def ask(self, method: str, params: dict[str, Any]) -> Any:
@@ -181,7 +221,11 @@ class Fake:
             else:
                 future = self.waiting.get(message.get("id"))
                 if future is not None and not future.done():
-                    future.set_result(message.get("result") if "result" in message else {"error": message.get("error")})
+                    future.set_result(
+                        message.get("result")
+                        if "result" in message
+                        else {"error": message.get("error")}
+                    )
 
     def on_notification(self, message: dict[str, Any]) -> None:
         if message["method"] == "session/cancel":
@@ -202,7 +246,11 @@ class Fake:
                     "protocolVersion": 1,
                     "agentCapabilities": {
                         "loadSession": True,
-                        "promptCapabilities": {"image": True, "audio": False, "embeddedContext": True},
+                        "promptCapabilities": {
+                            "image": True,
+                            "audio": False,
+                            "embeddedContext": True,
+                        },
                         "sessionCapabilities": {"list": {}, "delete": {}, "close": {}},
                         "_meta": {"cognition.ai/midTurnPrompts": True},
                     },
@@ -238,25 +286,59 @@ class Fake:
         row = model_row(session["model"])
         out: list[dict[str, Any]] = [
             {
-                "id": "mode", "name": "Session Mode", "category": "mode", "type": "select", "currentValue": session["mode"],
-                "options": [{"value": value, "name": name, "description": text} for value, name, text in MODES],
+                "id": "mode",
+                "name": "Session Mode",
+                "category": "mode",
+                "type": "select",
+                "currentValue": session["mode"],
+                "options": [
+                    {"value": value, "name": name, "description": text}
+                    for value, name, text in MODES
+                ],
             },
             {
-                "id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": session["model"],
+                "id": "model",
+                "name": "Model",
+                "category": "model",
+                "type": "select",
+                "currentValue": session["model"],
                 "options": [
-                    {"value": r[0], "name": r[1], "_meta": {"cognition.ai/supportsImages": r[2]}} for r in MODELS
-                ] + [{"value": FUSION, "name": "Fusion", "_meta": {"cognition.ai/supportsImages": True}}],
+                    {"value": r[0], "name": r[1], "_meta": {"cognition.ai/supportsImages": r[2]}}
+                    for r in MODELS
+                ]
+                + [
+                    {
+                        "value": FUSION,
+                        "name": "Fusion",
+                        "_meta": {"cognition.ai/supportsImages": True},
+                    }
+                ],
             },
         ]
         if row[3]:
-            out.append({
-                "id": "thought_level", "name": "Thinking", "category": "thought_level", "type": "select",
-                "currentValue": session["thought_level"] or row[4], "options": [{"value": v, "name": v.title()} for v in row[3]],
-            })
-        out.append({
-            "id": "speed", "name": "Speed", "category": "model_config", "type": "select", "currentValue": session["speed"],
-            "options": [{"value": "standard", "name": "Standard"}, {"value": "fast", "name": "Fast"}],
-        })
+            out.append(
+                {
+                    "id": "thought_level",
+                    "name": "Thinking",
+                    "category": "thought_level",
+                    "type": "select",
+                    "currentValue": session["thought_level"] or row[4],
+                    "options": [{"value": v, "name": v.title()} for v in row[3]],
+                }
+            )
+        out.append(
+            {
+                "id": "speed",
+                "name": "Speed",
+                "category": "model_config",
+                "type": "select",
+                "currentValue": session["speed"],
+                "options": [
+                    {"value": "standard", "name": "Standard"},
+                    {"value": "fast", "name": "Fast"},
+                ],
+            }
+        )
         return out
 
     def session(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -272,14 +354,26 @@ class Fake:
         now = time.time()
         row = MODELS[1]
         self.state["sessions"][sid] = {
-            "cwd": params.get("cwd", ""), "title": None, "createdAt": now, "updatedAt": now, "used": False, "log": [],
-            "model": row[0], "mode": "accept-edits", "thought_level": row[4], "speed": "standard", "messages": 0,
+            "cwd": params.get("cwd", ""),
+            "title": None,
+            "createdAt": now,
+            "updatedAt": now,
+            "used": False,
+            "log": [],
+            "model": row[0],
+            "mode": "accept-edits",
+            "thought_level": row[4],
+            "speed": "standard",
+            "messages": 0,
         }
         self.save()
         session = self.state["sessions"][sid]
         return {
             "sessionId": sid,
-            "modes": {"currentModeId": session["mode"], "availableModes": [{"id": v, "name": n} for v, n, _ in MODES]},
+            "modes": {
+                "currentModeId": session["mode"],
+                "availableModes": [{"id": v, "name": n} for v, n, _ in MODES],
+            },
             "configOptions": self.options(session),
             "_meta": {},
         }
@@ -291,12 +385,23 @@ class Fake:
         for entry in session["log"]:
             if "user" in entry:
                 for index, part in enumerate(entry["user"]["parts"]):
-                    self.update(sid, {
-                        "sessionUpdate": "user_message_chunk", "content": part,
-                        "_meta": {"cognition.ai/clientMessageId": entry["user"]["id"], "cognition.ai/timestamp": iso(entry["user"]["at"]), "cognition.ai/messageSubIndex": index},
-                    }, record=False)
+                    self.update(
+                        sid,
+                        {
+                            "sessionUpdate": "user_message_chunk",
+                            "content": part,
+                            "_meta": {
+                                "cognition.ai/clientMessageId": entry["user"]["id"],
+                                "cognition.ai/timestamp": iso(entry["user"]["at"]),
+                                "cognition.ai/messageSubIndex": index,
+                            },
+                        },
+                        record=False,
+                    )
             elif "stats" in entry:
-                stats.append(entry["stats"])  # (the real program sends every turn's statistics at the very end of the replay)
+                stats.append(
+                    entry["stats"]
+                )  # (the real program sends every turn's statistics at the very end of the replay)
             else:
                 self.update(sid, entry["update"], record=False)
         for params_ in stats:
@@ -304,22 +409,42 @@ class Fake:
         if session.get("last_call"):
             meta = session["last_call"]
             for extra in ({}, {"cognition.ai/subagent_context": {"parentAgentId": "root"}}):
-                self.update(sid, {"sessionUpdate": "usage_update", "used": meta["used"], "size": meta["size"], "_meta": {**meta["meta"], **extra}}, record=False)
-        return {"modes": {"currentModeId": session["mode"], "availableModes": []}, "configOptions": self.options(session)}
+                self.update(
+                    sid,
+                    {
+                        "sessionUpdate": "usage_update",
+                        "used": meta["used"],
+                        "size": meta["size"],
+                        "_meta": {**meta["meta"], **extra},
+                    },
+                    record=False,
+                )
+        return {
+            "modes": {"currentModeId": session["mode"], "availableModes": []},
+            "configOptions": self.options(session),
+        }
 
     def m_session_list(self, params: dict[str, Any]) -> Any:
         out = []
         for sid, session in self.state["sessions"].items():
             if session["cwd"] != params.get("cwd"):
                 continue
-            meta = {"cognition.ai/createdAt": iso_z(session["createdAt"]), "cognition.ai/isLocked": False,
-                    "cognition.ai/lockHolderPid": None}
+            meta = {
+                "cognition.ai/createdAt": iso_z(session["createdAt"]),
+                "cognition.ai/isLocked": False,
+                "cognition.ai/lockHolderPid": None,
+            }
             if not os.environ.get("FAKE_DEVIN_NO_HAS_USER_MESSAGES"):
                 meta["cognition.ai/hasUserMessages"] = session["used"]
-            out.append({
-                "sessionId": sid, "cwd": session["cwd"], "title": session["title"], "updatedAt": iso_seconds(session["updatedAt"]),
-                "_meta": meta,
-            })
+            out.append(
+                {
+                    "sessionId": sid,
+                    "cwd": session["cwd"],
+                    "title": session["title"],
+                    "updatedAt": iso_seconds(session["updatedAt"]),
+                    "_meta": meta,
+                }
+            )
         return {"sessions": out}
 
     def m_session_delete(self, params: dict[str, Any]) -> Any:
@@ -352,7 +477,11 @@ class Fake:
             raise RpcError(-32602, f"Invalid config option: {config_id}")
         self.save()
         options = self.options(session)
-        self.update(params["sessionId"], {"sessionUpdate": "config_option_update", "configOptions": options}, record=False)
+        self.update(
+            params["sessionId"],
+            {"sessionUpdate": "config_option_update", "configOptions": options},
+            record=False,
+        )
         return {"configOptions": options}
 
     def m_session_set_mode(self, params: dict[str, Any]) -> Any:
@@ -361,14 +490,22 @@ class Fake:
             raise RpcError(-32602, f"Invalid mode: {params.get('modeId')}")
         session["mode"] = params["modeId"]
         self.save()
-        self.update(params["sessionId"], {"sessionUpdate": "current_mode_update", "currentModeId": session["mode"]}, record=False)
+        self.update(
+            params["sessionId"],
+            {"sessionUpdate": "current_mode_update", "currentModeId": session["mode"]},
+            record=False,
+        )
         return {}
 
     # ------------------------------------------------------------------ prompts
 
     @staticmethod
     def texts(params: dict[str, Any]) -> list[str]:
-        return [block.get("text", "") for block in params.get("prompt") or () if block.get("type") == "text"]
+        return [
+            block.get("text", "")
+            for block in params.get("prompt") or ()
+            if block.get("type") == "text"
+        ]
 
     async def m_prompt(self, request_id: Any, params: dict[str, Any]) -> Any:
         session = self.session(params)
@@ -380,7 +517,9 @@ class Fake:
         if "[fail]" in text and not is_title_prompt(text):
             raise RpcError(-32000, "Insufficient credits")
         turn = self.running.get(sid)
-        user = {"user": {"id": message_id, "parts": list(params.get("prompt") or ()), "at": time.time()}}
+        user = {
+            "user": {"id": message_id, "parts": list(params.get("prompt") or ()), "at": time.time()}
+        }
         session["used"] = True
         session["messages"] += 1
         session["updatedAt"] = time.time()
@@ -399,8 +538,15 @@ class Fake:
             self.update(sid, {"sessionUpdate": "session_info_update", "title": session["title"]})
         turn = {
             "user_at": user_at,
-            "prompts": [(request_id, message_id, text)], "calls": [], "split": [0], "cancel": asyncio.Event(), "merged": asyncio.Event(),
-            "stuck": "[stuck]" in text, "blocks": len(texts) - 1 + sum(1 for b in params.get("prompt") or () if b.get("type") == "image"),
+            "prompts": [(request_id, message_id, text)],
+            "calls": [],
+            "split": [0],
+            "cancel": asyncio.Event(),
+            "merged": asyncio.Event(),
+            "stuck": "[stuck]" in text,
+            "blocks": len(texts)
+            - 1
+            + sum(1 for b in params.get("prompt") or () if b.get("type") == "image"),
         }
         self.running[sid] = turn
         task = asyncio.ensure_future(self.run_turn(sid, session, turn, text))
@@ -408,18 +554,44 @@ class Fake:
         task.add_done_callback(self.tasks.discard)
         return None
 
-    def call(self, sid: str, session: dict[str, Any], turn: dict[str, Any], read: int, written: int, cached: int) -> None:
+    def call(
+        self,
+        sid: str,
+        session: dict[str, Any],
+        turn: dict[str, Any],
+        read: int,
+        written: int,
+        cached: int,
+    ) -> None:
         """One model call: ``usage_update`` twice, the second as the root agent's (as the real program does)."""
         window = model_row(session["model"])[5] or 200000
-        meta = {"cognition.ai/inputTokens": read, "cognition.ai/outputTokens": written, "cognition.ai/cachedReadTokens": cached}
+        meta = {
+            "cognition.ai/inputTokens": read,
+            "cognition.ai/outputTokens": written,
+            "cognition.ai/cachedReadTokens": cached,
+        }
         turn["calls"].append((read, written, cached))
         session["last_call"] = {"used": read + written, "size": window, "meta": meta}
         for extra in ({}, {"cognition.ai/subagent_context": {"parentAgentId": "root"}}):
-            self.update(sid, {"sessionUpdate": "usage_update", "used": read + written, "size": window, "_meta": {**meta, **extra}}, record=False)
+            self.update(
+                sid,
+                {
+                    "sessionUpdate": "usage_update",
+                    "used": read + written,
+                    "size": window,
+                    "_meta": {**meta, **extra},
+                },
+                record=False,
+            )
 
     def stats(self, message_id: str, calls: list[tuple[int, int, int]]) -> dict[str, Any]:
         def dimension(uid: str, value: float) -> dict[str, Any]:
-            return {"uid": uid, "groupTitle": "Token Usage", "label": uid, "kind": {"type": "cumulativeMetric", "value": float(value)}}
+            return {
+                "uid": uid,
+                "groupTitle": "Token Usage",
+                "label": uid,
+                "kind": {"type": "cumulativeMetric", "value": float(value)},
+            }
 
         params: dict[str, Any] = {"sessionId": "", "turnClientMessageId": message_id}
         if calls:
@@ -430,15 +602,42 @@ class Fake:
             ]
         return params
 
-    def tool(self, sid: str, call_id: str, title: str, kind: str, raw: dict[str, Any], native: str, content: Any = None) -> None:
-        update: dict[str, Any] = {"sessionUpdate": "tool_call", "toolCallId": call_id, "title": title, "kind": kind, "rawInput": raw,
-                                  "_meta": {"cognition.ai/inferenceToolName": native}}
+    def tool(
+        self,
+        sid: str,
+        call_id: str,
+        title: str,
+        kind: str,
+        raw: dict[str, Any],
+        native: str,
+        content: Any = None,
+    ) -> None:
+        update: dict[str, Any] = {
+            "sessionUpdate": "tool_call",
+            "toolCallId": call_id,
+            "title": title,
+            "kind": kind,
+            "rawInput": raw,
+            "_meta": {"cognition.ai/inferenceToolName": native},
+        }
         if content is not None:
             update["content"] = content
         self.update(sid, update)
 
-    def progress(self, sid: str, call_id: str, native: str, status: str | None = None, content: Any = None, meta: dict[str, Any] | None = None) -> None:
-        update: dict[str, Any] = {"sessionUpdate": "tool_call_update", "toolCallId": call_id, "_meta": {"cognition.ai/inferenceToolName": native, **(meta or {})}}
+    def progress(
+        self,
+        sid: str,
+        call_id: str,
+        native: str,
+        status: str | None = None,
+        content: Any = None,
+        meta: dict[str, Any] | None = None,
+    ) -> None:
+        update: dict[str, Any] = {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": call_id,
+            "_meta": {"cognition.ai/inferenceToolName": native, **(meta or {})},
+        }
         if status:
             update["status"] = status
         if content is not None:
@@ -449,13 +648,27 @@ class Fake:
     def words(text: str) -> list[dict[str, Any]]:
         return [{"type": "content", "content": {"type": "text", "text": text}}]
 
-    async def run_turn(self, sid: str, session: dict[str, Any], turn: dict[str, Any], text: str) -> None:
+    async def run_turn(
+        self, sid: str, session: dict[str, Any], turn: dict[str, Any], text: str
+    ) -> None:
         stop = "end_turn"
         try:
             if is_title_prompt(text):
-                self.update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "会话主题摘要"}})
+                self.update(
+                    sid,
+                    {
+                        "sessionUpdate": "agent_message_chunk",
+                        "content": {"type": "text", "text": "会话主题摘要"},
+                    },
+                )
             elif "[crash]" in text:
-                self.update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "about to crash"}})
+                self.update(
+                    sid,
+                    {
+                        "sessionUpdate": "agent_message_chunk",
+                        "content": {"type": "text", "text": "about to crash"},
+                    },
+                )
                 await asyncio.sleep(0.05)
                 os._exit(3)
             elif "[full]" in text:
@@ -471,12 +684,20 @@ class Fake:
                 echo = f"echo: {text}" + (f" (+{turn['blocks']} more)" if turn["blocks"] else "")
                 half = len(echo) // 2
                 for piece in (echo[:half], echo[half:]):
-                    self.update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": piece}})
+                    self.update(
+                        sid,
+                        {
+                            "sessionUpdate": "agent_message_chunk",
+                            "content": {"type": "text", "text": piece},
+                        },
+                    )
                 self.call(sid, session, turn, 1200, 12, 300)
         finally:
             await self.finish(sid, session, turn, stop)
 
-    async def finish(self, sid: str, session: dict[str, Any], turn: dict[str, Any], stop: str) -> None:
+    async def finish(
+        self, sid: str, session: dict[str, Any], turn: dict[str, Any], stop: str
+    ) -> None:
         calls, split = turn["calls"], turn["split"] + [len(turn["calls"])]
         for index, (request_id, message_id, _) in enumerate(turn["prompts"]):
             mine = calls[split[index] : split[index + 1]]
@@ -484,9 +705,17 @@ class Fake:
             stats["sessionId"] = sid
             session["log"].append({"stats": stats})
             self.notify("_cognition.ai/turn_stats", stats)
-        self.notify("_cognition.ai/agent_stopped", {"cause": "cancelled" if stop == "cancelled" else "complete", "sessionId": sid})
+        self.notify(
+            "_cognition.ai/agent_stopped",
+            {"cause": "cancelled" if stop == "cancelled" else "complete", "sessionId": sid},
+        )
         last = calls[-1] if calls else (0, 0, 0)
-        usage = {"totalTokens": last[0] + last[1], "inputTokens": last[0], "outputTokens": last[1], "cachedReadTokens": last[2]}
+        usage = {
+            "totalTokens": last[0] + last[1],
+            "inputTokens": last[0],
+            "outputTokens": last[1],
+            "cachedReadTokens": last[2],
+        }
         last_message = turn["prompts"][-1][1]
         self.running.pop(sid, None)
         session["updatedAt"] = time.time()
@@ -494,88 +723,275 @@ class Fake:
         lag = "[lag]" in turn["prompts"][0][2]
         for number, (request_id, _, _) in enumerate(turn["prompts"]):
             if lag and number:
-                await asyncio.sleep(0.4)  # (a prompt merged into the turn is answered a moment after the one it joined)
-            self.send({"id": request_id, "result": {"stopReason": stop, "usage": usage, "_meta": {"cognition.ai/userMessageId": last_message}}})
+                await asyncio.sleep(
+                    0.4
+                )  # (a prompt merged into the turn is answered a moment after the one it joined)
+            self.send(
+                {
+                    "id": request_id,
+                    "result": {
+                        "stopReason": stop,
+                        "usage": usage,
+                        "_meta": {"cognition.ai/userMessageId": last_message},
+                    },
+                }
+            )
 
     async def scenario_full(self, sid: str, session: dict[str, Any], turn: dict[str, Any]) -> None:
-        self.update(sid, {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "Thinking about it."}})
-        self.notify("_cognition.ai/thinking_complete", {"durationMs": 12, "blockIndex": 0, "sessionId": sid})
-        self.update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "I will look around. "}})
-        shell = {"type": "content", "content": {"type": "resource", "resource": {"mimeType": "text/x-shellscript", "text": "echo hi", "uri": "tool://preview"}}}
-        self.tool(sid, "exec:0#a1", "Ran echo", "execute", {"command": "echo hi", "timeout": 20000}, "exec", [shell])
+        self.update(
+            sid,
+            {
+                "sessionUpdate": "agent_thought_chunk",
+                "content": {"type": "text", "text": "Thinking about it."},
+            },
+        )
+        self.notify(
+            "_cognition.ai/thinking_complete", {"durationMs": 12, "blockIndex": 0, "sessionId": sid}
+        )
+        self.update(
+            sid,
+            {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": "I will look around. "},
+            },
+        )
+        shell = {
+            "type": "content",
+            "content": {
+                "type": "resource",
+                "resource": {
+                    "mimeType": "text/x-shellscript",
+                    "text": "echo hi",
+                    "uri": "tool://preview",
+                },
+            },
+        }
+        self.tool(
+            sid,
+            "exec:0#a1",
+            "Ran echo",
+            "execute",
+            {"command": "echo hi", "timeout": 20000},
+            "exec",
+            [shell],
+        )
         self.progress(sid, "exec:0#a1", "exec", "in_progress")
         await asyncio.sleep(0.02)
-        self.progress(sid, "exec:0#a1", "exec", "in_progress", self.words("line 1"), {"cognition.ai/terminalPreview": True})
+        self.progress(
+            sid,
+            "exec:0#a1",
+            "exec",
+            "in_progress",
+            self.words("line 1"),
+            {"cognition.ai/terminalPreview": True},
+        )
         await asyncio.sleep(0.02)
-        self.progress(sid, "exec:0#a1", "exec", "in_progress", self.words("line 1\nline 2"), {"cognition.ai/terminalPreview": True})
-        self.progress(sid, "exec:0#a1", "exec", "in_progress", self.words("line 1\nline 2"), {"terminal_exit": {"terminal_id": "t1", "exit_code": 1, "signal": None}})
+        self.progress(
+            sid,
+            "exec:0#a1",
+            "exec",
+            "in_progress",
+            self.words("line 1\nline 2"),
+            {"cognition.ai/terminalPreview": True},
+        )
+        self.progress(
+            sid,
+            "exec:0#a1",
+            "exec",
+            "in_progress",
+            self.words("line 1\nline 2"),
+            {"terminal_exit": {"terminal_id": "t1", "exit_code": 1, "signal": None}},
+        )
         self.progress(sid, "exec:0#a1", "exec", "completed")
         self.call(sid, session, turn, 1000, 20, 200)
         path = str(Path(session["cwd"]) / "new.txt")
-        self.tool(sid, "write:0#b2", "Wrote .\\new.txt", "edit", {"file_path": path, "content": "alpha\n"}, "write",
-                  [{"type": "diff", "path": path, "newText": "alpha\n"}])
+        self.tool(
+            sid,
+            "write:0#b2",
+            "Wrote .\\new.txt",
+            "edit",
+            {"file_path": path, "content": "alpha\n"},
+            "write",
+            [{"type": "diff", "path": path, "newText": "alpha\n"}],
+        )
         self.progress(sid, "write:0#b2", "write", "completed")
-        self.tool(sid, "edit:0#c3", "Edit file", "edit", {"file_path": path, "old_string": "alpha", "new_string": "beta"}, "edit",
-                  [{"type": "diff", "path": path, "oldText": "alpha\n", "newText": "beta\n"}])
+        self.tool(
+            sid,
+            "edit:0#c3",
+            "Edit file",
+            "edit",
+            {"file_path": path, "old_string": "alpha", "new_string": "beta"},
+            "edit",
+            [{"type": "diff", "path": path, "oldText": "alpha\n", "newText": "beta\n"}],
+        )
         self.progress(sid, "edit:0#c3", "edit", "completed")
-        self.tool(sid, "grep:0#d4", "Search for 'beta'", "search", {"query": "beta", "path": session["cwd"]}, "grep")
-        self.progress(sid, "grep:0#d4", "grep", "in_progress", [{"type": "content", "content": {"type": "resource_link", "name": "new.txt", "uri": "file:///new.txt"}}])
+        self.tool(
+            sid,
+            "grep:0#d4",
+            "Search for 'beta'",
+            "search",
+            {"query": "beta", "path": session["cwd"]},
+            "grep",
+        )
+        self.progress(
+            sid,
+            "grep:0#d4",
+            "grep",
+            "in_progress",
+            [
+                {
+                    "type": "content",
+                    "content": {
+                        "type": "resource_link",
+                        "name": "new.txt",
+                        "uri": "file:///new.txt",
+                    },
+                }
+            ],
+        )
         self.progress(sid, "grep:0#d4", "grep", "completed")
         self.call(sid, session, turn, 1500, 30, 900)
-        self.update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "All done."}})
+        self.update(
+            sid,
+            {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": "All done."},
+            },
+        )
 
-    async def scenario_approve(self, sid: str, session: dict[str, Any], turn: dict[str, Any]) -> None:
-        self.update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Cleaning up."}})
-        self.tool(sid, "exec:0#p1", "Ran rm", "execute", {"command": "rm -rf build", "timeout": 20000}, "exec")
+    async def scenario_approve(
+        self, sid: str, session: dict[str, Any], turn: dict[str, Any]
+    ) -> None:
+        self.update(
+            sid,
+            {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": "Cleaning up."},
+            },
+        )
+        self.tool(
+            sid,
+            "exec:0#p1",
+            "Ran rm",
+            "execute",
+            {"command": "rm -rf build", "timeout": 20000},
+            "exec",
+        )
         if session["mode"] == "bypass":
             answer = {"outcome": {"outcome": "selected", "optionId": "bypass"}}
         else:
-            answer = await self.ask("session/request_permission", {
-                "sessionId": sid,
-                "toolCall": {"toolCallId": "exec:0#p1", "_meta": {"cognition.ai/editableCommand": "rm -rf build", "cognition.ai/permissionRule": "Write(proj)"}},
-                "options": PERMISSION_OPTIONS,
-            })
+            answer = await self.ask(
+                "session/request_permission",
+                {
+                    "sessionId": sid,
+                    "toolCall": {
+                        "toolCallId": "exec:0#p1",
+                        "_meta": {
+                            "cognition.ai/editableCommand": "rm -rf build",
+                            "cognition.ai/permissionRule": "Write(proj)",
+                        },
+                    },
+                    "options": PERMISSION_OPTIONS,
+                },
+            )
         outcome = (answer or {}).get("outcome") or {}
         chosen = outcome.get("optionId") if outcome.get("outcome") == "selected" else None
         if chosen in ("allow_once", "allow_session", "allow_always", "switch_bypass", "bypass"):
             if chosen == "switch_bypass":
                 session["mode"] = "bypass"
-                self.update(sid, {"sessionUpdate": "current_mode_update", "currentModeId": "bypass"}, record=False)
-            self.progress(sid, "exec:0#p1", "exec", "in_progress", self.words("removed"), {"terminal_exit": {"exit_code": 0}})
+                self.update(
+                    sid,
+                    {"sessionUpdate": "current_mode_update", "currentModeId": "bypass"},
+                    record=False,
+                )
+            self.progress(
+                sid,
+                "exec:0#p1",
+                "exec",
+                "in_progress",
+                self.words("removed"),
+                {"terminal_exit": {"exit_code": 0}},
+            )
             self.progress(sid, "exec:0#p1", "exec", "completed")
             reply = f"approved: {chosen}"
         else:
-            self.progress(sid, "exec:0#p1", "exec", "failed", self.words("Tool execution was rejected: User rejected this tool call"))
+            self.progress(
+                sid,
+                "exec:0#p1",
+                "exec",
+                "failed",
+                self.words("Tool execution was rejected: User rejected this tool call"),
+            )
             reply = f"rejected: {chosen or outcome.get('outcome')}"
         self.call(sid, session, turn, 1100, 15, 100)
-        self.update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}})
+        self.update(
+            sid,
+            {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}},
+        )
 
     async def scenario_ask(self, sid: str, session: dict[str, Any], turn: dict[str, Any]) -> None:
         """Devin's ``ask_user_question``: an ``elicitation/create`` in form mode, made only of a client that advertised that
         mode (ACP forbids asking in a mode the client did not name); otherwise the agent goes on without asking."""
         elicitation = self.client_capabilities.get("elicitation")
         if not isinstance(elicitation, dict) or elicitation.get("form") is None:
-            self.update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "no questions: the client cannot answer them"}})
-            return
-        answer = await self.ask("elicitation/create", {
-            "sessionId": sid,
-            "mode": "form",
-            "message": "Which way?",
-            "requestedSchema": {
-                "type": "object",
-                "properties": {
-                    "approach": {"type": "string", "title": "Approach", "enum": ["fast", "safe"]},
-                    "extras": {"type": "array", "title": "Extras", "items": {"type": "string", "enum": ["tests", "docs"]}},
+            self.update(
+                sid,
+                {
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": {
+                        "type": "text",
+                        "text": "no questions: the client cannot answer them",
+                    },
                 },
-                "required": ["approach"],
+            )
+            return
+        answer = await self.ask(
+            "elicitation/create",
+            {
+                "sessionId": sid,
+                "mode": "form",
+                "message": "Which way?",
+                "requestedSchema": {
+                    "type": "object",
+                    "properties": {
+                        "approach": {
+                            "type": "string",
+                            "title": "Approach",
+                            "enum": ["fast", "safe"],
+                        },
+                        "extras": {
+                            "type": "array",
+                            "title": "Extras",
+                            "items": {"type": "string", "enum": ["tests", "docs"]},
+                        },
+                    },
+                    "required": ["approach"],
+                },
             },
-        })
+        )
         self.call(sid, session, turn, 1000, 10, 100)
-        self.update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "answered: " + json.dumps(answer, sort_keys=True)}})
+        self.update(
+            sid,
+            {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {
+                    "type": "text",
+                    "text": "answered: " + json.dumps(answer, sort_keys=True),
+                },
+            },
+        )
 
     async def scenario_slow(self, sid: str, session: dict[str, Any], turn: dict[str, Any]) -> str:
-        self.update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Waiting."}})
-        self.tool(sid, "exec:0#s1", "Ran ping", "execute", {"command": "ping -n 12 127.0.0.1"}, "exec")
+        self.update(
+            sid,
+            {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": "Waiting."},
+            },
+        )
+        self.tool(
+            sid, "exec:0#s1", "Ran ping", "execute", {"command": "ping -n 12 127.0.0.1"}, "exec"
+        )
         self.progress(sid, "exec:0#s1", "exec", "in_progress")
         self.call(sid, session, turn, 1000, 10, 100)
         output = ""
@@ -586,11 +1002,24 @@ class Fake:
             if turn["merged"].is_set():
                 self.progress(sid, "exec:0#s1", "exec", "completed", self.words(output))
                 self.call(sid, session, turn, 1300, 25, 1000)
-                self.update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"got: {turn['prompts'][-1][2]}"}})
+                self.update(
+                    sid,
+                    {
+                        "sessionUpdate": "agent_message_chunk",
+                        "content": {"type": "text", "text": f"got: {turn['prompts'][-1][2]}"},
+                    },
+                )
                 return "end_turn"
             if number % 4 == 0:
                 output += f"Reply {number}\n"
-                self.progress(sid, "exec:0#s1", "exec", "in_progress", self.words(output), {"cognition.ai/terminalPreview": True})
+                self.progress(
+                    sid,
+                    "exec:0#s1",
+                    "exec",
+                    "in_progress",
+                    self.words(output),
+                    {"cognition.ai/terminalPreview": True},
+                )
             await asyncio.sleep(0.05)
         return "end_turn"
 
@@ -599,7 +1028,15 @@ class Fake:
 
 
 def cli(arguments: list[str]) -> int:
-    state = json.loads(STATE.read_text(encoding="utf-8")) if STATE.is_file() else {"account": os.environ.get("FAKE_DEVIN_ACCOUNT", "signed-in"), "sessions": {}, "counter": 0}
+    state = (
+        json.loads(STATE.read_text(encoding="utf-8"))
+        if STATE.is_file()
+        else {
+            "account": os.environ.get("FAKE_DEVIN_ACCOUNT", "signed-in"),
+            "sessions": {},
+            "counter": 0,
+        }
+    )
 
     def save() -> None:
         HOME.mkdir(parents=True, exist_ok=True)
@@ -610,8 +1047,10 @@ def cli(arguments: list[str]) -> int:
         return 0
     if arguments[:2] == ["auth", "status"]:
         if state["account"] == "signed-in":
-            print("Logged in (via Devin).\n\nCredentials:\n  File:              C:\\fake\\credentials.toml\n\nUser:\n  Name:              Test User\n"
-                  "  Email:             me@example.com\n\nAccount:\n  Tier:              Devin Pro\n  Plan:              Pro\n")
+            print(
+                "Logged in (via Devin).\n\nCredentials:\n  File:              C:\\fake\\credentials.toml\n\nUser:\n  Name:              Test User\n"
+                "  Email:             me@example.com\n\nAccount:\n  Tier:              Devin Pro\n  Plan:              Pro\n"
+            )
         else:
             print("Not logged in")
         return 0
@@ -636,8 +1075,20 @@ def cli(arguments: list[str]) -> int:
         families = []
         for value, name, _, _, _, window, free in MODELS:
             if window:
-                families.append({"family_label": name, "slug": value, "variants": [
-                    {"model_uid": value, "label": name, "max_context_tokens": window, "cost_tier": "Free" if free else "High cost"}]})
+                families.append(
+                    {
+                        "family_label": name,
+                        "slug": value,
+                        "variants": [
+                            {
+                                "model_uid": value,
+                                "label": name,
+                                "max_context_tokens": window,
+                                "cost_tier": "Free" if free else "High cost",
+                            }
+                        ],
+                    }
+                )
         print(json.dumps({"families": families}))
         return 0
     print(f"error: unrecognized {arguments}", file=sys.stderr)

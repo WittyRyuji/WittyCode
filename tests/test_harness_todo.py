@@ -29,18 +29,35 @@ def test_the_tool_is_in_the_default_registry_and_shown_as_the_pages_todowrite_ro
     registry = ToolRegistry.default()
     spec = registry.get(NAME)
     assert spec is not None and spec.ui_name == "TodoWrite" and spec.kind == "read"
-    assert NAME in [d["name"] for d in HarnessTools(registry, ToolContext(Path(".")), "ask").declarations()]
-    args = {"todos": todos(("Read the code", "completed"), ("Fix it", "in_progress"), ("Run the tests", "pending"))}
+    assert NAME in [
+        d["name"] for d in HarnessTools(registry, ToolContext(Path(".")), "ask").declarations()
+    ]
+    args = {
+        "todos": todos(
+            ("Read the code", "completed"), ("Fix it", "in_progress"), ("Run the tests", "pending")
+        )
+    }
     name, shown = ui_call(registry, NAME, args)
     assert name == "TodoWrite" and shown == args
-    assert [(t.status, t.text) for t in parse_todos(shown["todos"])] == [("completed", "Read the code"), ("in_progress", "Fix it"), ("pending", "Run the tests")]
+    assert [(t.status, t.text) for t in parse_todos(shown["todos"])] == [
+        ("completed", "Read the code"),
+        ("in_progress", "Fix it"),
+        ("pending", "Run the tests"),
+    ]
 
 
 def test_a_list_is_accepted_and_the_answer_says_how_far_it_is_and_what_is_next():
-    result = todo_write({"todos": todos(("a", "completed"), ("b", "in_progress"), ("c", "pending"))}, ToolContext(Path(".")))
-    assert not result.is_error and result.output == "Checklist updated: 1 of 3 done. In progress: b."
+    result = todo_write(
+        {"todos": todos(("a", "completed"), ("b", "in_progress"), ("c", "pending"))},
+        ToolContext(Path(".")),
+    )
+    assert (
+        not result.is_error and result.output == "Checklist updated: 1 of 3 done. In progress: b."
+    )
     assert result.data["todos"] == todos(("a", "completed"), ("b", "in_progress"), ("c", "pending"))
-    idle = todo_write({"todos": todos(("a", "completed"), ("b", "pending"))}, ToolContext(Path(".")))
+    idle = todo_write(
+        {"todos": todos(("a", "completed"), ("b", "pending"))}, ToolContext(Path("."))
+    )
     assert "Mark the next step in_progress" in idle.output
     finished = todo_write({"todos": todos(("a", "completed"))}, ToolContext(Path(".")))
     assert finished.output == "Checklist updated: 1 of 1 done."
@@ -54,15 +71,24 @@ def test_a_list_is_accepted_and_the_answer_says_how_far_it_is_and_what_is_next()
         ([{"status": "pending"}], "step 1 has no `content`"),
         (["just text"], "step 1 is not an object"),
         (todos(("a", "in_progress"), ("b", "in_progress")), "only one step may be in_progress"),
-        (todos(*[(f"s{i}", "pending") for i in range(MAX_ITEMS + 1)]), f"at most {MAX_ITEMS} steps"),
+        (
+            todos(*[(f"s{i}", "pending") for i in range(MAX_ITEMS + 1)]),
+            f"at most {MAX_ITEMS} steps",
+        ),
     ],
 )
-def test_a_list_that_is_not_right_is_refused_with_every_problem_for_the_model_to_read(bad, fragment):
+def test_a_list_that_is_not_right_is_refused_with_every_problem_for_the_model_to_read(
+    bad, fragment
+):
     with pytest.raises(ValueError) as raised:
         read_todos(bad)
     assert fragment in str(raised.value)
     result = todo_write({"todos": bad}, ToolContext(Path(".")))
-    assert result.is_error and result.output.startswith("The checklist was not accepted:") and fragment in result.output
+    assert (
+        result.is_error
+        and result.output.startswith("The checklist was not accepted:")
+        and fragment in result.output
+    )
 
 
 def test_a_step_is_cut_to_a_sensible_length():
@@ -74,7 +100,9 @@ def test_a_step_is_cut_to_a_sensible_length():
 def test_it_is_allowed_at_every_level_without_asking(level, tmp_path):
     registry = ToolRegistry.default()
     context = ToolContext(tmp_path)
-    decision = decide(level, registry.get(NAME), {"todos": todos(("a", "pending"))}, context, remembered=set())
+    decision = decide(
+        level, registry.get(NAME), {"todos": todos(("a", "pending"))}, context, remembered=set()
+    )
     assert decision.verdict == "allow", decision
 
 
@@ -104,22 +132,33 @@ def test_the_same_call_again_and_again_gets_a_reminder_from_the_third_time_and_s
     assert len(tools.ran) == 4, "advisory: every call is made"
     assert results[0] == "echo:a" and results[1] == "echo:a"
     assert REPEAT_AFTER == 3
-    assert results[2].startswith("echo:a\n\n[Reminder: you have now called echo with exactly these arguments 3 times in a row.")
+    assert results[2].startswith(
+        "echo:a\n\n[Reminder: you have now called echo with exactly these arguments 3 times in a row."
+    )
     assert "4 times in a row" in results[3] and "change your approach" in results[3].lower()
     assert end.reason == "done"
 
 
 def test_another_call_in_between_starts_the_count_again_and_other_arguments_are_another_call():
     turns = [
-        call("echo", {"text": "a"}, call_id="c1"), call("echo", {"text": "a"}, call_id="c2"), call("echo", {"text": "b"}, call_id="c3"),
-        call("echo", {"text": "a"}, call_id="c4"), call("echo", {"text": "a"}, call_id="c5"), say("ok"),
+        call("echo", {"text": "a"}, call_id="c1"),
+        call("echo", {"text": "a"}, call_id="c2"),
+        call("echo", {"text": "b"}, call_id="c3"),
+        call("echo", {"text": "a"}, call_id="c4"),
+        call("echo", {"text": "a"}, call_id="c5"),
+        say("ok"),
     ]
     _, history, _, _ = run(Script(*turns))
     assert all("Reminder" not in output for output in outputs_of(history))
 
 
 def test_arguments_in_another_order_are_still_the_same_call():
-    turns = [call("echo", {"text": "a", "x": 1}, call_id="c1"), call("echo", {"x": 1, "text": "a"}, call_id="c2"), call("echo", {"text": "a", "x": 1}, call_id="c3"), say("ok")]
+    turns = [
+        call("echo", {"text": "a", "x": 1}, call_id="c1"),
+        call("echo", {"x": 1, "text": "a"}, call_id="c2"),
+        call("echo", {"text": "a", "x": 1}, call_id="c3"),
+        say("ok"),
+    ]
     _, history, _, _ = run(Script(*turns))
     assert "Reminder" in outputs_of(history)[2]
 
@@ -135,7 +174,18 @@ def test_a_call_the_user_declined_gets_no_reminder_it_has_its_own_words():
 def test_two_equal_calls_in_one_answer_count_too():
     from tests.fake_responses import calls
 
-    script = Script(calls([("echo", '{"text": "a"}', "c1", "f1"), ("echo", '{"text": "a"}', "c2", "f2"), ("echo", '{"text": "a"}', "c3", "f3")]), say("ok"))
+    script = Script(
+        calls(
+            [
+                ("echo", '{"text": "a"}', "c1", "f1"),
+                ("echo", '{"text": "a"}', "c2", "f2"),
+                ("echo", '{"text": "a"}', "c3", "f3"),
+            ]
+        ),
+        say("ok"),
+    )
     _, history, _, _ = run(script)
     results = outputs_of(history)
-    assert "Reminder" not in results[0] and "Reminder" not in results[1] and "Reminder" in results[2]
+    assert (
+        "Reminder" not in results[0] and "Reminder" not in results[1] and "Reminder" in results[2]
+    )

@@ -20,7 +20,10 @@ from desktop.core.connections import ConnectionError, ConnectionStore, _local, _
 from desktop.core.harness.skills import Source, _skill_of, split_front_matter
 from desktop.core.plugin_http import PluginError, PluginHttp, checked_json
 
-SOURCES = {"openai": ("openai/skills", "skills/.curated"), "anthropic": ("anthropics/skills", "skills")}
+SOURCES = {
+    "openai": ("openai/skills", "skills/.curated"),
+    "anthropic": ("anthropics/skills", "skills"),
+}
 SHA = re.compile(r"[0-9a-f]{40}")
 NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}")
 
@@ -48,7 +51,17 @@ class SkillMarketplace:
         if cached is None:
             try:
                 raw = json.loads(cache_file.read_text(encoding="utf-8"))
-                if isinstance(raw, dict) and isinstance(raw.get("items"), list) and all(isinstance(i, dict) and NAME.fullmatch(i.get("name", "")) and SHA.fullmatch(i.get("commit", "")) and i.get("source") == source for i in raw["items"]):
+                if (
+                    isinstance(raw, dict)
+                    and isinstance(raw.get("items"), list)
+                    and all(
+                        isinstance(i, dict)
+                        and NAME.fullmatch(i.get("name", ""))
+                        and SHA.fullmatch(i.get("commit", ""))
+                        and i.get("source") == source
+                        for i in raw["items"]
+                    )
+                ):
                     cached = raw
             except (OSError, ValueError, TypeError):
                 pass
@@ -56,38 +69,81 @@ class SkillMarketplace:
         if refresh or cached is None or time.time() - cached.get("fetchedAt", 0) > 86400:
             repo, folder = SOURCES[source]
             try:
-                commit = checked_json(await self.http.request("GET", f"https://api.github.com/repos/{repo}/commits/main"))
+                commit = checked_json(
+                    await self.http.request(
+                        "GET", f"https://api.github.com/repos/{repo}/commits/main"
+                    )
+                )
                 revision, tree_sha = commit["sha"], commit["commit"]["tree"]["sha"]
                 if not SHA.fullmatch(revision) or not SHA.fullmatch(tree_sha):
                     raise PluginError("官方仓库返回的版本标识不合法。")
-                tree = checked_json(await self.http.request("GET", f"https://api.github.com/repos/{repo}/git/trees/{tree_sha}?recursive=1"))
+                tree = checked_json(
+                    await self.http.request(
+                        "GET",
+                        f"https://api.github.com/repos/{repo}/git/trees/{tree_sha}?recursive=1",
+                    )
+                )
                 if tree.get("truncated") or not isinstance(tree.get("tree"), list):
                     raise PluginError("官方仓库目录不完整，请稍后重试。")
                 names = []
                 for entry in tree["tree"]:
                     path = str(entry.get("path", ""))
-                    if entry.get("type") == "blob" and path.startswith(folder + "/") and path.endswith("/SKILL.md"):
-                        name = path[len(folder) + 1:-len("/SKILL.md")]
+                    if (
+                        entry.get("type") == "blob"
+                        and path.startswith(folder + "/")
+                        and path.endswith("/SKILL.md")
+                    ):
+                        name = path[len(folder) + 1 : -len("/SKILL.md")]
                         if NAME.fullmatch(name):
                             names.append(name)
-                cached = {"fetchedAt": time.time(), "items": [{"name": name, "source": source, "commit": revision, "url": f"https://github.com/{repo}/tree/{revision}/{folder}/{name}"} for name in sorted(set(names), key=str.casefold)]}
+                cached = {
+                    "fetchedAt": time.time(),
+                    "items": [
+                        {
+                            "name": name,
+                            "source": source,
+                            "commit": revision,
+                            "url": f"https://github.com/{repo}/tree/{revision}/{folder}/{name}",
+                        }
+                        for name in sorted(set(names), key=str.casefold)
+                    ],
+                }
                 cache_file.parent.mkdir(parents=True, exist_ok=True)
                 temporary = cache_file.with_suffix(".tmp")
                 temporary.write_text(json.dumps(cached), encoding="utf-8")
                 temporary.replace(cache_file)
             except (PluginError, KeyError, TypeError, OSError, ValueError) as error:
                 if cached is None:
-                    raise PluginError("无法读取官方技能目录，请检查网络或 GitHub 访问限制。") from error
+                    raise PluginError(
+                        "无法读取官方技能目录，请检查网络或 GitHub 访问限制。"
+                    ) from error
                 warning = "正在显示上次成功读取的技能目录。"
         repo, folder = SOURCES[source]
-        cached["items"] = [{"source": source, "name": i["name"], "commit": i["commit"], "url": f"https://github.com/{repo}/tree/{i['commit']}/{folder}/{i['name']}"} for i in cached["items"]]
+        cached["items"] = [
+            {
+                "source": source,
+                "name": i["name"],
+                "commit": i["commit"],
+                "url": f"https://github.com/{repo}/tree/{i['commit']}/{folder}/{i['name']}",
+            }
+            for i in cached["items"]
+        ]
         self.catalogs[source] = cached
-        active = {os.path.normcase(entry["source"]) for entry in await asyncio.to_thread(self.connections.active, "skill", "")}
+        active = {
+            os.path.normcase(entry["source"])
+            for entry in await asyncio.to_thread(self.connections.active, "skill", "")
+        }
         items = []
         for item in cached["items"]:
             file = self._target(source, item["name"]) / "SKILL.md"
             installed = file.is_file()
-            items.append({**item, "installed": installed, "active": installed and os.path.normcase(str(file)) in active})
+            items.append(
+                {
+                    **item,
+                    "installed": installed,
+                    "active": installed and os.path.normcase(str(file)) in active,
+                }
+            )
         return {"items": items, "warning": warning}
 
     async def preview(self, source, name):
@@ -96,7 +152,9 @@ class SkillMarketplace:
         target = self._target(source, name)
         if target.exists():
             active = await asyncio.to_thread(self.connections.active, "skill", "")
-            if os.path.normcase(str(target / "SKILL.md")) in {os.path.normcase(entry["source"]) for entry in active}:
+            if os.path.normcase(str(target / "SKILL.md")) in {
+                os.path.normcase(entry["source"]) for entry in active
+            }:
                 raise PluginError("这个技能已经安装并启用。")
             return await asyncio.to_thread(self._prepare_existing, source, name)
         catalog = await self.catalog(source)
@@ -104,7 +162,9 @@ class SkillMarketplace:
         if item is None:
             raise PluginError("官方目录中没有这个技能。")
         repo = SOURCES[source][0]
-        response = await self.http.request("GET", f"https://codeload.github.com/{repo}/zip/{item['commit']}", limit=80_000_000)
+        response = await self.http.request(
+            "GET", f"https://codeload.github.com/{repo}/zip/{item['commit']}", limit=80_000_000
+        )
         if self.closed:
             raise PluginError("应用正在关闭，已取消技能下载。")
         if response.status != 200:
@@ -129,17 +189,31 @@ class SkillMarketplace:
                     relative = PurePosixPath(*parts[1:])
                     prefix = PurePosixPath(folder) / name
                     is_skill = relative.is_relative_to(prefix)
-                    is_license = len(relative.parts) == 1 and relative.name.lower().startswith(("license", "copying", "notice"))
+                    is_license = len(relative.parts) == 1 and relative.name.lower().startswith(
+                        ("license", "copying", "notice")
+                    )
                     if not is_skill and not is_license:
                         continue
-                    if "\\" in member.orig_filename or any(ord(c) < 32 for c in member.orig_filename) or PurePosixPath(member.filename).is_absolute() or any(":" in p or p in (".", "..") or p.rstrip(". ") != p for p in parts) or stat.S_ISLNK(member.external_attr >> 16) or member.flag_bits & 1:
+                    if (
+                        "\\" in member.orig_filename
+                        or any(ord(c) < 32 for c in member.orig_filename)
+                        or PurePosixPath(member.filename).is_absolute()
+                        or any(":" in p or p in (".", "..") or p.rstrip(". ") != p for p in parts)
+                        or stat.S_ISLNK(member.external_attr >> 16)
+                        or member.flag_bits & 1
+                    ):
                         raise PluginError("技能归档含越界路径、链接或加密项，未安装。")
                     if member.is_dir():
                         continue
-                    count += 1; total += member.file_size
+                    count += 1
+                    total += member.file_size
                     if count > 1000 or total > 12_000_000:
                         raise PluginError("技能超过安装上限（1000 个文件／12 MB）。")
-                    output = staging / (Path(*relative.relative_to(prefix).parts) if is_skill else Path("repository-" + relative.name))
+                    output = staging / (
+                        Path(*relative.relative_to(prefix).parts)
+                        if is_skill
+                        else Path("repository-" + relative.name)
+                    )
                     if output.exists():
                         raise PluginError("技能归档包含重复文件，未安装。")
                     output.parent.mkdir(parents=True, exist_ok=True)
@@ -154,9 +228,16 @@ class SkillMarketplace:
     def _prepare_existing(self, source, name):
         target = self._target(source, name)
         repo, folder = SOURCES[source]
-        local_item = {"source": source, "name": name, "commit": "", "url": f"https://github.com/{repo}/tree/main/{folder}/{name}"}
+        local_item = {
+            "source": source,
+            "name": name,
+            "commit": "",
+            "url": f"https://github.com/{repo}/tree/main/{folder}/{name}",
+        }
         try:
-            return self._describe(source, name, local_item, secrets.token_hex(16), target, target, existing=True)
+            return self._describe(
+                source, name, local_item, secrets.token_hex(16), target, target, existing=True
+            )
         except (OSError, UnicodeError, ValueError) as error:
             if isinstance(error, PluginError):
                 raise
@@ -174,8 +255,17 @@ class SkillMarketplace:
         skill = _skill_of(skill_file, Source("personal", folder))
         if skill is None or not (skill.user_invocable or skill.model_invocable):
             raise PluginError("这个技能声明为停用或禁止调用，无法在 WittyCode 中启用。")
-        license_files = sorted(p.name for p in folder.iterdir() if p.is_file() and any(word in p.name.lower() for word in ("license", "copying", "notice")))
-        license_text = "\n\n".join(p.read_text(encoding="utf-8", errors="replace")[:20_000] for p in folder.iterdir() if p.name in license_files)
+        license_files = sorted(
+            p.name
+            for p in folder.iterdir()
+            if p.is_file()
+            and any(word in p.name.lower() for word in ("license", "copying", "notice"))
+        )
+        license_text = "\n\n".join(
+            p.read_text(encoding="utf-8", errors="replace")[:20_000]
+            for p in folder.iterdir()
+            if p.name in license_files
+        )
         if count is None:
             count = 0
             for _, dirs, names in os.walk(folder, followlinks=False):
@@ -183,8 +273,33 @@ class SkillMarketplace:
                 count += len(names)
         if _source_hash(folder) != fingerprint:
             raise PluginError("预览时技能内容发生变化，请重试。")
-        self._register(token, {"path": folder, "target": target, "item": item, "hash": fingerprint, "existing": existing})
-        return {"preview": token, "name": name, "skillName": skill.name, "userInvocable": skill.user_invocable, "modelInvocable": skill.model_invocable, "existing": existing, "source": source, "commit": item["commit"], "url": item["url"], "description": str(meta["description"])[:2000], "license": str(meta.get("license") or "请查看随附许可和官方来源；不同技能的许可可能不同。"), "licenseText": license_text, "files": count}
+        self._register(
+            token,
+            {
+                "path": folder,
+                "target": target,
+                "item": item,
+                "hash": fingerprint,
+                "existing": existing,
+            },
+        )
+        return {
+            "preview": token,
+            "name": name,
+            "skillName": skill.name,
+            "userInvocable": skill.user_invocable,
+            "modelInvocable": skill.model_invocable,
+            "existing": existing,
+            "source": source,
+            "commit": item["commit"],
+            "url": item["url"],
+            "description": str(meta["description"])[:2000],
+            "license": str(
+                meta.get("license") or "请查看随附许可和官方来源；不同技能的许可可能不同。"
+            ),
+            "licenseText": license_text,
+            "files": count,
+        }
 
     @staticmethod
     def _discard(record):
@@ -217,8 +332,13 @@ class SkillMarketplace:
         try:
             staging, target = _local(record["path"]), _local(record["target"])
             existing = record.get("existing", False)
-            if (existing and (staging != target or not target.is_dir()) or not existing and target.exists()
-                    or _source_hash(staging) != record["hash"]):
+            if (
+                existing
+                and (staging != target or not target.is_dir())
+                or not existing
+                and target.exists()
+                or _source_hash(staging) != record["hash"]
+            ):
                 raise PluginError("安装目标已存在或预览内容发生变化，未覆盖。")
             if not existing:
                 target.parent.mkdir(parents=True, exist_ok=True)

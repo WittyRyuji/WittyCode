@@ -28,9 +28,19 @@ def test_a_finished_turn_has_user_text_activity_and_a_summary():
     data = turn_json(transcript.turns[0])
     assert data["status"] == "done" and data["seconds"] == 12.3 and data["steps"] == 1
     assert [block["kind"] for block in data["blocks"]] == ["user", "text", "activity"]
-    assert data["blocks"][1] == {"kind": "text", "id": data["blocks"][1]["id"], "markdown": "Looking.", "streaming": False}
+    assert data["blocks"][1] == {
+        "kind": "text",
+        "id": data["blocks"][1]["id"],
+        "markdown": "Looking.",
+        "streaming": False,
+    }
     tool = activity_of(data)["entries"][0]
-    assert tool["kind"] == "tool" and tool["name"] == "Read" and tool["category"] == "read" and tool["status"] == "done"
+    assert (
+        tool["kind"] == "tool"
+        and tool["name"] == "Read"
+        and tool["category"] == "read"
+        and tool["status"] == "done"
+    )
     assert tool["description"].endswith("README.md") and tool["output"] == "hello"
     assert tool["meta"] == {"file_path": "README.md"}
 
@@ -46,7 +56,10 @@ def test_fusion_feedback_is_separate_from_blocks_and_does_not_add_steps():
     data = turn_json(turn)
     assert [block["kind"] for block in data["blocks"]] == ["user", "activity", "text"]
     assert "fusionFeedback" not in before and data["blocks"][:2] == before["blocks"]
-    assert data["fusionFeedback"] == {"opening": "I’ll verify the count.", "dispatches": ["Runner-Inventory"]}
+    assert data["fusionFeedback"] == {
+        "opening": "I’ll verify the count.",
+        "dispatches": ["Runner-Inventory"],
+    }
     assert data["steps"] == before["steps"] == 1
 
 
@@ -55,7 +68,11 @@ def test_a_running_turn_streams_and_reports_progress_as_output():
     transcript.start_turn("go")
     say(transcript, "Hel", done=False)
     data = turn_json(transcript.turns[0])
-    assert data["status"] == "running" and data["blocks"][1]["streaming"] is True and "seconds" not in data
+    assert (
+        data["status"] == "running"
+        and data["blocks"][1]["streaming"] is True
+        and "seconds" not in data
+    )
     use_tool(transcript, "t1", "Execute", command="dir")
     item = transcript.turns[0].tools["t1"]
     item.progress = "line 1\nline 2"
@@ -85,7 +102,12 @@ def test_an_edit_carries_its_diff_and_no_input_dump():
     tool = activity_of(turn_json(transcript.turns[0]))["entries"][0]
     assert "meta" not in tool
     (diff,) = tool["diffs"]
-    assert diff["path"] == "a.py" and diff["added"] == 1 and diff["removed"] == 1 and diff["kind"] == "edit"
+    assert (
+        diff["path"] == "a.py"
+        and diff["added"] == 1
+        and diff["removed"] == 1
+        and diff["kind"] == "edit"
+    )
     assert {line["t"] for line in diff["lines"]} <= {"add", "del", "ctx", "gap"}
 
 
@@ -113,8 +135,12 @@ def test_prompts_are_listed_while_pending_and_settled_ones_are_dropped():
     prompt = ask_permission(transcript, "t0")
     data = turn_json(transcript.turns[0])
     (shown,) = data["prompts"]
-    assert shown["kind"] == "permission" and shown["status"] == "pending" and shown["id"] == prompt.id
-    assert shown["options"] and all({"value", "label", "tone"} <= set(option) for option in shown["options"])
+    assert (
+        shown["kind"] == "permission" and shown["status"] == "pending" and shown["id"] == prompt.id
+    )
+    assert shown["options"] and all(
+        {"value", "label", "tone"} <= set(option) for option in shown["options"]
+    )
     assert shown["actions"][0]["title"]
     transcript.answer_permission(prompt.id, "cancel")
     assert turn_json(transcript.turns[0])["prompts"] == []
@@ -125,7 +151,11 @@ def test_a_question_prompt_and_its_answer_block():
     transcript.start_turn("go")
     prompt = ask_question(transcript)
     (shown,) = turn_json(transcript.turns[0])["prompts"]
-    assert shown["kind"] == "question" and shown["questions"] and {"topic", "question", "options", "multiSelect"} <= set(shown["questions"][0])
+    assert (
+        shown["kind"] == "question"
+        and shown["questions"]
+        and {"topic", "question", "options", "multiSelect"} <= set(shown["questions"][0])
+    )
     answers = ["a"] * len(prompt.questions)
     transcript.answer_question(prompt.id, answers)
     blocks = turn_json(transcript.turns[0])["blocks"]
@@ -152,7 +182,9 @@ def test_attachments_carry_a_thumbnail_only_for_pictures():
     (user,) = turn_json(transcript.turns[0], thumb)["blocks"]
     (card,) = user["attachments"]
     assert card["kind"] == "image" and card["url"].startswith("data:image/png")
-    assert (card["width"], card["height"]) == (40, 30), "the original picture's size, not the thumbnail's 4x3"
+    assert (card["width"], card["height"]) == (40, 30), (
+        "the original picture's size, not the thumbnail's 4x3"
+    )
     assert card["id"] and card["name"] == "shot.png" and card["size"] == len(tiny_png(40, 30))
     (bare,) = turn_json(transcript.turns[0])["blocks"][0]["attachments"]
     assert "url" not in bare and (bare["width"], bare["height"]) == (40, 30)
@@ -187,21 +219,40 @@ def test_a_change_of_engine_is_a_turn_of_its_own_and_marks_the_next_message():
     finish(transcript)
     handoff = build_handoff(transcript.turns)
     transcript.add_switch(
-        from_model="GPT-6.1-Sol", from_engine="ChatGPT Plan", to_model="SWE-2", to_engine="Devin",
-        carried=handoff.carried, total=handoff.total, size=handoff.size, truncated=handoff.truncated,
+        from_model="GPT-6.1-Sol",
+        from_engine="ChatGPT Plan",
+        to_model="SWE-2",
+        to_engine="Devin",
+        carried=handoff.carried,
+        total=handoff.total,
+        size=handoff.size,
+        truncated=handoff.truncated,
     )
     transcript.start_turn("continue", handoff=(handoff.carried, handoff.truncated))
     data = turns_json(transcript.turns)
     switch = data[1]["blocks"][0]
-    assert switch["kind"] == "switch" and switch["from"] == {"model": "GPT-6.1-Sol", "engine": "ChatGPT Plan"} and switch["to"]["engine"] == "Devin"
-    assert switch["carried"] == 2 and switch["total"] == 2 and switch["truncated"] is False and switch["bytes"] > 0
+    assert (
+        switch["kind"] == "switch"
+        and switch["from"] == {"model": "GPT-6.1-Sol", "engine": "ChatGPT Plan"}
+        and switch["to"]["engine"] == "Devin"
+    )
+    assert (
+        switch["carried"] == 2
+        and switch["total"] == 2
+        and switch["truncated"] is False
+        and switch["bytes"] > 0
+    )
     assert data[2]["blocks"][0]["handoff"] == {"carried": 2, "truncated": False}
     assert data[1]["status"] == "done"
 
 
 def test_usage_and_context_figures():
     assert usage_json(None) is None
-    figures = usage_json(SimpleNamespace(input_tokens=394, output_tokens=498, cache_creation_tokens=0, cache_read_tokens=68_300))
+    figures = usage_json(
+        SimpleNamespace(
+            input_tokens=394, output_tokens=498, cache_creation_tokens=0, cache_read_tokens=68_300
+        )
+    )
     assert figures["input"] == 394 and figures["output"] == 498 and figures["cacheRead"] == 68_300
     assert isinstance(figures["cacheWrite"], int) or figures["cacheWrite"] is None
 
@@ -209,5 +260,10 @@ def test_usage_and_context_figures():
         input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens = 10, 5, None, 3
 
     assert usage_json(NoCacheWrites())["cacheWrite"] is None
-    assert context_json(ContextState(used=22_518, window=872_000, model="m")) == {"used": 22_518, "window": 872_000, "model": "m", "compacted": False}
+    assert context_json(ContextState(used=22_518, window=872_000, model="m")) == {
+        "used": 22_518,
+        "window": 872_000,
+        "model": "m",
+        "compacted": False,
+    }
     assert context_json(ContextState(), window_hint=250_000)["window"] == 250_000

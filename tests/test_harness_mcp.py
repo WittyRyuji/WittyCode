@@ -14,7 +14,9 @@ from desktop.core.memory.launch import MemoryLaunch
 
 
 def memory_client(tmp_path, run: str = "run1") -> McpClient:
-    command = MemoryLaunch(tmp_path / "memory").server_for("chatgpt", str(tmp_path / "project"), run)
+    command = MemoryLaunch(tmp_path / "memory").server_for(
+        "chatgpt", str(tmp_path / "project"), run
+    )
     return McpClient(command.name, command.command, command.args, command.env)
 
 
@@ -44,12 +46,25 @@ def test_the_memory_server_is_started_listed_called_and_closed(tmp_path):
         try:
             assert client.running
             names = {tool.name for tool in client.tools}
-            assert names == {"memory_search", "memory_read", "memory_write", "memory_update", "memory_forget"}
+            assert names == {
+                "memory_search",
+                "memory_read",
+                "memory_write",
+                "memory_update",
+                "memory_forget",
+            }
             assert "memory_search" in client.instructions
             write = next(t for t in client.tools if t.name == "memory_write")
             assert write.harmless and not write.read_only
             assert next(t for t in client.tools if t.name == "memory_search").read_only
-            saved = await client.call("memory_write", {"title": "Deploy command", "text": "Deploy with make ship-it.", "tags": ["deploy", "部署"]})
+            saved = await client.call(
+                "memory_write",
+                {
+                    "title": "Deploy command",
+                    "text": "Deploy with make ship-it.",
+                    "tags": ["deploy", "部署"],
+                },
+            )
             assert not saved.is_error and "Saved as" in saved.text
             found = await client.call("memory_search", {"query": "deploy"})
             assert "Deploy command" in found.text
@@ -67,7 +82,9 @@ def test_a_note_written_through_the_client_says_who_wrote_it(tmp_path):
         client = memory_client(tmp_path, run="abc123")
         await client.start()
         try:
-            await client.call("memory_write", {"title": "Chinese note", "text": "用中文回答。", "scope": "global"})
+            await client.call(
+                "memory_write", {"title": "Chinese note", "text": "用中文回答。", "scope": "global"}
+            )
         finally:
             await client.close()
 
@@ -109,13 +126,16 @@ def test_a_server_that_never_answers_times_out(tmp_path):
 
 
 def test_a_call_that_hangs_comes_back_as_an_error_result_not_a_hang(tmp_path):
-    body = PRELUDE + """
+    body = (
+        PRELUDE
+        + """
 def handle(m):
     if m["method"] == "initialize": INIT(m)
     elif m["method"] == "tools/list": send({"jsonrpc": "2.0", "id": m["id"], "result": {"tools": [{"name": "slow", "inputSchema": {"type": "object"}}]}})
     else: time.sleep(30)
 serve(handle)
 """
+    )
 
     async def go() -> None:
         client = stub(tmp_path, body)
@@ -130,13 +150,16 @@ serve(handle)
 
 
 def test_a_server_that_dies_mid_call_fails_that_call_and_later_ones(tmp_path):
-    body = PRELUDE + """
+    body = (
+        PRELUDE
+        + """
 def handle(m):
     if m["method"] == "initialize": INIT(m)
     elif m["method"] == "tools/list": send({"jsonrpc": "2.0", "id": m["id"], "result": {"tools": [{"name": "die", "inputSchema": {"type": "object"}}]}})
     else: sys.exit(1)
 serve(handle)
 """
+    )
 
     async def go() -> None:
         client = stub(tmp_path, body)
@@ -153,7 +176,9 @@ serve(handle)
 
 
 def test_pings_are_answered_and_other_requests_from_the_server_are_refused(tmp_path):
-    body = PRELUDE + """
+    body = (
+        PRELUDE
+        + """
 def handle(m):
     if m["method"] == "initialize": INIT(m)
     elif m["method"] == "tools/list":
@@ -170,13 +195,16 @@ def serve2():
         elif "id" in message: handle(message)
 serve2()
 """
+    )
 
     async def go() -> None:
         client = stub(tmp_path, body)
         await client.start()
         try:
             result = (await client.call("t", {})).text
-            assert result.startswith("ok\n[MCP returned non-text content (image)") and result.endswith("\n!"), "non-text content is reported, not silently lost"
+            assert result.startswith(
+                "ok\n[MCP returned non-text content (image)"
+            ) and result.endswith("\n!"), "non-text content is reported, not silently lost"
         finally:
             await client.close()
 
@@ -186,7 +214,9 @@ serve2()
 
 
 def test_the_tool_annotations_decide_what_needs_no_approval(tmp_path):
-    body = PRELUDE + """
+    body = (
+        PRELUDE
+        + """
 TOOLS = [
   {"name": "a", "inputSchema": {"type": "object"}, "annotations": {"readOnlyHint": True}},
   {"name": "b", "inputSchema": {"type": "object"}, "annotations": {"destructiveHint": False, "openWorldHint": False}},
@@ -198,12 +228,18 @@ def handle(m):
     elif m["method"] == "tools/list": send({"jsonrpc": "2.0", "id": m["id"], "result": {"tools": TOOLS}})
 serve(handle)
 """
+    )
 
     async def go() -> None:
         client = stub(tmp_path, body)
         await client.start()
         try:
-            assert [(t.name, t.read_only, t.harmless) for t in client.tools] == [("a", True, True), ("b", False, True), ("c", False, False), ("d", False, False)]
+            assert [(t.name, t.read_only, t.harmless) for t in client.tools] == [
+                ("a", True, True),
+                ("b", False, True),
+                ("c", False, False),
+                ("d", False, False),
+            ]
         finally:
             await client.close()
 

@@ -21,7 +21,9 @@ def _window_file(tmp_path: Path) -> Path:
 
 
 @pytest.mark.parametrize("stored", [None, "{", '{"bounds":{"x":1,"y":1,"width":30,"height":30}}'])
-def test_missing_malformed_or_disallowed_window_profiles_do_not_break_startup(tmp_path: Path, stored: str | None) -> None:
+def test_missing_malformed_or_disallowed_window_profiles_do_not_break_startup(
+    tmp_path: Path, stored: str | None
+) -> None:
     profile = _window_file(tmp_path)
     if stored is not None:
         profile.write_text(stored, encoding="utf-8")
@@ -37,10 +39,15 @@ def test_missing_malformed_or_disallowed_window_profiles_do_not_break_startup(tm
 
 
 def test_oversized_offscreen_geometry_is_clamped_to_the_active_work_area(tmp_path: Path) -> None:
-    _window_file(tmp_path).write_text(json.dumps({
-        "bounds": {"x": -50_000, "y": -50_000, "width": 70_000, "height": 70_000},
-        "maximized": False,
-    }), encoding="utf-8")
+    _window_file(tmp_path).write_text(
+        json.dumps(
+            {
+                "bounds": {"x": -50_000, "y": -50_000, "width": 70_000, "height": 70_000},
+                "maximized": False,
+            }
+        ),
+        encoding="utf-8",
+    )
 
     async def scenario() -> None:
         rig = await open_rig(tmp_path, size=None)
@@ -101,7 +108,9 @@ def test_an_unwritable_geometry_file_does_not_prevent_close(tmp_path: Path) -> N
         profile.mkdir()
         rig = await open_rig(tmp_path)
         await rig.close_window()
-        await wait_for(rig.closed.is_set, 10, "the service to close despite the geometry write error")
+        await wait_for(
+            rig.closed.is_set, 10, "the service to close despite the geometry write error"
+        )
         assert profile.is_dir()
 
     run(scenario())

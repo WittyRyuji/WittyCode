@@ -30,14 +30,22 @@ def sound_path(kind: str, custom: str = "") -> str:
 
 
 def _mpeg_frame(data: bytes, offset: int) -> tuple[int, int, int, int] | None:
-    if offset + 4 > len(data) or data[offset] != 0xff or data[offset + 1] & 0xe0 != 0xe0:
+    if offset + 4 > len(data) or data[offset] != 0xFF or data[offset + 1] & 0xE0 != 0xE0:
         return None
     version, layer = (data[offset + 1] >> 3) & 3, (data[offset + 1] >> 1) & 3
-    bitrate, rate, padding = data[offset + 2] >> 4, (data[offset + 2] >> 2) & 3, (data[offset + 2] >> 1) & 1
+    bitrate, rate, padding = (
+        data[offset + 2] >> 4,
+        (data[offset + 2] >> 2) & 3,
+        (data[offset + 2] >> 1) & 1,
+    )
     if version == 1 or layer == 0 or bitrate in (0, 15) or rate == 3:
         return None
     sample_rate = (44100, 48000, 32000)[rate] // (4, 0, 2, 1)[version]
-    rates = _MPEG1_BITRATES[layer] if version == 3 else (_LOW_RATE_LAYER1 if layer == 3 else _LOW_RATE_LAYER23)
+    rates = (
+        _MPEG1_BITRATES[layer]
+        if version == 3
+        else (_LOW_RATE_LAYER1 if layer == 3 else _LOW_RATE_LAYER23)
+    )
     bits_per_second = rates[bitrate - 1] * 1000
     if layer == 3:
         size = (12 * bits_per_second // sample_rate + padding) * 4
@@ -82,15 +90,26 @@ def validate_path(value: str) -> str:
         if str(path).startswith(("\\\\", "//")):
             raise SoundProblem("请选择本机上的 WAV 或 MP3 文件，不能使用网络路径。")
         suffix = path.suffix.lower()
-        if suffix not in (".wav", ".mp3") or not path.is_file() or not (44 if suffix == ".wav" else 0) < path.stat().st_size <= MAX_BYTES:
+        if (
+            suffix not in (".wav", ".mp3")
+            or not path.is_file()
+            or not (44 if suffix == ".wav" else 0) < path.stat().st_size <= MAX_BYTES
+        ):
             raise SoundProblem("请选择有效的 WAV 或 MP3 文件（不超过 10 MB）。")
         if suffix == ".mp3":
             if not _has_mp3_frames(path):
                 raise SoundProblem("这个提示音文件无效，请重新选择 WAV 或 MP3 文件。")
         else:
             with wave.open(str(path), "rb") as audio:
-                if audio.getcomptype() != "NONE" or audio.getnchannels() not in (1, 2) or audio.getsampwidth() not in (1, 2) or audio.getnframes() == 0:
-                    raise SoundProblem("请选择 WAV 或 MP3 文件，其中 WAV 须为单声道或双声道的 8/16 位 PCM。")
+                if (
+                    audio.getcomptype() != "NONE"
+                    or audio.getnchannels() not in (1, 2)
+                    or audio.getsampwidth() not in (1, 2)
+                    or audio.getnframes() == 0
+                ):
+                    raise SoundProblem(
+                        "请选择 WAV 或 MP3 文件，其中 WAV 须为单声道或双声道的 8/16 位 PCM。"
+                    )
                 expected = audio.getnframes() * audio.getnchannels() * audio.getsampwidth()
                 if expected > MAX_BYTES or len(audio.readframes(audio.getnframes())) != expected:
                     raise SoundProblem("这个提示音文件不完整，请重新选择 WAV 或 MP3 文件。")

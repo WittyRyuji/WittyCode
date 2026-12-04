@@ -1,4 +1,5 @@
 """The warm timer owns a transport, not a conversation or expert."""
+
 from __future__ import annotations
 
 import asyncio
@@ -28,13 +29,23 @@ def test_shared_devin_wakes_the_same_native_session_after_idle(tmp_path, monkeyp
             initial = harness.clients[-1]
             first_id = first.session_id
             await until(lambda: first._parked and first._client is None)
-            assert first.state is SessionState.READY and second._client is initial and initial.running
+            assert (
+                first.state is SessionState.READY and second._client is initial and initial.running
+            )
             assert (await finish_turn(first, "Second message")).status.value == "done"
-            assert first.session_id == first_id and first._client is initial and len(first.transcript.turns) == 2
+            assert (
+                first.session_id == first_id
+                and first._client is initial
+                and len(first.transcript.turns) == 2
+            )
             await second.close()
             await until(lambda: not initial.running)
             assert (await finish_turn(first, "Third message")).status.value == "done"
-            assert first.session_id == first_id and first._client is not initial and len(first.transcript.turns) == 3
+            assert (
+                first.session_id == first_id
+                and first._client is not initial
+                and len(first.transcript.turns) == 3
+            )
             loads = harness.requests("session/load")
             assert [item["sessionId"] for item in loads] == [first_id, first_id]
         finally:
@@ -54,7 +65,11 @@ def test_failed_native_load_returns_new_message_without_dispatch(tmp_path, monke
         try:
             model = "devin:swe-2-high"
             await until(lambda: core.catalog.find(model))
-            cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "modelId": model}))["id"]
+            cid = (
+                await core.call(
+                    "session.new", {"projectId": str(tmp_path / "proj"), "modelId": model}
+                )
+            )["id"]
             ctl = core._by_cid[cid].controller
             await core.call("session.send", {"id": cid, "text": "First message"})
             await finish_own_turn(ctl)
@@ -79,6 +94,7 @@ def test_failed_native_load_returns_new_message_without_dispatch(tmp_path, monke
 @pytest.mark.fusion_gates
 def test_fusion_expert_warm_reuse_then_native_load(tmp_path, monkeypatch):
     from tests.test_fusion_debate_runtime import _declare
+
     monkeypatch.setattr(acp, "ACP_WARM_SECONDS", 0.4)
 
     async def go():
@@ -90,14 +106,24 @@ def test_fusion_expert_warm_reuse_then_native_load(tmp_path, monkeypatch):
             cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj")}))["id"]
             main = core._by_cid[cid].controller
             main.enable_fusion(Policy("chatgpt:gpt-6.1-sol", (model,), model, 0))
-            brief = {'task': '[fusion-warm-checkpoint] Inspect.', 'paths': [], 'acceptance': 'Count confirmed.'}
+            brief = {
+                "task": "[fusion-warm-checkpoint] Inspect.",
+                "paths": [],
+                "acceptance": "Count confirmed.",
+            }
 
             async def delegate(text):
                 if main.agents:
-                    fake.script(call('submit_route', {}), call('delegate_task', {'unit': 'task', 'resume': True}), say('Waiting.'))
-                    text = '继续'
+                    fake.script(
+                        call("submit_route", {}),
+                        call("delegate_task", {"unit": "task", "resume": True}),
+                        say("Waiting."),
+                    )
+                    text = "继续"
                 else:
-                    fake.script(_declare('simple', 'execute'), call('delegate_task', brief), say('Waiting.'))
+                    fake.script(
+                        _declare("simple", "execute"), call("delegate_task", brief), say("Waiting.")
+                    )
                 assert main.send_prompt(text)
                 await finish_own_turn(main)
                 (view,) = main.agents.values()

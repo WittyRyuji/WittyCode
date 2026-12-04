@@ -28,7 +28,15 @@ def crypt(data: bytes, *, decrypt: bool = False, entropy: bytes | None = None) -
         crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
         operation = crypt32.CryptUnprotectData if decrypt else crypt32.CryptProtectData
-        operation.argtypes = [ctypes.POINTER(_Blob), ctypes.c_void_p, ctypes.POINTER(_Blob), ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(_Blob)]
+        operation.argtypes = [
+            ctypes.POINTER(_Blob),
+            ctypes.c_void_p,
+            ctypes.POINTER(_Blob),
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            ctypes.POINTER(_Blob),
+        ]
         operation.restype = wintypes.BOOL
         kernel32.LocalFree.argtypes = [ctypes.c_void_p]
         kernel32.LocalFree.restype = ctypes.c_void_p

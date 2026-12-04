@@ -78,7 +78,19 @@ GREP_TEXT_CHARS = 500
 BINARY_PROBE = 8192
 FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 
-SKIP_DIRS = frozenset({".git", "node_modules", "__pycache__", ".venv", "venv", ".mypy_cache", ".pytest_cache", "dist", "build"})
+SKIP_DIRS = frozenset(
+    {
+        ".git",
+        "node_modules",
+        "__pycache__",
+        ".venv",
+        "venv",
+        ".mypy_cache",
+        ".pytest_cache",
+        "dist",
+        "build",
+    }
+)
 
 _REMOTE_PATH = re.compile(r"[\\/]{2}")
 REMOTE_REFUSED = (
@@ -152,7 +164,9 @@ def is_protected(ctx: ToolContext, resolved: Path) -> bool:
 def _target(ctx: ToolContext, raw: str) -> Path:
     resolved, _ = resolve_path(ctx, raw)
     if ctx.protected and is_protected(ctx, resolved):
-        raise ToolError(f"Access denied: {resolved} is a protected location (application settings or credentials). Tools cannot read or change it.")
+        raise ToolError(
+            f"Access denied: {resolved} is a protected location (application settings or credentials). Tools cannot read or change it."
+        )
     return resolved
 
 
@@ -233,7 +247,11 @@ def _is_binary(data: bytes) -> bool:
 
 def _decode(data: bytes, encoding: str | None = None) -> _Decoded:
     bom, codec = b"", "utf-8"
-    for candidate, name in ((codecs.BOM_UTF8, "utf-8"), (codecs.BOM_UTF16_LE, "utf-16-le"), (codecs.BOM_UTF16_BE, "utf-16-be")):
+    for candidate, name in (
+        (codecs.BOM_UTF8, "utf-8"),
+        (codecs.BOM_UTF16_LE, "utf-16-le"),
+        (codecs.BOM_UTF16_BE, "utf-16-be"),
+    ):
         if data.startswith(candidate):
             bom, codec = candidate, name
             data = data[len(candidate) :]
@@ -242,7 +260,9 @@ def _decode(data: bytes, encoding: str | None = None) -> _Decoded:
         try:
             return _Decoded(data.decode(encoding), encoding, b"", False)
         except (UnicodeDecodeError, LookupError) as error:
-            raise ToolError(f"The file is not valid {encoding}; choose the correct read_file encoding before editing.") from error
+            raise ToolError(
+                f"The file is not valid {encoding}; choose the correct read_file encoding before editing."
+            ) from error
     try:
         return _Decoded(data.decode(codec), codec, bom, False)
     except UnicodeDecodeError:
@@ -262,7 +282,11 @@ def _split_lines(text: str) -> list[str]:
 
 
 def _cut(line: str, limit: int) -> str:
-    return line if len(line) <= limit else f"{line[:limit]} … [line truncated: {len(line) - limit} more characters]"
+    return (
+        line
+        if len(line) <= limit
+        else f"{line[:limit]} … [line truncated: {len(line) - limit} more characters]"
+    )
 
 
 # --------------------------------------------------------------------------- read_file
@@ -280,13 +304,17 @@ def _format_numbered(lines: list[str], first: int) -> tuple[list[str], int]:
     return out, first + len(out) - 1
 
 
-def _read_window(path: Path, offset: int, limit: int, ctx: ToolContext, encoding: str = "utf-8") -> tuple[list[str], int | None, bool]:
+def _read_window(
+    path: Path, offset: int, limit: int, ctx: ToolContext, encoding: str = "utf-8"
+) -> tuple[list[str], int | None, bool]:
     """Lines ``offset``..``offset+limit-1`` of a file too big to load; the total is unknown."""
     lines: list[str] = []
     more = False
     with path.open("rb") as handle:
         if b"\0" in handle.read(BINARY_PROBE):
-            raise ToolError(f"{path} looks like a binary file (it contains NUL bytes); it cannot be read as text.")
+            raise ToolError(
+                f"{path} looks like a binary file (it contains NUL bytes); it cannot be read as text."
+            )
         handle.seek(0)
         for number, raw in enumerate(handle, start=1):
             if number % 50_000 == 0 and ctx.abort.is_set():
@@ -317,8 +345,10 @@ def _read_picture(path: Path, media_type: str, size: int, ctx: ToolContext) -> T
     except ValueError as error:
         raise ToolError(str(error)) from None
     note = " Most models only see the first frame of an animated GIF." if animated else ""
-    return ToolResult(f"{path} ({media_type}, {width} x {height} px, {_human_size(size)}).{note}",
-                      images=[{"media_type": media_type, "data": base64.b64encode(data).decode("ascii")}])
+    return ToolResult(
+        f"{path} ({media_type}, {width} x {height} px, {_human_size(size)}).{note}",
+        images=[{"media_type": media_type, "data": base64.b64encode(data).decode("ascii")}],
+    )
 
 
 def read_file(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
@@ -356,10 +386,14 @@ def read_file(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         else:
             data = path.read_bytes()
             if _is_binary(data):
-                raise ToolError(f"{path} looks like a binary file (it contains NUL bytes); it cannot be read as text.")
+                raise ToolError(
+                    f"{path} looks like a binary file (it contains NUL bytes); it cannot be read as text."
+                )
             decoded = _decode(data, encoding)
             if decoded.lossy:
-                note = "[Note: the file is not valid UTF-8; undecodable bytes are shown as U+FFFD.]\n"
+                note = (
+                    "[Note: the file is not valid UTF-8; undecodable bytes are shown as U+FFFD.]\n"
+                )
             elif decoded.ambiguous:
                 note = "[Note: GB18030 is only a guess; other legacy encodings can decode to different text. Re-read with the correct encoding (gb18030, big5, shift_jis or cp1252) before editing.]\n"
             all_lines = _split_lines(decoded.text)
@@ -418,7 +452,9 @@ def list_dir(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         else:
             lines.append(f"{name} ({_human_size(size)})" if size is not None else name)
     if len(entries) > MAX_LIST_ENTRIES:
-        lines.append(f"[Showing the first {MAX_LIST_ENTRIES} of {len(entries)} entries. Use glob to narrow the search.]")
+        lines.append(
+            f"[Showing the first {MAX_LIST_ENTRIES} of {len(entries)} entries. Use glob to narrow the search.]"
+        )
     elif not entries:
         lines.append("(empty folder)")
     return ToolResult("\n".join(lines))
@@ -485,10 +521,14 @@ def _normalise_pattern(pattern: str) -> list[str]:
     if not text:
         raise ToolError("A glob pattern is empty.")
     if text.startswith("/") or re.match(r"^[A-Za-z]:", text):
-        raise ToolError(f"Glob pattern {pattern!r} is absolute. Patterns are relative to `folder`; pass the folder separately.")
+        raise ToolError(
+            f"Glob pattern {pattern!r} is absolute. Patterns are relative to `folder`; pass the folder separately."
+        )
     segments = [part for part in text.split("/") if part and part != "."]
     if not segments:
-        raise ToolError(f"Glob pattern {pattern!r} selects nothing; name what to match, e.g. '*' or '**/*.py'.")
+        raise ToolError(
+            f"Glob pattern {pattern!r} selects nothing; name what to match, e.g. '*' or '**/*.py'."
+        )
     return segments
 
 
@@ -529,7 +569,11 @@ class _Globber:
         try:
             with os.scandir(directory) as scan:
                 for entry in scan:
-                    if entry.is_dir(follow_symlinks=False) and not _is_link_dir(entry) and not self._skipped(entry.name):
+                    if (
+                        entry.is_dir(follow_symlinks=False)
+                        and not _is_link_dir(entry)
+                        and not self._skipped(entry.name)
+                    ):
                         if not self._under_protected(entry.path):
                             found.append((entry.name, entry.path))
         except OSError:
@@ -557,7 +601,10 @@ class _Globber:
                     info = os.lstat(target)
                 except OSError:
                     return
-                if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & FILE_ATTRIBUTE_REPARSE_POINT:
+                if (
+                    stat.S_ISLNK(info.st_mode)
+                    or getattr(info, "st_file_attributes", 0) & FILE_ATTRIBUTE_REPARSE_POINT
+                ):
                     return
             if last:
                 if os.path.lexists(target):
@@ -588,7 +635,9 @@ class _Globber:
                 self.walk(entry.path, f"{rel}{entry.name}/", segments, index + 1)
 
 
-def _git_inventory(folder: Path, blocked: Sequence[str] = (), *, directories: bool = False) -> list[str] | None:
+def _git_inventory(
+    folder: Path, blocked: Sequence[str] = (), *, directories: bool = False
+) -> list[str] | None:
     """Git's tracked and non-ignored untracked paths, only when its metadata is safe to inspect/run."""
     from desktop.core.harness.permissions import _GitUnknown, _git_dir_of, git_runs_own_programs
     from desktop.core.harness.shell import _git_env
@@ -602,21 +651,63 @@ def _git_inventory(folder: Path, blocked: Sequence[str] = (), *, directories: bo
     if executable is None or git_runs_own_programs(folder) is not None:
         return None
     env = dict(os.environ)
-    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES"):
+    for name in (
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_COMMON_DIR",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    ):
         env.pop(name, None)
     _git_env(env)
     env["GIT_OPTIONAL_LOCKS"] = "0"
-    argv = [executable, "--no-optional-locks", "-c", "core.hooksPath=" + os.devnull, "ls-files", "--cached", "--others", "--exclude-standard", "-z"]
+    argv = [
+        executable,
+        "--no-optional-locks",
+        "-c",
+        "core.hooksPath=" + os.devnull,
+        "ls-files",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "-z",
+    ]
     kwargs = {"creationflags": CREATE_NO_WINDOW} if IS_WINDOWS else {}
     try:
-        result = subprocess.run(argv, cwd=folder, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=3, **kwargs)
+        result = subprocess.run(
+            argv,
+            cwd=folder,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=3,
+            **kwargs,
+        )
         if result.returncode:
             return None
         names = set(os.fsdecode(result.stdout).split("\0")) - {""}
         if directories:
-            listed = subprocess.run([*argv, "--directory"], cwd=folder, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=3, **kwargs)
-            names.update(name.rstrip("/") for name in os.fsdecode(listed.stdout).split("\0") if name.endswith("/"))
-            names.update(parent.as_posix() for name in list(names) for parent in Path(name).parents if parent != Path("."))
+            listed = subprocess.run(
+                [*argv, "--directory"],
+                cwd=folder,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=3,
+                **kwargs,
+            )
+            names.update(
+                name.rstrip("/")
+                for name in os.fsdecode(listed.stdout).split("\0")
+                if name.endswith("/")
+            )
+            names.update(
+                parent.as_posix()
+                for name in list(names)
+                for parent in Path(name).parents
+                if parent != Path(".")
+            )
     except (OSError, subprocess.TimeoutExpired):
         return None
     safe = []
@@ -635,7 +726,10 @@ def _git_inventory(folder: Path, blocked: Sequence[str] = (), *, directories: bo
             for part in relative.parts:
                 current /= part
                 info = current.lstat()
-                if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & FILE_ATTRIBUTE_REPARSE_POINT:
+                if (
+                    stat.S_ISLNK(info.st_mode)
+                    or getattr(info, "st_file_attributes", 0) & FILE_ATTRIBUTE_REPARSE_POINT
+                ):
                     linked = True
                     break
         except OSError:
@@ -650,28 +744,42 @@ def glob(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     patterns = [item for raw in args["patterns"] for item in expand_braces(raw)]
     globber = _Globber(ctx, _named_dirs(patterns))
     segments_of = [_normalise_pattern(pattern) for pattern in patterns]
-    explicit = folder != _resolve_quietly(ctx.project) or bool(globber.allow) or any(not has_magic(parts[0]) and parts[0] != "**" for parts in segments_of)
+    explicit = (
+        folder != _resolve_quietly(ctx.project)
+        or bool(globber.allow)
+        or any(not has_magic(parts[0]) and parts[0] != "**" for parts in segments_of)
+    )
     inventory = None if explicit else _git_inventory(folder, globber._blocked, directories=True)
     if inventory is not None:
         matches = [_glob_matcher("/".join(parts)) for parts in segments_of]
         for name in inventory:
-            if not any(part.lower() in SKIP_DIRS for part in Path(name).parts[:-1]) and any(match(name) for match in matches):
+            if not any(part.lower() in SKIP_DIRS for part in Path(name).parts[:-1]) and any(
+                match(name) for match in matches
+            ):
                 globber._emit(str(folder / name), name)
     else:
         for segments in segments_of:
             globber.walk(str(folder), "", segments, 0)
     found = globber.found
     if ctx.protected:
-        found = {rel: value for rel, value in found.items() if not is_protected(ctx, _resolve_quietly(folder / rel))}
+        found = {
+            rel: value
+            for rel, value in found.items()
+            if not is_protected(ctx, _resolve_quietly(folder / rel))
+        }
     header = [f"Paths are relative to {folder}"] if folder != _resolve_quietly(ctx.project) else []
     if not found:
         return ToolResult("\n".join([*header, "No files matched."]))
     ordered = sorted(found.items(), key=lambda item: (-item[1][1], item[0]))
     lines = [rel + ("/" if is_dir else "") for rel, (is_dir, _) in ordered[:MAX_GLOB_RESULTS]]
     if len(ordered) > MAX_GLOB_RESULTS:
-        lines.append(f"[Showing the newest {MAX_GLOB_RESULTS} of {len(ordered)} matches. Narrow the pattern to see the rest.]")
+        lines.append(
+            f"[Showing the newest {MAX_GLOB_RESULTS} of {len(ordered)} matches. Narrow the pattern to see the rest.]"
+        )
     if globber.full:
-        lines.append(f"[The search stopped after {MAX_GLOB_COLLECT} matches; the list may be incomplete. Narrow the pattern.]")
+        lines.append(
+            f"[The search stopped after {MAX_GLOB_COLLECT} matches; the list may be incomplete. Narrow the pattern.]"
+        )
     return ToolResult("\n".join([*header, *lines]))
 
 
@@ -714,7 +822,9 @@ def _reachable(steps: list[tuple[str, Any]], indexes: Iterable[int]) -> set[int]
     return out
 
 
-def _walk_steps(steps: list[tuple[str, Any]], items: Sequence[Any], fits: Callable[[tuple[str, Any], Any], bool]) -> bool:
+def _walk_steps(
+    steps: list[tuple[str, Any]], items: Sequence[Any], fits: Callable[[tuple[str, Any], Any], bool]
+) -> bool:
     """Does the state machine ``steps`` match ``items`` from end to end?
 
     One pass over the items, keeping every step that is still possible. That is what keeps a glob linear: the machine
@@ -762,7 +872,9 @@ def _segment_steps(segment: str) -> list[tuple[str, Any]]:
         char = segment[index]
         if char == "*":
             while index < len(segment) and segment[index] == "*":
-                index += 1  # a run of stars is one step: there is nothing to divide the text between
+                index += (
+                    1  # a run of stars is one step: there is nothing to divide the text between
+                )
             steps.append((_RUN, None))
             continue
         if char == "?":
@@ -805,7 +917,12 @@ def _quick_match(pattern: str) -> Callable[[str], bool] | None:
     if "*" in tail:
         return None
     least = len(head) + len(tail)
-    return lambda text: len(text) >= least and text.startswith(head) and text.endswith(tail) and "/" not in text
+    return (
+        lambda text: len(text) >= least
+        and text.startswith(head)
+        and text.endswith(tail)
+        and "/" not in text
+    )
 
 
 def _glob_matcher(pattern: str) -> Callable[[str], bool]:
@@ -818,12 +935,17 @@ def _glob_matcher(pattern: str) -> Callable[[str], bool]:
     folded = pattern.lower() if IS_WINDOWS else pattern
     last_segment = False
     if folded.startswith("**/") and "/" not in folded[3:] and "**" not in folded[3:]:
-        folded, last_segment = folded[3:], True  # ``**/x`` is ``x`` matched against the last segment
+        folded, last_segment = (
+            folded[3:],
+            True,
+        )  # ``**/x`` is ``x`` matched against the last segment
     quick = _quick_match(folded)
     parts = folded.split("/")
     steps = [(_RUN, None) if part == "**" else ("segment", _segment_steps(part)) for part in parts]
     if len(parts) > 1 and parts[-1] == "**":
-        steps.insert(-1, ("segment", [(_RUN, None)]))  # ``src/**`` is what is inside src, not src itself
+        steps.insert(
+            -1, ("segment", [(_RUN, None)])
+        )  # ``src/**`` is what is inside src, not src itself
 
     def matches(text: str) -> bool:
         if IS_WINDOWS:
@@ -852,7 +974,9 @@ def _file_filter(glob_pattern: str | None):
     return accepts
 
 
-def _walk_files(root: str, rel: str, allow: frozenset[str], aborted: Callable[[], bool], blocked: list[str]) -> Iterator[tuple[str, str]]:
+def _walk_files(
+    root: str, rel: str, allow: frozenset[str], aborted: Callable[[], bool], blocked: list[str]
+) -> Iterator[tuple[str, str]]:
     if aborted():
         return
     try:
@@ -924,7 +1048,9 @@ def grep(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         return ToolResult("No matches found.")
     if truncated:
         unit = "files" if request["output_mode"] == "file_paths" else "lines"
-        out.append(f"[Output limited to {request['head_limit']} {unit}. Narrow the pattern, path or glob_pattern, or raise head_limit.]")
+        out.append(
+            f"[Output limited to {request['head_limit']} {unit}. Narrow the pattern, path or glob_pattern, or raise head_limit.]"
+        )
     return ToolResult("\n".join(out))
 
 
@@ -952,11 +1078,20 @@ def _search(request: Mapping[str, Any], aborted: Callable[[], bool]) -> tuple[li
     if target.is_file():
         files: Iterator[tuple[str, str]] = iter([(str(target), target.name)])
     else:
-        inventory = _git_inventory(target, list(request["blocked"])) if target == project and not allow else None
+        inventory = (
+            _git_inventory(target, list(request["blocked"]))
+            if target == project and not allow
+            else None
+        )
         if inventory is None:
             files = _walk_files(str(target), "", allow, aborted, list(request["blocked"]))
         else:
-            files = ((str(target / name), name) for name in inventory if not any(part.lower() in SKIP_DIRS for part in Path(name).parts[:-1]) and (target / name).is_file())
+            files = (
+                (str(target / name), name)
+                for name in inventory
+                if not any(part.lower() in SKIP_DIRS for part in Path(name).parts[:-1])
+                and (target / name).is_file()
+            )
         if accepts:
             files = ((path, rel) for path, rel in files if accepts(rel))
 
@@ -1012,7 +1147,9 @@ def _search_apart(request: Mapping[str, Any], abort: threading.Event) -> tuple[l
     try:
         asked, answered = folder / "request.json", folder / "answer.json"
         asked.write_text(json.dumps({**request, "timeout": GREP_TIMEOUT_SECONDS}), encoding="utf-8")
-        extra: dict[str, Any] = {"creationflags": CREATE_NO_WINDOW} if IS_WINDOWS else {"start_new_session": True}
+        extra: dict[str, Any] = (
+            {"creationflags": CREATE_NO_WINDOW} if IS_WINDOWS else {"start_new_session": True}
+        )
         try:
             process = subprocess.Popen(
                 [_worker_python(), "-c", _SEARCH_PROCESS, str(asked), str(answered)],
@@ -1024,7 +1161,9 @@ def _search_apart(request: Mapping[str, Any], abort: threading.Event) -> tuple[l
                 **extra,
             )
         except OSError as error:
-            raise ToolError(f"The search could not be started: {error.strerror or error}.") from None
+            raise ToolError(
+                f"The search could not be started: {error.strerror or error}."
+            ) from None
         try:
             _wait_for_search(process, abort, request["pattern"])
         finally:
@@ -1037,7 +1176,9 @@ def _search_apart(request: Mapping[str, Any], abort: threading.Event) -> tuple[l
         shutil.rmtree(folder, ignore_errors=True)
 
 
-def _wait_for_search(process: subprocess.Popen[bytes], abort: threading.Event, pattern: str) -> None:
+def _wait_for_search(
+    process: subprocess.Popen[bytes], abort: threading.Event, pattern: str
+) -> None:
     deadline = time.monotonic() + GREP_TIMEOUT_SECONDS
     while True:
         with contextlib.suppress(subprocess.TimeoutExpired):
@@ -1082,7 +1223,9 @@ def _search_process(asked: str, answered: str) -> None:
     request = json.loads(Path(asked).read_text(encoding="utf-8"))
     # The parent kills this process at the time limit; this is for a parent that died first. A thread could not do it,
     # since a backtracking match holds the GIL; faulthandler's watchdog does not need the GIL.
-    sink = open(os.devnull, "w")  # open for as long as the process lives: the watchdog writes to it when it fires
+    sink = open(
+        os.devnull, "w"
+    )  # open for as long as the process lives: the watchdog writes to it when it fires
     faulthandler.dump_traceback_later(float(request["timeout"]) + 30, exit=True, file=sink)
     try:
         lines, truncated = _search(request, lambda: False)
@@ -1093,7 +1236,11 @@ def _search_process(asked: str, answered: str) -> None:
 
 
 def _cut_text(line: str) -> str:
-    return line if len(line) <= GREP_TEXT_CHARS else f"{line[:GREP_TEXT_CHARS]} … [{len(line) - GREP_TEXT_CHARS} more characters]"
+    return (
+        line
+        if len(line) <= GREP_TEXT_CHARS
+        else f"{line[:GREP_TEXT_CHARS]} … [{len(line) - GREP_TEXT_CHARS} more characters]"
+    )
 
 
 # --------------------------------------------------------------------------- writing
@@ -1167,7 +1314,9 @@ def _temporary_beside(path: Path, data: bytes) -> Path | None:
     none can be created there. Opened like an ordinary new file, so a new file gets the usual permissions."""
     temporary = path.with_name(f".{path.name[:100]}.{secrets.token_hex(4)}.tmp")
     try:
-        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o666)
+        descriptor = os.open(
+            temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o666
+        )
     except OSError:
         return None
     try:
@@ -1212,34 +1361,55 @@ def create_file(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     try:
         data = content.encode("utf-8")
     except UnicodeEncodeError:
-        raise ToolError("content has characters that cannot be written as UTF-8 (a lone surrogate).") from None
+        raise ToolError(
+            "content has characters that cannot be written as UTF-8 (a lone surrogate)."
+        ) from None
     with _one_writer(path):
         existed = path.exists()
         try:
             before = None
             if existed:
                 if path.stat().st_size > MAX_READ_BYTES:
-                    raise ToolError("The existing file is too large to replace safely; read and edit a smaller part instead.")
+                    raise ToolError(
+                        "The existing file is too large to replace safely; read and edit a smaller part instead."
+                    )
                 original = path.read_bytes()
                 if ctx.read_files.get(_fold(str(path))) != hashlib.sha256(original).hexdigest():
-                    raise ToolError("The existing file has not been read in this conversation or has changed since it was read. Use read_file first, then retry with the current content.")
+                    raise ToolError(
+                        "The existing file has not been read in this conversation or has changed since it was read. Use read_file first, then retry with the current content."
+                    )
                 decoded = _decode(original, ctx.read_encodings.get(_fold(str(path))))
                 if _is_binary(original) or decoded.lossy or decoded.ambiguous:
-                    raise ToolError("The existing file cannot be decoded safely; re-read with an explicit encoding before replacing it.")
+                    raise ToolError(
+                        "The existing file cannot be decoded safely; re-read with an explicit encoding before replacing it."
+                    )
                 before = decoded.text
                 normal = content.replace("\r\n", "\n")
                 crlf = before.count("\r\n") > before.count("\n") - before.count("\r\n")
-                data = decoded.bom + (normal.replace("\n", "\r\n") if crlf else normal).encode(decoded.codec)
+                data = decoded.bom + (normal.replace("\n", "\r\n") if crlf else normal).encode(
+                    decoded.codec
+                )
             _refuse_if_stopped(ctx)
             path.parent.mkdir(parents=True, exist_ok=True)
             _write(path, data, ctx)
             written = ctx.read_files[_fold(str(path))] = hashlib.sha256(data).hexdigest()
         except OSError as error:
             raise _io_error("write", path, error) from None
-    diff = diff_from_contents(str(path), before, content) if existed else diff_for_new_file(str(path), content)
+    diff = (
+        diff_from_contents(str(path), before, content)
+        if existed
+        else diff_for_new_file(str(path), content)
+    )
     verb = "Overwrote" if existed else "Created"
-    return ToolResult(f"{verb} {path} ({len(_split_lines(content))} lines, {_human_size(len(data))}).", diffs=(diff,),
-                      write_receipt=(str(path), hashlib.sha256(original).hexdigest() if existed else 'absent', written))
+    return ToolResult(
+        f"{verb} {path} ({len(_split_lines(content))} lines, {_human_size(len(data))}).",
+        diffs=(diff,),
+        write_receipt=(
+            str(path),
+            hashlib.sha256(original).hexdigest() if existed else "absent",
+            written,
+        ),
+    )
 
 
 def _existing_text(path: Path) -> str:
@@ -1279,7 +1449,11 @@ def _mismatch_hint(text: str, old: str) -> str:
             continue
         start = position - first
         run = 0
-        while run < len(wanted) and start + run < len(stripped) and stripped[start + run] == wanted[run]:
+        while (
+            run < len(wanted)
+            and start + run < len(stripped)
+            and stripped[start + run] == wanted[run]
+        ):
             run += 1
         if best is None or run > best[0]:
             best = (run, start)
@@ -1312,28 +1486,40 @@ def _plan_edit(ctx: ToolContext, args: dict[str, Any]) -> _EditPlan:
     if old_str == new_str:
         raise ToolError("old_str and new_str are identical; there is nothing to change.")
     if not old_str:
-        raise ToolError("old_str is empty. To add text, include the surrounding lines in old_str; to create a file, use create_file.")
+        raise ToolError(
+            "old_str is empty. To add text, include the surrounding lines in old_str; to create a file, use create_file."
+        )
     try:
         info = path.stat()
     except FileNotFoundError:
-        raise ToolError(_not_found("File", path) + " To create a new file use create_file.") from None
+        raise ToolError(
+            _not_found("File", path) + " To create a new file use create_file."
+        ) from None
     except OSError as error:
         raise _io_error("access", path, error) from None
     if stat.S_ISDIR(info.st_mode):
         raise ToolError(f"{path} is a folder, not a file.")
     if info.st_size > MAX_READ_BYTES:
-        raise ToolError(f"{path} is {_human_size(info.st_size)}; files over {_human_size(MAX_READ_BYTES)} cannot be edited.")
+        raise ToolError(
+            f"{path} is {_human_size(info.st_size)}; files over {_human_size(MAX_READ_BYTES)} cannot be edited."
+        )
     try:
         data = path.read_bytes()
     except OSError as error:
         raise _io_error("read", path, error) from None
     if _is_binary(data):
-        raise ToolError(f"{path} looks like a binary file (it contains NUL bytes) and cannot be edited as text.")
+        raise ToolError(
+            f"{path} looks like a binary file (it contains NUL bytes) and cannot be edited as text."
+        )
     decoded = _decode(data, ctx.read_encodings.get(_fold(str(path))))
     if decoded.lossy:
-        raise ToolError(f"{path} is not valid UTF-8. Re-read it with the correct explicit encoding before editing; nothing was written.")
+        raise ToolError(
+            f"{path} is not valid UTF-8. Re-read it with the correct explicit encoding before editing; nothing was written."
+        )
     if decoded.ambiguous:
-        raise ToolError(f"{path} has an ambiguous text encoding. Re-read it with the correct explicit encoding before editing; nothing was written.")
+        raise ToolError(
+            f"{path} has an ambiguous text encoding. Re-read it with the correct explicit encoding before editing; nothing was written."
+        )
     crlf_count = decoded.text.count("\r\n")
     lf_count = decoded.text.count("\n") - crlf_count
     text = decoded.text.replace("\r\n", "\n")
@@ -1353,7 +1539,14 @@ def _plan_edit(ctx: ToolContext, args: dict[str, Any]) -> _EditPlan:
         )
     after = text.replace(old_str, new_str) if change_all else text.replace(old_str, new_str, 1)
     return _EditPlan(
-        path, text, after, count if change_all else 1, decoded.codec, decoded.bom, crlf_count > lf_count, crlf_count > 0 and lf_count > 0,
+        path,
+        text,
+        after,
+        count if change_all else 1,
+        decoded.codec,
+        decoded.bom,
+        crlf_count > lf_count,
+        crlf_count > 0 and lf_count > 0,
         hashlib.sha256(data).hexdigest(),
     )
 
@@ -1365,17 +1558,26 @@ def edit_file(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         try:
             data = plan.bom + out.encode(plan.codec)
         except UnicodeEncodeError:
-            raise ToolError("new_str has characters that cannot be written back in the file's encoding.") from None
+            raise ToolError(
+                "new_str has characters that cannot be written back in the file's encoding."
+            ) from None
         try:
             _write(plan.path, data, ctx)
             written = ctx.read_files[_fold(str(plan.path))] = hashlib.sha256(data).hexdigest()
         except OSError as error:
             raise _io_error("write", plan.path, error) from None
     diff = diff_from_contents(str(plan.path), plan.before, plan.after)
-    note = " The file mixed line endings; all lines now use " + ("CRLF." if plan.crlf else "LF.") if plan.mixed else ""
+    note = (
+        " The file mixed line endings; all lines now use " + ("CRLF." if plan.crlf else "LF.")
+        if plan.mixed
+        else ""
+    )
     plural = "s" if plan.count != 1 else ""
-    return ToolResult(f"Edited {plan.path}: replaced {plan.count} occurrence{plural} (+{diff.added} -{diff.removed} lines).{note}",
-                      diffs=(diff,), write_receipt=(str(plan.path), plan.original_digest, written))
+    return ToolResult(
+        f"Edited {plan.path}: replaced {plan.count} occurrence{plural} (+{diff.added} -{diff.removed} lines).{note}",
+        diffs=(diff,),
+        write_receipt=(str(plan.path), plan.original_digest, written),
+    )
 
 
 def preview_diff(ctx: ToolContext, spec: ToolSpec, args: Any) -> FileDiff | None:
@@ -1412,9 +1614,21 @@ READ_FILE = ToolSpec(
         "type": "object",
         "properties": {
             "file_path": {"type": "string", "description": f"File to read. {_PATH_NOTE}"},
-            "offset": {"type": "integer", "minimum": 1, "description": "1-based line number to start at (default 1)."},
-            "limit": {"type": "integer", "minimum": 1, "description": "Maximum number of lines to return (default 2000)."},
-            "encoding": {"type": "string", "enum": ["utf-8", "gb18030", "big5", "shift_jis", "cp1252"], "description": "Explicit legacy encoding when automatic detection is ambiguous; required before editing a guessed encoding."},
+            "offset": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "1-based line number to start at (default 1).",
+            },
+            "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Maximum number of lines to return (default 2000).",
+            },
+            "encoding": {
+                "type": "string",
+                "enum": ["utf-8", "gb18030", "big5", "shift_jis", "cp1252"],
+                "description": "Explicit legacy encoding when automatic detection is ambiguous; required before editing a guessed encoding.",
+            },
         },
         "required": ["file_path"],
     },
@@ -1430,7 +1644,9 @@ LIST_DIR = ToolSpec(
     ),
     parameters={
         "type": "object",
-        "properties": {"directory_path": {"type": "string", "description": f"Folder to list. {_PATH_NOTE}"}},
+        "properties": {
+            "directory_path": {"type": "string", "description": f"Folder to list. {_PATH_NOTE}"}
+        },
         "required": ["directory_path"],
     },
     ui_name="LS",
@@ -1449,8 +1665,16 @@ GLOB = ToolSpec(
     parameters={
         "type": "object",
         "properties": {
-            "patterns": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "One or more glob patterns."},
-            "folder": {"type": "string", "description": f"Folder to search in (default: the project folder). {_PATH_NOTE}"},
+            "patterns": {
+                "type": "array",
+                "items": {"type": "string"},
+                "minItems": 1,
+                "description": "One or more glob patterns.",
+            },
+            "folder": {
+                "type": "string",
+                "description": f"Folder to search in (default: the project folder). {_PATH_NOTE}",
+            },
         },
         "required": ["patterns"],
     },
@@ -1471,12 +1695,32 @@ GREP = ToolSpec(
         "type": "object",
         "properties": {
             "pattern": {"type": "string", "description": "Regular expression to search for."},
-            "path": {"type": "string", "description": f"File or folder to search (default: the project folder). {_PATH_NOTE}"},
-            "glob_pattern": {"type": "string", "description": "Only search files whose path matches this glob."},
+            "path": {
+                "type": "string",
+                "description": f"File or folder to search (default: the project folder). {_PATH_NOTE}",
+            },
+            "glob_pattern": {
+                "type": "string",
+                "description": "Only search files whose path matches this glob.",
+            },
             "case_insensitive": {"type": "boolean", "description": "Ignore case (default false)."},
-            "output_mode": {"type": "string", "enum": ["file_paths", "content"], "description": "What to return (default file_paths)."},
-            "context": {"type": "integer", "minimum": 0, "maximum": 20, "description": "Lines of context around each match in content mode (default 0)."},
-            "head_limit": {"type": "integer", "minimum": 1, "maximum": 5000, "description": "Maximum files (file_paths) or lines (content) to return (default 250)."},
+            "output_mode": {
+                "type": "string",
+                "enum": ["file_paths", "content"],
+                "description": "What to return (default file_paths).",
+            },
+            "context": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 20,
+                "description": "Lines of context around each match in content mode (default 0).",
+            },
+            "head_limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 5000,
+                "description": "Maximum files (file_paths) or lines (content) to return (default 250).",
+            },
         },
         "required": ["pattern"],
     },
@@ -1516,8 +1760,14 @@ EDIT_FILE = ToolSpec(
         "properties": {
             "file_path": {"type": "string", "description": f"File to edit. {_PATH_NOTE}"},
             "old_str": {"type": "string", "description": "Exact text to replace (not empty)."},
-            "new_str": {"type": "string", "description": "Replacement text (may be empty to delete)."},
-            "change_all": {"type": "boolean", "description": "Replace every occurrence instead of requiring a unique one (default false)."},
+            "new_str": {
+                "type": "string",
+                "description": "Replacement text (may be empty to delete).",
+            },
+            "change_all": {
+                "type": "boolean",
+                "description": "Replace every occurrence instead of requiring a unique one (default false).",
+            },
         },
         "required": ["file_path", "old_str", "new_str"],
     },
@@ -1534,7 +1784,17 @@ def register(registry: ToolRegistry) -> None:
     registry.register(
         GREP,
         grep,
-        ui_input=keep("pattern", "path", "glob_pattern", "case_insensitive", "output_mode", "context", "head_limit"),
+        ui_input=keep(
+            "pattern",
+            "path",
+            "glob_pattern",
+            "case_insensitive",
+            "output_mode",
+            "context",
+            "head_limit",
+        ),
     )
     registry.register(CREATE_FILE, create_file, ui_input=keep("file_path", "content"))
-    registry.register(EDIT_FILE, edit_file, ui_input=keep("file_path", "old_str", "new_str", "change_all"))
+    registry.register(
+        EDIT_FILE, edit_file, ui_input=keep("file_path", "old_str", "new_str", "change_all")
+    )

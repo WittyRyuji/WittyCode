@@ -79,9 +79,13 @@ class Options:
         if self.autonomy not in AUTONOMIES:
             raise ValueError(f"autonomy must be one of {', '.join(AUTONOMIES)}")
         if not MIN_START <= self.budget <= HARD_BUDGET:
-            raise ValueError(f"the run's budget must be between {MIN_START:,} and {HARD_BUDGET:,} tokens")
+            raise ValueError(
+                f"the run's budget must be between {MIN_START:,} and {HARD_BUDGET:,} tokens"
+            )
         if self.task_budget < MIN_START or not 1 <= self.steps <= MAX_STEPS or self.seconds <= 0:
-            raise ValueError(f"a task needs at least {MIN_START:,} tokens, 1 to {MAX_STEPS} steps and some time")
+            raise ValueError(
+                f"a task needs at least {MIN_START:,} tokens, 1 to {MAX_STEPS} steps and some time"
+            )
 
 
 @contextlib.contextmanager
@@ -135,7 +139,9 @@ class Pilot:
         usage = self.controller.usage
         used = metrics.tokens_of(usage)["total"]
         records = self.controller.saved.requests
-        return used + (metrics.request_total(records[-1]) if records else 0) + RESERVE > self.allowance
+        return (
+            used + (metrics.request_total(records[-1]) if records else 0) + RESERVE > self.allowance
+        )
 
     def _allowed(self, prompt: Any) -> bool:
         """Whether every file the request names is inside the task's folder (a command names none)."""
@@ -154,11 +160,19 @@ class Pilot:
             if prompt.kind == "permission":
                 allowed = self._allowed(prompt)
                 if controller.answer_permission(prompt.id, APPROVE if allowed else REFUSE):
-                    self.approvals, self.refusals = self.approvals + allowed, self.refusals + (not allowed)
+                    self.approvals, self.refusals = (
+                        self.approvals + allowed,
+                        self.refusals + (not allowed),
+                    )
             else:
                 self.questions += bool(controller.answer_question(prompt.id, None))
-        if not self.stopped and any(not record.get("failed") and not metrics.request_input(record) for record in controller.saved.requests):
-            self._stop("unmetered")  # (an answer whose tokens the service did not report: what the task uses cannot be counted)
+        if not self.stopped and any(
+            not record.get("failed") and not metrics.request_input(record)
+            for record in controller.saved.requests
+        ):
+            self._stop(
+                "unmetered"
+            )  # (an answer whose tokens the service did not report: what the task uses cannot be counted)
         if not self.stopped and self._over():
             self._stop("budget")
 
@@ -178,7 +192,9 @@ class Pilot:
             await self._stopping
 
 
-async def run_task(engine: Any, task: Task, options: Options, out: Path, allowance: int) -> TaskResult:
+async def run_task(
+    engine: Any, task: Task, options: Options, out: Path, allowance: int
+) -> TaskResult:
     """Give one task to the loop and say what came of it. ``allowance``: what is left of the run's tokens. A task the
     evaluation itself fails on (its folder cannot be made, the conversation cannot be read) is a result too, with the
     tokens it had used: one such task must not end the run or go uncounted."""
@@ -190,33 +206,57 @@ async def run_task(engine: Any, task: Task, options: Options, out: Path, allowan
     return result
 
 
-async def _run_task(engine: Any, task: Task, options: Options, out: Path, allowance: int, result: TaskResult) -> None:
+async def _run_task(
+    engine: Any, task: Task, options: Options, out: Path, allowance: int, result: TaskResult
+) -> None:
     root = taskset.prepare(task, out / "work" / task.id)
     kept = taskset.snapshot(task, root)
     engine.settings.max_steps = min(task.steps or options.steps, MAX_STEPS)
-    controller = await engine.open_new(root, model=options.model, reasoning=options.reasoning or None, autonomy=options.autonomy)
-    pilot = Pilot(controller, root, allowance=min(allowance, task.budget or options.task_budget), seconds=task.seconds or options.seconds)
+    controller = await engine.open_new(
+        root, model=options.model, reasoning=options.reasoning or None, autonomy=options.autonomy
+    )
+    pilot = Pilot(
+        controller,
+        root,
+        allowance=min(allowance, task.budget or options.task_budget),
+        seconds=task.seconds or options.seconds,
+    )
     try:
         if not controller.send_prompt(task.prompt):
             raise RuntimeError("the conversation did not take the task's message")
         await pilot.wait()
-        result.tokens = metrics.tokens_of(controller.usage)  # (first: whatever else goes wrong, what was used is counted)
+        result.tokens = metrics.tokens_of(
+            controller.usage
+        )  # (first: whatever else goes wrong, what was used is counted)
         for name, value in metrics.measure(controller, options.price).items():
             setattr(result, name, value)
         (out / "transcripts").mkdir(exist_ok=True)
-        (out / "transcripts" / f"{task.id}.md").write_text(metrics.transcript_text(controller.saved.items), encoding="utf-8")
+        (out / "transcripts" / f"{task.id}.md").write_text(
+            metrics.transcript_text(controller.saved.items), encoding="utf-8"
+        )
     finally:
         pilot.detach()
         await controller.close()
     result.end = pilot.stopped or result.end
-    result.approvals, result.refusals, result.questions = pilot.approvals, pilot.refusals, pilot.questions
+    result.approvals, result.refusals, result.questions = (
+        pilot.approvals,
+        pilot.refusals,
+        pilot.questions,
+    )
     result.changed = taskset.changed(root)  # (before the check puts the protected files back)
     verdict = taskset.check(task, root, kept)
     result.passed, result.check = verdict.ok, verdict.detail
     result.seconds["check"] = round(verdict.seconds, 2)
 
 
-def write_result(out: Path, options: Options, about: dict[str, Any], results: Sequence[TaskResult], started: float, finished: float | None) -> Path:
+def write_result(
+    out: Path,
+    options: Options,
+    about: dict[str, Any],
+    results: Sequence[TaskResult],
+    started: float,
+    finished: float | None,
+) -> Path:
     """``result.json`` of a run (written after every task, so a run that is cut short leaves what it had)."""
     data = {
         "schema": SCHEMA,
@@ -236,7 +276,13 @@ def write_result(out: Path, options: Options, about: dict[str, Any], results: Se
 
 
 async def run_tasks(
-    engine: Any, tasks: Sequence[Task], options: Options, out: Path, *, about: dict[str, Any] | None = None, progress: Callable[[str], None] = lambda line: None
+    engine: Any,
+    tasks: Sequence[Task],
+    options: Options,
+    out: Path,
+    *,
+    about: dict[str, Any] | None = None,
+    progress: Callable[[str], None] = lambda line: None,
 ) -> list[TaskResult]:
     """Run the tasks one after another inside the run's token budget; ``out`` gets the project folders (``work/``), the
     conversations as text (``transcripts/``) and ``result.json``."""
@@ -250,7 +296,11 @@ async def run_tasks(
                 if halted:
                     result = TaskResult(id=task.id, title=task.title, note=halted)
                 elif left < MIN_START:
-                    result = TaskResult(id=task.id, title=task.title, note=f"only {max(left, 0):,} tokens were left of the run's budget")
+                    result = TaskResult(
+                        id=task.id,
+                        title=task.title,
+                        note=f"only {max(left, 0):,} tokens were left of the run's budget",
+                    )
                 else:
                     result = await run_task(engine, task, options, out, left)
                     dead = dead + 1 if result.end == "failed" and not result.tokens["total"] else 0
@@ -261,15 +311,21 @@ async def run_tasks(
                 used += result.tokens["total"]
                 results.append(result)
                 write_result(out, options, about or {}, results, started, None)
-                state = "skipped" if result.end == "skipped" else ("PASS" if result.passed else "FAIL")
-                progress(f"[{number}/{len(tasks)}] {task.id}: {state} ({result.end}), {result.tokens['total']:,} tokens, {result.seconds['turn']:.0f} s; run total {used:,}")
+                state = (
+                    "skipped" if result.end == "skipped" else ("PASS" if result.passed else "FAIL")
+                )
+                progress(
+                    f"[{number}/{len(tasks)}] {task.id}: {state} ({result.end}), {result.tokens['total']:,} tokens, {result.seconds['turn']:.0f} s; run total {used:,}"
+                )
     finally:
         engine.settings.max_steps = steps
         write_result(out, options, about or {}, results, started, time.time())
     return results
 
 
-def real_engine(model: str, settings: Any, *, account: Path, models: Path | None, sessions: Path) -> Any:
+def real_engine(
+    model: str, settings: Any, *, account: Path, models: Path | None, sessions: Path
+) -> Any:
     """The engine of a real run: the ChatGPT sign-in kept in ``account`` (the ``chatgpt`` folder beside a settings file),
     or, for an ``api:`` model, the providers of the ``models.json`` given. The conversations are saved in ``sessions``."""
     from desktop.core.provider.openai.engine import ChatGPTEngine
@@ -278,7 +334,11 @@ def real_engine(model: str, settings: Any, *, account: Path, models: Path | None
     from desktop.core.providers import ProviderStore
 
     # (the providers' names are kept beside the models file, as the application keeps them: never read from the user's folder)
-    store = ProviderStore(models_file=models, sidecar=models.with_name("providers.json")) if is_api_model(model) and models is not None else None
+    store = (
+        ProviderStore(models_file=models, sidecar=models.with_name("providers.json"))
+        if is_api_model(model) and models is not None
+        else None
+    )
     api = ApiBackend(store) if store is not None else None
     engine = ChatGPTEngine(settings, account, api=api)
     engine.sessions = SessionStore(sessions)
@@ -309,4 +369,8 @@ async def preflight(engine: Any, model: str, reasoning: str = "") -> str:
 
 def _effort_problem(engine: Any, model: str, reasoning: str) -> str:
     efforts = tuple(getattr(engine.model_info(model), "efforts", ()) or ())
-    return f"{model} has no reasoning effort {reasoning!r} (it has: {', '.join(efforts)})" if reasoning and efforts and reasoning not in efforts else ""
+    return (
+        f"{model} has no reasoning effort {reasoning!r} (it has: {', '.join(efforts)})"
+        if reasoning and efforts and reasoning not in efforts
+        else ""
+    )

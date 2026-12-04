@@ -24,11 +24,28 @@ def user_item(text: str, attachments: Sequence[Attachment] = ()) -> dict[str, An
     for attachment in attachments:
         if attachment.kind == IMAGE and attachment.data:
             media_type = attachment.media_type or sniff_image(attachment.data) or "image/png"
-            images.append({"type": "input_image", "image_url": f"data:{media_type};base64,{base64.b64encode(attachment.data).decode('ascii')}"})
+            images.append(
+                {
+                    "type": "input_image",
+                    "image_url": f"data:{media_type};base64,{base64.b64encode(attachment.data).decode('ascii')}",
+                }
+            )
         elif attachment.kind == TEXT:
-            content.append({"type": "input_text", "text": attachment_block(attachment.name, "text/plain", attachment.text)})
+            content.append(
+                {
+                    "type": "input_text",
+                    "text": attachment_block(attachment.name, "text/plain", attachment.text),
+                }
+            )
         elif attachment.kind == PDF:
             if not (attachment.parsed_text or "").strip():
                 raise ValueError(f"PDF「{attachment.name}」里没有可读的文字")
-            content.append({"type": "input_text", "text": attachment_block(attachment.name, "application/pdf", attachment.parsed_text or "")})
+            content.append(
+                {
+                    "type": "input_text",
+                    "text": attachment_block(
+                        attachment.name, "application/pdf", attachment.parsed_text or ""
+                    ),
+                }
+            )
     return {"type": "message", "role": "user", "content": content + images}

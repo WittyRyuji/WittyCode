@@ -26,11 +26,17 @@ def test_titled_draft_is_one_sidebar_row_before_the_first_output(tmp_path):
             plan.script([("hold", "main"), *say("先检查导入逻辑。")])
             cid = await new_session(core, events, tmp_path / "proj")
             conv = core._by_cid[cid]
-            send = asyncio.create_task(core.call("session.send", {"id": cid, "text": "批量导入库存时重复行会被计算两次"}))
+            send = asyncio.create_task(
+                core.call("session.send", {"id": cid, "text": "批量导入库存时重复行会被计算两次"})
+            )
             await until(lambda: bool(plan.fake.title_requests))
-            assert not conv.draft_title and row_keys(core, conv) == []  # a draft being named has no row yet
+            assert (
+                not conv.draft_title and row_keys(core, conv) == []
+            )  # a draft being named has no row yet
             plan.release("title")
-            await until(lambda: bool(plan.requests))  # dispatched and held before the first output event
+            await until(
+                lambda: bool(plan.requests)
+            )  # dispatched and held before the first output event
             assert (await send)["ok"]
             assert not conv.in_history and conv.draft_title == "库存导入校验"
             (row,) = core._rows_for(conv.project)
@@ -39,7 +45,9 @@ def test_titled_draft_is_one_sidebar_row_before_the_first_output(tmp_path):
             await idle(core, cid)
             assert conv.in_history and not conv.draft_title
             (stayed,) = core._rows_for(conv.project)
-            assert stayed == row  # the same single row, promoted in place: nothing added or duplicated
+            assert (
+                stayed == row
+            )  # the same single row, promoted in place: nothing added or duplicated
         finally:
             plan.release("title")
             plan.release("main")
@@ -58,9 +66,15 @@ def test_the_titled_row_is_emitted_without_waiting_for_the_sidebar_timer(tmp_pat
             plan.script([("hold", "main"), *say("先检查导入逻辑。")])
             cid = await new_session(core, events, tmp_path / "proj")
             conv = core._by_cid[cid]
-            send = asyncio.create_task(core.call("session.send", {"id": cid, "text": "批量导入库存时重复行会被计算两次"}))
-            await until(lambda: bool(plan.requests))  # dispatched and held; the emit had to precede this point
-            assert cid in listed(events) and not conv.in_history  # the row came out with the title, not on the timer
+            send = asyncio.create_task(
+                core.call("session.send", {"id": cid, "text": "批量导入库存时重复行会被计算两次"})
+            )
+            await until(
+                lambda: bool(plan.requests)
+            )  # dispatched and held; the emit had to precede this point
+            assert (
+                cid in listed(events) and not conv.in_history
+            )  # the row came out with the title, not on the timer
             assert (await send)["ok"]
         finally:
             plan.release("main")
@@ -94,9 +108,15 @@ def test_failed_first_dispatch_removes_the_title_row(tmp_path):
             plan.script(http_error(400, {"error": {"message": "refused before the stream"}}))
             cid = await new_session(core, events, tmp_path / "proj")
             conv = core._by_cid[cid]
-            assert (await core.call("session.send", {"id": cid, "text": "批量导入库存时重复行会被计算两次"}))["ok"]
+            assert (
+                await core.call(
+                    "session.send", {"id": cid, "text": "批量导入库存时重复行会被计算两次"}
+                )
+            )["ok"]
             await until(lambda: not conv.draft_title)
-            assert not conv.in_history and row_keys(core, conv) == []  # an undelivered first turn is not a row either
+            assert (
+                not conv.in_history and row_keys(core, conv) == []
+            )  # an undelivered first turn is not a row either
             await until(lambda: bool(events.of("restore")))
             assert events.last("restore")["text"] == "批量导入库存时重复行会被计算两次"
         finally:

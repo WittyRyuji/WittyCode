@@ -12,7 +12,10 @@ def test_streamed_parts_of_one_answer_stay_one_message():
     builder.assistant("前半", 1.0, key="msg-1")
     builder.assistant("后半", 2.0, key="msg-1")
     builder.assistant("另一条", 3.0, key="msg-2")
-    assert [(m.role, m.text, m.at) for m in builder.messages] == [("assistant", "前半\n\n后半", 1.0), ("assistant", "另一条", 3.0)]
+    assert [(m.role, m.text, m.at) for m in builder.messages] == [
+        ("assistant", "前半\n\n后半", 1.0),
+        ("assistant", "另一条", 3.0),
+    ]
 
 
 def test_a_secret_line_in_the_users_words_is_dropped_and_counted():

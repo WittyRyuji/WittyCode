@@ -27,8 +27,15 @@ _LIMIT = "这张图片的像素太多，不能在侧栏里预览：用默认程�
 _UNREADABLE = "这张图片不能在侧栏里预览：用默认程序打开。"
 _ERRORS = (OSError, ValueError, SyntaxError, Image.DecompressionBombError)
 _FORMATS = {
-    ".tif": "TIFF", ".tiff": "TIFF", ".tga": "TGA", ".pbm": "PPM", ".pgm": "PPM",
-    ".ppm": "PPM", ".xbm": "XBM", ".xpm": "XPM", ".icns": "ICNS",
+    ".tif": "TIFF",
+    ".tiff": "TIFF",
+    ".tga": "TGA",
+    ".pbm": "PPM",
+    ".pgm": "PPM",
+    ".ppm": "PPM",
+    ".xbm": "XBM",
+    ".xpm": "XPM",
+    ".icns": "ICNS",
 }
 _SAFE_RASTER = ("PNG", "GIF", "JPEG", "WEBP", "BMP", "AVIF", "ICO")
 
@@ -63,7 +70,11 @@ def thumbnail(data: bytes) -> Thumbnail | None:
     try:
         with _decode(data, _SAFE_RASTER, pixels=PIXEL_LIMIT**2, side=THUMB_SIDE) as image:
             alpha = image.convert("RGBA").getchannel("A").getextrema()[0] < 255
-            body = encode(image.convert("RGBA")) if alpha else encode(image.convert("RGB"), "JPEG", quality=80)
+            body = (
+                encode(image.convert("RGBA"))
+                if alpha
+                else encode(image.convert("RGB"), "JPEG", quality=80)
+            )
             return Thumbnail(_uri("image/png" if alpha else "image/jpeg", body), *image.size)
     except (*_ERRORS, FileProblem):
         return None
@@ -129,7 +140,11 @@ def converted_picture(path: str) -> str:
             return _uri("image/svg+xml", svg)
         if suffix != ".wbmp" and suffix not in _FORMATS:
             raise ValueError("Unsupported preview format")
-        image = _wbmp(data) if suffix == ".wbmp" else _decode(data, (_FORMATS[suffix],), pixels=MAX_PIXELS)
+        image = (
+            _wbmp(data)
+            if suffix == ".wbmp"
+            else _decode(data, (_FORMATS[suffix],), pixels=MAX_PIXELS)
+        )
         with image:
             return _uri("image/png", encode(image.convert("RGBA")))
     except Image.DecompressionBombError as error:

@@ -156,7 +156,9 @@ class _StreamHTTPSConnection(_StreamConnection, http.client.HTTPSConnection):
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     handler_order = 400
 
-    def http_error_302(self, request: Any, response: Any, code: int, message: str, headers: Any) -> Any:
+    def http_error_302(
+        self, request: Any, response: Any, code: int, message: str, headers: Any
+    ) -> Any:
         # A model/OAuth body and arbitrary credential headers must not be forwarded or converted to a GET.
         raise urllib.error.HTTPError(request.full_url, code, message, headers, response)
 
@@ -179,7 +181,12 @@ class _StreamHTTPSHandler(urllib.request.HTTPSHandler):
     def https_open(self, request: Any) -> Any:
         call = getattr(request, "_stream_call", None)
         if call is not None:
-            return self.do_open(partial(_StreamHTTPSConnection, call=call), request, context=self._context, check_hostname=self._check_hostname)
+            return self.do_open(
+                partial(_StreamHTTPSConnection, call=call),
+                request,
+                context=self._context,
+                check_hostname=self._check_hostname,
+            )
         return None
 
 
@@ -254,7 +261,9 @@ class _StreamCall:
             try:
                 if self.cancelled.is_set():
                     return
-                held = self._opener.open(self._request, timeout=min(self._timeout, STREAM_CONNECT_SECONDS))
+                held = self._opener.open(
+                    self._request, timeout=min(self._timeout, STREAM_CONNECT_SECONDS)
+                )
                 if not self._adopt(held):
                     return
                 with contextlib.suppress(AttributeError, OSError):
@@ -270,17 +279,37 @@ class _StreamCall:
                     for raw in held:
                         if not self._put("line", raw.decode("utf-8", "replace").rstrip("\r\n")):
                             return
-                _abort(held)  # (a consumer that is slow to take the end does not keep the connection)
+                _abort(
+                    held
+                )  # (a consumer that is slow to take the end does not keep the connection)
                 self._put("end", None)
             except urllib.error.HTTPError as error:
                 held = error
                 if self._adopt(error):
-                    self._put("error", error_from_body(error.code, error.read(), _headers_of(error.headers)))
-        except (urllib.error.URLError, OSError, TimeoutError, ValueError, http.client.HTTPException) as error:
+                    self._put(
+                        "error",
+                        error_from_body(error.code, error.read(), _headers_of(error.headers)),
+                    )
+        except (
+            urllib.error.URLError,
+            OSError,
+            TimeoutError,
+            ValueError,
+            http.client.HTTPException,
+        ) as error:
             if self._sent or held is not None and 200 <= getattr(held, "status", 0) < 300:
                 timed_out = isinstance(getattr(error, "reason", error), TimeoutError)
-                message = "模型长时间没有输出，已停止等待；请求可能已在处理，未自动重发。" if timed_out else "响应流中断；请求已被服务端接受，未自动重发。"
-                self._put("error", ChatGPTError(message, code="stream_idle" if timed_out else "stream", transient=False))
+                message = (
+                    "模型长时间没有输出，已停止等待；请求可能已在处理，未自动重发。"
+                    if timed_out
+                    else "响应流中断；请求已被服务端接受，未自动重发。"
+                )
+                self._put(
+                    "error",
+                    ChatGPTError(
+                        message, code="stream_idle" if timed_out else "stream", transient=False
+                    ),
+                )
             else:
                 self._put("error", _network_error(error))
         except BaseException as error:  # the consumer must not hang on anything
@@ -319,8 +348,17 @@ class _StreamCall:
 def stream_idle_timeout(request: Mapping[str, Any]) -> float:
     """A bounded patience policy, not a claim about measured service latency. Keep-alives still reset each read."""
     reasoning = request.get("reasoning")
-    effort = request.get("wc_reasoning_effort") or (reasoning.get("effort") if isinstance(reasoning, Mapping) else None)
-    return max(STREAM_IDLE_SECONDS, 600.0 if effort in ("high", "xhigh", "max") else 300.0 if effort == "medium" else STREAM_IDLE_SECONDS)
+    effort = request.get("wc_reasoning_effort") or (
+        reasoning.get("effort") if isinstance(reasoning, Mapping) else None
+    )
+    return max(
+        STREAM_IDLE_SECONDS,
+        600.0
+        if effort in ("high", "xhigh", "max")
+        else 300.0
+        if effort == "medium"
+        else STREAM_IDLE_SECONDS,
+    )
 
 
 class HttpClient:
@@ -329,9 +367,17 @@ class HttpClient:
     def __init__(self, opener: urllib.request.OpenerDirector | None = None) -> None:
         self._opener = opener or urllib.request.build_opener()
         if isinstance(self._opener, urllib.request.OpenerDirector):
-            tls = next((h for h in self._opener.handlers if isinstance(h, urllib.request.HTTPSHandler)), None)
+            tls = next(
+                (h for h in self._opener.handlers if isinstance(h, urllib.request.HTTPSHandler)),
+                None,
+            )
             self._opener.add_handler(_StreamHTTPHandler())
-            self._opener.add_handler(_StreamHTTPSHandler(context=getattr(tls, "_context", None), check_hostname=getattr(tls, "_check_hostname", None)))
+            self._opener.add_handler(
+                _StreamHTTPSHandler(
+                    context=getattr(tls, "_context", None),
+                    check_hostname=getattr(tls, "_check_hostname", None),
+                )
+            )
             self._opener.add_handler(_NoRedirect())
 
     async def request(
@@ -354,7 +400,13 @@ class HttpClient:
         except urllib.error.HTTPError as error:
             with error:
                 return HttpResponse(error.code, _headers_of(error.headers), error.read())
-        except (urllib.error.URLError, OSError, TimeoutError, ValueError, http.client.HTTPException) as error:
+        except (
+            urllib.error.URLError,
+            OSError,
+            TimeoutError,
+            ValueError,
+            http.client.HTTPException,
+        ) as error:
             raise _network_error(error) from error
 
     async def stream_lines(
@@ -368,7 +420,9 @@ class HttpClient:
         timeout: float = STREAM_IDLE_SECONDS,
     ) -> AsyncIterator[str]:
         """The lines of the response body, without their line ends. ``timeout`` is how long a read may wait."""
-        async with contextlib.aclosing(self._stream(method, url, headers, json_body, body, timeout, 0)) as stream:
+        async with contextlib.aclosing(
+            self._stream(method, url, headers, json_body, body, timeout, 0)
+        ) as stream:
             async for line in stream:
                 yield line
 
@@ -382,11 +436,22 @@ class HttpClient:
         timeout: float = STREAM_IDLE_SECONDS,
     ) -> AsyncIterator[bytes]:
         """The response body as the pieces of bytes that arrive (at most 64 KiB each)."""
-        async with contextlib.aclosing(self._stream(method, url, headers, None, body, timeout, 65536)) as stream:
+        async with contextlib.aclosing(
+            self._stream(method, url, headers, None, body, timeout, 65536)
+        ) as stream:
             async for piece in stream:
                 yield piece
 
-    async def _stream(self, method: str, url: str, headers: Mapping[str, str] | None, json_body: Any, body: bytes | None, timeout: float, chunk: int) -> AsyncIterator[Any]:
+    async def _stream(
+        self,
+        method: str,
+        url: str,
+        headers: Mapping[str, str] | None,
+        json_body: Any,
+        body: bytes | None,
+        timeout: float,
+        chunk: int,
+    ) -> AsyncIterator[Any]:
         request = await asyncio.to_thread(_prepare, method, url, headers, None, json_body, body)
         wake = asyncio.Event()
         call = _StreamCall(self._opener, request, timeout, asyncio.get_running_loop(), wake, chunk)

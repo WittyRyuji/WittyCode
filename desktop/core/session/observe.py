@@ -42,8 +42,15 @@ class TurnObserver(Observer):
     down; that loop goes on reporting, and none of it may reach the turn that follows (its text, its tool results, its
     token counts, the steers waiting for it) or the log: once ``owner`` is not the controller's turn, every report is dropped."""
 
-    def __init__(self, controller: HarnessSession, tools: HarnessTools, owner: Turn, *, instructions: str = "",
-                 candidate: bool = False) -> None:
+    def __init__(
+        self,
+        controller: HarnessSession,
+        tools: HarnessTools,
+        owner: Turn,
+        *,
+        instructions: str = "",
+        candidate: bool = False,
+    ) -> None:
         self.ctl = controller
         self.tools = tools
         self.owner = owner
@@ -81,7 +88,9 @@ class TurnObserver(Observer):
             self._release_staged()
             self._staging.begin()
         self._emit("state", state)
-        self.ctl.transcript.set_working_state({"running_tool": "executing_tool"}.get(state or "", state))
+        self.ctl.transcript.set_working_state(
+            {"running_tool": "executing_tool"}.get(state or "", state)
+        )
         self.ctl._changed()
 
     def _release_staged(self) -> None:
@@ -124,7 +133,7 @@ class TurnObserver(Observer):
         self._answer_pass += 1  # Native providers may recycle the same message id on continuation.
 
     def _text_key(self, item_id: str) -> str:
-        return f'fusion-{self._answer_pass}:{item_id}' if self._answer_pass else item_id
+        return f"fusion-{self._answer_pass}:{item_id}" if self._answer_pass else item_id
 
     def text_delta(self, item_id: str, text: str) -> None:
         if self._turn is not None:
@@ -184,7 +193,7 @@ class TurnObserver(Observer):
 
     async def ask(self, call: Call, verdict: Verdict) -> str:
         if not self.current:
-            return 'cancel'
+            return "cancel"
         if self.tools.recovery_ask is not None:
             answer = self.tools.recovery_ask(call, verdict)
             if answer is not None:
@@ -196,7 +205,9 @@ class TurnObserver(Observer):
             return
         spec = self.tools.registry.get(call.name)
         if spec is None or spec.kind != "read" or self.tools.connections is not None:
-            await self.ctl._save_durable(required=True)  # Failure must prevent the tool and its hooks from running.
+            await self.ctl._save_durable(
+                required=True
+            )  # Failure must prevent the tool and its hooks from running.
         turn = self._turn
         tool = turn.tools.get(call.call_id) if turn is not None else None
         if turn is not None and tool is not None:
@@ -205,7 +216,13 @@ class TurnObserver(Observer):
 
     async def retain_output(self, call: Call, outcome: Outcome) -> None:
         from desktop.core.harness.outputs import RETAIN_CHARS, UNRETAINED
-        if not self.current or call.name in UNRETAINED or outcome.reference or len(outcome.output) <= RETAIN_CHARS:
+
+        if (
+            not self.current
+            or call.name in UNRETAINED
+            or outcome.reference
+            or len(outcome.output) <= RETAIN_CHARS
+        ):
             return
         work = asyncio.create_task(asyncio.to_thread(self.ctl._outputs.put, outcome.output))
         try:
@@ -215,14 +232,20 @@ class TurnObserver(Observer):
                 outcome.reference = await work
             raise
         except (OSError, ToolError) as error:
-            raise ChatGPTError("工具已结束，但完整输出未能保存，已暂停以免丢失执行证据。请检查空间、权限或缩小输出范围。", code="output_storage") from error
+            raise ChatGPTError(
+                "工具已结束，但完整输出未能保存，已暂停以免丢失执行证据。请检查空间、权限或缩小输出范围。",
+                code="output_storage",
+            ) from error
 
     def call_done(self, call: Call, outcome: Outcome) -> None:
         if not self.current:
             return
         turn = self._turn
         status = "cancelled" if outcome.cancelled else "error" if outcome.is_error else "done"
-        self.ctl.saved.tools[call.call_id] = {"status": status, "diffs": [diff_to_json(diff) for diff in outcome.diffs]}
+        self.ctl.saved.tools[call.call_id] = {
+            "status": status,
+            "diffs": [diff_to_json(diff) for diff in outcome.diffs],
+        }
         if turn is None:
             return
         tool = turn.tools.get(call.call_id)
@@ -233,7 +256,12 @@ class TurnObserver(Observer):
         if outcome.diffs:
             self.ctl.transcript.set_tool_diffs(turn, tool, outcome.diffs, source="result")
         self.ctl.transcript.finish_tool(
-            turn, tool, outcome.output, status={"cancelled": ToolStatus.CANCELLED, "error": ToolStatus.ERROR}.get(status, ToolStatus.DONE)
+            turn,
+            tool,
+            outcome.output,
+            status={"cancelled": ToolStatus.CANCELLED, "error": ToolStatus.ERROR}.get(
+                status, ToolStatus.DONE
+            ),
         )
         self.ctl._changed()
 
@@ -248,12 +276,16 @@ class TurnObserver(Observer):
             self._emit("usage", usage)
             self.ctl._add_usage(usage)
 
-    def request_done(self, request: dict[str, Any], finished: Finished | None, seconds: float, failed: bool) -> None:
+    def request_done(
+        self, request: dict[str, Any], finished: Finished | None, seconds: float, failed: bool
+    ) -> None:
         if self.current:
             if self._staging is not None:
                 if failed:
                     fusion_main = self.ctl._fusion
-                    if fusion_main is not None and (fusion_main._unit_key() or fusion_main.acceptance_verdict() is not None):
+                    if fusion_main is not None and (
+                        fusion_main._unit_key() or fusion_main.acceptance_verdict() is not None
+                    ):
                         self.preserve_answer()  # The request failed, but the received body belongs to this recovery.
                     else:
                         self._staging.drop()
@@ -268,9 +300,15 @@ class TurnObserver(Observer):
                     names, mixed = self._planning_outputs
                     fusion.metric_planning_reply(names, mixed or failed, usage)
                     self._planning_outputs = ([], False)
-                fusion.metric_request(self.ctl.session_id, usage is not None, usage.input_tokens if usage is not None else None)
+                fusion.metric_request(
+                    self.ctl.session_id,
+                    usage is not None,
+                    usage.input_tokens if usage is not None else None,
+                )
                 fusion.record_request(finished, failed)
-            self.ctl.saved.requests.append(self.ctl._trace.record(request, finished, seconds, failed))
+            self.ctl.saved.requests.append(
+                self.ctl._trace.record(request, finished, seconds, failed)
+            )
             del self.ctl.saved.requests[:-MAX_RECORDS]
             self.ctl._save_soon()
 
@@ -278,26 +316,42 @@ class TurnObserver(Observer):
         if self.current:
             # The own-loop emits the current reply's items immediately before request_done. Never scan the archive
             # or split a shared response bill according to text length. Retain names only, never request content.
-            if self.ctl._fusion is not None and any(i.get('type') == 'function_call' for i in items):
-                self._planning_outputs = ([i.get('name', '') for i in items if i.get('type') == 'function_call'],
-                                          any(i.get('type') not in ('function_call', 'reasoning') for i in items))
+            if self.ctl._fusion is not None and any(
+                i.get("type") == "function_call" for i in items
+            ):
+                self._planning_outputs = (
+                    [i.get("name", "") for i in items if i.get("type") == "function_call"],
+                    any(i.get("type") not in ("function_call", "reasoning") for i in items),
+                )
             if self._staging is not None and self._staging.staged():
                 # Still buffered as they are saved: marked now, unmarked the moment their text is published.
                 self._flagged.update(mark_candidates(items, self._staging))
-            self.ctl.saved.items.extend(items)  # (the loop works on the view; the log is what the page and the file are made of)
+            self.ctl.saved.items.extend(
+                items
+            )  # (the loop works on the view; the log is what the page and the file are made of)
             if any(item.get("wc_images") for item in items):
-                prune_tool_images(self.ctl.saved.items)  # Include the part of the log that is no longer in the view.
+                prune_tool_images(
+                    self.ctl.saved.items
+                )  # Include the part of the log that is no longer in the view.
             self.ctl._save_soon()
 
     def fixed(self) -> int:
         """Tokens of what every request of the turn holds besides the conversation."""
-        return compact.fixed_tokens(self.instructions, self.tools.declarations(), self.ctl.manager.shape)
+        return compact.fixed_tokens(
+            self.instructions, self.tools.declarations(), self.ctl.manager.shape
+        )
 
     def _compact_at(self, window: int) -> int:
         """Where the user wants the conversation compacted: their percent of the window (read at every request)."""
         settings = self.ctl.manager.settings
-        identity = self.ctl._fusion_identity  # (a Fusion identity file may set its own point: design section 7)
-        percent = identity.compact_at if identity is not None and identity.compact_at else settings.chatgpt_compact_at
+        identity = (
+            self.ctl._fusion_identity
+        )  # (a Fusion identity file may set its own point: design section 7)
+        percent = (
+            identity.compact_at
+            if identity is not None and identity.compact_at
+            else settings.chatgpt_compact_at
+        )
         return int((self.ctl._economic_window(window) or window) * percent / 100)
 
     def tool_room(self, estimate: int, step: int) -> int | None:
@@ -311,11 +365,17 @@ class TurnObserver(Observer):
             return max(0, compact.budget(window) - estimate)
         # (below the point where the conversation is compacted, so that the model reads them before any summary; when that
         # point is near or past, what a compaction keeps word for word, with the answer that asked for them)
-        return max(0, self._compact_at(window) - 1 - estimate, compact.keep_tokens(self.ctl._economic_window(window) or window) - step)
+        return max(
+            0,
+            self._compact_at(window) - 1 - estimate,
+            compact.keep_tokens(self.ctl._economic_window(window) or window) - step,
+        )
 
     def retry_allowed(self) -> bool:
         fusion = self.ctl._fusion or getattr(self.ctl._fusion_parent, "_fusion", None)
-        return fusion is None or not fusion.registry.policy.max_tokens or not fusion.registry.unmetered
+        return (
+            fusion is None or not fusion.registry.policy.max_tokens or not fusion.registry.unmetered
+        )
 
     async def _fusion_context(self) -> tuple[str, dict[str, str], list[str], Any]:
         ctl = self.ctl
@@ -326,15 +386,24 @@ class TurnObserver(Observer):
         sections: dict[str, str] = {}
         notes: list[str] = []
         current = await asyncio.to_thread(
-            build_instructions, ctl.project, model=ctl.running_model, level=ctl.autonomy, servers=self.tools.servers(),
-            notes=notes, plan=ctl._turn_mode == PLAN, skills=found, think_chinese=settings.think_chinese,
-            answer_language=settings.answer_language, thinking_language=settings.thinking_language, sections=sections,
+            build_instructions,
+            ctl.project,
+            model=ctl.running_model,
+            level=ctl.autonomy,
+            servers=self.tools.servers(),
+            notes=notes,
+            plan=ctl._turn_mode == PLAN,
+            skills=found,
+            think_chinese=settings.think_chinese,
+            answer_language=settings.answer_language,
+            thinking_language=settings.thinking_language,
+            sections=sections,
             include_project_rules=ctl._include_project_rules(),
             global_rules=global_instructions(ctl.manager.profile_root),
         )
         for key, value in ctl._fusion_sections(self.tools).items():
             sections[key] = value
-            current += '\n\n' + value
+            current += "\n\n" + value
         return current, sections, notes, found
 
     async def before_tools(self) -> bool:
@@ -343,7 +412,11 @@ class TurnObserver(Observer):
             return True
         _, sections, _, _ = await self._fusion_context()
         previous = self.ctl.saved.prompt.get("sections")
-        return self.current and isinstance(previous, dict) and changed_context(previous, sections) is None
+        return (
+            self.current
+            and isinstance(previous, dict)
+            and changed_context(previous, sections) is None
+        )
 
     async def _refresh_fusion_context(self, history: list[dict[str, Any]]) -> int:
         ctl = self.ctl
@@ -377,22 +450,31 @@ class TurnObserver(Observer):
             try:
                 fusion.check_budget(estimate)
             except ValueError as error:
-                raise ChatGPTError("Fusion 预算不足或用量未知，已暂停后续请求；请检查预算及模型用量。", code="fusion_budget") from error
+                raise ChatGPTError(
+                    "Fusion 预算不足或用量未知，已暂停后续请求；请检查预算及模型用量。",
+                    code="fusion_budget",
+                ) from error
         window = self.ctl.manager.model_window(self.ctl.running_model)
         over = False
         if not overflow:
             settings = self.ctl.manager.settings
-            if not settings.chatgpt_compact:  # (the user's choice; the server's refusal still gets its compaction)
+            if (
+                not settings.chatgpt_compact
+            ):  # (the user's choice; the server's refusal still gets its compaction)
                 return False
             # (no window known: nothing to compare with, the server's refusal is the signal; a second compaction in a
             # turn waits until the conversation has grown since the first, so that one that cannot help is not repeated;
             # but a request bigger than the window is not sent as it is: it is compacted, or the turn ends)
             over = window is not None and estimate > compact.budget(window)
             at = self._compact_at(window) if window is not None else 0
-            if not over and (window is None or estimate < max(at, int(self._compacted_to * compact.PROGRESS))):
+            if not over and (
+                window is None or estimate < max(at, int(self._compacted_to * compact.PROGRESS))
+            ):
                 return False
         fixed = self.fixed()
-        done = await self.ctl._compact(self.owner, history, estimate, overflow, fixed, must_fit=overflow or over)
+        done = await self.ctl._compact(
+            self.owner, history, estimate, overflow, fixed, must_fit=overflow or over
+        )
         if done:
             self.instructions = self.ctl.saved.prompt.get("instructions", self.instructions)
             fixed = self.fixed()
@@ -401,8 +483,16 @@ class TurnObserver(Observer):
         return done
 
     def defer_retry(self, error: BaseException) -> bool:
-        return (self.current and isinstance(error, ChatGPTError) and error.retry_after is not None and
-                (self.tools.recovery_pause is not None or self.ctl._fusion is not None and bool(self.ctl._fusion._unit_key())))
+        return (
+            self.current
+            and isinstance(error, ChatGPTError)
+            and error.retry_after is not None
+            and (
+                self.tools.recovery_pause is not None
+                or self.ctl._fusion is not None
+                and bool(self.ctl._fusion._unit_key())
+            )
+        )
 
     def finish_requested(self) -> str:
         if not self.current:
@@ -410,7 +500,7 @@ class TurnObserver(Observer):
         if self.ctl._turn_mode == PLAN and self.ctl._proposed_plan:
             return "plan"
         if self.tools.recovery_pause is not None and self.tools.recovery_pause():
-            return 'permission'
+            return "permission"
         fusion = getattr(self.ctl._fusion_parent, "_fusion", None)
         observed = fusion.observer_runs.get(self.ctl.session_id) if fusion is not None else None
         if observed is not None and observed.report is not None:

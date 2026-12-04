@@ -26,7 +26,9 @@ from desktop.core.devin.wire_values import METHOD_NOT_FOUND, _text
 class DevinInteraction:
     """Map native questions and permits to Session prompts."""
 
-    async def _on_server_request(self, method: str, params: Mapping[str, Any], request_id: Any) -> Any:
+    async def _on_server_request(
+        self, method: str, params: Mapping[str, Any], request_id: Any
+    ) -> Any:
         if getattr(self, "_switch_summary", False):
             return CANCELLED if method == "session/request_permission" else {"action": "decline"}
         if method == "session/request_permission":
@@ -41,7 +43,9 @@ class DevinInteraction:
         values), ``decline`` or ``cancel``. What cannot be shown is declined, and the user is told."""
         plan = plan_of({**params, "serverName": "Devin"})
         if plan is None:
-            self.transcript.add_notice(f"Devin 发来一种 WittyCode 不会显示的提问（{_text(params.get('mode')) or '未知'}），已拒绝。")
+            self.transcript.add_notice(
+                f"Devin 发来一种 WittyCode 不会显示的提问（{_text(params.get('mode')) or '未知'}），已拒绝。"
+            )
             self._changed()
             return {"action": "decline"}
         turn = self._live()
@@ -60,8 +64,15 @@ class DevinInteraction:
             self.manager.open_external(plan.url)
         tool = turn.tools.get(item_id)
         if tool is not None and not call_id and not tool.terminal:
-            done = {"accept": "已回答。", "decline": "已拒绝。", "cancel": "已跳过。"}[reply["action"]]
-            self.transcript.finish_tool(turn, tool, done, status=ToolStatus.DONE if reply["action"] == "accept" else ToolStatus.CANCELLED)
+            done = {"accept": "已回答。", "decline": "已拒绝。", "cancel": "已跳过。"}[
+                reply["action"]
+            ]
+            self.transcript.finish_tool(
+                turn,
+                tool,
+                done,
+                status=ToolStatus.DONE if reply["action"] == "accept" else ToolStatus.CANCELLED,
+            )
             self._changed()
         return reply
 
@@ -71,13 +82,46 @@ class DevinInteraction:
         path = _text(tool.input.get("file_path")) or (tool.diffs[0].path if tool.diffs else "")
         name = path.replace("\\", "/").rsplit("/", 1)[-1] if path else ""
         if tool.name == items.EXECUTE:
-            command = _text(meta.get("cognition.ai/editableCommand")) or _text(tool.input.get("command"))
-            return ActionView(kind="execute", tool_use_id=call_id, tool_name=tool.name, title="运行命令", command=command, reason=rule or None)
+            command = _text(meta.get("cognition.ai/editableCommand")) or _text(
+                tool.input.get("command")
+            )
+            return ActionView(
+                kind="execute",
+                tool_use_id=call_id,
+                tool_name=tool.name,
+                title="运行命令",
+                command=command,
+                reason=rule or None,
+            )
         if tool.name == "Create":
-            return ActionView(kind="create", tool_use_id=call_id, tool_name=tool.name, title=f"创建文件 {name}", path=path or None, diffs=tool.diffs, reason=rule or None)
+            return ActionView(
+                kind="create",
+                tool_use_id=call_id,
+                tool_name=tool.name,
+                title=f"创建文件 {name}",
+                path=path or None,
+                diffs=tool.diffs,
+                reason=rule or None,
+            )
         if tool.name == "Edit":
-            return ActionView(kind="edit", tool_use_id=call_id, tool_name=tool.name, title=f"编辑文件 {name}", path=path or None, diffs=tool.diffs, reason=rule or None)
-        return ActionView(kind="other", tool_use_id=call_id, tool_name=tool.name, title=f"使用工具 {tool.name}", path=path or None, diffs=tool.diffs, reason=rule or None)
+            return ActionView(
+                kind="edit",
+                tool_use_id=call_id,
+                tool_name=tool.name,
+                title=f"编辑文件 {name}",
+                path=path or None,
+                diffs=tool.diffs,
+                reason=rule or None,
+            )
+        return ActionView(
+            kind="other",
+            tool_use_id=call_id,
+            tool_name=tool.name,
+            title=f"使用工具 {tool.name}",
+            path=path or None,
+            diffs=tool.diffs,
+            reason=rule or None,
+        )
 
     async def _permission(self, params: Mapping[str, Any], request_id: Any) -> dict[str, Any]:
         turn = self._live()
@@ -92,7 +136,9 @@ class DevinInteraction:
             tool = self.transcript.ensure_tool(turn, call_id, name)
             if not tool.input_final and data:
                 self.transcript.set_tool_input(turn, tool, data, final=False)
-        prompt = self.transcript.add_permission_prompt([call_id], [self._action(call_id, call, tool)], option_views(options))
+        prompt = self.transcript.add_permission_prompt(
+            [call_id], [self._action(call_id, call, tool)], option_views(options)
+        )
         self._changed()
         if prompt is None or prompt.status is not PromptStatus.PENDING:
             return CANCELLED
@@ -127,7 +173,9 @@ class DevinInteraction:
             future.set_result(value)
         return True
 
-    def answer_question(self, prompt_id: str, answers: Sequence[str | Sequence[str]] | None) -> bool:
+    def answer_question(
+        self, prompt_id: str, answers: Sequence[str | Sequence[str]] | None
+    ) -> bool:
         """Answer (or, with ``None``, skip) a question Devin asked (``elicitation/create``); each answer is a string or a list."""
         future = self._pending.get(prompt_id)
         if future is None:
@@ -136,14 +184,20 @@ class DevinInteraction:
         if not self.transcript.answer_question(prompt_id, texts):
             return False
         if not future.done():
-            future.set_result(None if answers is None else [[answer] if isinstance(answer, str) else list(answer) for answer in answers])
+            future.set_result(
+                None
+                if answers is None
+                else [[answer] if isinstance(answer, str) else list(answer) for answer in answers]
+            )
         return True
 
     def _expire_prompt(self, prompt_id: str) -> None:
         self.transcript.expire_prompt(prompt_id)
         future = self._pending.pop(prompt_id, None)
         if future is not None and not future.done():
-            future.set_result(None)  # answered "cancelled": the request handler returns to Devin normally
+            future.set_result(
+                None
+            )  # answered "cancelled": the request handler returns to Devin normally
 
     def _expire_pending(self) -> None:
         for prompt_id in list(self._pending):

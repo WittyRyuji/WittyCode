@@ -1,4 +1,5 @@
 """Remove known secret shapes and flag instruction-like data before storage."""
+
 from __future__ import annotations
 
 import re

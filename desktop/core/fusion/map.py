@@ -1,4 +1,5 @@
 """Project map drafts and their portable, human-editable representation."""
+
 from __future__ import annotations
 
 import csv
@@ -31,8 +32,10 @@ _SECTION = re.compile(r"^ {0,3}##[ \t]+(.+?)\s*$")
 _FIELD = re.compile(r"^ {0,3}-\s*(路径|职责|实现方法)\s*[：:] ?(.*)$")
 _DRIVE = re.compile(r"[A-Za-z]:")
 _SKIP = frozenset({"node_modules", "__pycache__", "venv", "dist", "build"})
-_SOURCE = frozenset(".py .pyi .js .jsx .ts .tsx .mjs .cjs .mts .cts .vue .svelte .go .rs .c .h .cpp .cc .cxx .hpp "
-                    ".java .kt .cs .rb .php .swift .scala .sh .ps1 .lua .ex .exs .erl .hs .dart .r .sql .html .css .scss".split())
+_SOURCE = frozenset(
+    ".py .pyi .js .jsx .ts .tsx .mjs .cjs .mts .cts .vue .svelte .go .rs .c .h .cpp .cc .cxx .hpp "
+    ".java .kt .cs .rb .php .swift .scala .sh .ps1 .lua .ex .exs .erl .hs .dart .r .sql .html .css .scss".split()
+)
 _SCAN_LIMIT = 2_000
 _DEF_LIMIT = 256 * 1024
 _FILE_LOCKS: WeakValueDictionary[str, threading.Lock] = WeakValueDictionary()
@@ -55,8 +58,11 @@ class ProjectMap:
 
 def _relative(path: str) -> str:
     parts = path.strip(" \t").replace("\\", "/").split("/")
-    if (not parts[0] or any(part.rstrip(" ") == ".." or _DRIVE.match(part) for part in parts)
-            or any(char in path for char in "\r\n\x00")):
+    if (
+        not parts[0]
+        or any(part.rstrip(" ") == ".." or _DRIVE.match(part) for part in parts)
+        or any(char in path for char in "\r\n\x00")
+    ):
         raise ValueError("Map paths must be project-relative and cannot traverse parents.")
     return "/".join(part for part in parts if part not in ("", ".")) or "."
 
@@ -66,7 +72,9 @@ def _skipped(name: str) -> bool:
 
 
 def _linked(info: os.stat_result) -> bool:
-    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+    return stat.S_ISLNK(info.st_mode) or bool(
+        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
 
 
 def _mode(path: Path) -> int:
@@ -116,7 +124,9 @@ class _Scan:
                             info = entry.stat(follow_symlinks=False)
                         except OSError:
                             continue
-                        if not _linked(info) and (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
+                        if not _linked(info) and (
+                            stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)
+                        ):
                             found.append((entry.name, stat.S_ISDIR(info.st_mode)))
             except OSError:
                 found.clear()
@@ -162,7 +172,9 @@ def _inside(project: Path, path: str, *, existing_dir: bool = False) -> bool:
             return not existing_dir
         except OSError:
             return False
-        if _linked(info) or ((existing_dir or i < len(parts) - 1) and not stat.S_ISDIR(info.st_mode)):
+        if _linked(info) or (
+            (existing_dir or i < len(parts) - 1) and not stat.S_ISDIR(info.st_mode)
+        ):
             return False
     return True
 
@@ -231,11 +243,17 @@ def _python_packages(project: Path, scan: _Scan) -> set[str]:
         roots = roots if isinstance(roots, dict) else {}
         for package in packages:
             if isinstance(package, str):
-                prefix = next((name for name in sorted(roots, key=len, reverse=True)
-                               if not name or package == name or package.startswith(name + ".")), "")
+                prefix = next(
+                    (
+                        name
+                        for name in sorted(roots, key=len, reverse=True)
+                        if not name or package == name or package.startswith(name + ".")
+                    ),
+                    "",
+                )
                 root = roots.get(prefix, ".")
                 if isinstance(root, str):
-                    suffix = package[len(prefix):].lstrip(".").replace(".", "/")
+                    suffix = package[len(prefix) :].lstrip(".").replace(".", "/")
                     candidates.append(f"{root}/{suffix}" if suffix else root)
     if isinstance(poetry, dict) and isinstance(packages := poetry.get("packages"), list):
         for package in packages:
@@ -243,7 +261,9 @@ def _python_packages(project: Path, scan: _Scan) -> set[str]:
                 root = package.get("from", ".")
                 if isinstance(root, str):
                     candidates.append(f"{root}/{name}")
-    if isinstance(metadata := manifest.get("project"), dict) and isinstance(name := metadata.get("name"), str):
+    if isinstance(metadata := manifest.get("project"), dict) and isinstance(
+        name := metadata.get("name"), str
+    ):
         package = name.replace("-", "_")
         if package.isidentifier():
             candidates.extend((package, f"src/{package}"))
@@ -278,7 +298,11 @@ def initial(project: Path) -> ProjectMap:
     if not stat.S_ISDIR(_mode(project)):
         return ProjectMap(())
     scan = _Scan(project)
-    paths = _owners(project) or (_workspaces(project, scan) | _python_packages(project, scan)) or _source_folders(scan)
+    paths = (
+        _owners(project)
+        or (_workspaces(project, scan) | _python_packages(project, scan))
+        or _source_folders(scan)
+    )
     return ProjectMap(tuple(MapEntry(path, (path,)) for path in sorted(paths)))
 
 
@@ -287,7 +311,8 @@ def digest(project_map: ProjectMap) -> str:
     if not project_map.entries:
         return "Project map draft: no modules found."
     return "Project map draft (module: paths):\n" + "\n".join(
-        f"- {entry.module}: {', '.join(entry.paths) or '(no paths)'}" for entry in project_map.entries
+        f"- {entry.module}: {', '.join(entry.paths) or '(no paths)'}"
+        for entry in project_map.entries
     )
 
 
@@ -302,12 +327,20 @@ def render(project_map: ProjectMap) -> str:
     """Write the fixed Markdown format without machine fields or local paths."""
     sections = ["# 项目地图\n由 WittyCode 维护，也可手动编辑。"]
     for entry in project_map.entries:
-        if not entry.module.strip() or entry.module.strip() == _TRAITS or any(c in entry.module for c in "\r\n"):
+        if (
+            not entry.module.strip()
+            or entry.module.strip() == _TRAITS
+            or any(c in entry.module for c in "\r\n")
+        ):
             raise ValueError("Invalid map module name.")
         fields = (", ".join(map(_path_field, entry.paths)), entry.role, entry.method)
-        sections.append(f"## {entry.module}\n" + "\n".join(
-            f"- {label}：" + value.replace("\n", "\n    ") for label, value in zip(_FIELDS, fields)
-        ))
+        sections.append(
+            f"## {entry.module}\n"
+            + "\n".join(
+                f"- {label}：" + value.replace("\n", "\n    ")
+                for label, value in zip(_FIELDS, fields)
+            )
+        )
     return "\n\n".join([*sections, f"## {_TRAITS}\n{project_map.traits}"]) + "\n"
 
 
@@ -333,10 +366,17 @@ def parse(text: str) -> ProjectMap:
     for i, line in enumerate(lines):
         if heading := _SECTION.match(line):
             if module:
-                entries.append(MapEntry(module, _parse_paths(body.get("路径", "")), body.get("职责", ""), body.get("实现方法", "")))
+                entries.append(
+                    MapEntry(
+                        module,
+                        _parse_paths(body.get("路径", "")),
+                        body.get("职责", ""),
+                        body.get("实现方法", ""),
+                    )
+                )
             module, active, body = heading[1].strip(), "", {}
             if module == _TRAITS:
-                traits = "\n".join(lines[i + 1:]).strip("\n")
+                traits = "\n".join(lines[i + 1 :]).strip("\n")
                 return ProjectMap(tuple(entries), traits)
         elif module:
             if field := _FIELD.match(line):
@@ -346,7 +386,14 @@ def parse(text: str) -> ProjectMap:
             else:
                 active = ""
     if module:
-        entries.append(MapEntry(module, _parse_paths(body.get("路径", "")), body.get("职责", ""), body.get("实现方法", "")))
+        entries.append(
+            MapEntry(
+                module,
+                _parse_paths(body.get("路径", "")),
+                body.get("职责", ""),
+                body.get("实现方法", ""),
+            )
+        )
     if not entries:
         raise ValueError("No project map section found.")
     return ProjectMap(tuple(entries), traits)
@@ -358,7 +405,9 @@ def write(project: Path, project_map: ProjectMap) -> Path:
     target = project / _FILENAME
     temp: Path | None = None
     try:
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="\n", dir=project, delete=False) as file:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", newline="\n", dir=project, delete=False
+        ) as file:
             temp = Path(file.name)
             file.write(text)
         os.replace(temp, target)
@@ -390,7 +439,9 @@ def file_lock(target: Path) -> Iterator[None]:
     """Hold the same map lock through one worker's transaction, including on Windows across profiles."""
     sidecar = target.with_suffix(".lock")
     with _FILE_LOCKS_GUARD:
-        local = _FILE_LOCKS.setdefault(os.path.normcase(str(sidecar.parent.resolve() / sidecar.name)), threading.Lock())
+        local = _FILE_LOCKS.setdefault(
+            os.path.normcase(str(sidecar.parent.resolve() / sidecar.name)), threading.Lock()
+        )
     with local:
         try:
             info = sidecar.lstat()
@@ -424,9 +475,15 @@ def _under(path: str, parent: str) -> bool:
 def entries_for(project_map: ProjectMap, paths: Sequence[str]) -> tuple[MapEntry, ...]:
     """Return overlapping modules in map order, matching whole path components."""
     wanted = _paths(paths)
-    return tuple(entry for entry in project_map.entries if any(
-        _under(path, base) or _under(base, path) for base in _paths(entry.paths) for path in wanted
-    ))
+    return tuple(
+        entry
+        for entry in project_map.entries
+        if any(
+            _under(path, base) or _under(base, path)
+            for base in _paths(entry.paths)
+            for path in wanted
+        )
+    )
 
 
 def apply_result(current: ProjectMap, paths: Sequence[str], goal: str, summary: str) -> ProjectMap:
@@ -435,7 +492,9 @@ def apply_result(current: ProjectMap, paths: Sequence[str], goal: str, summary: 
     if not wanted or "." in wanted:
         return current
     role_data, method_data = map(scrub, (goal, summary))
-    role, method = (clip_tokens(" ".join(data.text.split()), ENTRY_TOKENS) for data in (role_data, method_data))
+    role, method = (
+        clip_tokens(" ".join(data.text.split()), ENTRY_TOKENS) for data in (role_data, method_data)
+    )
     if role_data.suspect or method_data.suspect or not method:
         return current
     scope = {os.path.normcase(path) for path in wanted}
@@ -454,8 +513,15 @@ def apply_result(current: ProjectMap, paths: Sequence[str], goal: str, summary: 
     return replace(current, entries=(*entries, MapEntry(module, wanted, role, method)))
 
 
-def update(project_map: ProjectMap, module: str, *, paths: Sequence[str] | None = None, role: str | None = None,
-           method: str | None = None, traits: str | None = None) -> ProjectMap:
+def update(
+    project_map: ProjectMap,
+    module: str,
+    *,
+    paths: Sequence[str] | None = None,
+    role: str | None = None,
+    method: str | None = None,
+    traits: str | None = None,
+) -> ProjectMap:
     """Replace just the named module. ``traits`` belong to the project, not to a module: given beside a module's fields
     they replace the project-wide traits in the same call, because that is how a model fills the tool in."""
     if module in ("traits", _TRAITS):
@@ -468,10 +534,17 @@ def update(project_map: ProjectMap, module: str, *, paths: Sequence[str] | None 
         return project_map  # (traits alone under a module's name: nothing of the module changes, and none is added)
     old = next((entry for entry in project_map.entries if entry.module == module), None)
     base = old or MapEntry(module, ())
-    entry = replace(base, paths=tuple(dict.fromkeys(map(_relative, paths))) if paths is not None else base.paths,
-                    role=base.role if role is None else role, method=base.method if method is None else method)
-    entries = (tuple(entry if item is old else item for item in project_map.entries) if old is not None
-               else (*project_map.entries, entry))
+    entry = replace(
+        base,
+        paths=tuple(dict.fromkeys(map(_relative, paths))) if paths is not None else base.paths,
+        role=base.role if role is None else role,
+        method=base.method if method is None else method,
+    )
+    entries = (
+        tuple(entry if item is old else item for item in project_map.entries)
+        if old is not None
+        else (*project_map.entries, entry)
+    )
     return replace(project_map, entries=entries)
 
 
@@ -493,4 +566,8 @@ def entry_text(entry: MapEntry) -> str:
 
 def traits_text(project_map: ProjectMap) -> str:
     """Project-wide engineering traits, sized for one L0 entry."""
-    return clip_tokens(f"Engineering traits: {project_map.traits}", ENTRY_TOKENS) if project_map.traits else ""
+    return (
+        clip_tokens(f"Engineering traits: {project_map.traits}", ENTRY_TOKENS)
+        if project_map.traits
+        else ""
+    )

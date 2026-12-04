@@ -26,8 +26,9 @@ _OUTCOMES = frozenset({"completed", "paused", "failed", "cancelled"})
 def latest_result(db: sqlite3.Connection, task_id: str) -> dict[str, Any] | None:
     """Return the most recent settled record without waiting for a newer attempt."""
 
-    row = db.execute("SELECT facts FROM results WHERE task=? ORDER BY run_turn DESC LIMIT 1",
-                     (task_id,)).fetchone()
+    row = db.execute(
+        "SELECT facts FROM results WHERE task=? ORDER BY run_turn DESC LIMIT 1", (task_id,)
+    ).fetchone()
     return json.loads(row[0]) if row is not None else None
 
 
@@ -49,19 +50,22 @@ def task_get_result(api: FusionProtocol, task_id: str, run_turn: int) -> list[An
         raise DomainError(400, "run_turn must be a nonnegative integer")
     with api.store.transaction() as db:
         task_of(db, api.owner, task_id)
-        row = db.execute("SELECT facts FROM results WHERE task=? AND run_turn=?",
-                         (task_id, run_turn)).fetchone()
+        row = db.execute(
+            "SELECT facts FROM results WHERE task=? AND run_turn=?", (task_id, run_turn)
+        ).fetchone()
         if row is not None:
             return [0, json.loads(row[0])]
-        started = db.execute("SELECT 1 FROM dispatch WHERE task=? AND run_turn=?",
-                             (task_id, run_turn)).fetchone()
+        started = db.execute(
+            "SELECT 1 FROM dispatch WHERE task=? AND run_turn=?", (task_id, run_turn)
+        ).fetchone()
         if started:
             raise DomainError(409, f"Turn {run_turn} is still running")
     raise DomainError(404, f"Turn {run_turn} not found for task {task_id}")
 
 
-def settle(db: sqlite3.Connection, ticket: Ticket, task: sqlite3.Row,
-           facts: Mapping[str, Any]) -> tuple[int, bool]:
+def settle(
+    db: sqlite3.Connection, ticket: Ticket, task: sqlite3.Row, facts: Mapping[str, Any]
+) -> tuple[int, bool]:
     """Commit the result and status together, and reconcile duplicates without rewriting."""
 
     record = dispatch_of(db, ticket)
@@ -69,32 +73,53 @@ def settle(db: sqlite3.Connection, ticket: Ticket, task: sqlite3.Row,
         raise DomainError(409, "This batch has no committed execution turn")
     run_turn = record["run_turn"]
     data = dict(facts)
-    if set(data) - {"outcome", "reason", "usage", "completed", "remaining", "artifacts", "checkpoint"}:
+    if set(data) - {
+        "outcome",
+        "reason",
+        "usage",
+        "completed",
+        "remaining",
+        "artifacts",
+        "checkpoint",
+    }:
         raise DomainError(400, "Formal result has unsupported fields")
     outcome, reason, usage = (data.get(k) for k in ("outcome", "reason", "usage"))
-    if not isinstance(outcome, str) or outcome not in _OUTCOMES or not isinstance(reason, str) or not reason.strip():
+    if (
+        not isinstance(outcome, str)
+        or outcome not in _OUTCOMES
+        or not isinstance(reason, str)
+        or not reason.strip()
+    ):
         raise DomainError(400, "Formal result requires an execution outcome and concrete reason")
-    if not isinstance(usage, dict) or any(not isinstance(k, str) or type(v) is not int or v < 0
-                                         for k, v in usage.items()):
+    if not isinstance(usage, dict) or any(
+        not isinstance(k, str) or type(v) is not int or v < 0 for k, v in usage.items()
+    ):
         raise DomainError(400, "Formal result usage must have nonnegative integer amounts")
     for field in ("completed", "remaining"):
-        if not isinstance(data.get(field), list) or not all(isinstance(v, str) for v in data[field]):
+        if not isinstance(data.get(field), list) or not all(
+            isinstance(v, str) for v in data[field]
+        ):
             raise DomainError(400, f"Formal result requires a string list for {field}")
     encoded = encode({"task_id": task["id"], "run_turn": run_turn, **data})
     if len(encoded) > 32_000:
         raise DomainError(400, "Formal result is too large; retain large evidence by reference")
-    prior = db.execute("SELECT facts FROM results WHERE task=? AND run_turn=?",
-                       (ticket.task, run_turn)).fetchone()
+    prior = db.execute(
+        "SELECT facts FROM results WHERE task=? AND run_turn=?", (ticket.task, run_turn)
+    ).fetchone()
     if prior is not None:
         if prior[0] != encoded:
             raise DomainError(409, f"Formal result for turn {run_turn} has already been committed")
         return run_turn, False
     if task["generation"] != ticket.generation or task["state"] != "running":
         raise DomainError(409, "This task is not running in the supplied execution batch")
-    db.execute("INSERT INTO results(task,run_turn,facts) VALUES(?,?,?)", (ticket.task, run_turn, encoded))
+    db.execute(
+        "INSERT INTO results(task,run_turn,facts) VALUES(?,?,?)", (ticket.task, run_turn, encoded)
+    )
     db.execute("UPDATE tasks SET state=?, estimate=NULL WHERE id=?", (outcome, ticket.task))
-    db.execute("UPDATE dispatch SET phase='ended' WHERE task=? AND generation=?",
-               (ticket.task, ticket.generation))
+    db.execute(
+        "UPDATE dispatch SET phase='ended' WHERE task=? AND generation=?",
+        (ticket.task, ticket.generation),
+    )
     return run_turn, True
 
 

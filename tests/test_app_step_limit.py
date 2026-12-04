@@ -1,4 +1,5 @@
 """The app exposes a validated, persisted-shape step budget shared with its running own-loop engine."""
+
 from __future__ import annotations
 
 import asyncio

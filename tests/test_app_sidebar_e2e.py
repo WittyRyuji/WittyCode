@@ -23,7 +23,9 @@ pytestmark = pytest.mark.ui
 
 def test_dragging_the_real_sidebar_saves_order_and_survives_a_page_reload(tmp_path):
     async def scenario():
-        rig = await open_rig(tmp_path, saved=[("new", "Newer conversation", 5), ("old", "Older conversation", 60)])
+        rig = await open_rig(
+            tmp_path, saved=[("new", "Newer conversation", 5), ("old", "Older conversation", 60)]
+        )
         try:
             await rig.wait_for(".srow", 2)
             assert await rig.texts(".srow .stitle") == ["Newer conversation", "Older conversation"]
@@ -54,22 +56,34 @@ def test_concurrent_thinking_does_not_move_real_rows_but_each_final_answer_does(
     from tests.fake_responses import say
 
     async def scenario():
-        rig = await open_rig(tmp_path, saved=[("new", "Newest", 5), ("mid", "Middle", 30), ("old", "Oldest", 60)])
+        rig = await open_rig(
+            tmp_path, saved=[("new", "Newest", 5), ("mid", "Middle", 30), ("old", "Oldest", 60)]
+        )
         try:
             rig.core.settings.sound_enabled = False
             await rig.wait_for(".srow", 3)
             conversations = []
             for native, title in (("old", "Oldest"), ("mid", "Middle"), ("new", "Newest")):
                 live_before = len(rig.engine.controllers)
-                cid = (await rig.core.call("session.openSaved", {"id": "cg:" + native, "projectId": str(rig.project)}))["id"]
+                cid = (
+                    await rig.core.call(
+                        "session.openSaved", {"id": "cg:" + native, "projectId": str(rig.project)}
+                    )
+                )["id"]
                 conv = rig.core._by_cid[cid]
-                assert isinstance(conv.controller, BrowseSession) and conv.controller.state is SessionState.READY
+                assert (
+                    isinstance(conv.controller, BrowseSession)
+                    and conv.controller.state is SessionState.READY
+                )
                 assert len(rig.engine.controllers) == live_before
                 rig.plan.script([("hold", native), *say("Final " + title)])
                 requests = len(rig.plan.requests)
                 await rig.core.call("session.send", {"id": cid, "text": "Continue"})
                 controller = conv.controller
-                assert not isinstance(controller, BrowseSession) and len(rig.engine.controllers) == live_before + 1
+                assert (
+                    not isinstance(controller, BrowseSession)
+                    and len(rig.engine.controllers) == live_before + 1
+                )
                 await wait_for(lambda: len(rig.plan.requests) > requests)
                 await rig.wait_text(".srow:first-child .stitle", title)
                 conversations.append((native, title, controller))
@@ -91,34 +105,56 @@ def test_concurrent_thinking_does_not_move_real_rows_but_each_final_answer_does(
     run(scenario())
 
 
-def test_local_messages_settings_and_usage_are_visible_before_devin_connects_and_after_failure(tmp_path, monkeypatch):
+def test_local_messages_settings_and_usage_are_visible_before_devin_connects_and_after_failure(
+    tmp_path, monkeypatch
+):
     async def scenario():
         harness = make_devin(tmp_path, FAKE_DEVIN_OPEN_DELAY="0.5", FAKE_DEVIN_OPEN_FAIL="1")
         cache = Cache(tmp_path / "cache")
         project = (tmp_path / "proj").resolve()
         snapshot = local_snapshot(project)
         harness.home.mkdir(parents=True, exist_ok=True)
-        (harness.home / "state.json").write_text(json.dumps({
-            "account": "signed-in",
-            "counter": 1,
-            "sessions": {
-                "cached-session": {
-                    "cwd": str(project),
-                    "title": snapshot["title"],
-                    "createdAt": snapshot["activeAt"] - 100,
-                    "updatedAt": snapshot["activeAt"] + 1800,
-                    "used": True,
-                    "log": [],
-                    "model": "swe-2-high",
-                    "mode": "accept-edits",
-                    "thought_level": "high",
-                    "speed": "standard",
-                    "messages": 1,
-                },
-            },
-        }), encoding="utf-8")
+        (harness.home / "state.json").write_text(
+            json.dumps(
+                {
+                    "account": "signed-in",
+                    "counter": 1,
+                    "sessions": {
+                        "cached-session": {
+                            "cwd": str(project),
+                            "title": snapshot["title"],
+                            "createdAt": snapshot["activeAt"] - 100,
+                            "updatedAt": snapshot["activeAt"] + 1800,
+                            "used": True,
+                            "log": [],
+                            "model": "swe-2-high",
+                            "mode": "accept-edits",
+                            "thought_level": "high",
+                            "speed": "standard",
+                            "messages": 1,
+                        },
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
         cache.save_session("dv:cached-session", snapshot)
-        cache.save_index({"rows": {str(project): [{"id": "dv:cached-session", "native": "cached-session", "engine": "devin", "title": snapshot["title"], "modified": snapshot["activeAt"] + 1800, "created": snapshot["activeAt"] - 100}]}})
+        cache.save_index(
+            {
+                "rows": {
+                    str(project): [
+                        {
+                            "id": "dv:cached-session",
+                            "native": "cached-session",
+                            "engine": "devin",
+                            "title": snapshot["title"],
+                            "modified": snapshot["activeAt"] + 1800,
+                            "created": snapshot["activeAt"] - 100,
+                        }
+                    ]
+                }
+            }
+        )
         rig = await open_rig(tmp_path, cache=cache, devin_engine=harness.engine)
         try:
             await rig.wait_for(".srow")
@@ -130,7 +166,9 @@ def test_local_messages_settings_and_usage_are_visible_before_devin_connects_and
             assert conv.controller.state is SessionState.READY
             await rig.wait_text(".statusbar .st-left", "本地历史")
             assert rig.core._shown_settings(conv) == snapshot["meta"]["settings"]
-            assert "swe-2-high" in await rig.text(".chip-model .chip-v") or "SWE-2" in await rig.text(".chip-model .chip-v")
+            assert "swe-2-high" in await rig.text(
+                ".chip-model .chip-v"
+            ) or "SWE-2" in await rig.text(".chip-model .chip-v")
             assert await rig.text(".chip-reasoning .chip-v") == "High"
             assert await rig.text(".chip-permission .chip-v") == "写代码"
             assert await rig.text(".chip-mode .chip-v") == "Auto"
@@ -141,18 +179,26 @@ def test_local_messages_settings_and_usage_are_visible_before_devin_connects_and
             assert not harness.requests("session/load") and not harness.requests("session/prompt")
 
             await rig.send("Resume and continue")
-            await wait_for(lambda: len(harness.requests("session/load")) == 1, 15, "one native resume attempt")
+            await wait_for(
+                lambda: len(harness.requests("session/load")) == 1, 15, "one native resume attempt"
+            )
             await rig.wait_for(".statusbar .st-left .notice-text", timeout=15)
             error_notice = (await rig.text(".statusbar .st-left .notice-text")).strip()
             assert error_notice, "the failed native resume must surface an error in the window"
-            await wait_for(lambda: not harness.engine.controllers, 15, "failed native controller cleanup")
+            await wait_for(
+                lambda: not harness.engine.controllers, 15, "failed native controller cleanup"
+            )
             assert isinstance(conv.controller, BrowseSession)
-            assert len(harness.requests("session/load")) == 1 and not harness.requests("session/prompt")
+            assert len(harness.requests("session/load")) == 1 and not harness.requests(
+                "session/prompt"
+            )
             assert await rig.text(".block.user .body") == "A question from last time"
             assert "An answer available offline" in await rig.text(".text-block")
             assert await rig.count(".welcome") == 0
             assert rig.core._shown_settings(conv) == snapshot["meta"]["settings"]
-            assert "swe-2-high" in await rig.text(".chip-model .chip-v") or "SWE-2" in await rig.text(".chip-model .chip-v")
+            assert "swe-2-high" in await rig.text(
+                ".chip-model .chip-v"
+            ) or "SWE-2" in await rig.text(".chip-model .chip-v")
             assert await rig.text(".chip-reasoning .chip-v") == "High"
             assert await rig.text(".chip-permission .chip-v") == "写代码"
             assert await rig.text(".chip-mode .chip-v") == "Auto"
@@ -173,9 +219,14 @@ def test_local_messages_settings_and_usage_are_visible_before_devin_connects_and
             monkeypatch.setattr(rig.core, "_m_app_init", init_with_early_history)
             await rig.reload()
             await rig.wait_text(".text-block", "An answer available offline")
-            assert await rig.text(".block.user .body") == "A question from last time", "reloading the page while offline keeps the preview too"
+            assert await rig.text(".block.user .body") == "A question from last time", (
+                "reloading the page while offline keeps the preview too"
+            )
             assert "1K/262K" in await rig.text(".ctxmeter") and "1.5K" in await rig.text(".usage")
-            assert await rig.text(".chip-reasoning .chip-v") == "High" and await rig.text(".chip-permission .chip-v") == "写代码"
+            assert (
+                await rig.text(".chip-reasoning .chip-v") == "High"
+                and await rig.text(".chip-permission .chip-v") == "写代码"
+            )
             assert len(harness.requests("session/load")) == 1 and not harness.engine.controllers
         finally:
             await rig.finish()
@@ -196,7 +247,9 @@ async def session_titles(rig, project_id: str) -> list[str]:
 
 def test_two_projects_share_one_pinned_strip_above_them(tmp_path):
     async def scenario():
-        rig = await open_rig(tmp_path, saved=[("new", "Newer", 5), ("mid", "Middle", 20), ("old", "Older", 60)])
+        rig = await open_rig(
+            tmp_path, saved=[("new", "Newer", 5), ("mid", "Middle", 20), ("old", "Older", 60)]
+        )
         try:
             await rig.wait_for(".srow", 3)
             proj = str(rig.project)
@@ -208,7 +261,9 @@ def test_two_projects_share_one_pinned_strip_above_them(tmp_path):
             await rig.core.call("project.refresh")
             other = str(other_dir.resolve())
             await rig.wait_for('.srow[data-session-id="cg:x2"]')
-            assert await rig.texts(".side-scroll .proj .pname") == ["other", "proj"], "a newly added project opens the list"
+            assert await rig.texts(".side-scroll .proj .pname") == ["other", "proj"], (
+                "a newly added project opens the list"
+            )
 
             await rig.click('.srow[data-session-id="cg:mid"]', right=True)
             await rig.wait_for(".menu-item")
@@ -218,18 +273,26 @@ def test_two_projects_share_one_pinned_strip_above_them(tmp_path):
             await rig.wait_for(".menu-item")
             await rig.click_text(".menu-item", "置顶")
             await rig.wait_for('.side-pinned .srow[data-session-id="cg:x1"]')
-            assert await rig.texts(".side-pinned .srow .stitle") == ["X1", "Middle"], "the newest pin leads one strip above the projects"
+            assert await rig.texts(".side-pinned .srow .stitle") == ["X1", "Middle"], (
+                "the newest pin leads one strip above the projects"
+            )
             assert await session_titles(rig, proj) == ["Newer", "Older"]
             assert await session_titles(rig, other) == ["X2"]
             for row in ("cg:mid", "cg:x1"):
-                assert await rig.count(f'.srow[data-session-id="{row}"]') == 1, "a pinned row shows only at the top"
+                assert await rig.count(f'.srow[data-session-id="{row}"]') == 1, (
+                    "a pinned row shows only at the top"
+                )
 
             toggle = await rig.js(
-                "[...document.querySelectorAll('.side-scroll .proj')].findIndex(p => p.dataset.projectId === " + json.dumps(other) + ")"
+                "[...document.querySelectorAll('.side-scroll .proj')].findIndex(p => p.dataset.projectId === "
+                + json.dumps(other)
+                + ")"
             )
             await rig.click(".proj-toggle", toggle)
             await rig.wait_for(".proj .slist", 1)
-            assert await rig.texts(".side-pinned .srow .stitle") == ["X1", "Middle"], "a folded project keeps its pinned rows"
+            assert await rig.texts(".side-pinned .srow .stitle") == ["X1", "Middle"], (
+                "a folded project keeps its pinned rows"
+            )
             await rig.click(".proj-toggle", toggle)
             await rig.wait_for(".proj .slist", 2)
 
@@ -245,10 +308,19 @@ def test_two_projects_share_one_pinned_strip_above_them(tmp_path):
                 "source.dispatchEvent(new DragEvent('dragend', {bubbles: true, dataTransfer: dt}));"
                 "})()"
             )
-            await wait_for(lambda: rig.js("document.querySelector('.side-scroll .proj').dataset.projectId === " + json.dumps(proj)), 10, "the dragged project")
+            await wait_for(
+                lambda: rig.js(
+                    "document.querySelector('.side-scroll .proj').dataset.projectId === "
+                    + json.dumps(proj)
+                ),
+                10,
+                "the dragged project",
+            )
             assert await rig.texts(".side-scroll .proj .pname") == ["proj", "other"]
             assert rig.core.settings.projects == [proj, other]
-            assert await rig.texts(".side-pinned .srow .stitle") == ["X1", "Middle"], "a project drag leaves the pinned strip alone"
+            assert await rig.texts(".side-pinned .srow .stitle") == ["X1", "Middle"], (
+                "a project drag leaves the pinned strip alone"
+            )
 
             save_conversation(rig.engine, other_dir, "x3", "X3", minutes_ago=1)
             await rig.click('.side-head-actions [aria-label="刷新会话列表"]')
@@ -258,15 +330,23 @@ def test_two_projects_share_one_pinned_strip_above_them(tmp_path):
             assert await session_titles(rig, other) == ["X3", "X2"]
 
             if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
-                await rig.js("[...document.querySelectorAll('.ppath')].forEach(e => e.textContent = 'C:\\\\Projects\\\\demo')")
+                await rig.js(
+                    "[...document.querySelectorAll('.ppath')].forEach(e => e.textContent = 'C:\\\\Projects\\\\demo')"
+                )
                 await rig.shot(".sidebar", Path(evidence) / "two-projects-pins-electron.png")
 
             await rig.click('.side-pinned .srow[data-session-id="cg:mid"]', right=True)
             await rig.wait_for(".menu-item")
             await rig.click_text(".menu-item", "取消置顶")
-            await wait_for(lambda: rig.js("document.querySelectorAll('.side-pinned .srow').length === 1"), 10, "one pin left")
+            await wait_for(
+                lambda: rig.js("document.querySelectorAll('.side-pinned .srow').length === 1"),
+                10,
+                "one pin left",
+            )
             assert await rig.texts(".side-pinned .srow .stitle") == ["X1"]
-            assert await session_titles(rig, proj) == ["Middle", "Newer", "Older"], "unpinning returns the row to the head of its own project"
+            assert await session_titles(rig, proj) == ["Middle", "Newer", "Older"], (
+                "unpinning returns the row to the head of its own project"
+            )
             assert rig.core.settings.pinned_sessions == ["cg:x1"]
         finally:
             await rig.finish()

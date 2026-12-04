@@ -1,4 +1,5 @@
 """Every delegation's step budget is resolved from the shared configured band and the task's size."""
+
 from __future__ import annotations
 
 import asyncio
@@ -32,12 +33,21 @@ def test_task_size_is_bounded_and_monotonic_in_each_signal():
     assert base == 0
     bigger = step_budget.task_size(paths=1, acceptance="- a", text="x" * 1200)
     assert bigger == 1 + 0 + 1
-    assert step_budget.task_size(paths=999, acceptance="\n".join(f"{i}. x" for i in range(99)), text="x" * 99999) == 8 + 7 + 4
+    assert (
+        step_budget.task_size(
+            paths=999, acceptance="\n".join(f"{i}. x" for i in range(99)), text="x" * 99999
+        )
+        == 8 + 7 + 4
+    )
     for paths, acceptance, text in ((0, "", ""), (2, "- a\n- b\n- c", "y" * 2500)):
         small = step_budget.task_size(paths=paths, acceptance=acceptance, text=text)
         assert small <= step_budget.task_size(paths=paths + 1, acceptance=acceptance, text=text)
-        assert small <= step_budget.task_size(paths=paths, acceptance=acceptance + "\n- extra", text=text)
-        assert small <= step_budget.task_size(paths=paths, acceptance=acceptance, text=text + "z" * 1000)
+        assert small <= step_budget.task_size(
+            paths=paths, acceptance=acceptance + "\n- extra", text=text
+        )
+        assert small <= step_budget.task_size(
+            paths=paths, acceptance=acceptance, text=text + "z" * 1000
+        )
 
 
 def test_the_adaptive_band_grows_from_16_32_and_stays_bounded():
@@ -49,12 +59,15 @@ def test_the_adaptive_band_grows_from_16_32_and_stays_bounded():
     assert all(a[0] <= b[0] and a[1] <= b[1] for a, b in zip(lows, lows[1:])), "monotone in size"
 
 
-@pytest.mark.parametrize(("low", "high", "expected", "source"), [
-    (Side(True, 9), Side(True, 9), (16, 32), "adaptive 16-32"),
-    (Side(False, 5), Side(False, 15), (5, 15), "manual 5-15"),
-    (Side(True, 9), Side(False, 60), (16, 60), "adaptive min 16 + manual max 60"),
-    (Side(False, 40), Side(True, 9), (40, 40), "manual min 40 + adaptive max 40"),
-])
+@pytest.mark.parametrize(
+    ("low", "high", "expected", "source"),
+    [
+        (Side(True, 9), Side(True, 9), (16, 32), "adaptive 16-32"),
+        (Side(False, 5), Side(False, 15), (5, 15), "manual 5-15"),
+        (Side(True, 9), Side(False, 60), (16, 60), "adaptive min 16 + manual max 60"),
+        (Side(False, 40), Side(True, 9), (40, 40), "manual min 40 + adaptive max 40"),
+    ],
+)
 def test_resolve_band_mixes_manual_and_adaptive_sides(low, high, expected, source):
     band = step_budget.resolve_band(low, high, size=0, cap=1000)
     assert (band.low, band.high) == expected and band.source == source
@@ -97,28 +110,61 @@ def test_the_band_setting_is_saved_and_rejected_atomically(tmp_path):
     async def go():
         core, _, events, _, _ = await ready_core(tmp_path)
         view = core.settings_view()
-        assert (view["fusionStepsMin"], view["fusionStepsMinAdaptive"], view["fusionStepsMax"], view["fusionStepsMaxAdaptive"]) == (16, True, 32, True)
-        view = await core.call("settings.set", {"key": "fusionSteps",
-                                                "value": {"min": 5, "minAdaptive": False, "max": 15, "maxAdaptive": True}})
-        assert (view["fusionStepsMin"], view["fusionStepsMinAdaptive"], view["fusionStepsMax"], view["fusionStepsMaxAdaptive"]) == (5, False, 15, True)
-        assert (core.settings.fusion_steps_min, core.settings.fusion_steps_max_adaptive) == (5, True)
+        assert (
+            view["fusionStepsMin"],
+            view["fusionStepsMinAdaptive"],
+            view["fusionStepsMax"],
+            view["fusionStepsMaxAdaptive"],
+        ) == (16, True, 32, True)
+        view = await core.call(
+            "settings.set",
+            {
+                "key": "fusionSteps",
+                "value": {"min": 5, "minAdaptive": False, "max": 15, "maxAdaptive": True},
+            },
+        )
+        assert (
+            view["fusionStepsMin"],
+            view["fusionStepsMinAdaptive"],
+            view["fusionStepsMax"],
+            view["fusionStepsMaxAdaptive"],
+        ) == (5, False, 15, True)
+        assert (core.settings.fusion_steps_min, core.settings.fusion_steps_max_adaptive) == (
+            5,
+            True,
+        )
         saved = events.last("settings")["settings"]
         assert (saved["fusionStepsMin"], saved["fusionStepsMaxAdaptive"]) == (5, True)
         # A manual floor above an adaptive ceiling is allowed; only a both-manual inversion is refused.
-        await core.call("settings.set", {"key": "fusionSteps",
-                                         "value": {"min": 90, "minAdaptive": False, "max": 10, "maxAdaptive": True}})
-        assert (core.settings.fusion_steps_min, core.settings.fusion_steps_max_adaptive) == (90, True)
-        for value in ({"min": 91, "minAdaptive": False, "max": 90, "maxAdaptive": False},
-                      {"min": 5, "minAdaptive": False, "max": 15},
-                      {"min": 5, "minAdaptive": False, "max": 15, "maxAdaptive": True, "extra": 1},
-                      {"min": 0, "minAdaptive": False, "max": 15, "maxAdaptive": False},
-                      {"min": 5, "minAdaptive": "yes", "max": 15, "maxAdaptive": False},
-                      {"min": 5.5, "minAdaptive": False, "max": 15, "maxAdaptive": False},
-                      "5-15", [5, False, 15, False]):
+        await core.call(
+            "settings.set",
+            {
+                "key": "fusionSteps",
+                "value": {"min": 90, "minAdaptive": False, "max": 10, "maxAdaptive": True},
+            },
+        )
+        assert (core.settings.fusion_steps_min, core.settings.fusion_steps_max_adaptive) == (
+            90,
+            True,
+        )
+        for value in (
+            {"min": 91, "minAdaptive": False, "max": 90, "maxAdaptive": False},
+            {"min": 5, "minAdaptive": False, "max": 15},
+            {"min": 5, "minAdaptive": False, "max": 15, "maxAdaptive": True, "extra": 1},
+            {"min": 0, "minAdaptive": False, "max": 15, "maxAdaptive": False},
+            {"min": 5, "minAdaptive": "yes", "max": 15, "maxAdaptive": False},
+            {"min": 5.5, "minAdaptive": False, "max": 15, "maxAdaptive": False},
+            "5-15",
+            [5, False, 15, False],
+        ):
             with pytest.raises(AppError):
                 await core.call("settings.set", {"key": "fusionSteps", "value": value})
-        assert (core.settings.fusion_steps_min, core.settings.fusion_steps_max_adaptive) == (90, True), "refused pairs change nothing"
+        assert (core.settings.fusion_steps_min, core.settings.fusion_steps_max_adaptive) == (
+            90,
+            True,
+        ), "refused pairs change nothing"
         await core.shutdown()
+
     asyncio.run(go())
 
 
@@ -130,7 +176,9 @@ def test_curve04_anchor_ceilings_and_monotonicity():
     assert step_budget.curve04_ceiling(35) == 90
     assert step_budget.curve04_ceiling(100) == 150
     ceilings = [step_budget.curve04_ceiling(m) for m in range(1, 201)]
-    assert all(first <= second for first, second in zip(ceilings, ceilings[1:])), "curve04 ceilings are monotone in m"
+    assert all(first <= second for first, second in zip(ceilings, ceilings[1:])), (
+        "curve04 ceilings are monotone in m"
+    )
 
 
 def test_curve04_minimum_uses_the_existing_size_scale_and_normalized_difficulty():
@@ -143,13 +191,16 @@ def test_curve04_minimum_uses_the_existing_size_scale_and_normalized_difficulty(
 def test_curve04_manual_min_auto_max_uses_the_actual_minimum_and_defaults_to_m_not_max():
     decision = step_budget.resolve_curve04(Side(False, 35), Side(True, 0), size=0, cap=1000)
     assert (decision.m, decision.low, decision.high, decision.steps) == (35, 35, 90, 35)
-    assert decision.steps == decision.m < decision.high, "an omitted steps value starts at m, not the ceiling"
+    assert decision.steps == decision.m < decision.high, (
+        "an omitted steps value starts at m, not the ceiling"
+    )
     assert "manual min 35" in decision.source and "adaptive max 90" in decision.source
 
 
 def test_curve04_explicit_requests_clamp_inside_the_resolved_band():
-    band = lambda requested: step_budget.resolve_curve04(Side(False, 35), Side(True, 0), size=0, cap=1000,
-                                                         requested=requested)
+    band = lambda requested: step_budget.resolve_curve04(
+        Side(False, 35), Side(True, 0), size=0, cap=1000, requested=requested
+    )
     assert band(8).steps == 35 and band(60).steps == 60 and band(200).steps == 90
 
 

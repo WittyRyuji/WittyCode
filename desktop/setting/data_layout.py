@@ -52,8 +52,9 @@ def layout(root: Path, *, modern: bool) -> DataPaths:
     """Calculate profile-relative locations without opening any user data."""
 
     if modern:
-        return DataPaths(root / "agents" / "professors", root / "extensions", root / "memories",
-                         root / "session")
+        return DataPaths(
+            root / "agents" / "professors", root / "extensions", root / "memories", root / "session"
+        )
     return DataPaths(root / "fusion-experts", root / "plugins", root / "memory", root / "session")
 
 
@@ -77,9 +78,11 @@ def _regular(path: Path) -> os.stat_result:
     """Reject links, junctions and special files before copying or following them."""
 
     info = path.lstat()
-    if (stat.S_ISLNK(info.st_mode)
-            or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
-            or not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode))):
+    if (
+        stat.S_ISLNK(info.st_mode)
+        or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        or not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode))
+    ):
         raise MigrationError("Profile migration encountered a link or a special file")
     return info
 
@@ -165,8 +168,11 @@ def migrate(root: Path, *, step: Callable[[str], None] | None = None) -> DataPat
         overrides = root / "configs" / "agents"
         if overrides.exists() and overrides.resolve() != overrides.absolute():
             raise MigrationError("Expert override directory resolves through a link")
-        legacy = {name: digest for name, digest in _manifest(overrides).items()
-                  if "/" not in name and name.casefold().endswith(".md") and digest != "directory"}
+        legacy = {
+            name: digest
+            for name, digest in _manifest(overrides).items()
+            if "/" not in name and name.casefold().endswith(".md") and digest != "directory"
+        }
         if any(originals[0][name] != legacy[name] for name in originals[0].keys() & legacy.keys()):
             raise MigrationError("Legacy expert overrides conflict with the expert catalog")
         manifest = (originals[0] | legacy, *originals[1:])
@@ -196,9 +202,11 @@ def migrate(root: Path, *, step: Callable[[str], None] | None = None) -> DataPat
                 else:
                     candidate.rename(target)
             phase("before_switch")
-            if (tuple(_manifest(p) for p in after.managed()) != manifest
-                    or tuple(_manifest(p) for p in before.managed()) != originals
-                    or any(_hash(overrides / name) != digest for name, digest in legacy.items())):
+            if (
+                tuple(_manifest(p) for p in after.managed()) != manifest
+                or tuple(_manifest(p) for p in before.managed()) != originals
+                or any(_hash(overrides / name) != digest for name, digest in legacy.items())
+            ):
                 raise MigrationError(message("data.changed_before_commit", language="en"))
             marker = work / _MARKER
             counts = [sum(value != "directory" for value in facts.values()) for facts in manifest]

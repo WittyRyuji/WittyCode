@@ -80,7 +80,9 @@ def decode(token: str) -> tuple[dict[str, Any], dict[str, Any]]:
     return _segment(header, "header"), _segment(payload, "payload")
 
 
-def verify_rs256(token: str, jwks: Mapping[str, Any], *, min_bits: int = MIN_RSA_BITS) -> tuple[dict[str, Any], dict[str, Any]]:
+def verify_rs256(
+    token: str, jwks: Mapping[str, Any], *, min_bits: int = MIN_RSA_BITS
+) -> tuple[dict[str, Any], dict[str, Any]]:
     """The header and claims of ``token`` once its RS256 signature holds for the matching key of ``jwks``
     (``{"keys": [JWK, ...]}``). The key is the one named by the header's ``kid``; a token without ``kid`` needs a set
     with exactly one RS256 signing key."""
@@ -88,16 +90,22 @@ def verify_rs256(token: str, jwks: Mapping[str, Any], *, min_bits: int = MIN_RSA
     header = _segment(header_part, "header")
     algorithm = header.get("alg")
     if algorithm != "RS256":
-        raise AuthError(f"unsupported JWT algorithm {algorithm!r}: only RS256 is accepted", code=CODE)
+        raise AuthError(
+            f"unsupported JWT algorithm {algorithm!r}: only RS256 is accepted", code=CODE
+        )
     if "crit" in header:
-        raise AuthError("the JWT header lists critical extensions (crit), which are not supported", code=CODE)
+        raise AuthError(
+            "the JWT header lists critical extensions (crit), which are not supported", code=CODE
+        )
     modulus, exponent = _public_key(header.get("kid"), jwks, min_bits)
     try:
         signature = b64url_decode(signature_part)
     except (ValueError, binascii.Error):
         raise AuthError("the JWT signature is not base64url", code=CODE) from None
     # (the parts passed the base64url check, so they are ASCII)
-    if not _pkcs1_sha256_holds(f"{header_part}.{payload_part}".encode("ascii"), signature, modulus, exponent):
+    if not _pkcs1_sha256_holds(
+        f"{header_part}.{payload_part}".encode("ascii"), signature, modulus, exponent
+    ):
         raise AuthError("the JWT signature does not verify", code=CODE)
     return header, _segment(payload_part, "payload")
 
@@ -140,7 +148,10 @@ def _public_key(kid: Any, jwks: Mapping[str, Any], min_bits: int) -> tuple[int, 
     usable = [key for key in keys if _signs_rs256(key)]
     if kid is None:
         if len(usable) != 1:
-            raise AuthError(f"the token names no key (kid) and the JWKS has {len(usable)} RS256 signing keys", code=CODE)
+            raise AuthError(
+                f"the token names no key (kid) and the JWKS has {len(usable)} RS256 signing keys",
+                code=CODE,
+            )
         chosen = usable
     else:
         chosen = [key for key in usable if key.get("kid") == kid]
@@ -156,7 +167,10 @@ def _public_key(kid: Any, jwks: Mapping[str, Any], min_bits: int) -> tuple[int, 
     except (ValueError, binascii.Error):
         raise AuthError(f"the JWKS key {kid!r} is malformed", code=CODE) from None
     if modulus.bit_length() < min_bits:
-        raise AuthError(f"the signing key has {modulus.bit_length()} bits; at least {min_bits} are required", code=CODE)
+        raise AuthError(
+            f"the signing key has {modulus.bit_length()} bits; at least {min_bits} are required",
+            code=CODE,
+        )
     if exponent < 3 or exponent % 2 == 0 or exponent >= modulus:
         raise AuthError("the signing key's public exponent is not valid", code=CODE)
     return modulus, exponent
@@ -179,14 +193,23 @@ def validate_id_token_claims(
     is (or includes) ``client_id`` (and ``azp``, when present, is it), the token has not expired (``skew`` seconds of
     grace) and is valid already (``nbf``), the ``nonce`` is the one of this sign-in, and there is a subject."""
     if claims.get("iss") != issuer:
-        raise AuthError(f"the ID token's issuer is {claims.get('iss')!r}, expected {issuer!r}", code=CODE)
+        raise AuthError(
+            f"the ID token's issuer is {claims.get('iss')!r}, expected {issuer!r}", code=CODE
+        )
     audience = claims.get("aud")
-    audiences = [audience] if isinstance(audience, str) else audience if isinstance(audience, list) else []
+    audiences = (
+        [audience] if isinstance(audience, str) else audience if isinstance(audience, list) else []
+    )
     if client_id not in audiences:
-        raise AuthError(f"the ID token is for {audience!r}, not for this client ({client_id})", code=CODE)
+        raise AuthError(
+            f"the ID token is for {audience!r}, not for this client ({client_id})", code=CODE
+        )
     party = claims.get("azp")
     if party is not None and party != client_id:
-        raise AuthError(f"the ID token was issued to {party!r} (azp), not to this client ({client_id})", code=CODE)
+        raise AuthError(
+            f"the ID token was issued to {party!r} (azp), not to this client ({client_id})",
+            code=CODE,
+        )
     expiry = claims.get("exp")
     if not _number(expiry):
         raise AuthError("the ID token has no valid expiry (exp)", code=CODE)
@@ -196,7 +219,9 @@ def validate_id_token_claims(
     if not_before is not None and (not _number(not_before) or not_before > now + skew):
         raise AuthError("the ID token is not valid yet (nbf)", code=CODE)
     token_nonce = claims.get("nonce")
-    if not isinstance(token_nonce, str) or not hmac.compare_digest(token_nonce.encode("utf-8"), nonce.encode("utf-8")):
+    if not isinstance(token_nonce, str) or not hmac.compare_digest(
+        token_nonce.encode("utf-8"), nonce.encode("utf-8")
+    ):
         raise AuthError("the ID token's nonce does not match this sign-in", code=CODE)
     subject = claims.get("sub")
     if not isinstance(subject, str) or not subject:
@@ -216,5 +241,7 @@ def verify_id_token(
 ) -> dict[str, Any]:
     """``verify_rs256`` and then ``validate_id_token_claims``: the claims of a valid ID token."""
     _, claims = verify_rs256(token, jwks, min_bits=min_bits)
-    validate_id_token_claims(claims, issuer=issuer, client_id=client_id, nonce=nonce, now=now, skew=skew)
+    validate_id_token_claims(
+        claims, issuer=issuer, client_id=client_id, nonce=nonce, now=now, skew=skew
+    )
     return claims

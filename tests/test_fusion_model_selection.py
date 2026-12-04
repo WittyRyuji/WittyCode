@@ -1,4 +1,5 @@
 """Offline tests for deterministic Fusion model selection: no network and no product model calls."""
+
 from __future__ import annotations
 
 import json
@@ -6,7 +7,11 @@ from decimal import Decimal
 
 import pytest
 
-from desktop.core.fusion.model_selection import actual_model_id, assess_difficulty, resolve_selection
+from desktop.core.fusion.model_selection import (
+    actual_model_id,
+    assess_difficulty,
+    resolve_selection,
+)
 
 
 def offer(model: str, score=None, cost=None, *, actual: str | None = None) -> dict:
@@ -37,8 +42,16 @@ def test_difficulty_endpoints_and_all_101_preference_steps_are_exact():
     fifty = assess_difficulty(50, 10, 10, 10)
     hundred = assess_difficulty(100, 10, 10, 10)
     assert (zero["x"], zero["worker_L3_upper"], zero["worker_L1_lower"]) == ("0", "0.35", "1.05")
-    assert (fifty["x"], fifty["worker_L3_upper"], fifty["worker_L1_lower"]) == ("0.5", "0.2", "0.85")
-    assert (hundred["x"], hundred["worker_L3_upper"], hundred["worker_L1_lower"]) == ("1", "0.05", "0.65")
+    assert (fifty["x"], fifty["worker_L3_upper"], fifty["worker_L1_lower"]) == (
+        "0.5",
+        "0.2",
+        "0.85",
+    )
+    assert (hundred["x"], hundred["worker_L3_upper"], hundred["worker_L1_lower"]) == (
+        "1",
+        "0.05",
+        "0.65",
+    )
     assert zero["worker_seat"] == "L2", "D tops out at 1, below the N=0 L1 gate 1.05"
     assert fifty["worker_seat"] == hundred["worker_seat"] == "L1"
     assert zero["D"] == fifty["D"] == hundred["D"] == "1"
@@ -47,7 +60,11 @@ def test_difficulty_endpoints_and_all_101_preference_steps_are_exact():
     for n in range(101):
         row = assess_difficulty(n, 0, 0, 0)
         assert row["worker_seat"] == "L3"
-        assert row["h"] == "0" and row["x"] == str(n / 100).rstrip("0").rstrip(".") if n not in (0, 100) else True
+        assert (
+            row["h"] == "0" and row["x"] == str(n / 100).rstrip("0").rstrip(".")
+            if n not in (0, 100)
+            else True
+        )
         low, high = row["worker_L3_upper"], row["worker_L1_lower"]
         if previous_low is not None:
             assert float(low) < previous_low and float(high) < previous_high
@@ -69,7 +86,11 @@ def test_difficulty_formula_and_boundary_seats():
 def test_utility_switches_a60_c5_to_b62_c10_between_n71_and_n72():
     model_a = offer("chatgpt:a", 60, 5)
     model_b = offer("chatgpt:b", 62, 10)
-    base = pools(l1=[offer("chatgpt:lead", 70, 20)], l2=[model_b, model_a], l3=[offer("chatgpt:light", 30, 1), offer("chatgpt:checker", 20, 0.5)])
+    base = pools(
+        l1=[offer("chatgpt:lead", 70, 20)],
+        l2=[model_b, model_a],
+        l3=[offer("chatgpt:light", 30, 1), offer("chatgpt:checker", 20, 0.5)],
+    )
     at71 = resolve_selection(71, 5, 5, 5, base)
     at72 = resolve_selection(72, 5, 5, 5, base)
     assert at71["ok"] and at72["ok"]
@@ -102,7 +123,10 @@ def test_no_self_review_when_qs_is_required_and_no_independent_candidate_exists(
     result = resolve_selection(0, 0, 0, 0, pools(l3=[same]), review_required=True)
     assert not result["ok"]
     assert result["worker"] is None and result["runner"] is None
-    assert any("no independent L1, L2 or L3 model is available for QualitySampler review" in reason for reason in result["reasons"])
+    assert any(
+        "no independent L1, L2 or L3 model is available for QualitySampler review" in reason
+        for reason in result["reasons"]
+    )
 
 
 def test_cross_level_review_at_n50_prefers_l3_for_low_importance_and_l1_for_high_importance():
@@ -121,7 +145,11 @@ def test_cross_level_review_at_n50_prefers_l3_for_low_importance_and_l1_for_high
 
 
 def test_cross_level_review_uses_the_only_available_side_regardless_of_crossover():
-    only_l1 = pools(l1=[offer("chatgpt:lead", 70, 20)], l2=[offer("chatgpt:writer", 60, 5)], l3=[offer("chatgpt:writer-light", 30, 1), offer("chatgpt:runner", 20, 0.5)])
+    only_l1 = pools(
+        l1=[offer("chatgpt:lead", 70, 20)],
+        l2=[offer("chatgpt:writer", 60, 5)],
+        l3=[offer("chatgpt:writer-light", 30, 1), offer("chatgpt:runner", 20, 0.5)],
+    )
     result = resolve_selection(50, 5, 0, 10, only_l1, review_required=True)
     # L3 is available here, so this is the low-importance crossover choice. Remove independent L3 below.
     assert result["review"]["seat"] == "L3"
@@ -153,13 +181,19 @@ def test_single_lead_cannot_review_its_own_actual_model():
 
 def test_author_actual_models_are_protected_from_review_pairing():
     result = resolve_selection(
-        50, 5, 0, 10, standard_pools(),
+        50,
+        5,
+        0,
+        10,
+        standard_pools(),
         authors=[{"identity": "Coder", "id": "chatgpt:worker-b"}],
         review_required=True,
     )
     assert result["ok"]
     assert result["worker"]["actual_model"] == "worker-a"
-    assert result["review"]["seat"] == "L3", "worker-b is protected as an author, so no independent L2 remains"
+    assert result["review"]["seat"] == "L3", (
+        "worker-b is protected as an author, so no independent L2 remains"
+    )
     assert result["review"]["actual_model"] not in {"worker-a", "worker-b"}
 
 
@@ -167,9 +201,17 @@ def test_api_alias_is_not_an_actual_identity_and_duplicate_actual_models_are_ded
     with pytest.raises(ValueError, match="alias"):
         actual_model_id("api:provider:display-name")
     with pytest.raises(ValueError, match="alias"):
-        resolve_selection(50, 5, 5, 5, pools(l2=[offer("api:p:alias", 60, 5)], l3=[offer("chatgpt:light")]))
+        resolve_selection(
+            50, 5, 5, 5, pools(l2=[offer("api:p:alias", 60, 5)], l3=[offer("chatgpt:light")])
+        )
     with pytest.raises(ValueError, match="does not match"):
-        resolve_selection(50, 5, 5, 5, pools(l2=[offer("chatgpt:real", 60, 5, actual="other")], l3=[offer("chatgpt:light")]))
+        resolve_selection(
+            50,
+            5,
+            5,
+            5,
+            pools(l2=[offer("chatgpt:real", 60, 5, actual="other")], l3=[offer("chatgpt:light")]),
+        )
 
     rows = pools(
         l2=[
@@ -187,19 +229,32 @@ def test_api_alias_is_not_an_actual_identity_and_duplicate_actual_models_are_ded
 
 
 def test_unknown_profile_is_never_zero_but_a_single_candidate_needs_no_ranking():
-    single = pools(l2=[offer("chatgpt:mystery")], l3=[offer("chatgpt:light", 30, 1), offer("chatgpt:runner", 20, 0.5)])
+    single = pools(
+        l2=[offer("chatgpt:mystery")],
+        l3=[offer("chatgpt:light", 30, 1), offer("chatgpt:runner", 20, 0.5)],
+    )
     result = resolve_selection(50, 5, 5, 5, single)
     assert result["ok"]
     assert result["worker"]["actual_model"] == "mystery"
-    assert result["worker"]["score"] is None and result["worker"]["cost"] is None and result["worker"]["utility"] is None
+    assert (
+        result["worker"]["score"] is None
+        and result["worker"]["cost"] is None
+        and result["worker"]["utility"] is None
+    )
 
     mixed = pools(
-        l2=[offer("chatgpt:mystery"), offer("chatgpt:known", 1, 100), offer("chatgpt:independent", 40, 1)],
+        l2=[
+            offer("chatgpt:mystery"),
+            offer("chatgpt:known", 1, 100),
+            offer("chatgpt:independent", 40, 1),
+        ],
         l3=[offer("chatgpt:light", 30, 1), offer("chatgpt:runner", 20, 0.5)],
     )
     result = resolve_selection(50, 5, 5, 5, mixed)
     assert result["ok"]
-    assert result["worker"]["actual_model"] == "independent", "complete profiles outrank unknowns; missing score is not zero"
+    assert result["worker"]["actual_model"] == "independent", (
+        "complete profiles outrank unknowns; missing score is not zero"
+    )
 
 
 def test_unknown_profiles_have_a_stable_order_and_output_is_json_serializable():
@@ -210,7 +265,9 @@ def test_unknown_profiles_have_a_stable_order_and_output_is_json_serializable():
     first = resolve_selection(50, 5, 5, 5, rows)
     second = resolve_selection(50, 5, 5, 5, rows)
     assert first == second
-    assert first["worker"]["actual_model"] == "z-unknown", "unknown utilities keep configured order, not name order"
+    assert first["worker"]["actual_model"] == "z-unknown", (
+        "unknown utilities keep configured order, not name order"
+    )
     assert "configured-order fallback" in first["worker"]["rank_basis"]
     json.dumps(first)
 
@@ -275,7 +332,10 @@ def test_midpoint_partial_unknowns_fall_back_to_configured_order_not_zero_or_nam
     result = resolve_selection(50, 5, 5, 5, forward)
     assert result["ok"] and result["worker"]["actual_model"] == "z-cost-only"
     assert result["worker"]["utility"] is None
-    assert "configured-order fallback" in result["worker"]["rank_basis"] and "missing score" in result["worker"]["rank_basis"]
+    assert (
+        "configured-order fallback" in result["worker"]["rank_basis"]
+        and "missing score" in result["worker"]["rank_basis"]
+    )
 
     reversed_rows = pools(
         l2=[offer("chatgpt:a-score-only", score=100), offer("chatgpt:z-cost-only", cost=1)],
@@ -290,7 +350,9 @@ def test_complete_profile_ties_use_casefolded_stable_model_id_not_pool_order():
     tied = [offer("chatgpt:Zulu", 60, 10), offer("chatgpt:alpha", 60, 10)]
 
     def rows(models):
-        return pools(l2=models, l3=[offer("chatgpt:light", 30, 1), offer("chatgpt:runner", 20, 0.5)])
+        return pools(
+            l2=models, l3=[offer("chatgpt:light", 30, 1), offer("chatgpt:runner", 20, 0.5)]
+        )
 
     forward = resolve_selection(50, 5, 5, 5, rows(tied))
     reversed_order = resolve_selection(50, 5, 5, 5, rows(list(reversed(tied))))
@@ -301,24 +363,36 @@ def test_complete_profile_ties_use_casefolded_stable_model_id_not_pool_order():
 
 def test_ties_break_by_cost_then_score():
     cost_tie = pools(
-        l2=[offer("chatgpt:expensive", 62, 12), offer("chatgpt:cheap", 60, 10), offer("chatgpt:reviewer", 40, 1)],
+        l2=[
+            offer("chatgpt:expensive", 62, 12),
+            offer("chatgpt:cheap", 60, 10),
+            offer("chatgpt:reviewer", 40, 1),
+        ],
         l3=[offer("chatgpt:light", 30, 1), offer("chatgpt:runner", 20, 0.5)],
     )
     result = resolve_selection(50, 5, 5, 5, cost_tie)
     assert result["worker"]["actual_model"] == "cheap", "equal utility at N=50, lower cost wins"
 
     score_tie = pools(
-        l2=[offer("chatgpt:low-score", 40, 1), offer("chatgpt:high-score", 60, 1), offer("chatgpt:reviewer", 30, 2)],
+        l2=[
+            offer("chatgpt:low-score", 40, 1),
+            offer("chatgpt:high-score", 60, 1),
+            offer("chatgpt:reviewer", 30, 2),
+        ],
         l3=[offer("chatgpt:light", 30, 1), offer("chatgpt:runner", 20, 0.5)],
     )
     result = resolve_selection(0, 5, 5, 5, score_tie)
-    assert result["worker"]["actual_model"] == "high-score", "at N=0 utility ties on equal cost, higher score wins"
+    assert result["worker"]["actual_model"] == "high-score", (
+        "at N=0 utility ties on equal cost, higher score wins"
+    )
 
 
 def test_qs_threshold_and_risk_or_mandatory_review_flags():
     assert assess_difficulty(50, 6, 7, 9)["QS_threshold"] == "0.7"
     result = resolve_selection(50, 6, 7, 9, standard_pools())
-    assert result["ok"] and result["review"]["required"], "D exactly at the QS threshold enters review"
+    assert result["ok"] and result["review"]["required"], (
+        "D exactly at the QS threshold enters review"
+    )
     result = resolve_selection(50, 0, 0, 0, standard_pools(), risk=True)
     assert result["review"]["required"]
     result = resolve_selection(50, 0, 0, 0, standard_pools(), review_required=True)

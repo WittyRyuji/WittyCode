@@ -31,10 +31,16 @@ async def _choose_turn(main, fake, selection, *responses):
     fake.script(_declare(), _choose(), *responses, say("Ready."))
     assert main.send_prompt("Choose how to store the project map.")
     await until(lambda: main.transcript.pending_prompts())
-    prompt, = main.transcript.pending_prompts()
-    question, = prompt.questions
-    assert prompt.tool_call_id == "choose" and len(question.options) == 2 and "项目地图" in question.question
-    assert main.answer_question(prompt.id, None if selection is None else [question.options[selection]])
+    (prompt,) = main.transcript.pending_prompts()
+    (question,) = prompt.questions
+    assert (
+        prompt.tool_call_id == "choose"
+        and len(question.options) == 2
+        and "项目地图" in question.question
+    )
+    assert main.answer_question(
+        prompt.id, None if selection is None else [question.options[selection]]
+    )
     await finish_turn(main)
 
 
@@ -44,20 +50,28 @@ def test_location_is_asked_once_and_skip_defaults_to_local(tmp_path, selection, 
         async with _fusion(tmp_path, active=_ACTIVE) as (main, fake):
             await _choose_turn(main, fake, selection, _choose("again"))
             assert main._fusion.drive.meta("map_location") == location
-            assert location in _output(main, "again") and "update_map_entry" in _output(main, "choose")
+            assert location in _output(main, "again") and "update_map_entry" in _output(
+                main, "choose"
+            )
             assert len(main.transcript.turns[-1].prompts) == 1
             path = main.project / ".witty_map.md"
             if location == "project":
-                assert path.read_text(encoding="utf-8") == project_map.render(project_map.ProjectMap(()))
+                assert path.read_text(encoding="utf-8") == project_map.render(
+                    project_map.ProjectMap(())
+                )
             else:
                 assert not path.exists()
+
     asyncio.run(go())
 
 
 def _records(main):
     fusion = main._fusion
-    return {item.record.key: item.record for item in fusion.drive.candidates(shared=False, retention=fusion.retention())
-            if item.record.kind == "map"}
+    return {
+        item.record.key: item.record
+        for item in fusion.drive.candidates(shared=False, retention=fusion.retention())
+        if item.record.kind == "map"
+    }
 
 
 def _update(module, *, call_id="update", **fields):
@@ -67,21 +81,46 @@ def _update(module, *, call_id="update", **fields):
 def test_plan_reads_map_on_demand_but_worker_does_not_receive_it(tmp_path):
     async def go():
         async with _fusion(tmp_path, active=(*_ACTIVE, *UNIT_GATES)) as (main, fake):
-            await _choose_turn(main, fake, 1, _update("stock", paths=["stock"], role="Counts items.", method="Totals rows."),
-                               _update("other", paths=["other"], call_id="other"))
+            await _choose_turn(
+                main,
+                fake,
+                1,
+                _update("stock", paths=["stock"], role="Counts items.", method="Totals rows."),
+                _update("other", paths=["other"], call_id="other"),
+            )
             before = _records(main)
             main.mode = "spec"
-            await _turn(main, fake, call("read_project_map", {"paths": ["stock/counts.py"]}, call_id="map"), say("Planned."))
+            await _turn(
+                main,
+                fake,
+                call("read_project_map", {"paths": ["stock/counts.py"]}, call_id="map"),
+                say("Planned."),
+            )
             assert "Counts items." in _output(main, "map") and "other" not in _output(main, "map")
             assert _records(main) == before
             main.mode = "auto"
             first = len(fake.requests)
-            dispatch = call('delegate_task', {'task': 'Inspect stock paths.', 'paths': [], 'acceptance': 'Report the findings.'})
-            await _turn(main, fake, _declare(), dispatch, _report(evidence=['Inspected stock paths.']),
-                        _report(evidence=['Checked the inspection.']), say('Reviewed.'))
+            dispatch = call(
+                "delegate_task",
+                {"task": "Inspect stock paths.", "paths": [], "acceptance": "Report the findings."},
+            )
+            await _turn(
+                main,
+                fake,
+                _declare(),
+                dispatch,
+                _report(evidence=["Inspected stock paths."]),
+                _report(evidence=["Checked the inspection."]),
+                say("Reviewed."),
+            )
             prompt = _prompt(fake.requests[first + 2])
-            assert prompt.startswith('@@FPACK') and '## Map entries' not in prompt and 'Counts items.' not in prompt
+            assert (
+                prompt.startswith("@@FPACK")
+                and "## Map entries" not in prompt
+                and "Counts items." not in prompt
+            )
             assert not (main.project / ".witty_map.md").exists()
+
     asyncio.run(go())
 
 
@@ -91,75 +130,150 @@ def test_traits_given_beside_a_module_are_accepted_as_the_projects(tmp_path):
     async def go():
         async with _fusion(tmp_path, active=_ACTIVE) as (main, fake):
             await _choose_turn(
-                main, fake, 0,
-                _update("stats", paths=["stats.py"], role="Computes statistics.", method="Sorts a copy.", traits="Small Python library."),
-                _update("stats", paths=[], role="Computes the mean and the median.", method="", traits="", call_id="empty"),
+                main,
+                fake,
+                0,
+                _update(
+                    "stats",
+                    paths=["stats.py"],
+                    role="Computes statistics.",
+                    method="Sorts a copy.",
+                    traits="Small Python library.",
+                ),
+                _update(
+                    "stats",
+                    paths=[],
+                    role="Computes the mean and the median.",
+                    method="",
+                    traits="",
+                    call_id="empty",
+                ),
                 _update("stats", traits="Standard library only.", call_id="only"),
                 _update("traits", traits="Tested with unittest.", call_id="named"),
-                _update("stats", paths=[], role="", method="", traits="", call_id="nothing"))
+                _update("stats", paths=[], role="", method="", traits="", call_id="nothing"),
+            )
             assert "Updated project map entry: stats." in _output(main, "update")
-            assert "replaced the project-wide traits" in _output(main, "update") and "not one per module" in _output(main, "update")
+            assert "replaced the project-wide traits" in _output(
+                main, "update"
+            ) and "not one per module" in _output(main, "update")
             assert _output(main, "empty") == "Updated project map entry: stats."
-            assert _output(main, "only") == _output(main, "named") == "Updated the project-wide traits."
+            assert (
+                _output(main, "only")
+                == _output(main, "named")
+                == "Updated the project-wide traits."
+            )
             assert "at least one of" in _output(main, "nothing")
             stored = project_map.read(main.project)
-            assert stored.entries == (project_map.MapEntry("stats", ("stats.py",), "Computes the mean and the median.", "Sorts a copy."),)
+            assert stored.entries == (
+                project_map.MapEntry(
+                    "stats", ("stats.py",), "Computes the mean and the median.", "Sorts a copy."
+                ),
+            )
             assert stored.traits == "Tested with unittest."
             records = _records(main)
-            assert set(records) == {"map:stats", "map:traits"} and "Tested with unittest." in records["map:traits"].summary
+            assert (
+                set(records) == {"map:stats", "map:traits"}
+                and "Tested with unittest." in records["map:traits"].summary
+            )
+
     asyncio.run(go())
 
 
 def test_existing_file_wins_then_updates_one_entry_and_imports_hand_edit(tmp_path):
     async def go():
         async with _fusion(tmp_path, active=_ACTIVE) as (main, fake):
-            original = project_map.ProjectMap((project_map.MapEntry("counts", ("stock",), "Counts rows.", "Totals rows."),
-                                               project_map.MapEntry("other", ("other.txt",))), "Portable layout.")
+            original = project_map.ProjectMap(
+                (
+                    project_map.MapEntry("counts", ("stock",), "Counts rows.", "Totals rows."),
+                    project_map.MapEntry("other", ("other.txt",)),
+                ),
+                "Portable layout.",
+            )
             path = project_map.write(main.project, original)
             await _choose_turn(main, fake, 0)
             assert project_map.read(main.project) == original
             before = _records(main)
             assert set(before) == {"map:counts", "map:other", "map:traits"}
             # (a model fills every field: an empty traits beside a module's fields means "not given", not an error)
-            await _turn(main, fake, _declare(), _update("counts", role="Counts boxes.", traits="", paths=[]),
-                        _update("counts", paths=["C:/outside.txt"], call_id="bad-path"), say("Updated."))
+            await _turn(
+                main,
+                fake,
+                _declare(),
+                _update("counts", role="Counts boxes.", traits="", paths=[]),
+                _update("counts", paths=["C:/outside.txt"], call_id="bad-path"),
+                say("Updated."),
+            )
             updated = project_map.read(main.project)
-            assert updated.entries[0].role == "Counts boxes." and updated.entries[1] == original.entries[1]
-            assert "project-relative" in _output(main, "bad-path") and str(main.project) not in path.read_text(encoding="utf-8")
+            assert (
+                updated.entries[0].role == "Counts boxes."
+                and updated.entries[1] == original.entries[1]
+            )
+            assert "project-relative" in _output(main, "bad-path") and str(
+                main.project
+            ) not in path.read_text(encoding="utf-8")
             stored = _records(main)
-            assert "Counts boxes." in stored["map:counts"].summary and stored["map:other"].id == before["map:other"].id
-            edited = project_map.ProjectMap((project_map.MapEntry("counts", ("stock",), "Counts packages.", "Totals batches."),))
+            assert (
+                "Counts boxes." in stored["map:counts"].summary
+                and stored["map:other"].id == before["map:other"].id
+            )
+            edited = project_map.ProjectMap(
+                (project_map.MapEntry("counts", ("stock",), "Counts packages.", "Totals batches."),)
+            )
             project_map.write(main.project, edited)
             await _turn(main, fake, call("read_project_map", {}, call_id="read_map"), say("Read."))
-            assert "Counts packages." in _output(main, "read_map") and "Counts boxes." not in _output(main, "read_map")
-            assert set(_records(main)) == {"map:counts", "map:other", "map:traits"}  # an explicit read does not sync writes
+            assert "Counts packages." in _output(
+                main, "read_map"
+            ) and "Counts boxes." not in _output(main, "read_map")
+            assert set(_records(main)) == {
+                "map:counts",
+                "map:other",
+                "map:traits",
+            }  # an explicit read does not sync writes
             assert project_map.read(main.project) == edited
+
     asyncio.run(go())
 
 
-def test_frozen_unit_writes_map_after_acceptance_using_author_receipt_not_runner_or_reviewer(tmp_path):
+def test_frozen_unit_writes_map_after_acceptance_using_author_receipt_not_runner_or_reviewer(
+    tmp_path,
+):
     async def go():
         async with _fusion(tmp_path, active=_ACTIVE) as (main, fake):
-            await _choose_turn(main, fake, 0, _update("stock", paths=["stock.txt"], role="Old role.", method="Old method."))
+            await _choose_turn(
+                main,
+                fake,
+                0,
+                _update("stock", paths=["stock.txt"], role="Old role.", method="Old method."),
+            )
             before = project_map.read(main.project)
             main.manager.settings.fusion_gates.update(dict.fromkeys(UNIT_GATES, True))
             main.mode = "spec"
-            await _turn(main, fake, _declare("simple", "plan"),
-                        call("submit_work_plan", {"data": {"units": [_unit()]}}, call_id="facts"),
-                        call("submit_plan", {"plan": "Repair stock count."}, call_id="plan"))
+            await _turn(
+                main,
+                fake,
+                _declare("simple", "plan"),
+                call("submit_work_plan", {"data": {"units": [_unit()]}}, call_id="facts"),
+                call("submit_plan", {"plan": "Repair stock count."}, call_id="plan"),
+            )
             author = "Counts only available stock."
             first = len(fake.requests)
-            fake.script(call("submit_route", {}, call_id="route"),
-                        call("delegate_task", {"unit": "stock"}, call_id="worker"),
-                        call("create_file", {"file_path": "stock.txt", "content": "4"}, call_id="write"),
-                        call("submit_report", {"status": "done", "summary": author, "evidence": ["Wrote stock.txt."]}),
-                        [("hold", "before-checks"), *_report(evidence=["Count is four."])],
-                        _report(evidence=["Reviewed stock.txt."]), say("Verified."))
+            fake.script(
+                call("submit_route", {}, call_id="route"),
+                call("delegate_task", {"unit": "stock"}, call_id="worker"),
+                call("create_file", {"file_path": "stock.txt", "content": "4"}, call_id="write"),
+                call(
+                    "submit_report",
+                    {"status": "done", "summary": author, "evidence": ["Wrote stock.txt."]},
+                ),
+                [("hold", "before-checks"), *_report(evidence=["Count is four."])],
+                _report(evidence=["Reviewed stock.txt."]),
+                say("Verified."),
+            )
             assert main.approve_plan(main.saved.plan["id"])
             try:
                 await until(lambda: len(fake.requests) >= first + 5)
-                plan, = main._fusion.registry.plans.values()
-                assert plan['cases']['stock']['next'] == 'runner'
+                (plan,) = main._fusion.registry.plans.values()
+                assert plan["cases"]["stock"]["next"] == "runner"
                 assert project_map.read(main.project) == before
                 assert "Old method." not in _prompt(fake.requests[first + 2])
             finally:
@@ -167,9 +281,13 @@ def test_frozen_unit_writes_map_after_acceptance_using_author_receipt_not_runner
             await finish_turn(main)
             assert "next=done" in _output(main, "worker")
             assert project_map.read(main.project).entries == (
-                project_map.MapEntry("stock", ("stock.txt",), "Repair the stock count.", author),)
+                project_map.MapEntry("stock", ("stock.txt",), "Repair the stock count.", author),
+            )
             assert "Describe the involved project map" not in str(fake.requests[-1]["input"])
-            assert len(fake.requests) == first + 7  # No extra Main call to dispatch checks or describe the map.
+            assert (
+                len(fake.requests) == first + 7
+            )  # No extra Main call to dispatch checks or describe the map.
+
     asyncio.run(go())
 
 
@@ -183,8 +301,12 @@ def test_two_writers_in_separate_profiles_serialize_the_portable_map(tmp_path, m
             first = main._fusion
             second = copy(first)
             second.__dict__.pop("drive", None)
-            second.parent = SimpleNamespace(project=main.project, manager=SimpleNamespace(
-                root=tmp_path / "second-profile" / "chatgpt", settings=main.manager.settings))
+            second.parent = SimpleNamespace(
+                project=main.project,
+                manager=SimpleNamespace(
+                    root=tmp_path / "second-profile" / "chatgpt", settings=main.manager.settings
+                ),
+            )
             assert second.drive.map_lock_target != first.drive.map_lock_target
             await asyncio.to_thread(second._edit_map, lambda current: current, selection="project")
             writing, attempted, finish = threading.Event(), threading.Event(), threading.Event()
@@ -203,37 +325,84 @@ def test_two_writers_in_separate_profiles_serialize_the_portable_map(tmp_path, m
 
             monkeypatch.setattr(project_map, "write", hold)
             monkeypatch.setattr(project_map, "portable_lock", track)
-            tasks = [asyncio.create_task(first._map_delivery(("first.py",), "First job", "Writes the first result."))]
+            tasks = [
+                asyncio.create_task(
+                    first._map_delivery(("first.py",), "First job", "Writes the first result.")
+                )
+            ]
             try:
                 await until(writing.is_set)
-                tasks.append(asyncio.create_task(second._map_delivery(("second.py",), "Second job", "Writes the second result.")))
+                tasks.append(
+                    asyncio.create_task(
+                        second._map_delivery(
+                            ("second.py",), "Second job", "Writes the second result."
+                        )
+                    )
+                )
                 await until(attempted.is_set)
                 assert not project_map.read(main.project).entries
             finally:
                 finish.set()
                 await asyncio.gather(*tasks)
-            assert {entry.paths for entry in project_map.read(main.project).entries} == {("first.py",), ("second.py",)}
+            assert {entry.paths for entry in project_map.read(main.project).entries} == {
+                ("first.py",),
+                ("second.py",),
+            }
+
     asyncio.run(go())
 
 
-def test_portable_map_write_failure_does_not_lose_delivery_or_update_only_the_mirror(tmp_path, monkeypatch):
+def test_portable_map_write_failure_does_not_lose_delivery_or_update_only_the_mirror(
+    tmp_path, monkeypatch
+):
     async def go():
         async with _fusion(tmp_path, active=(*_ACTIVE, *UNIT_GATES)) as (main, fake):
-            await _choose_turn(main, fake, 0, _update("stock", paths=["inventory.txt"], role="Counts items.", method="Totals rows."))
+            await _choose_turn(
+                main,
+                fake,
+                0,
+                _update(
+                    "stock", paths=["inventory.txt"], role="Counts items.", method="Totals rows."
+                ),
+            )
             before, file = _records(main), project_map.read(main.project)
 
             def unavailable(*args):
                 raise PermissionError("The test file is locked.")
 
             monkeypatch.setattr(project_map, "write", unavailable)
-            dispatch = call('delegate_task', {'task': 'Update inventory.', 'paths': ['inventory.txt'], 'acceptance': 'Count is four.'})
-            await _turn(main, fake, _declare(), dispatch,
-                        call('create_file', {'file_path': 'inventory.txt', 'content': '4'}, call_id='write-inventory'),
-                        _report(evidence=['Updated inventory.txt.']), _report(evidence=['Count confirmed.']), say('Reviewed.'))
+            dispatch = call(
+                "delegate_task",
+                {
+                    "task": "Update inventory.",
+                    "paths": ["inventory.txt"],
+                    "acceptance": "Count is four.",
+                },
+            )
+            await _turn(
+                main,
+                fake,
+                _declare(),
+                dispatch,
+                call(
+                    "create_file",
+                    {"file_path": "inventory.txt", "content": "4"},
+                    call_id="write-inventory",
+                ),
+                _report(evidence=["Updated inventory.txt."]),
+                _report(evidence=["Count confirmed."]),
+                say("Reviewed."),
+            )
             assert _records(main) == before and project_map.read(main.project) == file
-            assert (main.project / 'inventory.txt').read_text() == '4'
-            assert main.saved.turns[-1].fusion_outcome == 'verified' and len(main.agents) == 2
-            assert all(view.record.status == 'done' for view in main.agents.values())
-            notices = [block.text for turn in main.transcript.turns for block in turn.blocks if isinstance(block, NoticeBlock)]
+            assert (main.project / "inventory.txt").read_text() == "4"
+            assert main.saved.turns[-1].fusion_outcome == "verified" and len(main.agents) == 2
+            assert all(view.record.status == "done" for view in main.agents.values())
+            notices = [
+                block.text
+                for turn in main.transcript.turns
+                for block in turn.blocks
+                if isinstance(block, NoticeBlock)
+            ]
             assert sum("项目地图更新失败" in text for text in notices) == 1
+
     asyncio.run(go())

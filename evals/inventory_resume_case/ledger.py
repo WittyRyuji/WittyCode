@@ -51,12 +51,23 @@ def post(db: Path, file: Path) -> int:
     con = sqlite3.connect(db, isolation_level=None)
     try:
         con.executescript(SCHEMA)
-        (same,) = con.execute("SELECT count(*) FROM batches WHERE name = ?", (file.name,)).fetchone()
+        (same,) = con.execute(
+            "SELECT count(*) FROM batches WHERE name = ?", (file.name,)
+        ).fetchone()
         if same:
-            print(f"warning: {file.name} already posted {same}x; posting again books it twice", file=sys.stderr)
+            print(
+                f"warning: {file.name} already posted {same}x; posting again books it twice",
+                file=sys.stderr,
+            )
         con.execute("BEGIN IMMEDIATE")
-        cur = con.execute("INSERT INTO batches (name, posted_at, rows) VALUES (?, ?, ?)", (file.name, time.time(), len(rows)))
-        con.executemany("INSERT INTO entries (batch_id, sku, qty) VALUES (?, ?, ?)", [(cur.lastrowid, s, q) for s, q in rows])
+        cur = con.execute(
+            "INSERT INTO batches (name, posted_at, rows) VALUES (?, ?, ?)",
+            (file.name, time.time(), len(rows)),
+        )
+        con.executemany(
+            "INSERT INTO entries (batch_id, sku, qty) VALUES (?, ?, ?)",
+            [(cur.lastrowid, s, q) for s, q in rows],
+        )
         _die("pre_commit")
         con.commit()
         batch = cur.lastrowid

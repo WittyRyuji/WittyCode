@@ -1,4 +1,5 @@
 """Headless decoding and bridge coverage for side-panel picture formats."""
+
 import base64
 import gzip
 import io
@@ -13,7 +14,27 @@ from desktop.ui import pictures
 from tests.test_app_files import conversation, run
 
 
-@pytest.mark.parametrize("suffix", ["APNG", "AVIF", "JFIF", "JPE", "CUR", "TIF", "TIFF", "TGA", "PBM", "PGM", "PPM", "XBM", "XPM", "ICNS", "WBMP", "SVGZ"])
+@pytest.mark.parametrize(
+    "suffix",
+    [
+        "APNG",
+        "AVIF",
+        "JFIF",
+        "JPE",
+        "CUR",
+        "TIF",
+        "TIFF",
+        "TGA",
+        "PBM",
+        "PGM",
+        "PPM",
+        "XBM",
+        "XPM",
+        "ICNS",
+        "WBMP",
+        "SVGZ",
+    ],
+)
 def test_format_classification(tmp_path, suffix):
     path = tmp_path / f"sample.{suffix}"
     path.touch()
@@ -33,7 +54,9 @@ def test_tiff_is_actually_converted_to_png(tmp_path):
 def test_tga_without_a_v2_footer_and_compressed_svg(tmp_path):
     tga = tmp_path / "sample.TGA"
     # One top-left-origin BGR pixel, deliberately without the v2 footer.
-    tga.write_bytes(struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 0, 0, 0, 1, 1, 24, 32) + b"\xee\x99\x33")
+    tga.write_bytes(
+        struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 0, 0, 0, 1, 1, 24, 32) + b"\xee\x99\x33"
+    )
     svgz = tmp_path / "sample.svgz"
     svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="red"/></svg>'
     svgz.write_bytes(gzip.compress(svg))
@@ -86,8 +109,9 @@ def test_production_electron_thumbnail_bounds_the_size_and_retains_real_alpha():
     platform = ElectronPlatform(Service(io.BytesIO()))
     for alpha in (123, 255):
         image = Image.new("RGBA", (640, 160), (23, 40, 50, alpha))
-        attachment = Attachment("image", "sample.png", media_type="image/png",
-                                data=pictures.encode(image))
+        attachment = Attachment(
+            "image", "sample.png", media_type="image/png", data=pictures.encode(image)
+        )
         thumb = platform.thumbnail(attachment)
         assert thumb is not None
         kind, body = thumb.uri.split(",", 1)
@@ -102,14 +126,22 @@ def test_new_picture_routes_and_heic_message(tmp_path):
         core, cid, platform = await conversation(tmp_path)
         project = tmp_path / "proj"
         try:
-            for name, mime in [("sample.APNG", "image/apng"), ("sample.AVIF", "image/avif"), ("sample.JFIF", "image/jpeg"), ("sample.CUR", "image/x-icon"), ("sample.TIFF", "image/png")]:
+            for name, mime in [
+                ("sample.APNG", "image/apng"),
+                ("sample.AVIF", "image/avif"),
+                ("sample.JFIF", "image/jpeg"),
+                ("sample.CUR", "image/x-icon"),
+                ("sample.TIFF", "image/png"),
+            ]:
                 payload = b"sample"
                 (project / name).write_bytes(payload)
                 args = {"id": cid, "path": name}
                 shown = await core.call("files.read", args)
                 assert (shown["kind"], shown["size"]) == ("image", len(payload))
                 page = await core.call("files.page", args)
-                expected = "CONVERTED" if name.endswith(".TIFF") else base64.b64encode(payload).decode()
+                expected = (
+                    "CONVERTED" if name.endswith(".TIFF") else base64.b64encode(payload).decode()
+                )
                 assert page["url"] == f"data:{mime};base64,{expected}"
             assert "picture:sample.TIFF" in platform.calls
             (project / "sample.HEIC").write_bytes(b"picture")
@@ -117,4 +149,5 @@ def test_new_picture_routes_and_heic_message(tmp_path):
                 await core.call("files.read", {"id": cid, "path": "sample.HEIC"})
         finally:
             await core.shutdown()
+
     run(scenario())

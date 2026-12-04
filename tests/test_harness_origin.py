@@ -10,8 +10,16 @@ from desktop.core.harness.store import SavedSession, SavedTurn, SessionStore
 
 def conversation(**fields) -> SavedSession:
     return SavedSession(
-        id="s1", project="D:\\work\\app", title="t", created_at=1.0, modified_at=2.0,
-        items=[{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hi"}]}], turns=[SavedTurn(0, 1.0, 2.0)], **fields,
+        id="s1",
+        project="D:\\work\\app",
+        title="t",
+        created_at=1.0,
+        modified_at=2.0,
+        items=[
+            {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hi"}]}
+        ],
+        turns=[SavedTurn(0, 1.0, 2.0)],
+        **fields,
     )
 
 

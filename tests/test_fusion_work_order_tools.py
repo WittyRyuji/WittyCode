@@ -24,16 +24,23 @@ from tests.test_fusion_v12_contract import _Driver, _api, _error, _formal
 def test_wire_does_not_require_optional_protocol_arguments(*, flat: bool) -> None:
     payload = declare_tools(declarations(), Shape(flat_tools=flat))
     tools = {t["name"]: t for t in (payload if flat else payload[0]["tools"])}
-    required = {"plan_init": ["goal"], "task_join": ["task_id"],
-                "task_budget": ["task_id", "is_newrun"], "task_push": ["task_id"],
-                "resume": ["typeid", "id"], "task_get_result": ["task_id", "run_turn"]}
+    required = {
+        "plan_init": ["goal"],
+        "task_join": ["task_id"],
+        "task_budget": ["task_id", "is_newrun"],
+        "task_push": ["task_id"],
+        "resume": ["typeid", "id"],
+        "task_get_result": ["task_id", "run_turn"],
+    }
     assert {name: tool["parameters"]["required"] for name, tool in tools.items()} == required
     assert all(t["parameters"]["additionalProperties"] is False for t in tools.values())
     assert tools["plan_init"].get("strict") is False
     assert tools["task_budget"].get("strict") is False
 
 
-def test_wire_preserves_the_ticket_before_an_await_and_returns_exact_receipts(tmp_path: Path) -> None:
+def test_wire_preserves_the_ticket_before_an_await_and_returns_exact_receipts(
+    tmp_path: Path,
+) -> None:
     async def scenario() -> None:
         driver = _Driver()
         api = _api(tmp_path / "jobs.sqlite", driver)

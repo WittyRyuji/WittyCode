@@ -9,7 +9,11 @@ from tests.fakes import until
 
 
 def user_parts(request: dict[str, Any]) -> list[dict[str, Any]]:
-    messages = [item for item in request["input"] if item.get("type") == "message" and item.get("role") == "user"]
+    messages = [
+        item
+        for item in request["input"]
+        if item.get("type") == "message" and item.get("role") == "user"
+    ]
     return messages[-1]["content"] if messages else []
 
 
@@ -62,13 +66,18 @@ class Model:
 async def devin_listed(rig: Any) -> None:
     """Wait for Devin's model discovery before starting a session against its fake peer."""
 
-    await until(lambda: any(m.get("source") == "devin" for m in rig.core.catalog.models), timeout=20)
+    await until(
+        lambda: any(m.get("source") == "devin" for m in rig.core.catalog.models), timeout=20
+    )
 
 
 async def new_conversation(rig: Any, *, tab_count: int = 1, autonomy: str | None = None) -> Model:
     """Open an editable draft; it joins the project list only after a successful first send."""
 
-    await rig.core.call("session.new", {"projectId": str(rig.project), **({"autonomy": autonomy} if autonomy else {})})
+    await rig.core.call(
+        "session.new",
+        {"projectId": str(rig.project), **({"autonomy": autonomy} if autonomy else {})},
+    )
     await rig.wait_for(".tab", tab_count)
     await rig.wait_text(".statusbar .st-left", "就绪")
     return Model(rig)

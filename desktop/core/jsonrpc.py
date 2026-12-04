@@ -20,16 +20,17 @@ import inspect
 import itertools
 import json
 import logging
-import os
-import platform
-import re
-import shutil
 import sys
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from desktop.core.engine_errors import EngineError, EngineProcessError, EngineRpcError, EngineTimeoutError
+from desktop.core.engine_errors import (
+    EngineError,
+    EngineProcessError,
+    EngineRpcError,
+    EngineTimeoutError,
+)
 
 __all__ = ["CREATE_NO_WINDOW", "INTERNAL_ERROR", "METHOD_NOT_FOUND", "JsonRpcClient"]
 
@@ -126,7 +127,12 @@ class JsonRpcClient:
     def running(self) -> bool:
         """Started, not exited, not closing: requests can be sent."""
         process = self._process
-        return process is not None and process.returncode is None and self._ended is None and not self._closing
+        return (
+            process is not None
+            and process.returncode is None
+            and self._ended is None
+            and not self._closing
+        )
 
     @property
     def pid(self) -> int | None:
@@ -147,7 +153,9 @@ class JsonRpcClient:
         ended = self._ended
         if ended is None:
             return EngineProcessError(f"{self.name} is not running", closed=self._closing)
-        return EngineProcessError(ended.message, exit_code=ended.exit_code, stderr=ended.stderr, closed=ended.closed)
+        return EngineProcessError(
+            ended.message, exit_code=ended.exit_code, stderr=ended.stderr, closed=ended.closed
+        )
 
     # ------------------------------------------------------------------ start
 
@@ -186,7 +194,9 @@ class JsonRpcClient:
                 **options,
             )
         except (OSError, ValueError) as error:
-            raise EngineProcessError(f"cannot start {self.name} ({self.argv[0]}): {error}") from error
+            raise EngineProcessError(
+                f"cannot start {self.name} ({self.argv[0]}): {error}"
+            ) from error
         self._process = asyncio.subprocess.Process(transport, protocol, loop)
         self._protocol = protocol
         self._inbox = asyncio.Queue()
@@ -197,7 +207,9 @@ class JsonRpcClient:
 
     # ------------------------------------------------------------------ outgoing
 
-    async def request(self, method: str, params: Any = None, *, timeout: float | None = None) -> Any:
+    async def request(
+        self, method: str, params: Any = None, *, timeout: float | None = None
+    ) -> Any:
         """Send a request and wait for its result. ``params=None`` leaves ``params`` out (methods that take none)."""
         if not self.running:
             raise self._gone()
@@ -228,7 +240,9 @@ class JsonRpcClient:
         process = self._process
         if process is None or process.stdin is None or self._write_lock is None:
             raise self._gone()
-        data = (json.dumps(message, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+        data = (json.dumps(message, ensure_ascii=False, separators=(",", ":")) + "\n").encode(
+            "utf-8"
+        )
         async with self._write_lock:
             if self._ended is not None:
                 raise self._gone()
@@ -316,7 +330,9 @@ class JsonRpcClient:
             code = details.get("code")
             future.set_exception(
                 EngineRpcError(
-                    code if isinstance(code, int) and not isinstance(code, bool) else INTERNAL_ERROR,
+                    code
+                    if isinstance(code, int) and not isinstance(code, bool)
+                    else INTERNAL_ERROR,
                     str(details.get("message") or ""),
                     details.get("data"),
                 )
@@ -334,10 +350,14 @@ class JsonRpcClient:
             await asyncio.wait({self._stderr_task}, timeout=0.5)
         self.exit_code = process.returncode
         if self._closing:
-            error = EngineProcessError(f"{self.name} was closed", exit_code=self.exit_code, closed=True)
+            error = EngineProcessError(
+                f"{self.name} was closed", exit_code=self.exit_code, closed=True
+            )
         else:
             code = f" with code {self.exit_code}" if self.exit_code is not None else ""
-            error = EngineProcessError(f"{self.name} exited{code}", exit_code=self.exit_code, stderr=self.stderr_tail)
+            error = EngineProcessError(
+                f"{self.name} exited{code}", exit_code=self.exit_code, stderr=self.stderr_tail
+            )
         self._ended = error
         self._fail_pending(error)
         self._inbox.put_nowait(("exit", error))
@@ -347,7 +367,12 @@ class JsonRpcClient:
         for future in pending.values():
             if not future.done():
                 future.set_exception(
-                    EngineProcessError(error.message, exit_code=error.exit_code, stderr=error.stderr, closed=error.closed)
+                    EngineProcessError(
+                        error.message,
+                        exit_code=error.exit_code,
+                        stderr=error.stderr,
+                        closed=error.closed,
+                    )
                 )
 
     async def _dispatch(self) -> None:
@@ -397,7 +422,10 @@ class JsonRpcClient:
             raise  # closing: there is nobody left to answer
         except Exception as error:
             log.exception("serving %s from %s failed", method, self.name)
-            reply = {"id": request_id, "error": {"code": INTERNAL_ERROR, "message": f"{type(error).__name__}: {error}"}}
+            reply = {
+                "id": request_id,
+                "error": {"code": INTERNAL_ERROR, "message": f"{type(error).__name__}: {error}"},
+            }
         with contextlib.suppress(EngineError):
             await self._write(reply)
 
@@ -440,8 +468,12 @@ class JsonRpcClient:
                     await asyncio.wait_for(asyncio.shield(protocol.exited), grace)
                 except asyncio.TimeoutError:
                     # Only use the subprocess handle we created; a wrapper's descendants may be user jobs.
-                    log.warning("%s (pid %s) did not exit after %.1f s; terminating only the owned child",
-                                self.name, process.pid, grace)
+                    log.warning(
+                        "%s (pid %s) did not exit after %.1f s; terminating only the owned child",
+                        self.name,
+                        process.pid,
+                        grace,
+                    )
                     with contextlib.suppress(ProcessLookupError, OSError):
                         process.terminate()
                     try:
@@ -451,7 +483,9 @@ class JsonRpcClient:
                             process.kill()
                         await asyncio.wait_for(asyncio.shield(protocol.exited), KILL_WAIT_SECONDS)
                 self.exit_code = process.returncode
-            self._ended = self._ended or EngineProcessError(f"{self.name} was closed", exit_code=self.exit_code, closed=True)
+            self._ended = self._ended or EngineProcessError(
+                f"{self.name} was closed", exit_code=self.exit_code, closed=True
+            )
             self._fail_pending(self._ended)
             # Do not wait for a handler that is itself awaiting close(). asyncio.wait does not cancel a gather and
             # then wait forever for that handler's cancellation; leftovers are cancelled separately below.
@@ -465,7 +499,11 @@ class JsonRpcClient:
                 await asyncio.wait_for(asyncio.shield(protocol.closed), KILL_WAIT_SECONDS)
             if self._inbox is not None:
                 self._inbox.put_nowait(("exit", self._ended or self._gone()))
-            leftovers = [task for task in (*self._tasks, *self._serving) if not task.done() and task not in self._close_waiters]
+            leftovers = [
+                task
+                for task in (*self._tasks, *self._serving)
+                if not task.done() and task not in self._close_waiters
+            ]
             for task in leftovers:
                 task.cancel()
             if leftovers:

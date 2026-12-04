@@ -21,9 +21,16 @@ from dataclasses import dataclass, field
 from typing import Any
 
 __all__ = [
-    "DEBATE_SEATS", "L1_INSTRUCTIONS", "L2_INSTRUCTIONS",
-    "STATUS_CONCLUDED", "STATUS_SKIPPED", "STATUS_UNRESOLVED",
-    "DebateError", "DebateResult", "debate_band", "run_debate",
+    "DEBATE_SEATS",
+    "L1_INSTRUCTIONS",
+    "L2_INSTRUCTIONS",
+    "STATUS_CONCLUDED",
+    "STATUS_SKIPPED",
+    "STATUS_UNRESOLVED",
+    "DebateError",
+    "DebateResult",
+    "debate_band",
+    "run_debate",
 ]
 
 SeatResponder = Callable[[str, str, str], Awaitable[str]]
@@ -48,8 +55,8 @@ L2_INSTRUCTIONS = (
 L1_INSTRUCTIONS = (
     "You are the L1 arbiter of a read-only pre-plan debate. You may not call tools or change anything. "
     "Weigh the topic against the latest L2 challenge and the record so far. Reply with exactly one JSON object and "
-    "no other text: {\"conclusion\": \"<the settled answer, or empty>\", \"open_issue\": \"<one concrete question "
-    "that would still change the decision, or empty>\"}. An open issue must be specific enough to decide the debate; "
+    'no other text: {"conclusion": "<the settled answer, or empty>", "open_issue": "<one concrete question '
+    'that would still change the decision, or empty>"}. An open issue must be specific enough to decide the debate; '
     "do not repeat an issue already raised."
 )
 
@@ -118,7 +125,7 @@ def _decision(text: str) -> tuple[str, str]:
         if not 0 <= start < end:
             raise DebateError("L1 returned no JSON decision.") from None
         try:
-            data = json.loads(raw[start:end + 1])
+            data = json.loads(raw[start : end + 1])
         except ValueError:
             raise DebateError("L1 returned no JSON decision.") from None
     if not isinstance(data, dict):
@@ -133,16 +140,24 @@ def _round_input(topic: str, transcript: list[dict[str, Any]], challenge: str | 
     parts = ["Topic: " + topic]
     for entry in transcript:
         parts.append(f"L2 challenge, round {entry['round']}: {entry['challenge']}")
-        parts.append(f"L1 decision, round {entry['round']}: "
-                     f"conclusion={entry['conclusion'] or '(none)'} open_issue={entry['open_issue'] or '(none)'}")
+        parts.append(
+            f"L1 decision, round {entry['round']}: "
+            f"conclusion={entry['conclusion'] or '(none)'} open_issue={entry['open_issue'] or '(none)'}"
+        )
     if challenge is not None:
         parts.append("L2 challenge, current round: " + challenge)
     return "\n\n".join(parts)
 
 
-async def run_debate(slider: int, topic: str, response: SeatResponder, *,
-                     prior_rounds: int = 0, prior_issues: Iterable[str] = (),
-                     on_round: Callable[[int], None] | None = None) -> DebateResult:
+async def run_debate(
+    slider: int,
+    topic: str,
+    response: SeatResponder,
+    *,
+    prior_rounds: int = 0,
+    prior_issues: Iterable[str] = (),
+    on_round: Callable[[int], None] | None = None,
+) -> DebateResult:
     """Run the read-only L1–L2 debate for one topic and report its verdict honestly.
 
     ``response`` performs one controlled tool-free call per seat. ``prior_rounds`` and ``prior_issues`` keep the
@@ -167,10 +182,19 @@ async def run_debate(slider: int, topic: str, response: SeatResponder, *,
         challenge = await response(SEAT_L2, L2_INSTRUCTIONS, _round_input(topic, result.transcript))
         if not isinstance(challenge, str) or not challenge.strip():
             raise DebateError("L2 returned an empty challenge.")
-        conclusion, issue = _decision(await response(SEAT_L1, L1_INSTRUCTIONS,
-                                                   _round_input(topic, result.transcript, challenge.strip())))
-        result.transcript.append({"round": round_no, "challenge": challenge.strip(),
-                                  "conclusion": conclusion, "open_issue": issue})
+        conclusion, issue = _decision(
+            await response(
+                SEAT_L1, L1_INSTRUCTIONS, _round_input(topic, result.transcript, challenge.strip())
+            )
+        )
+        result.transcript.append(
+            {
+                "round": round_no,
+                "challenge": challenge.strip(),
+                "conclusion": conclusion,
+                "open_issue": issue,
+            }
+        )
         result.rounds += 1
         result.total_rounds += 1
         if conclusion and not issue:

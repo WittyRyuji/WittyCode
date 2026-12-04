@@ -73,7 +73,9 @@ def _items(count: int, size: int = 100) -> list[dict]:
 def _lines(path: Path) -> list[dict]:
     """Every record of one volume, seal lines included."""
 
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [
+        json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
 
 
 def _names(directory: Path) -> list[str]:
@@ -99,7 +101,8 @@ def _assert_rows_point_at_their_lines(root: Path, archive: SessionArchive) -> No
     """Each indexed byte range holds exactly the event the row names."""
 
     rows = io.Index(root / io.INDEX_NAME).query(
-        "SELECT file, byte_offset, byte_length, record_id FROM events WHERE sid = ?", (archive.sid,))
+        "SELECT file, byte_offset, byte_length, record_id FROM events WHERE sid = ?", (archive.sid,)
+    )
     assert rows
     for row in rows:
         with (archive.dir / row["file"]).open("rb") as stream:
@@ -113,7 +116,10 @@ def _user_version(root: Path) -> int:
 
 def test_volume_names_count_in_four_hex_digits_from_one() -> None:
     assert [archive_mod._volume_name(n) for n in (1, 10, 0xFFFF)] == [
-        "events.0001.jsonl", "events.000a.jsonl", "events.ffff.jsonl"]
+        "events.0001.jsonl",
+        "events.000a.jsonl",
+        "events.ffff.jsonl",
+    ]
     assert archive_mod._volume_number(Path("events.jsonl")) == 0
     assert not archive_mod.VOLUME.fullmatch("events.0000.jsonl")
 
@@ -125,20 +131,26 @@ def test_a_full_volume_takes_the_rest_of_its_turn_then_seals(root: Path, small: 
     binding.sync(items[:8], _turns(0))
     directory = archive.dir / "gpt" / binding.instance.iid
     first = directory / "events.0001.jsonl"
-    assert first.stat().st_size > archive_mod.VOLUME_SEAL and _names(directory) == ["events.0001.jsonl"]
+    assert first.stat().st_size > archive_mod.VOLUME_SEAL and _names(directory) == [
+        "events.0001.jsonl"
+    ]
 
     binding.sync(items, _turns(0, 8))
     head, tail = _lines(first), _lines(directory / "events.0002.jsonl")
     assert head[-1] == {"sealed": True, "last": 8, "next": "events.0002.jsonl"}
     assert [record["seq"] for record in head[:-1]] == list(range(1, 9))
-    assert [record["seq"] for record in tail] == [9, 10] and {record["turn"] for record in tail} == {2}
+    assert [record["seq"] for record in tail] == [9, 10] and {
+        record["turn"] for record in tail
+    } == {2}
     assert [event["seq"] for event in archive.events(binding.instance)] == list(range(1, 11))
     assert archive.locate(tail[0]["id"])["file"].endswith("events.0002.jsonl")
     _assert_rows_point_at_their_lines(root, archive)
 
 
-def test_an_event_past_the_hard_limit_rolls_mid_turn(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(archive_mod, "VOLUME_SEAL", 10 ** 9)
+def test_an_event_past_the_hard_limit_rolls_mid_turn(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(archive_mod, "VOLUME_SEAL", 10**9)
     monkeypatch.setattr(archive_mod, "VOLUME_HARD", 1000)
     archive = SessionArchive.create(root)
     binding = _binding(archive)
@@ -150,7 +162,9 @@ def test_an_event_past_the_hard_limit_rolls_mid_turn(root: Path, monkeypatch: py
     assert [event["seq"] for event in archive.events(binding.instance)] == list(range(1, 7))
 
 
-def test_the_last_volume_number_is_never_passed(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_last_volume_number_is_never_passed(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(archive_mod, "VOLUME_HARD", 500)
     monkeypatch.setattr(archive_mod, "VOLUME_LAST", 2)
     archive = SessionArchive.create(root)
@@ -162,7 +176,8 @@ def test_the_last_volume_number_is_never_passed(root: Path, monkeypatch: pytest.
 
 
 def test_reopening_answers_from_the_index_without_reading_the_log(
-        root: Path, small: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    root: Path, small: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
     archive = SessionArchive.create(root)
     binding = _binding(archive)
     items = _items(12)
@@ -191,8 +206,12 @@ def _legacy_log(root: Path) -> tuple[SessionArchive, ArchiveBinding, Path, list[
 def _event_lines(directory: Path) -> list[bytes]:
     """Every event line of an instance log in volume order, seal lines left out."""
 
-    return [line for path in archive_mod._volumes(directory) for line in path.read_bytes().splitlines(keepends=True)
-            if not archive_mod._is_seal(json.loads(line))]
+    return [
+        line
+        for path in archive_mod._volumes(directory)
+        for line in path.read_bytes().splitlines(keepends=True)
+        if not archive_mod._is_seal(json.loads(line))
+    ]
 
 
 def _limit_volumes(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -206,16 +225,26 @@ def _assert_migrated(directory: Path, original: list[bytes], count: int) -> None
     """Numbered volumes only, one turn per sealed volume, every event line kept byte for byte."""
 
     volumes = archive_mod._volumes(directory)
-    assert [path.name for path in volumes] == [archive_mod._volume_name(n) for n in range(1, count + 1)]
-    assert not (directory / archive_mod.LEGACY_LOG).exists() and not (directory / archive_mod.REPACK).exists()
+    assert [path.name for path in volumes] == [
+        archive_mod._volume_name(n) for n in range(1, count + 1)
+    ]
+    assert (
+        not (directory / archive_mod.LEGACY_LOG).exists()
+        and not (directory / archive_mod.REPACK).exists()
+    )
     assert _event_lines(directory) == original
     for path in volumes[:-1]:
         records = _lines(path)
-        assert archive_mod._is_seal(records[-1]) and len({record["turn"] for record in records[:-1]}) == 1
+        assert (
+            archive_mod._is_seal(records[-1])
+            and len({record["turn"] for record in records[:-1]}) == 1
+        )
     assert all(path.stat().st_size <= archive_mod.VOLUME_HARD for path in volumes)
 
 
-def test_an_older_unnumbered_log_is_migrated_to_the_first_numbered_volume_on_open(root: Path) -> None:
+def test_an_older_unnumbered_log_is_migrated_to_the_first_numbered_volume_on_open(
+    root: Path,
+) -> None:
     archive, binding, directory, original = _legacy_log(root)
     reopened = _reopen(root, archive.sid)
 
@@ -225,7 +254,8 @@ def test_an_older_unnumbered_log_is_migrated_to_the_first_numbered_volume_on_ope
 
 
 def test_an_older_log_past_the_read_limit_is_migrated_into_volumes_on_open(
-        root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     archive, binding, directory, original = _legacy_log(root)
     archived = list(binding._log_ids())
     _limit_volumes(monkeypatch)
@@ -237,7 +267,8 @@ def test_an_older_log_past_the_read_limit_is_migrated_into_volumes_on_open(
     assert reopened.archive.locate(archived[-1])["file"].endswith("events.0005.jsonl")
     _assert_rows_point_at_their_lines(root, reopened.archive)
     assert meter.usage()["history"] == (archive.dir / "manifest.json").stat().st_size + sum(
-        path.stat().st_size for path in archive_mod._volumes(directory))
+        path.stat().st_size for path in archive_mod._volumes(directory)
+    )
 
     monkeypatch.setattr(io, "read_lines", _refuse)
     monkeypatch.setattr(io, "iter_lines", _refuse)
@@ -248,7 +279,8 @@ def test_an_older_log_past_the_read_limit_is_migrated_into_volumes_on_open(
 
 
 def test_a_verified_migration_interrupted_mid_swap_finishes_on_the_next_open(
-        root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     archive, binding, directory, original = _legacy_log(root)
     _limit_volumes(monkeypatch)
     finish = archive_mod._finish_repack
@@ -285,12 +317,16 @@ def test_interrupted_swap_refuses_writes_and_verifies_already_installed_bytes(ro
     assert marker.exists() and not (directory / "events.0000.jsonl").exists()
     first = directory / "events.0001.jsonl"
     installed = first.read_bytes()
-    first.write_bytes(installed.replace(b'"turn": 1', b'"turn": 9', 1))  # still valid JSON and identities
+    first.write_bytes(
+        installed.replace(b'"turn": 1', b'"turn": 9', 1)
+    )  # still valid JSON and identities
     assert first.read_bytes() != installed
     damaged = SessionArchive.open(root, archive.sid)
     with pytest.raises(archive_mod.ArchiveCorruption):
         damaged.append_event(binding.instance, {"text": "unverified"})
-    assert marker.exists() and (directory / archive_mod.LEGACY_LOG).read_bytes() == b"".join(original)
+    assert marker.exists() and (directory / archive_mod.LEGACY_LOG).read_bytes() == b"".join(
+        original
+    )
     first.write_bytes(installed)
     recovered = _reopen(root, archive.sid)
     _assert_migrated(directory, original, 5)
@@ -299,7 +335,8 @@ def test_interrupted_swap_refuses_writes_and_verifies_already_installed_bytes(ro
 
 
 def test_an_unverified_staging_set_is_dropped_and_the_log_migrated_again(
-        root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     archive, binding, directory, original = _legacy_log(root)
     _limit_volumes(monkeypatch)
     (directory / archive_mod.REPACK).mkdir()
@@ -324,7 +361,10 @@ def test_invalid_verified_marker_never_prunes_a_live_volume(root, marker):
     failed = _reopen(root, archive.sid)
     with pytest.raises(archive_mod.ArchiveCorruption):
         failed.sync(_items(3), [])
-    assert volume.read_bytes() == original and (staging / archive_mod.REPACK_DONE).read_bytes() == marker
+    assert (
+        volume.read_bytes() == original
+        and (staging / archive_mod.REPACK_DONE).read_bytes() == marker
+    )
 
 
 def test_recovery_of_an_old_count_marker_also_enforces_the_actual_ceiling(root, monkeypatch):
@@ -340,7 +380,8 @@ def test_recovery_of_an_old_count_marker_also_enforces_the_actual_ceiling(root, 
 
 
 def test_a_migration_that_cannot_finish_leaves_the_log_as_it_was(
-        root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     archive, binding, directory, original = _legacy_log(root)
     _limit_volumes(monkeypatch)
     monkeypatch.setattr(archive_mod, "VOLUME_LAST", 1)
@@ -378,7 +419,9 @@ def test_a_missing_volume_is_refused(root: Path) -> None:
 
 
 @pytest.mark.parametrize(("indices", "message"), [((0, 0), "Ambiguous"), ((0, 2), "gap")])
-def test_a_controller_log_must_hold_each_item_once(root: Path, indices: tuple[int, int], message: str) -> None:
+def test_a_controller_log_must_hold_each_item_once(
+    root: Path, indices: tuple[int, int], message: str
+) -> None:
     archive = SessionArchive.create(root)
     instance = archive.enter("gpt", CONNECTION, NATIVE)
     for index in indices:
@@ -402,7 +445,9 @@ def test_rebuilding_the_index_covers_every_volume(root: Path, small: None) -> No
     _assert_rows_point_at_their_lines(root, archive)
 
 
-def test_the_index_is_marked_ready_and_rebuilt_when_another_build_left_it_unready(root: Path, small: None) -> None:
+def test_the_index_is_marked_ready_and_rebuilt_when_another_build_left_it_unready(
+    root: Path, small: None
+) -> None:
     archive = SessionArchive.create(root)
     binding = _binding(archive)
     binding.sync(_items(10), _turns(0, 8))
@@ -414,7 +459,10 @@ def test_the_index_is_marked_ready_and_rebuilt_when_another_build_left_it_unread
         db.execute("PRAGMA user_version = 0")
 
     assert archive_mod.resolve_local(root, CONNECTION, NATIVE) == {
-        "sid": archive.sid, "backend": "gpt", "iid": binding.instance.iid}
+        "sid": archive.sid,
+        "backend": "gpt",
+        "iid": binding.instance.iid,
+    }
     assert _user_version(root) == 1
     assert archive.source_events(NATIVE) == list(enumerate(archived))
     assert archive.locate(archived[-1])["file"].endswith("events.0002.jsonl")
@@ -446,7 +494,9 @@ def test_a_metered_roll_credits_every_volume(root: Path, small: None) -> None:
     binding.sync(items[:8], _turns(0))
     binding.sync(items, _turns(0, 8))
     volumes = archive_mod._volumes(archive.dir / "gpt" / binding.instance.iid)
-    expected = (archive.dir / "manifest.json").stat().st_size + sum(path.stat().st_size for path in volumes)
+    expected = (archive.dir / "manifest.json").stat().st_size + sum(
+        path.stat().st_size for path in volumes
+    )
 
     assert len(volumes) == 2 and meter.usage()["history"] == expected
     SessionArchive.open(root, archive.sid, meter=meter)
@@ -472,7 +522,8 @@ def test_lines_stream_with_their_byte_offsets(tmp_path: Path) -> None:
 
 
 def test_opening_a_session_marks_an_unmarked_index_without_a_lookup(
-        root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     archive = SessionArchive.create(root)
     _binding(archive).sync(_items(2), _turns(0))
     assert _user_version(root) == 1
@@ -485,12 +536,16 @@ def test_opening_a_session_marks_an_unmarked_index_without_a_lookup(
     with monkeypatch.context() as patch:
         patch.setattr(archive_mod, "_index_events", interrupted)
         SessionArchive.open(root, archive.sid)
-        assert _user_version(root) == 0, "a failed rebuild stays unmarked and does not block the open"
+        assert _user_version(root) == 0, (
+            "a failed rebuild stays unmarked and does not block the open"
+        )
     SessionArchive.open(root, archive.sid)
     assert _user_version(root) == 1
 
 
-def test_checkpoint_rolls_at_production_byte_limits(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_checkpoint_rolls_at_production_byte_limits(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     archive = SessionArchive.create(root)
     binding = _binding(archive)
     directory = archive.dir / "gpt" / binding.instance.iid
@@ -553,14 +608,18 @@ def test_seal_is_charged_at_the_hard_boundary(root: Path, monkeypatch: pytest.Mo
     archive.append_event(instance, record)
     archive.append_event(instance, record)
     volumes = archive_mod._volumes(directory)
-    assert len(volumes) == 3 and all(path.stat().st_size <= archive_mod.VOLUME_HARD for path in volumes)
+    assert len(volumes) == 3 and all(
+        path.stat().st_size <= archive_mod.VOLUME_HARD for path in volumes
+    )
     before = [path.read_bytes() for path in volumes]
     with pytest.raises(ArchiveError, match="volume limit"):
         archive.append_event(instance, {"text": "大" * archive_mod.VOLUME_HARD})
     assert [path.read_bytes() for path in archive_mod._volumes(directory)] == before
 
 
-@pytest.mark.parametrize("damage", [b"[]\n", b"not json\n", b'{"id":"other","seq":2}\n', b'{"partial"'])
+@pytest.mark.parametrize(
+    "damage", [b"[]\n", b"not json\n", b'{"id":"other","seq":2}\n', b'{"partial"']
+)
 def test_bad_records_gate_only_the_damaged_instance(root: Path, damage: bytes) -> None:
     first = SessionArchive.create(root)
     instance = first.enter("gpt", CONNECTION, NATIVE)
@@ -583,8 +642,10 @@ def test_transient_manifest_io_does_not_mark_the_root_index_ready(root: Path, mo
     _binding(archive).sync(_items(2), [])
     with io.Index(root / io.INDEX_NAME).write() as db:
         db.execute("PRAGMA user_version = 0")
+
     def interrupted(_path):
         raise PermissionError("temporary read failure")
+
     with monkeypatch.context() as patch:
         patch.setattr(io, "read_json", interrupted)
         with pytest.raises(archive_mod.ArchiveUnavailable):

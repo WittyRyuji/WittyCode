@@ -1,4 +1,5 @@
 """Bounded Office preview inputs, including ZIP metadata that cannot be trusted by the browser."""
+
 from __future__ import annotations
 
 import base64
@@ -15,17 +16,36 @@ from desktop.app_core import AppError
 
 def write_package(path, parts=None):
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>')
-        archive.writestr("_rels/.rels", (parts or {}).get("_rels/.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>'))
+        archive.writestr(
+            "[Content_Types].xml",
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>',
+        )
+        archive.writestr(
+            "_rels/.rels",
+            (parts or {}).get(
+                "_rels/.rels",
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>',
+            ),
+        )
         for name, value in (parts or {}).items():
             if name != "_rels/.rels":
                 archive.writestr(name, value)
 
 
-@pytest.mark.parametrize(("suffix", "kind"), [
-    ("DOCX", "word"), ("docm", "word"), ("dotx", "word"), ("XLSX", "sheet"), ("xlsm", "sheet"), ("xls", "sheet"),
-    ("PPTX", "slides"), ("pptm", "slides"), ("ppsx", "slides"),
-])
+@pytest.mark.parametrize(
+    ("suffix", "kind"),
+    [
+        ("DOCX", "word"),
+        ("docm", "word"),
+        ("dotx", "word"),
+        ("XLSX", "sheet"),
+        ("xlsm", "sheet"),
+        ("xls", "sheet"),
+        ("PPTX", "slides"),
+        ("pptm", "slides"),
+        ("ppsx", "slides"),
+    ],
+)
 def test_office_suffix(tmp_path, suffix, kind):
     path = tmp_path / f"sample.{suffix}"
     path.touch()
@@ -48,7 +68,9 @@ def test_office_cap_and_invalid_zip(tmp_path, monkeypatch):
         files.office_data_url(path, "word")
 
 
-@pytest.mark.parametrize(("limit", "value"), [("OFFICE_ZIP_ENTRIES", 3), ("OFFICE_ZIP_BYTES", 2048)])
+@pytest.mark.parametrize(
+    ("limit", "value"), [("OFFICE_ZIP_ENTRIES", 3), ("OFFICE_ZIP_BYTES", 2048)]
+)
 def test_reject_declared_archive_bombs(tmp_path, monkeypatch, limit, value):
     path = tmp_path / "bomb.docm"
     write_package(path, {"word/document.xml": "x" * 4096, "word/a.xml": "x"})
@@ -81,12 +103,22 @@ def test_office_bridge_payloads_and_clear_errors(tmp_path):
         core, cid, platform = await conversation(tmp_path)
         project = tmp_path / "proj"
         try:
-            for suffix, kind, mime in (("docx", "word", "wordprocessingml.document"), ("xlsx", "sheet", "spreadsheetml.sheet"), ("pptx", "slides", "presentationml.presentation")):
+            for suffix, kind, mime in (
+                ("docx", "word", "wordprocessingml.document"),
+                ("xlsx", "sheet", "spreadsheetml.sheet"),
+                ("pptx", "slides", "presentationml.presentation"),
+            ):
                 path = project / f"note.{suffix}"
                 write_package(path)
                 request = {"id": cid, "path": path.name}
                 shown = await core.call("files.read", request)
-                assert (shown["kind"], shown["name"], shown["size"], shown["text"], shown["pages"]) == (kind, path.name, path.stat().st_size, "", [])
+                assert (
+                    shown["kind"],
+                    shown["name"],
+                    shown["size"],
+                    shown["text"],
+                    shown["pages"],
+                ) == (kind, path.name, path.stat().st_size, "", [])
                 url = (await core.call("files.page", {**request, "page": 0, "width": 0}))["url"]
                 header, data = url.split(",", 1)
                 assert header == f"data:application/vnd.openxmlformats-officedocument.{mime};base64"
@@ -99,11 +131,16 @@ def test_office_bridge_payloads_and_clear_errors(tmp_path):
             (project / "old.ppt").write_bytes(b"legacy")
             (project / "bad.xlsx").write_bytes(b"bad")
             assert files.preview_kind(project / "folder.docx") is None
-            for name, reason in [("folder.docx", "这是文件夹"), ("old.DOC", "另存为 .docx"), ("old.ppt", "另存为 .pptx")]:
+            for name, reason in [
+                ("folder.docx", "这是文件夹"),
+                ("old.DOC", "另存为 .docx"),
+                ("old.ppt", "另存为 .pptx"),
+            ]:
                 with pytest.raises(AppError, match=reason):
                     await core.call("files.read", {"id": cid, "path": name})
             with pytest.raises(AppError, match="不是有效的 Office"):
                 await core.call("files.page", {"id": cid, "path": "bad.xlsx"})
         finally:
             await core.shutdown()
+
     run(scenario())

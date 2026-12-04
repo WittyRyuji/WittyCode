@@ -1,4 +1,5 @@
 """The Factory title must not outlive the credentials that opened its seat."""
+
 from __future__ import annotations
 
 import asyncio
@@ -17,12 +18,21 @@ def test_factory_title_discards_result_if_credential_changes(monkeypatch, change
         model = "factory:demo"
         factory = SimpleNamespace(settings=SimpleNamespace(factory_path="demo-factory.exe"))
         saved = SimpleNamespace(origin={}, title="Before request", requests=[], fusion={})
-        fusion = SimpleNamespace(registry=SimpleNamespace(policy=SimpleNamespace(max_tokens=0)), check_budget=lambda _: None)
+        fusion = SimpleNamespace(
+            registry=SimpleNamespace(policy=SimpleNamespace(max_tokens=0)),
+            check_budget=lambda _: None,
+        )
         writes, notices = [], []
         controller = SimpleNamespace(
-            manager=SimpleNamespace(factory=factory, shape=Shape()), model=model, saved=saved,
-            _close_requested=False, _fusion=fusion, _paused_fusion=None, history_ready=True,
-            _summary_effort=lambda: None, _save_now=lambda **_: writes.append(saved.title) or True,
+            manager=SimpleNamespace(factory=factory, shape=Shape()),
+            model=model,
+            saved=saved,
+            _close_requested=False,
+            _fusion=fusion,
+            _paused_fusion=None,
+            history_ready=True,
+            _summary_effort=lambda: None,
+            _save_now=lambda **_: writes.append(saved.title) or True,
             _notify=notices.append,
         )
         initial = "fixture-" + "first"
@@ -51,7 +61,10 @@ def test_factory_title_discards_result_if_credential_changes(monkeypatch, change
 
         monkeypatch.setattr(title, "seat_stream", channel)
         expected = "库存核对" if change == "same" else None
-        assert await title.generate(controller, "Check inventory.", model, accepted, lambda: True) == expected
+        assert (
+            await title.generate(controller, "Check inventory.", model, accepted, lambda: True)
+            == expected
+        )
         assert writes == ["Before request", expected or "Before request"]
         assert notices == (["fusion_title"] if expected else [])
         assert saved.origin == {title.ATTEMPT: "attempted"}

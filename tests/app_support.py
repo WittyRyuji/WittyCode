@@ -104,7 +104,16 @@ class FakePlatform:
         if Path(path).name.startswith("broken"):
             raise FileProblem("这个视频无法解码：用默认程序打开。")
         self.video_publish = publish
-        return {"duration": 21000, "width": 640, "height": 480, "videoCodec": "H264", "audioCodec": "AAC", "hasAudio": True, "seekable": True, "frame": "data:image/jpeg;base64,FRAME"}
+        return {
+            "duration": 21000,
+            "width": 640,
+            "height": 480,
+            "videoCodec": "H264",
+            "audioCodec": "AAC",
+            "hasAudio": True,
+            "seekable": True,
+            "frame": "data:image/jpeg;base64,FRAME",
+        }
 
     def video_control(self, action: str, params: dict[str, Any]) -> None:
         self.video_controls.append((action, params))
@@ -116,6 +125,7 @@ class FakePlatform:
     def converted_picture(self, path: str) -> str:
         self.calls.append(f"picture:{Path(path).name}")
         return "data:image/png;base64,CONVERTED"
+
 
 class Events:
     def __init__(self) -> None:
@@ -182,7 +192,12 @@ def make_core(
     # (``think_chinese`` off: its sentence would ride along with every message these tests compare word for word; the tests
     # of the language turn it on themselves)
     if settings is None:
-        settings = AppSettings(max_open_sessions=max_open, default_model=MODEL if plan else "", reasoning_effort="medium", think_chinese=False)
+        settings = AppSettings(
+            max_open_sessions=max_open,
+            default_model=MODEL if plan else "",
+            reasoning_effort="medium",
+            think_chinese=False,
+        )
     if projects:
         (tmp_path / "proj").mkdir(exist_ok=True)
         Workspace(settings).register(tmp_path / "proj")
@@ -200,7 +215,16 @@ def make_core(
         settings.factory_enabled = True
         factory_engine.settings = settings
     core = AppCore(
-        settings, platform, factory=factory_engine, devin=devin_engine, chatgpt=engine, providers=providers, persist=False, emit=events, cache=cache, memory=memory
+        settings,
+        platform,
+        factory=factory_engine,
+        devin=devin_engine,
+        chatgpt=engine,
+        providers=providers,
+        persist=False,
+        emit=events,
+        cache=cache,
+        memory=memory,
     )
     shutdown = core.shutdown
 
@@ -214,7 +238,15 @@ def make_core(
     return core, service, events, platform, engine
 
 
-def save_conversation(engine: Any, project: Path, session_id: str, title: str, *, minutes_ago: float = 5, model: str = "gpt-6.1-sol") -> str:
+def save_conversation(
+    engine: Any,
+    project: Path,
+    session_id: str,
+    title: str,
+    *,
+    minutes_ago: float = 5,
+    model: str = "gpt-6.1-sol",
+) -> str:
     """A conversation of the own loop saved ``minutes_ago`` (one question, one answer), as the engine lists it; returns its
     sidebar row id."""
     import time
@@ -223,17 +255,35 @@ def save_conversation(engine: Any, project: Path, session_id: str, title: str, *
 
     stamp = time.time() - minutes_ago * 60
     items = [
-        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": f"about {title}"}]},
-        {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": f"{title}: done."}]},
+        {
+            "type": "message",
+            "role": "user",
+            "content": [{"type": "input_text", "text": f"about {title}"}],
+        },
+        {
+            "type": "message",
+            "role": "assistant",
+            "content": [{"type": "output_text", "text": f"{title}: done."}],
+        },
     ]
     engine.sessions.save(
-        SavedSession(id=session_id, project=normalize_folder(project), title=title, model=model, created_at=stamp, modified_at=stamp,
-                     items=items, turns=[SavedTurn(start=0, at=stamp, finished=stamp)])
+        SavedSession(
+            id=session_id,
+            project=normalize_folder(project),
+            title=title,
+            model=model,
+            created_at=stamp,
+            modified_at=stamp,
+            items=items,
+            turns=[SavedTurn(start=0, at=stamp, finished=stamp)],
+        )
     )
     return "cg:" + session_id
 
 
-async def ready_core(tmp_path: Path, **options: Any) -> tuple[AppCore, Plan, Events, FakePlatform, Any]:
+async def ready_core(
+    tmp_path: Path, **options: Any
+) -> tuple[AppCore, Plan, Events, FakePlatform, Any]:
     """A core after ``app.init`` with the model list loaded."""
     core, service, events, platform, engine = make_core(tmp_path, **options)
     await core.call("app.init")

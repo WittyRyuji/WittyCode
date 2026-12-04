@@ -73,9 +73,28 @@ def test_index_rejects_non_integers_and_out_of_range():
 
 
 def test_score_rejects_non_finite_bool_and_out_of_range():
-    bad_scores = (float("nan"), float("inf"), -float("inf"), Decimal("NaN"), Decimal("Infinity"),
-                  True, False, None, "abc", "", "nan", b"0.5",
-                  -1, 2, Fraction(3, 2), Fraction(-1, 10**9), -0.5, 1.5, "-0.1", "1.1")
+    bad_scores = (
+        float("nan"),
+        float("inf"),
+        -float("inf"),
+        Decimal("NaN"),
+        Decimal("Infinity"),
+        True,
+        False,
+        None,
+        "abc",
+        "",
+        "nan",
+        b"0.5",
+        -1,
+        2,
+        Fraction(3, 2),
+        Fraction(-1, 10**9),
+        -0.5,
+        1.5,
+        "-0.1",
+        "1.1",
+    )
     for bad in bad_scores:
         with pytest.raises(ValueError):
             tier(50, bad)
@@ -83,8 +102,17 @@ def test_score_rejects_non_finite_bool_and_out_of_range():
 
 def test_score_rejects_resource_exhausting_extremes():
     # Wild exponents or mantissas must not build giant Fractions: refused before any big-int work.
-    for bad in ("1e-1000000", "1e1000000", "0." + "0" * 60 + "1", "0." + "1" * 40,
-                Decimal("1e-5000"), Decimal("1e5000"), Fraction(1, 10**200), Fraction(10**200, 1) - 1, 5e-324):
+    for bad in (
+        "1e-1000000",
+        "1e1000000",
+        "0." + "0" * 60 + "1",
+        "0." + "1" * 40,
+        Decimal("1e-5000"),
+        Decimal("1e5000"),
+        Fraction(1, 10**200),
+        Fraction(10**200, 1) - 1,
+        5e-324,
+    ):
         with pytest.raises(ValueError):
             tier(50, bad)
     # Thirty significant digits and a thirty-shift exponent remain exact decimal scores.

@@ -12,7 +12,13 @@ from typing import Any
 from desktop.core.prompt.attachment import Attachment, Thumbnail, image_size
 from desktop.core.diffs import FileDiff
 from desktop.core.prompts import ActionView, QuestionView
-from desktop.core.toolinfo import Category, clip, normalize_newlines, parse_todos, questionnaire_questions
+from desktop.core.toolinfo import (
+    Category,
+    clip,
+    normalize_newlines,
+    parse_todos,
+    questionnaire_questions,
+)
 from desktop.core.transcript import (
     ActivityBlock,
     ErrorBlock,
@@ -39,11 +45,18 @@ META_VALUE_LIMIT = 400
 
 
 def attachment_json(item: Attachment, thumbnail: Thumbnailer | None = None) -> dict[str, Any]:
-    data: dict[str, Any] = {"id": item.id, "kind": item.kind, "name": item.name, "size": item.size or 0}
+    data: dict[str, Any] = {
+        "id": item.id,
+        "kind": item.kind,
+        "name": item.name,
+        "size": item.size or 0,
+    }
     if item.note:
         data["note"] = item.note
     if item.kind == "image":
-        size = image_size(item.data)  # the full picture's pixels; the thumbnail below is much smaller
+        size = image_size(
+            item.data
+        )  # the full picture's pixels; the thumbnail below is much smaller
         if size is not None:
             data["width"], data["height"] = size
         if thumbnail is not None:
@@ -114,7 +127,9 @@ def tool_json(item: ToolItem) -> dict[str, Any]:
     elif item.category is Category.ASK:
         questionnaire = item.input.get("questionnaire")
         questions = questionnaire_questions(questionnaire) if isinstance(questionnaire, str) else []
-        out["meta"] = {f"问题 {number}": question for number, question in enumerate(questions, 1)} or _meta(item)
+        out["meta"] = {
+            f"问题 {number}": question for number, question in enumerate(questions, 1)
+        } or _meta(item)
     elif not item.diffs:
         out["meta"] = _meta(item)
     if item.diffs:
@@ -160,12 +175,25 @@ def block_json(block: Any, thumbnail: Thumbnailer | None = None) -> dict[str, An
             out["handoff"] = {"carried": block.handoff[0], "truncated": block.handoff[1]}
         return out
     if isinstance(block, TextBlockView):
-        return {"kind": "text", "id": block.id, "markdown": block.text, "streaming": block.streaming}
+        return {
+            "kind": "text",
+            "id": block.id,
+            "markdown": block.text,
+            "streaming": block.streaming,
+        }
     if isinstance(block, ActivityBlock):
-        entries = [thinking_json(e) if isinstance(e, ThinkingEntry) else tool_json(e) for e in block.entries]
+        entries = [
+            thinking_json(e) if isinstance(e, ThinkingEntry) else tool_json(e)
+            for e in block.entries
+        ]
         return {"kind": "activity", "id": block.id, "entries": entries}
     if isinstance(block, QABlock):
-        return {"kind": "qa", "id": block.id, "pairs": [list(pair) for pair in block.pairs], "cancelled": block.cancelled}
+        return {
+            "kind": "qa",
+            "id": block.id,
+            "pairs": [list(pair) for pair in block.pairs],
+            "cancelled": block.cancelled,
+        }
     if isinstance(block, ErrorBlock):
         return {
             "kind": "error",
@@ -208,7 +236,12 @@ def _action_json(action: ActionView) -> dict[str, Any]:
 
 
 def _question_json(view: QuestionView) -> dict[str, Any]:
-    return {"topic": view.topic, "question": view.question, "options": list(view.options), "multiSelect": view.multi_select}
+    return {
+        "topic": view.topic,
+        "question": view.question,
+        "options": list(view.options),
+        "multiSelect": view.multi_select,
+    }
 
 
 def prompt_json(prompt: Prompt) -> dict[str, Any]:
@@ -219,13 +252,20 @@ def prompt_json(prompt: Prompt) -> dict[str, Any]:
             "id": prompt.id,
             "status": status,
             "actions": [_action_json(action) for action in prompt.actions],
-            "options": [{"value": o.value, "label": o.label, "tone": o.tone} for o in prompt.options],
+            "options": [
+                {"value": o.value, "label": o.label, "tone": o.tone} for o in prompt.options
+            ],
         }
         if prompt.selected:
             out["selected"] = prompt.selected
         return out
     assert isinstance(prompt, QuestionPrompt)
-    out = {"kind": "question", "id": prompt.id, "status": status, "questions": [_question_json(q) for q in prompt.questions]}
+    out = {
+        "kind": "question",
+        "id": prompt.id,
+        "status": status,
+        "questions": [_question_json(q) for q in prompt.questions],
+    }
     if prompt.who:
         out["who"] = prompt.who
     if prompt.options_only:
@@ -246,14 +286,24 @@ def turn_json(turn: Turn, thumbnail: Thumbnailer | None = None) -> dict[str, Any
         "id": turn.id,
         "status": _TURN_STATUS[turn.status],
         "blocks": [block_json(block, thumbnail) for block in turn.blocks],
-        "prompts": [prompt_json(prompt) for prompt in (*turn.prompts, *turn.recovery_prompts) if prompt.status is PromptStatus.PENDING],
+        "prompts": [
+            prompt_json(prompt)
+            for prompt in (*turn.prompts, *turn.recovery_prompts)
+            if prompt.status is PromptStatus.PENDING
+        ],
     }
     if turn.fusion_outcome:
         out["fusionOutcome"] = turn.fusion_outcome
     if turn.fusion_opening or turn.fusion_dispatches:
-        out["fusionFeedback"] = {"opening": turn.fusion_opening, "dispatches": list(turn.fusion_dispatches)}
+        out["fusionFeedback"] = {
+            "opening": turn.fusion_opening,
+            "dispatches": list(turn.fusion_dispatches),
+        }
     if turn.plan is not None:
-        out["plan"] = {"id": turn.plan.id, "steps": [{"text": step.text, "state": step.status} for step in turn.plan.steps]}
+        out["plan"] = {
+            "id": turn.plan.id,
+            "steps": [{"text": step.text, "state": step.status} for step in turn.plan.steps],
+        }
     if turn.duration is not None:
         out["seconds"] = round(turn.duration, 1)
     steps = turn.stats().steps
@@ -269,7 +319,9 @@ def usage_json(usage: Any) -> dict[str, Any] | None:
 
     def count(name: str) -> int | None:
         value = getattr(usage, name, None)
-        return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+        return (
+            int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+        )
 
     return {
         "input": count("input_tokens") or 0,

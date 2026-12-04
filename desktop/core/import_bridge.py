@@ -64,7 +64,11 @@ class ImportBridge:
         *,
         make_sources: Callable[[], Sequence[Source]] = sources,
         row: Callable[[str], str] = lambda native: native,
-        defaults: Callable[[], Mapping[str, str]] = lambda: {"model": "", "reasoning": "", "autonomy": ""},
+        defaults: Callable[[], Mapping[str, str]] = lambda: {
+            "model": "",
+            "reasoning": "",
+            "autonomy": "",
+        },
     ) -> None:
         self.store = store
         self.sessions = sessions
@@ -101,7 +105,13 @@ class ImportBridge:
     def scan(self, params: Mapping[str, Any]) -> dict[str, Any]:
         out = []
         for source in self.make_sources():
-            entry: dict[str, Any] = {"app": source.app, "label": source.label, "available": False, "memories": 0, "sessions": 0}
+            entry: dict[str, Any] = {
+                "app": source.app,
+                "label": source.label,
+                "available": False,
+                "memories": 0,
+                "sessions": 0,
+            }
             entry["available"] = available = self._available(source)
             if available:
                 entry["memories"] = len(self._read(lambda s: s.memories(), source))
@@ -119,12 +129,19 @@ class ImportBridge:
                 found.extend(self._read(lambda s: s.memories(), source))
         return found
 
-    def _planned(self, candidates: Sequence[MemoryCandidate], existing: Sequence[Any]) -> tuple[dict[str, MemoryCandidate], set[str]]:
+    def _planned(
+        self, candidates: Sequence[MemoryCandidate], existing: Sequence[Any]
+    ) -> tuple[dict[str, MemoryCandidate], set[str]]:
         """The candidates as the memory will take them: the names ``tidy`` gives (one text once, no title the memory would
         refuse), and the digests of those it already holds."""
         have = {text_digest(entry.text) for entry in existing}
         fresh = [candidate for candidate in candidates if candidate.digest not in have]
-        planned = {candidate.key: candidate for candidate in tidy(fresh, [(entry.scope, entry.project, entry.title) for entry in existing])}
+        planned = {
+            candidate.key: candidate
+            for candidate in tidy(
+                fresh, [(entry.scope, entry.project, entry.title) for entry in existing]
+            )
+        }
         return planned, have
 
     def memories(self, params: Mapping[str, Any]) -> dict[str, Any]:
@@ -134,7 +151,9 @@ class ImportBridge:
         seen: set[str] = set()
         for candidate in candidates:
             if candidate.digest in have:
-                if candidate.digest not in seen:  # (the memory holds this text once, however many files say it)
+                if (
+                    candidate.digest not in seen
+                ):  # (the memory holds this text once, however many files say it)
                     seen.add(candidate.digest)
                     items.append(self._memory_json(candidate, True))
                 continue
@@ -181,7 +200,8 @@ class ImportBridge:
             "started": _ms(info.started),
             "updated": _ms(info.updated),
             "messages": info.messages,
-            "imported": self.sessions is not None and self.sessions.load(saved_id(info.key)) is not None,
+            "imported": self.sessions is not None
+            and self.sessions.load(saved_id(info.key)) is not None,
         }
 
     # ------------------------------------------------------------------ the import itself
@@ -199,7 +219,9 @@ class ImportBridge:
             self._import_sessions(wanted, sessions, skipped, projects)
         return {"notes": notes, "sessions": sessions, "skipped": skipped, "projects": projects}
 
-    def _import_memories(self, wanted: Sequence[str], notes: list[dict[str, Any]], skipped: list[dict[str, str]]) -> None:
+    def _import_memories(
+        self, wanted: Sequence[str], notes: list[dict[str, Any]], skipped: list[dict[str, str]]
+    ) -> None:
         existing = self._existing()
         found: dict[str, MemoryCandidate] = {}
         for source in self.make_sources():
@@ -214,15 +236,28 @@ class ImportBridge:
                 skipped.append({"key": key, "title": "", "reason": "来源文件变了，找不到这条了。"})
                 continue
             if candidate.digest in have:
-                skipped.append({"key": key, "title": candidate.title, "reason": "记忆里已经有同样的内容了。"})
+                skipped.append(
+                    {"key": key, "title": candidate.title, "reason": "记忆里已经有同样的内容了。"}
+                )
                 continue
             kept = planned.get(key)
             if kept is None:
-                skipped.append({"key": key, "title": candidate.title, "reason": "和这次要导入的另一条内容相同。"})
+                skipped.append(
+                    {
+                        "key": key,
+                        "title": candidate.title,
+                        "reason": "和这次要导入的另一条内容相同。",
+                    }
+                )
                 continue
             try:
                 entry = self.store.create(
-                    title=kept.title, text=kept.text, scope=kept.scope, project=kept.project, kind=kept.kind, tags=kept.tags,
+                    title=kept.title,
+                    text=kept.text,
+                    scope=kept.scope,
+                    project=kept.project,
+                    kind=kept.kind,
+                    tags=kept.tags,
                     by=agent(kept.app),
                 )
             except MemoryRejected as rejected:
@@ -230,17 +265,33 @@ class ImportBridge:
                 continue
             except OSError:
                 log.warning("could not write an imported note", exc_info=True)
-                skipped.append({"key": key, "title": candidate.title, "reason": "记忆正被别的程序写入，请稍后再试。"})
+                skipped.append(
+                    {
+                        "key": key,
+                        "title": candidate.title,
+                        "reason": "记忆正被别的程序写入，请稍后再试。",
+                    }
+                )
                 continue
             have.add(kept.digest)
             notes.append({"key": key, "id": entry.id, "title": entry.title})
 
     def _import_sessions(
-        self, wanted: Sequence[str], saved: list[dict[str, Any]], skipped: list[dict[str, str]], projects: list[str]
+        self,
+        wanted: Sequence[str],
+        saved: list[dict[str, Any]],
+        skipped: list[dict[str, str]],
+        projects: list[str],
     ) -> None:
         if self.sessions is None:
             for key in wanted:
-                skipped.append({"key": key, "title": "", "reason": "这个版本里没有 ChatGPT Plan 引擎，会话没地方放。"})
+                skipped.append(
+                    {
+                        "key": key,
+                        "title": "",
+                        "reason": "这个版本里没有 ChatGPT Plan 引擎，会话没地方放。",
+                    }
+                )
             return
         found: dict[str, tuple[Source, SessionInfo]] = {}
         for source in self.make_sources():
@@ -248,15 +299,25 @@ class ImportBridge:
                 continue
             for info in self._read(lambda s: s.sessions(), source):
                 found.setdefault(info.key, (source, info))
-        settings = {key: str(self.defaults().get(key) or "") for key in ("model", "reasoning", "autonomy")}
+        settings = {
+            key: str(self.defaults().get(key) or "") for key in ("model", "reasoning", "autonomy")
+        }
         for key in wanted:
             pair = found.get(key)
             if pair is None:
-                skipped.append({"key": key, "title": "", "reason": "来源文件变了，找不到这个会话了。"})
+                skipped.append(
+                    {"key": key, "title": "", "reason": "来源文件变了，找不到这个会话了。"}
+                )
                 continue
             source, info = pair
             if not info.project:
-                skipped.append({"key": key, "title": info.title, "reason": "不知道它在哪个项目里，导入后侧栏没有地方放它。"})
+                skipped.append(
+                    {
+                        "key": key,
+                        "title": info.title,
+                        "reason": "不知道它在哪个项目里，导入后侧栏没有地方放它。",
+                    }
+                )
                 continue
             try:
                 messages = source.read(info)
@@ -268,9 +329,22 @@ class ImportBridge:
                 self.sessions.save(conversation)
             except (OSError, ValueError):
                 log.warning("could not save an imported conversation", exc_info=True)
-                skipped.append({"key": key, "title": info.title, "reason": "没能写进 ChatGPT Plan 的存档，请稍后再试。"})
+                skipped.append(
+                    {
+                        "key": key,
+                        "title": info.title,
+                        "reason": "没能写进 ChatGPT Plan 的存档，请稍后再试。",
+                    }
+                )
                 continue
-            saved.append({"key": key, "id": conversation.id, "title": conversation.title, "row": self.row(conversation.id)})
+            saved.append(
+                {
+                    "key": key,
+                    "id": conversation.id,
+                    "title": conversation.title,
+                    "row": self.row(conversation.id),
+                }
+            )
             if conversation.project not in projects:
                 projects.append(conversation.project)
 

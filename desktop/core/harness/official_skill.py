@@ -32,7 +32,9 @@ def body() -> str:
     from desktop.core.harness import skills
 
     text = skills._read(FILE)
-    return skills.split_front_matter(text)[1].strip()[: skills.BODY_LIMIT] if text is not None else ""
+    return (
+        skills.split_front_matter(text)[1].strip()[: skills.BODY_LIMIT] if text is not None else ""
+    )
 
 
 def context() -> PromptContext | None:

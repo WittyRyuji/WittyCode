@@ -24,8 +24,20 @@ from tests.ui_support import wait_for
 _ROOT = Path(__file__).resolve().parents[1]
 _T = TypeVar("_T")
 _OWNED_WINDOWS: ContextVar[list[Rig] | None] = ContextVar("owned_windows", default=None)
-_KEYS = {"Backspace": 8, "Tab": 9, "Enter": 13, "Escape": 27, " ": 32, "End": 35,
-         "Home": 36, "ArrowLeft": 37, "ArrowUp": 38, "ArrowRight": 39, "ArrowDown": 40, ",": 188}
+_KEYS = {
+    "Backspace": 8,
+    "Tab": 9,
+    "Enter": 13,
+    "Escape": 27,
+    " ": 32,
+    "End": 35,
+    "Home": 36,
+    "ArrowLeft": 37,
+    "ArrowUp": 38,
+    "ArrowRight": 39,
+    "ArrowDown": 40,
+    ",": 188,
+}
 
 
 def run(coroutine: Coroutine[Any, Any, _T], timeout: float = 75.0) -> _T:
@@ -59,8 +71,16 @@ class _Output:
 class Rig:
     """One real renderer and one production service protocol with synthetic domain inputs."""
 
-    def __init__(self, process: subprocess.Popen[bytes], channel: tuple[asyncio.StreamReader, asyncio.StreamWriter],
-                 core: AppCore, plan: Plan, project: Path, engine: Any, log: Path) -> None:
+    def __init__(
+        self,
+        process: subprocess.Popen[bytes],
+        channel: tuple[asyncio.StreamReader, asyncio.StreamWriter],
+        core: AppCore,
+        plan: Plan,
+        project: Path,
+        engine: Any,
+        log: Path,
+    ) -> None:
         self.core, self.plan, self.project, self.engine = core, plan, project, engine
         source, self._writer = channel
         self._process, self._input, self._log = process, _Output(self._writer), log
@@ -103,16 +123,21 @@ class Rig:
 
                 for pending in self._pending.values():
                     if not pending.done():
-                        pending.set_exception(RuntimeError(
-                            f"Electron test pipe closed (exit {self._process.poll()}): {diagnostic}"
-                        ))
+                        pending.set_exception(
+                            RuntimeError(
+                                f"Electron test pipe closed (exit {self._process.poll()}): {diagnostic}"
+                            )
+                        )
 
     async def _serve(self, service: Service) -> None:
         try:
+
             async def dispatch(method: str, params: dict[str, Any]) -> Any:
                 return await self.core.call(method, params)
 
-            await service.serve_frames(self._incoming.get, self.platform.with_media_reads(dispatch), error_text)
+            await service.serve_frames(
+                self._incoming.get, self.platform.with_media_reads(dispatch), error_text
+            )
         finally:
             try:
                 await self.core.shutdown()
@@ -125,7 +150,9 @@ class Rig:
         number = self._request
         pending = self._pending[number] = asyncio.get_running_loop().create_future()
         try:
-            write_frame(self._input, {"kind": "rigCall", "id": number, "method": method, "params": params})
+            write_frame(
+                self._input, {"kind": "rigCall", "id": number, "method": method, "params": params}
+            )
             await self._writer.drain()
             return await asyncio.wait_for(pending, 25)
         finally:
@@ -138,10 +165,14 @@ class Rig:
         return await self.js(f"document.querySelectorAll({json.dumps(selector)}).length")
 
     async def text(self, selector: str, index: int = 0) -> str:
-        return await self.js(f"document.querySelectorAll({json.dumps(selector)})[{index}]?.textContent ?? ''")
+        return await self.js(
+            f"document.querySelectorAll({json.dumps(selector)})[{index}]?.textContent ?? ''"
+        )
 
     async def texts(self, selector: str) -> list[str]:
-        return await self.js(f"Array.from(document.querySelectorAll({json.dumps(selector)}), e => e.textContent.trim())")
+        return await self.js(
+            f"Array.from(document.querySelectorAll({json.dumps(selector)}), e => e.textContent.trim())"
+        )
 
     async def exists(self, selector: str) -> bool:
         return await self.count(selector) > 0
@@ -159,7 +190,9 @@ class Rig:
 
         await wait_for(ready, timeout, f"{needle!r} in {selector}")
 
-    async def center(self, selector: str, index: int = 0, *, scroll: bool = True) -> tuple[float, float]:
+    async def center(
+        self, selector: str, index: int = 0, *, scroll: bool = True
+    ) -> tuple[float, float]:
         point = await self.js(f"""(() => {{
             const e = document.querySelectorAll({json.dumps(selector)})[{index}];
             if (!e) return null;
@@ -169,16 +202,40 @@ class Rig:
         assert point is not None, f"nothing to click: {selector}[{index}]"
         return point[0], point[1]
 
-    async def mouse(self, kind: str, point: tuple[float, float], *, button: str = "none",
-                    buttons: int = 0, modifiers: int = 0, clicks: int = 0) -> None:
-        await self._call("Input.dispatchMouseEvent", type=kind, x=point[0], y=point[1], button=button,
-                         buttons=buttons, modifiers=modifiers, clickCount=clicks)
+    async def mouse(
+        self,
+        kind: str,
+        point: tuple[float, float],
+        *,
+        button: str = "none",
+        buttons: int = 0,
+        modifiers: int = 0,
+        clicks: int = 0,
+    ) -> None:
+        await self._call(
+            "Input.dispatchMouseEvent",
+            type=kind,
+            x=point[0],
+            y=point[1],
+            button=button,
+            buttons=buttons,
+            modifiers=modifiers,
+            clickCount=clicks,
+        )
 
     async def wheel(self, point: tuple[float, float], delta: int) -> None:
-        await self._call("Input.dispatchMouseEvent", type="mouseWheel", x=point[0], y=point[1],
-                         deltaX=0, deltaY=delta)
+        await self._call(
+            "Input.dispatchMouseEvent",
+            type="mouseWheel",
+            x=point[0],
+            y=point[1],
+            deltaX=0,
+            deltaY=delta,
+        )
 
-    async def click(self, selector: str, index: int = 0, *, right: bool = False, ctrl: bool = False) -> None:
+    async def click(
+        self, selector: str, index: int = 0, *, right: bool = False, ctrl: bool = False
+    ) -> None:
         point = await self.center(selector, index)
         button, buttons = ("right", 2) if right else ("left", 1)
         modifiers = 2 if ctrl else 0
@@ -188,12 +245,16 @@ class Rig:
             if all(abs(a - b) < 0.1 for a, b in zip(point, next_point, strict=True)):
                 break
             point = next_point
-        await self.mouse("mousePressed", point, button=button, buttons=buttons, modifiers=modifiers, clicks=1)
+        await self.mouse(
+            "mousePressed", point, button=button, buttons=buttons, modifiers=modifiers, clicks=1
+        )
         await self.mouse("mouseReleased", point, button=button, modifiers=modifiers, clicks=1)
 
     async def click_text(self, selector: str, needle: str) -> None:
-        index = await self.js(f"Array.from(document.querySelectorAll({json.dumps(selector)}))"
-                              f".findIndex(e => e.textContent.includes({json.dumps(needle)}))")
+        index = await self.js(
+            f"Array.from(document.querySelectorAll({json.dumps(selector)}))"
+            f".findIndex(e => e.textContent.includes({json.dumps(needle)}))"
+        )
         assert index >= 0, f"no {selector} containing {needle!r}"
         await self.click(selector, index)
 
@@ -202,11 +263,24 @@ class Rig:
 
     async def press(self, key: str, *, modifiers: int = 0) -> None:
         virtual = _KEYS.get(key, ord(key.upper()) if len(key) == 1 else 0)
-        code = key if len(key) != 1 else f"Key{key.upper()}" if key.isalpha() else {" ": "Space", ",": "Comma"}.get(key, "")
-        params = {"key": key, "code": code, "windowsVirtualKeyCode": virtual, "modifiers": modifiers}
+        code = (
+            key
+            if len(key) != 1
+            else f"Key{key.upper()}"
+            if key.isalpha()
+            else {" ": "Space", ",": "Comma"}.get(key, "")
+        )
+        params = {
+            "key": key,
+            "code": code,
+            "windowsVirtualKeyCode": virtual,
+            "modifiers": modifiers,
+        }
         if key == "Enter" and not modifiers & 7:
             # Buttons need Chromium's keypress/default action, not just a raw keydown.
-            await self._call("Input.dispatchKeyEvent", type="keyDown", text="\r", unmodifiedText="\r", **params)
+            await self._call(
+                "Input.dispatchKeyEvent", type="keyDown", text="\r", unmodifiedText="\r", **params
+            )
         else:
             await self._call("Input.dispatchKeyEvent", type="rawKeyDown", **params)
         await self._call("Input.dispatchKeyEvent", type="keyUp", **params)
@@ -259,12 +333,17 @@ class Rig:
         # DIP-to-device-pixel rounding can move a frameless Windows content edge by two pixels.
         try:
             await wait_for(
-                lambda: self.js(f"Math.abs(innerWidth - {width}) <= 2 && Math.abs(innerHeight - {height}) <= 2"),
-                5, "window resized to the requested content bounds",
+                lambda: self.js(
+                    f"Math.abs(innerWidth - {width}) <= 2 && Math.abs(innerHeight - {height}) <= 2"
+                ),
+                5,
+                "window resized to the requested content bounds",
             )
         except AssertionError as error:
             viewport = await self.js("[innerWidth, innerHeight, devicePixelRatio]")
-            raise AssertionError(f"resize to {(width, height)} yielded {viewport}, {await self.window_state()}") from error
+            raise AssertionError(
+                f"resize to {(width, height)} yielded {viewport}, {await self.window_state()}"
+            ) from error
 
     async def ready(self) -> None:
         await self.wait_for(".titlebar")
@@ -284,14 +363,18 @@ class Rig:
         """Capture a rendered element after its finite animations settle."""
 
         quoted = json.dumps(selector)
-        await wait_for(lambda: self.js(f"""(() => {{
+        await wait_for(
+            lambda: self.js(f"""(() => {{
             const node = document.querySelector({quoted});
             if (!node) return false;
             const animations = node.getAnimations({{subtree:true}});
             for (let p = node.parentElement; p; p = p.parentElement) animations.push(...p.getAnimations());
             return !animations.some(a => a.effect?.getComputedTiming().iterations !== Infinity &&
                 (a.playState === 'running' || a.playState === 'pending'));
-        }})()"""), 15, f"{selector} animations")
+        }})()"""),
+            15,
+            f"{selector} animations",
+        )
         bounds = await self.js(f"""(() => {{
             const r = document.querySelector({quoted}).getBoundingClientRect();
             const x = Math.max(0, Math.floor(r.left)), y = Math.max(0, Math.floor(r.top));
@@ -319,7 +402,9 @@ class Rig:
             await asyncio.to_thread(self._process.wait, timeout=8)
         except subprocess.TimeoutExpired as error:
             diagnostic = self._log.read_text(encoding="utf-8", errors="replace")[-2500:]
-            raise RuntimeError(f"Electron did not exit after releasing its test peer: {diagnostic}") from error
+            raise RuntimeError(
+                f"Electron did not exit after releasing its test peer: {diagnostic}"
+            ) from error
         finally:
             self._writer.close()
             with contextlib.suppress(OSError):
@@ -333,21 +418,31 @@ class Rig:
                     raise
             finally:
                 await asyncio.wait_for(self._service, 15)
-        assert self._process.returncode == 0, self._log.read_text(encoding="utf-8", errors="replace")[-2500:]
+        assert self._process.returncode == 0, self._log.read_text(
+            encoding="utf-8", errors="replace"
+        )[-2500:]
 
 
 async def _stop_process(process: subprocess.Popen[bytes]) -> None:
     if sys.platform == "win32" and process.poll() is None:
-        await asyncio.to_thread(subprocess.run, ["taskkill.exe", "/PID", str(process.pid), "/T", "/F"],
-                                capture_output=True, timeout=6)
+        await asyncio.to_thread(
+            subprocess.run,
+            ["taskkill.exe", "/PID", str(process.pid), "/T", "/F"],
+            capture_output=True,
+            timeout=6,
+        )
     if process.poll() is None:
         process.kill()
     await asyncio.to_thread(process.wait, timeout=6)
 
 
-async def _launch(args: list[str], log: Path) -> tuple[subprocess.Popen[bytes], tuple[asyncio.StreamReader, asyncio.StreamWriter]]:
+async def _launch(
+    args: list[str], log: Path
+) -> tuple[subprocess.Popen[bytes], tuple[asyncio.StreamReader, asyncio.StreamWriter]]:
     nonce = secrets.token_hex(24)
-    accepted: asyncio.Future[tuple[asyncio.StreamReader, asyncio.StreamWriter]] = asyncio.get_running_loop().create_future()
+    accepted: asyncio.Future[tuple[asyncio.StreamReader, asyncio.StreamWriter]] = (
+        asyncio.get_running_loop().create_future()
+    )
 
     async def admit(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
@@ -369,8 +464,14 @@ async def _launch(args: list[str], log: Path) -> tuple[subprocess.Popen[bytes], 
         environment.pop("ELECTRON_LOG_FILE", None)
         switches = [f"--user-data-dir={log.parent / 'electron'}", "--enable-logging=stderr"]
         with log.open("wb") as diagnostics:
-            process = subprocess.Popen([*args, str(port), *switches], cwd=_ROOT, env=environment,
-                                       stdin=subprocess.DEVNULL, stdout=diagnostics, stderr=diagnostics)
+            process = subprocess.Popen(
+                [*args, str(port), *switches],
+                cwd=_ROOT,
+                env=environment,
+                stdin=subprocess.DEVNULL,
+                stdout=diagnostics,
+                stderr=diagnostics,
+            )
         try:
             return process, await asyncio.wait_for(accepted, 15)
         except BaseException as error:
@@ -378,16 +479,24 @@ async def _launch(args: list[str], log: Path) -> tuple[subprocess.Popen[bytes], 
             await _stop_process(process)
             if isinstance(error, TimeoutError):
                 details = log.read_text(encoding="utf-8", errors="replace")[-2500:]
-                raise RuntimeError(f"Electron did not connect (exit {status}): {details}") from error
+                raise RuntimeError(
+                    f"Electron did not connect (exit {status}): {details}"
+                ) from error
             raise
     finally:
         server.close()
         await server.wait_closed()
 
 
-async def open_rig(tmp_path: Path, *, saved: list[tuple[str, str, float]] | None = None,
-                   size: tuple[int, int] | None = (1320, 860), chatgpt_welcomed: bool = True,
-                   page_file: Path | None = None, **options: Any) -> Rig:
+async def open_rig(
+    tmp_path: Path,
+    *,
+    saved: list[tuple[str, str, float]] | None = None,
+    size: tuple[int, int] | None = (1320, 860),
+    chatgpt_welcomed: bool = True,
+    page_file: Path | None = None,
+    **options: Any,
+) -> Rig:
     """Launch only the project's pinned Electron from a run-owned profile with a local fake model."""
 
     work = Path(os.environ["WITTYCODE_TEST_WORK"]).resolve()
@@ -396,14 +505,24 @@ async def open_rig(tmp_path: Path, *, saved: list[tuple[str, str, float]] | None
         raise ValueError("Use a pytest basetemp under WITTYCODE_TEST_WORK")
     profile.mkdir(exist_ok=True)
     folder = _ROOT / "desktop/ui"
-    binary = folder / "node_modules/electron/dist" / ("electron.exe" if sys.platform == "win32" else "electron")
+    binary = (
+        folder
+        / "node_modules/electron/dist"
+        / ("electron.exe" if sys.platform == "win32" else "electron")
+    )
     entry = folder / "build/tests/rig.js"
-    page = _ROOT / "desktop/ui_dist/index.html" if page_file is None else page_file.resolve(strict=True)
+    page = (
+        _ROOT / "desktop/ui_dist/index.html"
+        if page_file is None
+        else page_file.resolve(strict=True)
+    )
     if page_file is not None and not page.is_relative_to(work):
         raise ValueError("The custom page must belong to this test run")
     for artifact in (binary, entry, page):
         if not artifact.is_file():
-            raise RuntimeError("Build the frontend and the locked Electron host before running windows tests")
+            raise RuntimeError(
+                "Build the frontend and the locked Electron host before running windows tests"
+            )
     core, plan, _, _, engine = make_core(tmp_path, **options)
     if options.get("devin_engine") is not None:
         options["devin_engine"].settings = core.settings
@@ -416,7 +535,14 @@ async def open_rig(tmp_path: Path, *, saved: list[tuple[str, str, float]] | None
     log = tmp_path / "electron.log"
     try:
         process, channel = await _launch(
-            [str(binary), str(entry), str(page), str(profile), *(str(value) for value in size or (0, 0))], log,
+            [
+                str(binary),
+                str(entry),
+                str(page),
+                str(profile),
+                *(str(value) for value in size or (0, 0)),
+            ],
+            log,
         )
     except BaseException:
         await core.shutdown()

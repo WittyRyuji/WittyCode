@@ -33,7 +33,9 @@ def test_malformed_execution_caps_are_rejected(tmp_path: Path, entry: str) -> No
 
     candidate = tmp_path / "core.toml"
     candidate.write_text(
-        CONFIG_FILE.read_text(encoding="utf-8").replace("maximum = 9007199254740991", f"maximum = {entry}"),
+        CONFIG_FILE.read_text(encoding="utf-8").replace(
+            "maximum = 9007199254740991", f"maximum = {entry}"
+        ),
         encoding="utf-8",
     )
     with pytest.raises(ValueError):
@@ -45,7 +47,8 @@ def test_shipped_recall_cap_cannot_be_raised_above_the_contract(tmp_path: Path) 
 
     candidate = tmp_path / "core.toml"
     candidate.write_text(
-        CONFIG_FILE.read_text(encoding="utf-8").replace("8192", "8193"), encoding="utf-8",
+        CONFIG_FILE.read_text(encoding="utf-8").replace("8192", "8193"),
+        encoding="utf-8",
     )
     with pytest.raises(ValueError, match="8192 tokens per user turn"):
         load_limits(candidate)

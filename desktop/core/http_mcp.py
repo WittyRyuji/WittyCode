@@ -14,14 +14,27 @@ HEADER = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
 
 
 def validate_http_config(config):
-    supported = {"url", "type", "bearer_token_env_var", "http_headers", "env_http_headers", "env", "env_vars"}
+    supported = {
+        "url",
+        "type",
+        "bearer_token_env_var",
+        "http_headers",
+        "env_http_headers",
+        "env",
+        "env_vars",
+    }
     if set(config) - supported:
-        raise PluginError("HTTP MCP 包含尚未支持的选项：" + "、".join(sorted(set(config) - supported)))
+        raise PluginError(
+            "HTTP MCP 包含尚未支持的选项：" + "、".join(sorted(set(config) - supported))
+        )
     url = config.get("url")
     if not isinstance(url, str) or len(url) > 4000:
         raise PluginError("HTTP MCP 需要 HTTPS 服务地址。")
     parsed = validate_url(url, loopback_http=True)
-    if any(k.lower() in {"token", "access_token", "key", "api_key", "secret"} for k, _ in urllib.parse.parse_qsl(parsed.query)):
+    if any(
+        k.lower() in {"token", "access_token", "key", "api_key", "secret"}
+        for k, _ in urllib.parse.parse_qsl(parsed.query)
+    ):
         raise PluginError("不要把凭据写进 URL，请使用环境变量。")
     if config.get("type") not in (None, "http", "streamable-http"):
         raise PluginError("这里支持 Streamable HTTP，不支持旧 SSE 传输配置。")
@@ -33,14 +46,30 @@ def validate_http_config(config):
         if not isinstance(headers, dict):
             raise PluginError("HTTP 头配置必须是对象。")
         for name, value in headers.items():
-            if not isinstance(name, str) or not HEADER.fullmatch(name) or not isinstance(value, str) or any(c in value for c in ("\r", "\n", "\x00")):
+            if (
+                not isinstance(name, str)
+                or not HEADER.fullmatch(name)
+                or not isinstance(value, str)
+                or any(c in value for c in ("\r", "\n", "\x00"))
+            ):
                 raise PluginError("HTTP 头配置不合法。")
-            if name.lower() in ("host", "content-length", "cookie", "proxy-authorization", "mcp-session-id", "mcp-protocol-version"):
+            if name.lower() in (
+                "host",
+                "content-length",
+                "cookie",
+                "proxy-authorization",
+                "mcp-session-id",
+                "mcp-protocol-version",
+            ):
                 raise PluginError("这个 HTTP 头不能由 MCP 配置覆盖。")
             if key == "env_http_headers" and not VARIABLE.fullmatch(value):
                 raise PluginError("env_http_headers 的值必须是环境变量名称。")
-            if key == "http_headers" and re.search(r"authorization|token|secret|api.?key|cookie", name, re.I):
-                raise PluginError("授权 HTTP 头必须通过 env_http_headers 或 bearer_token_env_var 设置。")
+            if key == "http_headers" and re.search(
+                r"authorization|token|secret|api.?key|cookie", name, re.I
+            ):
+                raise PluginError(
+                    "授权 HTTP 头必须通过 env_http_headers 或 bearer_token_env_var 设置。"
+                )
 
 
 class HttpMcp:
@@ -51,7 +80,10 @@ class HttpMcp:
         self.version = ""
 
     def headers(self):
-        headers = {"Accept": "application/json, text/event-stream", **self.config.get("http_headers", {})}
+        headers = {
+            "Accept": "application/json, text/event-stream",
+            **self.config.get("http_headers", {}),
+        }
         for name, variable in self.config.get("env_http_headers", {}).items():
             value = os.environ.get(variable)
             if not value or any(c in value for c in ("\r", "\n", "\x00")):
@@ -70,7 +102,15 @@ class HttpMcp:
         return headers
 
     async def forward(self, message):
-        response = await self.http.request("POST", self.config["url"], headers=self.headers(), json_body=message, timeout=120, allow_loopback=True, rpc_id=message.get("id"))
+        response = await self.http.request(
+            "POST",
+            self.config["url"],
+            headers=self.headers(),
+            json_body=message,
+            timeout=120,
+            allow_loopback=True,
+            rpc_id=message.get("id"),
+        )
         if not 200 <= response.status < 300:
             raise PluginError(f"HTTP MCP 失败（HTTP {response.status}），请检查服务地址与授权。")
         if response.headers.get("mcp-session-id"):
@@ -84,14 +124,20 @@ class HttpMcp:
             if "text/event-stream" in response.headers.get("content-type", ""):
                 answer = None
                 for event in response.text().replace("\r\n", "\n").split("\n\n"):
-                    data = "\n".join(line[5:].lstrip() for line in event.splitlines() if line.startswith("data:"))
+                    data = "\n".join(
+                        line[5:].lstrip() for line in event.splitlines() if line.startswith("data:")
+                    )
                     if data:
                         value = json.loads(data)
                         if isinstance(value, dict) and value.get("id") == message["id"]:
                             answer = value
             else:
                 answer = response.json()
-            if not isinstance(answer, dict) or answer.get("id") != message["id"] or answer.get("jsonrpc") != "2.0":
+            if (
+                not isinstance(answer, dict)
+                or answer.get("id") != message["id"]
+                or answer.get("jsonrpc") != "2.0"
+            ):
                 raise ValueError()
             if message.get("method") == "initialize" and isinstance(answer.get("result"), dict):
                 version = answer["result"].get("protocolVersion", "2025-06-18")
@@ -105,6 +151,12 @@ class HttpMcp:
     async def close(self):
         if self.session:
             try:
-                await self.http.request("DELETE", self.config["url"], headers=self.headers(), timeout=5, allow_loopback=True)
+                await self.http.request(
+                    "DELETE",
+                    self.config["url"],
+                    headers=self.headers(),
+                    timeout=5,
+                    allow_loopback=True,
+                )
             except PluginError:
                 pass

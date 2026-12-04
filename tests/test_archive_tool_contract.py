@@ -1,4 +1,5 @@
 """The recall tool contract and local backend transitions of an archived session."""
+
 from __future__ import annotations
 
 import asyncio
@@ -31,6 +32,7 @@ def test_first_three_requests_offer_the_same_tools_including_recall(tmp_path):
                 assert recall_tool.NAME in {tool["name"] for tool in first}
             finally:
                 await engine.close_all()
+
     asyncio.run(scenario())
 
 
@@ -51,17 +53,24 @@ def test_recall_is_offered_but_refused_before_the_archive_is_ready(tmp_path):
                 assert ctl._archive_binding is None, "a refused call must not open the archive"
             finally:
                 await engine.close_all()
+
     asyncio.run(scenario())
 
 
 @pytest.mark.parametrize("first_fusion", [False, True], ids=["plain-first", "fusion-first"])
-def test_a_local_mode_round_trip_archives_each_event_once_and_reuses_the_original_instance(tmp_path, first_fusion):
+def test_a_local_mode_round_trip_archives_each_event_once_and_reuses_the_original_instance(
+    tmp_path, first_fusion
+):
     async def scenario():
         core, fake, _, _, _ = await ready_core(tmp_path)
         try:
             configure(core)
             first_mode, other_mode = ("fusion", SOL) if first_fusion else (SOL, "fusion")
-            cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "modelId": SOL}))["id"]
+            cid = (
+                await core.call(
+                    "session.new", {"projectId": str(tmp_path / "proj"), "modelId": SOL}
+                )
+            )["id"]
             ctl = core._by_cid[cid].controller
             if first_fusion:
                 assert (await choose(core, cid, "fusion"))["ok"]
@@ -69,7 +78,9 @@ def test_a_local_mode_round_trip_archives_each_event_once_and_reuses_the_origina
 
             async def turn(i):
                 fake.script(say(f"Reply in segment {i}."))
-                assert (await core.call("session.send", {"id": cid, "text": f"Question in segment {i}"}))["ok"]
+                assert (
+                    await core.call("session.send", {"id": cid, "text": f"Question in segment {i}"})
+                )["ok"]
                 await finish_turn(ctl)
                 assert ctl.saved.turns[-1].status == "done" and not ctl._archive_broken
                 return len(ctl.saved.items)
@@ -80,7 +91,10 @@ def test_a_local_mode_round_trip_archives_each_event_once_and_reuses_the_origina
             assert (await choose(core, cid, other_mode))["ok"]
             assert not ctl._archive_broken
             other = binding.instance
-            assert other.iid != original.iid and other.native_id == original.native_id == ctl.session_id
+            assert (
+                other.iid != original.iid
+                and other.native_id == original.native_id == ctl.session_id
+            )
             second_end = await turn(2)
             assert (await choose(core, cid, first_mode))["ok"]
             assert not ctl._archive_broken and binding.instance == original
@@ -90,15 +104,20 @@ def test_a_local_mode_round_trip_archives_each_event_once_and_reuses_the_origina
             archive = SessionArchive.open(binding.archive.root, binding.archive.sid)
             backends = ("fusion", "gpt") if first_fusion else ("gpt", "fusion")
             assert [(t["backend"], t["iid"], t["result"]) for t in archive.timeline()] == [
-                (backends[0], original.iid, "new"), (backends[1], other.iid, "new"),
+                (backends[0], original.iid, "new"),
+                (backends[1], other.iid, "new"),
                 (backends[0], original.iid, "resumed"),
             ]
             first_events, other_events = archive.events(original), archive.events(other)
-            assert [e["index"] for e in first_events] == [*range(first_end), *range(second_end, third_end)]
+            assert [e["index"] for e in first_events] == [
+                *range(first_end),
+                *range(second_end, third_end),
+            ]
             assert [e["index"] for e in other_events] == list(range(first_end, second_end))
             events = sorted(first_events + other_events, key=lambda e: e["index"])
             assert [e["item"] for e in events] == ctl.saved.items
             assert len({e["id"] for e in events}) == third_end
         finally:
             await core.shutdown()
+
     asyncio.run(scenario())

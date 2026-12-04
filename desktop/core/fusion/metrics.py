@@ -1,4 +1,5 @@
 """Task-local Fusion counts (design 10 and 13.4), without persistence or tuning."""
+
 from __future__ import annotations
 
 import math
@@ -55,8 +56,9 @@ def _boolean(value: Any) -> bool:
 
 
 def _drive_counts(counts: Mapping[str, int]) -> dict[str, int]:
-    if not isinstance(counts, Mapping) or any(type(key) is not str or not _count(value)
-                                              for key, value in counts.items()):
+    if not isinstance(counts, Mapping) or any(
+        type(key) is not str or not _count(value) for key, value in counts.items()
+    ):
         raise ValueError("Drive counters must map names to nonnegative integers.")
     return dict(counts)
 
@@ -66,10 +68,18 @@ def _total_tokens(left: int | None, right: int | None) -> int | None:
 
 
 def _add_run(usage: Usage, tokens: int | None, seconds: float, first: int | None = None) -> None:
-    if ((tokens is not None and not _count(tokens)) or (first is not None and not _count(first))
-            or not _seconds(seconds) or not _seconds(usage.seconds + seconds)):
-        raise ValueError("Usage requires nonnegative token counts or None and finite elapsed seconds.")
-    usage.first_request_tokens = _total_tokens(usage.first_request_tokens, first) if usage.runs else first
+    if (
+        (tokens is not None and not _count(tokens))
+        or (first is not None and not _count(first))
+        or not _seconds(seconds)
+        or not _seconds(usage.seconds + seconds)
+    ):
+        raise ValueError(
+            "Usage requires nonnegative token counts or None and finite elapsed seconds."
+        )
+    usage.first_request_tokens = (
+        _total_tokens(usage.first_request_tokens, first) if usage.runs else first
+    )
     usage.runs += 1
     usage.tokens = _total_tokens(usage.tokens, tokens)
     usage.seconds += seconds
@@ -78,9 +88,15 @@ def _add_run(usage: Usage, tokens: int | None, seconds: float, first: int | None
 
 def drive_counts(before: Mapping, after: Mapping) -> dict[str, int]:
     """Project counters are cumulative; remove neutral defaults from the explicit rating shares."""
-    counts = {name: max(0, after[key] - before.get(key, 0)) for name, key in (
-        ("shared_hits", "shared_hits"), ("unrated", "unrated"), ("out_of_use", "expired"), ("above_qk", "above_qk"),
-    )}
+    counts = {
+        name: max(0, after[key] - before.get(key, 0))
+        for name, key in (
+            ("shared_hits", "shared_hits"),
+            ("unrated", "unrated"),
+            ("out_of_use", "expired"),
+            ("above_qk", "above_qk"),
+        )
+    }
     for score in (-1, 0, 1):
         difference = after["ratings"][score] - before.get("ratings", {}).get(score, 0)
         counts[f"rating_{score}"] = max(0, difference - (counts["unrated"] if score == 0 else 0))
@@ -112,8 +128,14 @@ class Recorder:
             raise ValueError("Use an empty destination or self, coder or split.")
         task.destination = destination
 
-    def expert(self, identity: str, *, tokens: int | None, seconds: float,
-               first_request_tokens: int | None = None) -> None:
+    def expert(
+        self,
+        identity: str,
+        *,
+        tokens: int | None,
+        seconds: float,
+        first_request_tokens: int | None = None,
+    ) -> None:
         task = self._current()
         if not isinstance(identity, str) or not identity.strip():
             raise ValueError("An expert identity is required.")
@@ -177,11 +199,15 @@ def _columns(raw: Any, schema: type) -> dict[str, Any]:
 
 def _load_usage(raw: Any) -> Usage:
     usage = Usage(**_columns(raw, Usage))
-    if (not _count(usage.runs) or not _count(usage.unknown) or usage.unknown > usage.runs
-            or (usage.unknown > 0) != (usage.tokens is None)
-            or (usage.tokens is not None and not _count(usage.tokens))
-            or (usage.first_request_tokens is not None and not _count(usage.first_request_tokens))
-            or not _seconds(usage.seconds)):
+    if (
+        not _count(usage.runs)
+        or not _count(usage.unknown)
+        or usage.unknown > usage.runs
+        or (usage.unknown > 0) != (usage.tokens is None)
+        or (usage.tokens is not None and not _count(usage.tokens))
+        or (usage.first_request_tokens is not None and not _count(usage.first_request_tokens))
+        or not _seconds(usage.seconds)
+    ):
         raise ValueError("Invalid saved usage.")
     if not usage.runs and (usage.tokens or usage.seconds or usage.first_request_tokens is not None):
         raise ValueError("Usage totals require at least one run.")
@@ -196,10 +222,17 @@ def load(raw: Any) -> TaskMetrics | None:
             return None
         if any(type(identity) is not str or not identity.strip() for identity in task.experts):
             return None
-        if any(value is not None and type(value) is not bool
-               for value in (task.runner_first_pass, task.sampler_blocking, task.accepted)):
+        if any(
+            value is not None and type(value) is not bool
+            for value in (task.runner_first_pass, task.sampler_blocking, task.accepted)
+        ):
             return None
-        if not all(map(_count, (task.misroutes, task.observer_reports, task.observer_wrong, task.compactions))):
+        if not all(
+            map(
+                _count,
+                (task.misroutes, task.observer_reports, task.observer_wrong, task.compactions),
+            )
+        ):
             return None
         if task.observer_wrong > task.observer_reports:
             return None
@@ -222,18 +255,32 @@ def retained_tasks(raw: Any) -> list[dict]:
     return entries
 
 
-_UNIT_GROUP = {'resolve': 'planning', 'facts': 'planning', 'proposal': 'planning', 'worker': 'execution',
-               'runner': 'review', 'review': 'review', 'repair': 'alignment', 'finding': 'alignment',
-               'diagnosis': 'exception', 'supplement': 'exception', 'resume': 'exception'}
-_TOKEN_PARTS = ('input', 'output', 'cacheRead')  # Same disjoint counters as Tokens.to_json(), not prompt sizes.
+_UNIT_GROUP = {
+    "resolve": "planning",
+    "facts": "planning",
+    "proposal": "planning",
+    "worker": "execution",
+    "runner": "review",
+    "review": "review",
+    "repair": "alignment",
+    "finding": "alignment",
+    "diagnosis": "exception",
+    "supplement": "exception",
+    "resume": "exception",
+}
+_TOKEN_PARTS = (
+    "input",
+    "output",
+    "cacheRead",
+)  # Same disjoint counters as Tokens.to_json(), not prompt sizes.
 
 
 def unit_attempt_kind(stage, prior_pause):
-    if prior_pause == 'repair':
-        return 'repair'
-    if prior_pause == 'missing evidence':
-        return 'supplement'
-    return 'resume' if prior_pause else stage
+    if prior_pause == "repair":
+        return "repair"
+    if prior_pause == "missing evidence":
+        return "supplement"
+    return "resume" if prior_pause else stage
 
 
 def frozen_summary(plans: Mapping) -> dict:
@@ -243,54 +290,62 @@ def frozen_summary(plans: Mapping) -> dict:
     or an estimate of the prose length. A guarded native prompt supplies at most one metering record.
     Unmetered legacy attempts remain events; their old total cannot reconstruct a component split.
     """
-    groups = {name: {'events': 0, 'kinds': {}, 'calls': 0, 'unknownUsageEvents': 0,
-                     'tokens': dict.fromkeys(_TOKEN_PARTS, 0), 'knownTokens': dict.fromkeys(_TOKEN_PARTS, 0)}
-              for name in ('planning', 'exception', 'alignment', 'review', 'execution')}
-    zero = {'calls': 0, 'usage': dict.fromkeys(_TOKEN_PARTS, 0)}
+    groups = {
+        name: {
+            "events": 0,
+            "kinds": {},
+            "calls": 0,
+            "unknownUsageEvents": 0,
+            "tokens": dict.fromkeys(_TOKEN_PARTS, 0),
+            "knownTokens": dict.fromkeys(_TOKEN_PARTS, 0),
+        }
+        for name in ("planning", "exception", "alignment", "review", "execution")
+    }
+    zero = {"calls": 0, "usage": dict.fromkeys(_TOKEN_PARTS, 0)}
 
     def add(kind, meter=None):
         group = groups[_UNIT_GROUP[kind]]
-        group['events'] += 1
-        group['kinds'][kind] = group['kinds'].get(kind, 0) + 1
+        group["events"] += 1
+        group["kinds"][kind] = group["kinds"].get(kind, 0) + 1
         meter = meter if isinstance(meter, Mapping) else {}
-        calls, usage = meter.get('calls'), meter.get('usage')
-        group['calls'] = _total_tokens(group['calls'], calls if _count(calls) else None)
+        calls, usage = meter.get("calls"), meter.get("usage")
+        group["calls"] = _total_tokens(group["calls"], calls if _count(calls) else None)
         unknown = False
-        known = meter.get('knownUsage', usage)
+        known = meter.get("knownUsage", usage)
         for part in _TOKEN_PARTS:
             n = usage.get(part) if isinstance(usage, Mapping) else None
             subtotal = known.get(part) if isinstance(known, Mapping) else None
             if _count(subtotal):
-                group['knownTokens'][part] += subtotal
+                group["knownTokens"][part] += subtotal
             if not _count(n):
                 n, unknown = None, True
-            group['tokens'][part] = _total_tokens(group['tokens'][part], n)
-        group['unknownUsageEvents'] += int(unknown)
+            group["tokens"][part] = _total_tokens(group["tokens"][part], n)
+        group["unknownUsageEvents"] += int(unknown)
 
     units = 0
     for plan in plans.values():
-        add('resolve', zero)
-        planning = plan.get('planningUsage')
+        add("resolve", zero)
+        planning = plan.get("planningUsage")
         planning = planning if isinstance(planning, Mapping) else {}
-        add('facts', planning.get('facts'))
-        if 'proposal' in planning:
-            add('proposal', planning['proposal'])
-        for case in plan['cases'].values():
+        add("facts", planning.get("facts"))
+        if "proposal" in planning:
+            add("proposal", planning["proposal"])
+        for case in plan["cases"].values():
             units += 1
-            prior, last_handoff = '', None
-            for h in case.get('history', ()):
-                kind = h.get('meterKind')
+            prior, last_handoff = "", None
+            for h in case.get("history", ()):
+                kind = h.get("meterKind")
                 if not isinstance(kind, str) or kind not in _UNIT_GROUP:
-                    kind = unit_attempt_kind(h['stage'], prior)
-                add(kind, h.get('meter'))
-                prior = h.get('reason', '')
-                if isinstance(h.get('handoff'), Mapping):
-                    last_handoff = h['handoff']
-                    add('finding' if last_handoff.get('diagnostic') == 'U03' else 'diagnosis', zero)
+                    kind = unit_attempt_kind(h["stage"], prior)
+                add(kind, h.get("meter"))
+                prior = h.get("reason", "")
+                if isinstance(h.get("handoff"), Mapping):
+                    last_handoff = h["handoff"]
+                    add("finding" if last_handoff.get("diagnostic") == "U03" else "diagnosis", zero)
             # An undispatched refusal has no attempt row. Otherwise the cursor mirrors the last handoff.
-            if isinstance(case.get('handoff'), Mapping) and case['handoff'] != last_handoff:
-                add('diagnosis', zero)
-    return {'plans': len(plans), 'units': units, 'groups': groups}
+            if isinstance(case.get("handoff"), Mapping) and case["handoff"] != last_handoff:
+                add("diagnosis", zero)
+    return {"plans": len(plans), "units": units, "groups": groups}
 
 
 def summary(tasks: Sequence[Mapping]) -> dict:
@@ -326,7 +381,9 @@ def summary(tasks: Sequence[Mapping]) -> dict:
     return {
         "tasks": sum(destinations.values()),
         "accepted": accepted,
-        "tokens_per_accepted": (None if total.tokens is None else total.tokens / accepted) if accepted else 0.0,
+        "tokens_per_accepted": (None if total.tokens is None else total.tokens / accepted)
+        if accepted
+        else 0.0,
         "seconds_per_accepted": total.seconds / accepted if accepted else 0.0,
         "destinations": destinations,
         "unrouted": {"tokens": costs[""].tokens, "seconds": costs[""].seconds},
@@ -334,6 +391,8 @@ def summary(tasks: Sequence[Mapping]) -> dict:
         "runner_first_pass_rate": runner_passed / runner_seen if runner_seen else 0.0,
         "misroutes": misroutes,
         "observer_false_report_rate": wrong / expert_runs if expert_runs else 0.0,
-        "rating_shares": {score: count / rated if rated else 0.0 for score, count in ratings.items()},
+        "rating_shares": {
+            score: count / rated if rated else 0.0 for score, count in ratings.items()
+        },
         "unrated": unrated,
     }

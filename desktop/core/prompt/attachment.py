@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-import base64
 import codecs
 import locale
 import stat
@@ -22,7 +21,6 @@ from pathlib import Path, PurePath
 
 from PIL import Image, ImageOps
 
-from desktop.core.context_envelope import strip as strip_context
 
 MIB = 1024 * 1024
 SOFT_ATTACHMENTS = 10
@@ -148,13 +146,30 @@ def format_size(size: int | None) -> str:
 
 # --------------------------------------------------------------------------- building
 
-def image_attachment(name: str, data: bytes, media_type: str, *, note: str = "", path: str = "") -> Attachment:
-    return Attachment(kind=IMAGE, name=name, data=data, media_type=media_type, size=len(data), note=note, path=path)
+
+def image_attachment(
+    name: str, data: bytes, media_type: str, *, note: str = "", path: str = ""
+) -> Attachment:
+    return Attachment(
+        kind=IMAGE,
+        name=name,
+        data=data,
+        media_type=media_type,
+        size=len(data),
+        note=note,
+        path=path,
+    )
 
 
 def text_attachment(name: str, text: str, *, note: str = "", path: str = "") -> Attachment:
     return Attachment(
-        kind=TEXT, name=name, text=text, media_type="text/plain", size=len(text.encode("utf-8", "replace")), note=note, path=path
+        kind=TEXT,
+        name=name,
+        text=text,
+        media_type="text/plain",
+        size=len(text.encode("utf-8", "replace")),
+        note=note,
+        path=path,
     )
 
 
@@ -221,7 +236,9 @@ def _jpeg_size(data: bytes) -> tuple[int, int] | None:
             return None
         if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):  # a start-of-frame segment
             if length >= 7:
-                return struct.unpack(">H", data[at + 7 : at + 9])[0], struct.unpack(">H", data[at + 5 : at + 7])[0]
+                return struct.unpack(">H", data[at + 7 : at + 9])[0], struct.unpack(
+                    ">H", data[at + 5 : at + 7]
+                )[0]
             return None
         at += 2 + length
     return None
@@ -232,18 +249,30 @@ def _webp_size(data: bytes) -> tuple[int, int] | None:
         return None
     chunk, payload = data[12:16], data[20:]
     if chunk == b"VP8X" and len(payload) >= 10:  # extended: canvas size minus one, 24-bit each
-        return int.from_bytes(payload[4:7], "little") + 1, int.from_bytes(payload[7:10], "little") + 1
-    if chunk == b"VP8L" and len(payload) >= 5 and payload[0] == 0x2F:  # lossless: 14-bit sizes packed after the 0x2F byte
+        return int.from_bytes(payload[4:7], "little") + 1, int.from_bytes(
+            payload[7:10], "little"
+        ) + 1
+    if (
+        chunk == b"VP8L" and len(payload) >= 5 and payload[0] == 0x2F
+    ):  # lossless: 14-bit sizes packed after the 0x2F byte
         bits = int.from_bytes(payload[1:5], "little")
         return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
-    if chunk == b"VP8 " and len(payload) >= 10 and payload[3:6] == b"\x9d\x01\x2a":  # lossy: after the start code
-        return struct.unpack("<H", payload[6:8])[0] & 0x3FFF, struct.unpack("<H", payload[8:10])[0] & 0x3FFF
+    if (
+        chunk == b"VP8 " and len(payload) >= 10 and payload[3:6] == b"\x9d\x01\x2a"
+    ):  # lossy: after the start code
+        return struct.unpack("<H", payload[6:8])[0] & 0x3FFF, struct.unpack("<H", payload[8:10])[
+            0
+        ] & 0x3FFF
     return None
 
 
 def is_text_name(name: str) -> bool:
     lowered = name.lower()
-    return lowered in TEXT_NAMES or PurePath(lowered).suffix in TEXT_SUFFIXES or lowered in TEXT_SUFFIXES
+    return (
+        lowered in TEXT_NAMES
+        or PurePath(lowered).suffix in TEXT_SUFFIXES
+        or lowered in TEXT_SUFFIXES
+    )
 
 
 def _decode_with(data: bytes, encoding: str, partial: bool) -> str:
@@ -262,7 +291,9 @@ def _legacy_decode(data: bytes, partial: bool) -> tuple[str, str]:
     return data.decode("utf-8", errors="replace"), "UTF-8"
 
 
-def decode_text(data: bytes, *, trusted: bool = False, partial: bool = False) -> tuple[str, str] | None:
+def decode_text(
+    data: bytes, *, trusted: bool = False, partial: bool = False
+) -> tuple[str, str] | None:
     """Text and the name of the encoding it was read with, or ``None`` when ``data`` is not text.
 
     UTF-8 (with or without BOM) and UTF-16 with BOM are always accepted. ``trusted`` (the file name says
@@ -285,7 +316,10 @@ def decode_text(data: bytes, *, trusted: bool = False, partial: bool = False) ->
                 return None
             text, encoding = _legacy_decode(data, partial)
     sample = text[:_SAMPLE]
-    if sample and sum(1 for char in sample if ord(char) in _CONTROL_CHARACTERS) / len(sample) > 0.02:
+    if (
+        sample
+        and sum(1 for char in sample if ord(char) in _CONTROL_CHARACTERS) / len(sample) > 0.02
+    ):
         return None
     return text, encoding
 
@@ -305,7 +339,10 @@ def unique_name(name: str, taken: Iterable[str]) -> str:
 
 # --------------------------------------------------------------------------- limits
 
-def admit(existing: Sequence[Attachment], candidates: Iterable[Attachment]) -> tuple[list[Attachment], list[Rejection]]:
+
+def admit(
+    existing: Sequence[Attachment], candidates: Iterable[Attachment]
+) -> tuple[list[Attachment], list[Rejection]]:
     """Split ``candidates`` into those that fit next to ``existing`` under the safety ceiling (``HARD_*``) and the rest.
     Going past what a message usually holds (``SOFT_*``) is no reason to refuse: see ``overage``."""
     accepted: list[Attachment] = []
@@ -315,10 +352,20 @@ def admit(existing: Sequence[Attachment], candidates: Iterable[Attachment]) -> t
     for item in candidates:
         size = item.size or 0
         if count >= HARD_ATTACHMENTS:
-            rejected.append(Rejection(item.name, f"一次最多附加 {HARD_ATTACHMENTS} 个文件（再多多半是误操作）。", item.path))
+            rejected.append(
+                Rejection(
+                    item.name,
+                    f"一次最多附加 {HARD_ATTACHMENTS} 个文件（再多多半是误操作）。",
+                    item.path,
+                )
+            )
         elif total + size > HARD_TOTAL_BYTES:
             rejected.append(
-                Rejection(item.name, f"附件总大小不能超过 {HARD_TOTAL_BYTES // MIB} MB（已有 {format_size(total)}）。", item.path)
+                Rejection(
+                    item.name,
+                    f"附件总大小不能超过 {HARD_TOTAL_BYTES // MIB} MB（已有 {format_size(total)}）。",
+                    item.path,
+                )
             )
         else:
             accepted.append(item)
@@ -637,5 +684,7 @@ def load_paths(paths: Sequence[str | Path], *, room: int = HARD_ATTACHMENTS) -> 
         else:
             file = Path(path)
             where = str(file.absolute())
-            loaded.add(Rejection(file.name or where, f"一次最多附加 {HARD_ATTACHMENTS} 个文件。", where))
+            loaded.add(
+                Rejection(file.name or where, f"一次最多附加 {HARD_ATTACHMENTS} 个文件。", where)
+            )
     return loaded

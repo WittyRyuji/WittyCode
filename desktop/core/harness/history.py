@@ -1,4 +1,5 @@
 """Provider-neutral history validation shared by the loop, recovery and wire adapters."""
+
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
@@ -9,7 +10,12 @@ def message_text(item: Mapping[str, Any]) -> str:
     """Refusals are visible output, not empty replies; preserve their text across adapters, summary and restart."""
     parts = []
     for part in item.get("content") or ():
-        if not isinstance(part, Mapping) or part.get("type") not in ("input_text", "output_text", "text", "refusal"):
+        if not isinstance(part, Mapping) or part.get("type") not in (
+            "input_text",
+            "output_text",
+            "text",
+            "refusal",
+        ):
             continue
         value = part.get("refusal") if part.get("type") == "refusal" else part.get("text")
         if isinstance(value, str):
@@ -53,8 +59,14 @@ NO_TOOL_IMAGES = "[picture not attached: the current model does not support imag
 def tool_images_of(item: Mapping[str, Any]) -> list[Mapping[str, str]]:
     if item.get("type") != "function_call_output" or not isinstance(item.get("wc_images"), list):
         return []
-    return [image for image in item["wc_images"] if isinstance(image, Mapping)
-            and isinstance(image.get("media_type"), str) and isinstance(image.get("data"), str) and image["data"]]
+    return [
+        image
+        for image in item["wc_images"]
+        if isinstance(image, Mapping)
+        and isinstance(image.get("media_type"), str)
+        and isinstance(image.get("data"), str)
+        and image["data"]
+    ]
 
 
 def _tool_image_updates(items: Sequence[Mapping[str, Any]]) -> Iterator[tuple[int, dict[str, Any]]]:
@@ -96,7 +108,9 @@ def tool_output_text(item: Mapping[str, Any], supports_images: bool) -> str:
     return output if supports_images or not tool_images_of(item) else f"{output}\n{NO_TOOL_IMAGES}"
 
 
-def with_tool_picture_messages(items: Sequence[Mapping[str, Any]], supports_images: bool) -> Iterator[Mapping[str, Any]]:
+def with_tool_picture_messages(
+    items: Sequence[Mapping[str, Any]], supports_images: bool
+) -> Iterator[Mapping[str, Any]]:
     """At the wire only: place tool pictures after all the contiguous outputs of their batch."""
     from desktop.core.provider.inference import user_message
 

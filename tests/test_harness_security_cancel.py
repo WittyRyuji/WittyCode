@@ -46,7 +46,9 @@ async def until(event: threading.Event, seconds: float = 30.0) -> None:
         await asyncio.sleep(0.01)
 
 
-def park_in_plan(monkeypatch, planned: threading.Event, release: threading.Event, only: str | None = None) -> list[str]:
+def park_in_plan(
+    monkeypatch, planned: threading.Event, release: threading.Event, only: str | None = None
+) -> list[str]:
     """Hold the worker thread inside the real ``_plan_edit``, after the plan is made and before anything is written."""
     real = fs_tools._plan_edit
     entered: list[str] = []
@@ -77,7 +79,11 @@ def test_an_edit_stopped_while_it_is_planned_writes_nothing(project, ctx, regist
     park_in_plan(monkeypatch, planned, release)
 
     async def scenario() -> ToolResult:
-        task = asyncio.ensure_future(registry.run("edit_file", {"file_path": "f.txt", "old_str": "before", "new_str": "after"}, ctx))
+        task = asyncio.ensure_future(
+            registry.run(
+                "edit_file", {"file_path": "f.txt", "old_str": "before", "new_str": "after"}, ctx
+            )
+        )
         await until(planned)
         ctx.abort.set()
         release.set()
@@ -89,7 +95,9 @@ def test_an_edit_stopped_while_it_is_planned_writes_nothing(project, ctx, regist
     assert leftovers(project) == []
 
 
-def test_a_create_stopped_after_it_read_the_old_content_does_not_overwrite(project, ctx, registry, monkeypatch):
+def test_a_create_stopped_after_it_read_the_old_content_does_not_overwrite(
+    project, ctx, registry, monkeypatch
+):
     target = project / "f.txt"
     target.write_bytes(b"before\n")
     fs_tools.read_file({"file_path": "f.txt"}, ctx)
@@ -101,7 +109,9 @@ def test_a_create_stopped_after_it_read_the_old_content_does_not_overwrite(proje
         return decoded
 
     monkeypatch.setattr(fs_tools, "_decode", gated)
-    result = asyncio.run(registry.run("create_file", {"file_path": "f.txt", "content": "after\n"}, ctx))
+    result = asyncio.run(
+        registry.run("create_file", {"file_path": "f.txt", "content": "after\n"}, ctx)
+    )
     assert result.is_error and "Stopped by the user" in result.output
     assert target.read_bytes() == b"before\n"
     assert leftovers(project) == []
@@ -110,20 +120,32 @@ def test_a_create_stopped_after_it_read_the_old_content_does_not_overwrite(proje
 def test_a_write_is_refused_when_the_turn_was_already_stopped(project, ctx, registry):
     (project / "f.txt").write_bytes(b"before\n")
     ctx.abort.set()
-    created = asyncio.run(registry.run("create_file", {"file_path": "new.txt", "content": "x"}, ctx))
+    created = asyncio.run(
+        registry.run("create_file", {"file_path": "new.txt", "content": "x"}, ctx)
+    )
     assert created.is_error and "Stopped by the user" in created.output
     assert not (project / "new.txt").exists()
-    edited = asyncio.run(registry.run("edit_file", {"file_path": "f.txt", "old_str": "before", "new_str": "after"}, ctx))
+    edited = asyncio.run(
+        registry.run(
+            "edit_file", {"file_path": "f.txt", "old_str": "before", "new_str": "after"}, ctx
+        )
+    )
     assert edited.is_error and "Stopped by the user" in edited.output
     assert (project / "f.txt").read_bytes() == b"before\n"
-    deeper = asyncio.run(registry.run("create_file", {"file_path": "made/up/new.txt", "content": "x"}, ctx))
-    assert deeper.is_error and not (project / "made").exists(), "a stopped create still made its folders"
+    deeper = asyncio.run(
+        registry.run("create_file", {"file_path": "made/up/new.txt", "content": "x"}, ctx)
+    )
+    assert deeper.is_error and not (project / "made").exists(), (
+        "a stopped create still made its folders"
+    )
 
 
 # --------------------------------------------------------------------------- cancellation waits for the thread
 
 
-def test_cancelling_an_edit_waits_for_the_worker_thread_and_leaves_the_file_alone(project, ctx, monkeypatch):
+def test_cancelling_an_edit_waits_for_the_worker_thread_and_leaves_the_file_alone(
+    project, ctx, monkeypatch
+):
     target = project / "f.txt"
     target.write_bytes(b"before\n")
     planned, release, finished = threading.Event(), threading.Event(), threading.Event()
@@ -140,7 +162,11 @@ def test_cancelling_an_edit_waits_for_the_worker_thread_and_leaves_the_file_alon
     registry.register(fs_tools.EDIT_FILE, watched, ui_input=lambda args: {})
 
     async def scenario() -> float:
-        task = asyncio.ensure_future(registry.run("edit_file", {"file_path": "f.txt", "old_str": "before", "new_str": "after"}, ctx))
+        task = asyncio.ensure_future(
+            registry.run(
+                "edit_file", {"file_path": "f.txt", "old_str": "before", "new_str": "after"}, ctx
+            )
+        )
         await until(planned)
         ctx.abort.set()
         task.cancel()
@@ -152,13 +178,17 @@ def test_cancelling_an_edit_waits_for_the_worker_thread_and_leaves_the_file_alon
         return time.monotonic() - started
 
     waited = asyncio.run(scenario())
-    assert finished.is_set(), "the cancellation returned while the worker thread was still running the tool"
+    assert finished.is_set(), (
+        "the cancellation returned while the worker thread was still running the tool"
+    )
     assert waited >= 0.1, f"run() did not wait for the thread ({waited:.3f} s)"
     assert target.read_bytes() == b"before\n"
     assert leftovers(project) == []
 
 
-def test_a_cancelled_tool_that_never_stops_does_not_hold_the_turn_for_ever(project, ctx, monkeypatch):
+def test_a_cancelled_tool_that_never_stops_does_not_hold_the_turn_for_ever(
+    project, ctx, monkeypatch
+):
     monkeypatch.setattr("desktop.core.harness.tools.THREAD_WAIT_SECONDS", 0.4)
     stuck = threading.Event()
     running = threading.Event()
@@ -172,7 +202,9 @@ def test_a_cancelled_tool_that_never_stops_does_not_hold_the_turn_for_ever(proje
     registry.register(fs_tools.EDIT_FILE, never_stops, ui_input=lambda args: {})
 
     async def scenario() -> float:
-        task = asyncio.ensure_future(registry.run("edit_file", {"file_path": "f.txt", "old_str": "a", "new_str": "b"}, ctx))
+        task = asyncio.ensure_future(
+            registry.run("edit_file", {"file_path": "f.txt", "old_str": "a", "new_str": "b"}, ctx)
+        )
         await until(running)
         task.cancel()
         started = time.monotonic()
@@ -188,7 +220,9 @@ def test_a_cancelled_tool_that_never_stops_does_not_hold_the_turn_for_ever(proje
     assert ctx.abort.is_set(), "the cancellation must tell the tool to stop"
 
 
-def test_a_thread_that_outlives_the_wait_still_writes_nothing_once_the_next_turn_began(project, ctx, monkeypatch):
+def test_a_thread_that_outlives_the_wait_still_writes_nothing_once_the_next_turn_began(
+    project, ctx, monkeypatch
+):
     monkeypatch.setattr("desktop.core.harness.tools.THREAD_WAIT_SECONDS", 0.2)
     target = project / "f.txt"
     target.write_bytes(b"before\n")
@@ -211,7 +245,11 @@ def test_a_thread_that_outlives_the_wait_still_writes_nothing_once_the_next_turn
     registry.register(fs_tools.EDIT_FILE, watched, ui_input=lambda args: {})
 
     async def scenario() -> None:
-        task = asyncio.ensure_future(registry.run("edit_file", {"file_path": "f.txt", "old_str": "before", "new_str": "after"}, ctx))
+        task = asyncio.ensure_future(
+            registry.run(
+                "edit_file", {"file_path": "f.txt", "old_str": "before", "new_str": "after"}, ctx
+            )
+        )
         await until(planned)
         task.cancel()  # as when the session closes: nobody set abort first
         with pytest.raises(asyncio.CancelledError):
@@ -237,16 +275,22 @@ def test_two_edits_of_one_file_do_not_interleave(project, ctx, registry, monkeyp
     entered = park_in_plan(monkeypatch, planned, release, only="a")
 
     async def scenario() -> tuple[list[str], ToolResult, ToolResult]:
-        first = asyncio.ensure_future(registry.run("edit_file", {"file_path": "f.txt", "old_str": "a", "new_str": "A"}, ctx))
+        first = asyncio.ensure_future(
+            registry.run("edit_file", {"file_path": "f.txt", "old_str": "a", "new_str": "A"}, ctx)
+        )
         await until(planned)
-        second = asyncio.ensure_future(registry.run("edit_file", {"file_path": "f.txt", "old_str": "b", "new_str": "B"}, ctx))
+        second = asyncio.ensure_future(
+            registry.run("edit_file", {"file_path": "f.txt", "old_str": "b", "new_str": "B"}, ctx)
+        )
         await asyncio.sleep(0.4)
         while_held = list(entered)
         release.set()
         return while_held, await first, await second
 
     while_held, first, second = asyncio.run(scenario())
-    assert while_held == ["a"], "the second edit read the file while the first had not written its change yet"
+    assert while_held == ["a"], (
+        "the second edit read the file while the first had not written its change yet"
+    )
     assert not first.is_error and not second.is_error, (first.output, second.output)
     assert target.read_bytes() == b"A\nB\n"
 
@@ -262,10 +306,16 @@ def test_a_file_that_cannot_be_replaced_is_written_in_place(project, ctx, regist
 
     def refuse(source, destination):
         tried.append(str(destination))
-        raise PermissionError(13, "The process cannot access the file because it is being used by another process")
+        raise PermissionError(
+            13, "The process cannot access the file because it is being used by another process"
+        )
 
     monkeypatch.setattr(os, "replace", refuse)
-    result = asyncio.run(registry.run("edit_file", {"file_path": "f.txt", "old_str": "before", "new_str": "after"}, ctx))
+    result = asyncio.run(
+        registry.run(
+            "edit_file", {"file_path": "f.txt", "old_str": "before", "new_str": "after"}, ctx
+        )
+    )
     assert not result.is_error, result.output
     assert tried, "the edit did not try to replace the file"
     assert target.read_bytes() == b"after\n"
@@ -278,21 +328,34 @@ def test_a_stop_while_the_file_is_locked_writes_nothing(project, ctx, registry, 
 
     def locked_then_stopped(source, destination):
         ctx.abort.set()
-        raise PermissionError(13, "The process cannot access the file because it is being used by another process")
+        raise PermissionError(
+            13, "The process cannot access the file because it is being used by another process"
+        )
 
     monkeypatch.setattr(os, "replace", locked_then_stopped)
-    result = asyncio.run(registry.run("edit_file", {"file_path": "f.txt", "old_str": "before", "new_str": "after"}, ctx))
+    result = asyncio.run(
+        registry.run(
+            "edit_file", {"file_path": "f.txt", "old_str": "before", "new_str": "after"}, ctx
+        )
+    )
     assert result.is_error and "Stopped by the user" in result.output
     assert target.read_bytes() == b"before\n"
     assert leftovers(project) == []
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="Windows keeps only a read-only flag, and a read-only file is never replaced")
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Windows keeps only a read-only flag, and a read-only file is never replaced",
+)
 def test_a_replaced_file_keeps_its_permission_bits(project, ctx, registry):
     target = project / "f.txt"
     target.write_bytes(b"before\n")
     os.chmod(target, 0o751)
-    result = asyncio.run(registry.run("edit_file", {"file_path": "f.txt", "old_str": "before", "new_str": "after"}, ctx))
+    result = asyncio.run(
+        registry.run(
+            "edit_file", {"file_path": "f.txt", "old_str": "before", "new_str": "after"}, ctx
+        )
+    )
     assert not result.is_error, result.output
     assert stat.S_IMODE(target.stat().st_mode) == 0o751
 
@@ -308,20 +371,30 @@ def test_an_edit_goes_through_a_temporary_file_and_a_replace(project, ctx, regis
         return real(source, destination)
 
     monkeypatch.setattr(os, "replace", spy)
-    result = asyncio.run(registry.run("edit_file", {"file_path": "f.txt", "old_str": "before", "new_str": "after"}, ctx))
+    result = asyncio.run(
+        registry.run(
+            "edit_file", {"file_path": "f.txt", "old_str": "before", "new_str": "after"}, ctx
+        )
+    )
     assert not result.is_error, result.output
     assert seen == [(project.name, b"after\n")]
     assert target.read_bytes() == b"after\n"
     assert leftovers(project) == []
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="a read-only file can still be renamed over elsewhere")
+@pytest.mark.skipif(
+    sys.platform != "win32", reason="a read-only file can still be renamed over elsewhere"
+)
 def test_a_write_that_fails_leaves_the_file_as_it_was_and_no_leftovers(project, ctx, registry):
     target = project / "f.txt"
     target.write_bytes(b"before\n")
     os.chmod(target, stat.S_IREAD)
     try:
-        result = asyncio.run(registry.run("edit_file", {"file_path": "f.txt", "old_str": "before", "new_str": "after"}, ctx))
+        result = asyncio.run(
+            registry.run(
+                "edit_file", {"file_path": "f.txt", "old_str": "before", "new_str": "after"}, ctx
+            )
+        )
         assert result.is_error and "Cannot write" in result.output
         assert target.read_bytes() == b"before\n"
         assert leftovers(project) == []
@@ -333,10 +406,14 @@ def test_a_normal_edit_still_replaces_the_text_and_keeps_the_file_readable(proje
     target = project / "f.txt"
     target.write_bytes(b"one\r\ntwo\r\n")
     mode = target.stat().st_mode
-    result = asyncio.run(registry.run("edit_file", {"file_path": "f.txt", "old_str": "two", "new_str": "2"}, ctx))
+    result = asyncio.run(
+        registry.run("edit_file", {"file_path": "f.txt", "old_str": "two", "new_str": "2"}, ctx)
+    )
     assert not result.is_error and "replaced 1 occurrence" in result.output
     assert target.read_bytes() == b"one\r\n2\r\n"
     assert target.stat().st_mode == mode
     assert leftovers(project) == []
-    created = asyncio.run(registry.run("create_file", {"file_path": "sub/new.txt", "content": "x\n"}, ctx))
+    created = asyncio.run(
+        registry.run("create_file", {"file_path": "sub/new.txt", "content": "x\n"}, ctx)
+    )
     assert not created.is_error and (project / "sub" / "new.txt").read_bytes() == b"x\n"

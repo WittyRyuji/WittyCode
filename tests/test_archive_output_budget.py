@@ -38,9 +38,16 @@ class FakeArchive:
         return None
 
 
-def controller(tmp_path: Path, *, user_text: str = "继续", items: list[dict] | None = None,
-               start: int | None = 0, window: int | None = None, archive: bool = True,
-               turn: Any = "default") -> Any:
+def controller(
+    tmp_path: Path,
+    *,
+    user_text: str = "继续",
+    items: list[dict] | None = None,
+    start: int | None = 0,
+    window: int | None = None,
+    archive: bool = True,
+    turn: Any = "default",
+) -> Any:
     """A controller stub with the attributes ``HistoryRecall`` reads. ``saved.turns[-1].start`` is where the
     live turn's log begins; ``items[:start]`` are earlier turns'."""
     if turn == "default":
@@ -71,13 +78,17 @@ def read_call(reference: str, **args: Any) -> Call:
 def _this_turn(ctl: Any, *refs: str) -> None:
     """Make ``refs`` provable outputs of the live turn: logged at indices at or after ``turns[-1].start``."""
     start = ctl.saved.turns[-1].start
-    ctl.saved.items = ([{}] * start + [{"type": "function_call_output", "wc_output_ref": ref} for ref in refs])
+    ctl.saved.items = [{}] * start + [
+        {"type": "function_call_output", "wc_output_ref": ref} for ref in refs
+    ]
 
 
 def _older(ctl: Any, ref: str) -> None:
     """Make ``ref`` a provable output of an earlier turn: logged before ``turns[-1].start``."""
-    ctl.saved.items = [{"type": "function_call_output", "wc_output_ref": ref},
-                       {"type": "message", "role": "user"}]
+    ctl.saved.items = [
+        {"type": "function_call_output", "wc_output_ref": ref},
+        {"type": "message", "role": "user"},
+    ]
     ctl.saved.turns[-1].start = 1
 
 
@@ -92,7 +103,9 @@ def test_this_turns_output_reads_directly(tmp_path):
     outcome = run(t.run(read_call(ref, limit=2000)))
     assert not outcome.is_error
     assert "line one" in outcome.output and "line two" in outcome.output
-    assert not (tmp_path / FILENAME).exists()  # the live turn's own output needs no ledger and opens no book
+    assert not (
+        tmp_path / FILENAME
+    ).exists()  # the live turn's own output needs no ledger and opens no book
 
 
 def test_an_older_turns_output_is_ledger_charged(tmp_path):
@@ -136,7 +149,9 @@ def test_an_unbound_context_keeps_the_plain_read(tmp_path):
     t = tools(tmp_path)  # never bound: no archive authorization, the legacy read stays
     ref = t.context.outputs.put("plain " + "q" * 2500)
     assert "plain" in run(t.run(read_call(ref, limit=100))).output
-    ctl._archive_binding.archive = None  # a binding without an archive disables the gate, not the read
+    ctl._archive_binding.archive = (
+        None  # a binding without an archive disables the gate, not the read
+    )
     t2 = tools(tmp_path, ctl)
     t2.context.outputs = t.context.outputs
     assert "plain" in run(t2.run(read_call(ref, limit=100))).output
@@ -176,7 +191,9 @@ def test_the_same_page_is_not_delivered_twice(tmp_path):
     spent = RecallLedger(tmp_path / FILENAME, "t-1").total
     again = run(t.run(read_call(ref, **args)))
     assert "already delivered" in again.output and "SSS" not in again.output
-    assert RecallLedger(tmp_path / FILENAME, "t-1").total == spent  # a retried block is not billed twice
+    assert (
+        RecallLedger(tmp_path / FILENAME, "t-1").total == spent
+    )  # a retried block is not billed twice
 
 
 def test_paging_an_old_output_is_bounded_by_the_turn_budget(tmp_path):
@@ -184,10 +201,14 @@ def test_paging_an_old_output_is_bounded_by_the_turn_budget(tmp_path):
     t = tools(tmp_path, ctl)
     ref = t.context.outputs.put("P" * 6000)
     _older(ctl, ref)
-    RecallLedger(tmp_path / FILENAME, "t-1").spend("#out:seed:1-10", "s" * 7900)  # earlier evidence already spent
+    RecallLedger(tmp_path / FILENAME, "t-1").spend(
+        "#out:seed:1-10", "s" * 7900
+    )  # earlier evidence already spent
     out = run(t.run(read_call(ref, limit=1500, reason="核对上一回合长输出的原值")))
     assert not out.is_error
-    assert "insufficient" in out.output and "PPP" not in out.output  # the page did not fit the turn's budget
+    assert (
+        "insufficient" in out.output and "PPP" not in out.output
+    )  # the page did not fit the turn's budget
 
 
 def test_restart_keeps_the_book_and_the_dedupe(tmp_path):

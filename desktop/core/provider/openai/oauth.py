@@ -41,7 +41,12 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from desktop.core.provider.openai import jwt
-from desktop.core.provider.openai.errors import REFRESH_TERMINAL_CODES, AuthError, ChatGPTError, error_from_body
+from desktop.core.provider.openai.errors import (
+    REFRESH_TERMINAL_CODES,
+    AuthError,
+    ChatGPTError,
+    error_from_body,
+)
 from desktop.core.provider.openai.http import HttpClient, HttpResponse
 
 if TYPE_CHECKING:
@@ -164,7 +169,11 @@ def authorize_url(
     if force_consent:
         params["prompt"] = "consent"
     separator = "&" if urllib.parse.urlsplit(endpoints.authorize).query else "?"
-    return endpoints.authorize + separator + urllib.parse.urlencode(params, quote_via=urllib.parse.quote)
+    return (
+        endpoints.authorize
+        + separator
+        + urllib.parse.urlencode(params, quote_via=urllib.parse.quote)
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,7 +217,9 @@ class SignIn:
         if not host_id:
             raise ValueError("a sign-in needs this machine's host id (AccountStore.host_id())")
         if client_id == REGISTRATION_CLIENT_ID:
-            raise ValueError("dynamic_agent_client only registers a client; it is not an account's client id")
+            raise ValueError(
+                "dynamic_agent_client only registers a client; it is not an account's client id"
+            )
         if client_id is None and not app_name:
             raise ValueError("a registration needs the app's name (agent_name_hint)")
         self._http = http
@@ -251,7 +262,9 @@ class SignIn:
         if running is loop:
             stop.set_result(None)
         else:
-            with contextlib.suppress(RuntimeError):  # (the loop is closed: nothing is waiting any more)
+            with contextlib.suppress(
+                RuntimeError
+            ):  # (the loop is closed: nothing is waiting any more)
                 loop.call_soon_threadsafe(_resolve, stop)
 
     async def run(self, timeout: float = SIGN_IN_SECONDS) -> AccountRecord:
@@ -272,7 +285,9 @@ class SignIn:
             server = await asyncio.start_server(self._serve, CALLBACK_HOST, self._port)
         except OSError as error:
             log.warning("ChatGPT sign-in: cannot listen on port %d: %s", self._port, error)
-            raise AuthError(f"cannot listen on {CALLBACK_HOST}:{self._port}: {error}", code="listen") from error
+            raise AuthError(
+                f"cannot listen on {CALLBACK_HOST}:{self._port}: {error}", code="listen"
+            ) from error
         succeeded = False
         try:
             port = server.sockets[0].getsockname()[1]
@@ -301,7 +316,9 @@ class SignIn:
                     self._store.save(record)
                     self._store.set_active(record.client_id)
                 except OSError as error:
-                    raise AuthError(f"could not save the sign-in: {error}", code="storage") from error
+                    raise AuthError(
+                        f"could not save the sign-in: {error}", code="storage"
+                    ) from error
             succeeded = True
             plan = "allowed" if record.plan_enabled else f"NOT granted (no {PLAN_SCOPE})"
             log.info("ChatGPT sign-in done: client %s, plan usage %s", record.client_id, plan)
@@ -334,7 +351,9 @@ class SignIn:
             raise AuthError("the sign-in was cancelled", code="cancelled")
         timeout = None if deadline is None else max(0.0, deadline - loop.time())
         try:
-            done, _ = await asyncio.wait({task, self._stop}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
+            done, _ = await asyncio.wait(
+                {task, self._stop}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED
+            )
         except BaseException:
             task.cancel()
             raise
@@ -352,7 +371,9 @@ class SignIn:
             if inspect.isawaitable(opened):
                 await opened
         except Exception as error:
-            raise AuthError(f"could not open the browser: {type(error).__name__}: {error}", code="browser") from error
+            raise AuthError(
+                f"could not open the browser: {type(error).__name__}: {error}", code="browser"
+            ) from error
 
     async def _serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         """One browser connection. A request for anything but the callback (``/favicon.ico``, a pre-connection that
@@ -378,11 +399,17 @@ class SignIn:
             self._take(split.query)
             assert self._outcome is not None
             try:
-                outcome: bool | None = await asyncio.wait_for(asyncio.shield(self._outcome), ANSWER_SECONDS)
+                outcome: bool | None = await asyncio.wait_for(
+                    asyncio.shield(self._outcome), ANSWER_SECONDS
+                )
             except asyncio.TimeoutError:
                 outcome = None
-            await _answer(writer, 200, _page(outcome, self._app_name), kind="text/html; charset=utf-8")
-        except Exception as error:  # (a browser that went away, garbage on the socket: nothing to tell anyone)
+            await _answer(
+                writer, 200, _page(outcome, self._app_name), kind="text/html; charset=utf-8"
+            )
+        except (
+            Exception
+        ) as error:  # (a browser that went away, garbage on the socket: nothing to tell anyone)
             log.debug("ChatGPT sign-in: a browser connection failed (%s)", type(error).__name__)
         finally:
             if task is not None:
@@ -402,7 +429,9 @@ class SignIn:
 
     def _check(self, params: Mapping[str, str]) -> _Callback:
         state = params.get("state")
-        if state is not None and not hmac.compare_digest(state.encode("utf-8"), self._state.encode("utf-8")):
+        if state is not None and not hmac.compare_digest(
+            state.encode("utf-8"), self._state.encode("utf-8")
+        ):
             raise AuthError("the callback's state is not this sign-in's", code="state_mismatch")
         error = params.get("error")
         if error:
@@ -419,9 +448,14 @@ class SignIn:
             raise AuthError("the callback carries no authorization code", code="invalid_callback")
         returned = params.get("client_id") or None
         if self._client_id is None:
-            if returned is None or returned == REGISTRATION_CLIENT_ID or not _CLIENT_ID.fullmatch(returned):
+            if (
+                returned is None
+                or returned == REGISTRATION_CLIENT_ID
+                or not _CLIENT_ID.fullmatch(returned)
+            ):
                 raise AuthError(
-                    "registration incomplete: the callback carries no issued client_id", code="registration_incomplete"
+                    "registration incomplete: the callback carries no issued client_id",
+                    code="registration_incomplete",
                 )
             client_id = returned
         else:
@@ -467,7 +501,8 @@ class SignIn:
         expected = self._expected_subject()
         if expected is not None and claims["sub"] != expected:
             raise AuthError(
-                "the browser signed in to another ChatGPT account than the one being authorized again", code="account_mismatch"
+                "the browser signed in to another ChatGPT account than the one being authorized again",
+                code="account_mismatch",
             )
         email = claims.get("email")
         return AccountRecord(
@@ -526,7 +561,11 @@ async def fetch_jwks(http: HttpClient, endpoints: Endpoints) -> dict[str, Any]:
     except ValueError:
         data = None
     if not isinstance(data, dict) or not isinstance(data.get("keys"), list):
-        raise AuthError("OpenAI's signing keys (JWKS) are not a key set", code="invalid_jwks", status=response.status)
+        raise AuthError(
+            "OpenAI's signing keys (JWKS) are not a key set",
+            code="invalid_jwks",
+            status=response.status,
+        )
     return data
 
 
@@ -542,7 +581,11 @@ async def refresh(
     when the refresh token is unusable, ``AuthError`` for other refusals, and a plain ``ChatGPTError`` when OpenAI is
     unreachable or unavailable (the stored tokens are still good then)."""
     if not record.refresh_token:
-        raise AuthError("this ChatGPT account is signed out (no refresh token)", terminal=True, code="signed_out")
+        raise AuthError(
+            "this ChatGPT account is signed out (no refresh token)",
+            terminal=True,
+            code="signed_out",
+        )
     started = clock()
     response = await http.request(
         "POST",
@@ -584,39 +627,74 @@ async def revoke(
     anyway and tells the user they can disconnect the app in ChatGPT's settings."""
     if not record.refresh_token:
         return False
-    form = {"token": record.refresh_token, "token_type_hint": "refresh_token", "client_id": record.client_id}
+    form = {
+        "token": record.refresh_token,
+        "token_type_hint": "refresh_token",
+        "client_id": record.client_id,
+    }
     for attempt in range(attempts):
         if attempt:
             await sleep(delay * 2 ** (attempt - 1))
         try:
-            response = await http.request("POST", endpoints.revoke, form=form, timeout=REVOKE_TIMEOUT)
+            response = await http.request(
+                "POST", endpoints.revoke, form=form, timeout=REVOKE_TIMEOUT
+            )
         except ChatGPTError as error:
-            log.info("ChatGPT sign-out: revoking client %s failed (attempt %d): %s", record.client_id, attempt + 1, error)
+            log.info(
+                "ChatGPT sign-out: revoking client %s failed (attempt %d): %s",
+                record.client_id,
+                attempt + 1,
+                error,
+            )
             continue
         if response.status == 200:
-            log.info("ChatGPT sign-out: OpenAI confirmed the revocation for client %s", record.client_id)
+            log.info(
+                "ChatGPT sign-out: OpenAI confirmed the revocation for client %s", record.client_id
+            )
             return True
         error = error_from_body(response.status, response.body, response.headers)
         if response.status < 500:
-            log.warning("ChatGPT sign-out: OpenAI refused the revocation for client %s: %s", record.client_id, error)
+            log.warning(
+                "ChatGPT sign-out: OpenAI refused the revocation for client %s: %s",
+                record.client_id,
+                error,
+            )
             return False
-        log.info("ChatGPT sign-out: revoking client %s failed (attempt %d): %s", record.client_id, attempt + 1, error)
-    log.warning("ChatGPT sign-out: the revocation for client %s was not confirmed", record.client_id)
+        log.info(
+            "ChatGPT sign-out: revoking client %s failed (attempt %d): %s",
+            record.client_id,
+            attempt + 1,
+            error,
+        )
+    log.warning(
+        "ChatGPT sign-out: the revocation for client %s was not confirmed", record.client_id
+    )
     return False
 
 
 def _failure(what: str, response: HttpResponse) -> AuthError:
     error = error_from_body(response.status, response.body, response.headers)
     return AuthError(
-        f"{what}: {error.message}", code=error.code, status=error.status, request_id=error.request_id, body=error.body
+        f"{what}: {error.message}",
+        code=error.code,
+        status=error.status,
+        request_id=error.request_id,
+        body=error.body,
     )
 
 
 def _refresh_failure(response: HttpResponse, client_id: str) -> ChatGPTError:
     error = error_from_body(response.status, response.body, response.headers)
-    facts: dict[str, Any] = {"code": error.code, "status": error.status, "request_id": error.request_id, "body": error.body}
+    facts: dict[str, Any] = {
+        "code": error.code,
+        "status": error.status,
+        "request_id": error.request_id,
+        "body": error.body,
+    }
     if error.code in REFRESH_TERMINAL_CODES:
-        return AuthError(f"the refresh token can no longer be used: {error.message}", terminal=True, **facts)
+        return AuthError(
+            f"the refresh token can no longer be used: {error.message}", terminal=True, **facts
+        )
     if error.code == "invalid_client":
         return AuthError(
             f"OpenAI does not accept the client id {client_id} (a client configuration error, not an expired sign-in): "
@@ -636,12 +714,16 @@ def _token_response(response: HttpResponse, required: tuple[str, ...]) -> dict[s
         data = None
     if not isinstance(data, dict):
         raise AuthError(
-            "the token endpoint's answer is not a JSON object", code="invalid_token_response", status=response.status
+            "the token endpoint's answer is not a JSON object",
+            code="invalid_token_response",
+            status=response.status,
         )
     missing = [name for name in required if not _text(data.get(name))]
     if missing:
         raise AuthError(
-            f"the token endpoint's answer has no {', '.join(missing)}", code="invalid_token_response", status=response.status
+            f"the token endpoint's answer has no {', '.join(missing)}",
+            code="invalid_token_response",
+            status=response.status,
         )
     return data
 
@@ -653,12 +735,22 @@ def _replacement_id_token(token: str, record: AccountRecord) -> str:
     try:
         _, claims = jwt.decode(token)
     except AuthError:
-        log.warning("ChatGPT token renewal for client %s: the new ID token is unreadable, kept the old one", record.client_id)
+        log.warning(
+            "ChatGPT token renewal for client %s: the new ID token is unreadable, kept the old one",
+            record.client_id,
+        )
         return record.id_token
     audience = claims.get("aud")
-    audiences = [audience] if isinstance(audience, str) else audience if isinstance(audience, list) else []
-    if (record.subject and claims.get("sub") != record.subject) or record.client_id not in audiences:
-        log.warning("ChatGPT token renewal for client %s: the new ID token is someone else's, kept the old one", record.client_id)
+    audiences = (
+        [audience] if isinstance(audience, str) else audience if isinstance(audience, list) else []
+    )
+    if (
+        record.subject and claims.get("sub") != record.subject
+    ) or record.client_id not in audiences:
+        log.warning(
+            "ChatGPT token renewal for client %s: the new ID token is someone else's, kept the old one",
+            record.client_id,
+        )
         return record.id_token
     return token
 
@@ -684,7 +776,12 @@ def _expires_in(tokens: Mapping[str, Any]) -> float:
             value = float(value)
         except ValueError:
             value = None
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0:
+    if (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        and value > 0
+    ):
         return float(value)
     return DEFAULT_EXPIRES_IN
 
@@ -705,7 +802,9 @@ def _query(query: str) -> dict[str, str]:
     params: dict[str, str] = {}
     for key, value in pairs:
         if key in params:
-            raise AuthError(f"the callback repeats the parameter {_clean(key, 40)!r}", code="invalid_callback")
+            raise AuthError(
+                f"the callback repeats the parameter {_clean(key, 40)!r}", code="invalid_callback"
+            )
         params[key] = value
     return params
 
@@ -725,7 +824,11 @@ _REASONS = {200: "OK", 404: "Not Found", 405: "Method Not Allowed"}
 
 
 async def _answer(
-    writer: asyncio.StreamWriter, status: int, body: bytes = b"", *, kind: str = "text/plain; charset=utf-8"
+    writer: asyncio.StreamWriter,
+    status: int,
+    body: bytes = b"",
+    *,
+    kind: str = "text/plain; charset=utf-8",
 ) -> None:
     lines = [
         f"HTTP/1.1 {status} {_REASONS[status]}",
@@ -758,10 +861,16 @@ def _page(outcome: bool | None, app_name: str) -> bytes:
         en_title, en_text = "Signed in", f"You can close this tab and return to {app}."
     elif outcome is False:
         zh_title, zh_text = "登录没有完成", f"可以关闭这个标签页，回到 {app} 查看原因。"
-        en_title, en_text = "Sign-in did not complete", f"You can close this tab and return to {app} to see why."
+        en_title, en_text = (
+            "Sign-in did not complete",
+            f"You can close this tab and return to {app} to see why.",
+        )
     else:
         zh_title, zh_text = "正在完成登录", f"结果请看 {app}；这个标签页可以关闭。"
-        en_title, en_text = "Finishing sign-in", f"See {app} for the result. You can close this tab."
+        en_title, en_text = (
+            "Finishing sign-in",
+            f"See {app} for the result. You can close this tab.",
+        )
     document = (
         '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'

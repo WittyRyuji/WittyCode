@@ -6,6 +6,7 @@ own estimate, which is only clamped into the resolved band. The global
 per-turn cap is applied last and wins even under the floor. The functions
 here are pure; ``desktop.core.fusion.runtime`` reads the settings.
 """
+
 from __future__ import annotations
 
 import math
@@ -31,6 +32,7 @@ _ITEM = re.compile(r"(?m)^\s*(?:[-*•–]|\d+[.)、:])\s*\S")
 @dataclass(frozen=True, slots=True)
 class Side:
     """One configured bound: adaptive (Fusion sizes it) or a remembered manual value."""
+
     adaptive: bool
     value: int
 
@@ -38,6 +40,7 @@ class Side:
 @dataclass(frozen=True, slots=True)
 class Band:
     """The resolved step floor and ceiling for one delegation, with its origin for diagnosis."""
+
     low: int
     high: int
     source: str
@@ -61,9 +64,11 @@ def acceptance_items(text: str) -> int:
 
 def task_size(*, paths: int, acceptance: str, text: str) -> int:
     """A bounded, monotonic size signal in ``0..19``; the requested step count is not an input."""
-    return (min(max(paths, 0), _SIZE_CAPS[0])
-            + min(max(acceptance_items(acceptance) - 1, 0), _SIZE_CAPS[1])
-            + min(max(len(text), 0) // 1000, _SIZE_CAPS[2]))
+    return (
+        min(max(paths, 0), _SIZE_CAPS[0])
+        + min(max(acceptance_items(acceptance) - 1, 0), _SIZE_CAPS[1])
+        + min(max(len(text), 0) // 1000, _SIZE_CAPS[2])
+    )
 
 
 def adaptive_band(size: int, risk: int = 0) -> tuple[int, int]:
@@ -104,8 +109,11 @@ def resolve_band(low: Side, high: Side, size: int, cap: int, *, risk: int = 0) -
         else:
             ceiling = floor
     kinds = ("adaptive" if low.adaptive else "manual", "adaptive" if high.adaptive else "manual")
-    source = (f"{kinds[0]} {floor}-{ceiling}" if kinds[0] == kinds[1]
-              else f"{kinds[0]} min {floor} + {kinds[1]} max {ceiling}")
+    source = (
+        f"{kinds[0]} {floor}-{ceiling}"
+        if kinds[0] == kinds[1]
+        else f"{kinds[0]} min {floor} + {kinds[1]} max {ceiling}"
+    )
     if risk:
         source += f"; risk {risk}"
     cap = max(cap, 1)
@@ -135,13 +143,16 @@ class PlannedBudget:
     known spend; it is review data here, never a hard backend limit. ``note`` records
     where each figure came from for the brief.
     """
+
     steps: int | None
     seconds: int | None
     tokens: int | None
     note: str
 
 
-def planned_budget(raw: Mapping[str, Any] | None, band: Band, max_seconds: int) -> PlannedBudget | None:
+def planned_budget(
+    raw: Mapping[str, Any] | None, band: Band, max_seconds: int
+) -> PlannedBudget | None:
     """Resolve a plan's ``budget`` object into per-delegation caps; ``None`` when there is none.
 
     ``turns`` bounds each delegation's steps: a number is clamped into the resolved
@@ -156,16 +167,22 @@ def planned_budget(raw: Mapping[str, Any] | None, band: Band, max_seconds: int) 
         return None
     turns, seconds, tokens = raw.get("turns"), raw.get("seconds"), raw.get("tokens")
     steps = effective_steps(turns, band) if type(turns) is int else None
-    seconds_cap = min(seconds, max(1, max_seconds)) if type(seconds) is int and seconds > 0 else None
+    seconds_cap = (
+        min(seconds, max(1, max_seconds)) if type(seconds) is int and seconds > 0 else None
+    )
     tokens_est = tokens if type(tokens) is int else None
     parts = []
     if steps is not None:
         parts.append(f"plan turns {turns}" + (f"→{steps} steps" if steps != turns else " steps"))
     if seconds_cap is not None:
-        parts.append(f"plan seconds {seconds_cap}" + (f" (of {seconds})" if seconds_cap != seconds else ""))
+        parts.append(
+            f"plan seconds {seconds_cap}" + (f" (of {seconds})" if seconds_cap != seconds else "")
+        )
     if tokens_est is not None:
         parts.append(f"plan tokens ~{tokens_est} estimate")
-    return PlannedBudget(steps, seconds_cap, tokens_est, "; ".join(parts) if parts else "plan budget adaptive")
+    return PlannedBudget(
+        steps, seconds_cap, tokens_est, "; ".join(parts) if parts else "plan budget adaptive"
+    )
 
 
 # --------------------------------------------------------------------------- curve04 (new dispatch, beside legacy V3)
@@ -184,6 +201,7 @@ class Curve04Budget:
     ``steps`` the value to use for the delegation. ``curve_ceiling`` is the unclamped
     curve result for ``m``; ``caps`` names the upper limits that tightened it.
     """
+
     m: int
     low: int
     high: int
@@ -243,8 +261,16 @@ def effective_curve04_steps(requested: int | None, budget: Curve04Budget) -> int
     return budget.low if requested is None else min(max(requested, budget.low), budget.high)
 
 
-def resolve_curve04(low: Side, high: Side, size: int, cap: int, *, difficulty: int | float = 0.0,
-                    plan: int | None = None, requested: int | None = None) -> Curve04Budget:
+def resolve_curve04(
+    low: Side,
+    high: Side,
+    size: int,
+    cap: int,
+    *,
+    difficulty: int | float = 0.0,
+    plan: int | None = None,
+    requested: int | None = None,
+) -> Curve04Budget:
     """Resolve the new dispatch step budget without any model estimate in the calculation.
 
     The adaptive minimum comes from ``curve04_minimum``. When the minimum is manual and
@@ -274,6 +300,8 @@ def resolve_curve04(low: Side, high: Side, size: int, cap: int, *, difficulty: i
         source += f" (curve ceiling {curve_ceiling})"
     if cap_names:
         source += "; " + "; ".join(cap_names)
-    steps = effective_curve04_steps(requested, Curve04Budget(m, final_low, final_high, final_low,
-                                                             curve_ceiling, source, tuple(cap_names)))
+    steps = effective_curve04_steps(
+        requested,
+        Curve04Budget(m, final_low, final_high, final_low, curve_ceiling, source, tuple(cap_names)),
+    )
     return Curve04Budget(m, final_low, final_high, steps, curve_ceiling, source, tuple(cap_names))

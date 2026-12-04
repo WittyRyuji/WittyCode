@@ -56,7 +56,10 @@ class FakeTools:
         self.verdicts = verdicts or {}
         self.ran: list[Call] = []
         self.remembered: list[str] = []
-        self.handlers: dict[str, Any] = {"echo": lambda call: Outcome(f"echo:{call.args.get('text', '')}"), "boom": self._boom}
+        self.handlers: dict[str, Any] = {
+            "echo": lambda call: Outcome(f"echo:{call.args.get('text', '')}"),
+            "boom": self._boom,
+        }
         self.gate: asyncio.Event | None = None
 
     @staticmethod
@@ -64,7 +67,10 @@ class FakeTools:
         raise RuntimeError("bug")
 
     def declarations(self) -> list[dict[str, Any]]:
-        return [{"name": name, "description": name, "parameters": {"type": "object", "properties": {}}} for name in self.handlers]
+        return [
+            {"name": name, "description": name, "parameters": {"type": "object", "properties": {}}}
+            for name in self.handlers
+        ]
 
     def known(self, name: str) -> bool:
         return name in self.handlers
@@ -92,38 +98,72 @@ class Recorder(Observer):
         self.grown: list[dict[str, Any]] = []
         self.asked: list[str] = []
 
-    def working(self, state): self.log.append(("working", state))
-    def text_done(self, item_id, text): self.log.append(("text", text))
-    def thinking_done(self, item_id, text): self.log.append(("thinking", text))
-    def call_ready(self, call): self.log.append(("ready", call.name, bool(call.problem)))
-    def call_done(self, call, outcome): self.log.append(("done", call.name, outcome.output, outcome.is_error, outcome.cancelled))
-    def usage(self, usage): self.log.append(("usage", usage.input_tokens))
-    def notice(self, text): self.log.append(("notice", text))
-    def history_grew(self, items): self.grown.extend(items)
-    def has_steer(self): return bool(self.steers)
+    def working(self, state):
+        self.log.append(("working", state))
+
+    def text_done(self, item_id, text):
+        self.log.append(("text", text))
+
+    def thinking_done(self, item_id, text):
+        self.log.append(("thinking", text))
+
+    def call_ready(self, call):
+        self.log.append(("ready", call.name, bool(call.problem)))
+
+    def call_done(self, call, outcome):
+        self.log.append(("done", call.name, outcome.output, outcome.is_error, outcome.cancelled))
+
+    def usage(self, usage):
+        self.log.append(("usage", usage.input_tokens))
+
+    def notice(self, text):
+        self.log.append(("notice", text))
+
+    def history_grew(self, items):
+        self.grown.extend(items)
+
+    def has_steer(self):
+        return bool(self.steers)
 
     def take_steer(self):
         taken, self.steers = self.steers, []
         return taken
 
-    def steer_given(self, steer): self.log.append(("steer_given", steer.text))
+    def steer_given(self, steer):
+        self.log.append(("steer_given", steer.text))
 
     async def ask(self, call, verdict):
         self.asked.append(call.name)
         return self.answer
 
 
-def run(script: Script, tools: FakeTools | None = None, observer: Recorder | None = None, history: list | None = None, **kwargs: Any):
+def run(
+    script: Script,
+    tools: FakeTools | None = None,
+    observer: Recorder | None = None,
+    history: list | None = None,
+    **kwargs: Any,
+):
     tools = tools or FakeTools()
     observer = observer or Recorder()
-    history = history if history is not None else [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "go"}]}]
-    loop = AgentLoop(script, tools, observer, model="m", reasoning="low", instructions="be brief", **kwargs)
+    history = (
+        history
+        if history is not None
+        else [
+            {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "go"}]}
+        ]
+    )
+    loop = AgentLoop(
+        script, tools, observer, model="m", reasoning="low", instructions="be brief", **kwargs
+    )
     end = asyncio.run(loop.run(history))
     return end, history, tools, observer
 
 
 def kinds(history: list[dict[str, Any]]) -> list[str]:
-    return [item["type"] if item["type"] != "message" else f"message:{item['role']}" for item in history]
+    return [
+        item["type"] if item["type"] != "message" else f"message:{item['role']}" for item in history
+    ]
 
 
 def assert_paired(history: list[dict[str, Any]]) -> None:
@@ -144,24 +184,50 @@ def test_a_plain_answer_ends_the_turn_after_one_step():
 
 
 def test_a_tool_call_is_run_and_its_result_goes_back_to_the_model():
-    script = Script(call("echo", {"text": "hi"}, call_id="c1", text="Let me check."), say("It said hi."))
+    script = Script(
+        call("echo", {"text": "hi"}, call_id="c1", text="Let me check."), say("It said hi.")
+    )
     end, history, tools, observer = run(script)
     assert (end.reason, end.steps) == ("done", 2)
-    assert kinds(history) == ["message:user", "message:assistant", "function_call", "function_call_output", "message:assistant"]
+    assert kinds(history) == [
+        "message:user",
+        "message:assistant",
+        "function_call",
+        "function_call_output",
+        "message:assistant",
+    ]
     assert history[3] == {"type": "function_call_output", "call_id": "c1", "output": "echo:hi"}
     second = script.requests[1]["input"]
     assert second[-1]["type"] == "function_call_output" and second[-2]["type"] == "function_call"
-    assert second[-2]["id"] == "fc_1" and second[-2]["status"] == "completed", "replay the complete output, not a reference"
-    assert [entry for entry in observer.log if entry[0] in ("ready", "done")] == [("ready", "echo", False), ("done", "echo", "echo:hi", False, False)]
+    assert second[-2]["id"] == "fc_1" and second[-2]["status"] == "completed", (
+        "replay the complete output, not a reference"
+    )
+    assert [entry for entry in observer.log if entry[0] in ("ready", "done")] == [
+        ("ready", "echo", False),
+        ("done", "echo", "echo:hi", False, False),
+    ]
     assert_paired(history)
 
 
 def test_two_calls_in_one_answer_both_run_and_both_get_outputs_in_order():
-    script = Script(calls([("echo", '{"text": "a"}', "c1", "f1"), ("echo", '{"text": "b"}', "c2", "f2")]), say("ok"))
+    script = Script(
+        calls([("echo", '{"text": "a"}', "c1", "f1"), ("echo", '{"text": "b"}', "c2", "f2")]),
+        say("ok"),
+    )
     _, history, tools, _ = run(script)
     assert [c.call_id for c in tools.ran] == ["c1", "c2"]
-    assert kinds(history) == ["message:user", "function_call", "function_call", "function_call_output", "function_call_output", "message:assistant"]
-    assert [h["output"] for h in history if h["type"] == "function_call_output"] == ["echo:a", "echo:b"]
+    assert kinds(history) == [
+        "message:user",
+        "function_call",
+        "function_call",
+        "function_call_output",
+        "function_call_output",
+        "message:assistant",
+    ]
+    assert [h["output"] for h in history if h["type"] == "function_call_output"] == [
+        "echo:a",
+        "echo:b",
+    ]
 
 
 def test_an_unknown_tool_is_reported_to_the_model_with_the_names_it_may_use():
@@ -172,7 +238,9 @@ def test_an_unknown_tool_is_reported_to_the_model_with_the_names_it_may_use():
     assert "no tool named 'nope'" in output and "echo" in output
 
 
-@pytest.mark.parametrize("raw, fragment", [("{not json", "not valid JSON"), ("[1, 2]", "must be a JSON object")])
+@pytest.mark.parametrize(
+    "raw, fragment", [("{not json", "not valid JSON"), ("[1, 2]", "must be a JSON object")]
+)
 def test_unusable_arguments_are_reported_to_the_model_and_nothing_runs(raw, fragment):
     script = Script(call("echo", raw), say("retry"))
     _, history, tools, observer = run(script)
@@ -195,7 +263,9 @@ def test_a_call_that_needs_approval_runs_when_the_user_allows_it():
 
 def test_a_declined_call_does_not_run_and_the_model_is_told_not_to_retry():
     tools = FakeTools({"echo": Verdict(ASK)})
-    _, history, tools, observer = run(Script(call("echo", {}), say("ok")), tools, Recorder("cancel"))
+    _, history, tools, observer = run(
+        Script(call("echo", {}), say("ok")), tools, Recorder("cancel")
+    )
     assert not tools.ran
     assert next(h["output"] for h in history if h["type"] == "function_call_output") == DECLINED
     assert ("done", "echo", DECLINED, True, True) in observer.log
@@ -212,13 +282,17 @@ def test_a_refused_call_is_not_run_and_not_asked_about():
     tools = FakeTools({"echo": Verdict(DENY, "protected path")})
     _, history, tools, observer = run(Script(call("echo", {}), say("ok")), tools)
     assert not tools.ran and not observer.asked
-    assert "protected path" in next(h["output"] for h in history if h["type"] == "function_call_output")
+    assert "protected path" in next(
+        h["output"] for h in history if h["type"] == "function_call_output"
+    )
 
 
 def test_a_tool_that_crashes_is_an_error_result_not_the_end_of_the_conversation():
     end, history, _, observer = run(Script(call("boom", {}), say("ok")))
     assert end.reason == "done"
-    assert "RuntimeError" in next(h["output"] for h in history if h["type"] == "function_call_output")
+    assert "RuntimeError" in next(
+        h["output"] for h in history if h["type"] == "function_call_output"
+    )
     assert any(entry[0] == "done" and entry[3] for entry in observer.log)
 
 
@@ -244,7 +318,9 @@ def test_stopping_while_a_tool_runs_leaves_every_call_with_an_output():
 
 
 def test_a_call_finished_before_the_stop_keeps_its_real_output():
-    script = Script(calls([("echo", '{"text": "a"}', "c1", "f1"), ("echo", '{"wait": true}', "c2", "f2")]))
+    script = Script(
+        calls([("echo", '{"text": "a"}', "c1", "f1"), ("echo", '{"wait": true}', "c2", "f2")])
+    )
     tools = FakeTools()
     history = [{"type": "message", "role": "user", "content": []}]
 
@@ -258,7 +334,10 @@ def test_a_call_finished_before_the_stop_keeps_its_real_output():
             await task
 
     asyncio.run(go())
-    assert [h["output"] for h in history if h["type"] == "function_call_output"] == ["echo:a", INTERRUPTED]
+    assert [h["output"] for h in history if h["type"] == "function_call_output"] == [
+        "echo:a",
+        INTERRUPTED,
+    ]
 
 
 def test_a_stream_that_fails_leaves_the_history_as_it_was():
@@ -286,7 +365,13 @@ def test_something_said_during_the_turn_is_given_to_the_model_at_its_next_step()
         _, history, _, _ = run(script, observer=observer)
     finally:
         FakeTools.run = original
-    assert kinds(history) == ["message:user", "function_call", "function_call_output", "message:user", "message:assistant"]
+    assert kinds(history) == [
+        "message:user",
+        "function_call",
+        "function_call_output",
+        "message:user",
+        "message:assistant",
+    ]
     assert history[3]["content"][0]["text"] == "also check b"
     assert ("steer_given", "also check b") in observer.log
     assert script.requests[1]["input"][-1]["content"][0]["text"] == "also check b"
@@ -301,7 +386,9 @@ def test_words_that_arrive_during_the_last_step_get_a_step_of_their_own():
             observer.steers.append(Steer("wait, also this"))
         return script(request)
 
-    loop = AgentLoop(during_first_request, FakeTools(), observer, model="m", reasoning=None, instructions="")
+    loop = AgentLoop(
+        during_first_request, FakeTools(), observer, model="m", reasoning=None, instructions=""
+    )
     history = [{"type": "message", "role": "user", "content": []}]
     end = asyncio.run(loop.run(history))
     assert end.steps == 2
@@ -316,8 +403,12 @@ def test_a_configured_limit_can_run_past_the_old_80_step_ceiling():
     assert_paired(history)
 
 
-@pytest.mark.parametrize("initial, changed, expected", [(1, 3, ("done", 3)), (5, 1, ("step_limit", 1))])
-def test_a_saved_limit_change_is_read_between_steps_without_interrupting_a_tool(initial, changed, expected):
+@pytest.mark.parametrize(
+    "initial, changed, expected", [(1, 3, ("done", 3)), (5, 1, ("step_limit", 1))]
+)
+def test_a_saved_limit_change_is_read_between_steps_without_interrupting_a_tool(
+    initial, changed, expected
+):
     limit = [initial]
     tools = FakeTools()
 
@@ -357,7 +448,11 @@ def test_a_huge_tool_result_is_cut_in_the_middle_before_the_model_sees_it():
 def test_clip_output_keeps_head_and_tail():
     text = "A" * 100 + "B" * 100
     clipped = clip_output(text, 60)
-    assert clipped.startswith("A" * 40) and clipped.endswith("B" * 20) and "140 characters omitted" in clipped
+    assert (
+        clipped.startswith("A" * 40)
+        and clipped.endswith("B" * 20)
+        and "140 characters omitted" in clipped
+    )
     assert clip_output("short", 60) == "short"
 
 
@@ -393,32 +488,65 @@ class Pauses:
         self.seconds.append(seconds)
 
 
-def run_flaky(stream, pauses: Pauses | None = None, observer: Recorder | None = None, **kwargs: Any):
+def run_flaky(
+    stream, pauses: Pauses | None = None, observer: Recorder | None = None, **kwargs: Any
+):
     observer = observer or Recorder()
-    history = [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "go"}]}]
-    loop = AgentLoop(stream, FakeTools(), observer, model="m", reasoning=None, instructions="", pause=pauses or Pauses(), jitter=lambda: 1.0, **kwargs)
+    history = [
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "go"}]}
+    ]
+    loop = AgentLoop(
+        stream,
+        FakeTools(),
+        observer,
+        model="m",
+        reasoning=None,
+        instructions="",
+        pause=pauses or Pauses(),
+        jitter=lambda: 1.0,
+        **kwargs,
+    )
     return asyncio.run(loop.run(history)), history, observer
 
 
 def test_a_request_the_server_refused_as_busy_is_sent_again_after_a_pause_and_the_user_is_told():
-    stream = Flaky([ChatGPTError("busy", status=503), ChatGPTError("slow down", code="rate_limit_exceeded", status=429)], Script(say("Hi!")))
+    stream = Flaky(
+        [
+            ChatGPTError("busy", status=503),
+            ChatGPTError("slow down", code="rate_limit_exceeded", status=429),
+        ],
+        Script(say("Hi!")),
+    )
     pauses = Pauses()
     end, history, observer = run_flaky(stream, pauses)
-    assert end.reason == "done" and stream.attempts == 3 and kinds(history) == ["message:user", "message:assistant"]
-    assert pauses.seconds == [1.5 * 1.25, 4.0 * 1.25], "each pause longer than the last, with the jitter on top"
+    assert (
+        end.reason == "done"
+        and stream.attempts == 3
+        and kinds(history) == ["message:user", "message:assistant"]
+    )
+    assert pauses.seconds == [1.5 * 1.25, 4.0 * 1.25], (
+        "each pause longer than the last, with the jitter on top"
+    )
     notices = [entry[1] for entry in observer.log if entry[0] == "notice"]
-    assert notices == ["服务暂时出错（HTTP 503），2 秒后自动重试（第 1/4 次）。", "请求太频繁（HTTP 429），5 秒后自动重试（第 2/4 次）。"]
+    assert notices == [
+        "服务暂时出错（HTTP 503），2 秒后自动重试（第 1/4 次）。",
+        "请求太频繁（HTTP 429），5 秒后自动重试（第 2/4 次）。",
+    ]
 
 
 def test_bad_gateway_uses_a_fixed_30_second_pause_for_each_retry():
-    errors = [ChatGPTError("bad gateway", status=502, retry_after=asked) for asked in (60.0, None, 10.0, 120.0, None, None)]
+    errors = [
+        ChatGPTError("bad gateway", status=502, retry_after=asked)
+        for asked in (60.0, None, 10.0, 120.0, None, None)
+    ]
     stream = Flaky(errors, Script(say("never")))
     pauses, observer = Pauses(), Recorder()
     with pytest.raises(ChatGPTError, match="bad gateway"):
         run_flaky(stream, pauses, observer)
     assert stream.attempts == 6 and pauses.seconds == [30] * 5
     assert [entry[1] for entry in observer.log if entry[0] == "notice"] == [
-        f"服务暂时出错（HTTP 502），30 秒后自动重试（第 {attempt}/5 次）。" for attempt in range(1, 6)
+        f"服务暂时出错（HTTP 502），30 秒后自动重试（第 {attempt}/5 次）。"
+        for attempt in range(1, 6)
     ]
 
 
@@ -438,7 +566,13 @@ def test_reconnect_limit_and_interval_apply_only_to_bad_gateway(limit):
 
 
 def test_a_connection_that_broke_and_an_answer_cut_off_before_it_began_are_sent_again():
-    stream = Flaky([ChatGPTError("reset", code="network", transient=True), ChatGPTError("The stream ended before the response was complete.", code="stream")], Script(say("ok")))
+    stream = Flaky(
+        [
+            ChatGPTError("reset", code="network", transient=True),
+            ChatGPTError("The stream ended before the response was complete.", code="stream"),
+        ],
+        Script(say("ok")),
+    )
     pauses = Pauses()
     end, _history, observer = run_flaky(stream, pauses)
     assert end.reason == "done" and stream.attempts == 3
@@ -469,7 +603,11 @@ def test_after_the_last_repeat_the_error_is_the_error():
 
 
 def test_the_servers_own_wait_is_obeyed_within_limits():
-    for asked, expected in ((7.0, 7.0), (0.2, 1.5), (500.0, 60.0)):  # (a wait shorter than our own is not shorter than ours)
+    for asked, expected in (
+        (7.0, 7.0),
+        (0.2, 1.5),
+        (500.0, 60.0),
+    ):  # (a wait shorter than our own is not shorter than ours)
         error = ChatGPTError("slow down", status=429, retry_after=asked)
         pauses = Pauses()
         run_flaky(Flaky([error], Script(say("ok"))), pauses)
@@ -480,11 +618,15 @@ def test_an_answer_that_had_begun_is_not_repeated():
     partial = say("par")[:-1] + fail("server_error")[1:]
     stream = Script(partial, say("never"))
     history = [{"type": "message", "role": "user", "content": []}]
-    loop = AgentLoop(stream, FakeTools(), Recorder(), model="m", reasoning=None, instructions="", pause=Pauses())
+    loop = AgentLoop(
+        stream, FakeTools(), Recorder(), model="m", reasoning=None, instructions="", pause=Pauses()
+    )
     with pytest.raises(ChatGPTError):
         asyncio.run(loop.run(history))
     assert len(stream.requests) == 1 and kinds(history) == ["message:user", "message:assistant"]
-    assert history[-1]["content"][0]["text"] == "par", "visible completed output survives a later stream failure"
+    assert history[-1]["content"][0]["text"] == "par", (
+        "visible completed output survives a later stream failure"
+    )
 
 
 def test_a_stop_during_the_pause_leaves_the_history_as_it_was():
@@ -496,7 +638,15 @@ def test_a_stop_during_the_pause_leaves_the_history_as_it_was():
             started.set()
             await asyncio.sleep(3600)
 
-        loop = AgentLoop(Flaky([ChatGPTError("busy", status=503)], Script(say("never"))), FakeTools(), Recorder(), model="m", reasoning=None, instructions="", pause=pause)
+        loop = AgentLoop(
+            Flaky([ChatGPTError("busy", status=503)], Script(say("never"))),
+            FakeTools(),
+            Recorder(),
+            model="m",
+            reasoning=None,
+            instructions="",
+            pause=pause,
+        )
         task = asyncio.ensure_future(loop.run(history))
         await started.wait()
         task.cancel()
@@ -519,17 +669,50 @@ def test_a_history_that_is_refused_as_too_big_is_shortened_once_and_then_it_is_t
 
     script = Script(fail("context_length_exceeded"), fail("context_length_exceeded"), say("never"))
     observer = Shrinks()
-    loop = AgentLoop(script, FakeTools(), observer, model="m", reasoning=None, instructions="", pause=Pauses())
+    loop = AgentLoop(
+        script, FakeTools(), observer, model="m", reasoning=None, instructions="", pause=Pauses()
+    )
     with pytest.raises(ChatGPTError) as caught:
         asyncio.run(loop.run([{"type": "message", "role": "user", "content": []}]))
-    assert caught.value.code == "context_length_exceeded" and observer.shortened == 1 and len(script.requests) == 2
+    assert (
+        caught.value.code == "context_length_exceeded"
+        and observer.shortened == 1
+        and len(script.requests) == 2
+    )
 
 
 def test_an_error_is_transient_when_asking_again_may_help():
     from desktop.core.provider.openai.errors import is_transient
 
-    assert all(is_transient(ChatGPTError("x", status=status)) for status in (408, 429, 500, 502, 503, 504, 529))
-    assert all(is_transient(ChatGPTError("x", code=code)) for code in ("network", "stream", "server_error", "overloaded_error", "throttlingException", "modelStreamErrorException"))
-    assert not any(is_transient(ChatGPTError("x", **fields)) for fields in ({"status": 400}, {"status": 401}, {"status": 403}, {"status": 404}, {"code": "insufficient_quota", "status": 429}, {}))
-    assert not is_transient(ChatGPTError("x", code="subscription_sharing_usage_limit_exceeded", transient=True)), "a quota is not a hiccup, whatever else is said"
-    assert is_transient(ChatGPTError("x", code="api", status=None, transient=True)) and not is_transient(RuntimeError("x"))
+    assert all(
+        is_transient(ChatGPTError("x", status=status))
+        for status in (408, 429, 500, 502, 503, 504, 529)
+    )
+    assert all(
+        is_transient(ChatGPTError("x", code=code))
+        for code in (
+            "network",
+            "stream",
+            "server_error",
+            "overloaded_error",
+            "throttlingException",
+            "modelStreamErrorException",
+        )
+    )
+    assert not any(
+        is_transient(ChatGPTError("x", **fields))
+        for fields in (
+            {"status": 400},
+            {"status": 401},
+            {"status": 403},
+            {"status": 404},
+            {"code": "insufficient_quota", "status": 429},
+            {},
+        )
+    )
+    assert not is_transient(
+        ChatGPTError("x", code="subscription_sharing_usage_limit_exceeded", transient=True)
+    ), "a quota is not a hiccup, whatever else is said"
+    assert is_transient(
+        ChatGPTError("x", code="api", status=None, transient=True)
+    ) and not is_transient(RuntimeError("x"))

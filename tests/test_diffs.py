@@ -95,7 +95,9 @@ def test_edit_result_that_is_not_a_diff_is_ignored():
 
 
 def test_result_diff_only_for_edit_like_tools():
-    payload = json.dumps({"diffLines": [{"type": "added", "content": "x", "lineNumber": {"new": 1}}]})
+    payload = json.dumps(
+        {"diffLines": [{"type": "added", "content": "x", "lineNumber": {"new": 1}}]}
+    )
     assert result_diff("Edit", payload, {"file_path": "f"}) is not None
     assert result_diff("Read", payload, {}) is None
     assert result_diff("Edit", "not json", {}) is None
@@ -125,4 +127,11 @@ def test_input_diffs_by_tool():
     assert create.is_new_file and create.added == 2
     assert input_diffs("Edit", {"file_path": "f"}) == ()
     assert input_diffs("Read", {"file_path": "f"}) == ()
-    assert len(input_diffs("ApplyPatch", {"input": "*** Begin Patch\n*** Add File: z\n+1\n*** End Patch"})) == 1
+    assert (
+        len(
+            input_diffs(
+                "ApplyPatch", {"input": "*** Begin Patch\n*** Add File: z\n+1\n*** End Patch"}
+            )
+        )
+        == 1
+    )

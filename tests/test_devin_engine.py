@@ -8,9 +8,22 @@ from pathlib import Path
 from desktop.core.catalog import build_catalog
 from desktop.core.devin.account import DevinStatus, account_json, parse_status
 from desktop.core.devin.engine import DevinEngine, cwd_variants, saved_session
-from desktop.core.devin.errors import DevinNotFoundError, DevinProcessError, DevinRpcError, DevinSignedOutError, friendly_failure
+from desktop.core.devin.errors import (
+    DevinNotFoundError,
+    DevinProcessError,
+    DevinRpcError,
+    DevinSignedOutError,
+    friendly_failure,
+)
 from desktop.core.devin.locate import DevinBinary, devin_candidates, locate_devin, probe_version
-from desktop.core.devin.models import FamilyInfo, build_models, cli_info, known_about, model_entries, thought_levels
+from desktop.core.devin.models import (
+    FamilyInfo,
+    build_models,
+    cli_info,
+    known_about,
+    model_entries,
+    thought_levels,
+)
 from desktop.core.session.state import SessionState
 from desktop.setting.profile import AppSettings
 from tests.devin_support import FAKE, fake_binary, finish_turn, make_engine, run, until
@@ -35,7 +48,9 @@ Account:
 
 def test_the_status_text_is_read_for_the_account():
     assert parse_status(SIGNED_IN) == DevinStatus(True, "someone@example.com", "Devin Pro")
-    assert parse_status("Logged in (via Devin).\n\nAccount:\n  Plan:  Pro\n") == DevinStatus(True, "", "Pro")
+    assert parse_status("Logged in (via Devin).\n\nAccount:\n  Plan:  Pro\n") == DevinStatus(
+        True, "", "Pro"
+    )
     assert parse_status("Not logged in") == DevinStatus()
     assert parse_status("") == DevinStatus()
     assert parse_status("Logged out. You were not logged in") == DevinStatus()
@@ -47,20 +62,44 @@ def test_the_account_json_has_a_state_for_every_case():
     assert account_json(binary)["auth"] == "checking"
     assert account_json(binary, DevinStatus())["auth"] == "signed-out"
     signed = account_json(binary, DevinStatus(True, "a@b.c", "Devin Pro"))
-    assert (signed["auth"], signed["email"], signed["plan"], signed["version"], signed["cli"]) == ("signed-in", "a@b.c", "Devin Pro", "3000.11.238", "found")
+    assert (signed["auth"], signed["email"], signed["plan"], signed["version"], signed["cli"]) == (
+        "signed-in",
+        "a@b.c",
+        "Devin Pro",
+        "3000.11.238",
+        "found",
+    )
     assert account_json(binary, DevinStatus(True), signing_in=True)["auth"] == "signing-in"
     assert account_json(binary, None, error="boom")["error"] == "boom"
 
 
 def test_the_cli_is_looked_for_in_the_documented_order(tmp_path):
     local = tmp_path / "Local"
-    exe = local / "Programs" / "devin" / "resources" / "app" / "extensions" / "windsurf" / "devin" / "bin" / "devin.exe"
+    exe = (
+        local
+        / "Programs"
+        / "devin"
+        / "resources"
+        / "app"
+        / "extensions"
+        / "windsurf"
+        / "devin"
+        / "bin"
+        / "devin.exe"
+    )
     on_path = tmp_path / "bin" / "devin.exe"
     env = {"LOCALAPPDATA": str(local)}
-    assert devin_candidates(None, env=env, which=lambda name: str(on_path), home=tmp_path) == [(on_path, "path"), (exe, "desktop")]
-    assert devin_candidates(None, env=env, which=lambda name: None, home=tmp_path) == [(exe, "desktop")]
+    assert devin_candidates(None, env=env, which=lambda name: str(on_path), home=tmp_path) == [
+        (on_path, "path"),
+        (exe, "desktop"),
+    ]
+    assert devin_candidates(None, env=env, which=lambda name: None, home=tmp_path) == [
+        (exe, "desktop")
+    ]
     # a path in the settings is the only one tried: a wrong one shows up as missing
-    assert devin_candidates(' "D:\\tools\\devin.exe" ', env=env, which=lambda name: str(on_path), home=tmp_path) == [(Path("D:\\tools\\devin.exe"), "settings")]
+    assert devin_candidates(
+        ' "D:\\tools\\devin.exe" ', env=env, which=lambda name: str(on_path), home=tmp_path
+    ) == [(Path("D:\\tools\\devin.exe"), "settings")]
 
 
 def test_the_version_comes_from_the_first_line():
@@ -103,33 +142,59 @@ def test_session_rows_are_read_from_the_list():
         }
     )
     assert (saved.id, saved.title, saved.cwd) == ("cliff-parrotfish", "Fix the build", "D:\\p")
-    assert saved.modified_at.isoformat() == "2026-10-31T21:25:08+00:00" and saved.created_at.second == 3
+    assert (
+        saved.modified_at.isoformat() == "2026-10-31T21:25:08+00:00"
+        and saved.created_at.second == 3
+    )
     assert cwd_variants("D:\\p") == ["D:\\p", "d:\\p"] and cwd_variants("/home/p") == ["/home/p"]
 
 
 def test_models_are_read_from_the_config_options():
     options = [
-        {"id": "model", "currentValue": "a", "options": [
-            {"value": "a", "name": "A", "_meta": {"cognition.ai/supportsImages": True}},
-            {"value": "b-high", "name": "B", "_meta": {"cognition.ai/supportsImages": False}},
-            {"value": "fusion-a-sidekick-b", "name": "Fusion"},
-            {"value": "c", "name": "C"},
-        ]},
-        {"id": "thought_level", "currentValue": "high", "options": [{"value": "medium"}, {"value": "high"}]},
+        {
+            "id": "model",
+            "currentValue": "a",
+            "options": [
+                {"value": "a", "name": "A", "_meta": {"cognition.ai/supportsImages": True}},
+                {"value": "b-high", "name": "B", "_meta": {"cognition.ai/supportsImages": False}},
+                {"value": "fusion-a-sidekick-b", "name": "Fusion"},
+                {"value": "c", "name": "C"},
+            ],
+        },
+        {
+            "id": "thought_level",
+            "currentValue": "high",
+            "options": [{"value": "medium"}, {"value": "high"}],
+        },
     ]
     assert model_entries(options) == [("a", "A", True), ("b-high", "B", False), ("c", "C", True)]
     assert thought_levels(options) == (("medium", "high"), "high")
     assert thought_levels([{"id": "model", "options": []}]) == ((), "")
     info = cli_info(
-        {"families": [{"slug": "b", "variants": [
-            {"model_uid": "b-high", "max_context_tokens": 100, "cost_tier": "Free"},
-            {"model_uid": "b-max", "max_context_tokens": 300},
-        ]}, "garbage"]}
+        {
+            "families": [
+                {
+                    "slug": "b",
+                    "variants": [
+                        {"model_uid": "b-high", "max_context_tokens": 100, "cost_tier": "Free"},
+                        {"model_uid": "b-max", "max_context_tokens": 300},
+                    ],
+                },
+                "garbage",
+            ]
+        }
     )
     assert info["b-high"] == FamilyInfo(100, True) and info["b"] == FamilyInfo(100, False)
-    assert known_about("b-max", info).window == 300 and known_about("b-low", info).window == 100 and known_about("zzz", info) == FamilyInfo()
+    assert (
+        known_about("b-max", info).window == 300
+        and known_about("b-low", info).window == 100
+        and known_about("zzz", info) == FamilyInfo()
+    )
     models = build_models(model_entries(options), {"a": (("medium", "high"), "high")}, info)
-    assert [(m.id, m.efforts, m.default_effort, m.supports_images, m.context_window, m.note) for m in models] == [
+    assert [
+        (m.id, m.efforts, m.default_effort, m.supports_images, m.context_window, m.note)
+        for m in models
+    ] == [
         ("a", ("medium", "high"), "high", True, None, ""),
         ("b-high", (), "", False, 100, "Free"),
         ("c", (), "", True, None, ""),
@@ -159,22 +224,55 @@ def test_default_thought_suffixes_are_not_part_of_display_names():
     entries += raw
     levels = {model_id: (efforts, default) for model_id, _, efforts, default, _ in cases}
     levels["raw-medium"] = (medium_high, "medium")
-    info = cli_info({"families": [
-        {"family_label": "Mistral Medium", "slug": "mistral-medium", "variants": [
-            {"model_uid": "mistral-medium-high", "label": "Mistral Medium High", "max_context_tokens": 100},
-            {"model_uid": "mistral-medium-medium", "label": "Mistral Medium Medium", "max_context_tokens": 100},
-        ]},
-        {"family_label": "Copied Medium", "slug": "copied-medium", "variants": [
-            {"model_uid": "copied-medium", "label": "Copied Medium", "max_context_tokens": 100},
-        ]},
-    ]})
+    info = cli_info(
+        {
+            "families": [
+                {
+                    "family_label": "Mistral Medium",
+                    "slug": "mistral-medium",
+                    "variants": [
+                        {
+                            "model_uid": "mistral-medium-high",
+                            "label": "Mistral Medium High",
+                            "max_context_tokens": 100,
+                        },
+                        {
+                            "model_uid": "mistral-medium-medium",
+                            "label": "Mistral Medium Medium",
+                            "max_context_tokens": 100,
+                        },
+                    ],
+                },
+                {
+                    "family_label": "Copied Medium",
+                    "slug": "copied-medium",
+                    "variants": [
+                        {
+                            "model_uid": "copied-medium",
+                            "label": "Copied Medium",
+                            "max_context_tokens": 100,
+                        },
+                    ],
+                },
+            ]
+        }
+    )
     assert known_about("mistral-medium-high", info).family_label == "Mistral Medium"
-    assert known_about("copied-medium", info).family_label == "", "a variant label copied into family_label is not family evidence"
+    assert known_about("copied-medium", info).family_label == "", (
+        "a variant label copied into family_label is not family evidence"
+    )
     models = build_models(entries, levels, info)
-    expected = [(model_id, display) for model_id, _, _, _, display in cases] + [("raw-medium", "raw-medium")]
+    expected = [(model_id, display) for model_id, _, _, _, display in cases] + [
+        ("raw-medium", "raw-medium")
+    ]
     assert [(m.id, m.display_name) for m in models] == expected
     swe = models[0]
-    assert (swe.id, swe.display_name, swe.efforts, swe.default_effort) == ("swe-2-1-medium", "SWE-2.1", ("low", "medium", "high", "max"), "medium")
+    assert (swe.id, swe.display_name, swe.efforts, swe.default_effort) == (
+        "swe-2-1-medium",
+        "SWE-2.1",
+        ("low", "medium", "high", "max"),
+        "medium",
+    )
     catalog = build_catalog(devin_models=models)
     row = catalog.find("devin:swe-2-1-medium")
     assert (row["label"], row["fusionBackend"]) == ("SWE-2.1", "devin")
@@ -183,10 +281,18 @@ def test_default_thought_suffixes_are_not_part_of_display_names():
 
 
 def test_failures_are_put_into_words_with_devins_name():
-    assert "Devin" in friendly_failure(DevinNotFoundError()) and "登录" in friendly_failure(DevinSignedOutError())
-    assert friendly_failure(DevinProcessError("x", exit_code=3)) == "Devin 进程异常退出（exit code 3）。"
+    assert "Devin" in friendly_failure(DevinNotFoundError()) and "登录" in friendly_failure(
+        DevinSignedOutError()
+    )
+    assert (
+        friendly_failure(DevinProcessError("x", exit_code=3))
+        == "Devin 进程异常退出（exit code 3）。"
+    )
     assert friendly_failure(DevinProcessError("x", closed=True)) == "与 Devin 的连接已关闭。"
-    assert friendly_failure(DevinRpcError(-32000, "Insufficient credits")) == "Devin 报错：Insufficient credits"
+    assert (
+        friendly_failure(DevinRpcError(-32000, "Insufficient credits"))
+        == "Devin 报错：Insufficient credits"
+    )
     assert friendly_failure(ValueError("boom")) == "ValueError: boom"
 
 
@@ -197,7 +303,14 @@ def test_the_account_is_read_from_the_cli(tmp_path):
     async def scenario():
         harness = make_engine(tmp_path)
         account = await harness.engine.account()
-        assert account == {"cli": "found", "cliPath": str(FAKE), "version": "3000.11.238", "auth": "signed-in", "email": "me@example.com", "plan": "Devin Pro"}
+        assert account == {
+            "cli": "found",
+            "cliPath": str(FAKE),
+            "version": "3000.11.238",
+            "auth": "signed-in",
+            "email": "me@example.com",
+            "plan": "Devin Pro",
+        }
         assert harness.engine.cached_account() == account
         signed_out = make_engine(tmp_path / "other", account="signed-out")
         assert (await signed_out.engine.account())["auth"] == "signed-out"
@@ -237,7 +350,9 @@ def test_a_sign_in_can_be_cancelled_and_times_out(tmp_path):
         account = await harness.engine.cancel_login()
         assert account["auth"] == "signed-out"
         assert (await asyncio.wait_for(waiting, 10))["auth"] == "signed-out"
-        timed = make_engine(tmp_path / "t", account="signed-out", FAKE_DEVIN_LOGIN_DELAY="never", login_timeout=0.3)
+        timed = make_engine(
+            tmp_path / "t", account="signed-out", FAKE_DEVIN_LOGIN_DELAY="never", login_timeout=0.3
+        )
         assert (await timed.engine.login())["auth"] == "signed-out" and timed.engine._login is None
 
     run(scenario())
@@ -263,18 +378,40 @@ def test_the_models_are_read_with_the_levels_each_one_offers(tmp_path):
         harness = make_engine(tmp_path)
         models = await harness.engine.list_models()
         by_id = {m.id: m for m in models}
-        assert list(by_id) == ["adaptive", "swe-2-high", "claude-opus-5-5-medium", "glm-5-2"]  # (the fusion pairing is left out)
+        assert list(by_id) == [
+            "adaptive",
+            "swe-2-high",
+            "claude-opus-5-5-medium",
+            "glm-5-2",
+        ]  # (the fusion pairing is left out)
         assert by_id["adaptive"].efforts == () and by_id["adaptive"].default_effort == ""
         swe = by_id["swe-2-high"]
-        assert (swe.efforts, swe.default_effort, swe.context_window, swe.note, swe.group) == (("medium", "high", "max"), "high", 262000, "Free", "Cognition")
+        assert (swe.efforts, swe.default_effort, swe.context_window, swe.note, swe.group) == (
+            ("medium", "high", "max"),
+            "high",
+            262000,
+            "Free",
+            "Cognition",
+        )
         opus = by_id["claude-opus-5-5-medium"]
-        assert opus.efforts == ("low", "medium", "high", "xhigh", "max") and opus.default_effort == "medium" and opus.group == "Anthropic"
+        assert (
+            opus.efforts == ("low", "medium", "high", "xhigh", "max")
+            and opus.default_effort == "medium"
+            and opus.group == "Anthropic"
+        )
         assert opus.context_window == 1000000 and opus.note == ""
-        assert by_id["glm-5-2"].supports_images is False and by_id["glm-5-2"].efforts == ("none", "high", "max")
+        assert by_id["glm-5-2"].supports_images is False and by_id["glm-5-2"].efforts == (
+            "none",
+            "high",
+            "max",
+        )
         # the scratch session the list was read from is gone again, and was not shown as a conversation
         assert harness.state()["sessions"] == {}
         assert harness.requests("session/delete")
-        assert await harness.engine.list_models() is not models and harness.engine.model_info("glm-5-2").display_name == "GLM-5.2"
+        assert (
+            await harness.engine.list_models() is not models
+            and harness.engine.model_info("glm-5-2").display_name == "GLM-5.2"
+        )
         assert len(harness.requests("session/new")) == 1  # (cached)
         await harness.engine.list_models(refresh=True)
         assert len(harness.requests("session/new")) == 2
@@ -289,8 +426,14 @@ def test_the_models_are_listed_without_the_cli_table(tmp_path):
         assert len(models) == 4 and all(m.context_window is None and m.note == "" for m in models)
         # the window a session reports is learned
         harness.engine._learn_window("swe-2-high", 123456)
-        assert harness.engine.model_window("swe-2-high") == 123456 and harness.engine.model_info("swe-2-high").context_window == 123456
-        assert harness.engine.model_window("") is None and harness.engine.model_window("unknown") is None
+        assert (
+            harness.engine.model_window("swe-2-high") == 123456
+            and harness.engine.model_info("swe-2-high").context_window == 123456
+        )
+        assert (
+            harness.engine.model_window("") is None
+            and harness.engine.model_window("unknown") is None
+        )
 
     run(scenario())
 

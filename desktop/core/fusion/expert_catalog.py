@@ -29,6 +29,7 @@ version zero is the factory definition, and built-in machine names never change.
 references of at most 180 bytes (for example ``expert:<stable-id>@v<version>``); the write-time P1 limit reserves
 that much reference space plus worst-case first-pack framing.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -44,7 +45,13 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from desktop.core.fusion.identity import Identity, builtin_markdown, load, parse_controlled, split_front_matter
+from desktop.core.fusion.identity import (
+    Identity,
+    builtin_markdown,
+    load,
+    parse_controlled,
+    split_front_matter,
+)
 from desktop.core.fusion.inject import (
     FIRST_PACK_SAFETY,
     FIRST_PACK_SECTION_TOKENS,
@@ -75,10 +82,15 @@ P1_AND_HEAD_LIMIT = FIRST_PACK_TOKENS - sum(FIRST_PACK_SECTION_TOKENS.values())
 MAX_EXPERT_REF_BYTES = 180
 """A conservative ASCII expert-reference allowance; catalog-generated references are ASCII and well below this."""
 _PACKET_HEAD_BYTES = utf8_token_upper_bound(f"@@FPACK v1\n{FIRST_PACK_SAFETY}")
-_PACKET_FRAMING_BYTES = (utf8_token_upper_bound("@@END") + 10
-                         + sum(utf8_token_upper_bound(f"@@P{number}\n") for number in range(1, 10)))
+_PACKET_FRAMING_BYTES = (
+    utf8_token_upper_bound("@@END")
+    + 10
+    + sum(utf8_token_upper_bound(f"@@P{number}\n") for number in range(1, 10))
+)
 _P1_REF_BYTES = utf8_token_upper_bound("ref=\n") + MAX_EXPERT_REF_BYTES
-MAX_P1_SERIALIZED_UTF8 = P1_AND_HEAD_LIMIT - (_PACKET_HEAD_BYTES + _PACKET_FRAMING_BYTES + _P1_REF_BYTES)
+MAX_P1_SERIALIZED_UTF8 = P1_AND_HEAD_LIMIT - (
+    _PACKET_HEAD_BYTES + _PACKET_FRAMING_BYTES + _P1_REF_BYTES
+)
 """Maximum serialized P1 instructions cost in the fallback UTF-8 meter, with worst-case headroom reserved."""
 MAX_MARKDOWN_BYTES = 64 * 1024
 MAX_NAME_CHARS = 80
@@ -89,7 +101,12 @@ SCHEMA_VERSION = "1"
 _STABLE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 _CONTENT_HASH = re.compile(r"sha256:[0-9a-f]{64}")
 _TIMEOUT = 10.0
-_BUILTIN_WORK_TYPES = {"Coder": "execute", "Runner": "verify", "QualitySampler": "review", "Observer": "observe"}
+_BUILTIN_WORK_TYPES = {
+    "Coder": "execute",
+    "Runner": "verify",
+    "QualitySampler": "review",
+    "Observer": "observe",
+}
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS experts (
     id TEXT PRIMARY KEY,
@@ -187,8 +204,14 @@ class CatalogSnapshot:
 
     def get(self, key: str) -> ExpertSummary | None:
         wanted = _lookup_key(key)
-        return next((entry for entry in self.entries
-                     if entry.stable_id.casefold() == wanted or entry.name.casefold() == wanted), None)
+        return next(
+            (
+                entry
+                for entry in self.entries
+                if entry.stable_id.casefold() == wanted or entry.name.casefold() == wanted
+            ),
+            None,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -247,7 +270,9 @@ def split_tags(tags: str | Iterable[str]) -> tuple[str, ...]:
 
 def _stable_id(value: str) -> str:
     if not isinstance(value, str) or not _STABLE_ID.fullmatch(value):
-        raise ValueError("stable_id must be 1-64 ASCII letters, digits, '_' or '-', starting with a letter or digit.")
+        raise ValueError(
+            "stable_id must be 1-64 ASCII letters, digits, '_' or '-', starting with a letter or digit."
+        )
     return value
 
 
@@ -278,7 +303,9 @@ def _lookup_key(value: str) -> str:
 
 def _ceiling(work_type: str) -> Identity:
     base = load(None).get(WORK_TYPE_CEILING[work_type])
-    if base is None:  # Guarded by WORK_TYPES; a broken built-in is a programming error, not user input.
+    if (
+        base is None
+    ):  # Guarded by WORK_TYPES; a broken built-in is a programming error, not user input.
         raise ExpertStorageError("A built-in Fusion identity is missing.")
     return base
 
@@ -296,7 +323,9 @@ def _body_relpath(content_hash: str) -> str:
 
 
 def _is_link(info: os.stat_result) -> bool:
-    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+    return stat.S_ISLNK(info.st_mode) or bool(
+        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
 
 
 def _reject_link(path: Path) -> None:
@@ -314,17 +343,39 @@ def _tags_json(tags: Sequence[str]) -> str:
 
 def _row_summary(row: sqlite3.Row) -> ExpertSummary:
     return ExpertSummary(
-        row["id"], row["name"], row["work_type"], tuple(json.loads(row["tags"])), bool(row["enabled"]),
-        int(row["version"]), row["md_path"], row["content_hash"], int(row["body_tokens"]), row["role"],
-        float(row["created"]), float(row["updated"]), row["id"] in _BUILTIN_WORK_TYPES, bool(row["deleted"]),
+        row["id"],
+        row["name"],
+        row["work_type"],
+        tuple(json.loads(row["tags"])),
+        bool(row["enabled"]),
+        int(row["version"]),
+        row["md_path"],
+        row["content_hash"],
+        int(row["body_tokens"]),
+        row["role"],
+        float(row["created"]),
+        float(row["updated"]),
+        row["id"] in _BUILTIN_WORK_TYPES,
+        bool(row["deleted"]),
     )
 
 
 def _version_summary(row: sqlite3.Row) -> ExpertSummary:
     return ExpertSummary(
-        row["id"], row["name"], row["work_type"], tuple(json.loads(row["tags"])), bool(row["enabled"]),
-        int(row["version"]), row["md_path"], row["content_hash"], int(row["body_tokens"]), row["role"],
-        float(row["created"]), float(row["created"]), row["id"] in _BUILTIN_WORK_TYPES, bool(row["deleted"]),
+        row["id"],
+        row["name"],
+        row["work_type"],
+        tuple(json.loads(row["tags"])),
+        bool(row["enabled"]),
+        int(row["version"]),
+        row["md_path"],
+        row["content_hash"],
+        int(row["body_tokens"]),
+        row["role"],
+        float(row["created"]),
+        float(row["created"]),
+        row["id"] in _BUILTIN_WORK_TYPES,
+        bool(row["deleted"]),
     )
 
 
@@ -338,7 +389,9 @@ def _normalize_markdown(markdown: str) -> str:
 
 def _p1_serialized_cost(instructions: str) -> int:
     """Fallback first-pack cost of instructions after the packet's one-byte-per-`@@`-line escaping."""
-    return utf8_token_upper_bound(instructions) + sum(line.startswith("@@") for line in instructions.split("\n"))
+    return utf8_token_upper_bound(instructions) + sum(
+        line.startswith("@@") for line in instructions.split("\n")
+    )
 
 
 class ExpertCatalog:
@@ -373,18 +426,30 @@ class ExpertCatalog:
         while (remaining := deadline - time.monotonic()) > 0:
             try:
                 with self._connect(timeout=min(0.1, remaining)) as db:
-                    if (db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
-                            or db.execute("PRAGMA journal_mode = WAL").fetchone()[0] == "wal"):
-                        db.executescript("BEGIN IMMEDIATE;\n" + _SCHEMA + f"""
+                    if (
+                        db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+                        or db.execute("PRAGMA journal_mode = WAL").fetchone()[0] == "wal"
+                    ):
+                        db.executescript(
+                            "BEGIN IMMEDIATE;\n"
+                            + _SCHEMA
+                            + f"""
 INSERT OR IGNORE INTO meta VALUES ('schema', '{SCHEMA_VERSION}');
 INSERT OR IGNORE INTO meta VALUES ('revision', '0');
 COMMIT;
-""")
-                        if db.execute("SELECT value FROM meta WHERE key = 'schema'").fetchone()[0] != SCHEMA_VERSION:
+"""
+                        )
+                        if (
+                            db.execute("SELECT value FROM meta WHERE key = 'schema'").fetchone()[0]
+                            != SCHEMA_VERSION
+                        ):
                             raise ExpertStorageError("Unsupported expert catalog schema version.")
                         return
             except sqlite3.OperationalError as error:
-                if (error.sqlite_errorcode & 0xff) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                if (error.sqlite_errorcode & 0xFF) not in (
+                    sqlite3.SQLITE_BUSY,
+                    sqlite3.SQLITE_LOCKED,
+                ):
                     raise
                 last_lock = error
             delay = min(0.02, deadline - time.monotonic())
@@ -395,8 +460,11 @@ COMMIT;
     @contextmanager
     def _connect(self, *, timeout: float = _TIMEOUT) -> Iterator[sqlite3.Connection]:
         _reject_link(self._root)
-        for path in (self._database, self._database.with_name(self._database.name + "-wal"),
-                     self._database.with_name(self._database.name + "-shm")):
+        for path in (
+            self._database,
+            self._database.with_name(self._database.name + "-wal"),
+            self._database.with_name(self._database.name + "-shm"),
+        ):
             _reject_link(path)
         db = sqlite3.connect(self._database, timeout=timeout, isolation_level=None)
         try:
@@ -509,23 +577,52 @@ COMMIT;
     @staticmethod
     def _replace_tags(db: sqlite3.Connection, stable_id: str, tags: Sequence[str]) -> None:
         db.execute("DELETE FROM expert_tags WHERE id = ?", (stable_id,))
-        db.executemany("INSERT INTO expert_tags VALUES (?, ?, ?)",
-                       ((stable_id, tag, tag.casefold()) for tag in tags))
+        db.executemany(
+            "INSERT INTO expert_tags VALUES (?, ?, ?)",
+            ((stable_id, tag, tag.casefold()) for tag in tags),
+        )
 
     @staticmethod
-    def _insert_version(db: sqlite3.Connection, stable_id: str, version: int, name: str, work_type: str,
-                        tags: Sequence[str], enabled: bool, content_hash: str, md_path: str, body_tokens: int,
-                        role: str, created: float, deleted: bool) -> None:
-        db.execute("INSERT INTO versions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (
-            stable_id, version, name, work_type, _tags_json(tags), int(enabled), content_hash, md_path,
-            body_tokens, role, created, int(deleted),
-        ))
+    def _insert_version(
+        db: sqlite3.Connection,
+        stable_id: str,
+        version: int,
+        name: str,
+        work_type: str,
+        tags: Sequence[str],
+        enabled: bool,
+        content_hash: str,
+        md_path: str,
+        body_tokens: int,
+        role: str,
+        created: float,
+        deleted: bool,
+    ) -> None:
+        db.execute(
+            "INSERT INTO versions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                stable_id,
+                version,
+                name,
+                work_type,
+                _tags_json(tags),
+                int(enabled),
+                content_hash,
+                md_path,
+                body_tokens,
+                role,
+                created,
+                int(deleted),
+            ),
+        )
 
     @staticmethod
     def _builtin_keys() -> frozenset[str]:
         return frozenset(name.casefold() for name in load(None).names)
 
-    def _check_namespace(self, db: sqlite3.Connection, stable_id: str, name: str, *, current: str | None = None) -> None:
+    def _check_namespace(
+        self, db: sqlite3.Connection, stable_id: str, name: str, *, current: str | None = None
+    ) -> None:
         stable_key, name_key = stable_id.casefold(), name.casefold()
         reserved = self._builtin_keys() - {_lookup_key(current)}
         if stable_key in reserved or name_key in reserved:
@@ -533,22 +630,32 @@ COMMIT;
         row = db.execute("SELECT id FROM experts WHERE id_key = ?", (stable_key,)).fetchone()
         if row is not None and row["id"] != current:
             raise ValueError("stable_id is already reserved.")
-        rows = db.execute("SELECT id, id_key, name_key FROM experts WHERE deleted = 0 AND id <> ?", (current or "",)).fetchall()
+        rows = db.execute(
+            "SELECT id, id_key, name_key FROM experts WHERE deleted = 0 AND id <> ?",
+            (current or "",),
+        ).fetchall()
         for row in rows:
             keys = {row["id_key"], row["name_key"]}
             if stable_key in keys or name_key in keys:
-                raise ValueError("stable_id and name must not collide with another expert's stable id or name.")
+                raise ValueError(
+                    "stable_id and name must not collide with another expert's stable id or name."
+                )
 
-    def _find_row(self, db: sqlite3.Connection, key: str, *, include_deleted: bool = False) -> sqlite3.Row | None:
+    def _find_row(
+        self, db: sqlite3.Connection, key: str, *, include_deleted: bool = False
+    ) -> sqlite3.Row | None:
         wanted = _lookup_key(key)
         if not wanted:
             return None
         where = "" if include_deleted else "AND deleted = 0"
-        row = db.execute(f"SELECT * FROM experts WHERE id_key = ? {where} ORDER BY deleted LIMIT 1", (wanted,)).fetchone()
+        row = db.execute(
+            f"SELECT * FROM experts WHERE id_key = ? {where} ORDER BY deleted LIMIT 1", (wanted,)
+        ).fetchone()
         if row is not None:
             return row
         return db.execute(
-            f"SELECT * FROM experts WHERE name_key = ? {where} ORDER BY deleted, updated DESC LIMIT 1", (wanted,)
+            f"SELECT * FROM experts WHERE name_key = ? {where} ORDER BY deleted, updated DESC LIMIT 1",
+            (wanted,),
         ).fetchone()
 
     @staticmethod
@@ -559,16 +666,35 @@ COMMIT;
             raise ExpertStorageError("A built-in Fusion identity is missing.")
         data = markdown.encode("utf-8")
         digest = _content_hash(data)
-        return ExpertSummary(identity.name, identity.name, _BUILTIN_WORK_TYPES[identity.name], (), True, 0,
-                             f"builtin:{identity.name}", digest, estimate_text(identity.instructions), identity.role,
-                             0.0, 0.0, True, False)
+        return ExpertSummary(
+            identity.name,
+            identity.name,
+            _BUILTIN_WORK_TYPES[identity.name],
+            (),
+            True,
+            0,
+            f"builtin:{identity.name}",
+            digest,
+            estimate_text(identity.instructions),
+            identity.role,
+            0.0,
+            0.0,
+            True,
+            False,
+        )
 
     @classmethod
     def _builtins(cls) -> tuple[ExpertSummary, ...]:
         return tuple(cls._builtin_summary(name) for name in load(None).names)
 
-    def _entries(self, db: sqlite3.Connection, *, work_type: str | None = None, tags: Sequence[str] = (),
-                 enabled: bool | None = None) -> tuple[ExpertSummary, ...]:
+    def _entries(
+        self,
+        db: sqlite3.Connection,
+        *,
+        work_type: str | None = None,
+        tags: Sequence[str] = (),
+        enabled: bool | None = None,
+    ) -> tuple[ExpertSummary, ...]:
         clauses = ["deleted = 0"]
         params: list[object] = []
         if work_type is not None:
@@ -578,23 +704,35 @@ COMMIT;
             clauses.append("enabled = ?")
             params.append(int(enabled))
         for tag in tags:
-            clauses.append("EXISTS (SELECT 1 FROM expert_tags WHERE expert_tags.id = experts.id AND tag_key = ?)")
+            clauses.append(
+                "EXISTS (SELECT 1 FROM expert_tags WHERE expert_tags.id = experts.id AND tag_key = ?)"
+            )
             params.append(tag.casefold())
         rows = db.execute(
-            "SELECT * FROM experts WHERE " + " AND ".join(clauses) + " ORDER BY name_key, id_key", params
+            "SELECT * FROM experts WHERE " + " AND ".join(clauses) + " ORDER BY name_key, id_key",
+            params,
         ).fetchall()
         stored = {row["id"]: _row_summary(row) for row in rows}
-        builtins = tuple(stored.pop(entry.stable_id, entry) for entry in self._builtins()
-                         if (work_type is None or entry.work_type == work_type)
-                         and (enabled is None or enabled) and not tags)
+        builtins = tuple(
+            stored.pop(entry.stable_id, entry)
+            for entry in self._builtins()
+            if (work_type is None or entry.work_type == work_type)
+            and (enabled is None or enabled)
+            and not tags
+        )
         return (*builtins, *stored.values())
 
     def list(self) -> tuple[ExpertSummary, ...]:
         """All non-deleted experts, built-ins first. This never reads a Markdown body."""
         return self.query()
 
-    def query(self, *, work_type: str | None = None, tags: str | Iterable[str] = (),
-              enabled: bool | None = None) -> tuple[ExpertSummary, ...]:
+    def query(
+        self,
+        *,
+        work_type: str | None = None,
+        tags: str | Iterable[str] = (),
+        enabled: bool | None = None,
+    ) -> tuple[ExpertSummary, ...]:
         """Filter the lightweight index by one stable work type and all supplied tags."""
         if work_type is not None:
             work_type = _work_type(work_type)
@@ -618,10 +756,20 @@ COMMIT;
             row = self._find_row(db, key)
             if row is not None:
                 return _row_summary(row)
-        return self._builtin_summary(key.strip()) if _lookup_key(key) in self._builtin_keys() else None
+        return (
+            self._builtin_summary(key.strip()) if _lookup_key(key) in self._builtin_keys() else None
+        )
 
-    def create(self, *, stable_id: str, name: str, work_type: str, markdown: str,
-               tags: str | Iterable[str] = (), enabled: bool = True) -> ExpertSummary:
+    def create(
+        self,
+        *,
+        stable_id: str,
+        name: str,
+        work_type: str,
+        markdown: str,
+        tags: str | Iterable[str] = (),
+        enabled: bool = True,
+    ) -> ExpertSummary:
         stable_id, name = _stable_id(stable_id), _name(name)
         work_type, tags, enabled = _work_type(work_type), split_tags(tags), _enabled(enabled)
         document = self._document(name, work_type, markdown)
@@ -629,37 +777,81 @@ COMMIT;
             self._check_namespace(db, stable_id, name)
             return self._save(db, stable_id, name, work_type, tags, enabled, document, 1)
 
-    def _save(self, db, stable_id, name, work_type, tags, enabled, document, version) -> ExpertSummary:
+    def _save(
+        self, db, stable_id, name, work_type, tags, enabled, document, version
+    ) -> ExpertSummary:
         now = self._clock()
         self._write_body(document)
-        db.execute("""INSERT INTO experts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+        db.execute(
+            """INSERT INTO experts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
                       ON CONFLICT(id) DO UPDATE SET name=excluded.name, name_key=excluded.name_key,
                       work_type=excluded.work_type, tags=excluded.tags, enabled=excluded.enabled,
                       version=excluded.version, content_hash=excluded.content_hash, md_path=excluded.md_path,
-                      body_tokens=excluded.body_tokens, role=excluded.role, updated=excluded.updated""", (
-            stable_id, stable_id.casefold(), name, name.casefold(), work_type, _tags_json(tags), int(enabled), version,
-            document.content_hash, document.md_path, document.body_tokens, document.identity.role, now, now,
-        ))
+                      body_tokens=excluded.body_tokens, role=excluded.role, updated=excluded.updated""",
+            (
+                stable_id,
+                stable_id.casefold(),
+                name,
+                name.casefold(),
+                work_type,
+                _tags_json(tags),
+                int(enabled),
+                version,
+                document.content_hash,
+                document.md_path,
+                document.body_tokens,
+                document.identity.role,
+                now,
+                now,
+            ),
+        )
         self._replace_tags(db, stable_id, tags)
-        self._insert_version(db, stable_id, version, name, work_type, tags, enabled, document.content_hash,
-                             document.md_path, document.body_tokens, document.identity.role, now, False)
+        self._insert_version(
+            db,
+            stable_id,
+            version,
+            name,
+            work_type,
+            tags,
+            enabled,
+            document.content_hash,
+            document.md_path,
+            document.body_tokens,
+            document.identity.role,
+            now,
+            False,
+        )
         self._bump(db)
-        return _row_summary(db.execute("SELECT * FROM experts WHERE id = ?", (stable_id,)).fetchone())
+        return _row_summary(
+            db.execute("SELECT * FROM experts WHERE id = ?", (stable_id,)).fetchone()
+        )
 
-    def update(self, stable_id: str, *, name: str | None = None, work_type: str | None = None,
-               tags: str | Iterable[str] | None = None, enabled: bool | None = None,
-               markdown: str | None = None, expected_version: int | None = None) -> ExpertSummary:
+    def update(
+        self,
+        stable_id: str,
+        *,
+        name: str | None = None,
+        work_type: str | None = None,
+        tags: str | Iterable[str] | None = None,
+        enabled: bool | None = None,
+        markdown: str | None = None,
+        expected_version: int | None = None,
+    ) -> ExpertSummary:
         """Replace supplied fields under the writer lock; v0 stays virtual until the first edit."""
         stable_id = _stable_id(stable_id)
         with self._write() as db:
-            row = db.execute("SELECT * FROM experts WHERE id_key = ? AND deleted = 0", (stable_id.casefold(),)).fetchone()
+            row = db.execute(
+                "SELECT * FROM experts WHERE id_key = ? AND deleted = 0", (stable_id.casefold(),)
+            ).fetchone()
             if row is not None:
                 old = _row_summary(row)
             elif stable_id.casefold() in self._builtin_keys():
                 old = self._builtin_summary(stable_id)
             else:
                 raise UnknownExpertError("No enabled or disabled expert has this stable id.")
-            if expected_version is not None and (type(expected_version) is not int or expected_version != old.version):
+            if expected_version is not None and (
+                type(expected_version) is not int or expected_version != old.version
+            ):
                 raise ExpertConflictError("The expert version changed; refresh before saving.")
             new_name = _name(name) if name is not None else old.name
             new_work_type = _work_type(work_type) if work_type is not None else old.work_type
@@ -670,8 +862,16 @@ COMMIT;
                 raise ProtectedExpertError("Built-in Fusion identities are protected.")
             if markdown is None:
                 markdown = self._resolved(old).markdown
-            document = self._document(new_name, new_work_type, markdown, old.stable_id if old.builtin else "")
-            if (new_name, *metadata, document.content_hash) == (old.name, old.work_type, old.tags, old.enabled, old.content_hash):
+            document = self._document(
+                new_name, new_work_type, markdown, old.stable_id if old.builtin else ""
+            )
+            if (new_name, *metadata, document.content_hash) == (
+                old.name,
+                old.work_type,
+                old.tags,
+                old.enabled,
+                old.content_hash,
+            ):
                 return old
             self._check_namespace(db, old.stable_id, new_name, current=old.stable_id)
             return self._save(db, old.stable_id, new_name, *metadata, document, old.version + 1)
@@ -682,19 +882,37 @@ COMMIT;
         if stable_id.casefold() in self._builtin_keys():
             raise ProtectedExpertError("Built-in Fusion identities are protected.")
         with self._write() as db:
-            row = db.execute("SELECT * FROM experts WHERE id_key = ? AND deleted = 0", (stable_id.casefold(),)).fetchone()
+            row = db.execute(
+                "SELECT * FROM experts WHERE id_key = ? AND deleted = 0", (stable_id.casefold(),)
+            ).fetchone()
             if row is None:
                 raise UnknownExpertError("No expert has this stable id.")
             if bool(row["enabled"]) == enabled:
                 return _row_summary(row)
             now, version = self._clock(), int(row["version"]) + 1
-            db.execute("UPDATE experts SET enabled = ?, version = ?, updated = ? WHERE id = ?",
-                       (int(enabled), version, now, row["id"]))
-            self._insert_version(db, row["id"], version, row["name"], row["work_type"], tuple(json.loads(row["tags"])),
-                                 enabled, row["content_hash"], row["md_path"], int(row["body_tokens"]), row["role"],
-                                 now, False)
+            db.execute(
+                "UPDATE experts SET enabled = ?, version = ?, updated = ? WHERE id = ?",
+                (int(enabled), version, now, row["id"]),
+            )
+            self._insert_version(
+                db,
+                row["id"],
+                version,
+                row["name"],
+                row["work_type"],
+                tuple(json.loads(row["tags"])),
+                enabled,
+                row["content_hash"],
+                row["md_path"],
+                int(row["body_tokens"]),
+                row["role"],
+                now,
+                False,
+            )
             self._bump(db)
-            return _row_summary(db.execute("SELECT * FROM experts WHERE id = ?", (row["id"],)).fetchone())
+            return _row_summary(
+                db.execute("SELECT * FROM experts WHERE id = ?", (row["id"],)).fetchone()
+            )
 
     def delete(self, stable_id: str) -> bool:
         """Hide an expert as a tombstone while retaining every prior immutable version. Returns whether it changed."""
@@ -702,24 +920,44 @@ COMMIT;
         if stable_id.casefold() in self._builtin_keys():
             raise ProtectedExpertError("Built-in Fusion identities are protected.")
         with self._write() as db:
-            row = db.execute("SELECT * FROM experts WHERE id_key = ?", (stable_id.casefold(),)).fetchone()
+            row = db.execute(
+                "SELECT * FROM experts WHERE id_key = ?", (stable_id.casefold(),)
+            ).fetchone()
             if row is None or row["deleted"]:
                 return False
             now, version = self._clock(), int(row["version"]) + 1
-            db.execute("UPDATE experts SET enabled = 0, deleted = 1, version = ?, updated = ? WHERE id = ?",
-                       (version, now, row["id"]))
+            db.execute(
+                "UPDATE experts SET enabled = 0, deleted = 1, version = ?, updated = ? WHERE id = ?",
+                (version, now, row["id"]),
+            )
             db.execute("DELETE FROM expert_tags WHERE id = ?", (row["id"],))
-            self._insert_version(db, row["id"], version, row["name"], row["work_type"], tuple(json.loads(row["tags"])),
-                                 False, row["content_hash"], row["md_path"], int(row["body_tokens"]), row["role"],
-                                 now, True)
+            self._insert_version(
+                db,
+                row["id"],
+                version,
+                row["name"],
+                row["work_type"],
+                tuple(json.loads(row["tags"])),
+                False,
+                row["content_hash"],
+                row["md_path"],
+                int(row["body_tokens"]),
+                row["role"],
+                now,
+                True,
+            )
             self._bump(db)
             return True
 
     def _resolved(self, summary: ExpertSummary) -> ResolvedExpert:
         if summary.builtin and summary.version == 0:
-            return ResolvedExpert(summary, builtin_markdown(summary.stable_id), load(None).get(summary.stable_id))
+            return ResolvedExpert(
+                summary, builtin_markdown(summary.stable_id), load(None).get(summary.stable_id)
+            )
         markdown, _ = self._read_body(summary.content_hash, summary.md_path)
-        parsed = self._parse(markdown, summary.name, summary.work_type, summary.stable_id if summary.builtin else "")
+        parsed = self._parse(
+            markdown, summary.name, summary.work_type, summary.stable_id if summary.builtin else ""
+        )
         # The role in SQLite is an index cache. The immutable document plus its work-type ceiling is authoritative.
         if parsed.role != summary.role:
             summary = replace(summary, role=parsed.role)
@@ -731,7 +969,9 @@ COMMIT;
         if summary is None:
             raise UnknownExpertError("No visible expert matches this stable id or name.")
         if not summary.enabled:
-            raise ExpertCatalogError("This expert is disabled; resolve a previously frozen version explicitly instead.")
+            raise ExpertCatalogError(
+                "This expert is disabled; resolve a previously frozen version explicitly instead."
+            )
         return self._resolved(summary)
 
     def resolve_version(self, key: str, version: int) -> ResolvedExpert:
@@ -746,7 +986,9 @@ COMMIT;
             stable_id = owner["id"] if owner is not None else _lookup_key(key)
             if version == 0 and stable_id.casefold() in self._builtin_keys():
                 return self._resolved(self._builtin_summary(stable_id))
-            row = db.execute("SELECT * FROM versions WHERE id = ? AND version = ?", (stable_id, version)).fetchone()
+            row = db.execute(
+                "SELECT * FROM versions WHERE id = ? AND version = ?", (stable_id, version)
+            ).fetchone()
         if row is None:
             raise UnknownExpertError("No such expert version.")
         summary = _version_summary(row)

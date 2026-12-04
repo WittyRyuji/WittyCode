@@ -35,12 +35,20 @@ def test_real_video_decodes_paused_then_streams_and_seeks(tmp_path: Path) -> Non
             const clip = window.testClip = document.querySelector('.fp-video-stage video');
             return [clip.videoWidth, clip.videoHeight, clip.duration, clip.paused, clip.readyState, clip.seekable.length];
         })()""")
-        assert info[:2] == [192, 96] and 0.88 <= info[2] <= 1.12 and info[3] and info[4] >= 2 and info[5] > 0
+        assert (
+            info[:2] == [192, 96]
+            and 0.88 <= info[2] <= 1.12
+            and info[3]
+            and info[4] >= 2
+            and info[5] > 0
+        )
         assert not await rig.exists(".fp-video-volume")
         await asyncio.sleep(0.13)
         assert await rig.js("testClip.paused && testClip.currentTime === 0")
         await rig.click(".fp-video-time")
-        await wait_for(lambda: rig.js("testClip.paused && !testClip.seeking && testClip.currentTime >= 0.45"))
+        await wait_for(
+            lambda: rig.js("testClip.paused && !testClip.seeking && testClip.currentTime >= 0.45")
+        )
         await rig.click(".fp-video-play")
         await rig.wait_for(".fp-video-play[aria-label='暂停']", 1)
         await rig.wait_for(".fp-video-play[aria-label='重播']", 1)

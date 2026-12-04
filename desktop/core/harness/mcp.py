@@ -30,7 +30,9 @@ PROTOCOL_VERSION = "2025-06-18"
 START_SECONDS = 30.0
 CALL_SECONDS = 120.0
 CLOSE_SECONDS = 3.0
-TREE_CLOSE_SECONDS = 10.0  # Windows process-tree enumeration can outlast the server's graceful-exit allowance.
+TREE_CLOSE_SECONDS = (
+    10.0  # Windows process-tree enumeration can outlast the server's graceful-exit allowance.
+)
 LINE_LIMIT = 1 << 24
 
 
@@ -42,13 +44,23 @@ def _windows_command(command: str, env: Mapping[str, str], cwd: str | None) -> s
     """Resolve PATHEXT shims such as npx.cmd without implicitly searching an untrusted working folder."""
     drive, _ = os.path.splitdrive(command)
     if (drive and not os.path.isabs(command)) or (not drive and command.startswith(("\\", "/"))):
-        raise OSError(errno.EINVAL, "MCP drive-relative paths require a full drive and root", command)
+        raise OSError(
+            errno.EINVAL, "MCP drive-relative paths require a full drive and root", command
+        )
     environment = {key.upper(): value for key, value in env.items()}
     directories = environment.get("PATH", "").split(os.pathsep)
     if os.path.dirname(command):
-        explicit = command if os.path.isabs(command) else os.path.abspath(os.path.join(cwd or os.getcwd(), command))
+        explicit = (
+            command
+            if os.path.isabs(command)
+            else os.path.abspath(os.path.join(cwd or os.getcwd(), command))
+        )
         directories, command = [os.path.dirname(explicit)], os.path.basename(explicit)
-    extensions = [ext for ext in environment.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";") if ext.startswith(".")]
+    extensions = [
+        ext
+        for ext in environment.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";")
+        if ext.startswith(".")
+    ]
     names = [command] if os.path.splitext(command)[1] else [command + ext for ext in extensions]
     for directory in directories if command else []:
         directory = directory.strip('"')
@@ -58,7 +70,9 @@ def _windows_command(command: str, env: Mapping[str, str], cwd: str | None) -> s
             candidate = os.path.join(directory, name)
             if os.path.isfile(candidate):
                 return candidate
-    raise FileNotFoundError(errno.ENOENT, "MCP command not found on PATH or at the explicit path", command)
+    raise FileNotFoundError(
+        errno.ENOENT, "MCP command not found on PATH or at the explicit path", command
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,7 +90,10 @@ class McpTool:
     @property
     def harmless(self) -> bool:
         """Declared neither destructive nor open-world: such a call needs no approval (the memory server's tools)."""
-        return self.read_only or (self.annotations.get("destructiveHint") is False and self.annotations.get("openWorldHint") is False)
+        return self.read_only or (
+            self.annotations.get("destructiveHint") is False
+            and self.annotations.get("openWorldHint") is False
+        )
 
 
 def parse_tools(server: str, raw: Any, *, schema_key: str = "inputSchema") -> list[McpTool]:
@@ -86,12 +103,21 @@ def parse_tools(server: str, raw: Any, *, schema_key: str = "inputSchema") -> li
     tools: list[McpTool] = []
     seen: set[str] = set()
     for tool in raw:
-        if not isinstance(tool, Mapping) or not isinstance(tool.get("name"), str) or not tool["name"] or tool["name"] in seen:
+        if (
+            not isinstance(tool, Mapping)
+            or not isinstance(tool.get("name"), str)
+            or not tool["name"]
+            or tool["name"] in seen
+        ):
             raise McpError("tools/list contains an invalid or duplicate tool name")
         schema = tool.get(schema_key, {"type": "object", "properties": {}})
         annotations = tool.get("annotations") or {}
         description = tool.get("description") or ""
-        if not isinstance(schema, Mapping) or not isinstance(annotations, Mapping) or not isinstance(description, str):
+        if (
+            not isinstance(schema, Mapping)
+            or not isinstance(annotations, Mapping)
+            or not isinstance(description, str)
+        ):
             raise McpError("tools/list contains an invalid tool contract")
         seen.add(tool["name"])
         tools.append(McpTool(server, tool["name"], description, dict(schema), dict(annotations)))
@@ -105,7 +131,15 @@ class McpResult:
 
 
 class McpClient:
-    def __init__(self, name: str, command: str, args: Sequence[str] = (), env: Mapping[str, str] | None = None, *, cwd: str | None = None) -> None:
+    def __init__(
+        self,
+        name: str,
+        command: str,
+        args: Sequence[str] = (),
+        env: Mapping[str, str] | None = None,
+        *,
+        cwd: str | None = None,
+    ) -> None:
         self.cwd = cwd
         self.name = name
         self.command = command
@@ -137,8 +171,13 @@ class McpClient:
             kwargs["creationflags"] = CREATE_NO_WINDOW
         try:
             from desktop.core.child_env import environment
+
             env = environment(minimal=True, explicit=self.env)
-            command = _windows_command(self.command, env, self.cwd) if sys.platform == "win32" else self.command
+            command = (
+                _windows_command(self.command, env, self.cwd)
+                if sys.platform == "win32"
+                else self.command
+            )
             self._process = await asyncio.create_subprocess_exec(
                 command,
                 *self.args,
@@ -160,9 +199,15 @@ class McpClient:
             async with asyncio.timeout(timeout):
                 answer = await self._request(
                     "initialize",
-                    {"protocolVersion": PROTOCOL_VERSION, "capabilities": {}, "clientInfo": {"name": "WittyCode", "version": "1"}},
+                    {
+                        "protocolVersion": PROTOCOL_VERSION,
+                        "capabilities": {},
+                        "clientInfo": {"name": "WittyCode", "version": "1"},
+                    },
                 )
-                instructions = str(answer.get("instructions") or "") if isinstance(answer, Mapping) else ""
+                instructions = (
+                    str(answer.get("instructions") or "") if isinstance(answer, Mapping) else ""
+                )
                 await self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
                 cursor: str | None = None
                 seen: set[str] = set()
@@ -174,7 +219,12 @@ class McpClient:
                     cursor = listed.get("nextCursor")
                     if not cursor:
                         break
-                    if not isinstance(cursor, str) or cursor in seen or len(seen) >= 100 or len(listed_tools) > 10000:
+                    if (
+                        not isinstance(cursor, str)
+                        or cursor in seen
+                        or len(seen) >= 100
+                        or len(listed_tools) > 10000
+                    ):
                         raise McpError("tools/list pagination did not terminate within the limit")
                     seen.add(cursor)
                 parsed = parse_tools(self.name, listed_tools)
@@ -186,10 +236,14 @@ class McpClient:
         self.tools = parsed
         self.instructions = instructions
 
-    async def call(self, tool: str, arguments: Mapping[str, Any], timeout: float = CALL_SECONDS) -> McpResult:
+    async def call(
+        self, tool: str, arguments: Mapping[str, Any], timeout: float = CALL_SECONDS
+    ) -> McpResult:
         try:
             async with asyncio.timeout(timeout):
-                answer = await self._request("tools/call", {"name": tool, "arguments": dict(arguments)})
+                answer = await self._request(
+                    "tools/call", {"name": tool, "arguments": dict(arguments)}
+                )
         except TimeoutError:
             return McpResult(f"The tool {tool} did not answer within {timeout:.0f} seconds.", True)
         except McpError as error:
@@ -201,13 +255,21 @@ class McpClient:
                 continue
             if part.get("type") == "text":
                 parts.append(str(part.get("text") or ""))
-            elif part.get("type") == "resource" and isinstance(part.get("resource"), Mapping) and isinstance(part["resource"].get("text"), str):
+            elif (
+                part.get("type") == "resource"
+                and isinstance(part.get("resource"), Mapping)
+                and isinstance(part["resource"].get("text"), str)
+            ):
                 parts.append(part["resource"]["text"])
             else:
-                parts.append(f"[MCP returned non-text content ({str(part.get('type') or 'unknown')[:40]}); this harness cannot display it to the model.]")
+                parts.append(
+                    f"[MCP returned non-text content ({str(part.get('type') or 'unknown')[:40]}); this harness cannot display it to the model.]"
+                )
         if isinstance(answer, Mapping) and isinstance(answer.get("structuredContent"), Mapping):
             parts.append(json.dumps(answer["structuredContent"], ensure_ascii=False))
-        return McpResult("\n".join(parts), bool(isinstance(answer, Mapping) and answer.get("isError")))
+        return McpResult(
+            "\n".join(parts), bool(isinstance(answer, Mapping) and answer.get("isError"))
+        )
 
     async def close(self) -> None:
         process, self._process = self._process, None
@@ -222,9 +284,17 @@ class McpClient:
                     # A shim can own the actual server. Kill only this launcher's tree, while its parent is alive.
                     with contextlib.suppress(OSError, TimeoutError):
                         killer = await asyncio.create_subprocess_exec(
-                            os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe"),
-                            "/PID", str(process.pid), "/T", "/F",
-                            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+                            os.path.join(
+                                os.environ.get("SystemRoot", r"C:\Windows"),
+                                "System32",
+                                "taskkill.exe",
+                            ),
+                            "/PID",
+                            str(process.pid),
+                            "/T",
+                            "/F",
+                            stdout=asyncio.subprocess.DEVNULL,
+                            stderr=asyncio.subprocess.DEVNULL,
                             creationflags=CREATE_NO_WINDOW,
                         )
                         try:
@@ -262,7 +332,11 @@ class McpClient:
         if process is None or process.stdin is None or self._dead:
             raise McpError(self._dead or "not running")
         try:
-            process.stdin.write((json.dumps(message, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8"))
+            process.stdin.write(
+                (json.dumps(message, ensure_ascii=False, separators=(",", ":")) + "\n").encode(
+                    "utf-8"
+                )
+            )
             await process.stdin.drain()
         except (OSError, ConnectionError) as error:
             raise McpError(f"the server is gone: {error}") from error
@@ -273,11 +347,19 @@ class McpClient:
         future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
         self._pending[identifier] = future
         try:
-            await self._send({"jsonrpc": "2.0", "id": identifier, "method": method, "params": dict(params)})
+            await self._send(
+                {"jsonrpc": "2.0", "id": identifier, "method": method, "params": dict(params)}
+            )
             return await future
         except asyncio.CancelledError:
             with contextlib.suppress(McpError):
-                await self._send({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": identifier, "reason": "Client stopped waiting"}})
+                await self._send(
+                    {
+                        "jsonrpc": "2.0",
+                        "method": "notifications/cancelled",
+                        "params": {"requestId": identifier, "reason": "Client stopped waiting"},
+                    }
+                )
             raise
         finally:
             self._pending.pop(identifier, None)
@@ -317,7 +399,14 @@ class McpClient:
             if method == "ping":
                 await self._reply(identifier, {"jsonrpc": "2.0", "id": identifier, "result": {}})
             else:
-                await self._reply(identifier, {"jsonrpc": "2.0", "id": identifier, "error": {"code": -32601, "message": f"Method not found: {method}"}})
+                await self._reply(
+                    identifier,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": identifier,
+                        "error": {"code": -32601, "message": f"Method not found: {method}"},
+                    },
+                )
             return
         future = self._pending.get(identifier) if isinstance(identifier, int) else None
         if future is None or future.done():

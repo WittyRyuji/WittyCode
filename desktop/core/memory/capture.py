@@ -40,11 +40,15 @@ _STANDING_EN = re.compile(
     re.IGNORECASE,
 )
 
-_HEDGE = re.compile(r"可能|也许|大概|或许|估计|说不定|会不会|应该会|maybe|perhaps|might|probably", re.IGNORECASE)
+_HEDGE = re.compile(
+    r"可能|也许|大概|或许|估计|说不定|会不会|应该会|maybe|perhaps|might|probably", re.IGNORECASE
+)
 _SENTENCE_END = re.compile(r"(?<=[。！？!?；;\n])")
 _QUESTION = re.compile(r"[?？]\s*$|(?:吗|么|呢)\s*[?？]?\s*$")
 _LEAD = re.compile(r"^[\s，,：:、;；\-—>]+|^(?:一下|下来|着|的是|：|:)+")
-_TAIL = re.compile(r"[\s,，、]*(?:吧|哦|哈|啊|呀|好吗|行吗|谢谢|thanks?|please)?[\s。.!！]*$", re.IGNORECASE)
+_TAIL = re.compile(
+    r"[\s,，、]*(?:吧|哦|哈|啊|呀|好吗|行吗|谢谢|thanks?|please)?[\s。.!！]*$", re.IGNORECASE
+)
 _CLAUSE_END = re.compile(r"[，,。；;：:！!？?\n]")
 
 _GLOBAL = re.compile(
@@ -53,8 +57,13 @@ _GLOBAL = re.compile(
     r"\b(?:every|all)\s+projects?\b|\beverywhere\b|\bcall\s+me\b|\bmy\s+name\s+is\b|\bI\s+(?:prefer|like)\b",
     re.IGNORECASE,
 )
-_PREFERENCE = re.compile(r"喜欢|习惯|偏好|希望你|称呼|语气|风格|\bprefer\b|\bI\s+like\b|\bstyle\b", re.IGNORECASE)
-_RULE = re.compile(r"必须|不要|别|不能|不许|禁止|一律|务必|总是|每次|默认|用(?!于)|使用|\buse\b|\bnever\b|\balways\b|\bmust\b|\bdon'?t\b|\bdo\s+not\b|\bshould\b", re.IGNORECASE)
+_PREFERENCE = re.compile(
+    r"喜欢|习惯|偏好|希望你|称呼|语气|风格|\bprefer\b|\bI\s+like\b|\bstyle\b", re.IGNORECASE
+)
+_RULE = re.compile(
+    r"必须|不要|别|不能|不许|禁止|一律|务必|总是|每次|默认|用(?!于)|使用|\buse\b|\bnever\b|\balways\b|\bmust\b|\bdon'?t\b|\bdo\s+not\b|\bshould\b",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,12 +124,20 @@ def detect(text: str, *, has_project: bool = True) -> Capture | None:
                 body = _clean(sentence[: asked.start()])
             if len(body) < MIN_BODY and index + 1 < len(sentences):
                 body = _clean(sentences[index + 1])
-        elif not _HEDGE.search(sentence) and (_STANDING_ZH.search(sentence) or _STANDING_EN.search(sentence)):
+        elif not _HEDGE.search(sentence) and (
+            _STANDING_ZH.search(sentence) or _STANDING_EN.search(sentence)
+        ):
             body = _clean(sentence)
         if len(body) < MIN_BODY:
             continue
         body = _cap(body)
         scope = "global" if _GLOBAL.search(body) or not has_project else "project"
-        kind = "preference" if _PREFERENCE.search(body) else "convention" if _RULE.search(body) else "fact"
+        kind = (
+            "preference"
+            if _PREFERENCE.search(body)
+            else "convention"
+            if _RULE.search(body)
+            else "fact"
+        )
         return Capture(_title(body), body, kind, scope)
     return None

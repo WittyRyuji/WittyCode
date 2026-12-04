@@ -1,4 +1,5 @@
 """A role-only/start-only API response is accepted work, not a reason to blindly resend on EOF."""
+
 from __future__ import annotations
 
 import asyncio
@@ -14,9 +15,12 @@ from tests.llm_support import event_frame, lines_of
 from tests.test_harness_loop import FakeTools
 
 
-@pytest.mark.parametrize("kind", ["chat", "converse", "converse_partial", "converse_bad_crc", "converse_bad_length"])
+@pytest.mark.parametrize(
+    "kind", ["chat", "converse", "converse_partial", "converse_bad_crc", "converse_bad_length"]
+)
 def test_an_accepted_empty_api_stream_is_not_resent_after_eof(kind):
     requests = []
+
     async def chunks():
         frame = event_frame("messageStart", {"role": "assistant"})
         if kind == "converse_partial":
@@ -26,15 +30,27 @@ def test_an_accepted_empty_api_stream_is_not_resent_after_eof(kind):
         elif kind == "converse_bad_length":
             frame = b"\xff" * 12
         yield frame
+
     async def stream(request):
         requests.append(request)
         if kind == "chat":
-            events = read_chat(lines_of([{"id": "demo-response", "choices": [{"delta": {"role": "assistant"}}]}]))
+            events = read_chat(
+                lines_of([{"id": "demo-response", "choices": [{"delta": {"role": "assistant"}}]}])
+            )
         else:
             events = read_converse(chunks())
         async for event in events:
             yield event
-    loop = AgentLoop(stream, FakeTools(), Observer(), model="demo-model", reasoning=None, instructions="", retry_delays=(0, 0))
+
+    loop = AgentLoop(
+        stream,
+        FakeTools(),
+        Observer(),
+        model="demo-model",
+        reasoning=None,
+        instructions="",
+        retry_delays=(0, 0),
+    )
     with pytest.raises(ChatGPTError) as caught:
         asyncio.run(loop.run([user_message("go")]))
     assert caught.value.code == "stream"

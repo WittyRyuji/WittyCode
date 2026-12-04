@@ -41,11 +41,17 @@ async def _events(rig: Rig, name: str) -> list[Any]:
     return await rig.js(f"log.filter(row => row[0] === {json.dumps(name)}).map(row => row[1])")
 
 
-def test_the_preload_is_there_before_the_page_runs_and_is_not_a_generic_channel(tmp_path: Path) -> None:
+def test_the_preload_is_there_before_the_page_runs_and_is_not_a_generic_channel(
+    tmp_path: Path,
+) -> None:
     async def scenario() -> None:
         rig = await _open(tmp_path)
-        assert await rig.js("sawPreload && typeof require === 'undefined' && typeof process === 'undefined'")
-        assert not await rig.js("Object.keys(wittycode.commands).some(name => name.startsWith('media.'))")
+        assert await rig.js(
+            "sawPreload && typeof require === 'undefined' && typeof process === 'undefined'"
+        )
+        assert not await rig.js(
+            "Object.keys(wittycode.commands).some(name => name.startsWith('media.'))"
+        )
         assert await rig.js("Object.keys(wittycode).sort().join() === 'commands,onEvent'")
 
     run(scenario())
@@ -65,14 +71,18 @@ def test_a_call_from_the_page_reaches_the_core_and_its_events_come_back(tmp_path
         assert (await _events(rig, "tabs"))[0] == {"tabs": ["c1"], "select": "c1"}
 
         async def ready() -> bool:
-            return any(item["patch"].get("mark") == "ready" for item in await _events(rig, "session"))
+            return any(
+                item["patch"].get("mark") == "ready" for item in await _events(rig, "session")
+            )
 
         await wait_for(ready, message="the session to become ready")
 
     run(scenario())
 
 
-def test_a_failing_call_is_an_error_message_in_the_page_not_an_exception_in_python(tmp_path: Path) -> None:
+def test_a_failing_call_is_an_error_message_in_the_page_not_an_exception_in_python(
+    tmp_path: Path,
+) -> None:
     async def scenario() -> None:
         rig = await _open(tmp_path)
         assert not await rig.js("Object.hasOwn(wittycode.commands, 'no.such.call')")
@@ -110,17 +120,23 @@ def test_the_page_cannot_navigate_away_open_windows_or_load_remote_content(tmp_p
         assert await rig.js("location.href") == here
         assert await rig.js("window.open('https://example.invalid') === null")
         assert await rig.js("sawPreload")
-        error = await rig.js("""fetch('https://example.invalid/data').then(() => '', error => error.name)""")
+        error = await rig.js(
+            """fetch('https://example.invalid/data').then(() => '', error => error.name)"""
+        )
         assert error == "TypeError"
 
     run(scenario())
 
 
-def test_shell_does_not_offer_stock_context_menus_or_scripted_clipboard_reads(tmp_path: Path) -> None:
+def test_shell_does_not_offer_stock_context_menus_or_scripted_clipboard_reads(
+    tmp_path: Path,
+) -> None:
     async def scenario() -> None:
         rig = await _open(tmp_path)
         # Check only the permission state, not the user's Windows clipboard contents.
-        permission = await rig.js("navigator.permissions.query({name:'clipboard-read'}).then(result => result.state)")
+        permission = await rig.js(
+            "navigator.permissions.query({name:'clipboard-read'}).then(result => result.state)"
+        )
         assert permission == "denied"
         await rig.click(".titlebar", right=True)
         assert await rig.js("sawPreload && document.hasFocus()")
@@ -163,7 +179,9 @@ def test_the_window_is_frameless_and_follows_the_page_in_what_it_does(tmp_path: 
     run(scenario())
 
 
-def test_closing_the_window_asks_the_page_and_the_page_answers_with_window_close(tmp_path: Path) -> None:
+def test_closing_the_window_asks_the_page_and_the_page_answers_with_window_close(
+    tmp_path: Path,
+) -> None:
     async def scenario() -> None:
         rig = await _open(tmp_path)
         await _rpc(rig, "app.init")
@@ -192,7 +210,9 @@ def test_closing_before_the_page_is_connected_just_shuts_down(tmp_path: Path) ->
     run(scenario())
 
 
-def test_the_geometry_is_saved_to_the_window_profile_and_restored_on_the_next_start(tmp_path: Path) -> None:
+def test_the_geometry_is_saved_to_the_window_profile_and_restored_on_the_next_start(
+    tmp_path: Path,
+) -> None:
     async def scenario() -> None:
         first = await _open(tmp_path, size=(990, 700))
         expected = (await first.window_state())["bounds"]
@@ -220,15 +240,21 @@ async def _listen_to_audio(rig: Rig) -> None:
     })()""")
 
 
-def test_notification_player_loads_all_bundled_wavs_and_picker_accepts_wav_and_mp3(tmp_path: Path) -> None:
+def test_notification_player_loads_all_bundled_wavs_and_picker_accepts_wav_and_mp3(
+    tmp_path: Path,
+) -> None:
     async def scenario() -> None:
         rig = await open_rig(tmp_path)
         await _listen_to_audio(rig)
         await rig.core.call("settings.set", {"key": "soundEnabled", "value": True})
         for count, kind in enumerate(sounds.KINDS, 1):
             assert (await _rpc(rig, "sounds.preview", {"kind": kind}))[0]
-            await wait_for(lambda: rig.js(f"players.length === {count} && players.at(-1).readyState >= 2"))
-            assert await rig.js("players.at(-1).src.startsWith('data:audio/wav;') && !players.at(-1).error")
+            await wait_for(
+                lambda: rig.js(f"players.length === {count} && players.at(-1).readyState >= 2")
+            )
+            assert await rig.js(
+                "players.at(-1).src.startsWith('data:audio/wav;') && !players.at(-1).error"
+            )
             rig.platform.stop_sound()
             await wait_for(lambda: rig.js("players.at(-1).paused"))
         wav = tmp_path / "sound.wav"
@@ -240,7 +266,9 @@ def test_notification_player_loads_all_bundled_wavs_and_picker_accepts_wav_and_m
     run(scenario())
 
 
-def test_notification_players_load_mp3_and_stop_each_other(tmp_path: Path, mp3_frame: bytes) -> None:
+def test_notification_players_load_mp3_and_stop_each_other(
+    tmp_path: Path, mp3_frame: bytes
+) -> None:
     async def scenario() -> None:
         rig = await open_rig(tmp_path)
         await _listen_to_audio(rig)
@@ -257,8 +285,12 @@ def test_notification_players_load_mp3_and_stop_each_other(tmp_path: Path, mp3_f
         broken = tmp_path / "broken.mp3"
         broken.write_bytes(b"not an MP3")
         rig.platform.play_sound(str(broken))
-        await wait_for(lambda: rig.js("(players[4]?.error?.code ?? 0) > 0"), 5, "invalid MP3 decode error")
-        await wait_for(lambda: rig.js("players.every(p => p.paused)"), message="failed audio is stopped")
+        await wait_for(
+            lambda: rig.js("(players[4]?.error?.code ?? 0) > 0"), 5, "invalid MP3 decode error"
+        )
+        await wait_for(
+            lambda: rig.js("players.every(p => p.paused)"), message="failed audio is stopped"
+        )
 
     run(scenario())
 
@@ -269,8 +301,14 @@ def test_the_real_window_registers_the_asset_icon_with_windows(tmp_path: Path) -
         rig = await _open(tmp_path)
         capture = ["--capture"] if os.environ.get("WITTYCODE_TEST_EVIDENCE") else []
         probe = await asyncio.create_subprocess_exec(
-            sys.executable, "-B", "-m", "tests.electron_window_icon", str(await rig.native_handle()), *capture,
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+            sys.executable,
+            "-B",
+            "-m",
+            "tests.electron_window_icon",
+            str(await rig.native_handle()),
+            *capture,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
         )
         try:
             output, _ = await asyncio.wait_for(probe.communicate(), 10)

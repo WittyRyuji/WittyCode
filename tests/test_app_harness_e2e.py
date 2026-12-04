@@ -1,4 +1,5 @@
 """The real page retains an expanded long result across subsequent text-only turn deltas."""
+
 import os
 from pathlib import Path
 
@@ -16,13 +17,22 @@ def test_large_evidence_stays_visible_after_the_answer(tmp_path):
         rig = await open_rig(tmp_path)
         try:
             model = await new_conversation(rig)
-            (rig.project / "evidence.txt").write_text("HEAD\n" + ("a" * 700 + "\n") * 10 + "MIDDLE EVIDENCE\n" + ("b" * 700 + "\n") * 10 + "TAIL\n", encoding="utf-8")
+            (rig.project / "evidence.txt").write_text(
+                "HEAD\n"
+                + ("a" * 700 + "\n") * 10
+                + "MIDDLE EVIDENCE\n"
+                + ("b" * 700 + "\n") * 10
+                + "TAIL\n",
+                encoding="utf-8",
+            )
             model.next(call("read_file", {"file_path": "evidence.txt"}), hold=False)
             model.next(say("Verified the retained evidence."))
             await rig.send("Inspect evidence.txt")
             # The tool block auto-collapses when its result settles. Open the settled group.
             await model.asked(2)
-            await rig.wait_for(".block.activity .item.st-done, .block.activity .gsum[aria-expanded='false']")
+            await rig.wait_for(
+                ".block.activity .item.st-done, .block.activity .gsum[aria-expanded='false']"
+            )
             await rig.wait_text(".block.activity .gtext", "1")
             if not await rig.exists(".block.activity .gbody"):
                 await rig.click(".block.activity .gsum")
@@ -37,4 +47,5 @@ def test_large_evidence_stays_visible_after_the_answer(tmp_path):
                 await rig.shot(".transcript", Path(evidence) / "harness-evidence.png")
         finally:
             await rig.finish()
+
     run(scenario())

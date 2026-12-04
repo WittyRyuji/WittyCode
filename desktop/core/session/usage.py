@@ -72,7 +72,15 @@ class UsageLedger:
                 if isinstance(key, str) and tokens is not None:
                     seen[key] = tokens
         models = raw.get("byModel")
-        by_model = {key: int(value) for key, value in models.items() if isinstance(key, str) and _count(value) is not None} if isinstance(models, Mapping) else {}
+        by_model = (
+            {
+                key: int(value)
+                for key, value in models.items()
+                if isinstance(key, str) and _count(value) is not None
+            }
+            if isinstance(models, Mapping)
+            else {}
+        )
         model_raw = raw.get("modelSeen")
         model_seen = {}
         if isinstance(model_raw, Mapping):
