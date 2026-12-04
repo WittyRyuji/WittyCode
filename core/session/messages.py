@@ -15,10 +15,12 @@ import itertools
 from collections.abc import Awaitable, Callable, Iterator, Sequence
 from typing import Literal
 from dataclasses import dataclass, replace
+from weakref import WeakSet
 
 from core.prompt.attachment import Attachment
 from core.prompt.input import SubmittedInput
 from core.session.state import SessionState, SteerOutcome
+from core.session.turn import Turn, TurnStatus
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -70,6 +72,52 @@ class MessageQueue:
         self._waiter: asyncio.Future | None = None
         self._claim: QueuedMessage | None = None
         self._withdrawal = 0
+        self.ran = False
+        self._inflight: tuple[object, Turn, str, tuple[Attachment, ...]] | None = None
+        # Native turn ids can restart from t1 on a new binding of the same logical conversation.
+        self.unsent: WeakSet[Turn] = WeakSet()
+
+    def track(
+        self, binding: object, turn: Turn, text: str, attachments: Sequence[Attachment]
+    ) -> None:
+        self._inflight = binding, turn, text, tuple(attachments)
+
+    def retire(self, binding: object) -> None:
+        if self._inflight is not None and self._inflight[0] is binding:
+            self._inflight = None
+
+    def failed_tail(self, state: SessionState, turns: Sequence[Turn]) -> Turn | None:
+        if (
+            self.ran
+            and state is SessionState.READY
+            and turns
+            and turns[-1].status is TurnStatus.FAILED
+        ):
+            return turns[-1]
+        return None
+
+    def settle(
+        self,
+        binding: object,
+        failed: Turn | None,
+        *,
+        submitted: Callable[[Turn], bool] | None,
+        unsent_id: str | None,
+    ) -> tuple[tuple[str, tuple[Attachment, ...]] | None, list[tuple[str, Sequence[Attachment]]]]:
+        """Consume a matching terminal delivery once, before returning any following queued inputs."""
+        pending = None
+        if self._inflight is not None:
+            owner, turn, text, attachments = self._inflight
+            if owner is not binding or (failed is not None and failed is not turn):
+                return None, []  # A late callback cannot withdraw the new binding's waiting inputs.
+            if not turn.running:
+                self._inflight = None
+                if not (submitted and submitted(turn)):
+                    if unsent_id == turn.id:
+                        self.unsent.add(turn)
+                    if turn in self.unsent or (attachments and turn.status is TurnStatus.FAILED):
+                        pending = text, attachments
+        return pending, self.drain() if failed is not None and self else []
 
     def _new(
         self, text: str, attachments: Sequence[Attachment], raw_text: str | None

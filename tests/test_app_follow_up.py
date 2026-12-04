@@ -264,7 +264,7 @@ def test_a_failed_turn_does_not_send_what_was_queued_it_comes_back_to_the_compos
                 await core.call("session.send", {"id": cid, "text": "Setup"})
                 await until(
                     lambda: conv.in_history
-                    and not conv.ran
+                    and not conv.queue.ran
                     and conv.controller.state is SessionState.READY
                 )
             count = len(plan.requests) + 1

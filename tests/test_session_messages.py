@@ -74,6 +74,48 @@ def test_withdraw_preserves_order_and_puts_returned_attachments_before_draft() -
     assert attachments == [first, second, draft]
 
 
+def test_failed_delivery_returns_in_order_once_and_is_scoped_to_the_turn_and_binding():
+    from core.session.state import SessionState
+    from core.session.turn import Turn, TurnStatus
+
+    queue = MessageQueue("session")
+    old, new = object(), object()
+    rejected, other = Turn("t1", status=TurnStatus.FAILED), Turn("t1", status=TurnStatus.FAILED)
+    queue.ran = True
+    assert queue.failed_tail(SessionState.READY, [rejected]) is rejected
+    queue.track(old, rejected, "first", ())
+    queue.enqueue("second", (), raw_text="second")
+    for owner, turn in ((new, rejected), (old, other)):
+        assert queue.settle(owner, turn, submitted=None, unsent_id="t1") == (None, [])
+        assert len(queue) == 1
+    assert queue.settle(old, rejected, submitted=None, unsent_id="t1") == (
+        ("first", ()),
+        [("second", ())],
+    )
+    assert queue.settle(old, rejected, submitted=None, unsent_id="t1") == (None, [])
+    assert rejected in queue.unsent and other not in queue.unsent
+    queue.track(new, other, "later", ())
+    queue.retire(old)
+    assert queue.settle(new, other, submitted=None, unsent_id="t1") == (("later", ()), [])
+
+
+def test_an_accepted_native_prompt_is_not_a_retry_draft_after_a_terminal_error():
+    from core.session.turn import Turn, TurnStatus
+
+    queue = MessageQueue("session")
+    binding, turn = object(), Turn("t1")
+    attachment = text_attachment("note.txt", "note")
+    queue.track(binding, turn, "sent", [attachment])
+    assert queue.settle(binding, None, submitted=None, unsent_id=None) == (None, [])
+    turn.status = TurnStatus.FAILED
+    queue.enqueue("not sent", (), raw_text="not sent")
+    assert queue.settle(binding, turn, submitted=lambda t: t is turn, unsent_id=None) == (
+        None,
+        [("not sent", ())],
+    )
+    assert turn not in queue.unsent
+
+
 def test_steering_claim_cannot_be_delivered_twice_or_requeued_after_a_binding_change():
     import asyncio
 

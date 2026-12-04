@@ -223,12 +223,10 @@ class Conversation:
     history: dict[str, Any] | None = None
     in_history: bool = False
     """An existing conversation or one with a retained first dispatch. Draft tabs are not project rows."""
-    unsent_turns: set[str] = field(default_factory=set)
     first_title: session_title.FirstTitle = field(default_factory=session_title.FirstTitle)
     projection: TurnProjection = field(default_factory=TurnProjection)
     meta: dict[str, Any] = field(default_factory=dict)
     drafts: list[Attachment] = field(default_factory=list)
-    inflight: tuple[Any, str, tuple[Attachment, ...]] | None = None
     dirty: bool = True
     switching: bool = False
     """A change of engine is under way: the new controller failing to open must not close the conversation."""
@@ -255,8 +253,6 @@ class Conversation:
     queue: MessageQueue = field(init=False)
     """Messages typed while the session was connecting or a turn was running: each goes out as a turn of its own, in
     order, once the one before it is over."""
-    ran: bool = False
-    """A turn was running since the queue was last looked at: when it ends, the queue is looked at again."""
     goal: goals.Goal | None = None
     """What the conversation works toward turn after turn. The own harness checkpoints it; reopening requires /goal resume."""
     memory_capture: TurnCapture = field(default_factory=TurnCapture)
@@ -802,7 +798,7 @@ class AppCore:
         """One conversation as the page shows it, for the cache (``None``: nothing worth keeping)."""
         controller = conv.controller
         native = getattr(controller, "session_id", None)
-        turns = [turn for turn in controller.transcript.turns if turn.id not in conv.unsent_turns]
+        turns = [turn for turn in controller.transcript.turns if turn not in conv.queue.unsent]
         if (
             not conv.in_history
             or not native
@@ -944,7 +940,7 @@ class AppCore:
             if ready:
                 self._admit_history(conv)
             elif turn is not None and turn.status in (TurnStatus.FAILED, TurnStatus.INTERRUPTED):
-                conv.unsent_turns.add(turn.id)
+                conv.queue.unsent.add(turn)
                 self._discard_draft_title(conv)
         self._sync_sidebar_key(conv)
         if (
@@ -974,8 +970,8 @@ class AppCore:
         if kind == "steer":
             self._return_steers(conv)
         if controller.state is SessionState.RUNNING:
-            conv.ran = True
-        elif conv.queue or conv.ran:
+            conv.queue.ran = True
+        elif conv.queue or conv.queue.ran:
             asyncio.get_running_loop().call_soon(self._follow_queue, conv)
         self._schedule_flush()
 
@@ -1474,46 +1470,17 @@ class AppCore:
             self.emit("turns", {"id": conv.cid, **payload})
         return {"loaded": payload is not None}
 
-    @staticmethod
-    def _failed_queue_turn(conv: Conversation) -> Turn | None:
-        controller = conv.controller
-        turns = controller.transcript.turns
-        if (
-            conv.ran
-            and controller.state is SessionState.READY
-            and turns
-            and turns[-1].status is TurnStatus.FAILED
-        ):
-            return turns[-1]
-        return None
-
-    def _take_inflight(
-        self, conv: Conversation, finished: Turn | None
-    ) -> tuple[str, Sequence[Attachment]] | None:
-        pending = conv.inflight
-        if pending is None:
-            return None
-        turn, text, attachments = pending
-        if turn.running or (finished is not None and turn is not finished):
-            return None
-        conv.inflight = None
-        submitted = getattr(conv.controller, "prompt_submitted", None)
-        if submitted is not None and submitted(turn):
-            return None  # an error stopping an accepted native turn is not a failed delivery
-        if getattr(conv.controller, "_unsent_prompt", None) == turn.id:
-            conv.unsent_turns.add(turn.id)
-        if turn.id not in conv.unsent_turns and (
-            not attachments or turn.status is not TurnStatus.FAILED
-        ):
-            return None
-        return text, attachments
-
     def _settle_inflight(self, conv: Conversation, *, failed: Turn | None = None) -> None:
         # Both the page flush and the queue callback may run first. Consume both sources before emitting a
         # single restore: the page prepends each event, so two separate events cannot express this order.
-        failed = failed or self._failed_queue_turn(conv)
-        pending = self._take_inflight(conv, failed)
-        queued = conv.queue.drain() if failed is not None and conv.queue else []
+        controller = conv.controller
+        failed = failed or conv.queue.failed_tail(controller.state, controller.transcript.turns)
+        pending, queued = conv.queue.settle(
+            controller,
+            failed,
+            submitted=getattr(controller, "prompt_submitted", None),
+            unsent_id=getattr(controller, "_unsent_prompt", None),
+        )
         items = ([pending] if pending is not None else []) + queued
         if not items:
             return
@@ -2640,6 +2607,7 @@ class AppCore:
             self._set_pending_model(
                 conv, None
             )  # Persist before accepting the message; a disk failure must not invite replay.
+        self._settle_inflight(conv)
         try:
             accepted = controller.send_prompt(text, attachments)
         except BaseException:
@@ -2654,15 +2622,15 @@ class AppCore:
             raise AppError("现在不能发送：会话没有就绪。")
         if getattr(controller, "fusion_resume_waiting", False):
             return  # The local choice/authorization card is not a model turn or an inflight message.
-        self._start_title(conv, text)
+        self._record_dispatch(conv, text, attachments)
         conv.drafts = message.remaining(conv.drafts)
-        if (
-            attachments
-            or not conv.in_history
-            or conv.engine == "devin"
-            or getattr(controller, "_fusion", None) is not None
-        ):
-            conv.inflight = (controller.transcript.turns[-1], text, tuple(attachments))
+
+    def _record_dispatch(
+        self, conv: Conversation, text: str, attachments: Sequence[Attachment]
+    ) -> None:
+        self._start_title(conv, text)
+        controller = conv.controller
+        conv.queue.track(controller, controller.transcript.turns[-1], text, attachments)
 
     async def _m_session_approvePlan(self, params: dict[str, Any]) -> dict[str, Any]:
         conv = self._conversation(params["id"])
@@ -3007,7 +2975,7 @@ class AppCore:
             or not self.sessions.owns(conv)
         ):
             return
-        if failed := self._failed_queue_turn(conv):
+        if failed := conv.queue.failed_tail(controller.state, controller.transcript.turns):
             self._settle_inflight(conv, failed=failed)
             return
         if getattr(controller, "fusion_resume_waiting", False):
@@ -3071,6 +3039,7 @@ class AppCore:
 
             conv.switch_task = self._spawn(name_then_pump(), quiet=True)
             return
+        self._settle_inflight(conv)
         try:
             accepted = controller.send_prompt(head.text, head.attachments)
         except Exception as error:
@@ -3083,14 +3052,7 @@ class AppCore:
             return
         conv.queue.take(head)
         if not getattr(controller, "fusion_resume_waiting", False):
-            self._start_title(conv, head.text)
-            if (
-                head.attachments
-                or not conv.in_history
-                or conv.engine == "devin"
-                or fusion is not None
-            ):
-                conv.inflight = (controller.transcript.turns[-1], head.text, head.attachments)
+            self._record_dispatch(conv, head.text, head.attachments)
         conv.dirty = True
         self._schedule_flush()
 
@@ -3101,29 +3063,28 @@ class AppCore:
         controller = conv.controller
         state = controller.state
         if state is SessionState.RUNNING:
-            conv.ran = True
+            conv.queue.ran = True
         elif state is SessionState.READY:
             previous_goal = conv.goal
-            failed = self._failed_queue_turn(conv)
-            ended = conv.ran
-            if conv.ran:
+            failed = conv.queue.failed_tail(controller.state, controller.transcript.turns)
+            ended = conv.queue.ran
+            if ended:
                 self._curate(conv)
-            conv.ran = False
-            if failed is not None:
-                self._settle_inflight(conv, failed=failed)
+            self._settle_inflight(conv, failed=failed)
+            conv.queue.ran = False
             if conv.queue:
                 self._pump(conv)
             elif ended:
                 self._advance_goal(conv)
             self._notify_complete(conv, previous_goal)
         elif state is SessionState.DEAD and conv.queue:
-            if conv.ran:
+            if conv.queue.ran:
                 self._unqueue_all(
                     conv, "连接断开了：排队的消息没有发出，已放回输入框，重新连接后可以再发。"
                 )
             else:
                 self._unqueue_all(conv, "没有连上：消息已放回输入框，可以重试。")
-            conv.ran = False
+            conv.queue.ran = False
 
     async def _send_when_ready(self, conv: Conversation) -> None:
         """Watches a connecting session for the messages typed meanwhile: they go out when it is ready (the queue does
@@ -3576,7 +3537,7 @@ class AppCore:
                 raise AppError("无法保存模型切换，消息没有发出；请检查存储后重试。") from error
             finally:
                 conv.switch_task = previous_task
-                conv.ran = False  # A handoff is neither a completed user turn nor a reason to advance goals/queues.
+                conv.queue.ran = False  # A handoff is neither a completed user turn nor a reason to advance goals/queues.
                 conv.dirty = True
                 conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
                 self._schedule_flush()
@@ -4052,7 +4013,7 @@ class AppCore:
         # only reported once the session is open, so the session opens with a hand-over for the figure known now
         # (nothing may be sent without one) and gets the final one when the window arrives.
         window = int(model.get("window") or 0)
-        prior_turns = [t for t in transcript.turns if t.id not in conv.unsent_turns]
+        prior_turns = [t for t in transcript.turns if t not in conv.queue.unsent]
         conv.switching = True
         try:
             try:
@@ -4183,6 +4144,7 @@ class AppCore:
             ):
                 raise SwitchError("会话绑定已改变，不能接管另一个会话。")
             candidate.transcript, candidate.active_at = transcript, old.active_at
+            conv.queue.retire(old)
             conv.inspector.select(None)
             conv.requested = dict(settings)
             conv.ledger = ledger
