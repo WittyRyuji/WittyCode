@@ -53,13 +53,14 @@ def test_pythonw_starts_electron_with_a_console_service_and_resolved_arguments(
             str(checkout / "desktop/ui_dist/index.html"),
             "--python",
             str(tool.with_name("python.exe")),
+            f"--user-data-dir={tmp_path / 'sandbox/electron'}",
             "--settings",
             str(tmp_path / "sandbox/settings.json"),
             "--project",
             str(tmp_path / "first project"),
             "--project",
             str(tmp_path / "second"),
-            "--debug",
+            "--service-debug",
         ]
         return CompletedProcess(args, 5)
 
@@ -90,8 +91,22 @@ def test_implicit_profile_stays_implicit_for_the_service(
         assert args[-1] == "--preview"
         return CompletedProcess(args, 0)
 
+    monkeypatch.delenv("WITTYCODE_SETTINGS", raising=False)
     monkeypatch.setattr(launcher.subprocess, "run", run)
     assert launcher.main(["--preview"]) == 0
+
+
+def test_environment_profile_is_selected_before_chromium_starts(checkout, tmp_path, monkeypatch):
+    settings = tmp_path / "custom profile/settings.json"
+    monkeypatch.setenv("WITTYCODE_SETTINGS", str(settings))
+
+    def run(args, **kwargs):
+        assert f"--user-data-dir={settings.parent / 'electron'}" in args
+        assert args[args.index("--settings") + 1] == str(settings)
+        return CompletedProcess(args, 0)
+
+    monkeypatch.setattr(launcher.subprocess, "run", run)
+    assert launcher.main([]) == 0
 
 
 def test_missing_builds_explain_how_to_proceed(checkout: Path) -> None:

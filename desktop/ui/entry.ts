@@ -12,7 +12,8 @@ async function run(): Promise<void> {
     options: {
       page: { type: "string" }, profile: { type: "string" }, preview: { type: "boolean" },
       python: { type: "string" }, settings: { type: "string" }, project: { type: "string", multiple: true },
-      debug: { type: "boolean" }, "remote-debugging-port": { type: "string" },
+      "service-debug": { type: "boolean" }, "user-data-dir": { type: "string" },
+      "remote-debugging-port": { type: "string" },
     },
   });
   const install = resolve(process.resourcesPath, "..");
@@ -40,9 +41,9 @@ async function run(): Promise<void> {
   // Let Python apply its copy-only legacy settings migration only for the implicit default.
   const settingsArg = override === undefined ? [] : ["--settings", settings];
   const child = spawn(resolve(python!), [
-    "-B", "-m", "desktop.ui.service_entry", ...settingsArg, ...projects, ...(values.debug ? ["--debug"] : []),
+    "-B", "-m", "desktop.ui.service_entry", ...settingsArg, ...projects, ...(values["service-debug"] ? ["--debug"] : []),
   ], { stdio: "pipe", windowsHide: true });
-  if (values.debug) child.stderr.pipe(process.stderr);
+  if (values["service-debug"]) child.stderr.pipe(process.stderr);
   const { loaded, finished } = desktopWindow(page, resolve(__dirname, "preload.js"), child, resolve(profile, "window.json"));
   void finished.then(() => app.quit());
   await loaded;

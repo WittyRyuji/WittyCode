@@ -11,6 +11,7 @@
 from desktop import _pyguard  # noqa: F401 (first import: Python 3.11 guard)
 
 import argparse
+import os
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -56,14 +57,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         # The window is GUI-only, but the service must have stdin and stdout redirected by Electron.
         service = service.with_name("python.exe")
     args = [str(electron), str(entry), "--page", str(page.resolve()), "--python", str(service)]
-    if options.settings is not None:
-        args += ["--settings", str(options.settings.expanduser().resolve())]
+    override = options.settings or os.environ.get("WITTYCODE_SETTINGS", "").strip()
+    if override:
+        settings = Path(override).expanduser().resolve()
+        # Chromium needs the selected profile before the JavaScript entry starts.
+        args += [f"--user-data-dir={settings.parent / 'electron'}", "--settings", str(settings)]
     for project in options.project:
         args += ["--project", str(project.resolve())]
     if options.preview:
         args.append("--preview")
     if options.debug:
-        args.append("--debug")
+        args.append("--service-debug")  # --debug is a retired Node switch; Electron exits with 9.
     return subprocess.run(args, cwd=_ROOT, check=False).returncode
 
 
