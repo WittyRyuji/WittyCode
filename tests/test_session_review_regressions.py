@@ -41,7 +41,7 @@ def test_factory_segment_restores_only_the_typed_question_beside_the_archived_pr
             await until(lambda: any(m["source"] == "factory" for m in core.catalog.models))
             cid = await new_session(core, events, tmp_path / "proj")
             await talk(core, plan, cid, "检查库存导入", "检查重复行和事务边界。")
-            old_row = core._row_of(core._by_cid[cid])
+            old_row = core._row_of(core.sessions[cid])
             await core.call(
                 "session.choose", {"id": cid, "field": "model", "value": "factory:demo-model"}
             )
@@ -55,7 +55,7 @@ def test_factory_segment_restores_only_the_typed_question_beside_the_archived_pr
                 )
             )["id"]
             await idle(core, cid)
-            turns = core._by_cid[cid].controller.transcript.turns
+            turns = core.sessions[cid].controller.transcript.turns
             assert [t.user_block.text for t in turns if t.user_block] == [
                 "检查库存导入",
                 "继续检查事务",
@@ -81,7 +81,7 @@ def test_the_final_handoff_is_saved_when_the_target_window_is_learned_after_open
 
             monkeypatch.setattr(core, "_window_of", learned)
             await ask_to_switch(core, cid)
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             saved = core.history.load(core._row_of(conv))
             assert conv.controller.handoff.carried == 2
             assert saved["handoff"] == conv.controller.handoff, (

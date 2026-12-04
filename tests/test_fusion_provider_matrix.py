@@ -70,7 +70,7 @@ def test_v12_work_order_across_backends(tmp_path, monkeypatch, main_runner, work
                     "session.new", {"projectId": str(project), "modelId": models["plan"]}
                 )
             )["id"]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             await configure(core, models, main_runner, worker_runner, worker_runner)
             assert (
                 await core.call("session.choose", {"id": cid, "field": "model", "value": "fusion"})

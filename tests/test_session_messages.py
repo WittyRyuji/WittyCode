@@ -13,7 +13,21 @@ from __future__ import annotations
 import pytest
 
 from core.prompt.attachment import text_attachment
-from desktop.core.session.messages import EmptyMessage, MessageQueue, QueuedMessage, restored_draft
+from core.session.messages import EmptyMessage, MessageQueue, QueuedMessage, restored_draft
+
+
+def test_submitted_input_does_not_drop_a_missing_attachment_or_consume_a_reused_id():
+    from dataclasses import replace
+
+    from core.prompt.input import InvalidInput, SubmittedInput
+
+    first = replace(text_attachment("one.txt", "one"), id="a1")
+    later = replace(text_attachment("later.txt", "two"), id="a1")
+    with pytest.raises(InvalidInput):
+        SubmittedInput.select(" do not send ", [first], ["a1", "a2"])
+    submitted = SubmittedInput.select(" question ", [first], ["a1"])
+    assert submitted.text == "question" and submitted.raw == " question "
+    assert submitted.remaining([first, later]) == [later]
 
 
 def test_stale_queue_item_cannot_take_or_replace_its_edit() -> None:
@@ -22,7 +36,7 @@ def test_stale_queue_item_cannot_take_or_replace_its_edit() -> None:
     attachment = text_attachment("reference.txt", "selected bytes")
     original = QueuedMessage("first", "old", (attachment,))
     second = QueuedMessage("second", "another")
-    queue = MessageQueue()
+    queue = MessageQueue("session")
     queue.append(original)
     queue.append(second)
     assert queue.edit("first", "  new text  ")
@@ -46,7 +60,7 @@ def test_withdraw_preserves_order_and_puts_returned_attachments_before_draft() -
     first = text_attachment("first.txt", "one")
     second = text_attachment("second.txt", "two")
     draft = text_attachment("draft.txt", "draft")
-    queue = MessageQueue()
+    queue = MessageQueue("session")
     a = QueuedMessage("a", "first queued", (first,))
     b = QueuedMessage("b", "second queued", (second,))
     queue.append(a)
@@ -58,3 +72,32 @@ def test_withdraw_preserves_order_and_puts_returned_attachments_before_draft() -
     assert not queue and not queue.drain()
     assert text == "first queued\n\nsecond queued"
     assert attachments == [first, second, draft]
+
+
+def test_steering_claim_cannot_be_delivered_twice_or_requeued_after_a_binding_change():
+    import asyncio
+
+    from core.session.state import SteerOutcome
+
+    async def scenario():
+        queue = MessageQueue("open-session")
+        item = queue.enqueue("second", (), raw_text=" second ")
+        started, finish = asyncio.Event(), asyncio.Event()
+        current, sent = True, []
+
+        async def steer(text, attachments):
+            sent.append(text)
+            started.set()
+            await finish.wait()
+            return SteerOutcome(False, over=True)
+
+        attempt = asyncio.create_task(queue.steer(item.id, steer, current=lambda: current))
+        await started.wait()
+        assert (await queue.steer(item.id, steer, current=lambda: True)).status == "missing"
+        current = False
+        finish.set()
+        result = await attempt
+        assert result.status == "detached" and result.message is item
+        assert not queue and sent == ["second"]
+
+    asyncio.run(scenario())

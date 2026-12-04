@@ -144,7 +144,7 @@ def test_plan_speed_changes_apply_only_to_the_next_turn_and_not_the_title(tmp_pa
                 cid = await new_chatgpt(
                     core, events, tmp_path, fast, settings={"reasoning": "high"}
                 )
-                conv = core._by_cid[cid]
+                conv = core.sessions[cid]
                 controller = conv.controller
                 native = controller.session_id
                 assert meta(events, cid)["settings"]["model"] == fast
@@ -216,7 +216,7 @@ def test_plan_speed_scope_cannot_move_to_another_account_even_during_a_turn(tmp_
             try:
                 old = speed_options(events)
                 cid = await new_chatgpt(core, events, tmp_path, old["UltraFast"])
-                controller = core._by_cid[cid].controller
+                controller = core.sessions[cid].controller
                 second = replace(record(client_id="oaiapp_demo2"), access_token="access-token-2")
                 engine.accounts.save(second)
                 assert (await core.call("session.send", {"id": cid, "text": "Read the sample."}))[
@@ -436,7 +436,7 @@ def test_a_chatgpt_plan_session_opens_runs_and_reports_its_settings_and_total(tm
             fake.script(say("Hi from the plan.", used=usage(900, 12, cached=300)))
             core, _, events, engine = await chatgpt_core(tmp_path, fake)
             cid = await new_chatgpt(core, events, tmp_path)
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             assert conv.engine == "chatgpt" and meta(events, cid)["engine"] == "chatgpt"
             patch = meta(events, cid)
             assert (
@@ -506,7 +506,7 @@ def test_the_model_and_the_reasoning_level_are_changed_in_the_open_session(tmp_p
             assert meta(events, cid)["settings"]["reasoning"] == "low", (
                 "the new model has no 'medium': it falls back to its own"
             )
-            controller = core._by_cid[cid].controller
+            controller = core.sessions[cid].controller
             assert controller.model == "gpt-6-luna"
             await core.shutdown()
 
@@ -521,7 +521,7 @@ def test_saved_chatgpt_sessions_are_in_the_sidebar_and_open_from_there(tmp_path)
             cid = await new_chatgpt(core, events, tmp_path)
             await core.call("session.send", {"id": cid, "text": "first question"})
             await until(lambda: meta(events, cid).get("mark") == "ready" and answer_of(events, cid))
-            session_id = core._by_cid[cid].controller.session_id
+            session_id = core.sessions[cid].controller.session_id
             await core.call("session.close", {"id": cid})
             await core.call("project.refresh", {"id": str(tmp_path / "proj")})
             await until(lambda: ("cg:" + session_id) in events.last("sidebar")["sessions"])
@@ -546,9 +546,9 @@ def test_saved_chatgpt_sessions_are_in_the_sidebar_and_open_from_there(tmp_path)
                 meta(events, again)["engine"] == "chatgpt"
                 and meta(events, again)["nativeId"] == session_id
             )
-            assert [t.user_block.text for t in core._by_cid[again].controller.transcript.turns] == [
-                "first question"
-            ]
+            assert [
+                t.user_block.text for t in core.sessions[again].controller.transcript.turns
+            ] == ["first question"]
             await core.call("project.refresh", {"id": str(tmp_path / "proj")})
             await asyncio.sleep(0.5)
             (project,) = events.last("sidebar")["projects"]
@@ -568,7 +568,7 @@ def test_the_saved_sessions_of_the_plan_are_not_listed_while_its_switch_is_off(t
             cid = await new_chatgpt(core, events, tmp_path)
             await core.call("session.send", {"id": cid, "text": "first question"})
             await until(lambda: meta(events, cid).get("mark") == "ready" and answer_of(events, cid))
-            row = "cg:" + core._by_cid[cid].controller.session_id
+            row = "cg:" + core.sessions[cid].controller.session_id
             await core.call("session.close", {"id": cid})
             await core.call("project.refresh", {"id": str(tmp_path / "proj")})
             await until(lambda: row in events.last("sidebar")["sessions"])
@@ -588,7 +588,7 @@ def test_closing_the_application_closes_the_plan_conversations(tmp_path):
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             core, _, events, engine = await chatgpt_core(tmp_path, fake)
             cid = await new_chatgpt(core, events, tmp_path)
-            controller = core._by_cid[cid].controller
+            controller = core.sessions[cid].controller
             assert engine.controllers == [controller]
             await core.shutdown()
             assert controller.state is SessionState.CLOSED and engine.controllers == []
@@ -609,7 +609,7 @@ def test_the_speed_of_the_last_turn_is_in_the_session_and_comes_back_from_the_ca
             core, _, events, engine = await chatgpt_core(tmp_path, fake, cache=cache)
             cid = await new_chatgpt(core, events, tmp_path)
             assert meta(events, cid).get("speed") is None, "nothing measured yet"
-            controller = core._by_cid[cid].controller
+            controller = core.sessions[cid].controller
             await core.call("session.send", {"id": cid, "text": "write"})
             await until(lambda: controller.state is SessionState.READY and controller._turn is None)
             await until(lambda: (meta(events, cid).get("speed") or {}).get("tokens") == 120)
@@ -637,7 +637,7 @@ def test_the_speed_of_the_last_turn_is_in_the_session_and_comes_back_from_the_ca
                 )
             )["id"]
             await until(lambda: meta(events2, cid2).get("mark") == "ready")
-            reopened = again._by_cid[cid2]
+            reopened = again.sessions[cid2]
             await until(
                 lambda: not reopened.preview and not reopened.dirty
             )  # (the real history has replaced the cached one)
@@ -659,7 +659,7 @@ def test_the_total_goes_on_across_a_restart_and_nothing_is_counted_twice(tmp_pat
             )
             core, _, events, engine = await chatgpt_core(tmp_path, fake, cache=cache)
             cid = await new_chatgpt(core, events, tmp_path)
-            controller = core._by_cid[cid].controller
+            controller = core.sessions[cid].controller
             for text in ("a", "b"):
                 await core.call("session.send", {"id": cid, "text": text})
                 await until(
@@ -727,7 +727,8 @@ def test_a_chatgpt_plan_session_cannot_change_engine_while_it_runs(tmp_path):
             cid = await new_chatgpt(core, events, tmp_path)
             await core.call("session.send", {"id": cid, "text": "wait"})
             await until(
-                lambda: core._by_cid[cid].controller.state is SessionState.RUNNING and fake.requests
+                lambda: core.sessions[cid].controller.state is SessionState.RUNNING
+                and fake.requests
             )
             try:
                 await core.call(
@@ -760,7 +761,7 @@ def test_the_shared_memory_reaches_a_chatgpt_plan_conversation_when_the_engine_i
             assert engine.memory is memory
             cid = await new_chatgpt(core, events, tmp_path)
             await core.call("session.send", {"id": cid, "text": "remember the release steps"})
-            controller = core._by_cid[cid].controller
+            controller = core.sessions[cid].controller
             await until(
                 lambda: controller.state is SessionState.READY
                 and controller._turn is None

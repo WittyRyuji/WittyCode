@@ -45,13 +45,13 @@ def test_tools_and_completed_plan_substeps_remain_silent_until_the_final_answer(
             await core.call("session.send", {"id": cid, "text": "Read and summarize the file."})
             await until(lambda: len(plan.requests) == 3)
             for _ in range(3):
-                core._by_cid[cid].controller._changed()
+                core.sessions[cid].controller._changed()
                 await asyncio.sleep(0)
             assert played(platform) == []
             plan.release("final-answer")
             await idle(core, cid)
             await until(lambda: played(platform) == ["complete"])
-            core._by_cid[cid].controller._changed()
+            core.sessions[cid].controller._changed()
             await core.call("app.init")
             await asyncio.sleep(0)
             assert played(platform) == ["complete"]
@@ -84,12 +84,12 @@ def test_goal_rounds_do_not_sound_until_the_whole_goal_is_done(tmp_path, ending,
                 )
             )["ok"]
             await until(lambda: len(plan.requests) == 2)
-            assert core._by_cid[cid].goal is not None
+            assert core.sessions[cid].goal is not None
             assert played(platform) == [], "the first goal round is not the end of the user's run"
             plan.release("goal-final")
-            await until(lambda: core._by_cid[cid].goal is None)
+            await until(lambda: core.sessions[cid].goal is None)
             await idle(core, cid)
-            await until(lambda: not core._by_cid[cid].ran and not core._by_cid[cid].dirty)
+            await until(lambda: not core.sessions[cid].ran and not core.sessions[cid].dirty)
             assert played(platform) == expected
         finally:
             await core.shutdown()
@@ -125,7 +125,7 @@ def test_queued_turns_form_one_completion_boundary(tmp_path, ending, expected):
                 await core.call("session.stop", {"id": cid})
             plan.release("last")
             await idle(core, cid)
-            await until(lambda: not core._by_cid[cid].ran and not core._by_cid[cid].dirty)
+            await until(lambda: not core.sessions[cid].ran and not core.sessions[cid].dirty)
             assert played(platform) == expected
         finally:
             await core.shutdown()
@@ -152,8 +152,8 @@ def test_unfinished_turns_are_not_announced_as_completed(tmp_path, ending):
             plan.script(answer)
             await core.call("session.send", {"id": cid, "text": "Do the whole task."})
             await idle(core, cid)
-            await until(lambda: not core._by_cid[cid].ran and not core._by_cid[cid].dirty)
-            assert core._by_cid[cid].controller.saved.turns[-1].status in ("incomplete", "limit")
+            await until(lambda: not core.sessions[cid].ran and not core.sessions[cid].dirty)
+            assert core.sessions[cid].controller.saved.turns[-1].status in ("incomplete", "limit")
             assert played(platform) == []
         finally:
             await core.shutdown()

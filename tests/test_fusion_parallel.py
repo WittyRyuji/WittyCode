@@ -145,7 +145,7 @@ def test_acp_main_pushes_two_independent_work_orders_that_run_together(tmp_path)
                     {"projectId": str(tmp_path / "proj"), "settings": {"autonomy": "full"}},
                 )
             )["id"]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             main.enable_fusion(Policy("devin:swe-2-high", (WORKER,), WORKER, 0))
             fake.script(say(json.dumps(proposal)), *[expert_step] * 4)
             assert main.send_prompt("[fusion-v12-batch] Deliver both modules.")

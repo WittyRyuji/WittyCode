@@ -73,7 +73,7 @@ async def run_droid() -> None:
     await wait(lambda: events.of("models"), 60, "models")
     cid = (await core.call("session.new", {"projectId": str(CWD.resolve())}))["id"]
     await wait(lambda: sessions_of(events).get(cid, {}).get("mark") == "ready", 60, "ready")
-    controller = core._by_cid[cid].controller
+    controller = core.sessions[cid].controller
     say("session", controller.session_id, controller.model)
     await core.call("session.send", {"id": cid, "text": "Run exactly this with the Execute tool: ping -n 14 127.0.0.1 . Then reply with one short sentence starting with ALPHA."})
     await wait(lambda: any(t.status.value == "running" for t in controller.transcript.turns[-1].tools.values()), 60, "the tool to run")
@@ -81,7 +81,7 @@ async def run_droid() -> None:
     secret = base64.b64encode(b"The secret code is PINEAPPLE-42.").decode()
     await core.call("attachments.add", {"id": cid, "files": [{"name": "notes.txt", "type": "text/plain", "data": secret}]})
     say("steer:", await core.call("session.send", {"id": cid, "text": "Also put the secret code from the attached notes.txt in your sentence.", "how": "steer"}))
-    await wait(lambda: len(controller.transcript.turns) >= 2 and controller.state is SessionState.READY and not core._by_cid[cid].queue, 240, "both turns")
+    await wait(lambda: len(controller.transcript.turns) >= 2 and controller.state is SessionState.READY and not core.sessions[cid].queue, 240, "both turns")
     show(controller)
     say("total after the two turns:", sessions_of(events)[cid].get("usage"))
     first, second = controller.transcript.turns[:2]
@@ -106,7 +106,7 @@ async def run_droid() -> None:
     await asyncio.sleep(1.0)
     reopened = sessions_of(events)[cid]["usage"]
     say("reopened and ready:", reopened, "| same as before the close:", reopened == live_total)
-    controller = core._by_cid[cid].controller
+    controller = core.sessions[cid].controller
     await core.call("session.send", {"id": cid, "text": "Reply with only the word OK."})
     await wait(lambda: controller.state is SessionState.READY and controller.transcript.turns[-1].status.value == "done", 90, "the small turn")
     await asyncio.sleep(1.0)
@@ -130,7 +130,7 @@ async def run_codex() -> None:
     await wait(lambda: any(m["source"] == "codex" for p in events.of("models") for m in p["models"]), 90, "codex models")
     cid = (await core.call("session.new", {"projectId": str(CWD.resolve()), "modelId": "codex:gpt-6-luna"}))["id"]
     await wait(lambda: sessions_of(events).get(cid, {}).get("mark") == "ready", 90, "ready")
-    conv = core._by_cid[cid]
+    conv = core.sessions[cid]
     controller = conv.controller
     await core.call("session.choose", {"id": cid, "field": "autonomy", "value": "full"})
     await core.call("session.choose", {"id": cid, "field": "reasoning", "value": "low"})
@@ -160,7 +160,7 @@ async def run_codex() -> None:
         await wait(lambda: sessions_of(events).get(cid, {}).get("usage"), 30, "a total")
         say("reopened, before anything was said:", sessions_of(events)[cid]["usage"])
         await wait(lambda: sessions_of(events).get(cid, {}).get("mark") == "ready", 90, "ready")
-        controller = core._by_cid[cid].controller
+        controller = core.sessions[cid].controller
         show(controller)
         await core.call("session.send", {"id": cid, "text": "Reply with only the word OK."})
         await wait(lambda: controller.state is SessionState.READY and controller.transcript.turns[-1].status.value == "done", 120, "the small turn")

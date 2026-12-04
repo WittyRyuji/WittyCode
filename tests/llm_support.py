@@ -107,7 +107,7 @@ class FakeApi:
             def do_POST(self) -> None:
                 length = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(length) or b"{}")
-                from desktop.core.session_title import FIRST_SYSTEM, SYSTEM
+                from core.session.title import FIRST_SYSTEM, SYSTEM
 
                 system = (
                     body.get("instructions")

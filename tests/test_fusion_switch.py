@@ -48,7 +48,7 @@ async def choose(core, cid, model):
     exercised separately in test_model_switch_pending.py; these lifecycle tests cover the application phase itself.
     """
     result = await core.call("session.choose", {"id": cid, "field": "model", "value": model})
-    conv = core._by_cid[cid]
+    conv = core.sessions[cid]
     if result.get("ok") and conv.pending_model is not None:
         await core._apply_pending_model(conv)
         core._set_pending_model(conv, None)
@@ -103,7 +103,7 @@ def test_entering_fusion_from_native_engine_keeps_attachment_confirmation(tmp_pa
                     {"projectId": str(tmp_path / "proj"), "modelId": "devin:swe-2-high"},
                 )
             )["id"]
-            original = core._by_cid[cid].controller
+            original = core.sessions[cid].controller
             turn = original.transcript.new_history_turn(
                 "Read these notes",
                 attachments=(text_attachment("notes.txt", "Carry these reviewed notes."),),
@@ -112,22 +112,22 @@ def test_entering_fusion_from_native_engine_keeps_attachment_confirmation(tmp_pa
             original.transcript.add_history_turns([turn])
             result = await choose(core, cid, "fusion")
             assert not result["ok"] and result["choose"]["attachments"][0]["name"] == "notes.txt"
-            assert core._by_cid[cid].controller is original and not fake.requests
+            assert core.sessions[cid].controller is original and not fake.requests
             with pytest.raises(AppError):
                 await core.call(
                     "session.choose",
                     {"id": cid, "field": "model", "value": "fusion", "attachments": ["missing"]},
                 )
-            assert core._by_cid[cid].controller is original
+            assert core.sessions[cid].controller is original
             picked = [result["choose"]["attachments"][0]["id"]]
             result = await core.call(
                 "session.choose",
                 {"id": cid, "field": "model", "value": "fusion", "attachments": picked},
             )
-            assert result["ok"] and core._by_cid[cid].controller is original and not fake.requests
+            assert result["ok"] and core.sessions[cid].controller is original and not fake.requests
             fake.script(say("Continued with the selected notes."))
             await core.call("session.send", {"id": cid, "text": "Continue"})
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             assert main._fusion is not None and main.handoff.files == 1
             await finish_turn(main)
             assert "Carry these reviewed notes." in str(fake.requests[-1]["input"])
@@ -146,7 +146,7 @@ def test_mode_switch_is_blocked_until_idle_with_no_pending_work(tmp_path, active
         try:
             configure(core)
             cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj")}))["id"]
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             main = conv.controller
             if active:
                 main.enable_fusion(Policy(SOL, (LUNA,), LUNA, 0))
@@ -191,7 +191,7 @@ def test_mode_save_failure_restores_model_mode_and_retained_configuration(
                     {"projectId": str(tmp_path / "proj"), "modelId": SOL, "fusion": active},
                 )
             )["id"]
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             main = conv.controller
             fake.script(say("Persist this turn before switching modes."))
             assert (await core.call("session.send", {"id": cid, "text": "Inspect the inventory."}))[
@@ -264,7 +264,7 @@ def test_empty_draft_can_enter_and_leave_fusion_without_saving(tmp_path, monkeyp
                     "session.new", {"projectId": str(tmp_path / "proj"), "modelId": LUNA}
                 )
             )["id"]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             native = main.session_id
             for selected, model, active in (("fusion", SOL, True), (LUNA, LUNA, False)):
                 assert (await choose(core, cid, selected))["ok"]
@@ -295,7 +295,7 @@ def test_fusion_is_not_a_default_model_and_invalid_configuration_does_not_change
             with pytest.raises(AppError):
                 await core.call("session.choose", {"field": "model", "value": "fusion"})
             cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj")}))["id"]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             with pytest.raises(AppError):
                 await choose(core, cid, "fusion")
             configure(core)

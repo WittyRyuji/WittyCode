@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from core.session.state import SessionState
-from tests.electron_support import open_rig, run
+from tests.electron_support import open_rig, run, wait_for
 from tests.fake_responses import say
 from tests.fakes import until
 from tests.test_app_fusion_e2e import select_fusion
@@ -117,8 +117,11 @@ def test_invalid_first_title_restores_draft_after_three_attempts(tmp_path):
             await rig.send(question)
             await until(lambda: len(rig.plan.fake.title_requests) == 3)
             await rig.wait_for(".preparing-turn", 0)
-            await until(lambda: not rig.core.order[-1].naming)
-            assert await rig.js("document.querySelector('.input').value") == question
+
+            async def draft_restored():
+                return await rig.js("document.querySelector('.input').value") == question
+
+            await wait_for(draft_restored, 30, "the original question in the composer")
             assert not rig.plan.requests and not await rig.exists(
                 ".srow"
             )  # a failed title buys no sidebar row

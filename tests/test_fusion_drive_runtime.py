@@ -106,7 +106,7 @@ def test_devin_main_gets_record_tool_through_private_mcp(tmp_path, monkeypatch):
                     "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
                 )
             )["id"]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             assert main.send_prompt("Check the inventory.")
             await finish_turn(main, timeout=30)
             assert main.saved.turns[-1].status == "done"

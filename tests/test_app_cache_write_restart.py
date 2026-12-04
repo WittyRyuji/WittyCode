@@ -35,7 +35,7 @@ def test_cache_write_is_not_double_counted_when_the_app_is_restarted(tmp_path, l
             await done(events, cid, 12050)
             expected = Tokens(1000, 50, 7000, 4000)
             assert Tokens.of(meta(events, cid)["usage"]) == expected
-            native = core._by_cid[cid].controller.session_id
+            native = core.sessions[cid].controller.session_id
         finally:
             await core.shutdown()
         if legacy:

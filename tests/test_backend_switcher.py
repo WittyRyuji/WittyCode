@@ -42,7 +42,7 @@ class Handle:
 
 
 @pytest.mark.parametrize(
-    "outcome", ["success", "open", "configure", "cancel", "stale", "disconnect"]
+    "outcome", ["success", "open", "configure", "cancel", "stale", "disconnect", "already-owned"]
 )
 def test_switch_does_not_publish_or_adopt_a_failed_candidate(tmp_path, outcome):
     async def scenario():
@@ -52,7 +52,10 @@ def test_switch_does_not_publish_or_adopt_a_failed_candidate(tmp_path, outcome):
         source = Handle(Transcript(), "first")
         current = source
         released, candidates, saved, published = [], [], [], []
-        switcher = BackendSwitcher(released.append)
+        switcher = BackendSwitcher(
+            released.append,
+            bound=lambda handle: outcome == "already-owned" and handle in candidates,
+        )
 
         async def open_target(draft):
             candidate = Handle(draft, "second")
@@ -119,8 +122,11 @@ def test_switch_does_not_publish_or_adopt_a_failed_candidate(tmp_path, outcome):
             }.get(outcome, SwitchError)
             with pytest.raises(expected):
                 await switch
-            assert not published and released == candidates and len(candidates) == 1
-            assert switcher.retired(candidates[0]) and not switcher.retired(source)
+            assert not published and len(candidates) == 1 and not switcher.retired(source)
+            if outcome == "already-owned":
+                assert not saved and not released and not switcher.retired(candidates[0])
+            else:
+                assert released == candidates and switcher.retired(candidates[0])
             assert SessionArchive.open(meter.root, archive.sid).current() == first
         assert not switcher.capture(candidates[0])
 

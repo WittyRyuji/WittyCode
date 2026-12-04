@@ -27,7 +27,7 @@ def test_notifications_follow_the_published_status_dot(tmp_path, ending):
         core, plan, events, platform, _ = await ready_core(tmp_path)
         try:
             cid = await new_session(core, events, tmp_path / "proj")
-            controller = core._by_cid[cid].controller
+            controller = core.sessions[cid].controller
             snapshots = []
             play = platform.play_sound
 
@@ -72,7 +72,7 @@ def test_transient_substep_prompts_do_not_ring_while_the_published_dot_keeps_run
         core, plan, events, platform, _ = await ready_core(tmp_path)
         try:
             cid = await new_session(core, events, tmp_path / "proj")
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             controller = conv.controller
             plan.script([("hold", "final-answer"), *say("All steps are finished.")])
             await core.call("session.send", {"id": cid, "text": "Complete all demo steps."})
@@ -107,7 +107,7 @@ def test_a_published_question_and_final_completion_are_each_notified_once_despit
         core, plan, events, platform, _ = await ready_core(tmp_path)
         try:
             cid = await new_session(core, events, tmp_path / "proj")
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             controller = conv.controller
             plan.script(
                 call(
@@ -152,7 +152,7 @@ def test_unpublished_completion_cannot_ring_late_after_continuation_or_muting(
         core, plan, events, platform, _ = await ready_core(tmp_path)
         try:
             cid = await new_session(core, events, tmp_path / "proj")
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             monkeypatch.setattr(app_core, "FLUSH_SECONDS", 60)
             if core._flush_handle is not None:
                 core._flush_handle.cancel()

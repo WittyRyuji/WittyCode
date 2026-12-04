@@ -2013,12 +2013,12 @@ def test_the_permission_of_a_devin_conversation_is_one_of_its_modes(tmp_path):
             assert await rig.texts(".menu-label") == ["问答", "计划", "写代码", "智能", "完全访问"]
             await rig.click_text(".menu-item", "智能")
             await wait_for(
-                lambda: rig.core._by_cid[cid].controller.autonomy == "smart",
+                lambda: rig.core.sessions[cid].controller.autonomy == "smart",
                 10,
                 "the mode to change",
             )
             assert (
-                harness.state()["sessions"][rig.core._by_cid[cid].controller.session_id]["mode"]
+                harness.state()["sessions"][rig.core.sessions[cid].controller.session_id]["mode"]
                 == "smart"
             )
             await rig.wait_text(".chip-permission .chip-v", "智能")
@@ -2051,7 +2051,7 @@ def test_while_a_devin_turn_runs_ctrl_enter_gives_the_message_to_the_turn(tmp_pa
             await rig.wait_text(".statusbar .st-left", "就绪")
             await rig.send("[slow] long job")
             await rig.wait_for(".send.stop")
-            turns = rig.core._by_cid[cid].controller.transcript.turns
+            turns = rig.core.sessions[cid].controller.transcript.turns
             await wait_for(lambda: turns and turns[-1].tools, 10, "the command to start")
             await rig.focus_composer()
             await rig.type("actually, stop at the docs")
@@ -2119,7 +2119,7 @@ def test_a_devin_question_is_shown_once_and_names_devin_not_the_app(tmp_path):
             )["id"]
             await rig.wait_text(".statusbar .st-left", "就绪")
             await rig.send("[slow] 先确认方案")
-            controller = rig.core._by_cid[cid].controller
+            controller = rig.core.sessions[cid].controller
             await until(lambda: controller.state is SessionState.RUNNING)
             question = "如何处理这份演示配置？"
             request = {

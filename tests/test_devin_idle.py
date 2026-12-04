@@ -130,7 +130,7 @@ def test_chatgpt_work_does_not_keep_a_discovery_only_devin_process(tmp_path):
             await until(lambda: any(model["source"] == "devin" for model in core.catalog.models))
             await until(lambda: not harness.engine.running)
             cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj")}))["id"]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             service.script(say("Own-loop report."))
             assert main.send_prompt("Inspect the module")
             await finish_own_turn(main)

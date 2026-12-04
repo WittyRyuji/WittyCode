@@ -171,7 +171,7 @@ def test_a_running_turn_is_cached_before_it_finishes(tmp_path):
         cid = (await core.call("session.new", {"projectId": str((tmp_path / "proj").resolve())}))[
             "id"
         ]
-        conv = core._by_cid[cid]
+        conv = core.sessions[cid]
         reply = say("The eventual answer", chunks=1)
         plan.script(
             [reply[0], ("hold", "first-output"), *reply[1:-1], ("hold", "answer"), reply[-1]]

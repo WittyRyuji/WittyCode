@@ -241,7 +241,7 @@ def test_hiding_the_devin_models_with_the_switch_takes_them_and_the_sessions_awa
         )
         await core.call("devin.setEnabled", {"on": True})
         await until(lambda: [m for m in events.last("models")["models"] if m["source"] == "devin"])
-        assert cid in core._by_cid  # (an open conversation is not closed by it)
+        assert cid in core.sessions  # (an open conversation is not closed by it)
         await core.shutdown()
 
     run(scenario())
@@ -308,7 +308,7 @@ def test_a_rejected_devin_prompt_keeps_a_draft_until_retry_succeeds(tmp_path):
         project = str(tmp_path / "proj")
         try:
             cid = await new_devin(core, events, tmp_path)
-            native = core._by_cid[cid].controller.session_id
+            native = core.sessions[cid].controller.session_id
             assert core.sidebar.snapshot()["projects"][0]["sessionIds"] == []
             await core.call("session.send", {"id": cid, "text": "[fail]"})
             await until(lambda: events.of("restore"))
@@ -344,16 +344,16 @@ def test_old_devin_keeps_only_confirmed_new_rows_after_close_and_restart(tmp_pat
                     )
                 )["sessionId"]
             blank = await new_devin(core, events, tmp_path)
-            blank_native = core._by_cid[blank].controller.session_id
+            blank_native = core.sessions[blank].controller.session_id
             await core.call("session.close", {"id": blank})
             rejected = await new_devin(core, events, tmp_path)
-            rejected_native = core._by_cid[rejected].controller.session_id
+            rejected_native = core.sessions[rejected].controller.session_id
             await core.call("session.send", {"id": rejected, "text": "[fail]"})
             await until(lambda: events.of("restore"))
             assert events.last("restore")["text"] == "[fail]"
             await core.call("session.close", {"id": rejected})
             good = await new_devin(core, events, tmp_path)
-            controller = core._by_cid[good].controller
+            controller = core.sessions[good].controller
             sent_native = controller.session_id
             await core.call("session.send", {"id": good, "text": "actually used"})
             await until(lambda: controller.history_ready and controller.state is SessionState.READY)
@@ -382,7 +382,7 @@ def test_a_devin_session_opens_runs_and_reports_its_settings_and_total(tmp_path)
     async def scenario():
         core, _, events, harness = await devin_core(tmp_path)
         cid = await new_devin(core, events, tmp_path, "devin:claude-opus-5-5-medium")
-        conv = core._by_cid[cid]
+        conv = core.sessions[cid]
         assert conv.engine == "devin"
         patch = meta(events, cid)
         assert patch["engine"] == "devin" and patch["nativeId"] == conv.controller.session_id
@@ -429,7 +429,7 @@ def test_each_message_to_devin_asks_for_chinese_thinking_until_the_setting_is_of
             prompts = [
                 p
                 for p in harness.requests("session/prompt")
-                if p["sessionId"] == core._by_cid[cid].controller.session_id
+                if p["sessionId"] == core.sessions[cid].controller.session_id
             ]
             return "".join(block.get("text", "") for block in prompts[index]["prompt"])
 
@@ -477,7 +477,7 @@ def test_steering_carries_the_chinese_rule_without_showing_it_and_reads_the_sett
                 return [
                     p
                     for p in harness.requests("session/prompt")
-                    if p["sessionId"] == core._by_cid[cid].controller.session_id
+                    if p["sessionId"] == core.sessions[cid].controller.session_id
                 ]
 
             for index, enabled in enumerate((True, False)):
@@ -520,11 +520,13 @@ def test_the_total_moves_while_a_devin_turn_runs_and_is_not_counted_twice_when_i
         assert meta(events, cid)["mark"] == "running", (
             "the figure is shown while the turn still runs"
         )
-        assert core._by_cid[cid].ledger.total is None, (
+        assert core.sessions[cid].ledger.total is None, (
             "shown, but not booked before Devin's own figure for the prompt"
         )
         assert meta(events, cid)["usageModels"] == {"devin:swe-2-high": 1010}
-        assert core._by_cid[cid].ledger.by_model == {}, "pending model shares are not booked either"
+        assert core.sessions[cid].ledger.by_model == {}, (
+            "pending model shares are not booked either"
+        )
         await core.call("session.stop", {"id": cid})
         await until(lambda: meta(events, cid).get("mark") == "ready")
         await asyncio.sleep(0.2)
@@ -556,7 +558,7 @@ def test_a_new_session_starts_with_the_default_permission_of_devin_and_remembers
         cid2 = await new_devin(core, events, tmp_path)
         assert meta(events, cid2)["settings"]["autonomy"] == "code"
         assert (
-            harness.state()["sessions"][core._by_cid[cid2].controller.session_id]["mode"]
+            harness.state()["sessions"][core.sessions[cid2].controller.session_id]["mode"]
             == "accept-edits"
         )
         # a level of another engine's scale is not a level of this one
@@ -634,7 +636,7 @@ def test_stop_ends_the_turn_and_a_waiting_message_goes_on(tmp_path):
         await core.call("session.send", {"id": cid, "text": "[slow] wait"})
         await until(
             lambda: meta(events, cid).get("mark") == "running"
-            and core._by_cid[cid].controller.transcript.turns[-1].tools
+            and core.sessions[cid].controller.transcript.turns[-1].tools
         )
         assert await core.call(
             "session.send", {"id": cid, "text": "after that", "how": "queue"}
@@ -666,14 +668,14 @@ def test_enter_can_steer_the_running_turn_and_it_is_one_turn_with_the_message_in
         await core.call("session.send", {"id": cid, "text": "[slow] wait"})
         await until(
             lambda: meta(events, cid).get("mark") == "running"
-            and core._by_cid[cid].controller.transcript.turns[-1].tools
+            and core.sessions[cid].controller.transcript.turns[-1].tools
         )
         assert await core.call("session.send", {"id": cid, "text": "go ahead", "how": "steer"}) == {
             "ok": True,
             "steered": True,
         }
         await until(lambda: meta(events, cid).get("mark") == "ready")
-        turns = core._by_cid[cid].controller.transcript.turns
+        turns = core.sessions[cid].controller.transcript.turns
         assert len(turns) == 1 and without_numbered_reply(answer_of(events, cid)).endswith(
             "got: go ahead"
         )
@@ -706,7 +708,7 @@ def test_saved_devin_sessions_are_in_the_sidebar_and_open_from_there(tmp_path):
         cid = await new_devin(core, events, tmp_path)
         await core.call("session.send", {"id": cid, "text": "first question"})
         await until(lambda: meta(events, cid).get("mark") == "ready" and answer_of(events, cid))
-        session_id = core._by_cid[cid].controller.session_id
+        session_id = core.sessions[cid].controller.session_id
         await core.call("session.close", {"id": cid})
         rows = await listed(core, events, tmp_path)
         assert (
@@ -728,7 +730,7 @@ def test_saved_devin_sessions_are_in_the_sidebar_and_open_from_there(tmp_path):
             meta(events, again)["engine"] == "devin"
             and meta(events, again)["nativeId"] == session_id
         )
-        assert [t.user_block.text for t in core._by_cid[again].controller.transcript.turns] == [
+        assert [t.user_block.text for t in core.sessions[again].controller.transcript.turns] == [
             "first question"
         ]
         # an open saved session is listed once, as the conversation
@@ -753,7 +755,7 @@ def test_the_total_goes_on_across_a_restart_and_nothing_is_counted_twice(tmp_pat
         cache = Cache(tmp_path / "cache")
         core, _, events, harness = await devin_core(tmp_path, cache=cache)
         cid = await new_devin(core, events, tmp_path)
-        controller = core._by_cid[cid].controller
+        controller = core.sessions[cid].controller
         await core.call("session.send", {"id": cid, "text": "[full] one"})
         await until(
             lambda: controller.state is SessionState.READY
@@ -766,7 +768,7 @@ def test_the_total_goes_on_across_a_restart_and_nothing_is_counted_twice(tmp_pat
         )
         total = meta(events, cid)["usage"]
         assert total == {"input": 2300, "output": 62, "cacheWrite": None, "cacheRead": 1400}
-        session_id = core._by_cid[cid].controller.session_id
+        session_id = core.sessions[cid].controller.session_id
         await core.call("session.close", {"id": cid})
         await until(lambda: cache.load_session("dv:" + session_id) is not None, timeout=10)
         await core.shutdown()
@@ -804,23 +806,23 @@ def test_a_chatgpt_plan_conversation_moves_to_devin_with_its_earlier_text_and_ba
         plan.script(say("It is four."), say("what is 2+2: It is four."))
         cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj")}))["id"]
         await until(lambda: meta(events, cid).get("mark") == "ready")
-        assert core._by_cid[cid].engine == "chatgpt"
+        assert core.sessions[cid].engine == "chatgpt"
         await core.call("session.send", {"id": cid, "text": "what is 2+2"})
         await until(
-            lambda: core._by_cid[cid].controller.state is SessionState.READY
+            lambda: core.sessions[cid].controller.state is SessionState.READY
             and answer_of(events, cid) == "It is four."
         )
         result = await core.call(
             "session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"}
         )
-        assert result == {"ok": True} and core._by_cid[cid].engine == "chatgpt"
+        assert result == {"ok": True} and core.sessions[cid].engine == "chatgpt"
         assert len(plan.requests) == 1, "selection does not request a summary"
         await core.call("session.send", {"id": cid, "text": "and 3+3?"})
         await until(
             lambda: meta(events, cid).get("mark") == "ready"
             and without_numbered_reply(answer_of(events, cid)).endswith("and 3+3?")
         )
-        assert core._by_cid[cid].engine == "devin" and meta(events, cid)["engine"] == "devin"
+        assert core.sessions[cid].engine == "devin" and meta(events, cid)["engine"] == "devin"
         assert any("已换到 SWE-2（Devin）" in p["text"] for p in events.of("notice"))
         (sent,) = harness.requests("session/prompt")
         prompt = without_numbered_reply(sent["prompt"][0]["text"])
@@ -830,17 +832,17 @@ def test_a_chatgpt_plan_conversation_moves_to_devin_with_its_earlier_text_and_ba
         assert await core.call(
             "session.choose", {"id": cid, "field": "model", "value": "chatgpt:gpt-6.1-sol"}
         ) == {"ok": True}
-        assert core._by_cid[cid].engine == "devin"
+        assert core.sessions[cid].engine == "devin"
         plan.script(say("Back on the original engine."))
         await core.call("session.send", {"id": cid, "text": "Back again"})
         await until(
             lambda: meta(events, cid).get("mark") == "ready"
             and answer_of(events, cid) == "Back on the original engine."
         )
-        assert core._by_cid[cid].controller.transcript.turns[-1].status.value == "done", (
+        assert core.sessions[cid].controller.transcript.turns[-1].status.value == "done", (
             "closing the source must not cancel the destination's first turn"
         )
-        assert core._by_cid[cid].engine == "chatgpt"
+        assert core.sessions[cid].engine == "chatgpt"
         await core.shutdown()
 
     run(scenario())
@@ -864,7 +866,7 @@ def test_a_devin_model_that_cannot_see_pictures_says_so_when_the_conversation_mo
         )
         await core.call("session.send", {"id": cid, "text": "look"})
         await until(
-            lambda: core._by_cid[cid].controller.state is SessionState.READY
+            lambda: core.sessions[cid].controller.state is SessionState.READY
             and answer_of(events, cid) == "seen"
         )
         asked = await core.call(
@@ -886,7 +888,7 @@ def test_a_devin_session_cannot_change_engine_while_it_runs(tmp_path):
         core, _, events, harness = await devin_core(tmp_path)
         cid = await new_devin(core, events, tmp_path)
         await core.call("session.send", {"id": cid, "text": "[slow] wait"})
-        await until(lambda: core._by_cid[cid].controller.state is SessionState.RUNNING)
+        await until(lambda: core.sessions[cid].controller.state is SessionState.RUNNING)
         try:
             await core.call(
                 "session.choose", {"id": cid, "field": "model", "value": "chatgpt:gpt-6.1-sol"}

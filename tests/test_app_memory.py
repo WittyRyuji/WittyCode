@@ -71,7 +71,7 @@ def test_a_new_own_loop_session_is_given_the_memory_server_and_the_note_after_it
         cid = (await core.call("session.new", {"projectId": str((tmp_path / "proj").resolve())}))[
             "id"
         ]
-        controller = core._by_cid[cid].controller
+        controller = core.sessions[cid].controller
         (server,) = engine.memory_servers(controller)
         assert server.name == "wittycode-memory" and server.command == sys.executable
         assert args_of(server.args) == {
@@ -118,7 +118,7 @@ def test_a_first_message_that_failed_keeps_the_note_for_the_retry(tmp_path):
         cid = (await core.call("session.new", {"projectId": str((tmp_path / "proj").resolve())}))[
             "id"
         ]
-        controller = core._by_cid[cid].controller
+        controller = core.sessions[cid].controller
         await core.call("session.send", {"id": cid, "text": "hello"})
         await until(lambda: controller.state.value == "ready" and plan.requests, timeout=15)
         await until(lambda: controller.transcript.turns[-1].status.value != "running", timeout=15)
@@ -256,7 +256,7 @@ def test_an_own_loop_message_goes_with_the_notes_that_bear_on_it_once_and_the_pa
         core, plan, events, _, _ = await ready_core(tmp_path, memory=memory)
         plan.script(say("ok"), say("ok"))
         cid = (await core.call("session.new", {"projectId": str(proj)}))["id"]
-        controller = core._by_cid[cid].controller
+        controller = core.sessions[cid].controller
         await core.call("session.send", {"id": cid, "text": ASK})
         await until(
             lambda: controller.state.value == "ready" and len(plan.requests) == 1, timeout=15
@@ -303,7 +303,7 @@ def test_a_later_message_brings_no_notes_even_when_another_note_fits_it_better(t
         core, plan, events, _, _ = await ready_core(tmp_path, memory=memory)
         plan.script(say("ok"), say("ok"))
         cid = (await core.call("session.new", {"projectId": str(proj)}))["id"]
-        controller = core._by_cid[cid].controller
+        controller = core.sessions[cid].controller
         await core.call("session.send", {"id": cid, "text": ASK})
         await until(
             lambda: controller.state.value == "ready" and len(plan.requests) == 1, timeout=15
@@ -332,7 +332,7 @@ def test_a_message_that_failed_gives_the_notes_again_with_the_retry(tmp_path):
         core, plan, events, _, _ = await ready_core(tmp_path, memory=memory)
         plan.script(fail("invalid_request_error", "boom"), say("ok"))
         cid = (await core.call("session.new", {"projectId": str(proj)}))["id"]
-        controller = core._by_cid[cid].controller
+        controller = core.sessions[cid].controller
         await core.call("session.send", {"id": cid, "text": ASK})
         await until(
             lambda: controller.state.value == "ready" and len(plan.requests) == 1, timeout=15
@@ -363,7 +363,7 @@ def test_nothing_is_added_when_nothing_bears_on_the_message_or_the_recall_is_off
             assert (
                 "Notes from the user's shared memory" not in prompt and "ship-it-7421" not in prompt
             )
-            assert notices_of(core._by_cid[cid].controller.transcript.turns[-1]) == []
+            assert notices_of(core.sessions[cid].controller.transcript.turns[-1]) == []
             await core.shutdown()
 
     run(scenario())
@@ -564,7 +564,7 @@ def test_an_agents_note_says_which_conversation_wrote_it_and_can_be_followed_to_
         core, factory, events, _, _ = await ready_core(tmp_path, memory=memory)
         proj = str((tmp_path / "proj").resolve())
         cid = (await core.call("session.new", {"projectId": proj}))["id"]
-        controller = core._by_cid[cid].controller
+        controller = core.sessions[cid].controller
         await until(
             lambda: core.memory_panel.view.run_index.lookup(controller.run).get("native")
             == controller.session_id,

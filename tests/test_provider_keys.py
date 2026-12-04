@@ -473,7 +473,7 @@ def test_split_echo_does_not_reach_frontend_tools_or_archive(tmp_path, channel, 
                 cid = await new_session(
                     core, events, tmp_path, api_model_id(events), autonomy="full"
                 )
-                saved_id = core._by_cid[cid].controller.saved.id
+                saved_id = core.sessions[cid].controller.saved.id
                 await core.call("session.send", {"id": cid, "text": "Use the fake model."})
                 await until(lambda: any(b["kind"] == "error" for b in blocks(events, cid)))
                 assert "包含 API Key" in json.dumps(blocks(events, cid), ensure_ascii=False)

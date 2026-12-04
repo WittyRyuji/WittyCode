@@ -41,10 +41,10 @@ def test_app_settings_start_fusion_explicitly_and_pin_the_main(tmp_path):
                     "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
                 )
             )["id"]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             assert (
                 main.model == "gpt-6.1-sol"
-                and core._session_meta(core._by_cid[cid])["fusion"] is True
+                and core._session_meta(core.sessions[cid])["fusion"] is True
             )
             assert (
                 core.settings.fusion_max_calls == 3
@@ -65,7 +65,7 @@ def test_app_settings_start_fusion_explicitly_and_pin_the_main(tmp_path):
             assert (
                 await core.call("session.choose", {"id": cid, "field": "model", "value": "fusion"})
             )["ok"]
-            assert main._fusion is None and core._session_meta(core._by_cid[cid])["fusion"]
+            assert main._fusion is None and core._session_meta(core.sessions[cid])["fusion"]
             fake.script(say("SUMMARY: continued without Fusion."), say("Fusion resumed."))
             await core.call("session.send", {"id": cid, "text": "Resume Fusion"})
             await finish_turn(main)
@@ -242,7 +242,7 @@ def test_explicit_main_model_change_preserves_session_and_never_falls_back(tmp_p
         core, model, events, _, _ = await ready_core(tmp_path)
         try:
             cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj")}))["id"]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             main.enable_fusion(
                 Policy("chatgpt:gpt-6.1-sol", ("chatgpt:gpt-6-luna",), "chatgpt:gpt-6-luna", 5)
             )
@@ -273,7 +273,7 @@ def test_explicit_main_model_change_preserves_session_and_never_falls_back(tmp_p
                     "session.openSaved", {"projectId": str(tmp_path / "proj"), "id": "cg:" + native}
                 )
             )["id"]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             await until(lambda: main.state.value == "ready")
             assert (
                 main.model == "gpt-6-luna"
@@ -307,7 +307,7 @@ def test_budget_extension_requires_explicit_acknowledgement_of_unknown_usage(tmp
         core, model, events, _, _ = await ready_core(tmp_path)
         try:
             cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj")}))["id"]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             main.enable_fusion(
                 Policy(
                     "chatgpt:gpt-6.1-sol", ("chatgpt:gpt-6-luna",), "chatgpt:gpt-6-luna", 2, 50_000
@@ -350,8 +350,8 @@ def test_budget_extension_requires_explicit_acknowledgement_of_unknown_usage(tmp
                     "session.openSaved", {"projectId": str(tmp_path / "proj"), "id": "cg:" + native}
                 )
             )["id"]
-            await until(lambda: core._by_cid[cid].controller.state.value == "ready")
-            restored = core._by_cid[cid].controller
+            await until(lambda: core.sessions[cid].controller.state.value == "ready")
+            restored = core.sessions[cid].controller
             assert restored._fusion.registry.had_unknown and not restored._fusion.registry.unmetered
             assert restored._fusion.registry.policy.max_calls == 3
         finally:

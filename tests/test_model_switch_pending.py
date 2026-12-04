@@ -31,7 +31,7 @@ async def select(core, cid, model):
 
 async def conversation(core, fake, tmp_path):
     cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj")}))["id"]
-    main = core._by_cid[cid].controller
+    main = core.sessions[cid].controller
     fake.script(say("Original tool evidence and completed work."))
     await core.call("session.send", {"id": cid, "text": "Inspect inventory constraints"})
     await finish_turn(main)
@@ -56,7 +56,7 @@ def test_fusion_selection_waits_for_send_and_does_not_create_a_compact_turn(tmp_
             assert (await select(core, cid, "fusion"))["ok"]
             assert len(fake.requests) == 1, "selecting a model must not send a summary request"
             assert main._fusion is None and main.model == "gpt-6.1-sol"
-            meta = core._session_meta(core._by_cid[cid])
+            meta = core._session_meta(core.sessions[cid])
             assert meta["fusion"] and meta["settings"]["model"] == SOL
             # The Fusion preset is resolved at send time, including changes after selecting the Fusion item.
             core.settings.fusion_main = LUNA
@@ -76,7 +76,7 @@ def test_fusion_selection_waits_for_send_and_does_not_create_a_compact_turn(tmp_
                 "Continue with inventory",
             ]
             assert "SUMMARY:" in str(fake.requests[-1]["input"])
-            assert not core._by_cid[cid].pending_model
+            assert not core.sessions[cid].pending_model
             assert all("/compact" not in str(p.get("turns")) for p in events.of("turns"))
         finally:
             await core.shutdown()
@@ -94,7 +94,7 @@ def test_failed_send_keeps_pending_target_draft_attachments_and_history_without_
             cid, main = await conversation(core, fake, tmp_path)
             before = deepcopy(main.saved.items)
             attachment = text_attachment("notes.txt", "Draft notes")
-            core._by_cid[cid].drafts.append(attachment)
+            core.sessions[cid].drafts.append(attachment)
             fake.script(
                 fail("invalid_request", "Summary unavailable")
                 if outcome == "failure"
@@ -111,7 +111,7 @@ def test_failed_send_keeps_pending_target_draft_attachments_and_history_without_
                 await core.call("session.stop", {"id": cid})
             with pytest.raises(AppError):
                 await task
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             assert conv.pending_model["model"] == LUNA
             assert core._session_meta(conv)["settings"]["model"] == LUNA
             assert main.model == "gpt-6.1-sol" and main.saved.items == before
@@ -142,9 +142,9 @@ def test_reselection_replaces_or_cancels_pending_target_without_requests(tmp_pat
             cid, main = await conversation(core, fake, tmp_path)
             await select(core, cid, "fusion")
             await select(core, cid, LUNA)
-            assert not core._session_meta(core._by_cid[cid])["fusion"]
+            assert not core._session_meta(core.sessions[cid])["fusion"]
             await select(core, cid, SOL)
-            assert not core._by_cid[cid].pending_model and len(fake.requests) == 1
+            assert not core.sessions[cid].pending_model and len(fake.requests) == 1
             fake.script(say("No handoff required."))
             await core.call("session.send", {"id": cid, "text": "Stay with the original model"})
             await finish_turn(main)
@@ -160,7 +160,7 @@ def test_pending_selection_survives_close_and_reopen_without_automatic_requests(
         core, fake, _, _, _ = await ready_core(tmp_path)
         try:
             cid, main = await conversation(core, fake, tmp_path)
-            row = core._row_of(core._by_cid[cid])
+            row = core._row_of(core.sessions[cid])
             await select(core, cid, LUNA)
             await core.call("session.close", {"id": cid})
             await until(lambda: main.state.value == "closed")
@@ -169,7 +169,7 @@ def test_pending_selection_survives_close_and_reopen_without_automatic_requests(
                     "session.openSaved", {"projectId": str(tmp_path / "proj"), "id": row}
                 )
             )["id"]
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             await until(lambda: conv.controller.state.value == "ready")
             assert conv.pending_model["model"] == LUNA and len(fake.requests) == 1
             assert core._session_meta(conv)["settings"]["model"] == LUNA
@@ -224,7 +224,7 @@ def test_pending_state_write_failure_never_accepts_a_message_before_reporting_fa
             fake.script(say("Original constraints summarized."))
             with pytest.raises(AppError, match="消息没有发出"):
                 await core.call("session.send", {"id": cid, "text": "Send exactly once"})
-            assert core._by_cid[cid].pending_model is not None and len(fake.requests) == 2
+            assert core.sessions[cid].pending_model is not None and len(fake.requests) == 2
             assert [t.user_block.text for t in main.transcript.turns if t.user_block] == [
                 "Inspect inventory constraints"
             ]

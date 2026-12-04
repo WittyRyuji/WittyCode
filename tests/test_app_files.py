@@ -256,7 +256,7 @@ def test_preview_and_upload_do_not_authorize_the_model_to_open_the_file(tmp_path
             outside.write_text("original selected text", encoding="utf-8")
             shown = await core.call("files.read", {"id": cid, "path": str(outside)})
             assert shown["text"] == "original selected text"
-            assert not core._by_cid[cid].drafts
+            assert not core.sessions[cid].drafts
             platform.files = [str(outside)]
             upload = await core.call("attachments.pick", {"id": cid})
             (selected,) = upload["added"]

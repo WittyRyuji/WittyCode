@@ -36,7 +36,7 @@ async def new_main(core, tmp_path, main_model, worker, autonomy):
     cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}))[
         "id"
     ]
-    main = core._by_cid[cid].controller
+    main = core.sessions[cid].controller
     assert await main.update_settings(autonomy=autonomy)
     assert main.model == main_model.removeprefix("chatgpt:")
     return main

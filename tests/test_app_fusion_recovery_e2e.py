@@ -38,7 +38,7 @@ def test_returning_a_queued_resume_does_not_continue_a_fusion_task(tmp_path):
             result = await rig.core.call(
                 "session.new", {"projectId": str(rig.project), "fusion": True}
             )
-            main = rig.core._by_cid[result["id"]].controller
+            main = rig.core.sessions[result["id"]].controller
             await wait_for(lambda: not main.busy)
             rig.plan.script(
                 [("hold", "first-failure"), *fail("invalid_request_error", "test failure")]

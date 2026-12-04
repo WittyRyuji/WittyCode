@@ -33,25 +33,25 @@ def test_titled_draft_is_one_sidebar_row_before_the_first_output(tmp_path):
             plan.fake.title_turn = [("hold", "title"), *say("库存导入校验")]
             plan.script([("hold", "main"), *say("先检查导入逻辑。")])
             cid = await new_session(core, events, tmp_path / "proj")
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             send = asyncio.create_task(
                 core.call("session.send", {"id": cid, "text": "批量导入库存时重复行会被计算两次"})
             )
             await until(lambda: bool(plan.fake.title_requests))
             assert (
-                not conv.draft_title and row_keys(core, conv) == []
+                not conv.first_title.draft and row_keys(core, conv) == []
             )  # a draft being named has no row yet
             plan.release("title")
             await until(
                 lambda: bool(plan.requests)
             )  # dispatched and held before the first output event
             assert (await send)["ok"]
-            assert not conv.in_history and conv.draft_title == "库存导入校验"
+            assert not conv.in_history and conv.first_title.draft == "库存导入校验"
             (row,) = core.sidebar.rows_for(conv.project)
             assert row["id"] == cid and row["key"] == f"cg:{conv.controller.session_id}"
             plan.release("main")
             await idle(core, cid)
-            assert conv.in_history and not conv.draft_title
+            assert conv.in_history and not conv.first_title.draft
             (stayed,) = core.sidebar.rows_for(conv.project)
             assert (
                 stayed == row
@@ -73,7 +73,7 @@ def test_the_titled_row_is_emitted_without_waiting_for_the_sidebar_timer(tmp_pat
             plan.fake.title_answer = "库存导入校验"
             plan.script([("hold", "main"), *say("先检查导入逻辑。")])
             cid = await new_session(core, events, tmp_path / "proj")
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             send = asyncio.create_task(
                 core.call("session.send", {"id": cid, "text": "批量导入库存时重复行会被计算两次"})
             )
@@ -97,7 +97,7 @@ def test_failed_title_never_enters_the_sidebar(tmp_path):
         try:
             plan.fake.title_answer = "两行\n无效标题"
             cid = await new_session(core, events, tmp_path / "proj")
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             with pytest.raises(AppError, match="尝试 3 次后仍未成功"):
                 await core.call("session.send", {"id": cid, "text": "检查库存接口"})
             assert len(plan.fake.title_requests) == 3 and not plan.requests
@@ -115,13 +115,13 @@ def test_failed_first_dispatch_removes_the_title_row(tmp_path):
             plan.fake.title_answer = "库存导入校验"
             plan.script(http_error(400, {"error": {"message": "refused before the stream"}}))
             cid = await new_session(core, events, tmp_path / "proj")
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             assert (
                 await core.call(
                     "session.send", {"id": cid, "text": "批量导入库存时重复行会被计算两次"}
                 )
             )["ok"]
-            await until(lambda: not conv.draft_title)
+            await until(lambda: not conv.first_title.draft)
             assert (
                 not conv.in_history and row_keys(core, conv) == []
             )  # an undelivered first turn is not a row either

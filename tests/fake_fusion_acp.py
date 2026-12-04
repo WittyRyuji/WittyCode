@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 from desktop.core.fusion.acp_server import MCP_CALL, MCP_LIST, MCP_WRAPPERS, PREFIX, SERVER
-from desktop.core.session_title import FIRST_SYSTEM, SYSTEM
+from core.session.title import FIRST_SYSTEM, SYSTEM
 from tests.fake_devin import HOME, Fake, RpcError
 
 

@@ -91,7 +91,7 @@ def used(mains: list) -> int:
 
 async def run_turn(core, cid: str, mains: list, timeout: float = 1500.0) -> str:
     """Wait for the turn; answer question cards (the map question: keep it in the project for `coder`, local otherwise)."""
-    main = core._by_cid[cid].controller
+    main = core.sessions[cid].controller
     end = time.monotonic() + timeout
     await asyncio.sleep(0.5)
     while not (main.state is SessionState.READY and getattr(main, "_turn", None) is None):
@@ -174,7 +174,7 @@ async def main() -> None:
         started = time.monotonic()
         cid = (await core.call("session.new", {"projectId": str(project), "fusion": True}))["id"]
         await core.call("session.choose", {"id": cid, "field": "autonomy", "value": "full"})
-        controller = core._by_cid[cid].controller
+        controller = core.sessions[cid].controller
         mains.append(controller)
         await core.call("session.send", {"id": cid, "text": request})
         ended = await run_turn(core, cid, mains)

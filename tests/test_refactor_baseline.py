@@ -38,7 +38,7 @@ async def _steer_and_cancel(root: Path) -> list[object]:
         visible = [part["kind"], part["text"], part.get("pending"), queued_texts(events, cid)]
         turns.end()
         await until(lambda: len(turns.plan.requests) == 2)
-        accepted = [turns.prompts[-1], len(core._by_cid[cid].controller.transcript.turns)]
+        accepted = [turns.prompts[-1], len(core.sessions[cid].controller.transcript.turns)]
         stopped = await core.call("session.stop", {"id": cid})
         await until(lambda: last_turn(events)["status"] == "interrupted")
         return [
@@ -87,7 +87,7 @@ async def _native_disconnect(root: Path) -> list[object]:
     core, _, events, _, native = await devin_core(root)
     try:
         cid = await new_session(core, events, root / "proj", modelId="devin:swe-2-high")
-        controller = core._by_cid[cid].controller
+        controller = core.sessions[cid].controller
         session = controller.session_id
 
         def counts() -> list[object]:

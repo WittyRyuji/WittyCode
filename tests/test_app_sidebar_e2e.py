@@ -78,7 +78,7 @@ def test_concurrent_thinking_does_not_move_real_rows_but_each_final_answer_does(
                         "session.openSaved", {"id": "cg:" + native, "projectId": str(rig.project)}
                     )
                 )["id"]
-                conv = rig.core._by_cid[cid]
+                conv = rig.core.sessions[cid]
                 assert (
                     isinstance(conv.controller, BrowseSession)
                     and conv.controller.state is SessionState.READY

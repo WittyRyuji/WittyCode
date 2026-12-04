@@ -315,7 +315,7 @@ def test_real_own_loop_uses_imported_mcp_and_prompt_lifecycle_hooks(tmp_path, ri
         core.workspace.register(project)
         try:
             cid = (await core.call("session.new", {"projectId": str(project)}))["id"]
-            controller = core._by_cid[cid].controller
+            controller = core.sessions[cid].controller
             plan.script(
                 call("mcp__demo__echo", {}, call_id="local-call"), say("done", used=usage(100, 10))
             )
@@ -437,7 +437,7 @@ def test_prompt_hook_can_stop_a_real_turn_before_any_model_request(tmp_path, rig
         core.workspace.register(project)
         try:
             cid = (await core.call("session.new", {"projectId": str(project)}))["id"]
-            controller = core._by_cid[cid].controller
+            controller = core.sessions[cid].controller
             await core.call("session.send", {"id": cid, "text": "blocked"})
             await until(lambda: controller.state is SessionState.READY)
             assert plan.requests == []
@@ -473,7 +473,7 @@ def test_openai_tool_aliases_match_before_a_write_is_executed(tmp_path, rig):
         core.workspace.register(project)
         try:
             cid = (await core.call("session.new", {"projectId": str(project)}))["id"]
-            controller = core._by_cid[cid].controller
+            controller = core.sessions[cid].controller
             plan.script(
                 call("create_file", {"file_path": "must-not-exist.txt", "content": "blocked"}),
                 say("stopped"),

@@ -43,7 +43,7 @@ async def start(core, tmp_path):
     cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}))[
         "id"
     ]
-    return core._by_cid[cid].controller
+    return core.sessions[cid].controller
 
 
 @pytest.mark.parametrize("legacy", [False, True], ids=["durable-marker", "old-guard-failure"])

@@ -45,7 +45,7 @@ async def open_session(core, events, tmp_path, *, fusion=False):
         "id"
     ]
     await until(lambda: meta(events, cid).get("mark") == "ready")
-    return cid, core._by_cid[cid].controller
+    return cid, core.sessions[cid].controller
 
 
 def test_saved_default_follows_the_active_account_only_after_live_confirmation(tmp_path):

@@ -59,7 +59,7 @@ async def open_fusion(core, tmp_path):
     cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}))[
         "id"
     ]
-    return cid, core._by_cid[cid].controller
+    return cid, core.sessions[cid].controller
 
 
 def test_main_only_change_keeps_all_34_experts_and_session_authorisations(tmp_path):
@@ -124,7 +124,7 @@ def test_running_turn_keeps_policy_and_queued_turn_applies_latest(tmp_path):
                 "gpt-6.1-sol",
                 "gpt-6-luna",
             ]
-            assert not core._by_cid[cid].queue and main.model == "gpt-6-luna"
+            assert not core.sessions[cid].queue and main.model == "gpt-6-luna"
         finally:
             fake.release("first")
             await core.shutdown()
@@ -159,8 +159,8 @@ def test_stopping_preset_cleanup_returns_the_prepared_message_and_settles_send(
             await core.call("session.stop", {"id": cid})
             with pytest.raises(AppError, match="已停止"):
                 await task
-            conv = core._by_cid[cid]
-            assert conv.preparing is None and conv.switch_task is None
+            conv = core.sessions[cid]
+            assert conv.queue.preparing is None and conv.switch_task is None
             assert events.last("restore")["text"] == text
             assert not main.transcript.turns and not fake.requests
             fake.script(say("A new explicit send succeeded."))
@@ -202,7 +202,7 @@ def test_refresh_failure_never_sends_message_or_changes_policy(tmp_path, monkeyp
                 await core.call("session.send", {"id": cid, "text": "Must not be sent"})
             assert main._fusion.registry.to_json() == previous and main.saved.items == history
             assert len(fake.requests) == count and main.model == "gpt-6.1-sol"
-            assert core._by_cid[cid].switch_task is None and not core._by_cid[cid].switching
+            assert core.sessions[cid].switch_task is None and not core.sessions[cid].switching
         finally:
             await core.shutdown()
 
@@ -226,7 +226,7 @@ def test_changed_settings_survive_reopen_without_starting_work(tmp_path):
                     "session.openSaved", {"projectId": str(tmp_path / "proj"), "id": "cg:" + native}
                 )
             )["id"]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             await until(lambda: main.state.value == "ready")
             assert len(fake.requests) == 1 and main.model == "gpt-6.1-sol"
             fake.script(say("Before summary."), say("After."))
@@ -315,19 +315,19 @@ def test_image_support_is_checked_against_destination_not_old_fusion_main(
             await core.call("session.send", {"id": cid, "text": "Initial"})
             await finish_turn(main)
             await configure(core, main=LUNA)
-            core._by_cid[cid].drafts = [
+            core.sessions[cid].drafts = [
                 Attachment(IMAGE, "sample.png", b"test-image", "image/png", id="image")
             ]
             fake.script(say("Initial result summary."), say("Image checked."))
             if target_images:
                 assert (await core.call("session.send", {"id": cid, "text": "Inspect image"}))["ok"]
                 await finish_turn(main)
-                assert len(fake.requests) == 3 and not core._by_cid[cid].drafts
+                assert len(fake.requests) == 3 and not core.sessions[cid].drafts
                 assert "input_image" in str(fake.requests[-1]["input"])
             else:
                 with pytest.raises(AppError, match="不支持图片"):
                     await core.call("session.send", {"id": cid, "text": "Do not send image"})
-                assert len(fake.requests) == 2 and len(core._by_cid[cid].drafts) == 1
+                assert len(fake.requests) == 2 and len(core.sessions[cid].drafts) == 1
             assert main.model == "gpt-6-luna"
         finally:
             await core.shutdown()
@@ -360,7 +360,7 @@ def test_cross_engine_fusion_restore_checks_images_after_latest_preset_is_applie
             await core.call("session.send", {"id": cid, "text": "Initial"})
             await finish_turn(main)
             assert (await choose(core, cid, "devin:swe-2-high"))["ok"]
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             assert conv.engine == "devin"
             await configure(core, main=LUNA)
             assert (

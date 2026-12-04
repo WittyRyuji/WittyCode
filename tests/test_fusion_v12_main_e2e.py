@@ -61,7 +61,7 @@ def test_work_order_operations_cross_the_model_wire_only_for_main(
                     },
                 )
             )["id"]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             await until(lambda: main.state.value == "ready")
             declare = {"kind": "simple", "intent": "execute", "topic": "Inspect inventory"}
             if fusion:
@@ -135,7 +135,7 @@ def test_main_runs_one_work_order_through_the_v12_operations(tmp_path: Path, aut
                     "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
                 )
             )["id"]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             await until(lambda: main.state.value == "ready")
             main.autonomy = autonomy
             (tmp_path / "proj" / "notes").mkdir(parents=True, exist_ok=True)
@@ -290,7 +290,7 @@ def test_the_formal_result_carries_the_expert_answer_writes_and_refusals(
                     "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
                 )
             )["id"]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             await until(lambda: main.state.value == "ready")
             main.autonomy = autonomy
             (tmp_path / "proj" / "notes").mkdir(parents=True, exist_ok=True)

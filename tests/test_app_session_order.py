@@ -163,7 +163,7 @@ def test_manual_order_and_creation_identity_follow_an_engine_change(tmp_path, pi
         proj, _ = await three_saved(core, events, tmp_path)
         cid = (await core.call("session.openSaved", {"id": "cg:old", "projectId": str(proj)}))["id"]
         await idle(core, cid)
-        created = core._by_cid[cid].created_at
+        created = core.sessions[cid].created_at
         await core.call(
             "session.reorder",
             {"projectId": str(proj), "id": cid, "targetId": "cg:new", "after": False},
@@ -171,7 +171,7 @@ def test_manual_order_and_creation_identity_follow_an_engine_change(tmp_path, pi
         if pinned:
             await core.call("session.pin", {"projectId": str(proj), "id": cid, "pinned": True})
         assert (await ask_to_switch(core, cid))["switched"]
-        conv = core._by_cid[cid]
+        conv = core.sessions[cid]
         key = "dv:" + conv.controller.session_id
         core.sidebar.publish()
         assert listed(events) == [cid, "cg:new", "cg:mid"]
@@ -193,7 +193,7 @@ def test_manual_order_and_creation_identity_follow_an_engine_change(tmp_path, pi
                 "cg:new",
                 "cg:mid",
             ]
-            assert core._session_meta(core._by_cid[reopened])["pinned"] is True
+            assert core._session_meta(core.sessions[reopened])["pinned"] is True
         await core.shutdown()
 
     asyncio.run(scenario())
@@ -239,7 +239,7 @@ def test_pins_partition_activity_drag_archive_and_restart(tmp_path, monkeypatch)
                 "session.reorder", {**project, "id": "cg:new", "targetId": draft, "after": False}
             )
             assert listed(events) == ["cg:old", cid, "cg:new", draft]
-            new_row = core._by_cid[draft].sidebar_key
+            new_row = core.sessions[draft].sidebar_key
             await core.call("session.close", {"id": draft})
             await core.call("session.close", {"id": cid})
             await core.call("session.archive", {"id": "cg:old"})

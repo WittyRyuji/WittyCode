@@ -193,7 +193,7 @@ def test_temporary_session_options_do_not_change_the_saved_defaults(tmp_path):
                 },
             )
             assert core.defaults() == initial
-            assert core._page_settings(core._by_cid[cid]) == {
+            assert core._page_settings(core.sessions[cid]) == {
                 "model": OTHER_MODEL,
                 "reasoning": "low",
                 "autonomy": "full",
@@ -208,7 +208,7 @@ def test_temporary_session_options_do_not_change_the_saved_defaults(tmp_path):
                 await core.call("session.choose", {"id": cid, "field": field, "value": value})
                 assert core.defaults() == initial
             next_id = await new_session(core, events, tmp_path / "proj")
-            assert core._page_settings(core._by_cid[next_id]) == initial
+            assert core._page_settings(core.sessions[next_id]) == initial
             for value in (True, [], {"model": False}, {"mode": "unknown"}, {"other": "value"}):
                 with pytest.raises(AppError):
                     await core.call(

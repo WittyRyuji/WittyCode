@@ -72,7 +72,7 @@ async def talk(core, events, cid, text=ASK):
     before = len([p for p in events.of("turns") if p["id"] == cid])
     await core.call("session.send", {"id": cid, "text": text})
     # A turn update can precede HTTP, and ready patches may be old or coalesced: await the controller itself.
-    await finish_turn(core._by_cid[cid].controller)
+    await finish_turn(core.sessions[cid].controller)
     await until(lambda: len([p for p in events.of("turns") if p["id"] == cid]) > before)
 
 
@@ -331,7 +331,7 @@ def test_a_turn_that_failed_or_was_restored_is_not_asked_about(
             fake.script(say("好"), say(reply(FOUND)))
             core, events, cid, _ = await started(tmp_path, fake)
             if startup_delay:
-                controller = core._by_cid[cid].controller
+                controller = core.sessions[cid].controller
                 ensure_tools = controller._ensure_tools
 
                 async def slow_tools():

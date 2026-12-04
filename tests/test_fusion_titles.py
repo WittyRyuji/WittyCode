@@ -18,7 +18,7 @@ import pytest
 
 from desktop.core.fusion.registry import FusionRegistry, Policy
 from desktop.core.fusion.title import ATTEMPT
-from desktop.core.session_title import FIRST_SYSTEM, SYSTEM, prompt as title_prompt
+from core.session.title import FIRST_SYSTEM, SYSTEM, prompt as title_prompt
 from core.session.turn import TurnStatus
 from core.session.tokens import Tokens
 from tests.app_support import MODEL, OTHER_MODEL, ready_core, save_conversation
@@ -35,7 +35,7 @@ def configure(core, main=MODEL, worker=OTHER_MODEL):
 
 
 async def reopen(core, events, project, cid, row):
-    ctl = core._by_cid[cid].controller
+    ctl = core.sessions[cid].controller
     await core.call("session.close", {"id": cid})
     await until(lambda: ctl.state.value == "closed")
     opened = await core.call("session.openSaved", {"id": row, "projectId": str(project)})
@@ -50,8 +50,8 @@ def test_main_title_precedes_main_and_uses_the_fusion_budget(tmp_path):
             configure(core)
             project = tmp_path / "proj"
             cid = await new_session(core, events, project, fusion=True)
-            ctl = core._by_cid[cid].controller
-            row = core._row_of(core._by_cid[cid])
+            ctl = core.sessions[cid].controller
+            row = core._row_of(core.sessions[cid])
             ctl._fusion.update_budget(1, 200_000, accept_unknown=False)
             plan.script(
                 [("hold", "main"), *say("主营结果", used=usage(400, 30))],
@@ -97,7 +97,7 @@ def test_main_title_precedes_main_and_uses_the_fusion_budget(tmp_path):
                 "id"
             ]
             await idle(core, cid)
-            assert core._title_of(core._by_cid[cid]) == "库存导入去重"
+            assert core._title_of(core.sessions[cid]) == "库存导入去重"
             await talk(core, plan, cid, "再检查日志")
             assert len(plan.fake.title_requests) == 1
         finally:
@@ -116,7 +116,7 @@ def test_optional_title_respects_names_and_budget_without_failing_the_main_turn(
             configure(core)
             project = tmp_path / "proj"
             cid = await new_session(core, events, project, fusion=True)
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             ctl, row = conv.controller, core._row_of(conv)
             plan.script(say("Already discussed.", used=usage(0, 0)))
             assert ctl.send_prompt("Previous question without a title.")  # Legacy archive.
@@ -151,7 +151,7 @@ def test_optional_title_respects_names_and_budget_without_failing_the_main_turn(
             assert core._title_of(conv) == expected
             if outcome in ("invalid", "manual"):
                 cid = await reopen(core, events, project, cid, row)
-                assert core._title_of(core._by_cid[cid]) == expected
+                assert core._title_of(core.sessions[cid]) == expected
                 await talk(core, plan, cid, "之后再看缓存")
                 assert len(plan.fake.title_requests) == 1
         finally:
@@ -167,7 +167,7 @@ def test_slow_title_does_not_block_a_second_turn_or_overwrite_a_later_choice(tmp
         try:
             configure(core)
             cid = await new_session(core, events, tmp_path / "proj", fusion=True)
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             ctl = conv.controller
             plan.script(say("Previous answer."))
             assert ctl.send_prompt("Previous question without a title.")  # Legacy archive.
@@ -230,7 +230,7 @@ def test_legacy_untitled_fusion_is_only_named_when_a_user_sends_again(tmp_path, 
             )["id"]
             await idle(core, cid)
             assert not plan.fake.title_requests
-            ctl = core._by_cid[cid].controller
+            ctl = core.sessions[cid].controller
             assert ctl.transcript.turns[0].user_block.text == first
             current = "核对导入事务边界"
             await talk(core, plan, cid, current)
@@ -260,7 +260,7 @@ def test_legacy_devin_question_is_not_resent_to_the_new_main_for_naming(tmp_path
             await until(lambda: core.catalog.find(devin), timeout=20)
             configure(core, devin)
             cid = await new_session(core, events, tmp_path / "proj", fusion=True)
-            ctl = core._by_cid[cid].controller
+            ctl = core.sessions[cid].controller
             original = "只交给旧主模型的入库问题"
             assert ctl.send_prompt(original)  # Simulate a legacy turn that did not request a title.
             await idle(core, cid)
@@ -295,7 +295,7 @@ def test_guarded_devin_main_titles_with_the_same_native_model(tmp_path):
             await until(lambda: core.catalog.find(model), timeout=20)
             configure(core, model)
             cid = await new_session(core, events, tmp_path / "proj", fusion=True)
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             ctl = conv.controller
             await core.call("session.send", {"id": cid, "text": "请检查库存重复行和事务"})
             assert core._title_of(conv) == "库存事务与去重"
@@ -389,7 +389,7 @@ def test_api_fusion_main_uses_its_provider_without_a_plan_account(tmp_path):
                 api.script(main)
                 api.title_turn = says("Stock QC")
                 cid = await new_session(core, events, tmp_path / "proj", fusion=True)
-                ctl = core._by_cid[cid].controller
+                ctl = core.sessions[cid].controller
                 await core.call(
                     "session.send", {"id": cid, "text": "Check duplicate inventory imports"}
                 )
@@ -426,7 +426,7 @@ def test_api_title_failure_only_locks_a_finite_budget_if_it_could_have_spent_tok
                 model = api_model_id(events)
                 configure(core, model, model)
                 cid = await new_session(core, events, tmp_path / "proj", fusion=True)
-                ctl = core._by_cid[cid].controller
+                ctl = core.sessions[cid].controller
                 api.script(says("Prior answer.", used=(0, 0)))
                 assert ctl.send_prompt("Previous question without a title.")  # Legacy archive.
                 await idle(core, cid)

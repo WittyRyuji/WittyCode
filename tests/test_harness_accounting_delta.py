@@ -54,7 +54,7 @@ def test_title_and_main_usage_are_both_counted_without_changing_context(tmp_path
             plan.script(say("Verified.", used=usage(100, 10)))
             cid = await new(core, events, tmp_path)
             await core.call("session.send", {"id": cid, "text": "Verify the demo"})
-            ctl = core._by_cid[cid].controller
+            ctl = core.sessions[cid].controller
             await until(lambda: ctl.usage is not None and ctl.usage.total == 240)
             assert ctl.context.used == 110
             assert ctl.usage.input_tokens == 220 and ctl.usage.output_tokens == 20
@@ -104,7 +104,7 @@ def test_title_usage_never_enters_main_turn_speed_even_after_reopening(tmp_path)
             plan.script([("hold", "main"), *main])
             cid = await new(core, events, tmp_path)
             await core.call("session.send", {"id": cid, "text": "Verify the demo"})
-            ctl = core._by_cid[cid].controller
+            ctl = core.sessions[cid].controller
             assert ctl.usage.output_tokens == 400 and ctl.context.used is None
             plan.release("main")
             await finish_turn(ctl)
@@ -124,7 +124,7 @@ def test_title_usage_never_enters_main_turn_speed_even_after_reopening(tmp_path)
                 )
             )["id"]
             await until(lambda: meta(events, reopened).get("mark") == "ready")
-            ctl = core._by_cid[reopened].controller
+            ctl = core.sessions[reopened].controller
             plan.script(say("After reopening", used=usage(100, 7)))
             await core.call("session.send", {"id": reopened, "text": "Continue again"})
             await finish_turn(ctl)

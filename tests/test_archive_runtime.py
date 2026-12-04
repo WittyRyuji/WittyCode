@@ -295,7 +295,7 @@ def test_the_acp_handoff_binds_the_real_native_session_and_moves_the_store(tmp_p
         try:
             await until(lambda: any(m["source"] == "devin" for m in core.catalog.models))
             cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj")}))["id"]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             main.enable_fusion(
                 Policy("devin:swe-2-high", ("chatgpt:gpt-6-luna",), "chatgpt:gpt-6-luna", 0)
             )

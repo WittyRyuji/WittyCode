@@ -41,7 +41,7 @@ def test_source_summary_precedes_model_commit_and_target_gets_fresh_rules_and_re
             project = tmp_path / "proj"
             (project / "AGENTS.md").write_text("Use source conventions.", encoding="utf-8")
             cid = (await core.call("session.new", {"projectId": str(project)}))["id"]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             fake.script(say("Original evidence: inspected the inventory migration."))
             await core.call(
                 "session.send", {"id": cid, "text": "Check inventory migration rollback safety"}
@@ -81,7 +81,7 @@ def test_source_summary_precedes_model_commit_and_target_gets_fresh_rules_and_re
             assert len(fake.requests) == 1
             task = asyncio.create_task(core.call("session.send", {"id": cid, "text": "Continue"}))
             await until(lambda: len(fake.requests) == 2)
-            assert main.model == "gpt-6.1-sol" and core._by_cid[cid].switching
+            assert main.model == "gpt-6.1-sol" and core.sessions[cid].switching
             assert fake.requests[-1]["model"] == "gpt-6.1-sol"
             assert "Original evidence" in str(fake.requests[-1]["input"])
             with pytest.raises(AppError):
@@ -98,8 +98,8 @@ def test_source_summary_precedes_model_commit_and_target_gets_fresh_rules_and_re
             assert "Keep the migration rollback reversible" in context
             assert "oatmeal breakfast" not in context
             assert "Original evidence:" not in str(request["input"])
-            await until(lambda: core._by_cid[cid].ledger.by_model == {SOL: 300, LUNA: 150})
-            assert core._by_cid[cid].ledger.by_model == {SOL: 300, LUNA: 150}, (
+            await until(lambda: core.sessions[cid].ledger.by_model == {SOL: 300, LUNA: 150})
+            assert core.sessions[cid].ledger.by_model == {SOL: 300, LUNA: 150}, (
                 "the source model owns the summary's usage"
             )
         finally:
@@ -124,7 +124,7 @@ def test_switch_into_fusion_archives_an_unanswered_tail_only_after_saving_summar
                 SOL,
             )
             cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj")}))["id"]
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             main = conv.controller
             fake.script(say("Original evidence."))
             await core.call("session.send", {"id": cid, "text": "Inspect the module"})
@@ -194,7 +194,7 @@ def test_summary_failure_or_stop_keeps_original_model_history_and_mode(tmp_path,
                 SOL,
             )
             cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj")}))["id"]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             fake.script(say("Original finished work."))
             await core.call("session.send", {"id": cid, "text": "Inspect the module"})
             await finish_turn(main)
@@ -218,7 +218,7 @@ def test_summary_failure_or_stop_keeps_original_model_history_and_mode(tmp_path,
                 await task
             assert main.model == "gpt-6.1-sol" and main._fusion is None
             assert main.saved.items == before and not main.saved.compaction
-            assert main.state.value == "ready" and not core._by_cid[cid].switching
+            assert main.state.value == "ready" and not core.sessions[cid].switching
             assert all(request["model"] == "gpt-6.1-sol" for request in fake.requests)
         finally:
             fake.release("summary")
@@ -249,7 +249,7 @@ def test_native_source_summary_restores_permissions_and_does_not_run_prompt_hook
             project = tmp_path / "proj"
             cid = (await core.call("session.new", {"projectId": str(project)}))["id"]
             await choose(core, cid, model)
-            source = core._by_cid[cid].controller
+            source = core.sessions[cid].controller
             seen = []
             native_engine.hooks.on_prompt(
                 lambda event: seen.append(event.text) if event.engine == engine_name else None
@@ -286,7 +286,7 @@ def test_native_source_summary_restores_permissions_and_does_not_run_prompt_hook
                 await core.call("session.stop", {"id": cid})
             if outcome == "success":
                 assert (await switching)["ok"]
-                target = core._by_cid[cid].controller
+                target = core.sessions[cid].controller
                 assert target is not source and target.handoff.summary
                 assert "FRESH_NATIVE_RULE" in target.handoff.prefix
                 await finish_turn(target)
@@ -294,7 +294,7 @@ def test_native_source_summary_restores_permissions_and_does_not_run_prompt_hook
             else:
                 with pytest.raises(AppError):
                     await switching
-                assert core._by_cid[cid].controller is source
+                assert core.sessions[cid].controller is source
                 assert source.state is SessionState.READY and not fake.requests
             assert seen == ["Inspect inventory constraints"], (
                 "compaction is not a new user-intent or memory-capture hook"
@@ -302,7 +302,7 @@ def test_native_source_summary_restores_permissions_and_does_not_run_prompt_hook
             assert source.autonomy == autonomy and not getattr(source, "_switch_summary", False)
             assert source.transcript.turns[: len(before)] == before
             assert not source.transcript.pending_prompts()
-            assert not core._by_cid[cid].switching
+            assert not core.sessions[cid].switching
         finally:
             await core.shutdown()
 
@@ -330,16 +330,16 @@ def test_reselecting_source_before_send_does_not_open_an_unused_native_segment(
                 say("SUMMARY: inspection completed; verify constraints next."),
             )
             await core.call("session.send", {"id": cid, "text": "Inspect inventory"})
-            await finish_turn(core._by_cid[cid].controller)
+            await finish_turn(core.sessions[cid].controller)
             await choose(
                 core, cid, "devin:swe-2-high" if engine_name == "devin" else "factory:demo-model"
             )
-            source = core._by_cid[cid].controller
+            source = core.sessions[cid].controller
             turns = list(source.transcript.turns)
             assert source.engine == "chatgpt" and len(fake.requests) == 1
             await choose(core, cid, SOL)
-            assert core._by_cid[cid].controller is source
-            assert source.transcript.turns == turns and not core._by_cid[cid].pending_model
+            assert core.sessions[cid].controller is source
+            assert source.transcript.turns == turns and not core.sessions[cid].pending_model
             assert len(fake.requests) == 1
         finally:
             await core.shutdown()
@@ -360,7 +360,7 @@ def test_acp_handoff_never_retains_image_payloads_and_respects_summary_boundary(
         try:
             await until(lambda: any(m["source"] == "devin" for m in core.catalog.models))
             cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj")}))["id"]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             main.saved.items = [
                 {
                     "type": "message",

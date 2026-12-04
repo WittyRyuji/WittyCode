@@ -54,7 +54,7 @@ def test_fusion_activity_stays_above_opening_and_answer(tmp_path, monkeypatch, p
             result = await rig.core.call(
                 "session.new", {"projectId": str(rig.project), "fusion": True, "autonomy": "full"}
             )
-            main = rig.core._by_cid[result["id"]].controller
+            main = rig.core.sessions[result["id"]].controller
             (rig.project / "stock.txt").write_text("4", encoding="utf-8")
             batch = calls(
                 [

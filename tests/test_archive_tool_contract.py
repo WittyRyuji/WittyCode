@@ -79,7 +79,7 @@ def test_a_local_mode_round_trip_archives_each_event_once_and_reuses_the_origina
                     "session.new", {"projectId": str(tmp_path / "proj"), "modelId": SOL}
                 )
             )["id"]
-            ctl = core._by_cid[cid].controller
+            ctl = core.sessions[cid].controller
             if first_fusion:
                 assert (await choose(core, cid, "fusion"))["ok"]
                 assert ctl._archive_binding is None

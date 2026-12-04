@@ -253,7 +253,7 @@ def test_an_api_question_names_the_api_model_as_its_asker(tmp_path):
             try:
                 cid = await new_session(core, events, tmp_path, api_model_id(events))
                 await core.call("session.send", {"id": cid, "text": "先确认方案"})
-                controller = core._by_cid[cid].controller
+                controller = core.sessions[cid].controller
                 await until(lambda: controller.transcript.pending_prompts())
                 (prompt,) = controller.transcript.pending_prompts()
                 assert prompt.who == "API 模型"

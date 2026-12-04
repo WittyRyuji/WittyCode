@@ -24,7 +24,7 @@ from tests.fakes import until
 
 async def _new(core, events, project):
     cid = (await core.call("session.new", {"projectId": str(project)}))["id"]
-    await until(lambda: core._by_cid[cid].controller.state is SessionState.READY)
+    await until(lambda: core.sessions[cid].controller.state is SessionState.READY)
     assert (await core.call("session.choose", {"id": cid, "field": "mode", "value": "spec"}))["ok"]
     return cid
 
@@ -34,7 +34,7 @@ def test_submitting_plan_stops_later_tools_in_the_same_response(tmp_path):
         core, model, events, _, _ = await ready_core(tmp_path)
         try:
             cid = await _new(core, events, tmp_path / "proj")
-            ctl = core._by_cid[cid].controller
+            ctl = core.sessions[cid].controller
             (tmp_path / "proj" / "private.txt").write_text("SHOULD_NOT_BE_READ", encoding="utf-8")
             batch = [
                 *call(
@@ -73,7 +73,7 @@ def test_plan_waits_for_approval_and_uses_the_same_session(tmp_path):
         core, model, events, _, _ = await ready_core(tmp_path)
         try:
             cid = await _new(core, events, tmp_path / "proj")
-            ctl = core._by_cid[cid].controller
+            ctl = core.sessions[cid].controller
             native, selected = ctl.session_id, ctl.model
             model.script(
                 call("submit_plan", {"plan": "# Plan\n\n1. Change the module.\n2. Run tests."}),
@@ -84,7 +84,7 @@ def test_plan_waits_for_approval_and_uses_the_same_session(tmp_path):
             pending = ctl.saved.plan
             assert pending["status"] == "pending" and "Run tests" in pending["text"]
             assert ctl.mode == "spec" and len(model.requests) == 1
-            assert core._session_meta(core._by_cid[cid])["pendingPlan"] == {
+            assert core._session_meta(core.sessions[cid])["pendingPlan"] == {
                 "id": pending["id"],
                 "text": pending["text"],
             }
@@ -121,7 +121,7 @@ def test_start_failure_restores_the_pending_plan(tmp_path, monkeypatch):
         core, model, events, _, _ = await ready_core(tmp_path)
         try:
             cid = await _new(core, events, tmp_path / "proj")
-            ctl = core._by_cid[cid].controller
+            ctl = core.sessions[cid].controller
             model.script(call("submit_plan", {"plan": "Review then test."}))
             await core.call("session.send", {"id": cid, "text": "Plan"})
             await until(lambda: ctl.state is SessionState.READY and bool(ctl.saved.plan))
@@ -148,7 +148,7 @@ def test_interrupted_approval_start_requires_a_new_explicit_decision(tmp_path):
         core, model, events, _, _ = await ready_core(tmp_path)
         try:
             cid = await _new(core, events, tmp_path / "proj")
-            ctl = core._by_cid[cid].controller
+            ctl = core.sessions[cid].controller
             model.script(call("submit_plan", {"plan": "Review then test."}))
             await core.call("session.send", {"id": cid, "text": "Plan"})
             await until(lambda: ctl.state is SessionState.READY and bool(ctl.saved.plan))
@@ -164,14 +164,14 @@ def test_interrupted_approval_start_requires_a_new_explicit_decision(tmp_path):
                     "session.openSaved", {"projectId": str(tmp_path / "proj"), "id": "cg:" + native}
                 )
             )["id"]
-            await until(lambda: core._by_cid[reopened].controller.state is SessionState.READY)
-            restored = core._by_cid[reopened].controller
+            await until(lambda: core.sessions[reopened].controller.state is SessionState.READY)
+            restored = core.sessions[reopened].controller
             assert restored.mode == "spec" and restored.saved.plan["status"] == "pending"
             assert (
                 restored.saved.plan["text"] == original["text"]
                 and restored.saved.plan["id"] != original["id"]
             )
-            assert "副作用" in core._session_meta(core._by_cid[reopened])["pendingPlan"]["warning"]
+            assert "副作用" in core._session_meta(core.sessions[reopened])["pendingPlan"]["warning"]
             assert not (
                 await core.call("session.approvePlan", {"id": reopened, "planId": original["id"]})
             )["ok"]
@@ -187,7 +187,7 @@ def test_queued_continue_does_not_bypass_plan_or_hide_it_after_mode_switch(tmp_p
         core, model, events, _, _ = await ready_core(tmp_path)
         try:
             cid = await _new(core, events, tmp_path / "proj")
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             ctl = conv.controller
             model.script(
                 [("hold", "planning"), *call("submit_plan", {"plan": "Review the plan."})],
@@ -220,7 +220,7 @@ def test_approval_rejects_unsent_attachments_and_mode_switch_is_not_approval(tmp
         core, model, events, _, _ = await ready_core(tmp_path)
         try:
             cid = await _new(core, events, tmp_path / "proj")
-            ctl = core._by_cid[cid].controller
+            ctl = core.sessions[cid].controller
             model.script(call("submit_plan", {"plan": "A test plan."}))
             await core.call("session.send", {"id": cid, "text": "Plan"})
             await until(lambda: ctl.state is SessionState.READY and bool(ctl.saved.plan))
@@ -256,7 +256,7 @@ def test_approval_and_revision_do_not_run_when_checkpoint_fails(tmp_path, monkey
         core, model, events, _, _ = await ready_core(tmp_path)
         try:
             cid = await _new(core, events, tmp_path / "proj")
-            ctl = core._by_cid[cid].controller
+            ctl = core.sessions[cid].controller
             model.script(call("submit_plan", {"plan": "A plan with a test."}))
             await core.call("session.send", {"id": cid, "text": "Plan the work"})
             await until(lambda: ctl.state is SessionState.READY and bool(ctl.saved.plan))
@@ -286,7 +286,7 @@ def test_an_incomplete_response_never_presents_a_plan(tmp_path):
         core, model, events, _, _ = await ready_core(tmp_path)
         try:
             cid = await _new(core, events, tmp_path / "proj")
-            ctl = core._by_cid[cid].controller
+            ctl = core.sessions[cid].controller
             events = call("submit_plan", {"plan": "This response was cut."})
             events[-1] = {
                 "type": "response.incomplete",
@@ -304,7 +304,7 @@ def test_an_incomplete_response_never_presents_a_plan(tmp_path):
                 and ctl.saved.turns[-1].finished is not None
             )
             assert not ctl.saved.plan and ctl.saved.turns[-1].status == "incomplete"
-            assert core._session_meta(core._by_cid[cid])["pendingPlan"] is None
+            assert core._session_meta(core.sessions[cid])["pendingPlan"] is None
         finally:
             await core.shutdown()
 
@@ -316,7 +316,7 @@ def test_plan_revision_invalidates_the_old_approval_and_survives_reopening(tmp_p
         core, model, events, _, _ = await ready_core(tmp_path)
         try:
             cid = await _new(core, events, tmp_path / "proj")
-            ctl = core._by_cid[cid].controller
+            ctl = core.sessions[cid].controller
             model.script(
                 call("submit_plan", {"plan": "First plan"}),
                 call("submit_plan", {"plan": "Revised plan"}),
@@ -340,14 +340,14 @@ def test_plan_revision_invalidates_the_old_approval_and_survives_reopening(tmp_p
                     "session.openSaved", {"projectId": str(tmp_path / "proj"), "id": "cg:" + native}
                 )
             )["id"]
-            await until(lambda: core._by_cid[reopened].controller.state is SessionState.READY)
-            resumed = core._by_cid[reopened].controller
+            await until(lambda: core.sessions[reopened].controller.state is SessionState.READY)
+            resumed = core.sessions[reopened].controller
             assert resumed.mode == "spec" and resumed.saved.plan == {
                 "id": second,
                 "text": "Revised plan",
                 "status": "pending",
             }
-            assert core._session_meta(core._by_cid[reopened])["pendingPlan"]["id"] == second
+            assert core._session_meta(core.sessions[reopened])["pendingPlan"]["id"] == second
         finally:
             await core.shutdown()
 

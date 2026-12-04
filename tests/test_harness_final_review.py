@@ -246,11 +246,11 @@ def test_goal_does_not_declare_success_when_stop_hook_rejects_it(tmp_path):
         core, plan, events, _, engine = await ready_core(tmp_path)
         cid = await new(core, events, tmp_path)
         engine.connections = Hooks(tmp_path / "connections.json")
-        ctl = core._by_cid[cid].controller
+        ctl = core.sessions[cid].controller
         try:
             plan.script(say("Verified.\nGOAL: DONE"))
             assert (await core.call("session.goal", {"id": cid, "text": "finish demo"}))["ok"]
-            await until(lambda: core._by_cid[cid].goal is None)
+            await until(lambda: core.sessions[cid].goal is None)
             assert ctl.saved.turns[-1].status == "done", (
                 "do not misclassify completed model output as failed"
             )

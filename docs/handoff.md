@@ -10,7 +10,8 @@ Fusion 固定路由的分支交接见 [handoff-fusion-dev.md](handoff-fusion-dev
   - 已接上项目和侧栏、无 Qt 源码启动、归档分页、后端切换、页面归约和部分文件工具；`80b964d` 分开记忆代码、安静通道和桌面订阅。F1.12 的四种外部来源现在由 `core/importer/` 只读解析，Session 和 Memory 分别负责写会话、写笔记；重导保留本地续聊，撤销不动无关或已编辑的笔记。真窗复核了部分撤销的数量。
   - 本切片托管验证：非整机 5152 过、14 跳；前端类型检查、构建及单元 183 过；无 Qt 的 Electron 36 个模块 183 过。整机首轮曾在图片右键命中处超时；用例现在按当前布局滚到目标并在绘制后确认实际命中，再发鼠标事件，失败会保留布局详情。没有新增真实服务调用。
   - F1.06 的 API 配置与模型发现已拆分：`core/provider/api/` 可在禁止导入桌面的进程里查询模型，查询不保存草稿，`desktop/setting/provider_panel.py` 持有设置页编辑锁和回执后的刷新。该切片非整机 5154 过、14 跳；前端类型检查、构建及单元 183 过；无 Qt Electron 36 个模块 183 过，已实看窄窗口 Provider 设置页。
-  - 下一步仍是第一阶段：继续拆 F1.03/F1.04 的会话身份、发送队列和桌面投影，以及 F1.06 的订阅账户生命周期等。`desktop/app_core.py` 仍有 5926 行，`tests/test_code_conventions.py` 还列有 10 个超长实现。不要把切片的回归通过算作整体架构验收，也不安排安装包/G9。
+  - F1.03/F1.04：逻辑会话登记、历史恢复占位、发送队列和首轮命名已从桌面迁入 Session。投递回执丢失不重发；收到 READY 不能让等待项抢在尚未结算的引导前面。Prompt 固定提交时选中的附件，过期选择不能静默漏发。非整机 5162 过、14 跳；前端构建及单元 183 过，无 Qt Electron 36 个模块 183 过，实看回复前的侧栏标题。无新增真实调用。
+  - 下一步仍是第一阶段：继续拆 F1.06 的订阅账户生命周期及 F1.03/F1.05 的历史打开与桌面投影，核实生产调用方向。`desktop/app_core.py` 仍有 5906 行，`tests/test_code_conventions.py` 还列有 10 个超长实现。不要把切片的回归通过算作整体架构验收，也不安排安装包/G9。
 
 - 2026-12-04（`newgate@ab075d3`，**S5 完成；S6 进行中：G5 删除旧委派做了一半，整体目录迁移与 G3 拆分未开始，真实模型验证进行中**）：
   - **已完成**：Fusion Main 只走 V1.2 六个工单操作（`desktop/core/fusion/work_policy.py`：计划由第一个能直接请求的席位模型草拟 L1→L2；Main 为 code/full 时专家才可写本任务计划路径；专家以任务目标为名进团队栏；正式结果带专家答复、已成功的写入和被拒的动作）；Main 等 `turn_ended` 通知再继续（本地循环 `AgentLoop.await_work`、原生 Main 走 `continue_turn`）；Main 指令 `work_order_tools.MAIN_GUIDE`。中英词表 `desktop/localization/zh-CN.md`、`en-US.md`（Python `messages.py` 与页面 `frontend/src/lib/locale.ts` 共用）。ruff（行宽 100）进 `check_ci.py --part python` 与 `.githooks/pre-push`（需每个克隆 `git config core.hooksPath .githooks`），全仓已格式化；全部 Python 文件有文件头；`tests/test_code_conventions.py` 查文件头、单文件 1000 行（`PENDING_SPLIT` 设上限）、导入方向。G5 第一步：Fusion 会话不再接旧委派工具，Main 按自身权限改文件；约 220 个旧委派测试函数已退役。

@@ -329,7 +329,7 @@ class FakeResponses:
                 if not self._authorized():
                     return
                 from desktop.core.provider.openai.responses import developer_message
-                from desktop.core.session_title import FIRST_SYSTEM, SYSTEM
+                from core.session.title import FIRST_SYSTEM, SYSTEM
 
                 items = body.get("input")
                 title = body.get("instructions") in (FIRST_SYSTEM, SYSTEM) or (

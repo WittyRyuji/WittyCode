@@ -256,7 +256,7 @@ def test_factory_first_failure_remains_retryable_but_never_indexes_the_draft(
 ):
     async def scenario():
         core, engine, events, project, cid = await open_app(tmp_path)
-        controller = core._by_cid[cid].controller
+        controller = core.sessions[cid].controller
         try:
             if failure == "build":
 
@@ -292,7 +292,7 @@ def test_factory_acknowledged_first_prompt_survives_stop_and_restart_without_rea
 ):
     async def scenario():
         core, engine, events, project, cid = await open_app(tmp_path)
-        conv = core._by_cid[cid]
+        conv = core.sessions[cid]
         controller = conv.controller
         native = controller.session_id
         text = "[hold]" + (" [stop-error]" if stop_error else "")
@@ -341,11 +341,11 @@ def test_the_application_catalog_can_start_a_factory_session_without_an_own_loop
             await until(lambda: any(m["source"] == "factory" for m in core.catalog.models))
             assert core.catalog.engine_of("factory:demo-model") == "factory"
             cid = (await core.call("session.new", {"projectId": str(project)}))["id"]
-            controller = core._by_cid[cid].controller
+            controller = core.sessions[cid].controller
             assert controller.engine == "factory" and controller.autonomy == "off"
             await core.call("session.send", {"id": cid, "text": "hello"})
             await until(lambda: controller.state is SessionState.READY)
-            assert core._session_meta(core._by_cid[cid])["usageModels"] == {
+            assert core._session_meta(core.sessions[cid])["usageModels"] == {
                 "factory:demo-model": 130
             }
             calls = [

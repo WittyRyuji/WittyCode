@@ -162,7 +162,7 @@ def test_truncated_acp_tool_list_can_use_the_private_index(tmp_path):
             cid = (await core.call("session.new", {"projectId": str(project), "fusion": True}))[
                 "id"
             ]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             assert main.send_prompt("[fusion-truncated-tools] Read the project note.")
             await finish_turn(main, timeout=30)
             turn = main.saved.turns[-1]
@@ -198,7 +198,7 @@ def test_pending_acp_wrapper_call_is_approved_once_its_input_arrives(tmp_path):
             cid = (await core.call("session.new", {"projectId": str(project), "fusion": True}))[
                 "id"
             ]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             assert main.send_prompt("[fusion-read] Read the project note.")
             await finish_turn(main, timeout=30)
             turn = main.saved.turns[-1]
@@ -232,7 +232,7 @@ def test_acp_turn_fails_when_a_wrapper_call_is_never_completed(tmp_path):
                     "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
                 )
             )["id"]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             assert main.send_prompt("[fusion-unresolved] Stall")
             await finish_turn(main, timeout=30)
             turn = main.saved.turns[-1]
@@ -262,7 +262,7 @@ def test_acp_cannot_bypass_protected_paths_or_use_native_tools(tmp_path, action)
                     "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
                 )
             )["id"]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             if action == "read":
                 # Even full access must refuse an app-owned protected location through the bridge.
                 await main.update_settings(autonomy="full")
@@ -318,7 +318,7 @@ def test_missing_guard_or_bridge_stops_before_model_request_and_does_not_persist
                     "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
                 )
             )["id"]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             assert main.send_prompt("Do not run without protection")
             await finish_turn(main)
             lines = [
@@ -357,7 +357,7 @@ def test_acp_main_preserves_full_evidence_and_context_across_runner_changes(tmp_
                     "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
                 )
             )["id"]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             evidence = "".join(f"row {i}: " + "evidence " * 12 + "\n" for i in range(1800))
             (tmp_path / "proj" / "evidence.txt").write_text(evidence, encoding="utf-8")
             assert main.send_prompt("[fusion-read] Inspect the full evidence")
@@ -422,7 +422,7 @@ def test_fusion_preset_switch_recovers_after_a_blocked_native_turn(tmp_path):
                     "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
                 )
             )["id"]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             assert main.send_prompt("[fusion-native] Check the workspace")
             await finish_turn(main)
             native = main.saved.origin["fusionAcp"]["session"]
@@ -478,7 +478,7 @@ def test_duplicate_mcp_delivery_does_not_reexecute_or_reuse_an_id_for_other_argu
                     "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
                 )
             )["id"]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             (tmp_path / "proj" / "evidence.txt").write_text("One execution", encoding="utf-8")
             for _ in range(2):
                 assert main.send_prompt("[fusion-duplicate] Check delivery")
@@ -513,7 +513,7 @@ def test_picture_tool_reply_reaches_the_fake_cli_and_replays_unchanged(tmp_path,
                     "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
                 )
             )["id"]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             assert main.model == main_model
             data = png()
             (tmp_path / "proj" / "picture.png").write_bytes(data)
@@ -572,7 +572,7 @@ def test_acp_startup_keeps_the_turns_reasoning_snapshot(tmp_path, monkeypatch):
                     "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
                 )
             )["id"]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             await main.update_settings(reasoning="medium")
             assert main.send_prompt("First request")
             await asyncio.wait_for(entered.wait(), 10)
@@ -623,7 +623,7 @@ def test_acp_stop_closes_its_bridge_without_automatically_replaying(tmp_path):
                     "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
                 )
             )["id"]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             assert main.send_prompt("[fusion-slow] Wait")
             await until(lambda: main._acp is not None and main._acp.active, timeout=30)
             await core.call("session.stop", {"id": cid})

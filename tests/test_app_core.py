@@ -48,8 +48,8 @@ def last_turn(events):
 async def idle(core, cid):
     """Until the session has finished whatever it was doing (a turn that was just ended included)."""
     await until(
-        lambda: core._by_cid[cid].controller.state is SessionState.READY
-        and core._by_cid[cid].controller.transcript.active_turn is None,
+        lambda: core.sessions[cid].controller.state is SessionState.READY
+        and core.sessions[cid].controller.transcript.active_turn is None,
         30,
     )
 
@@ -69,12 +69,12 @@ async def talk(core, plan, cid, text, answer="ok"):
     """One finished turn: ``text`` is sent, the model answers ``answer``."""
     plan.script(say(answer))
     users = sum(
-        turn.user_block is not None for turn in core._by_cid[cid].controller.transcript.turns
+        turn.user_block is not None for turn in core.sessions[cid].controller.transcript.turns
     )
     await core.call("session.send", {"id": cid, "text": text})
     await until(
         lambda: sum(
-            turn.user_block is not None for turn in core._by_cid[cid].controller.transcript.turns
+            turn.user_block is not None for turn in core.sessions[cid].controller.transcript.turns
         )
         == users + 1
     )
@@ -161,7 +161,7 @@ def test_a_new_session_appears_as_a_tab_then_becomes_ready(tmp_path):
         assert (
             patch["projectId"] == str(project)
             and patch["engine"] == "chatgpt"
-            and patch["nativeId"] == core._by_cid[cid].controller.session_id
+            and patch["nativeId"] == core.sessions[cid].controller.session_id
         )
         assert patch["settings"] == {
             "model": MODEL,
@@ -440,12 +440,12 @@ def test_an_open_conversation_is_closed_when_it_is_archived_and_a_running_one_is
         await until(lambda: plan.requests)
         with pytest.raises(AppError, match="还在运行"):
             await core.call("session.archive", {"id": cid})
-        assert cid in core._by_cid and "cg:new" not in core.settings.archived_sessions
+        assert cid in core.sessions and "cg:new" not in core.settings.archived_sessions
         await core.call("session.stop", {"id": cid})
         plan.release("t")
         await idle(core, cid)
         assert await core.call("session.archive", {"id": cid}) == {"ok": True}
-        assert cid not in core._by_cid and events.last("tabs")["tabs"] == []
+        assert cid not in core.sessions and events.last("tabs")["tabs"] == []
         assert "cg:new" in core.settings.archived_sessions
         await core.shutdown()
 
@@ -457,10 +457,10 @@ def test_a_conversation_just_started_can_be_archived_before_the_list_has_heard_o
         core, plan, events, _, _ = await ready_core(tmp_path)
         cid = await new_session(core, events, tmp_path / "proj")
         await talk(core, plan, cid, "go", "好")
-        native = core._by_cid[cid].controller.session_id
+        native = core.sessions[cid].controller.session_id
         assert not core.sidebar.has_saved(f"cg:{native}"), "the engine's list does not have it yet"
         assert await core.call("session.archive", {"id": cid}) == {"ok": True}
-        assert f"cg:{native}" in core.settings.archived_sessions and cid not in core._by_cid
+        assert f"cg:{native}" in core.settings.archived_sessions and cid not in core.sessions
         await core.shutdown()
 
     run(scenario())
@@ -471,7 +471,7 @@ def test_a_conversation_the_engine_has_not_named_yet_is_not_archived_or_renamed(
         core, plan, events, _, _ = await ready_core(tmp_path)
         cid = await new_session(core, events, tmp_path / "proj")
         await talk(core, plan, cid, "go", "好")
-        core._by_cid[cid].controller.session_id = None
+        core.sessions[cid].controller.session_id = None
         for method, params in (
             ("session.archive", {"id": cid}),
             ("session.rename", {"id": cid, "title": "x"}),
@@ -481,7 +481,7 @@ def test_a_conversation_the_engine_has_not_named_yet_is_not_archived_or_renamed(
         assert (
             core.settings.archived_sessions == {}
             and core.settings.session_titles == {}
-            and cid in core._by_cid
+            and cid in core.sessions
         )
         await core.shutdown()
 
@@ -620,7 +620,7 @@ def test_a_session_whose_row_is_not_in_the_list_still_opens_and_counts_from_now(
         )  # nothing known of it: what the page shows always comes from this list, so only a row that vanished gets here
         cid = (await core.call("session.openSaved", {"id": "cg:old", "projectId": str(proj)}))["id"]
         await until(lambda: sessions_of(events).get(cid, {}).get("mark") == "ready")
-        assert core._by_cid[cid].controller.active_at > time.time() - 60
+        assert core.sessions[cid].controller.active_at > time.time() - 60
         await core.shutdown()
 
     run(scenario())
@@ -642,7 +642,7 @@ def test_messages_and_answers_promote_the_session_and_update_its_time(tmp_path):
         )
         await until(lambda: sessions_of(events)[cid]["modifiedAt"] > old_ms)
 
-        controller = core._by_cid[cid].controller
+        controller = core.sessions[cid].controller
         controller.active_at = 1.0
         plan.release("t")
         await idle(core, cid)
@@ -683,7 +683,7 @@ def test_changing_engine_in_a_draft_preserves_the_tab_without_creating_history(t
         try:
             proj, _ = await three_saved(core, events, tmp_path)
             cid = await new_session(core, events, proj)
-            controller = core._by_cid[cid].controller
+            controller = core.sessions[cid].controller
             created = dict(core.settings.session_created)
             assert listed(events) == ["cg:new", "cg:mid", "cg:old"]
             assert (
@@ -691,7 +691,7 @@ def test_changing_engine_in_a_draft_preserves_the_tab_without_creating_history(t
                     "session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"}
                 )
             )["switched"]
-            after = core._by_cid[cid].controller
+            after = core.sessions[cid].controller
             assert after is not controller and after.active_at == controller.active_at
             assert events.last("tabs")["tabs"] == [cid]
             assert listed(events) == ["cg:new", "cg:mid", "cg:old"]
@@ -932,7 +932,9 @@ def test_session_choices_do_not_change_the_saved_defaults(tmp_path):
         await until(
             lambda: sessions_of(events).get(cid, {}).get("settings", {}).get("model") == OTHER_MODEL
         )
-        assert core._by_cid[cid].engine == "chatgpt", "a model of the same engine: the same session"
+        assert core.sessions[cid].engine == "chatgpt", (
+            "a model of the same engine: the same session"
+        )
         # Without a session the choice only changes the defaults for new ones.
         assert (await core.call("session.choose", {"field": "mode", "value": "spec"})) == {
             "ok": True
@@ -1160,12 +1162,12 @@ async def send_with_files(core, plan, cid, text, files):
         },
     )
     plan.script(say("noted"))
-    turns = len(core._by_cid[cid].controller.transcript.turns)
+    turns = len(core.sessions[cid].controller.transcript.turns)
     await core.call(
         "session.send",
         {"id": cid, "text": text, "attachmentIds": [v["id"] for v in added["added"]]},
     )
-    await until(lambda: len(core._by_cid[cid].controller.transcript.turns) == turns + 1)
+    await until(lambda: len(core.sessions[cid].controller.transcript.turns) == turns + 1)
     await idle(core, cid)
 
 
@@ -1177,7 +1179,7 @@ async def ask_to_switch(core, cid, *, model="devin:swe-2-high", **more):
     result = await core.call(
         "session.choose", {"id": cid, "field": "model", "value": model, **more}
     )
-    conv = core._by_cid[cid]
+    conv = core.sessions[cid]
     if result.get("ok") and conv.pending_model is not None:
         result = await core._apply_pending_model(conv)
         core._set_pending_model(conv, None)
@@ -1200,7 +1202,7 @@ def test_changing_engine_continues_the_same_conversation_with_the_text_handed_ov
         result = await ask_to_switch(core, cid)
         assert result == {"ok": True, "switched": True}
         assert [c.cid for c in core.order] == [cid], "the same tab"
-        assert core._by_cid[cid].controller.handoff.carried == 2
+        assert core.sessions[cid].controller.handoff.carried == 2
         turns = [p for p in events.of("turns") if p["turns"]][-1]
         assert turns["all"] is False and turns["turns"][-1]["blocks"][0]["kind"] == "switch"
         switch = turns["turns"][-1]["blocks"][0]
@@ -1270,7 +1272,7 @@ def test_changing_engine_lists_every_attachment_and_changes_nothing_until_told_w
                 ("paper.pdf", "application/pdf", pdf_bytes("the budget is five")),
             ],
         )
-        controller = core._by_cid[cid].controller
+        controller = core.sessions[cid].controller
 
         asked = await ask_to_switch(core, cid)
         assert asked["ok"] is False
@@ -1285,7 +1287,7 @@ def test_changing_engine_lists_every_attachment_and_changes_nothing_until_told_w
         ]
         assert not any("reason" in i for i in listed_items.values())
         assert asked["choose"]["limits"] == {"files": 10, "bytes": 20 * 1024 * 1024}
-        assert core._by_cid[cid].controller is controller and controller.engine == "chatgpt", (
+        assert core.sessions[cid].controller is controller and controller.engine == "chatgpt", (
             "asking changes nothing"
         )
 
@@ -1294,7 +1296,7 @@ def test_changing_engine_lists_every_attachment_and_changes_nothing_until_told_w
                 await ask_to_switch(core, cid, attachments=bad)
         with pytest.raises(AppError, match="找不到选中的附件"):
             await ask_to_switch(core, cid, attachments=["a999"])
-        assert core._by_cid[cid].controller is controller, "a wrong answer changes nothing either"
+        assert core.sessions[cid].controller is controller, "a wrong answer changes nothing either"
         await core.shutdown()
 
     run(scenario())
@@ -1323,7 +1325,7 @@ def test_the_attachments_picked_go_along_one_by_one_and_the_rest_stay_behind(tmp
             core, cid, attachments=[ids["notes.txt"], ids["shot.png"], ids["shot.png"]]
         )
         assert done == {"ok": True, "switched": True}
-        handoff = core._by_cid[cid].controller.handoff
+        handoff = core.sessions[cid].controller.handoff
         assert (
             handoff.files == 1
             and handoff.pictures == 1
@@ -1372,7 +1374,7 @@ def test_picking_nothing_carries_no_attachment_of_any_kind(tmp_path):
             ],
         )
         assert (await ask_to_switch(core, cid, attachments=[])) == {"ok": True, "switched": True}
-        handoff = core._by_cid[cid].controller.handoff
+        handoff = core.sessions[cid].controller.handoff
         assert (
             handoff.files == 0
             and handoff.pictures == 0
@@ -1401,7 +1403,7 @@ def test_what_the_new_model_cannot_take_is_listed_with_the_reason_and_cannot_be_
                 ("shot.png", "image/png", tiny_png()),
             ],
         )
-        controller = core._by_cid[cid].controller
+        controller = core.sessions[cid].controller
         asked = await ask_to_switch(core, cid, model="devin:glm-5-2")
         listed_items = {item["name"]: item for item in asked["choose"]["attachments"]}
         assert "reason" not in listed_items["notes.txt"]
@@ -1413,13 +1415,13 @@ def test_what_the_new_model_cannot_take_is_listed_with_the_reason_and_cannot_be_
                 model="devin:glm-5-2",
                 attachments=[listed_items["notes.txt"]["id"], listed_items["shot.png"]["id"]],
             )
-        assert core._by_cid[cid].controller is controller, (
+        assert core.sessions[cid].controller is controller, (
             "nothing is carried quietly in place of what was asked"
         )
         await ask_to_switch(
             core, cid, model="devin:glm-5-2", attachments=[listed_items["notes.txt"]["id"]]
         )
-        assert core._by_cid[cid].controller.handoff.files == 1
+        assert core.sessions[cid].controller.handoff.files == 1
         await core.shutdown()
 
     run(scenario())
@@ -1440,7 +1442,7 @@ def test_picking_more_than_a_message_usually_holds_is_the_users_call_told_by_how
                     for i in range(6)
                 ],
             )
-        controller = core._by_cid[cid].controller
+        controller = core.sessions[cid].controller
         asked = await ask_to_switch(core, cid)
         ids = [item["id"] for item in asked["choose"]["attachments"]]
         assert len(ids) == 12, "all twelve are listed"
@@ -1455,11 +1457,11 @@ def test_picking_more_than_a_message_usually_holds_is_the_users_call_told_by_how
         for bad in ("yes", 1, [True]):
             with pytest.raises(AppError, match="不合法"):
                 await ask_to_switch(core, cid, attachments=ids, overLimit=bad)
-        assert core._by_cid[cid].controller is controller
+        assert core.sessions[cid].controller is controller
 
         done = await ask_to_switch(core, cid, attachments=ids, overLimit=True)
         assert done == {"ok": True, "switched": True}
-        assert len(core._by_cid[cid].controller.handoff.attachments) == 12, (
+        assert len(core.sessions[cid].controller.handoff.attachments) == 12, (
             "all twelve go: nothing is dropped for being many"
         )
 
@@ -1494,11 +1496,13 @@ def test_a_switch_that_fails_leaves_the_conversation_as_it_was(tmp_path):
         )
         cid = await new_session(core, events, tmp_path / "proj")
         await talk(core, plan, cid, "hello", "Hi")
-        controller = core._by_cid[cid].controller
+        controller = core.sessions[cid].controller
         turns = len(controller.transcript.turns)
         with pytest.raises(AppError):
             await ask_to_switch(core, cid)
-        assert core._by_cid[cid].controller is controller and core._by_cid[cid].engine == "chatgpt"
+        assert (
+            core.sessions[cid].controller is controller and core.sessions[cid].engine == "chatgpt"
+        )
         assert len(controller.transcript.turns) == turns, "no divider was left behind"
         await until(
             lambda: sessions_of(events)[cid]["engine"] == "chatgpt"
@@ -1527,8 +1531,8 @@ def test_a_running_turn_cannot_change_engine_and_an_empty_session_switches_witho
         empty = await new_session(core, events, tmp_path / "proj")
         assert (await ask_to_switch(core, empty))["switched"]
         assert (
-            core._by_cid[empty].engine == "devin"
-            and core._by_cid[empty].controller.transcript.turns == []
+            core.sessions[empty].engine == "devin"
+            and core.sessions[empty].controller.transcript.turns == []
         ), "nothing to divide"
         await core.shutdown()
 

@@ -27,7 +27,7 @@ def test_goal_is_saved_paused_and_only_resumes_when_explicitly_requested(tmp_pat
         try:
             plan.script(say("Need a decision.\nGOAL: BLOCKED choose a target"))
             assert (await core.call("session.goal", {"id": cid, "text": "finish the demo"}))["ok"]
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             await until(lambda: conv.goal is None and bool(conv.controller.saved.goal))
             native = conv.controller.session_id
             assert Goal.from_json(engine.sessions.load(native).goal) == Goal(
@@ -42,7 +42,7 @@ def test_goal_is_saved_paused_and_only_resumes_when_explicitly_requested(tmp_pat
                     "session.openSaved", {"projectId": str(tmp_path / "proj"), "id": "cg:" + native}
                 )
             )["id"]
-            conv = again._by_cid[reopened]
+            conv = again.sessions[reopened]
             await until(lambda: conv.controller.state is SessionState.READY)
             await asyncio.sleep(0.1)
             assert conv.goal is None and next_plan.requests == [], (
@@ -65,7 +65,7 @@ def test_clearing_a_paused_checkpoint_does_not_call_a_model(tmp_path):
         core, plan, events, _, _ = await ready_core(tmp_path)
         cid = await new(core, events, tmp_path)
         try:
-            ctl = core._by_cid[cid].controller
+            ctl = core.sessions[cid].controller
             ctl.saved.goal = Goal("demo", 3, 1).to_json()
             assert (await core.call("session.goal", {"id": cid, "text": "off"}))["ok"]
             assert not ctl.saved.goal and not plan.requests

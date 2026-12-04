@@ -38,7 +38,7 @@ def test_the_cache_stands_in_until_the_session_has_measured_its_own(tmp_path):
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             core, _, events, _ = await chatgpt_core(tmp_path, fake)
             cid = await new_chatgpt(core, events, tmp_path)
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             assert (
                 shown(core, conv, ContextState(used=None, window=272_000, model="gpt-6.1-sol"))
                 == CACHED
@@ -62,7 +62,7 @@ def test_a_compaction_is_not_undone_by_the_cache(tmp_path):
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             core, _, events, _ = await chatgpt_core(tmp_path, fake)
             cid = await new_chatgpt(core, events, tmp_path)
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             live = ContextState(used=None, window=272_000, model="gpt-6.1-sol", compacted=True)
             context = shown(core, conv, live)
             assert (context["used"], context["compacted"], context["window"]) == (
@@ -82,7 +82,7 @@ def test_the_cache_is_not_used_for_another_model_or_window(tmp_path):
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             core, _, events, _ = await chatgpt_core(tmp_path, fake)
             cid = await new_chatgpt(core, events, tmp_path)
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             other_model = shown(
                 core, conv, ContextState(used=None, window=272_000, model="gpt-6-astra")
             )

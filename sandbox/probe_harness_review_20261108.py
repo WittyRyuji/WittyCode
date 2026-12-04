@@ -188,7 +188,7 @@ async def cache_state(root):
         core, _, events, engine = await chatgpt_core(root, fake)
         try:
             cid = await new_chatgpt(core, events, root)
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             ctl = conv.controller
             core.settings.memory_curate = False
             engine._windows[SOL] = 272_000

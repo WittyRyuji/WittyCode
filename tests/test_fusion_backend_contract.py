@@ -41,7 +41,7 @@ def test_single_backend_lifecycle(tmp_path, monkeypatch, runner):
                     says("Second local answer."),
                     says("API source summary."),
                 )
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             assert (
                 await core.call("session.send", {"id": cid, "text": "Inspect the first sample"})
             )["ok"]
@@ -61,7 +61,7 @@ def test_single_backend_lifecycle(tmp_path, monkeypatch, runner):
             await core.call("session.close", {"id": cid})
             await until(lambda: main.state.value == "closed")
             cid = (await core.call("session.openSaved", {"projectId": project, "id": row}))["id"]
-            reopened = core._by_cid[cid].controller
+            reopened = core.sessions[cid].controller
             assert reopened is not main and reopened._fusion.registry.policy.main == models[runner]
             assert reopened.title == titles[runner]
             assert (
@@ -141,7 +141,7 @@ def test_working_factory_debate_seat_uses_its_own_tool_free_connection(tmp_path,
                     "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
                 )
             )["id"]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             plan.script(
                 _declare("complex", "discussion", "Assess local evidence"),
                 say('{"conclusion":"Inspect the file first.","open_issue":""}'),
@@ -174,7 +174,7 @@ def test_factory_disconnect_is_not_a_local_refusal_or_replay(tmp_path, monkeypat
             folder = str(tmp_path / "proj")
             await configure(core, models, "factory", "factory", "factory")
             cid = (await core.call("session.new", {"projectId": folder, "fusion": True}))["id"]
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             assert (await core.call("session.send", {"id": cid, "text": "First delivery"}))["ok"]
             await finish_turn(main)
             with monkeypatch.context() as denied:
@@ -205,7 +205,7 @@ def test_factory_disconnect_is_not_a_local_refusal_or_replay(tmp_path, monkeypat
             await core._reload_project(folder)
             assert any(r.id == row and r.fusion for r in core.sidebar.saved_for(folder))
             cid = (await core.call("session.openSaved", {"projectId": folder, "id": row}))["id"]
-            reopened = core._by_cid[cid].controller
+            reopened = core.sessions[cid].controller
             assert reopened.model == models["factory"] and [
                 t.status for t in reopened.saved.turns
             ] == ["done", "failed"]
@@ -239,7 +239,7 @@ def test_factory_guard_refuses_title_without_dispatch_or_fallback(tmp_path, monk
                 AppError, match="机器托管策略" if missing == "policy" else "FACTORY_API_KEY"
             ):
                 await core.call("session.send", {"id": cid, "text": "Never dispatch"})
-            main = core._by_cid[cid].controller
+            main = core.sessions[cid].controller
             assert main._fusion.registry.policy.main == models["factory"] and not main.saved.turns
             assert not (
                 factory_turns(tmp_path)

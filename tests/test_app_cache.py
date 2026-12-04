@@ -72,7 +72,7 @@ def test_the_window_is_shown_what_was_last_known_before_anything_is_connected(tm
             lambda: answer(events, cid) == "Hi there"
             and sessions_of(events)[cid].get("mark") == "ready"
         )
-        native = core._by_cid[cid].controller.session_id
+        native = core.sessions[cid].controller.session_id
         await core.call("session.close", {"id": cid})
         await until(
             lambda: events.of("sidebar") and f"cg:{native}" in events.last("sidebar")["sessions"]
@@ -218,7 +218,7 @@ def test_a_conversation_is_cached_when_its_turn_has_ended_and_when_it_closes(tmp
         proj = (tmp_path / "proj").resolve()
         cid = (await core.call("session.new", {"projectId": str(proj)}))["id"]
         await until(lambda: sessions_of(events).get(cid, {}).get("mark") == "ready")
-        native = core._by_cid[cid].controller.session_id
+        native = core.sessions[cid].controller.session_id
         assert (
             cache.load_session(f"cg:{native}") is None
             and not (tmp_path / "cache" / "sessions").exists()
@@ -251,11 +251,11 @@ def test_what_is_still_unwritten_is_written_when_the_application_ends(tmp_path):
             "id"
         ]
         await until(lambda: sessions_of(events).get(cid, {}).get("mark") == "ready")
-        native = core._by_cid[cid].controller.session_id
+        native = core.sessions[cid].controller.session_id
         await core.call("session.send", {"id": cid, "text": "hello"})
         await until(
             lambda: answer(events, cid) == "Hi"
-            and core._by_cid[cid].controller.state is SessionState.READY
+            and core.sessions[cid].controller.state is SessionState.READY
         )
         await asyncio.sleep(0.2)  # flushed to the page, not yet written (that waits a moment)
         await core.shutdown()

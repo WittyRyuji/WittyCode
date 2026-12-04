@@ -30,7 +30,7 @@ def test_engine_segments_stay_one_row_after_close_refresh_restart_and_archive(tm
             project = str(tmp_path / "proj")
             cid = await new_session(core, events, project)
             await talk(core, plan, cid, "检查库存导入流程", "先检查字段映射。")
-            first = core._row_of(core._by_cid[cid])
+            first = core._row_of(core.sessions[cid])
             await core.call("session.rename", {"id": cid, "title": "库存导入检查"})
             await core.call(
                 "session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"}
@@ -40,7 +40,7 @@ def test_engine_segments_stay_one_row_after_close_refresh_restart_and_archive(tm
             await idle(core, cid)
             await core.call("session.choose", {"id": cid, "field": "model", "value": MODEL})
             await talk(core, plan, cid, "汇总修复项", "补充校验与回归测试。")
-            current = core._row_of(core._by_cid[cid])
+            current = core._row_of(core.sessions[cid])
             await core.call("session.close", {"id": cid})
             await core.call("project.refresh")
             assert core.sidebar.snapshot()["projects"][0]["sessionIds"] == [current], (
@@ -62,7 +62,7 @@ def test_engine_segments_stay_one_row_after_close_refresh_restart_and_archive(tm
                 "id"
             ]
             await idle(again, reopened)
-            conv = again._by_cid[reopened]
+            conv = again.sessions[reopened]
             assert again._row_of(conv) == current, (
                 "old links reopen the current segment, not a fork"
             )
@@ -91,7 +91,7 @@ def test_switching_back_without_sending_cancels_intent_without_a_handoff_after_r
                 "session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"}
             )
             await core.call("session.choose", {"id": cid, "field": "model", "value": MODEL})
-            head = core._row_of(core._by_cid[cid])
+            head = core._row_of(core.sessions[cid])
             await core.call("session.close", {"id": cid})
             settings = settings_from_dict(settings_to_dict(core.settings))
         finally:
@@ -108,8 +108,8 @@ def test_switching_back_without_sending_cancels_intent_without_a_handoff_after_r
             )["id"]
             await idle(again, cid)
             assert (
-                again._by_cid[cid].controller.handoff is None
-                and again._by_cid[cid].pending_model is None
+                again.sessions[cid].controller.handoff is None
+                and again.sessions[cid].pending_model is None
             )
             await talk(again, service, cid, "继续检查")
             assert "重复行" in str(service.requests[-1]["input"]), (
@@ -118,7 +118,7 @@ def test_switching_back_without_sending_cancels_intent_without_a_handoff_after_r
             assert len(service.requests) == 1
             assert [
                 t.user_block.text
-                for t in again._by_cid[cid].controller.transcript.turns
+                for t in again.sessions[cid].controller.transcript.turns
                 if t.user_block
             ] == ["检查库存导入", "继续检查"]
         finally:
@@ -133,7 +133,7 @@ def test_history_write_failure_rolls_back_without_hiding_the_source(tmp_path, mo
         try:
             cid = await new_session(core, events, tmp_path / "proj")
             await talk(core, plan, cid, "检查库存接口")
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             old = conv.controller
             before = list(old.transcript.turns)
             await core.call(
@@ -172,9 +172,9 @@ def test_failed_candidate_never_owns_the_old_tab_while_another_session_opens(tmp
             project = str(tmp_path / "proj")
             cid = await new_session(core, events, project)
             await talk(core, plan, cid, "Check inventory", "Original response")
-            old = core._by_cid[cid].controller
+            old = core.sessions[cid].controller
             before = list(old.transcript.turns)
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             attachment = text_attachment("draft.txt", "Draft content")
             await core.call(
                 "session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"}
@@ -200,7 +200,7 @@ def test_failed_candidate_never_owns_the_old_tab_while_another_session_opens(tmp
             assert conv.controller is old and old.transcript.turns == before
             assert candidate is not None and candidate.transcript is not old.transcript
             other = await new_session(core, events, project)
-            assert other != cid and core._by_cid[other].controller is not candidate
+            assert other != cid and core.sessions[other].controller is not candidate
             release.set()
             with pytest.raises(AppError, match="replacement preparation failed"):
                 await task
@@ -225,7 +225,7 @@ def test_pending_migration_write_failure_releases_switch_and_does_not_send(
         try:
             cid = await new_session(core, events, tmp_path / "proj")
             await talk(core, plan, cid, "Prepare a handoff")
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             old = "pending-switch:" + core._row_of(conv)
             await core.call(
                 "session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"}
@@ -261,16 +261,16 @@ def test_failed_engine_change_does_not_move_a_manual_title_or_sidebar_identity(t
             cid = await new_session(core, events, tmp_path / "proj")
             await talk(core, plan, cid, "检查库存接口")
             await core.call("session.rename", {"id": cid, "title": "库存接口"})
-            old = core._row_of(core._by_cid[cid])
+            old = core._row_of(core.sessions[cid])
             try:
                 await core.call(
                     "session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"}
                 )
             except Exception:
                 pass
-            assert core._row_of(core._by_cid[cid]) == old
-            assert core._title_of(core._by_cid[cid]) == "库存接口"
-            assert core._by_cid[cid].sidebar_key == old
+            assert core._row_of(core.sessions[cid]) == old
+            assert core._title_of(core.sessions[cid]) == "库存接口"
+            assert core.sessions[cid].sidebar_key == old
         finally:
             await core.shutdown()
 

@@ -66,7 +66,7 @@ def test_history_first_page_prepend_anchor_and_streaming_code_identity(tmp_path,
             opened = await rig.core.call(
                 "session.openSaved", {"id": "cg:demo", "projectId": str(rig.project)}
             )
-            conv = rig.core._by_cid[opened["id"]]
+            conv = rig.core.sessions[opened["id"]]
             assert conv.controller.state is SessionState.READY
             await rig.wait_for(".transcript > .turn", 5)
             assert await rig.texts(".transcript > .turn .body") == [

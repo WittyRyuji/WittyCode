@@ -66,7 +66,7 @@ def test_three_concurrent_streams_stay_put_but_each_final_result_promotes_within
             await idle(core, other_cid)
             for _ in range(3):
                 for cid in ids:
-                    controller = core._by_cid[cid].controller
+                    controller = core.sessions[cid].controller
                     controller.active_at = 1  # force the displayed-age refresh path too
                     turn = controller.transcript.turns[-1]
                     controller.transcript.append_thinking(turn, "thought", 0, "Thinking")
@@ -100,7 +100,7 @@ def test_new_question_and_permission_each_sound_once_and_final_failure_is_not_co
         core, plan, events, platform, _ = await ready_core(tmp_path)
         try:
             cid = await new_session(core, events, tmp_path / "proj")
-            controller = core._by_cid[cid].controller
+            controller = core.sessions[cid].controller
             plan.script(
                 call(
                     "ask_user",
@@ -218,7 +218,7 @@ def test_stopping_and_reading_history_are_silent_and_removed_custom_file_never_f
             plan.script([("hold", "stopped"), *say("Unused")])
             await core.call("session.send", {"id": cid, "text": "Stop me"})
             await until(lambda: plan.requests)
-            await core._by_cid[cid].controller.interrupt()
+            await core.sessions[cid].controller.interrupt()
             plan.release("stopped")
             await idle(core, cid)
             assert platform.played_sounds == []

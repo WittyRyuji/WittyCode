@@ -496,7 +496,7 @@ def test_native_send_resumes_once_after_local_only_browsing(
                 and not engine.controllers
             )
             await core.call("session.send", {"id": cid, "text": "Continue"})
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             await until(lambda: not conv.controller.busy)
             assert len(resumes()) == int(import_first) + 1 and conv.controller.session_id == sid
             turns = conv.controller.transcript.turns
@@ -601,7 +601,7 @@ def test_inflight_prepend_cannot_publish_after_close_or_to_another_tab(tmp_path,
                 )["id"]
                 for sid in ("first", "second")
             ]
-            first, second = [core._by_cid[cid] for cid in ids]
+            first, second = [core.sessions[cid] for cid in ids]
             params = {
                 "before": first.turn_window.ids[0],
                 "generation": first.turn_window.generation,

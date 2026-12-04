@@ -39,7 +39,7 @@ def test_draft_has_a_tab_but_never_enters_saved_history(tmp_path, fusion):
             cid = (await core.call("session.new", {"projectId": str(project), "fusion": fusion}))[
                 "id"
             ]
-            controller = core._by_cid[cid].controller
+            controller = core.sessions[cid].controller
             native = controller.session_id
             assert events.last("tabs")["tabs"] == [cid]
             assert (
@@ -77,7 +77,7 @@ def test_first_refusal_does_not_list_or_name_and_can_be_retried(tmp_path):
             save_conversation(core.chatgpt, project, "known", "", minutes_ago=5)
             await core.call("project.refresh", {"id": str(project)})
             cid = await new_session(core, events, project)
-            native = core._by_cid[cid].controller.session_id
+            native = core.sessions[cid].controller.session_id
             row = "cg:" + native
             plan.script(
                 [("hold", "refuse"), *fail("subscription_sharing_usage_limit_exceeded")],
@@ -126,7 +126,7 @@ def test_local_preparation_failure_does_not_create_an_archive_after_close_or_res
         project = tmp_path / "proj"
         try:
             cid = await new_session(core, events, project)
-            controller = core._by_cid[cid].controller
+            controller = core.sessions[cid].controller
             native = controller.session_id
 
             async def unavailable(_):
@@ -164,7 +164,7 @@ def test_a_dispatched_first_message_is_recoverable_on_close_and_restart(tmp_path
         project = tmp_path / "proj"
         try:
             cid = await new_session(core, events, project)
-            native = core._by_cid[cid].controller.session_id
+            native = core.sessions[cid].controller.session_id
             plan.script([("hold", "response"), *say("not received before closing")])
             await core.call("session.send", {"id": cid, "text": "possibly delivered"})
             await until(lambda: len(plan.requests) == 1)
@@ -193,7 +193,7 @@ def test_failure_after_first_output_keeps_the_conversation(tmp_path):
         project = tmp_path / "proj"
         try:
             cid = await new_session(core, events, project)
-            native = core._by_cid[cid].controller.session_id
+            native = core.sessions[cid].controller.session_id
             plan.script([*say("partial response")[:-1], *fail("invalid_request_error")])
             await core.call("session.send", {"id": cid, "text": "retain this"})
             await idle(core, cid)
@@ -221,7 +221,7 @@ def test_api_missing_key_is_a_draft_until_a_request_is_actually_sent(tmp_path):
             core, _, events, engine, store = await api_core(tmp_path, api, key=None)
             try:
                 cid = await api_session(core, events, tmp_path, api_model_id(events))
-                native = core._by_cid[cid].controller.session_id
+                native = core.sessions[cid].controller.session_id
                 with pytest.raises(AppError, match="首条消息没有发出"):
                     await core.call("session.send", {"id": cid, "text": "without a key"})
                 await idle(core, cid)

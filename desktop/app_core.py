@@ -88,7 +88,8 @@ from core.prompt.handoff import (
     conversation_messages,
 )
 from desktop.core.harness import goal as goals
-from desktop.core import customization, session_title
+from desktop.core import customization
+from core.session import title as session_title
 from desktop.ui import sounds
 from desktop.core.harness import skills
 from core.provider.api.entries import ProviderError
@@ -100,7 +101,9 @@ from desktop.memory_view import MemoryBridge
 from core.memory.curator import Curator
 from core.memory.turn_capture import TurnCapture
 from core.session.archive_binding import archive_sid_of
-from desktop.core.session.messages import EmptyMessage, MessageQueue, QueuedMessage, restored_draft
+from core.session.registry import SessionRegistry
+from core.session.messages import DeliveryRejected, EmptyMessage, MessageQueue, restored_draft
+from core.prompt.input import InvalidInput, SubmittedInput
 from core.session.state import SessionLimitError, SessionState, eviction_message
 from core.harness.switcher import BackendSwitcher, SwitchError, Transfer
 from desktop.setting.data_layout import active_paths
@@ -240,8 +243,7 @@ class Conversation:
     in_history: bool = False
     """An existing conversation or one with a retained first dispatch. Draft tabs are not project rows."""
     unsent_turns: set[str] = field(default_factory=set)
-    draft_title: str = ""
-    naming: bool = False
+    first_title: session_title.FirstTitle = field(default_factory=session_title.FirstTitle)
     sent_ids: list[str] = field(default_factory=list)
     sent_versions: dict[str, int] = field(default_factory=dict)
     turn_window: TurnWindow = field(default_factory=view_window)
@@ -253,8 +255,6 @@ class Conversation:
     """A change of engine is under way: the new controller failing to open must not close the conversation."""
     switch_task: asyncio.Task[Any] | None = None
     """The interruptible send-time handoff, including opening the destination."""
-    preparing: QueuedMessage | None = None
-    """A submitted message visible in the timeline while the source prepares its handoff, not yet a model turn."""
     pending_model: dict[str, Any] | None = None
     """A selection shown immediately, but not committed to the engine until the next user send."""
     created_at: float = field(default_factory=time.time)
@@ -285,7 +285,7 @@ class Conversation:
     json_cache: dict[str, tuple[int, dict[str, Any]]] = field(default_factory=dict)
     cache_dirty: bool = False
     cache_handle: asyncio.TimerHandle | None = None
-    queue: MessageQueue = field(default_factory=MessageQueue)
+    queue: MessageQueue = field(init=False)
     """Messages typed while the session was connecting or a turn was running: each goes out as a turn of its own, in
     order, once the one before it is over."""
     ran: bool = False
@@ -295,12 +295,14 @@ class Conversation:
     memory_capture: TurnCapture = field(default_factory=TurnCapture)
     ledger: UsageLedger = field(default_factory=UsageLedger)
     """The conversation's token total over all its sessions (see ``core/usage``)."""
-    queue_task: asyncio.Future[Any] | None = None
     watching: str | None = None
     """The sub-agent whose run the page's side panel shows (its thread id): only that one is pushed to the page."""
     agent_sent_ids: list[str] = field(default_factory=list)
     agent_sent_versions: dict[str, int] = field(default_factory=dict)
     agent_window: TurnWindow = field(default_factory=view_window)
+
+    def __post_init__(self) -> None:
+        self.queue = MessageQueue(self.cid)
 
     @property
     def engine(self) -> str:
@@ -373,7 +375,6 @@ class AppCore:
         self.factory = factory
         self.devin = devin
         self.chatgpt = chatgpt
-        self._restoring: set[tuple[str, str]] = set()
         self._browse_open = asyncio.Lock()
         self.grok: GrokSubscription | None = getattr(getattr(chatgpt, "api", None), "grok", None)
         self.connections = connections
@@ -418,12 +419,12 @@ class AppCore:
         )
         self.catalog = Catalog()
         self.order: list[Conversation] = []
-        self._by_controller: dict[Any, Conversation] = {}
-        self._by_cid: dict[str, Conversation] = {}
-        self.switcher = BackendSwitcher(lambda handle: self._spawn(handle.close(), quiet=True))
-        self._cids = itertools.count(1)
+        self.sessions = SessionRegistry[Conversation]()
+        self.switcher = BackendSwitcher(
+            lambda handle: self._spawn(handle.close(), quiet=True),
+            bound=lambda handle: self.sessions.for_handle(handle) is not None,
+        )
         self._draft_ids = itertools.count(1)
-        self._queue_ids = itertools.count(1)
         self._ledger_seed: dict[str, Any] | None = None
         self._select_next = False
         self._opening_meta: dict[str, str] | None = None
@@ -509,7 +510,7 @@ class AppCore:
     def _preview_scope(self, cid: str) -> PreviewScope:
         conv = self._conversation(cid)
         return PreviewScope(
-            conv.project, lambda: not self._shutting_down and self._by_cid.get(cid) is conv
+            conv.project, lambda: not self._shutting_down and self.sessions.get(cid) is conv
         )
 
     @cached_property
@@ -546,7 +547,7 @@ class AppCore:
                 "fusion.updateBudget",
                 "fusion.resumeExpert",
             }:
-                conv = self._by_cid.get(args.get("id"))
+                conv = self.sessions.get(args.get("id"))
                 if conv is not None and isinstance(conv.controller, BrowseSession):
                     await self._activate_browse(conv)
             return await handler(args)
@@ -668,7 +669,7 @@ class AppCore:
                 getattr(conv.controller, "session_id", "") or "",
                 self._row_of(conv),
                 frozenset(conv.hidden),
-                bool(conv.in_history or conv.draft_title),
+                bool(conv.in_history or conv.first_title.draft),
                 conv.sidebar_active_at,
             )
             for conv in self.order
@@ -697,9 +698,9 @@ class AppCore:
             return
         conv.in_history = True
         self._sync_sidebar_key(conv)
-        if conv.draft_title:
-            self._remember_auto_title(conv, conv.sidebar_key, conv.draft_title)
-            conv.draft_title = ""
+        if conv.first_title.draft:
+            self._remember_auto_title(conv, conv.sidebar_key, conv.first_title.draft)
+            conv.first_title.draft = ""
         self._promote_session(conv)
         self.sidebar.schedule(conv.project, reload=True)
 
@@ -1330,7 +1331,7 @@ class AppCore:
     # ------------------------------------------------------------------ conversations: events from the engines
 
     def _conv_of(self, controller: Any) -> Conversation | None:
-        return self._by_controller.get(controller)
+        return self.sessions.for_handle(controller)
 
     def _on_event(self, controller: Any, kind: str) -> None:
         if self._shutting_down or self.switcher.retired(controller):
@@ -1342,11 +1343,8 @@ class AppCore:
 
     def _handle_event(self, controller: Any, kind: str) -> None:
         conv = self._conv_of(controller)
-        if (
-            conv is None
-            and self._restoring
-            and (getattr(controller, "engine", OWN_ENGINE), controller.session_id)
-            in self._restoring
+        if conv is None and self.sessions.restoring(
+            getattr(controller, "engine", OWN_ENGINE), getattr(controller, "session_id", None)
         ):
             return  # only publish after the complete execution restore succeeds
         if conv is None and self.switcher.capture(controller):
@@ -1518,7 +1516,7 @@ class AppCore:
 
     def _adopt_or_create(self, controller: Any) -> Conversation:
         conv = Conversation(
-            cid=f"c{next(self._cids)}",
+            cid=self.sessions.next_id(),
             controller=controller,
             project=normalize_folder(controller.project),
             requested=dict(self._opening_meta or {}),
@@ -1540,9 +1538,8 @@ class AppCore:
         self._sync_sidebar_key(conv)
         if self._ledger_seed is not None:
             conv.ledger = self._ledger_of(self._ledger_seed)
+        self.sessions.register(conv)
         self.order.append(conv)
-        self._by_controller[controller] = conv
-        self._by_cid[conv.cid] = conv
         self.emit(
             "tabs",
             {
@@ -1587,13 +1584,15 @@ class AppCore:
             self._spoken[row] = max(self._spoken.get(row, 0.0), active)
 
     def _remove(self, conv: Conversation) -> None:
+        if not self.sessions.owns(conv):
+            return
+        self.switcher.forget(conv.controller)
         self.file_panel.close_session(conv.cid)
         self._remember(conv)
         if conv.cache_handle is not None:
             conv.cache_handle.cancel()
             conv.cache_handle = None
-        if conv.queue_task is not None:
-            conv.queue_task.cancel()
+        conv.queue.stop_waiting()
         if (
             conv.cache_dirty
             and conv.controller.state is not SessionState.RUNNING
@@ -1605,8 +1604,7 @@ class AppCore:
                 self._save_view_soon(*built)
         if conv in self.order:
             self.order.remove(conv)
-        self._by_controller.pop(conv.controller, None)
-        self._by_cid.pop(conv.cid, None)
+        self.sessions.release(conv)
         self.emit("tabs", {"tabs": [c.cid for c in self.order], "select": None})
         self.sidebar.publish()
 
@@ -1747,7 +1745,7 @@ class AppCore:
         row = self._resolve_row(self._row_of(conv))
         return (
             self.settings.session_titles.get(row)
-            or conv.draft_title
+            or conv.first_title.draft
             or self.settings.session_auto_titles.get(row)
             or conv.controller.title
         )
@@ -1829,7 +1827,9 @@ class AppCore:
             "projectId": conv.project,
             "title": self._title_of(conv),
             "mark": self._mark(conv),
-            "workingLabel": ("正在生成会话名称…" if conv.naming else "正在压缩并切换模型…")
+            "workingLabel": (
+                "正在生成会话名称…" if conv.first_title.running else "正在压缩并切换模型…"
+            )
             if conv.switch_task is not None
             else ("本地缓存 · " if conv.preview else "") + controller.working_label,
             "modified": format_relative(active),
@@ -1845,11 +1845,13 @@ class AppCore:
             "queued": self._queued_json(conv),
             "preparing": (
                 {
-                    "id": conv.preparing.id,
-                    "text": conv.preparing.text,
-                    "attachments": [self._attachment_view(a) for a in conv.preparing.attachments],
+                    "id": conv.queue.preparing.id,
+                    "text": conv.queue.preparing.text,
+                    "attachments": [
+                        self._attachment_view(a) for a in conv.queue.preparing.attachments
+                    ],
                 }
-                if conv.preparing is not None
+                if conv.queue.preparing is not None
                 else None
             ),
             "agents": self._agents_json(conv),
@@ -2018,7 +2020,7 @@ class AppCore:
         if disk is not None:
 
             def current():
-                return self._by_cid.get(conv.cid) is conv and (
+                return self.sessions.owns(conv) and (
                     conv.disk is disk
                     if agent_id is None
                     else conv.watching == agent_id
@@ -2076,7 +2078,7 @@ class AppCore:
                 if (
                     page is not None
                     and conv.preview
-                    and self._by_cid.get(conv.cid) is conv
+                    and self.sessions.owns(conv)
                     and conv.cached_prefix == offset
                     and window.accepts(source, generation, before)
                 ):
@@ -2125,7 +2127,7 @@ class AppCore:
         # single restore: the page prepends each event, so two separate events cannot express this order.
         failed = failed or self._failed_queue_turn(conv)
         pending = self._take_inflight(conv, failed)
-        queued = self._take_queue(conv) if failed is not None and conv.queue else []
+        queued = conv.queue.drain() if failed is not None and conv.queue else []
         items = ([pending] if pending is not None else []) + queued
         if not items:
             return
@@ -2229,7 +2231,7 @@ class AppCore:
         """Supply the session's inherited folder to the workspace resolver."""
 
         explicit = params.get("projectId")
-        origin = self._by_cid.get(params.get("fromId")) if not explicit else None
+        origin = self.sessions.get(params.get("fromId")) if not explicit else None
         return str(self.workspace.cwd(explicit, inherited=origin.project if origin else None))
 
     def _target(self, page_model: str) -> Target:
@@ -2598,7 +2600,7 @@ class AppCore:
             active,
         )
         conv = Conversation(
-            f"c{next(self._cids)}",
+            self.sessions.next_id(),
             view,
             folder,
             in_history=True,
@@ -2615,8 +2617,8 @@ class AppCore:
             and isinstance(pending.get("target"), dict)
         ):
             conv.pending_model = pending["target"]
+        self.sessions.register(conv)
         self.order.append(conv)
-        self._by_cid[conv.cid] = self._by_controller[view] = conv
         self.emit("tabs", {"tabs": [c.cid for c in self.order], "select": conv.cid})
         self.sidebar.publish()
         self._flush(conv)
@@ -2627,7 +2629,7 @@ class AppCore:
         if not isinstance(view, BrowseSession):
             return
         async with view.lock:
-            if self._by_cid.get(conv.cid) is not conv:
+            if not self.sessions.owns(conv):
                 raise AppError("这个会话已经关闭。")
             if conv.controller is not view:
                 return
@@ -2641,29 +2643,24 @@ class AppCore:
                 if not history or not same_folder(history["project"], conv.project):
                     raise AppError("跨引擎记录不可读，未恢复执行。")
                 conv.history = history
-            if key in self._restoring:
-                raise AppError("会话正在恢复，请稍后再试。")
-            self._restoring.add(key)
-            try:
+            with self.sessions.restore(*key) as reserved:
+                if not reserved:
+                    raise AppError("会话正在恢复，请稍后再试。")
                 controller = await engine.open_saved(
                     conv.project, view.session_id, title=view.title, modified=view.active_at
                 )
-                if (
-                    self._by_cid.get(conv.cid) is not conv
-                    or controller.state is not SessionState.READY
+                if controller.state is not SessionState.READY or not self.sessions.bind(
+                    conv, view, controller
                 ):
-                    await controller.close()
+                    if self.sessions.for_handle(controller) is None:
+                        self.switcher.forget(controller)
+                        await controller.close()
                     raise AppError(controller.last_error or "会话未恢复，消息没有发出。")
-                self._by_controller.pop(view, None)
-                self._by_controller[controller] = conv
-                conv.controller = controller
                 conv.disk = conv.agent_disk = None
                 conv.turn_window.reset()
                 conv.agent_window.reset()
                 self._handle_event(controller, "state")
                 self._flush(conv)
-            finally:
-                self._restoring.discard(key)
 
     async def _prepare_history(self, conv):
         view = conv.controller
@@ -2684,16 +2681,16 @@ class AppCore:
             ):
                 await asyncio.to_thread(self._view_store(row).prepare_session, row)
             disk = await self._browse_disk(row, conv.project)
-            if self._by_cid.get(conv.cid) is not conv:
+            if not self.sessions.owns(conv):
                 return {"ok": False}
             if not disk and not native:
                 await self._import_browse_snapshot(conv, row)
-                if self._by_cid.get(conv.cid) is not conv:
+                if not self.sessions.owns(conv):
                     return {"ok": False}
                 disk = await self._browse_disk(row, conv.project)
             if not disk:
                 raise AppError("无法建立分页索引。未改动原存档，也没有发送消息。")
-            if self._by_cid.get(conv.cid) is not conv:
+            if not self.sessions.owns(conv):
                 return {"ok": False}
             self._set_browse_disk(conv, disk)
             self._flush(conv)
@@ -2732,26 +2729,26 @@ class AppCore:
             if self.offline or any(c.session_id == view.session_id for c in engine.controllers):
                 raise AppError("原会话离线或正在使用，未导入记录。")
             key = view.engine, view.session_id
-            if key in self._restoring:
-                raise AppError("会话正在恢复，请稍后再试。")
-            self._restoring.add(key)
-            controller = None
-            try:
-                controller = await engine.open_saved(
-                    view.project, view.session_id, title=view.title, modified=view.active_at
-                )
-                if controller.state is not SessionState.READY:
-                    raise AppError(controller.last_error or "原引擎未能提供会话记录。")
-                if prefix:
-                    prepend_history(controller.transcript, prefix["turns"], row)
-                turns = [turn_json(t, self._thumb) for t in controller.transcript.turns]
-            finally:
+            with self.sessions.restore(*key) as reserved:
+                if not reserved:
+                    raise AppError("会话正在恢复，请稍后再试。")
+                controller = None
                 try:
-                    if controller is not None:
-                        await controller.close()
+                    controller = await engine.open_saved(
+                        view.project, view.session_id, title=view.title, modified=view.active_at
+                    )
+                    if self.sessions.for_handle(controller) is not None:
+                        raise AppError("原会话正在使用，未导入记录。")
+                    if controller.state is not SessionState.READY:
+                        raise AppError(controller.last_error or "原引擎未能提供会话记录。")
+                    if prefix:
+                        prepend_history(controller.transcript, prefix["turns"], row)
+                    turns = [turn_json(t, self._thumb) for t in controller.transcript.turns]
                 finally:
-                    self._restoring.discard(key)
-        if self._by_cid.get(conv.cid) is conv:
+                    if controller is not None and self.sessions.for_handle(controller) is None:
+                        self.switcher.forget(controller)
+                        await controller.close()
+        if self.sessions.owns(conv):
             data = {
                 "project": conv.project,
                 "title": view.title,
@@ -2790,7 +2787,7 @@ class AppCore:
         return UsageLedger(counted, {} if counted is None else {"self": counted})
 
     def _conversation(self, cid: str) -> Conversation:
-        conv = self._by_cid.get(cid)
+        conv = self.sessions.get(cid)
         if conv is None:
             raise AppError("这个会话已经关闭。")
         return conv
@@ -2803,7 +2800,6 @@ class AppCore:
         if conv.queue:  # closed by the user: they are not lost without a word
             self.say(f"已关闭会话，{len(conv.queue)} 条排队的消息没有发出。")
             conv.queue.clear()
-        self.switcher.forget(controller)
         self._remove(conv)
         self.sidebar.schedule(conv.project, reload=True)
         self._spawn(controller.close(), quiet=True)
@@ -2815,7 +2811,7 @@ class AppCore:
         """``(sidebar row id, open conversation)`` of what the page names: an open conversation's id, or a saved row's."""
         if not isinstance(ident, str) or not ident:
             raise AppError("找不到这个会话。")
-        conv = self._by_cid.get(ident)
+        conv = self.sessions.get(ident)
         if conv is not None:
             return self._row_of(conv), conv
         ident = self._resolve_row(ident)
@@ -2893,7 +2889,7 @@ class AppCore:
                     self.chatgpt.sessions.prepare_pages, bound[0], conv.project
                 ):
                     raise AppError("无法建立专家记录的本地索引，原记录未改动。")
-                if self._by_cid.get(cid) is conv and conv.watching == agent_id:
+                if self.sessions.get(cid) is conv and conv.watching == agent_id:
                     await self._m_agents_watch({"id": cid, "agentId": agent_id})
             return
         if isinstance(conv.controller, BrowseSession):
@@ -3076,7 +3072,7 @@ class AppCore:
         else:
 
             def send() -> None:
-                if conv.goal is not goal or conv.cid not in self._by_cid:
+                if conv.goal is not goal or not self.sessions.owns(conv):
                     return
                 if controller.send_prompt(outcome.prompt):
                     self._checkpoint_goal(conv, goal)
@@ -3130,7 +3126,7 @@ class AppCore:
         def unnamed() -> bool:
             return (
                 not self._shutting_down
-                and self._by_cid.get(conv.cid) is conv
+                and self.sessions.owns(conv)
                 and conv.controller is controller
                 and row not in self.settings.session_titles
                 and session_title.is_default(self._title_of(conv))
@@ -3140,17 +3136,21 @@ class AppCore:
             controller.prepare_fusion_title(question, unnamed)
 
     def _discard_draft_title(self, conv: Conversation) -> None:
-        if not conv.in_history and conv.draft_title:
-            if conv.engine == OWN_ENGINE and conv.controller.saved.title == conv.draft_title:
+        if not conv.in_history and conv.first_title.draft:
+            if conv.engine == OWN_ENGINE and conv.controller.saved.title == conv.first_title.draft:
                 conv.controller.saved.title = ""
-            conv.draft_title = ""
+            conv.first_title.draft = ""
             self.sidebar.schedule(
                 conv.project
             )  # its row leaves again with the title it only borrowed
 
     def _needs_first_title(self, conv: Conversation) -> bool:
         # Factory's title is provided by the native conversation, never by another account.
-        return not conv.in_history and conv.engine in (OWN_ENGINE, "devin") and not conv.draft_title
+        return (
+            not conv.in_history
+            and conv.engine in (OWN_ENGINE, "devin")
+            and not conv.first_title.draft
+        )
 
     async def _prepare_first_title(
         self, conv: Conversation, text: str, *, current: Callable[[], bool] = lambda: True
@@ -3168,7 +3168,7 @@ class AppCore:
             return (
                 not self._shutting_down
                 and current()
-                and self._by_cid.get(conv.cid) is conv
+                and self.sessions.owns(conv)
                 and conv.controller is controller
                 and controller.state is SessionState.READY
                 and controller.model == model
@@ -3176,54 +3176,40 @@ class AppCore:
                 == account
             )
 
-        question = text if text.strip() else "（仅发送附件）"
-        prompt = session_title.FIRST_SYSTEM + "\n\n" + session_title.prompt(question, first=True)
-        conv.naming = True
-        self._flush(conv)
-        try:
-            for attempt in range(1, session_title.FIRST_MAX_ATTEMPTS + 1):
-                if not allowed():
-                    break
-                reason = ""
-                try:
-                    if own:
-                        title = (
-                            await generate(
-                                controller, question, model, account, allowed, draft=True
-                            )
-                            if account is not None
-                            else None
-                        )
-                    else:
-                        answer = await devin_side.ask(
-                            self.devin, conv.project, prompt, timeout=session_title.FIRST_TIMEOUT
-                        )
-                        title = session_title.clean(answer, first=True)
-                except ChatGPTError as error:
-                    title = None
-                    reason = " " + chatgpt_error_text(error)
-                if not allowed():
-                    break
-                if title:
-                    conv.draft_title = title
-                    if own:
-                        controller.saved.title = title  # Carry it in the first dispatch checkpoint, not in a draft archive.
-                    self._flush(conv)  # Publish the title before dispatching the first main prompt.
-                    self.sidebar.publish()  # The named draft is a sidebar row at once, not after the reply.
-                    return
-                if attempt == session_title.FIRST_MAX_ATTEMPTS:
-                    raise AppError(
-                        f"自动命名尝试 {attempt} 次后仍未成功，首条消息没有发出。{reason}"
+        async def ask(question: str) -> str | None:
+            try:
+                if own:
+                    return (
+                        await generate(controller, question, model, account, allowed, draft=True)
+                        if account is not None
+                        else None
                     )
-                await asyncio.sleep(0.2)
-            raise AppError("会话已变化，首条消息没有发出。")
-        finally:
-            conv.naming = False
+                prompt = (
+                    session_title.FIRST_SYSTEM + "\n\n" + session_title.prompt(question, first=True)
+                )
+                return await devin_side.ask(
+                    self.devin, conv.project, prompt, timeout=session_title.FIRST_TIMEOUT
+                )
+            except ChatGPTError as error:
+                raise session_title.AttemptFailed(chatgpt_error_text(error)) from error
+
+        try:
+            title = await conv.first_title.prepare(
+                text, ask, current=allowed, started=lambda: self._flush(conv)
+            )
+        except session_title.TitleRefused as error:
+            raise AppError(str(error)) from error
+        if own:
+            controller.saved.title = (
+                title  # Persist with the first main dispatch, not in a draft archive.
+            )
+        self._flush(conv)
+        self.sidebar.publish()
 
     def _remember_auto_title(self, conv: Conversation, row: str, title: str) -> None:
         self.settings.session_auto_titles[row] = title
         self._save()
-        if conv.cid in self._by_cid:
+        if self.sessions.owns(conv):
             conv.dirty = True
             self._mark_cache_dirty(conv)
             self._schedule_flush()
@@ -3231,7 +3217,7 @@ class AppCore:
 
     async def _m_session_send(self, params: dict[str, Any]) -> dict[str, Any]:
         conv = self._conversation(params["id"])
-        if conv.naming:
+        if conv.first_title.running:
             raise AppError("正在生成会话名称，首条消息还没有发出。")
         if conv.switching or conv.switch_task is not None:
             raise AppError("模型正在切换，稍后再发送。")
@@ -3241,9 +3227,10 @@ class AppCore:
         confirmed = params.get("confirmOver")
         if confirmed is not None and not isinstance(confirmed, bool):
             raise AppError("确认标记不合法。")
-        # no list: every draft; an empty list: none of them (the page says which cards it shows)
-        wanted = {a.id for a in conv.drafts} if ids is None else set(ids)
-        attachments = [a for a in conv.drafts if a.id in wanted]
+        try:
+            message = SubmittedInput.select(str(params.get("text", "")), conv.drafts, ids)
+        except InvalidInput as error:
+            raise AppError(str(error)) from error
         controller = conv.controller
         carried = self._carried_attachments(conv)
         fusion = getattr(controller, "_fusion", None)
@@ -3254,16 +3241,14 @@ class AppCore:
         if not changing or (
             controller.state is SessionState.RUNNING and params.get("how") == "steer"
         ):
-            problem = controller.attachment_problem(carried + tuple(attachments))
+            problem = controller.attachment_problem(carried + message.attachments)
             if problem:
                 raise AppError(problem)
-        # More than a message usually holds (the picked ones from an engine change count, they go with this message)
-        # is the user's call: they are told by how much and asked once, nothing is refused or dropped. Only past the
-        # safety ceiling (a slip, not a choice) is it refused.
-        held = overage([*carried, *attachments])
-        if held.beyond_ceiling:
-            raise AppError(too_many(held))
-        if held.over and not confirmed:
+        try:
+            held = message.confirm_size(carried, confirmed=bool(confirmed))
+        except InvalidInput as error:
+            raise AppError(str(error)) from error
+        if held is not None:
             return {
                 "ok": False,
                 "over": {
@@ -3274,12 +3259,9 @@ class AppCore:
                     "text": held.describe(),
                 },
             }
-        draft = str(params.get("text", ""))
-        text = draft.strip()
         how = params.get("how")
         if how is not None and how not in FOLLOW_UPS:
             raise AppError("发送方式不合法。")
-        state = controller.state
         plan = getattr(getattr(controller, "saved", None), "plan", {})
         if (
             isinstance(plan, dict)
@@ -3290,76 +3272,58 @@ class AppCore:
                 "计划仍待确认；请切回 Plan 并明确执行或修改，切换模式和普通回复不会批准计划。"
             )
 
-        def taken() -> None:
-            conv.drafts = [a for a in conv.drafts if a.id not in wanted]
-
-        if state is SessionState.RUNNING and how == "steer" and (text or attachments):
-            # Said to the turn that is running, now: the engine takes it in at the next step of that turn.
-            steer = getattr(controller, "steer", None)
-            outcome = await steer(text, tuple(attachments)) if steer is not None else None
-            if outcome is not None and outcome.ok:
-                taken()
-                conv.dirty = True
-                self._schedule_flush()
-                return {"ok": True, "steered": True}
-            if outcome is not None and outcome.over:
-                state = (
-                    controller.state
-                )  # the turn ended while it was on its way: an ordinary message now
-            else:
-                self.say(
-                    f"没能引导本轮：{outcome.message if outcome else '这个会话不支持'}。已改为排队，本轮结束后发出。"
-                )
-        if (
-            state is SessionState.OPENING
-            or state is SessionState.RUNNING
-            or (conv.queue and state is SessionState.READY)
-        ):
-            # Typed while the session connects, or a turn runs (or ahead of messages that are still waiting): kept,
-            # shown, and sent by itself in its turn, one message at a time.
-            if not text and not attachments:
-                raise AppError("现在不能发送：没有内容。")
-            conv.queue.append(
-                QueuedMessage(f"q{next(self._queue_ids)}", text, tuple(attachments), raw_text=draft)
+        try:
+            decision = await conv.queue.submit(
+                message,
+                state=lambda: controller.state,
+                prefer_steer=how == "steer",
+                steer=getattr(controller, "steer", None),
+                current=lambda: self.sessions.for_handle(controller) is conv,
             )
-            taken()
+        except DeliveryRejected as error:
+            raise AppError(str(error)) from error
+        if decision.route != "dispatch":
+            conv.drafts = message.remaining(conv.drafts)
             conv.dirty = True
             self._schedule_flush()
-            if state is SessionState.OPENING:
-                if conv.queue_task is None or conv.queue_task.done():
-                    conv.queue_task = self._spawn(self._send_when_ready(conv), quiet=True)
-            elif state is SessionState.READY:
-                self._pump(conv)
-            return {"ok": True, "queued": True}
-        if not text and not attachments:
-            raise AppError("现在不能发送：没有内容。")
-        if state is not SessionState.READY or not (changing or self._needs_first_title(conv)):
-            await self._send_ready(conv, text, attachments, wanted)
+            if decision.notice:
+                self.say(decision.notice)
+            if decision.route == "queued":
+                if controller.state is SessionState.OPENING:
+                    conv.queue.wait_once(
+                        lambda: self._spawn(self._send_when_ready(conv), quiet=True)
+                    )
+                elif controller.state is SessionState.READY:
+                    self._pump(conv)
+            return {"ok": True, decision.route: True}
+        if controller.state is not SessionState.READY or not (
+            changing or self._needs_first_title(conv)
+        ):
+            await self._send_ready(conv, message)
             return {"ok": True}
 
         # Publish the submitted message during handoff or naming, without adding a real turn. Keep the attachments
         # reserved in drafts until the destination accepts them (also used when checking the cross-engine carry limits).
-        conv.preparing = QueuedMessage(f"q{next(self._queue_ids)}", draft, tuple(attachments))
+        prepared = conv.queue.prepare(message.raw, message.attachments)
         conv.switch_task = asyncio.current_task()
         try:
             self._flush(conv)
-            await self._send_ready(conv, text, attachments, wanted)
+            await self._send_ready(conv, message)
         except (Exception, asyncio.CancelledError) as error:
-            self._restore(conv, [(draft, ())])
+            self._restore(conv, [(message.raw, ())])
             if isinstance(error, asyncio.CancelledError) and not self._shutting_down:
                 # The service must reply to a cancelled handoff so the composer can unlock.
                 raise AppError("已停止发送准备；消息已放回输入框，未自动重试。") from None
             raise
         finally:
-            conv.preparing = None
+            conv.queue.finish_preparation(prepared)
             conv.switch_task = None
             conv.dirty = True
             self._schedule_flush()
         return {"ok": True, "prepared": True}
 
-    async def _send_ready(
-        self, conv: Conversation, text: str, attachments: Sequence[Attachment], wanted: set[str]
-    ) -> None:
+    async def _send_ready(self, conv: Conversation, message: SubmittedInput) -> None:
+        text, attachments = message.text, message.attachments
         if conv.pending_model is not None:
             await self._apply_pending_model(conv)
         await self._refresh_fusion_settings(conv)
@@ -3374,8 +3338,13 @@ class AppCore:
         if controller.state is not SessionState.READY:
             raise AppError("现在不能发送：会话没有就绪。")
         await self._prepare_first_title(
-            conv, conv.preparing.text if conv.preparing is not None else text
+            conv, conv.queue.preparing.text if conv.queue.preparing is not None else text
         )
+        if (
+            self.sessions.for_handle(controller) is not conv
+            or controller.state is not SessionState.READY
+        ):
+            raise AppError("会话已关闭或更换，消息没有发出。")
         pending = conv.pending_model
         if pending is not None:
             self._set_pending_model(
@@ -3396,7 +3365,7 @@ class AppCore:
         if getattr(controller, "fusion_resume_waiting", False):
             return  # The local choice/authorization card is not a model turn or an inflight message.
         self._start_title(conv, text)
-        conv.drafts = [a for a in conv.drafts if a.id not in wanted]
+        conv.drafts = message.remaining(conv.drafts)
         if (
             attachments
             or not conv.in_history
@@ -3521,7 +3490,7 @@ class AppCore:
             or not isinstance(unknown, bool)
         ):
             raise AppError("会话未就绪，暂时不能调整 Fusion 预算。")
-        if conv.naming or conv.controller.fusion_title_running:
+        if conv.first_title.running or conv.controller.fusion_title_running:
             raise AppError("正在记录会话标题的用量，请稍后再调整预算。")
         try:
             fusion.update_budget(
@@ -3563,7 +3532,7 @@ class AppCore:
             if (
                 state is not SessionState.OPENING
                 or loop.time() > end
-                or conv.cid not in self._by_cid
+                or not self.sessions.owns(conv)
             ):
                 return False
             await asyncio.sleep(0.05)
@@ -3708,7 +3677,7 @@ class AppCore:
                     page = await asyncio.to_thread(reader, sid) if reader else None
                     if (
                         conv.agent_read is not ticket
-                        or self._by_cid.get(conv.cid) is not conv
+                        or not self.sessions.owns(conv)
                         or self._archived_binding(conv, agent_id) != bound
                     ):
                         return {"ok": False}
@@ -3788,16 +3757,9 @@ class AppCore:
         conv.dirty = True
         self._schedule_flush()
 
-    @staticmethod
-    def _take_queue(conv: Conversation) -> list[tuple[str, Sequence[Attachment]]]:
-        items = conv.queue.drain()
-        if conv.queue_task is not None and conv.queue_task is not asyncio.current_task():
-            conv.queue_task.cancel()
-        return items
-
     def _unqueue_all(self, conv: Conversation, notice: str = "") -> None:
         """The queued messages go back into the composer (withdrawn, or the session never got ready / could not go on)."""
-        if items := self._take_queue(conv):
+        if items := conv.queue.drain():
             self._restore(conv, items, notice)
 
     def _return_steers(self, conv: Conversation) -> None:
@@ -3816,8 +3778,9 @@ class AppCore:
             conv.switch_task is not None
             or conv.switching
             or not conv.queue
+            or conv.queue.claiming
             or controller.state is not SessionState.READY
-            or conv.cid not in self._by_cid
+            or not self.sessions.owns(conv)
         ):
             return
         if failed := self._failed_queue_turn(conv):
@@ -3909,7 +3872,7 @@ class AppCore:
 
     def _follow_queue(self, conv: Conversation) -> None:
         """The state of the conversation changed with messages waiting (or a turn that has just ended)."""
-        if conv.cid not in self._by_cid or conv.switching or conv.switch_task is not None:
+        if not self.sessions.owns(conv) or conv.switching or conv.switch_task is not None:
             return
         controller = conv.controller
         state = controller.state
@@ -3943,9 +3906,9 @@ class AppCore:
         that), or come back when it never gets ready."""
         controller = conv.controller
         ready = await self._until_ready(conv, QUEUE_SECONDS)
-        if not conv.queue or conv.cid not in self._by_cid:
+        if not conv.queue or self.sessions.for_handle(controller) is not conv:
             return
-        if ready and conv.controller is controller:
+        if ready:
             self._pump(conv)
             return
         self._unqueue_all(conv, "没有连上：消息已放回输入框，可以重试。")
@@ -3961,12 +3924,9 @@ class AppCore:
         if wanted is None:
             self._unqueue_all(conv)
             return {"ok": True}
-        taken = conv.queue.find(wanted)
+        taken = conv.queue.withdraw(wanted)
         if taken is None:
             return {"ok": False}
-        conv.queue.take(taken)
-        if not conv.queue and conv.queue_task is not None:
-            conv.queue_task.cancel()
         self._restore(conv, [(taken.text, taken.attachments)])
         return {"ok": True}
 
@@ -3999,38 +3959,52 @@ class AppCore:
         controller = conv.controller
         state = controller.state
         if state is SessionState.RUNNING:
-            steer = getattr(controller, "steer", None)
-            # Take it before the await so the queue pump cannot send the same message a second time.
-            index = conv.queue.take(item)
-            if index is None:
+
+            def current() -> bool:
+                return self.sessions.owns(conv) and conv.controller is controller
+
+            try:
+                delivery = await conv.queue.steer(
+                    wanted, getattr(controller, "steer", None), current=current
+                )
+            except asyncio.CancelledError:
+                if self.sessions.owns(conv):
+                    self._restore(
+                        conv,
+                        [(item.text, item.attachments)],
+                        "引导已中断，投递状态不明；请先核对记录，未自动重发。",
+                    )
+                raise
+            finally:
+                # READY can arrive before the steer receipt. Resume only after its queue claim settles.
+                if conv.queue and current() and controller.state is SessionState.READY:
+                    asyncio.get_running_loop().call_soon(self._pump, conv)
+            if not self.sessions.owns(conv) or delivery.status == "missing":
                 return {"ok": False}
-            outcome = await steer(item.text, item.attachments) if steer is not None else None
-            if self._by_cid.get(conv.cid) is not conv:
-                return {"ok": False}
-            if outcome is not None and outcome.ok:
-                conv.dirty = True
-                self._schedule_flush()
-                return {"ok": True, "steered": True}
-            if outcome is not None and outcome.over:
-                conv.queue.restore(item, position=0)  # The turn ended on the way; this goes next.
-                self._pump(conv)
-                conv.dirty = True
-                self._schedule_flush()
-                return {"ok": True}
-            conv.queue.restore(item, position=index)
-            self.say(
-                f"没能引导本轮：{outcome.message if outcome else '这个会话不支持'}。这条还在排队，本轮结束后发出。"
-            )
-            if (
-                controller.state is SessionState.READY
-            ):  # (the turn ended meanwhile: nothing else would send it)
-                self._pump(conv)
             conv.dirty = True
             self._schedule_flush()
+            if delivery.status == "accepted":
+                return {"ok": True, "steered": True}
+            if delivery.status == "busy":
+                self.say("另一条引导正在投递，这条仍在排队。")
+                return {"ok": False}
+            if delivery.status == "withdrawn":
+                self._restore(conv, [(item.text, item.attachments)])
+                return {"ok": False}
+            if delivery.status in ("unknown", "detached"):
+                notice = (
+                    "引导投递状态不明，请先核对记录；内容已放回输入框，未自动重发。"
+                    if delivery.status == "unknown"
+                    else "会话绑定已改变，引导未被采纳；内容已放回输入框。"
+                )
+                self._restore(conv, [(item.text, item.attachments)], notice)
+                return {"ok": False}
+            if delivery.status == "first":
+                return {"ok": True}
+            self.say(f"没能引导本轮：{delivery.reason}。这条还在排队，本轮结束后发出。")
             return {"ok": False}
         if state is SessionState.READY:
-            conv.queue.take(item)
-            conv.queue.restore(item, position=0)
+            conv.queue.prioritize(wanted)
             self._pump(conv)
             return {"ok": True}
         self.say("会话还没连上：连上之后这条会自动发出。")
@@ -4117,7 +4091,7 @@ class AppCore:
     async def _m_attachments_full(self, params: dict[str, Any]) -> dict[str, Any]:
         wanted = params["attachmentId"]
         for conv in (
-            [self._by_cid[params["id"]]] if params.get("id") in self._by_cid else []
+            [self.sessions[params["id"]]] if params.get("id") in self.sessions else []
         ) or self.order:
             found = next(
                 (a for a in conv.drafts if a.id == wanted), None
@@ -4860,7 +4834,7 @@ class AppCore:
                 archive_sid = await archive_sid_of(self.storage.meter.root, old)
             except Exception as error:
                 raise AppError(f"没有切换成功：{error_text(error)}") from error
-            if self._by_cid.get(conv.cid) is not conv or conv.controller is not old:
+            if not self.sessions.owns(conv) or conv.controller is not old:
                 raise AppError("会话已关闭或更换，未切换模型。")
             summary = await self._compact_model_switch(conv, page_model)
         finally:
@@ -4974,13 +4948,19 @@ class AppCore:
             return history
 
         def publish(candidate: Any, ledger: UsageLedger) -> None:
-            transcript.adopt_binding_draft(candidate.transcript, candidate.model)
+            if not self.sessions.bind(
+                conv,
+                old,
+                candidate,
+                prepare=lambda: transcript.adopt_binding_draft(
+                    candidate.transcript, candidate.model
+                ),
+            ):
+                raise SwitchError("会话绑定已改变，不能接管另一个会话。")
             candidate.transcript, candidate.active_at = transcript, old.active_at
-            self._by_controller.pop(old, None)
             conv.watching = None
             conv.requested = dict(settings)
-            conv.ledger, conv.controller = ledger, candidate
-            self._by_controller[candidate] = conv
+            conv.ledger = ledger
 
         conv.switching = True
         try:
@@ -4988,7 +4968,7 @@ class AppCore:
                 old,
                 conv.ledger,
                 transfer,
-                current=lambda: conv.controller if self._by_cid.get(conv.cid) is conv else None,
+                current=lambda: conv.controller if self.sessions.owns(conv) else None,
                 open_target=open_target,
                 configure=configure,
                 window_of=lambda candidate: self._window_of(candidate, page_model),

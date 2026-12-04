@@ -22,7 +22,7 @@ def serve():
         return
     from desktop.core import factory_guard
     from desktop.core.fusion.acp_server import SERVER
-    from desktop.core.session_title import FIRST_SYSTEM, SYSTEM
+    from core.session.title import FIRST_SYSTEM, SYSTEM
 
     root = Path(sys.argv[0]).parent
     factory_guard._SYSTEM_POLICY = (

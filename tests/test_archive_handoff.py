@@ -57,11 +57,11 @@ async def new_session(core, events, project) -> str:
 
 
 async def say_and_wait(core, events, cid: str, text: str) -> None:
-    turns = len(core._by_cid[cid].controller.transcript.turns)
+    turns = len(core.sessions[cid].controller.transcript.turns)
     await core.call("session.send", {"id": cid, "text": text})
     await until(
-        lambda: len(core._by_cid[cid].controller.transcript.turns) == turns + 1
-        and core._by_cid[cid].controller.state is SessionState.READY,
+        lambda: len(core.sessions[cid].controller.transcript.turns) == turns + 1
+        and core.sessions[cid].controller.state is SessionState.READY,
         timeout=10,
     )
 
@@ -82,7 +82,7 @@ def test_a_switch_to_native_devin_and_back_keeps_one_logical_archive(tmp_path):
         cid = await new_session(core, events, tmp_path / "proj")
         await say_and_wait(core, events, cid, "hello")
 
-        conv = core._by_cid[cid]
+        conv = core.sessions[cid]
         gpt_first = conv.controller
         sid = gpt_first.saved.origin[ARCHIVE_ORIGIN]
         assert (
@@ -164,7 +164,7 @@ def test_closing_during_native_archive_lookup_cannot_open_a_replacement(
         monkeypatch.setattr(archive_index, "resolve_local", lookup)
         try:
             cid = await new_session(core, events, tmp_path / "proj")
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             await core._switch_engine(conv, "devin:swe-2-high")
             assert conv.controller.engine == "devin" and not conv.controller._archive_sid
             existing = {id(ctl) for ctl in engine.controllers}
@@ -176,7 +176,7 @@ def test_closing_during_native_archive_lookup_cannot_open_a_replacement(
                 release.set()
             with pytest.raises(AppError, match="未切换模型"):
                 await switch
-            assert cid not in core._by_cid
+            assert cid not in core.sessions
             assert {id(ctl) for ctl in engine.controllers} <= existing
         finally:
             await core.shutdown()
@@ -199,7 +199,7 @@ def test_a_failed_switch_checkpoint_never_enters_the_archive(tmp_path):
         cid = await new_session(core, events, tmp_path / "proj")
         await say_and_wait(core, events, cid, "hello")
 
-        conv = core._by_cid[cid]
+        conv = core.sessions[cid]
         gpt_first = conv.controller
         sid = gpt_first.saved.origin[ARCHIVE_ORIGIN]
 

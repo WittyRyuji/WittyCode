@@ -79,7 +79,7 @@ def test_goal_never_accepts_a_marker_from_an_abnormal_turn(tmp_path, ending):
                 answer = cut("GOAL: DONE", reason=ending)
             plan.script(answer)
             assert (await core.call("session.goal", {"id": cid, "text": "Verify demo"}))["ok"]
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             await until(lambda: conv.goal is None)
             assert conv.controller.saved.goal["rounds"] == 1
             assert conv.controller.saved.turns[-1].status in ("limit", "incomplete")
@@ -101,7 +101,7 @@ def test_content_filter_does_not_restart_the_goal(tmp_path):
             cid = await new(core, events, tmp_path)
             plan.script(cut("Filtered.", reason="content_filter"))
             await core.call("session.goal", {"id": cid, "text": "Verify demo"})
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             await until(lambda: conv.goal is None)
             assert len(plan.requests) == 1 and conv.controller.saved.goal
         finally:
@@ -123,7 +123,7 @@ def test_goal_and_running_input_are_saved_before_the_first_answer(tmp_path):
                 ]
             )
             await core.call("session.goal", {"id": cid, "text": "Verify demo"})
-            ctl = core._by_cid[cid].controller
+            ctl = core.sessions[cid].controller
             await until(lambda: len(plan.requests) == 1)
             saved = engine.sessions.load(ctl.session_id)
             assert saved.goal["text"] == "Verify demo"

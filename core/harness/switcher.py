@@ -80,10 +80,11 @@ class _Opening:
 class BackendSwitcher:
     """Own uncommitted opens and suppress late events until their handles are released."""
 
-    def __init__(self, close: Callable[[Any], None]) -> None:
+    def __init__(self, close: Callable[[Any], None], *, bound: Callable[[Any], bool]) -> None:
         self._opening: dict[Transcript, _Opening] = {}
         self._retired: WeakSet[Any] = WeakSet()
         self._close = close
+        self._bound = bound
 
     def retired(self, handle: Any) -> bool:
         return handle in self._retired
@@ -122,6 +123,8 @@ class BackendSwitcher:
                 raise SwitchError("会话已关闭或更换，未切换模型。")
 
         def require_ready(candidate: Any) -> None:
+            if self._bound(candidate):
+                raise SwitchError("目标控制器已属于另一个会话。")
             if candidate.transcript is not draft:
                 raise SwitchError("新绑定没有使用本次切换的会话记录。")
             if candidate.state is not SessionState.READY:
@@ -154,7 +157,7 @@ class BackendSwitcher:
                 adopt_archive(archive_meter, sid, candidate)
             publish(candidate, next_ledger)
         except BaseException:
-            if opening.candidate is not None:
+            if opening.candidate is not None and not self._bound(opening.candidate):
                 self._release(opening.candidate)
             raise
         finally:

@@ -96,7 +96,7 @@ async def running_turn(tmp_path, **options):
     await core.call("session.send", {"id": cid, "text": "first"})
     await until(
         lambda: len(plan.requests) == 1
-        and core._by_cid[cid].controller.state is SessionState.RUNNING
+        and core.sessions[cid].controller.state is SessionState.RUNNING
     )
     return core, turns, events, cid
 
@@ -146,12 +146,80 @@ def test_messages_typed_while_a_turn_runs_wait_in_line_and_each_goes_out_as_its_
         await until(lambda: turns.prompts == ["first", "second", "third"])
         await until(lambda: queued_texts(events, cid) == [])
         turns.end()
-        await until(lambda: core._by_cid[cid].controller.state is SessionState.READY)
-        transcript_turns = core._by_cid[cid].controller.transcript.turns
+        await until(lambda: core.sessions[cid].controller.state is SessionState.READY)
+        transcript_turns = core.sessions[cid].controller.transcript.turns
         assert [t.blocks[0].text for t in transcript_turns] == ["first", "second", "third"], (
             "three turns, in the order they were typed"
         )
         await stop_all(core, turns)
+
+    run(scenario())
+
+
+def test_lost_steer_receipt_restores_the_text_for_review_without_a_second_delivery(tmp_path):
+    async def scenario():
+        core, turns, events, cid = await running_turn(tmp_path)
+        attempts = []
+
+        async def lost_reply(text, attachments):
+            attempts.append(text)
+            raise ConnectionError("after delivery")
+
+        try:
+            await core.call("session.send", {"id": cid, "text": "review this"})
+            await until(lambda: queued_texts(events, cid) == ["review this"])
+            core.sessions[cid].controller.steer = lost_reply
+            assert await core.call(
+                "session.sendQueued", {"id": cid, "queueId": queue_ids(events, cid)[0]}
+            ) == {"ok": False}
+            assert (
+                events.last("restore")["text"] == "review this"
+                and "未自动重发" in events.last("notice")["text"]
+            )
+            turns.end()
+            await until(lambda: core.sessions[cid].controller.state is SessionState.READY)
+            assert (
+                not core.sessions[cid].queue
+                and turns.prompts == ["first"]
+                and attempts == ["review this"]
+            )
+        finally:
+            await stop_all(core, turns)
+
+    run(scenario())
+
+
+def test_ready_during_queued_steer_waits_for_its_receipt_before_dispatching(tmp_path):
+    async def scenario():
+        core, turns, events, cid = await running_turn(tmp_path)
+        controller = core.sessions[cid].controller
+        started, reply = asyncio.Event(), asyncio.Event()
+
+        async def already_over(text, attachments):
+            started.set()
+            await reply.wait()
+            return SteerOutcome(False, over=True)
+
+        try:
+            for text in ("waiting", "selected"):
+                await core.call("session.send", {"id": cid, "text": text})
+            await until(lambda: queued_texts(events, cid) == ["waiting", "selected"])
+            controller.steer = already_over
+            send = asyncio.create_task(
+                core.call("session.sendQueued", {"id": cid, "queueId": queue_ids(events, cid)[1]})
+            )
+            await started.wait()
+            turns.end()
+            await until(lambda: controller.state is SessionState.READY)
+            assert turns.prompts == ["first"]
+            reply.set()
+            assert await send == {"ok": True}
+            await until(lambda: turns.prompts == ["first", "selected"])
+            turns.end()
+            await until(lambda: turns.prompts == ["first", "selected", "waiting"])
+        finally:
+            reply.set()
+            await stop_all(core, turns)
 
     run(scenario())
 
@@ -189,7 +257,7 @@ def test_a_failed_turn_does_not_send_what_was_queued_it_comes_back_to_the_compos
     async def scenario():
         core, plan, events, _, _ = await ready_core(tmp_path)
         cid = await new_session(core, events, tmp_path / "proj")
-        conv = core._by_cid[cid]
+        conv = core.sessions[cid]
         try:
             if delivery == "has_history":
                 plan.script(say("Setup answer."))
@@ -331,7 +399,7 @@ def test_without_a_queue_id_unqueue_takes_all_of_them_back(tmp_path):
         assert await core.call("session.unqueue", {"id": cid}) == {"ok": False}
         await until(lambda: queued_texts(events, cid) == [])
         turns.end()
-        await until(lambda: core._by_cid[cid].controller.state is SessionState.READY)
+        await until(lambda: core.sessions[cid].controller.state is SessionState.READY)
         assert turns.prompts == ["first"]
         await stop_all(core, turns)
 
@@ -350,12 +418,12 @@ def test_a_queued_message_keeps_its_attachments_and_gets_them_back_when_withdraw
         await until(lambda: queued_texts(events, cid) == ["see this"])
         (queued,) = sessions_of(events)[cid]["queued"]
         assert [a["name"] for a in queued["attachments"]] == ["shot.png"]
-        assert core._by_cid[cid].drafts == [], (
+        assert core.sessions[cid].drafts == [], (
             "the composer is empty: the picture is in the message"
         )
         await core.call("session.unqueue", {"id": cid, "queueId": queued["id"]})
         assert [a["name"] for a in events.last("restore")["attachments"]] == ["shot.png"]
-        assert len(core._by_cid[cid].drafts) == 1
+        assert len(core.sessions[cid].drafts) == 1
         await stop_all(core, turns)
 
     run(scenario())
@@ -397,7 +465,7 @@ def test_what_is_waiting_when_a_session_closes_is_told_not_lost(tmp_path):
     async def scenario():
         core, turns, events, cid = await running_turn(tmp_path)
         await core.call("session.send", {"id": cid, "text": "second"})
-        conv = core._by_cid[cid]
+        conv = core.sessions[cid]
         conv.queue.append(type(conv.queue[0])("q9", "also", ()))
         conv.controller.state = SessionState.CLOSED
         events.clear()
@@ -436,8 +504,8 @@ def test_a_steer_is_given_to_the_running_turn_and_shown_where_it_was_said(tmp_pa
             )
         )
         turns.end()
-        await until(lambda: core._by_cid[cid].controller.state is SessionState.READY)
-        assert len(core._by_cid[cid].controller.transcript.turns) == 1, (
+        await until(lambda: core.sessions[cid].controller.state is SessionState.READY)
+        assert len(core.sessions[cid].controller.transcript.turns) == 1, (
             "a steer does not start a turn"
         )
         await stop_all(core, turns)
@@ -448,7 +516,7 @@ def test_a_steer_is_given_to_the_running_turn_and_shown_where_it_was_said(tmp_pa
 def test_a_steer_the_turn_refuses_is_queued_instead_and_the_user_is_told(tmp_path):
     async def scenario():
         core, turns, events, cid = await running_turn(tmp_path)
-        core._by_cid[cid].controller.steer = refused()
+        core.sessions[cid].controller.steer = refused()
         events.clear()
         result = await core.call("session.send", {"id": cid, "text": "please", "how": "steer"})
         assert result == {"ok": True, "queued": True}
@@ -467,11 +535,11 @@ def test_how_is_ignored_when_no_turn_is_running(tmp_path):
         assert (await core.call("session.send", {"id": cid, "text": "hello", "how": "steer"}))["ok"]
         await until(
             lambda: len(plan.requests) == 1
-            and core._by_cid[cid].controller.state is SessionState.READY
+            and core.sessions[cid].controller.state is SessionState.READY
         )
         assert (
             user_text(plan.requests[0]) == "hello"
-            and len(core._by_cid[cid].controller.transcript.turns) == 1
+            and len(core.sessions[cid].controller.transcript.turns) == 1
         )
         await core.shutdown()
 
@@ -484,7 +552,7 @@ def test_how_must_be_one_of_the_two(tmp_path):
         for bad in ("now", 3, ["steer"], ""):
             with pytest.raises(AppError, match="发送方式不合法"):
                 await core.call("session.send", {"id": cid, "text": "x", "how": bad})
-        assert queued_texts(events, cid) == [] and not core._by_cid[cid].controller._steers
+        assert queued_texts(events, cid) == [] and not core.sessions[cid].controller._steers
         await stop_all(core, turns)
 
     run(scenario())
@@ -493,7 +561,7 @@ def test_how_must_be_one_of_the_two(tmp_path):
 def test_a_steer_for_a_turn_that_has_just_ended_goes_out_as_an_ordinary_message(tmp_path):
     async def scenario():
         core, turns, events, cid = await running_turn(tmp_path)
-        controller = core._by_cid[cid].controller
+        controller = core.sessions[cid].controller
 
         async def too_late(text, attachments=()):
             turns.end()  # the turn ended while the steer was on its way
@@ -551,11 +619,11 @@ def test_a_message_sent_now_as_the_turn_ends_is_the_next_message_and_not_lost(tm
         async def too_late(text, attachments=()):
             return SteerOutcome(False, over=True)
 
-        core._by_cid[
+        core.sessions[
             cid
         ].controller.steer = too_late  # (the turn ended while the message was on its way)
         assert await core.call("session.sendQueued", {"id": cid, "queueId": second}) == {"ok": True}
-        assert [m.text for m in core._by_cid[cid].queue] == ["third", "second"], (
+        assert [m.text for m in core.sessions[cid].queue] == ["third", "second"], (
             "ahead of the other one: it was asked for now"
         )
         turns.end()
@@ -572,13 +640,13 @@ def test_sending_now_a_message_the_turn_cannot_take_leaves_it_where_it_was_and_s
         await core.call("session.send", {"id": cid, "text": "third"})
         await until(lambda: queued_texts(events, cid) == ["second", "third"])
         first, second = queue_ids(events, cid)
-        core._by_cid[cid].controller.steer = refused()
+        core.sessions[cid].controller.steer = refused()
         events.clear()
         assert await core.call("session.sendQueued", {"id": cid, "queueId": first}) == {"ok": False}
         assert any(
             "没能引导本轮" in n["text"] and "还在排队" in n["text"] for n in events.of("notice")
         )
-        assert [m.id for m in core._by_cid[cid].queue] == [first, second], (
+        assert [m.id for m in core.sessions[cid].queue] == [first, second], (
             "the same place in the line"
         )
         with pytest.raises(AppError):
@@ -602,7 +670,7 @@ def test_a_message_sent_now_while_the_session_is_still_connecting_waits_and_the_
         )
         await until(lambda: bool(core.order))
         cid = core.order[0].cid
-        assert core._by_cid[cid].controller.state is SessionState.OPENING
+        assert core.sessions[cid].controller.state is SessionState.OPENING
         await core.call("session.send", {"id": cid, "text": "early"})
         await until(lambda: queued_texts(events, cid) == ["early"])
         (queued,) = queue_ids(events, cid)
@@ -611,7 +679,7 @@ def test_a_message_sent_now_while_the_session_is_still_connecting_waits_and_the_
             "ok": False
         }
         assert any("还没连上" in n["text"] for n in events.of("notice"))
-        assert [m.text for m in core._by_cid[cid].queue] == ["early"], "still waiting"
+        assert [m.text for m in core.sessions[cid].queue] == ["early"], "still waiting"
         await opening
         await until(lambda: len(harness.requests("session/prompt")) == 2, timeout=10)
         naming, main = [r["prompt"][0]["text"] for r in harness.requests("session/prompt")]
@@ -663,11 +731,11 @@ def total_of(events, cid):
 
 
 async def say_and_wait(core, events, cid, text):
-    turns = len(core._by_cid[cid].controller.transcript.turns)
+    turns = len(core.sessions[cid].controller.transcript.turns)
     await core.call("session.send", {"id": cid, "text": text})
     await until(
-        lambda: len(core._by_cid[cid].controller.transcript.turns) == turns + 1
-        and core._by_cid[cid].controller.state is SessionState.READY,
+        lambda: len(core.sessions[cid].controller.transcript.turns) == turns + 1
+        and core.sessions[cid].controller.state is SessionState.READY,
         timeout=10,
     )
 
@@ -698,7 +766,7 @@ def test_the_total_goes_on_after_the_session_is_closed_and_opened_again(tmp_path
         cid = await new_session(core, events, proj)
         await say_and_wait(core, events, cid, "hello")
         await until(lambda: (total_of(events, cid) or {}).get("input") == 1000)
-        native = core._by_cid[cid].controller.session_id
+        native = core.sessions[cid].controller.session_id
         await core.call("session.close", {"id": cid})
         await until(lambda: cache.load_session(f"cg:{native}") is not None)
         await core.shutdown()
@@ -762,7 +830,7 @@ def test_the_old_session_is_not_counted_again_in_the_moment_before_the_new_one_t
         cid = await new_session(core, events, tmp_path / "proj")
         await say_and_wait(core, events, cid, "hello")
         await until(lambda: (total_of(events, cid) or {}).get("input") == 1000)
-        conv = core._by_cid[cid]
+        conv = core.sessions[cid]
         before = conv.ledger.total
         conv.ledger.restart()
         conv.switching = True
@@ -791,7 +859,7 @@ def test_a_switch_that_fails_does_not_disturb_the_total(tmp_path):
             await core.call(
                 "session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"}
             )
-        assert core._by_cid[cid].engine == "chatgpt", "the conversation stays where it was"
+        assert core.sessions[cid].engine == "chatgpt", "the conversation stays where it was"
         await say_and_wait(core, events, cid, "again")
         await until(lambda: (total_of(events, cid) or {}).get("input") == 1200)
         assert total_of(events, cid)["output"] == 120, "counted once, not twice"

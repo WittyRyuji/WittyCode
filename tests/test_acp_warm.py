@@ -74,7 +74,7 @@ def test_failed_native_load_returns_new_message_without_dispatch(tmp_path, monke
                     "session.new", {"projectId": str(tmp_path / "proj"), "modelId": model}
                 )
             )["id"]
-            ctl = core._by_cid[cid].controller
+            ctl = core.sessions[cid].controller
             await core.call("session.send", {"id": cid, "text": "First message"})
             await finish_own_turn(ctl)
             await until(lambda: ctl._parked and ctl._client is None)
