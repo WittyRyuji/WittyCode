@@ -28,7 +28,7 @@ sys.path.insert(0, str(ROOT))
 from desktop.core.provider.openai.responses import CallDone, Finished, ReasoningDone, TextDone, build_request
 from core.prompt.items import user_message
 from desktop.core.llm.backend import ApiBackend  # noqa: E402
-from desktop.core.providers import ProviderStore  # noqa: E402
+from core.provider.api.store import ProviderStore
 
 TOOL = {"name": "get_weather", "description": "Get the weather of a city.", "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}
 

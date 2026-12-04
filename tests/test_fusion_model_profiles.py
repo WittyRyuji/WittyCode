@@ -24,7 +24,7 @@ from types import SimpleNamespace
 import pytest
 
 from desktop.core.fusion import aa_catalog, cognition_benchmark, profiles
-from desktop.core.providers import ProviderStore
+from core.provider.api.store import ProviderStore
 from desktop.setting.profile import AppSettings, default_settings_path
 from tests.app_support import MODEL, OTHER_MODEL, make_core
 from tests.fakes import until

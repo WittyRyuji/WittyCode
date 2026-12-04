@@ -14,7 +14,7 @@ import base64
 import json
 import re
 
-from desktop.core import secret_protection
+from core.provider import protection as secret_protection
 
 PROTECTED_KEY_FIELD = "wittycodeProtectedApiKey"
 PROTECTED_KEYS_FIELD = "wittycodeProtectedKeys"

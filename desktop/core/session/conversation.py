@@ -683,7 +683,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
         self._context.supports_images = info is not None and info.supports_images
         names = getattr(providers, "secret_environment_names", None)
         if names is not None:
-            from desktop.core.providers import ProviderError
+            from core.provider.api.entries import ProviderError
 
             try:
                 self._context.secret_env = await asyncio.to_thread(names)

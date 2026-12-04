@@ -36,7 +36,7 @@ from desktop.core.fusion.runtime import native_model
 from desktop.core.harness import todo
 from core.tool.registry import ToolRegistry
 from desktop.core.llm.backend import ApiBackend
-from desktop.core.providers import ProviderStore
+from core.provider.api.store import ProviderStore
 from desktop.setting.profile import AppSettings
 
 # deepseek-flash on the official endpoint is DeepSeek-V4.1-Flash-1017 (api-docs.deepseek.com).

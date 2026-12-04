@@ -23,7 +23,7 @@ from desktop.core.provider.openai.http import HttpClient, HttpResponse
 from desktop.core.provider.openai.responses import Shape, TextDone, build_request
 from desktop.core.llm import grok
 from desktop.core.llm.backend import ApiBackend
-from desktop.core.providers import ProviderStore
+from core.provider.api.store import ProviderStore
 from tests.fake_responses import say
 
 ACCESS = "access-" + "demo-subscription-token"

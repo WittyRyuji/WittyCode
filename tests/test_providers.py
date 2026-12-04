@@ -21,14 +21,10 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core import providers as providers_module
-from desktop.core.providers import (
-    BEDROCK_TEST_NOTE,
-    MODELS_FILE_ENV,
-    ProviderError,
-    ProviderStore,
-    custom_model_id,
-)
+from core.provider.api.environment import _registry_environment
+from core.provider.api.discovery import BEDROCK_TEST_NOTE
+from core.provider.api.store import MODELS_FILE_ENV, ProviderStore
+from core.provider.api.entries import ProviderError, custom_model_id
 
 SECRET = "sk-" + "SENTINEL-0123456789-abcdef-7Qd2"
 MASKED = "sk-" + "\u2022" * 8 + "7Qd2"
@@ -365,7 +361,7 @@ def test_legacy_key_helper_is_never_run_and_is_removed_on_save(tmp_path, monkeyp
     def unexpected(*args, **kwargs):
         pytest.fail("legacy API key helper must not execute")
 
-    monkeypatch.setattr("desktop.core.providers.subprocess.Popen", unexpected)
+    monkeypatch.setattr("core.provider.api.store.subprocess.Popen", unexpected)
     opener = Opener({"data": []})
     store = make_store(tmp_path, opener=opener)
     saved = store.save(draft(keyMode="none"))
@@ -1282,7 +1278,7 @@ def test_a_broken_registry_reads_as_unset():
 
 
 def test_the_real_registry_reader_returns_a_mapping_of_text():
-    values = providers_module._registry_environment()
+    values = _registry_environment()
     assert isinstance(values, dict)
     assert all(isinstance(k, str) and isinstance(v, str) for k, v in values.items())
 
@@ -1689,7 +1685,7 @@ def test_a_figure_that_is_not_a_positive_whole_number_is_no_figure(tmp_path):
 
 
 def test_the_figures_servers_put_in_their_model_lists_are_found_wherever_they_keep_them():
-    from desktop.core.providers import _model_details
+    from core.provider.api.discovery import _model_details
 
     assert _model_details(
         {
@@ -1725,7 +1721,7 @@ def test_the_figures_servers_put_in_their_model_lists_are_found_wherever_they_ke
 
 
 def test_an_answer_limit_that_is_as_big_as_the_window_is_not_an_answer_limit_and_junk_is_ignored():
-    from desktop.core.providers import _model_details
+    from core.provider.api.discovery import _model_details
 
     assert _model_details(
         {"data": [{"id": "a", "context_window": 8_000, "max_tokens": 8_000}]}

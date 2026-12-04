@@ -39,12 +39,13 @@ from desktop.core.provider.openai.responses import (
     TextDone,
     read_events,
 )
-from desktop.core.llm import aws, bedrock, grok
+from core.provider.api import aws
+from desktop.core.llm import bedrock, grok
 from desktop.core.llm.anthropic import VERSION, anthropic_body, read_anthropic
 from desktop.core.llm.chat import chat_body, read_chat
 from desktop.core.llm.responses_api import responses_body
 from desktop.core.llm.wire import ANTHROPIC, CHAT, RESPONSES, Route, sse_data
-from desktop.core.providers import BEDROCK, ApiModelSpec, BedrockPlan, ProviderError
+from core.provider.api.entries import BEDROCK, ApiModelSpec, BedrockPlan, ProviderError
 
 log = logging.getLogger("desktop.llm")
 

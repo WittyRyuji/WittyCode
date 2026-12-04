@@ -25,7 +25,7 @@ from desktop.core.provider.openai.http import HttpClient
 from desktop.core.factory import FactoryEngine
 from desktop.core.fusion.backends import BACKENDS
 from desktop.core.llm.backend import ApiBackend
-from desktop.core.providers import ProviderStore
+from core.provider.api.store import ProviderStore
 from tests.app_support import ready_core
 from tests.chatgpt_support import make_desktop_engine
 from tests.fake_responses import DEFAULT_MODELS, FakeResponses

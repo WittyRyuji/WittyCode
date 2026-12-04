@@ -1122,7 +1122,7 @@ def test_a_page_reinit_resends_every_open_conversation(tmp_path):
 
 
 def test_an_unreadable_providers_file_is_reported_and_the_app_still_starts(tmp_path):
-    from desktop.core.providers import ProviderStore
+    from core.provider.api.store import ProviderStore
 
     async def scenario():
         broken = tmp_path / "models.json"

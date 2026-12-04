@@ -37,7 +37,7 @@ WittyCode 是 Windows 上的编程代理桌面应用。Electron 承载 React 页
 | `desktop/core/files.py` | 对话里的文件链接：`parse_ref`（`path:行[-止行][:列]`，盘符的冒号不当行号）、`resolve(原文, 项目)`（相对路径按会话的项目文件夹、`~`、`file:` 地址；找不到 / 是文件夹 / 在别处的错误都是 `FileProblem`，一句中文）、`is_runnable`（`.exe .bat .ps1 .py .js` 这类程序和脚本）、`read_for_panel`（≤ 1.5 MB、识别 UTF-8 / BOM / UTF-16 / GB18030、二进制拒绝）、`preview_kind / preview_size / image_data_url / office_data_url`（PDF、图片和 Office 文件不读文本：PDF 由页面逐页要，图片和 Word／Excel／PowerPoint 的原始字节经 `files.page` 以 `data:` 交给页面，Office 包先核对大小、ZIP 结构、条目数、解压总量和每个条目的真实长度与 CRC；见「侧栏预览 PDF 和图片」「侧栏预览 Word／Excel／PowerPoint」两条）；细节见「对话里的文件链接」一条 |
 | `desktop/core/speed.py` | 状态栏的 TPS：一轮的输出 token ÷ 模型用时，`speed_of(turns)` 取最近一轮能测的；计时在 `transcript.py`（`Turn.blocked_seconds` / `first_output_at` / `model_seconds` / `output_tokens`）；细节见「TPS」一条 |
 | `core/session/tokens.py`、`core/session/usage.py` | `Tokens` 统一单次用量的值类型；`UsageLedger` 持有整个会话的总和及各绑定的计数基线。 |
-| `desktop/core/providers.py` | API Provider：WittyCode 自己的 `models.json`（设置文件旁边，`WITTYCODE_MODELS_FILE` 可改）里的 `customModels` 按 (kind, baseUrl) 分组，`ProviderStore(models_file=…)` 是桥后面的表面；不读别的程序的设置；密钥只写 `${变量名}`，界面拿不到密钥（编辑器的「环境变量」栏只写变量名本身） |
+| `core/provider/api/`、`desktop/setting/provider_panel.py` | API Provider 独立维护当前资料目录的 `models.json` 和分组别名，解析配置草稿、绑定凭据，按需请求模型清单。窗口只看脱敏配置，修改成功后再刷新模型菜单；查询模型不保存草稿。 |
 | `core/session/{turn,transcript}.py`、`desktop/core/viewmodel.py` | 引擎的中立事件归约成轮 / 块 / 活动组（transcript）；视图模型转页面要的 JSON（viewmodel） |
 | `desktop/setting/profile.py`、`core/config.toml` | 前者存用户偏好和设置文件路径；后者随应用交付，由 `desktop/core/limits.py` 加载执行边界。核心由装配层注入数据路径和偏好值，不查桌面的设置文件。 |
 | `core/prompt/attachment.py` | 用户显式上传：Pillow 校验、转换和压缩图片，pypdf 提取 PDF 文本，统一处理路径与字节。不负责文件预览，不授予模型工具访问权。 |

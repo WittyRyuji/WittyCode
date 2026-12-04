@@ -69,7 +69,7 @@ async def main() -> None:
     providers = None
     if api:
         from desktop.core.llm.backend import ApiBackend
-        from desktop.core.providers import ProviderStore
+        from core.provider.api.store import ProviderStore
 
         providers = ProviderStore(profile_root=default_settings_path().parent)
         engine = ChatGPTEngine(AppSettings(), WORK / "chatgpt", api=ApiBackend(providers))

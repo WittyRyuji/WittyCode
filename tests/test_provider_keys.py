@@ -17,12 +17,13 @@ from urllib.error import HTTPError
 
 import pytest
 
-from desktop.core import secret_protection
+from core.provider import protection as secret_protection
 from desktop.core.provider.openai.errors import ChatGPTError, RequestNotSent
 from desktop.core.provider.openai.responses import Finished, TextDelta, TextDone
 from desktop.core.llm.backend import ApiBackend
-from desktop.core.provider_secrets import PROTECTED_KEY_FIELD, PROTECTED_KEYS_FIELD, seal
-from desktop.core.providers import BACKUP_SUFFIX, ProviderError
+from core.provider.api.keys import PROTECTED_KEY_FIELD, PROTECTED_KEYS_FIELD, seal
+from core.provider.api.store import BACKUP_SUFFIX
+from core.provider.api.entries import ProviderError
 from tests.fakes import until
 from tests.llm_support import FakeApi, http_error
 from tests.test_app_api import api_core, api_model_id, blocks, chunk, new_session

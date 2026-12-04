@@ -12,7 +12,7 @@ the engines' models and the API providers'."""
 from __future__ import annotations
 
 from desktop.core.catalog import Catalog, Target, build_catalog
-from desktop.core.providers import ApiModelSpec, _NO_KEY
+from core.provider.api.entries import ApiModelSpec, _NO_KEY
 
 
 def test_an_api_models_id_is_translated_by_its_prefix_when_the_list_does_not_know_it():

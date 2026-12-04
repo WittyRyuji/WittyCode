@@ -91,6 +91,8 @@ from desktop.core.harness import goal as goals
 from desktop.core import customization, session_title
 from desktop.ui import sounds
 from desktop.core.harness import skills
+from core.provider.api.entries import ProviderError
+from desktop.setting.provider_panel import ProviderPanel
 from desktop.import_panel import ImportPanel
 from desktop.core.devin import side as devin_side
 from desktop.memory_panel import MemoryPanel
@@ -451,7 +453,17 @@ class AppCore:
         self._spoken: dict[str, float] = {}
         self._tasks: set[asyncio.Future[Any]] = set()
         self._profiles_source: Any = None  # Optional test source for a leaderboard batch.
-        self._provider_save_lock = asyncio.Lock()
+        self.provider_panel = ProviderPanel(
+            providers,
+            settings,
+            offline=offline,
+            save_preferences=self._save,
+            catalog_changed=self._schedule_models,
+            new_models=lambda added: self._spawn(
+                self._refresh_profiles(list(added), added=added), quiet=True
+            ),
+            read_error=lambda error: self.say(f"读取 API Provider 失败：{error_text(error)}"),
+        )
         self._flush_handle: asyncio.TimerHandle | None = None
         # per attachment object, not per id: every transcript numbers its attachments from the same start, so two
         # conversations have an "a3" each; and an entry goes when its attachment does (a removed draft, a closed tab)
@@ -509,6 +521,7 @@ class AppCore:
             "files": self.file_panel,
             "memory": self.memory_panel,
             "import": self.import_panel,
+            "providers": self.provider_panel,
         }
         panel = panels.get(method.partition(".")[0])
         handler = (
@@ -976,18 +989,6 @@ class AppCore:
             "available": True,
         }  # (the settings are read here, after the wait)
 
-    def _provider_rows(self) -> list[dict[str, Any]]:
-        if self.providers is None:
-            return []
-        try:
-            return list(self.providers.list())
-        except (
-            Exception
-        ) as error:  # e.g. an unreadable providers file: say so, keep the rest of the app
-            log.warning("could not read the API providers: %s", error)
-            self.say(f"读取 API Provider 失败：{error_text(error)}")
-            return []
-
     async def _refresh_accounts(self) -> dict[str, Any]:
         """Publish the accounts once the page is up and return the Devin status for model discovery."""
         devin = await self._devin_account()
@@ -1321,7 +1322,7 @@ class AppCore:
             "settings": self.settings_view(),
             "devin": devin,
             "chatgpt": self._chatgpt_now(),
-            "providers": self._provider_rows(),
+            "providers": self.provider_panel.rows(),
             "maximized": False,  # Electron supplies its native state in the app.init reply.
             "offline": self.offline,
         }
@@ -5824,57 +5825,6 @@ class AppCore:
             raise AppError(error.message) from None
         return account.account()
 
-    def _providers(self) -> Any:
-        if self.providers is None:
-            raise AppError("API Provider 功能不可用。")
-        return self.providers
-
-    def _save_provider(self, draft: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
-        store = self._providers()
-        lister = None if self.offline else getattr(store, "api_models", None)
-        before = (
-            {(spec.provider_id, spec.native) for spec in lister()} if lister is not None else set()
-        )
-        saved = store.save(draft)
-        provider = saved["id"]
-        if lister is None or all((provider, row["id"]) in before for row in saved["models"]):
-            return saved, {}
-        added = {
-            spec.id: spec.native
-            for spec in lister()
-            if spec.provider_id == provider and (provider, spec.native) not in before
-        }
-        return saved, added
-
-    async def _m_providers_save(self, params: dict[str, Any]) -> dict[str, Any]:
-        async with self._provider_save_lock:
-            saved, added = await asyncio.to_thread(self._save_provider, params["draft"])
-        self._schedule_models()
-        if added:
-            self._spawn(self._refresh_profiles(list(added), added=added), quiet=True)
-        return saved
-
-    async def _m_providers_remove(self, params: dict[str, Any]) -> None:
-        provider_id = str(params["id"])
-        await asyncio.to_thread(self._providers().remove, provider_id)
-        if self.settings.default_model.startswith(f"{API_PREFIX}{provider_id}:"):
-            self.settings.default_model = (
-                ""  # the model is gone with its provider: defaults() falls back to the first one
-            )
-            self._save()
-        self._schedule_models()
-
-    async def _m_providers_test(self, params: dict[str, Any]) -> dict[str, Any]:
-        return await self._providers().test(params["draft"])
-
-    async def _m_providers_listModels(self, params: dict[str, Any]) -> list[dict[str, Any]]:
-        return await self._providers().model_details(params["draft"])
-
-    async def _m_providers_envStatus(self, params: dict[str, Any]) -> dict[str, str]:
-        if self.providers is None:
-            return {name: "unset" for name in params.get("names", [])}
-        return self.providers.env_status(params.get("names", []))
-
     # ------------------------------------------------------------------ the window and the system
 
     async def _m_shell_openExternal(self, params: dict[str, Any]) -> None:
@@ -5965,7 +5915,7 @@ def _is_int(value: object) -> bool:
 def error_text(error: BaseException) -> str:
     if isinstance(error, (AppError, SessionLimitError)) and error.args:
         return str(error.args[0])  # already a sentence for the user
-    if type(error).__name__ == "ProviderError":  # core/providers.py: one Chinese sentence as well
+    if isinstance(error, ProviderError):
         return str(error)
     if isinstance(error, ChatGPTError):
         return chatgpt_error_text(error)

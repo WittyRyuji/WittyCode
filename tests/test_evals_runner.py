@@ -631,7 +631,7 @@ def test_two_runs_are_compared_task_by_task(tmp_path, capsys):
 
 
 def test_a_real_run_of_an_api_model_from_the_command_line(tmp_path, monkeypatch, capsys):
-    from desktop.core.providers import ProviderStore
+    from core.provider.api.store import ProviderStore
     from tests.llm_support import FakeApi
 
     monkeypatch.setenv("EVAL_TEST_KEY", "sk-" + "eval-test")

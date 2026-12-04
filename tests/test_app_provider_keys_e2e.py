@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.provider_secrets import PROTECTED_KEY_FIELD
+from core.provider.api.keys import PROTECTED_KEY_FIELD
 from tests.electron_support import open_rig, run
 from tests.test_provider_keys import KEY, NEXT_KEY, direct
 from tests.test_providers import Opener, entries_of, make_store, model

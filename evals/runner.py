@@ -339,7 +339,7 @@ def real_engine(
     from desktop.core.provider.openai.engine import ChatGPTEngine
     from desktop.core.harness.store import SessionStore
     from desktop.core.llm.backend import ApiBackend, is_api_model
-    from desktop.core.providers import ProviderStore
+    from core.provider.api.store import ProviderStore
 
     # (the providers' names are kept beside the models file, as the application keeps them: never read from the user's folder)
     store = (

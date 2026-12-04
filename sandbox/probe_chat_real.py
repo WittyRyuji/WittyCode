@@ -6,7 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from desktop.core.provider.openai.responses import CallDone, Finished, ReasoningDone, TextDone, build_request
 from core.prompt.items import user_message
 from desktop.core.llm.backend import ApiBackend
-from desktop.core.providers import ProviderStore
+from core.provider.api.store import ProviderStore
 
 tmp = Path(tempfile.mkdtemp(prefix="wc-chat-probe-"))
 (tmp / "factory.json").write_text(json.dumps({"customModels": [{"model": "gpt-6-astra", "displayName": "Astra via chat", "baseUrl": "https://api.openai.com/v1", "apiKey": "${OPENAI_API_KEY}", "provider": "generic-chat-completion-api", "maxContextLimit": 1024000, "maxOutputTokens": 128000, "reasoningEffort": None}]}), encoding="utf-8")

@@ -24,7 +24,8 @@ import tempfile
 import time
 import urllib.parse
 
-from desktop.core import connector_clients, secret_protection
+from desktop.core import connector_clients
+from core.provider import protection as secret_protection
 from desktop.core.plugin_http import PluginError, PluginHttp, checked_json
 from desktop.core.plugin_lock import lock_file as _credential_lock
 

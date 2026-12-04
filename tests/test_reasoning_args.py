@@ -20,7 +20,7 @@ from desktop.core.llm.backend import ApiBackend, route_of
 from desktop.core.llm.chat import chat_body
 from desktop.core.llm.responses_api import responses_body
 from desktop.core.llm.wire import Route
-from desktop.core.providers import EFFORTS, ProviderError
+from core.provider.api.entries import EFFORTS, ProviderError
 from tests.fake_responses import say
 from tests.llm_support import FakeApi
 from tests.test_llm_backend import ask, model_id_of, request_for, settings_with, spec_of, store_for
@@ -244,7 +244,7 @@ def test_invalid_update_preserves_existing_files_and_invalid_manual_mapping_fail
 
 def test_chatgpt_plan_and_bedrock_do_not_gain_provider_specific_overrides():
     from dataclasses import replace
-    from desktop.core.providers import BedrockSettings
+    from core.provider.api.aws import BedrockSettings
     from desktop.core.provider.openai.responses import build_request
     from core.prompt.items import user_message
 

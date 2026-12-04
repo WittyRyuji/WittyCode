@@ -227,7 +227,7 @@ def make_core(
 ) -> AppCore:
     """Build one core with the current backend's storage and desktop hooks, not new owners."""
 
-    from desktop.core.providers import ProviderStore
+    from core.provider.api.store import ProviderStore
 
     path = default_settings_path()
     root = path.parent

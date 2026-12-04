@@ -28,7 +28,7 @@ from desktop.core.harness.diagnostics import fingerprint
 from desktop.core.harness.mcp import McpClient, McpError
 from desktop.core.harness.toolset import mcp_name
 from desktop.core.llm.chat import chat_messages
-from desktop.core.providers import ProviderError
+from core.provider.api.entries import ProviderError
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import FakeResponses, say
 from tests.test_harness_mcp import PRELUDE, stub

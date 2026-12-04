@@ -1266,7 +1266,7 @@ def test_closing_the_window_during_a_turn_asks_first(tmp_path):
 
 
 def test_a_provider_is_added_through_the_settings_editor(tmp_path):
-    from desktop.core.providers import ProviderStore
+    from core.provider.api.store import ProviderStore
 
     async def scenario():
         store = ProviderStore(

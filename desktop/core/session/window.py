@@ -259,7 +259,7 @@ class SessionWindow:
     def _economic_window(self, window: int | None) -> int | None:
         """Only documented, direct API billing: do not impose an API surcharge policy on subscriptions/gateways."""
         from urllib.parse import urlsplit
-        from desktop.core.llm.model_specs import long_context_threshold
+        from core.provider.api.model_specs import long_context_threshold
 
         api = getattr(self.manager, "api", None)
         spec = api.spec(self.running_model) if api is not None and hasattr(api, "spec") else None
