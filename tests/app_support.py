@@ -242,7 +242,8 @@ def make_core(
     models: list[dict[str, Any]] | None = None,
     memory: Any = None,
     settings: AppSettings | None = None,
-) -> tuple[AppCore, Plan, Events, FakePlatform, Any]:
+    platform: Any = None,
+) -> tuple[AppCore, Plan, Events, Any, Any]:
     """``plan``: the own loop, signed in to a ChatGPT Plan service of its own (unless ``chatgpt_engine`` is given). Returns
     (core, plan, events, platform, the own loop's engine)."""
     # (``think_chinese`` off: its sentence would ride along with every message these tests compare word for word; the tests
@@ -265,7 +266,7 @@ def make_core(
     elif engine is not None:
         engine.settings = settings
     service = Plan(fake, engine)
-    platform = FakePlatform()
+    platform = FakePlatform() if platform is None else platform
     events = Events()
     if factory_engine is not None:
         settings.factory_enabled = True

@@ -40,6 +40,8 @@ from desktop.core.devin import side as devin_side
 from desktop.core.provider.openai import side as chatgpt_side
 from desktop.core.session.page_store import DesktopSessionStore
 from desktop.core.skill_marketplace import SkillMarketplace
+from desktop.setting.preferences import Preferences
+from desktop.ui.audio import DesktopAudio
 from desktop.setting.storage import StorageSettings
 from desktop.sidebar import row_id
 from core.memory.launch import MemoryLaunch
@@ -173,15 +175,35 @@ def assemble_desktop(
         chatgpt.factory, chatgpt.devin = factory, devin
         chatgpt.archive_meter = storage.meter
     workspace = Workspace(settings)
-    core = AppCore(
+    preferences = Preferences(
         settings,
+        path,
+        storage,
+        DesktopAudio(
+            platform,
+            enabled=lambda: settings.sound_enabled,
+            selection=lambda kind: getattr(settings, "sound_" + kind),
+            notice=lambda text: core.say(text),
+            offline=offline,
+        ),
+        persist=persist,
+        recent=lambda: workspace.recent,
+        check_speed=lambda model: core._check_saved_speed(model),
+        find_model=lambda model: core.catalog.find(model),
+        path_changed=(lambda: core._spawn(core._devin_path_changed(), quiet=True))
+        if devin is not None
+        else None,
+        defaults=lambda: core.defaults(),
+        emit=lambda name, data: core.emit(name, data),
+    )
+    core = AppCore(
+        preferences,
         platform,
         workspace=workspace,
         plan=getattr(chatgpt, "subscription", None),
         grok=getattr(getattr(chatgpt, "api", None), "grok", None),
         experts=getattr(chatgpt, "professors", None)
         or CatalogSource(active_paths(root).professors),
-        settings_path=path,
         factory=factory,
         devin=devin,
         chatgpt=chatgpt,
@@ -198,9 +220,7 @@ def assemble_desktop(
         history=ConversationHistory(history_dir),
         cache=cache,
         native_pages=cache if cache.enabled else Cache(history_dir / "pages"),
-        storage=storage,
         memory=bridge,
-        persist=persist,
         offline=offline,
         emit=emit,
     )

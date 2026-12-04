@@ -58,7 +58,7 @@ def test_pins_form_one_zone_across_projects_and_keep_their_order_over_restart(
     async def scenario():
         core, _, events, _, engine = await ready_core(tmp_path, projects=False)
         try:
-            core.persist = True
+            core.preferences.persist = True
             proj, other = await two_projects(core, events, engine, tmp_path)
             assert pin_ids(events) == []
             for project, row in ((proj, "cg:mid"), (other, "cg:x1"), (proj, "cg:old")):

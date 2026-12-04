@@ -97,7 +97,7 @@ def test_setting_validates_supported_levels_before_saving_and_can_clear(tmp_path
     async def go():
         core, service, _, _, _ = await ready_core(tmp_path)
         try:
-            core.persist = True
+            core.preferences.persist = True
             levels = {MODEL: "high", OTHER_MODEL: "low"}
             view = await core.call("settings.set", {"key": "fusionReasoning", "value": levels})
             assert view["fusionReasoning"] == load_settings(path).fusion_reasoning == levels

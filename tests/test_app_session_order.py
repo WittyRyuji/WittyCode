@@ -207,7 +207,7 @@ def test_pins_partition_activity_drag_archive_and_restart(tmp_path, monkeypatch)
         core, plan, events, _, engine = await ready_core(tmp_path, projects=False)
         try:
             proj, _ = await three_saved(core, events, tmp_path)
-            core.persist = True
+            core.preferences.persist = True
             project = {"projectId": str(proj)}
             for row in ("cg:old", "cg:mid"):
                 assert await core.call("session.pin", {**project, "id": row, "pinned": True}) == {

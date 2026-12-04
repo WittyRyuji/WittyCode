@@ -232,7 +232,7 @@ def test_storage_rpc_and_capacity_gate(tmp_path):
             "the cleanup scope is stated, not implied"
         )
 
-        verdict = core.storage.meter.check_now("cache", 1)
+        verdict = core.preferences.storage.meter.check_now("cache", 1)
         assert verdict["allowed"] and verdict["reason"] == "ok", (
             "fully metered usage no longer blocks the gate"
         )
@@ -240,10 +240,14 @@ def test_storage_rpc_and_capacity_gate(tmp_path):
         # A real archive write shows up as real occupancy on the next view — evidence, not a demo.
         from core.session.archive import SessionArchive
 
-        archive = SessionArchive.create(core.storage.meter.root, meter=core.storage.meter)
+        archive = SessionArchive.create(
+            core.preferences.storage.meter.root, meter=core.preferences.storage.meter
+        )
         view = asyncio.run(core.call("storage.get", {}))
         rows = {c["id"]: c for c in view["categories"]}
-        manifest = (core.storage.meter.root / archive.sid / "manifest.json").stat().st_size
+        manifest = (
+            (core.preferences.storage.meter.root / archive.sid / "manifest.json").stat().st_size
+        )
         assert rows["history"]["used"] == manifest and rows["history"]["known"]
         assert rows["index"]["used"] > 0, "the archive index, WAL sidecars and ledger are counted"
         managed = view["managed"]["archive"]
@@ -254,7 +258,7 @@ def test_storage_rpc_and_capacity_gate(tmp_path):
         from core.session.storage_meter import QuotaExceeded
 
         with pytest.raises(QuotaExceeded) as refusal:
-            core.storage.meter.check_now("history", 1)
+            core.preferences.storage.meter.check_now("history", 1)
         verdict = refusal.value.verdict
         assert not verdict["allowed"] and verdict["reclaimable"] == []
 

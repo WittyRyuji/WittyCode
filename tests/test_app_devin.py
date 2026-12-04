@@ -420,7 +420,9 @@ def test_each_message_to_devin_asks_for_chinese_thinking_until_the_setting_is_of
 
         core, _, events, harness = await devin_core(tmp_path)
         await core.call("settings.set", {"key": "thinkChinese", "value": True})
-        assert core.settings.think_chinese is True and core.settings_view()["thinkChinese"] is True
+        assert (
+            core.settings.think_chinese is True and core.preferences.view()["thinkChinese"] is True
+        )
         cid = await new_devin(core, events, tmp_path)
 
         def sent(index):
@@ -447,7 +449,8 @@ def test_each_message_to_devin_asks_for_chinese_thinking_until_the_setting_is_of
         assert sent(-1).count(THINK_CHINESE) == 1, "later turns get the same rule, exactly once"
         await core.call("settings.set", {"key": "thinkChinese", "value": False})
         assert (
-            core.settings.think_chinese is False and core.settings_view()["thinkChinese"] is False
+            core.settings.think_chinese is False
+            and core.preferences.view()["thinkChinese"] is False
         )
         await core.call("session.send", {"id": cid, "text": "again"})
         await until(

@@ -103,6 +103,6 @@ def test_assembly_injects_the_selected_paths_without_a_core_dependency(tmp_path,
     from desktop.core.session.page_store import DesktopSessionStore
 
     assert isinstance(app.chatgpt.sessions, DesktopSessionStore)
-    assert app.chatgpt.archive_meter is app.storage.meter
-    assert app.storage.meter.root == app.chatgpt.root.parent / "session"
+    assert app.chatgpt.archive_meter is app.preferences.storage.meter
+    assert app.preferences.storage.meter.root == app.chatgpt.root.parent / "session"
     assert app.chatgpt.hooks is app.devin.hooks is app.factory.hooks is app.extensions.hooks

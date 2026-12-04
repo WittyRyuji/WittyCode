@@ -60,7 +60,7 @@ export interface GrokAccount {
   error: string;
 }
 
-/** AppCore.settings_view(). `devinPath` is what the user set ("" = find it). */
+/** Preferences.view(). `devinPath` is what the user set ("" = find it). */
 export interface SettingsView {
   maxOpen: number;
   /** own-loop steps per turn; missing on an older sender: 80 */

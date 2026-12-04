@@ -162,7 +162,7 @@ def test_landing_and_live_choices_never_overwrite_persistent_defaults_even_after
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
-            rig.core.persist = True
+            rig.core.preferences.persist = True
             await rig.press(",", modifiers=2)
             await rig.click_text(".snav", "会话")
             await rig.click(".sessions-columns > section:first-child .field-ctl button", 1)

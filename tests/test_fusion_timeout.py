@@ -39,7 +39,7 @@ def test_timeout_setting_validates_atomically_and_new_session_receives_it(tmp_pa
             async def save(value):
                 return await core.call("settings.set", {"key": "fusionMaxSeconds", "value": value})
 
-            assert core.settings_view()["fusionMaxSecondsAdaptive"]
+            assert core.preferences.view()["fusionMaxSecondsAdaptive"]
             assert not (await save(7))["fusionMaxSecondsAdaptive"], (
                 "legacy numeric updates are manual"
             )

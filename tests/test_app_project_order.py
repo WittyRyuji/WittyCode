@@ -57,7 +57,7 @@ def test_project_reorder_moves_rows_and_survives_a_restart_without_touching_the_
     async def scenario():
         core, _, events, _, engine = await ready_core(tmp_path, projects=False)
         try:
-            core.persist = True
+            core.preferences.persist = True
             folders = []
             for name in ("alpha", "beta", "gamma"):
                 folder = tmp_path / name

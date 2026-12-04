@@ -155,7 +155,7 @@ def test_sound_settings_resolve_defaults_pick_reset_validate_and_round_trip(tmp_
     async def scenario():
         core, _, _, platform, _ = await ready_core(tmp_path)
         try:
-            view = core.settings_view()
+            view = core.preferences.view()
             assert view["soundEnabled"]
             for kind in sounds.KINDS:
                 key = "sound" + kind.title()
@@ -182,7 +182,7 @@ def test_sound_settings_resolve_defaults_pick_reset_validate_and_round_trip(tmp_
             await core.call("settings.set", {"key": "soundEnabled", "value": False})
             assert platform.sound_stops == 1, "the master switch also stops a sound already playing"
             for kind in sounds.KINDS:
-                core._play_notification(kind)
+                core.preferences.audio.notify(kind)
                 assert await core.call("sounds.preview", {"kind": kind}) == {"ok": False}
             assert len(platform.played_sounds) == 3
             for value in (
@@ -223,7 +223,7 @@ def test_stopping_and_reading_history_are_silent_and_removed_custom_file_never_f
             await idle(core, cid)
             assert platform.played_sounds == []
             core.settings.sound_complete = str(tmp_path / "deleted.wav")
-            core._play_notification("complete")
+            core.preferences.audio.notify("complete")
             assert (
                 platform.played_sounds == [] and "提示音无法播放" in events.last("notice")["text"]
             )

@@ -117,7 +117,7 @@ def _band(main, low=1, high=1, *, low_adaptive=False, high_adaptive=False):
 def test_the_band_setting_is_saved_and_rejected_atomically(tmp_path):
     async def go():
         core, _, events, _, _ = await ready_core(tmp_path)
-        view = core.settings_view()
+        view = core.preferences.view()
         assert (
             view["fusionStepsMin"],
             view["fusionStepsMinAdaptive"],

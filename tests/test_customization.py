@@ -169,7 +169,8 @@ def test_core_rules_can_only_edit_registered_projects_and_the_app_private_global
             await core.call("settings.set", {"key": "answerLanguage", "value": "en"})
             await core.call("settings.set", {"key": "thinkingLanguage", "value": "auto"})
             assert (
-                core.settings_view()["answerLanguage"] == "en" and not core.settings.think_chinese
+                core.preferences.view()["answerLanguage"] == "en"
+                and not core.settings.think_chinese
             )
         finally:
             await core.shutdown()
@@ -227,7 +228,7 @@ def test_explicit_defaults_are_durable_but_live_model_changes_never_rewrite_them
 
     async def scenario():
         core, _, events, _, _ = await ready_core(tmp_path)
-        core.persist = True
+        core.preferences.persist = True
         try:
             for field, value in (
                 ("model", OTHER_MODEL),

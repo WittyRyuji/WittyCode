@@ -405,7 +405,7 @@ def test_light_pool_legacy_migration_and_settings_bridge_contract(tmp_path):
             assert core.settings.fusion_workers == [SOL, LUNA]
             assert core.settings.fusion_lights == [LUNA, SOL]
             assert core.settings.fusion_light == LUNA
-            view = core.settings_view()
+            view = core.preferences.view()
             assert view["fusionWorkers"] == [SOL, LUNA]
             assert view["fusionLights"] == [LUNA, SOL]
             assert view["fusionLight"] == LUNA

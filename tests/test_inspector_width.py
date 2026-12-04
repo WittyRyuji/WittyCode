@@ -31,15 +31,15 @@ def test_inspector_width_rpc_and_saved_preference(tmp_path):
     async def scenario():
         core, _, _, _, _ = await ready_core(tmp_path)
         try:
-            assert core.settings_view()["inspectorWidth"] == 0
+            assert core.preferences.view()["inspectorWidth"] == 0
             await core.call("settings.set", {"key": "inspectorWidth", "value": 592})
-            assert core.settings_view()["inspectorWidth"] == 592
+            assert core.preferences.view()["inspectorWidth"] == 592
             for value in (True, 339, 4001):
                 with pytest.raises(AppError):
                     await core.call("settings.set", {"key": "inspectorWidth", "value": value})
             assert settings_from_dict(settings_to_dict(core.settings)).inspector_width == 592
             await core.call("settings.set", {"key": "inspectorWidth", "value": 0})
-            assert core.settings_view()["inspectorWidth"] == 0
+            assert core.preferences.view()["inspectorWidth"] == 0
         finally:
             await core.shutdown()
 

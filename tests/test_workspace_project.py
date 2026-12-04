@@ -100,7 +100,7 @@ def test_desktop_removal_keeps_a_reopenable_session_after_restart(
 
         core, _, _, _, engine = await ready_core(tmp_path, projects=False)
         try:
-            core.persist = True
+            core.preferences.persist = True
             for folder in (alpha, beta):
                 assert (await core.call("project.add", {"path": str(folder)}))["id"] == str(folder)
             row = save_conversation(engine, alpha, "example", "Existing conversation")

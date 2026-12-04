@@ -54,10 +54,10 @@ from core.prompt.attachment import (
 )
 from desktop.setting.extension_panel import ExtensionPanel
 from desktop.core.cache import Cache
-from desktop.setting.storage import StorageSettings
+from desktop.setting.preferences import Preferences
 from desktop.core.conversation_history import ConversationHistory, prepend as prepend_history
 from core.fusion.backends import GUARDED, PREFIXES
-from desktop.core.fusion.preferences import FUSION_SEAT_MODEL_LIMIT, fusion_light_pool
+from desktop.core.fusion.preferences import fusion_light_pool
 from desktop.core.catalog import (
     API_PREFIX,
     SPEED_PREFIX,
@@ -69,7 +69,6 @@ from desktop.core.catalog import (
 )
 from core.provider.openai.errors import ChatGPTError
 from core.provider.openai.models import split_speed_model
-from core.limits import MAX_STEPS_RANGE, RECONNECT_INTERVAL_RANGE, RECONNECT_LIMIT_RANGE
 from desktop.core.llm.backend import is_api_model
 from core.provider.grok import GrokSubscription, PREFIX as GROK_PREFIX
 from desktop.ui.file_panel import FilePanel, PreviewScope
@@ -86,7 +85,6 @@ from core.prompt.handoff import (
 from desktop.core.harness import goal as goals
 from desktop.core import customization
 from core.session import title as session_title
-from desktop.ui import sounds
 from core.extension import skills
 from core.provider.api.entries import ProviderError
 from desktop.setting.provider_panel import ProviderPanel
@@ -112,19 +110,8 @@ from desktop.setting.profile import (
     CHATGPT_PERMISSIONS,
     DEVIN_PERMISSIONS,
     FOLLOW_UPS,
-    FONT_SCALES,
-    LANGUAGES,
-    COMPACT_AT_RANGE,
-    MAX_OPEN_SESSIONS_RANGE,
     MAX_SESSION_TITLE,
-    MEMORY_ENGINES,
-    STEP_BUDGET_RANGE,
-    SIDEBAR_WIDTH_RANGE,
-    CONVERSATION_WIDTH_RANGE,
-    valid_inspector_width,
-    THEMES,
     AppSettings,
-    save_settings,
 )
 from workspace.project import ProjectError, Workspace, normalize_folder, same_folder
 from desktop.core.timefmt import format_relative
@@ -331,31 +318,28 @@ def _is_complete(snapshot: Mapping[str, Any]) -> bool:
 class AppCore:
     def __init__(
         self,
-        settings: AppSettings,
+        preferences: Preferences,
         platform: Platform,
         *,
         factory: Any = None,
         devin: Any = None,
         chatgpt: Any = None,
         providers: Any = None,
-        persist: bool = True,
         emit: Callable[[str, dict[str, Any]], None] | None = None,
         offline: bool = False,
         workspace: Workspace,
         plan: PlanSubscription | None,
         grok: GrokSubscription | None,
         experts: CatalogSource,
-        settings_path: Path,
         cache: Cache,
         native_pages: Cache,
-        storage: StorageSettings,
         history: ConversationHistory,
         extensions: ExtensionPanel,
         memory: MemoryBridge | None,
     ) -> None:
-        self.settings: AppSettings = settings
-        self._settings_path = settings_path
-        self.profile_root = self._settings_path.parent
+        self.preferences = preferences
+        self.settings = settings = preferences.settings
+        self.profile_root = preferences.path.parent
         self.workspace = workspace
         self.platform = platform
         self.factory = factory
@@ -368,11 +352,9 @@ class AppCore:
         self.history = history
         self.curator: Curator | None = None
         self.providers = providers
-        self.persist = persist
         self.offline = offline
         self.cache = cache
         self._native_pages = native_pages
-        self.storage = storage
         self._snapshot_jobs: dict[str, asyncio.Future] = {}
         self.expert_panel = ExpertPanel(experts)
         self._index: dict[str, Any] = {}
@@ -411,13 +393,13 @@ class AppCore:
             open_rows=self._sidebar_open_rows,
             head=self._resolve_row,
             emit=lambda name, data: self.emit(name, data),
-            save=self._save,
+            save=self.preferences.save,
             reload=lambda folder: self._spawn(self._reload_project(folder), quiet=True),
         )
 
         def publish_projects() -> None:
-            self._save()
-            self.emit("settings", {"settings": self.settings_view()})
+            self.preferences.save()
+            self.emit("settings", {"settings": self.preferences.view()})
 
         self.import_panel = ImportPanel(
             self.workspace,
@@ -435,7 +417,7 @@ class AppCore:
             providers,
             settings,
             offline=offline,
-            save_preferences=self._save,
+            save_preferences=self.preferences.save,
             catalog_changed=self._schedule_models,
             new_models=lambda added: self._spawn(
                 self._refresh_profiles(list(added), added=added), quiet=True
@@ -459,7 +441,7 @@ class AppCore:
             plan,
             settings,
             emit=lambda view: self.emit("accounts", {"chatgpt": view}),
-            save=self._save,
+            save=self.preferences.save,
             catalog=self._schedule_models,
             invalidate=chatgpt.invalidate_models if plan is not None else lambda: None,
             prune=self._prune_chatgpt_speeds,
@@ -469,7 +451,7 @@ class AppCore:
             devin.account_service if devin is not None else None,
             settings,
             emit=lambda view: self.emit("accounts", {"devin": view}),
-            save=self._save,
+            save=self.preferences.save,
             catalog=self._schedule_models,
             reload_projects=reload_projects,
         )
@@ -516,6 +498,7 @@ class AppCore:
 
     async def call(self, method: str, params: Mapping[str, Any] | None = None) -> Any:
         panels = {
+            **dict.fromkeys(("settings", "sounds", "storage", "models"), self.preferences),
             "files": self.file_panel,
             "memory": self.memory_panel,
             "import": self.import_panel,
@@ -559,15 +542,6 @@ class AppCore:
             raise AppError(str(error)) from error
 
     # ------------------------------------------------------------------ settings and payloads
-
-    def _save(self) -> None:
-        if not self.persist:
-            return
-        try:
-            save_settings(self.settings, self._settings_path)
-        except OSError as error:
-            log.warning("could not save settings: %s", error)
-            self.say(f"无法保存设置：{error}")
 
     def _levels_of(self, engine: str) -> tuple[str, ...]:
         """The permission scale of an engine."""
@@ -615,55 +589,6 @@ class AppCore:
             )
             model = first["id"] if first else ""
         return self._engine_defaults(model)
-
-    def settings_view(self) -> dict[str, Any]:
-        return {
-            "maxOpen": self.settings.max_open_sessions,
-            "devinPath": self.settings.devin_path,
-            "hiddenModels": list(self.settings.hidden_models),
-            "memoryEnabled": self.settings.memory_enabled,
-            "memoryRecall": self.settings.memory_recall,
-            "memoryCapture": self.settings.memory_capture,
-            "memoryCurate": self.settings.memory_curate,
-            "memoryEngines": list(self.settings.memory_engines),
-            "theme": self.settings.theme,
-            "fontScale": self.settings.font_scale,
-            "followUp": self.settings.follow_up,
-            "sidebarWidth": self.settings.sidebar_width,
-            "conversationWidth": self.settings.conversation_width,
-            "inspectorWidth": self.settings.inspector_width,
-            "lastProject": self.workspace.recent,
-            "compactAuto": self.settings.chatgpt_compact,
-            "compactAt": self.settings.chatgpt_compact_at,
-            "maxSteps": self.settings.max_steps,
-            "reconnectInterval": self.settings.reconnect_interval,
-            "reconnectLimit": self.settings.reconnect_limit,
-            "fusionMain": self.settings.fusion_main,
-            "fusionWorkers": list(self.settings.fusion_workers),
-            "fusionLights": fusion_light_pool(self.settings),
-            "fusionLight": fusion_light_pool(self.settings)[0]
-            if fusion_light_pool(self.settings)
-            else "",
-            "fusionReasoning": dict(self.settings.fusion_reasoning),
-            "fusionPreference": self.settings.fusion_preference,
-            "fusionMaxCalls": self.settings.fusion_max_calls,
-            "fusionMaxTokens": self.settings.fusion_max_tokens,
-            "fusionMaxSeconds": self.settings.fusion_max_seconds,
-            "fusionMaxSecondsAdaptive": self.settings.fusion_max_seconds_adaptive,
-            "fusionStepsMin": self.settings.fusion_steps_min,
-            "fusionStepsMinAdaptive": self.settings.fusion_steps_min_adaptive,
-            "fusionStepsMax": self.settings.fusion_steps_max,
-            "fusionStepsMaxAdaptive": self.settings.fusion_steps_max_adaptive,
-            "thinkChinese": self.settings.think_chinese,
-            "answerLanguage": self.settings.answer_language,
-            "thinkingLanguage": self.settings.thinking_language
-            or ("zh-CN" if self.settings.think_chinese else "auto"),
-            "numberedReply": self.settings.numbered_reply,
-            "soundEnabled": self.settings.sound_enabled,
-            "soundQuestion": sounds.sound_path("question", self.settings.sound_question),
-            "soundComplete": sounds.sound_path("complete", self.settings.sound_complete),
-            "soundError": sounds.sound_path("error", self.settings.sound_error),
-        }
 
     def _sidebar_open_rows(self, folder: str) -> list[LiveRow]:
         return [
@@ -1192,7 +1117,7 @@ class AppCore:
             "tabs": [c.cid for c in self.order],
             "models": self.catalog.models,
             "defaults": self.defaults(),
-            "settings": self.settings_view(),
+            "settings": self.preferences.view(),
             "devin": devin,
             "chatgpt": self.plan_panel.snapshot(),
             "providers": self.provider_panel.rows(),
@@ -1289,17 +1214,6 @@ class AppCore:
             asyncio.get_running_loop().call_soon(self._follow_queue, conv)
         self._schedule_flush()
 
-    def _play_notification(self, kind: str) -> None:
-        if self.offline or not self.settings.sound_enabled:
-            return
-        try:
-            path = sounds.validate_path(
-                sounds.sound_path(kind, getattr(self.settings, "sound_" + kind))
-            )
-            self.platform.play_sound(path)
-        except (sounds.SoundProblem, OSError):
-            self.say("提示音无法播放，请在设置 → 会话中检查声音路径。")
-
     def _session_activity(self, conv: Conversation) -> None:
         controller = conv.controller
         state = controller.state
@@ -1317,7 +1231,7 @@ class AppCore:
                 if status is TurnStatus.DONE and state is SessionState.READY:
                     plan = getattr(getattr(controller, "saved", None), "plan", {})
                     if isinstance(plan, dict) and plan.get("status") == "pending":
-                        self._play_notification("question")
+                        self.preferences.audio.notify("question")
                     else:
                         conv.sound_complete_pending = True
                 else:
@@ -1337,11 +1251,11 @@ class AppCore:
             ids = {p.id for p in self._attention_prompts(conv)}
             if ids - conv.sound_prompts:
                 conv.sound_prompts.update(ids)
-                self._play_notification("question")
+                self.preferences.audio.notify("question")
         elif mark == "ready" and result == "complete":
-            self._play_notification("complete")
+            self.preferences.audio.notify("complete")
         elif mark in ("ready", "dead") and result == "error":
-            self._play_notification("error")
+            self.preferences.audio.notify("error")
 
     def _notify_complete(self, conv: Conversation, previous_goal: goals.Goal | None) -> None:
         """Stage completion only for the settled conversation, never a tool step or an intermediate goal/queued turn."""
@@ -1874,7 +1788,7 @@ class AppCore:
         added = self.workspace.register(folder, require_directory=True)
         if added is None:
             raise AppError("这个文件夹已经在项目列表里了。")
-        self._save()
+        self.preferences.save()
         self._spawn(self._reload_project(added), quiet=True)
         self.sidebar.publish()
         return {"added": True, "id": added}
@@ -1885,7 +1799,7 @@ class AppCore:
             await self._close_conversation(conv)
         self.workspace.remove(folder)
         self.sidebar.forget(folder)
-        self._save()
+        self.preferences.save()
         self.sidebar.publish()
 
     async def _m_project_refresh(self, params: dict[str, Any]) -> None:
@@ -1895,7 +1809,7 @@ class AppCore:
     async def _m_project_reorder(self, params: dict[str, Any]) -> dict[str, Any]:
         ident, target, after = params.get("id"), params.get("targetId"), params.get("after", False)
         if self.workspace.reorder(ident, target, after=after):
-            self._save()
+            self.preferences.save()
             self.sidebar.publish()
         return {"ok": True}
 
@@ -2065,7 +1979,7 @@ class AppCore:
     async def _m_session_new(self, params: dict[str, Any]) -> dict[str, Any]:
         folder = self._project_for(params)
         if self.workspace.remember(folder):
-            self._save()
+            self.preferences.save()
         overrides = params.get("settings")
         if overrides is not None and (
             not isinstance(overrides, dict)
@@ -2455,7 +2369,7 @@ class AppCore:
             await self._close_conversation(conv)
             row = conv.sidebar_key or row  # closing may cancel a tentative engine replacement
         self.settings.archived_sessions[row] = int(time.time() * 1000)
-        self._save()
+        self.preferences.save()
         self.sidebar.publish()
         return {"ok": True}
 
@@ -2463,7 +2377,7 @@ class AppCore:
         row, _ = self._row_for(params.get("id"))
         if self.settings.archived_sessions.pop(row, None) is None:
             return {"ok": False}
-        self._save()
+        self.preferences.save()
         self.sidebar.publish()
         return {"ok": True}
 
@@ -2479,7 +2393,7 @@ class AppCore:
             self.settings.session_titles[row] = name
         else:  # (an empty name gives the engine's own title back)
             self.settings.session_titles.pop(row, None)
-        self._save()
+        self.preferences.save()
         if conv is not None:
             conv.dirty = True
             self._schedule_flush()
@@ -2834,7 +2748,7 @@ class AppCore:
 
     def _remember_auto_title(self, conv: Conversation, row: str, title: str) -> None:
         self.settings.session_auto_titles[row] = title
-        self._save()
+        self.preferences.save()
         if self.sessions.owns(conv):
             conv.dirty = True
             self._mark_cache_dirty(conv)
@@ -3775,7 +3689,7 @@ class AppCore:
                 settings.chatgpt_autonomy = value
         elif field_name == "mode" and value in ("auto", "spec"):
             settings.mode = value
-        self._save()
+        self.preferences.save()
         self.emit("defaults", {"defaults": self.defaults()})
 
     async def _update_live(self, conv: Conversation, **changes: str) -> bool:
@@ -4392,7 +4306,7 @@ class AppCore:
         conv.switching = True
         try:
             try:
-                archive_sid = await archive_sid_of(self.storage.meter.root, old)
+                archive_sid = await archive_sid_of(self.preferences.storage.meter.root, old)
             except Exception as error:
                 raise AppError(f"没有切换成功：{error_text(error)}") from error
             if not self.sessions.owns(conv) or conv.controller is not old:
@@ -4533,7 +4447,7 @@ class AppCore:
                 open_target=open_target,
                 configure=configure,
                 window_of=lambda candidate: self._window_of(candidate, page_model),
-                archive_meter=self.storage.meter,
+                archive_meter=self.preferences.storage.meter,
                 sid=archive_sid,
                 checkpoint=checkpoint,
                 publish=publish,
@@ -4563,7 +4477,7 @@ class AppCore:
                     names[new_row] = names.pop(old_row)
             conv.history = history
             self._sync_sidebar_key(conv)
-            self._save()
+            self.preferences.save()
         self.sidebar.publish()
         conv.meta = {}
         conv.dirty = True
@@ -4618,233 +4532,6 @@ class AppCore:
         if exchange is not None and curator.worth_asking(exchange):
             self._spawn(curator.consider(exchange), quiet=True)
 
-    async def _m_settings_set(self, params: dict[str, Any]) -> dict[str, Any]:
-        key, value = params["key"], params["value"]
-        s = self.settings
-        if key == "theme" and value in THEMES:
-            s.theme = value
-        elif key == "fontScale" and value in FONT_SCALES:
-            s.font_scale = value
-        elif key == "followUp" and value in FOLLOW_UPS:
-            s.follow_up = value
-        elif key == "memoryEnabled" and isinstance(value, bool):
-            s.memory_enabled = value
-        elif key == "memoryRecall" and isinstance(value, bool):
-            s.memory_recall = value
-        elif key == "memoryCapture" and isinstance(value, bool):
-            s.memory_capture = value
-        elif key == "memoryCurate" and isinstance(value, bool):
-            s.memory_curate = value
-        elif (
-            key == "memoryEngines"
-            and isinstance(value, list)
-            and all(isinstance(name, str) for name in value)
-        ):
-            s.memory_engines = [name for name in MEMORY_ENGINES if name in value]
-        elif key == "compactAuto" and isinstance(value, bool):
-            s.chatgpt_compact = value
-        elif (
-            key == "compactAt"
-            and _is_int(value)
-            and COMPACT_AT_RANGE[0] <= value <= COMPACT_AT_RANGE[1]
-        ):
-            s.chatgpt_compact_at = value
-        elif (
-            key == "maxSteps"
-            and _is_int(value)
-            and MAX_STEPS_RANGE[0] <= value <= MAX_STEPS_RANGE[1]
-        ):
-            s.max_steps = value
-        elif (
-            key == "reconnectInterval"
-            and _is_int(value)
-            and RECONNECT_INTERVAL_RANGE[0] <= value <= RECONNECT_INTERVAL_RANGE[1]
-        ):
-            s.reconnect_interval = value
-        elif (
-            key == "reconnectLimit"
-            and _is_int(value)
-            and RECONNECT_LIMIT_RANGE[0] <= value <= RECONNECT_LIMIT_RANGE[1]
-        ):
-            s.reconnect_limit = value
-        elif (
-            key == "fusionMain"
-            and isinstance(value, str)
-            and len(value) <= 512
-            and (not value or value.startswith(PREFIXES))
-        ):
-            await self._check_saved_speed(value)
-            s.fusion_main = value
-        elif (
-            key == "fusionLight"
-            and isinstance(value, str)
-            and len(value) <= 512
-            and (not value or value.startswith(PREFIXES))
-        ):
-            # Legacy single-choice bridge: it replaces the whole L3 pool, and the scalar mirror stays the first item.
-            await self._check_saved_speed(value)
-            s.fusion_lights = [value] if value else []
-            s.fusion_light = value
-        elif (
-            key in ("fusionWorkers", "fusionLights")
-            and isinstance(value, list)
-            and len(value) <= FUSION_SEAT_MODEL_LIMIT
-            and all(
-                isinstance(item, str) and len(item) <= 512 and item.startswith(PREFIXES)
-                for item in value
-            )
-        ):
-            chosen = list(dict.fromkeys(value))
-            previous = s.fusion_workers if key == "fusionWorkers" else fusion_light_pool(s)
-            for model in chosen:
-                if model not in previous:
-                    await self._check_saved_speed(model)
-            if key == "fusionWorkers":
-                s.fusion_workers = chosen
-            else:
-                s.fusion_lights = chosen
-                s.fusion_light = chosen[0] if chosen else ""
-        elif key == "fusionReasoning":
-            from core.fusion.reasoning import reasoning_map, reasoning_model
-
-            try:
-                levels = reasoning_map(value)
-            except ValueError as error:
-                raise AppError("Fusion 思考等级设置不合法。") from error
-            for key, effort in levels.items():
-                model = reasoning_model(key)
-                if s.fusion_reasoning.get(key, s.fusion_reasoning.get(model)) == effort:
-                    continue  # Keep older selections even if their model is temporarily unavailable.
-                chosen = self.catalog.find(model)
-                if chosen is None or effort not in chosen.get("efforts", ()):
-                    raise AppError("所选模型不支持这个思考等级。")
-            s.fusion_reasoning = levels
-        elif key == "fusionPreference" and _is_int(value) and 0 <= value <= 100:
-            s.fusion_preference = value
-        elif key == "fusionMaxCalls" and _is_int(value) and 1 <= value <= 1000:
-            s.fusion_max_calls = value
-        elif key == "fusionMaxTokens" and _is_int(value) and 1 <= value <= 2**53 - 1:
-            s.fusion_max_tokens = value
-        elif key == "fusionMaxSeconds":
-            pair = {"seconds": value, "adaptive": False} if _is_int(value) else value
-            if not (
-                isinstance(pair, Mapping)
-                and set(pair) == {"seconds", "adaptive"}
-                and type(pair["adaptive"]) is bool
-                and _is_int(pair["seconds"])
-                and 1 <= pair["seconds"] <= 86_400
-            ):
-                raise AppError("这个设置的值不合法。")
-            s.fusion_max_seconds, s.fusion_max_seconds_adaptive = pair["seconds"], pair["adaptive"]
-        elif key == "fusionSteps":
-            pair = value if isinstance(value, Mapping) else {}
-            low, high = pair.get("min"), pair.get("max")
-            low_adaptive, high_adaptive = pair.get("minAdaptive"), pair.get("maxAdaptive")
-            valid = (
-                set(pair) == {"min", "minAdaptive", "max", "maxAdaptive"}
-                and _is_int(low)
-                and _is_int(high)
-                and STEP_BUDGET_RANGE[0] <= low <= STEP_BUDGET_RANGE[1]
-                and STEP_BUDGET_RANGE[0] <= high <= STEP_BUDGET_RANGE[1]
-                and type(low_adaptive) is bool
-                and type(high_adaptive) is bool
-                # A disabled input never counts as inverted; a both-manual inversion is refused whole.
-                and (low_adaptive or high_adaptive or low <= high)
-            )
-            if not valid:
-                raise AppError("这个设置的值不合法。")
-            s.fusion_steps_min, s.fusion_steps_min_adaptive = low, low_adaptive
-            s.fusion_steps_max, s.fusion_steps_max_adaptive = high, high_adaptive
-        elif key == "thinkChinese" and isinstance(value, bool):
-            s.think_chinese = value
-            s.thinking_language = "zh-CN" if value else "auto"
-        elif key in ("answerLanguage", "thinkingLanguage") and value in LANGUAGES:
-            if key == "answerLanguage":
-                s.answer_language = value
-            else:
-                s.thinking_language = value
-                s.think_chinese = value == "zh-CN"
-        elif key == "numberedReply" and isinstance(value, bool):
-            s.numbered_reply = value
-        elif key == "soundEnabled" and isinstance(value, bool):
-            s.sound_enabled = value
-            if not value:
-                self.platform.stop_sound()
-        elif key in ("soundQuestion", "soundComplete", "soundError") and isinstance(value, str):
-            kind = key[5:].lower()
-            try:
-                path = await asyncio.to_thread(sounds.validate_path, value) if value.strip() else ""
-            except sounds.SoundProblem as error:
-                raise AppError(str(error)) from error
-            setattr(s, "sound_" + kind, path)
-        elif (
-            key == "maxOpen"
-            and _is_int(value)
-            and MAX_OPEN_SESSIONS_RANGE[0] <= value <= MAX_OPEN_SESSIONS_RANGE[1]
-        ):
-            s.max_open_sessions = value
-        elif (
-            key == "sidebarWidth"
-            and _is_int(value)
-            and SIDEBAR_WIDTH_RANGE[0] <= value <= SIDEBAR_WIDTH_RANGE[1]
-        ):
-            s.sidebar_width = value
-        elif (
-            key == "conversationWidth"
-            and _is_int(value)
-            and CONVERSATION_WIDTH_RANGE[0] <= value <= CONVERSATION_WIDTH_RANGE[1]
-        ):
-            s.conversation_width = value
-        elif key == "inspectorWidth" and valid_inspector_width(value):
-            s.inspector_width = value
-        elif key == "devinPath" and isinstance(value, str):
-            changed = value.strip() != s.devin_path
-            s.devin_path = value.strip()
-            if changed and self.devin is not None:
-                self._spawn(self._devin_path_changed(), quiet=True)
-        else:
-            raise AppError("这个设置的值不合法。")
-        self._save()
-        view = self.settings_view()
-        self.emit("settings", {"settings": view})
-        return view
-
-    async def _m_storage_get(self, params: dict[str, Any]) -> dict[str, Any]:
-        return self.storage.view()
-
-    async def _m_storage_set(self, params: dict[str, Any]) -> dict[str, Any]:
-        self.storage.update(params)
-        self._save()
-        return self.storage.view()
-
-    async def _m_sounds_pick(self, params: dict[str, Any]) -> dict[str, Any]:
-        kind = params.get("kind")
-        if not isinstance(kind, str) or kind not in sounds.KINDS:
-            raise AppError("没有这种提示音。")
-        start = sounds.sound_path(kind, getattr(self.settings, "sound_" + kind))
-        path = await self.platform.pick_sound(start)
-        if path is None:
-            return self.settings_view()
-        return await self._m_settings_set({"key": "sound" + kind.title(), "value": path})
-
-    async def _m_sounds_preview(self, params: dict[str, Any]) -> dict[str, Any]:
-        kind = params.get("kind")
-        if not isinstance(kind, str) or kind not in sounds.KINDS:
-            raise AppError("没有这种提示音。")
-        if not self.settings.sound_enabled:
-            return {"ok": False}
-        try:
-            path = await asyncio.to_thread(
-                sounds.validate_path,
-                sounds.sound_path(kind, getattr(self.settings, "sound_" + kind)),
-            )
-            if not self.settings.sound_enabled or self._shutting_down:
-                return {"ok": False}
-            self.platform.play_sound(path)
-        except (sounds.SoundProblem, OSError) as error:
-            raise AppError("提示音无法播放，请检查声音路径。") from error
-        return {"ok": True}
-
     async def _devin_path_changed(self) -> None:
         """A new Devin program: read its account and models again, and drop the old process unless sessions use it."""
         stopped = await self.devin.path_changed()
@@ -4854,30 +4541,6 @@ class AppCore:
             )
         self.emit("accounts", {"devin": await self.devin_panel.account({})})
         self._schedule_models()
-
-    async def _m_models_setVisible(self, params: dict[str, Any]) -> dict[str, Any]:
-        """Show or hide models in the conversation's model menu (the user's pick, per page model id)."""
-        ids, visible = params.get("ids"), params.get("visible")
-        if (
-            not isinstance(visible, bool)
-            or not isinstance(ids, list)
-            or not all(isinstance(i, str) and i for i in ids)
-        ):
-            raise AppError("这个设置的值不合法。")
-        hidden = list(self.settings.hidden_models)
-        if visible:
-            gone = set(ids)
-            hidden = [i for i in hidden if i not in gone]
-        else:
-            hidden += [i for i in dict.fromkeys(ids) if i not in hidden]
-        self.settings.hidden_models = hidden
-        self._save()
-        view = self.settings_view()
-        self.emit("settings", {"settings": view})
-        self.emit(
-            "defaults", {"defaults": self.defaults()}
-        )  # the default model may have just been hidden (or unhidden)
-        return view
 
     # ------------------------------------------------------------------ accounts and providers
 
@@ -4904,7 +4567,7 @@ class AppCore:
         ):
             raise AppError("Factory 路径或启用状态不合法。")
         self.settings.factory_path, self.settings.factory_enabled = path.strip(), enabled
-        self._save()
+        self.preferences.save()
         if self.factory is not None:
             await self.factory.path_changed()
         self._schedule_models()
@@ -4927,6 +4590,7 @@ class AppCore:
     async def shutdown(self) -> None:
         """Close every session (consumers are cancelled first) and stop talking to the page."""
         self._shutting_down = True
+        self.preferences.audio.closed = True
         self.devin_panel.close()
         self.plan_panel.close()
         self.sidebar.close()
@@ -4993,10 +4657,6 @@ def devin_error_text(error: BaseException) -> str:
     from core.provider.acp.errors import friendly_failure as devin_failure
 
     return devin_failure(error)
-
-
-def _is_int(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def error_text(error: BaseException) -> str:

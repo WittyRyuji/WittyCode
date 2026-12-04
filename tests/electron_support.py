@@ -88,6 +88,7 @@ class Rig:
         project: Path,
         engine: Any,
         log: Path,
+        service: Service,
     ) -> None:
         self.core, self.plan, self.project, self.engine = core, plan, project, engine
         source, self._writer = channel
@@ -97,9 +98,7 @@ class Rig:
         self._request = 0
         self._finished = False
         self.closed = asyncio.Event()
-        service = Service(self._input)
-        self.platform = ElectronPlatform(service)
-        core.platform = self.platform
+        self.platform = core.platform
         core.emit = service.emit
         self._reader = asyncio.create_task(self._read(source))
         self._service = asyncio.create_task(self._serve(service))
@@ -531,31 +530,38 @@ async def open_rig(
             raise RuntimeError(
                 "Build the frontend and the locked Electron host before running windows tests"
             )
-    core, plan, _, _, engine = make_core(tmp_path, **options)
-    if options.get("devin_engine") is not None:
-        options["devin_engine"].settings = core.settings
-    core.settings.chatgpt_welcomed = chatgpt_welcomed
-    core.settings.sound_enabled = False
-    project = (tmp_path / "proj").resolve()
-    for cid, title, minutes in saved or ():
-        project.mkdir(exist_ok=True)
-        save_conversation(engine, project, cid, title, minutes_ago=minutes)
     log = tmp_path / "electron.log"
+    process, channel = await _launch(
+        [
+            str(binary),
+            str(entry),
+            str(page),
+            str(profile),
+            *(str(value) for value in size or (0, 0)),
+        ],
+        log,
+    )
+    service = Service(_Output(channel[1]))
+    core = None
     try:
-        process, channel = await _launch(
-            [
-                str(binary),
-                str(entry),
-                str(page),
-                str(profile),
-                *(str(value) for value in size or (0, 0)),
-            ],
-            log,
+        core, plan, _, _, engine = make_core(
+            tmp_path, platform=ElectronPlatform(service), **options
         )
+        if options.get("devin_engine") is not None:
+            options["devin_engine"].settings = core.settings
+        core.settings.chatgpt_welcomed = chatgpt_welcomed
+        core.settings.sound_enabled = False
+        project = (tmp_path / "proj").resolve()
+        for cid, title, minutes in saved or ():
+            project.mkdir(exist_ok=True)
+            save_conversation(engine, project, cid, title, minutes_ago=minutes)
+        rig = Rig(process, channel, core, plan, project, engine, log, service)
     except BaseException:
-        await core.shutdown()
+        channel[1].close()
+        await _stop_process(process)
+        if core is not None:
+            await core.shutdown()
         raise
-    rig = Rig(process, channel, core, plan, project, engine, log)
     try:
         await rig.ready()
     except BaseException:

@@ -38,7 +38,7 @@ async def _run(root: Path, *, review: bool = False) -> None:
     sys.stdout = sys.stderr
     wire = Service(output)
     platform = ElectronPlatform(wire)
-    core, plan, _, _, engine = make_core(root)
+    core, plan, _, _, engine = make_core(root, platform=platform)
     project = root / "proj"
     (project / "notes").mkdir()
     (project / "notes/guide.txt").write_text("synthetic file opened by Electron", encoding="utf-8")
@@ -47,7 +47,6 @@ async def _run(root: Path, *, review: bool = False) -> None:
         Path(__file__).resolve().parents[1] / "fixtures/video-colors.mp4", project / "colors.mp4"
     )
     core.settings.chatgpt_welcomed = True
-    core.platform = platform
     save_conversation(engine, project, "history", "分页示例")
     stored = engine.sessions.load("history")
     stored.items.clear()

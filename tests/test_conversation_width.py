@@ -36,7 +36,7 @@ def test_width_bridge_validates_and_is_in_initial_settings(tmp_path):
             for value in (240, 380, 600):
                 await core.call("settings.set", {"key": "conversationWidth", "value": value})
                 assert core.settings.conversation_width == value
-                assert core.settings_view()["conversationWidth"] == value
+                assert core.preferences.view()["conversationWidth"] == value
             for value in (True, "400", 239, 601):
                 with pytest.raises(AppError):
                     await core.call("settings.set", {"key": "conversationWidth", "value": value})

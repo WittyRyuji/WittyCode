@@ -699,7 +699,7 @@ def test_a_message_sent_now_while_the_session_is_still_connecting_waits_and_the_
 def test_the_default_for_enter_is_queue_and_can_be_changed(tmp_path):
     async def scenario():
         core, _, events, _, _ = await ready_core(tmp_path)
-        assert core.settings_view()["followUp"] == "queue"
+        assert core.preferences.view()["followUp"] == "queue"
         view = await core.call("settings.set", {"key": "followUp", "value": "steer"})
         assert (
             view["followUp"] == "steer"
