@@ -355,7 +355,8 @@ def test_frontiercode_download_is_bounded_and_not_redirected(monkeypatch):
 
 def test_frontiercode_is_read_only_at_plan_time_and_separate_from_rankings(tmp_path, monkeypatch):
     from desktop.core.session.conversation import HarnessSession
-    from desktop.core.fusion.registry import FusionRegistry, Policy
+    from core.fusion.policy import Policy
+    from desktop.core.fusion.registry import FusionRegistry
     from desktop.core.fusion.runtime import FusionRuntime
 
     async def go():

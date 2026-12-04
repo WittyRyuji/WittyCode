@@ -204,7 +204,7 @@ def test_plans_are_drafted_by_the_first_directly_callable_seat() -> None:
     from types import SimpleNamespace
 
     from desktop.core.fusion.job_store import DomainError
-    from desktop.core.fusion.registry import Policy
+    from core.fusion.policy import Policy
     from desktop.core.fusion.work_policy import RuntimeWorkPolicy
 
     def planner(main: str, worker: str) -> str:

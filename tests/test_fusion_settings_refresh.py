@@ -427,8 +427,11 @@ def test_expert_catalog_bridge_crud_uses_lazy_controlled_settings_root(tmp_path,
             root = default_settings_path().parent / "fusion-experts"
             assert not root.exists()
             initial = await core.call("experts.list")
-            catalog_root = str(core.expert_catalog()._root).removeprefix("\\\\?\\")
-            assert root.is_dir() and catalog_root == str(root.resolve())
+            assert core.expert_panel.source is core.chatgpt.professors
+            assert (
+                core.expert_panel.source.root.resolve() == root.resolve()
+                and (root / "experts.sqlite").is_file()
+            )
             assert initial["revision"] == 0
             assert initial["experts"] and all(entry["builtin"] for entry in initial["experts"])
             assert {item["id"] for item in initial["workTypes"]} == {

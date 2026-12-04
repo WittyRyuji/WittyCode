@@ -17,8 +17,9 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.fusion import expert_catalog as catalog_module
-from desktop.core.fusion.expert_catalog import (
+from core.fusion import expert_catalog as catalog_module
+from core.fusion import catalog_storage
+from core.fusion.expert_catalog import (
     MAX_P1_SERIALIZED_UTF8,
     WORK_TYPE_LABELS,
     WORK_TYPES,
@@ -29,14 +30,32 @@ from desktop.core.fusion.expert_catalog import (
     UnknownExpertError,
     split_tags,
 )
-from desktop.core.fusion.identity import load
-from desktop.core.fusion.inject import (
+from core.fusion.identity import load
+from core.fusion.first_pack import (
     FIRST_PACK_SECTION_TOKENS,
     FIRST_PACK_TOKENS,
     AuthorizedLink,
     ReferencedText,
     build_first_pack,
 )
+
+
+def test_desktop_and_execution_can_open_one_lazy_catalog_concurrently(tmp_path):
+    source = catalog_module.CatalogSource(tmp_path / "professors")
+    assert not source.root.exists()
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        catalogs = list(pool.map(lambda _: source.open(), range(8)))
+    assert all(catalog is catalogs[0] for catalog in catalogs)
+    assert catalogs[0].snapshot().revision == 0
+
+
+def test_unmatched_body_identity_never_publishes_bytes(tmp_path):
+    store = catalog_storage.CatalogStorage(tmp_path)
+    digest = catalog_storage.body_hash(b"approved")
+    relative = catalog_storage.body_relpath(digest)
+    with pytest.raises(ExpertStorageError):
+        store.publish(digest, relative, b"different")
+    assert not (tmp_path / relative).exists()
 
 
 def _catalog(tmp_path):
@@ -447,10 +466,10 @@ def test_failed_atomic_body_save_rolls_back_index_and_removes_temporary_file(tmp
             raise OSError("injected replace failure")
         return original_replace(source, target)
 
-    monkeypatch.setattr(catalog_module.os, "replace", fail_markdown_replace)
+    monkeypatch.setattr(catalog_storage.os, "replace", fail_markdown_replace)
     with pytest.raises(OSError, match="injected replace failure"):
         catalog.create(stable_id="atomic", name="Atomic", work_type="execute", markdown=_markdown())
-    monkeypatch.setattr(catalog_module.os, "replace", original_replace)
+    monkeypatch.setattr(catalog_storage.os, "replace", original_replace)
     assert catalog.get("atomic") is None
     assert catalog.snapshot().revision == 0
     bodies = tmp_path / "catalog" / "bodies"

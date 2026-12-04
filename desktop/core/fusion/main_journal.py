@@ -19,7 +19,7 @@ import re
 import sqlite3
 import uuid
 
-from desktop.core.fusion.registry import FusionError
+from core.fusion.policy import FusionError
 
 PAGE_SIZE = 64
 READ_JOURNAL = {

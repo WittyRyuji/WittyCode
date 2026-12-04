@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from desktop.core.fusion.backends import GUARDED
+from core.fusion.backends import GUARDED
 from desktop.core.fusion.job_store import DomainError
 from desktop.core.fusion.session_driver import PreparedOrder
 from desktop.core.harness import compact
@@ -26,7 +26,7 @@ from desktop.core.provider.inference import Shape, build_request
 from core.prompt.items import user_message
 
 if TYPE_CHECKING:
-    from desktop.core.fusion.registry import Expert
+    from core.fusion.expert import Expert
     from desktop.core.fusion.runtime import FusionRuntime
     from desktop.core.harness.runtime import Status
     from desktop.core.session.turn_flow import ExecutionFacts
@@ -64,7 +64,7 @@ class RuntimeWorkPolicy:
     async def draft(self, goal: str, constraints: Any) -> str:
         """Ask the planning seat model for a structured proposal; plan_init validates and stores it."""
 
-        from desktop.core.fusion.runtime import native_model
+        from core.fusion.backends import native_model
 
         parent = self.runtime.parent
         model = native_model(self.planner())
@@ -210,7 +210,8 @@ async def prepare_order(
     The plan's paths are not a grant by themselves: the expert may write them only when Main itself
     may edit without asking; otherwise it reads."""
 
-    from desktop.core.fusion.runtime import ExpertView, native_model
+    from core.fusion.backends import native_model
+    from desktop.core.fusion.runtime import ExpertView
     from desktop.core.session.conversation import HarnessSession
 
     parent = runtime.parent

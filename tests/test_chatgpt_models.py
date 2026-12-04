@@ -10,7 +10,7 @@
 
 from __future__ import annotations
 
-from desktop.core.provider.openai.models import (
+from core.provider.openai.models import (
     FALLBACK_MODELS,
     ChatGPTModel,
     model_from_entry,

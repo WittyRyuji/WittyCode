@@ -16,7 +16,8 @@ import threading
 
 import pytest
 
-from desktop.core.fusion.registry import FusionRegistry, Policy
+from core.fusion.policy import Policy
+from desktop.core.fusion.registry import FusionRegistry
 from desktop.core.fusion.title import ATTEMPT
 from core.session.title import FIRST_SYSTEM, SYSTEM, prompt as title_prompt
 from core.session.turn import TurnStatus

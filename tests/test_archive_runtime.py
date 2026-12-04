@@ -284,7 +284,7 @@ def test_the_acp_handoff_binds_the_real_native_session_and_moves_the_store(tmp_p
     """The ACP native id only exists after the handshake: the archive identity must map that real id
     (never our logical session id as a stand-in), and the handoff's retained text must land in the
     archive's own session-scoped store so references written mid-turn stay readable."""
-    from desktop.core.fusion.registry import Policy
+    from core.fusion.policy import Policy
     from tests.app_support import ready_core
     from tests.fakes import until
     from tests.fusion_acp_support import make_guarded_engine

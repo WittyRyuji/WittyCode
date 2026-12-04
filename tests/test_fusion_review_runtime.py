@@ -19,7 +19,8 @@ from types import SimpleNamespace
 import pytest
 
 from desktop.core.fusion.tool_contract import Route, parse_route
-from desktop.core.fusion.registry import FusionRegistry, Policy
+from core.fusion.policy import Policy
+from desktop.core.fusion.registry import FusionRegistry
 from desktop.core.fusion.runtime import DelegationResult, FusionRuntime, RouteTurn
 
 pytestmark = pytest.mark.fusion_gates

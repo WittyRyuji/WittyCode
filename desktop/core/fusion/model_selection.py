@@ -42,8 +42,8 @@ from fractions import Fraction
 from functools import cmp_to_key
 import math
 
-from desktop.core.provider.openai.models import split_speed_model
-from desktop.core.fusion.backends import backend_for
+from core.provider.openai.models import split_speed_model
+from core.fusion.backends import backend_for
 
 SEATS = ("L1", "L2", "L3")
 _VERSION = 1

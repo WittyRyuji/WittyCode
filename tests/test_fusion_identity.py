@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.fusion.identity import (
+from core.fusion.identity import (
     DECOMPOSITION,
     Identity,
     display_name,

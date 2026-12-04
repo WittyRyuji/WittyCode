@@ -18,7 +18,7 @@ import pytest
 
 from core.provider.openai.errors import ChatGPTError, friendly_failure
 from core.provider.openai.http import HttpClient
-from desktop.core.provider.openai.models import FALLBACK_MODELS, models_from_result
+from core.provider.openai.models import FALLBACK_MODELS, models_from_result
 from desktop.core.provider.openai.responses import (
     CallBegun,
     CallDone,

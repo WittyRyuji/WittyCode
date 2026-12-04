@@ -14,7 +14,7 @@ from contextlib import asynccontextmanager
 import pytest
 
 from desktop.core.fusion.gates import GATES
-from desktop.core.fusion.registry import Policy
+from core.fusion.policy import Policy
 from desktop.setting.profile import AppSettings, default_settings_path
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import FakeResponses
@@ -108,7 +108,7 @@ def _manual_steps(main, low=1, high=1):
 
 
 def test_current_profile_refreshes_text_but_preserves_legacy_limits(tmp_path):
-    from desktop.core.fusion.expert_catalog import ExpertCatalog
+    from core.fusion.expert_catalog import ExpertCatalog
 
     (_identity_folder() / "Coder.md").write_text(
         "---\nname: Coder\ntools: read\n---\nLegacy prompt.", encoding="utf-8"

@@ -16,10 +16,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from desktop.core.harness.compact import estimate_text
+from core.prompt.estimate import estimate_text
 
 from . import allocation
-from .identity import WORK_ITEM_ROLES, load
+from core.fusion.identity import WORK_ITEM_ROLES, load
 
 _IDENTITIES = load(None)
 _MAX_WORKSTREAM = 160

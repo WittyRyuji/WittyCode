@@ -15,6 +15,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from core.fusion.expert_catalog import CatalogSource
 from desktop.app_core import AppCore
 from desktop.ui.platform import Platform
 from desktop.core.cache import Cache
@@ -174,6 +175,8 @@ def assemble_desktop(
         workspace=Workspace(settings),
         plan=getattr(chatgpt, "subscription", None),
         grok=getattr(getattr(chatgpt, "api", None), "grok", None),
+        experts=getattr(chatgpt, "professors", None)
+        or CatalogSource(active_paths(root).professors),
         settings_path=path,
         factory=factory,
         devin=devin,

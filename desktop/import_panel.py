@@ -15,7 +15,7 @@ from typing import Any
 
 from core.importer.workflow import ImportWorkflow
 from desktop.core.catalog import Catalog
-from desktop.core.provider.openai.models import split_speed_model
+from core.provider.openai.models import split_speed_model
 from desktop.setting.profile import AppSettings
 from desktop.sidebar import CHATGPT_ROW_PREFIX
 from desktop.ui.platform import AppError

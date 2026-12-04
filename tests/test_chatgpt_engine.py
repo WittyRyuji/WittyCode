@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 
 from core.provider.openai.errors import AuthError, ChatGPTError
-from desktop.core.provider.openai.models import FALLBACK_MODELS
+from core.provider.openai.models import FALLBACK_MODELS
 from desktop.core.provider.openai.responses import Finished, TextDone, build_request
 from core.prompt.items import user_message
 from tests.chatgpt_support import ACCESS_TOKEN, CLIENT_ID, make_engine, sign_in

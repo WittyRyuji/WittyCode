@@ -23,7 +23,7 @@ from pip._vendor import distlib
 from desktop.core import factory_guard
 from core.provider.openai.http import HttpClient
 from desktop.core.factory import FactoryEngine
-from desktop.core.fusion.backends import BACKENDS
+from core.fusion.backends import BACKENDS
 from desktop.core.llm.backend import ApiBackend
 from core.provider.api.store import ProviderStore
 from tests.app_support import ready_core

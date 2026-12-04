@@ -14,7 +14,8 @@ import json
 
 import pytest
 
-from desktop.core.fusion.registry import FusionError, FusionRegistry, Policy
+from core.fusion.policy import FusionError, Policy
+from desktop.core.fusion.registry import FusionRegistry
 
 
 def test_policy_pins_the_main_and_authorises_only_configured_models():

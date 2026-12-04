@@ -21,7 +21,7 @@ import random
 import string
 from typing import Any
 
-from desktop.core.provider.openai.models import ChatGPTModel
+from core.provider.openai.models import ChatGPTModel
 from desktop.core.provider.openai.responses import Usage
 from core.prompt.items import user_message
 from desktop.core.harness import compact

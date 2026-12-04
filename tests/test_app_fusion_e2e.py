@@ -230,8 +230,8 @@ def test_fusion_settings_multi_pools_and_expert_editor_use_real_bridge(tmp_path)
             await rig.type("只读检查界面证据。")
             await wait_for(lambda: enabled_button("创建专家"), 10, "the enabled create button")
             await rig.click_text(".expert-editor button", "创建专家")
-            await until(lambda: rig.core.expert_catalog().get("review-ui") is not None)
-            entry = rig.core.expert_catalog().get("review-ui")
+            await until(lambda: rig.core.expert_panel.source.open().get("review-ui") is not None)
+            entry = rig.core.expert_panel.source.open().get("review-ui")
             assert (entry.version, entry.enabled, entry.tags) == (1, True, ("security", "api"))
             await rig.wait_text(".expert-tag-chips", "security")
             await rig.wait_text(".connection-result", "专家已创建")
@@ -251,8 +251,8 @@ def test_fusion_settings_multi_pools_and_expert_editor_use_real_bridge(tmp_path)
                 "the enabled save button with the edited name",
             )
             await rig.click_text(".expert-editor button", "保存新版本")
-            await until(lambda: rig.core.expert_catalog().get("review-ui").version == 2)
-            assert rig.core.expert_catalog().get("review-ui").name == "界面复核"
+            await until(lambda: rig.core.expert_panel.source.open().get("review-ui").version == 2)
+            assert rig.core.expert_panel.source.open().get("review-ui").name == "界面复核"
             await rig.wait_text(".connection-result", "已保存版本 2")
             await rig.wait_text(".expert-editor .pstate", "v2 · 启用")
 
@@ -262,8 +262,8 @@ def test_fusion_settings_multi_pools_and_expert_editor_use_real_bridge(tmp_path)
                 "the enabled disable button after the save finishes",
             )
             await rig.click_text(".expert-editor button", "停用")
-            await until(lambda: rig.core.expert_catalog().get("review-ui").version == 3)
-            assert not rig.core.expert_catalog().get("review-ui").enabled
+            await until(lambda: rig.core.expert_panel.source.open().get("review-ui").version == 3)
+            assert not rig.core.expert_panel.source.open().get("review-ui").enabled
             await rig.wait_text(".connection-result", "专家已停用")
             await rig.wait_text(".expert-editor .pstate", "v3 · 停用")
             await wait_for(

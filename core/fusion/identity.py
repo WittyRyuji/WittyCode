@@ -67,7 +67,7 @@ ALLOCATION = f"""Before delegating writes, freeze one item per workstream in sub
 
 _EXPERT_BOUNDARY = "Do not delegate or write to long-term memory."
 _DEFAULT_NAMES = ("coder", "runner", "quality-sampler", "observer")
-DEFAULT_PROFESSORS = Path(__file__).resolve().parents[3] / "config" / "agents" / "professors"
+DEFAULT_PROFESSORS = Path(__file__).resolve().parents[2] / "config" / "agents" / "professors"
 _BUILTIN_TEXT = tuple(
     (DEFAULT_PROFESSORS / f"{name}.md").read_text(encoding="utf-8").rstrip("\r\n")
     for name in _DEFAULT_NAMES

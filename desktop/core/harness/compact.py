@@ -58,6 +58,7 @@ from desktop.core.provider.inference import (
     build_request,
     declare_tools,
 )
+from core.prompt.estimate import estimate_text
 from core.prompt.items import user_message
 from desktop.core.harness.history import tool_images_of
 from desktop.core.harness.prompt import context_refresh, context_update
@@ -116,12 +117,6 @@ class CompactionFailed(Exception):
 
 
 # ---------------------------------------------------------------------- how big
-
-
-def estimate_text(text: str) -> int:
-    """Tokens of a text, on the high side: Latin text is about one token in 3.5 characters, any other character about one."""
-    plain = len(text.encode("ascii", "ignore"))
-    return int(plain / 3.5) + (len(text) - plain) + 1
 
 
 def estimate_item(item: Mapping[str, Any]) -> int:

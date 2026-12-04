@@ -32,7 +32,7 @@ from desktop.core.fusion.map import (
     traits_text,
     write,
 )
-from desktop.core.harness.compact import estimate_text
+from core.prompt.estimate import estimate_text
 
 
 def _file(project, path, text=""):

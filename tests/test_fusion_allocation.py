@@ -22,9 +22,11 @@ from dataclasses import replace
 
 import pytest
 
-from desktop.core.fusion import allocation, identity
+from desktop.core.fusion import allocation
+from core.fusion import identity
 from desktop.core.fusion.tool_contract import ROUTE_DECLARATION, parse_route
-from desktop.core.fusion.registry import FusionError, FusionRegistry, Policy
+from core.fusion.policy import FusionError, Policy
+from desktop.core.fusion.registry import FusionRegistry
 from core.tool.registry import validate_arguments
 from desktop.setting.profile import AppSettings
 from tests.chatgpt_support import make_engine

@@ -377,7 +377,7 @@ def _catalog_window(payload: Any, model: str, effort: str) -> int:
     RESERVE is this eval's confirmed ceiling, not a constant to hand future models or sign-ins: the
     model must be in the real catalog, its declared window must exist and not exceed ``RESERVE``, and a
     frozen effort must be among the declared levels. Anything less is unknown, and unknown is refused."""
-    from desktop.core.provider.openai.models import models_from_result
+    from core.provider.openai.models import models_from_result
 
     entry = next((item for item in models_from_result(payload) if item.id == model), None)
     if entry is None:

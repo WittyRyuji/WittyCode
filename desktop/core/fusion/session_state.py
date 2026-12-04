@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from core.provider.openai.errors import ChatGPTError
 from desktop.core.fusion import recovery as fusion_recovery, verification_case
-from desktop.core.fusion.backends import GUARDED
+from core.fusion.backends import GUARDED
 from desktop.core.harness.command_call import Outcome
 from core.session.record import SavedTurn
 from core.session.state import SessionState
@@ -42,7 +42,7 @@ class FusionSessionState:
     """Own team-specific state on the live conversation."""
 
     def _check_fusion_switch(self) -> None:
-        from desktop.core.fusion.registry import FusionError
+        from core.fusion.policy import FusionError
 
         if (
             self._fusion_parent is not None
@@ -56,8 +56,10 @@ class FusionSessionState:
     def enable_fusion(
         self, policy: Any, *, reasoning: str | None = None, retained: Any = None
     ) -> None:
-        from desktop.core.fusion.registry import FusionError, FusionRegistry, Policy
-        from desktop.core.fusion.runtime import FusionRuntime, native_model
+        from core.fusion.policy import FusionError, Policy
+        from desktop.core.fusion.registry import FusionRegistry
+        from core.fusion.backends import native_model
+        from desktop.core.fusion.runtime import FusionRuntime
 
         self._check_fusion_switch()
         if (
@@ -103,7 +105,7 @@ class FusionSessionState:
         )
 
     def disable_fusion(self, model: str, reasoning: str) -> None:
-        from desktop.core.fusion.registry import FusionError
+        from core.fusion.policy import FusionError
 
         self._check_fusion_switch()
         if (
@@ -339,7 +341,7 @@ class FusionSessionState:
     async def _route_topic(self, kind: str, intent: str, topic: str) -> Outcome:
         from desktop.core.fusion import debate_bridge
         from desktop.core.fusion.debate import DebateError
-        from desktop.core.fusion.registry import FusionError
+        from core.fusion.policy import FusionError
 
         if self._fusion is None:
             return Outcome("Fusion mode is not active; answer directly.", True)
@@ -370,7 +372,7 @@ class FusionSessionState:
 
     async def _frontiercode_reference(self) -> str:
         from desktop.core.fusion import cognition_benchmark, profiles
-        from desktop.core.fusion.registry import FusionError
+        from core.fusion.policy import FusionError
 
         fusion = self._fusion
         policy = fusion.registry.policy

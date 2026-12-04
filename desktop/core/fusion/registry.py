@@ -24,210 +24,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from desktop.core.fusion.backends import backend_for
+from core.fusion.expert import Expert
+from core.fusion.policy import FusionError, Policy, SEATS, valid_model
 from desktop.core.fusion import allocation, verification_case
-from desktop.core.fusion.identity import display_name, load
+from core.fusion.identity import load
 from desktop.core.fusion.metrics import RETAINED_TASKS, retained_tasks
-from desktop.core.fusion.reasoning import reasoning_map
 
 _IDENTITIES = load(None).names
 _MAX_ALLOCATIONS = 1024
 """Total frozen work items a session may carry; it also bounds dependency checks."""
-
-
-class FusionError(ValueError):
-    """A Fusion action cannot be performed under the session's policy."""
-
-
-def _model(value: Any) -> bool:
-    return isinstance(value, str) and backend_for(value) is not None
-
-
-@dataclass(frozen=True, slots=True)
-class Policy:
-    main: str
-    workers: tuple[str, ...]
-    light: str
-    max_calls: int
-    max_tokens: int = 0
-    max_seconds: int = 900
-    preference: int = 50  # 0 favours cost, 100 favours quality
-    reasoning: Mapping[str, str] = field(default_factory=dict)
-    max_seconds_adaptive: bool = (
-        False  # Legacy/session-specific policies have an explicit hard limit.
-    )
-
-    lights: tuple[
-        str, ...
-    ] = ()  # The L3 pool; when given it is authoritative and ``light`` mirrors its first entry.
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.lights, (list, tuple)) or not all(
-            _model(model) for model in self.lights
-        ):
-            raise FusionError("Choose valid lightweight models.")
-        # An explicit pool replaces the scalar: a model the user removed must not come back from a stale ``light``.
-        lights = tuple(dict.fromkeys(self.lights)) or (self.light,)
-        object.__setattr__(self, "lights", lights)
-        object.__setattr__(self, "light", lights[0])
-        try:
-            object.__setattr__(self, "reasoning", reasoning_map(self.reasoning))
-        except ValueError as error:
-            raise FusionError(str(error)) from error
-        if not _model(self.main):
-            raise FusionError("Choose a valid Fusion main model.")
-        if not self.workers or not all(_model(model) for model in self.workers):
-            raise FusionError("Choose at least one valid worker model.")
-        if not _model(self.light):
-            raise FusionError("Choose a valid lightweight model.")
-        if (
-            isinstance(self.max_calls, bool)
-            or not isinstance(self.max_calls, int)
-            or self.max_calls < 0
-            or isinstance(self.max_tokens, bool)
-            or not isinstance(self.max_tokens, int)
-            or self.max_tokens < 0
-            or type(self.max_seconds_adaptive) is not bool
-            or isinstance(self.max_seconds, bool)
-            or not isinstance(self.max_seconds, int)
-            or not 1 <= self.max_seconds <= 86_400
-            or isinstance(self.preference, bool)
-            or not isinstance(self.preference, int)
-            or not 0 <= self.preference <= 100
-        ):
-            raise FusionError("The Fusion policy is invalid.")
-
-    def seat_model(self, seat: str) -> str:
-        """The policy model of one seat: L1 main, L2 worker, L3 light."""
-        if seat == "L1":
-            return self.main
-        if seat == "L2":
-            return self.workers[0]
-        if seat == "L3":
-            return self.light
-        raise FusionError("The Fusion seat is invalid.")
-
-    def allowed(self, model: str, role: str, seat: str = "") -> bool:
-        """A seated expert may only run its seat's policy model; tool permissions stay with the role."""
-        if seat:
-            return seat in allocation.SEATS and model == self.seat_model(seat)
-        return (
-            model in self.workers if role == "worker" else role == "light" and model == self.light
-        )
-
-    def to_json(self) -> dict[str, Any]:
-        return {
-            "main": self.main,
-            "workers": list(self.workers),
-            "light": self.light,
-            "maxCalls": self.max_calls,
-            "maxTokens": self.max_tokens,
-            "maxSeconds": self.max_seconds,
-            "maxSecondsAdaptive": self.max_seconds_adaptive,
-            "preference": self.preference,
-            "lights": list(self.lights),
-            "reasoning": dict(self.reasoning),
-        }
-
-    @classmethod
-    def from_json(cls, raw: Any) -> Policy:
-        if not isinstance(raw, Mapping) or not isinstance(raw.get("workers"), list):
-            raise FusionError("The Fusion policy is missing or damaged.")
-        if "lights" in raw and not raw["lights"]:
-            raise FusionError("Choose at least one lightweight model.")
-        return cls(
-            raw.get("main"),
-            tuple(raw["workers"]),
-            raw.get("light"),
-            raw.get("maxCalls"),
-            raw.get("maxTokens", 0),
-            raw.get("maxSeconds", 900),
-            raw.get("preference", 50),
-            raw.get("reasoning", {}),
-            raw.get("maxSecondsAdaptive", "maxSeconds" not in raw),
-            raw.get("lights", ()),
-        )
-
-
-@dataclass(slots=True)
-class Expert:
-    id: str
-    scope: str
-    model: str
-    role: str
-    status: str = "idle"
-    task: str = ""
-    started_at: float = 0.0
-    finished_at: float | None = None
-    transferred_from: str = ""
-    handoff_complete: bool = False
-    aliases: tuple[str, ...] = ()
-    workstream: str = ""
-    paths: tuple[str, ...] = ()
-    identity: str = ""
-    seat: str = ""
-    replaced_status: str = (
-        ""  # Retired by a seat/role model change; successor is allocated on actual delegation.
-    )
-    allocation_workstream: str = (
-        ""  # The exact frozen key's label for a legacy scope, before path normalization.
-    )
-
-    plan: str = (
-        ""  # Immutable plan key; workstream is the unit id, stage selects one exact roster entry.
-    )
-    stage: str = ""
-    revision: int = 0  # Checks for a new author revision never inherit stale check history.
-
-    display_name: str = ""  # Saved label, never an authorization or ownership key.
-
-    session: str = ""  # Physical controller; older archives used the logical expert id.
-    generation: int = 0
-
-    @property
-    def session_id(self) -> str:
-        return self.session or self.id
-
-    @property
-    def label(self) -> str:
-        workstream = self.workstream or self.scope
-        return (
-            display_name(self.display_name or self.identity, workstream)
-            if self.identity
-            else workstream
-        )
-
-    def to_json(self) -> dict[str, Any]:
-        return {
-            "id": self.id,
-            "scope": self.scope,
-            "model": self.model,
-            "role": self.role,
-            "status": self.status,
-            "task": self.task,
-            "startedAt": self.started_at,
-            "finishedAt": self.finished_at,
-            "transferredFrom": self.transferred_from,
-            "handoffComplete": self.handoff_complete,
-            "aliases": list(self.aliases),
-            "workstream": self.workstream,
-            "paths": list(self.paths),
-            "identity": self.identity,
-            "seat": self.seat,
-            **(
-                {"plan": self.plan, "stage": self.stage, "revision": self.revision}
-                if self.plan
-                else {}
-            ),
-            **({"session": self.session, "generation": self.generation} if self.session else {}),
-            **({"displayName": self.display_name} if self.display_name else {}),
-            **({"replacedStatus": self.replaced_status} if self.replaced_status else {}),
-            **(
-                {"allocationWorkstream": self.allocation_workstream}
-                if self.allocation_workstream
-                else {}
-            ),
-        }
 
 
 @dataclass(slots=True)
@@ -941,8 +746,8 @@ class FusionRegistry:
                 or len(ident) != 32
                 or any(c not in "0123456789abcdef" for c in ident)
                 or role not in ("worker", "light")
-                or not _model(model)
-                or seat not in ("", *allocation.SEATS)
+                or not valid_model(model)
+                or seat not in ("", *SEATS)
                 or not isinstance(plan, str)
                 or not isinstance(stage, str)
                 or (

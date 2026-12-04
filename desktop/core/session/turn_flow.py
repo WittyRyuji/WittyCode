@@ -30,7 +30,7 @@ from core.provider.openai.errors import (
     friendly_failure,
     is_transient,
 )
-from desktop.core.provider.openai.models import split_speed_model
+from core.provider.openai.models import split_speed_model
 from desktop.core.provider.openai.responses import build_request, declare_tools
 from desktop.core.provider.inference import Event, Started, Usage
 from core.provider.process_errors import EngineRpcError
@@ -38,7 +38,7 @@ from desktop.core.connections import ConnectionError as ExtensionError
 from core.prompt.context_envelope import wrap as wrap_context
 from desktop.core.customization import global_instructions
 from desktop.core.fusion import recovery as fusion_recovery
-from desktop.core.fusion.backends import GUARDED
+from core.fusion.backends import GUARDED
 from desktop.core.harness import compact, rating, skills
 from desktop.core.harness.command_call import INTERRUPTED, Outcome
 from desktop.core.harness.runtime import AgentLoop, BoundTurn, RunHandle, Steer, TurnEnd, start_turn

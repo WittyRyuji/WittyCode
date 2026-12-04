@@ -40,7 +40,7 @@ from desktop.core.provider.openai.responses import (
 from core.prompt.items import user_message
 from desktop.core.fusion.allocation import SEAT_ROLE
 from desktop.core.fusion.debate import STATUS_CONCLUDED, DebateError, DebateResult, run_debate
-from desktop.core.fusion.registry import FusionError
+from core.fusion.policy import FusionError
 from desktop.core.harness import compact
 from desktop.core.harness.diagnostics import MAX_RECORDS
 
@@ -281,13 +281,13 @@ async def discuss(controller: HarnessSession, topic: str) -> DebateResult:
         )
 
     async def seat(seat: str, instructions: str, text: str) -> str:
-        from desktop.core.fusion.runtime import native_model
+        from core.fusion.backends import native_model
 
         if not alive():
             raise DebateError("The debate was stopped.")
         page = policy.seat_model(seat.upper())
         model = native_model(page)
-        from desktop.core.fusion.backends import GUARDED
+        from core.fusion.backends import GUARDED
         from desktop.core.fusion.summary import seat_stream
 
         native = model.startswith(GUARDED)

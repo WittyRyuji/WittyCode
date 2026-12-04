@@ -20,7 +20,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
-from desktop.core.harness.compact import estimate_item, estimate_items, estimate_text, fixed_tokens
+from core.prompt.estimate import estimate_text
+from desktop.core.harness.compact import estimate_item, estimate_items, fixed_tokens
 from desktop.core.harness.history import prune_tool_images
 from desktop.core.provider.inference import CallDone, call_output
 

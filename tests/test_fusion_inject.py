@@ -12,26 +12,28 @@ from dataclasses import replace
 
 import pytest
 
-from desktop.core.fusion.identity import Identity
-from desktop.core.fusion.inject import (
-    ENTRY_TOKENS,
+from core.fusion.identity import Identity
+from core.fusion.first_pack import (
     FIRST_PACK_P9_ITEMS,
     FIRST_PACK_SECTION_TOKENS,
     FIRST_PACK_TOKENS,
+    AuthorizedLink,
+    ReferencedText,
+    build_first_pack,
+    utf8_token_upper_bound,
+)
+from desktop.core.fusion.inject import (
+    ENTRY_TOKENS,
     MEMORY_NOTES,
     PACK_TOKENS,
     REQUEST_TOKENS,
     RULES_TOKENS,
     TASK_ENTRIES,
-    AuthorizedLink,
     Entry,
-    ReferencedText,
     Task,
     build,
-    build_first_pack,
-    utf8_token_upper_bound,
 )
-from desktop.core.harness.compact import estimate_text
+from core.prompt.estimate import estimate_text
 
 _TASK = Task(
     "Goal marker",

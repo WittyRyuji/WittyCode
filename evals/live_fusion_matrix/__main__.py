@@ -28,11 +28,11 @@ import time
 from core.provider.openai.accounts import AccountStore
 from desktop.core.provider.openai.engine import ChatGPTEngine
 from core.provider.openai.http import HttpClient
-from desktop.core.provider.openai.models import models_from_result
+from core.provider.openai.models import models_from_result
 from desktop.core.devin.engine import DevinEngine
 from desktop.core.fusion.gates import GATES
-from desktop.core.fusion.registry import Policy
-from desktop.core.fusion.runtime import native_model
+from core.fusion.policy import Policy
+from core.fusion.backends import native_model
 from desktop.core.harness import todo
 from core.tool.registry import ToolRegistry
 from desktop.core.llm.backend import ApiBackend

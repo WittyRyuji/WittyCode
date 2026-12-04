@@ -20,11 +20,12 @@ from typing import TYPE_CHECKING, Any
 from desktop.core.fusion import inject, verification_case
 from desktop.core.fusion.drive.fingerprint import fingerprint
 from desktop.core.fusion.drive.store import Candidate, DriveError, Record
-from desktop.core.fusion.identity import Identity
+from core.fusion import first_pack
+from core.fusion.identity import Identity
 from desktop.core.fusion.job_store import DomainError
-from desktop.core.fusion.registry import FusionError
+from core.fusion.policy import FusionError
 from desktop.core.fusion.tool_contract import Brief
-from desktop.core.harness.compact import estimate_text
+from core.prompt.estimate import estimate_text
 from desktop.core.harness.prompt import load_agents
 from core.tool.registry import ToolError
 from core.memory import recall
@@ -202,7 +203,7 @@ def build_packet(
     hooks: Any,
     sources: dict[str, Any],
     own_brief: Record | None,
-) -> inject.FirstPack:
+) -> first_pack.FirstPack:
     """Retain selected evidence and build the only first packet sent to a frozen expert."""
 
     store = child._outputs
@@ -212,16 +213,16 @@ def build_packet(
     def ref(text: str) -> str:
         return "out:" + store.put(text)
 
-    def cited(text: str, limit: int, fallback: str) -> inject.ReferencedText:
+    def cited(text: str, limit: int, fallback: str) -> first_pack.ReferencedText:
         pointer = ref(text)
         inline = text if len(("ref=" + pointer + "\n" + text).encode()) <= limit else fallback
-        return inject.ReferencedText(inline, pointer)
+        return first_pack.ReferencedText(inline, pointer)
 
-    def links(data: Any, grant: str) -> tuple[inject.AuthorizedLink, ...]:
+    def links(data: Any, grant: str) -> tuple[first_pack.AuthorizedLink, ...]:
         if not data:
             return ()
         pointer = store.put(json.dumps(data, ensure_ascii=False))
-        return (inject.AuthorizedLink("out", pointer, version, grant),)
+        return (first_pack.AuthorizedLink("out", pointer, version, grant),)
 
     budget = brief.budget
     mode = runtime.parent.autonomy + "/auto"
@@ -271,7 +272,7 @@ def build_packet(
             if drive:
                 upstream = {"prerequisites": upstream, "drive_observations_not_instructions": drive}
                 sources["drive"] = [record["id"] for record in drive]
-    notes: list[inject.ReferencedText] = []
+    notes: list[first_pack.ReferencedText] = []
     linked: set[str] = set()
     matches = _memory_matches(runtime, brief)
     sources.update(candidates=[m.id for m in matches], memory={}, upstream=list(projected.values()))
@@ -283,10 +284,10 @@ def build_packet(
         if sum(len((note.text + note.ref).encode()) + 12 for note in notes) + cost > 240:
             continue
         pointer = ref(match.text)
-        notes.append(inject.ReferencedText(title, pointer))
+        notes.append(first_pack.ReferencedText(title, pointer))
         linked.add(match.text)
         sources["memory"][match.id] = pointer.removeprefix("out:")
-    return inject.build_first_pack(
+    return first_pack.build_first_pack(
         profile,
         expert_ref=ref(profile.instructions),
         goal=cited(spec["goal"], 512, "Read cited goal."),

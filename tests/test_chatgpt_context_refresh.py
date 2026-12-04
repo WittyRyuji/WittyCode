@@ -19,7 +19,7 @@ import pytest
 from desktop.core.session.conversation import PLAN
 from desktop.core.provider.openai.responses import Shape
 from core.prompt.items import user_message
-from desktop.core.fusion.registry import Policy
+from core.fusion.policy import Policy
 from desktop.core.harness.compact import continuity_item, summary_item
 from desktop.core.harness.prompt import context_update
 from tests.chatgpt_support import finish_turn, make_engine

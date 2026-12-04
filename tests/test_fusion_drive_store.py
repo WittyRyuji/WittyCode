@@ -22,7 +22,7 @@ from desktop.core.fusion.drive import store
 from desktop.core.fusion.drive.filter import scrub
 from desktop.core.fusion.drive.retention import Retention, temperature
 from desktop.core.fusion.drive.store import L0_TOKENS, L1_TOKENS, Drive, DriveError
-from desktop.core.harness.compact import estimate_text
+from core.prompt.estimate import estimate_text
 
 _DAY = 86400
 

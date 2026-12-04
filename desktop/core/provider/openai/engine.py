@@ -41,8 +41,8 @@ from desktop.core.harness.builtin_tools import builtin_registry
 from core.provider.openai.accounts import AccountStore, TokenProvider
 from core.provider.openai.errors import ChatGPTError
 from core.provider.openai.http import HttpClient, stream_idle_timeout
-from desktop.core.fusion.backends import GUARDED
-from desktop.core.provider.openai.models import (
+from core.fusion.backends import GUARDED
+from core.provider.openai.models import (
     FALLBACK_MODELS,
     ChatGPTModel,
     models_from_result,
@@ -57,6 +57,7 @@ from desktop.core.provider.openai.responses import (
     for_responses,
     read_events,
 )
+from core.fusion.expert_catalog import CatalogSource
 from core.session.record import SavedRow
 from desktop.core.harness.store import SessionStore
 from core.prompt.handoff import Handoff
@@ -150,7 +151,7 @@ class ChatGPTEngine:
         """The API providers' models (``core/llm``): a request for one of them goes there, to the provider itself, and needs no sign-in."""
         self.root = Path(root)
         self.profile_root = profile_root if profile_root is not None else self.root.parent
-        self.professors_dir = professors_dir
+        self.professors = CatalogSource(professors_dir or self.profile_root / "fusion-experts")
         self.expert_overrides = expert_overrides
         self.http = http or HttpClient()
         self.endpoints = endpoints or Endpoints.default()

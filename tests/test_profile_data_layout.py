@@ -96,7 +96,8 @@ def test_assembly_injects_the_selected_paths_without_a_core_dependency(tmp_path,
     monkeypatch.setenv(SETTINGS_ENV, str(root / "settings.json"))
     selected = install_profile(root)
     app = make_core(AppSettings(), FakePlatform())
-    assert app.chatgpt.professors_dir == selected.professors
+    assert app.expert_panel.source is app.chatgpt.professors
+    assert app.chatgpt.professors.root == selected.professors
     assert app.chatgpt.expert_overrides == selected.professors
     assert app.connections.extensions == selected.extensions
     from desktop.core.session.page_store import DesktopSessionStore

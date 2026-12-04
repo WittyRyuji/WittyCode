@@ -29,17 +29,15 @@ from typing import TYPE_CHECKING, Any
 from weakref import WeakValueDictionary
 
 from core.provider.openai.errors import ChatGPTError
-from desktop.core.provider.openai.models import split_speed_model
+from core.provider.openai.models import split_speed_model
 from desktop.core.fusion import (
     allocation,
     dispatch,
     gates,
-    identity,
     map as project_map,
     metrics,
     observer,
     review_policy,
-    step_budget,
 )
 from desktop.core.fusion import (
     model_selection,
@@ -47,7 +45,8 @@ from desktop.core.fusion import (
     task_assemble,
     verification_case,
 )
-from desktop.core.fusion.expert_catalog import ExpertCatalog, ExpertCatalogError
+from core.fusion import case_budget, identity, step_budget
+from core.fusion.expert_catalog import ExpertCatalog, ExpertCatalogError
 from desktop.core.fusion.drive.fingerprint import (
     Manifest,
     _GitError,
@@ -70,9 +69,11 @@ from desktop.core.fusion.tool_contract import (
     risk_signals,
     settle_ratings,
 )
-from desktop.core.fusion.reasoning import configured_effort
-from desktop.core.fusion.backends import PREFIXES
-from desktop.core.fusion.registry import Expert, FusionError, FusionRegistry, Policy
+from core.fusion.reasoning import configured_effort
+from core.fusion.backends import PREFIXES, native_model
+from core.fusion.expert import Expert
+from core.fusion.policy import FusionError, Policy
+from desktop.core.fusion.registry import FusionRegistry
 from desktop.core.harness import asking, todo
 from desktop.core.harness.command_call import Call, Outcome, clip_tokens
 from desktop.core.plugin_http import PluginError
@@ -131,11 +132,6 @@ _CHECK_KINDS = (
 """Each acceptance check kind is one named run on a fixed seat: the Runner checks the whole
 delivery at L3, the QualitySampler samples independently at L2, and the same identity
 re-seated at L1 is the optional top review — a separate check, never the L2 sample again."""
-
-
-def native_model(page_id: str) -> str:
-    speed = split_speed_model(page_id)
-    return speed[0] if speed is not None else page_id.removeprefix("chatgpt:")
 
 
 @dataclass(slots=True)
@@ -710,10 +706,9 @@ class FusionRuntime:
     def unit_tools_available(self) -> bool:
         return self.gate("v3") and self.gate("inject") and self.acceptance_enabled()
 
-    @cached_property
+    @property
     def catalog(self) -> ExpertCatalog:
-        manager = self.parent.manager
-        return ExpertCatalog(manager.professors_dir or manager.profile_root / "fusion-experts")
+        return self.parent.manager.professors.open()
 
     def _actual_model(self, model: str) -> str:
         """Local-only capability check. A page label/fallback model list is not proof of identity or access."""
@@ -2971,10 +2966,10 @@ class FusionRuntime:
                             seconds_cap=self._seconds_cap,
                         )
                         unit = plan["spec"]["units"][name]
-                        current = verification_case.hard_limits(
+                        current = case_budget.hard_limits(
                             unit, case=case, stage=case["next"], **caps
                         )
-                        consumed = verification_case.usage(case, case["next"])
+                        consumed = case_budget.usage(case, case["next"])
                         stale = any(
                             current[d] != c["old"]
                             or math.ceil(consumed[d] + c["needed"]) != c["new"]

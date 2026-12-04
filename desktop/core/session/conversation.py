@@ -61,7 +61,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from desktop.core.provider.openai.engine import ChatGPTEngine
-    from desktop.core.fusion.identity import Identity
+    from core.fusion.identity import Identity
 
 log = logging.getLogger("desktop.chatgpt")
 
@@ -392,25 +392,13 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
             model=self.model, reasoning=self.reasoning, autonomy=self.autonomy, mode=self.mode
         )
         if saved.fusion:
-            from desktop.core.fusion.registry import FusionError, FusionRegistry
-            from desktop.core.fusion.runtime import FusionRuntime, native_model
-            from desktop.core.fusion.title import ATTEMPT
+            from core.fusion.policy import FusionError
+            from desktop.core.fusion.runtime import FusionRuntime
 
             try:
-                registry = FusionRegistry.from_json(self.project, saved.fusion)
-                if saved.origin.get(ATTEMPT) == "pending":
-                    saved.origin[ATTEMPT] = "attempted"
-                    registry.unmetered = registry.had_unknown = True
-                enabled = saved.fusion.get("enabled", True)
-                if (
-                    not isinstance(enabled, bool)
-                    or self._fusion_parent is not None
-                    or enabled
-                    and native_model(registry.policy.main) != self.model
-                ):
-                    raise FusionError(
-                        "The Fusion mode or fixed main model does not match the saved session."
-                    )
+                registry, enabled = fusion_recovery.restore_registry(
+                    saved, self.project, self.model, expert=self._fusion_parent is not None
+                )
                 runtime = FusionRuntime(self, registry)
                 self._fusion, self._paused_fusion = (runtime, None) if enabled else (None, runtime)
                 if enabled:

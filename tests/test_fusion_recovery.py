@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 
 
+from core.fusion import case_budget
 from desktop.core.fusion import recovery, verification_case as ledger
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import say
@@ -57,7 +58,7 @@ def test_adaptive_quote_adds_only_shortfall_without_resetting_accounting():
     case = ledger.new_case()
     case.update(spent={"worker": 45}, history=[{"stage": "worker", "steps": 45, "seconds": 5}])
     for original, source in [("adaptive", "adaptive"), (50, "fixed"), (None, "unknown")]:
-        grant, changes = ledger.reforecast(
+        grant, changes = case_budget.reforecast(
             case, unit, "worker", {"turns": original}, {"steps": 50}, step_cap=80, seconds_cap=60
         )
         assert changes == {

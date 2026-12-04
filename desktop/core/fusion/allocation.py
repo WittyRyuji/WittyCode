@@ -22,9 +22,8 @@ from decimal import Decimal
 from typing import Any
 
 from desktop.core.fusion.dispatch import check_index, check_score, tier
-from desktop.core.fusion.identity import WORK_ITEM_ROLES
+from core.fusion.identity import WORK_ITEM_ROLES
 
-SEATS = ("L1", "L2", "L3")
 SEAT_ROLE = {"L1": "main", "L2": "worker", "L3": "light"}
 """Which policy reasoning level a seat uses."""
 _ROLES = ("worker", "light")

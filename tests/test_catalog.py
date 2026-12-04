@@ -39,7 +39,7 @@ def test_an_api_id_without_the_marker_splits_at_the_first_colon_and_a_malformed_
 
 
 def test_chatgpt_plan_models_have_their_own_prefix_source_and_engine():
-    from desktop.core.provider.openai.models import ChatGPTModel
+    from core.provider.openai.models import ChatGPTModel
 
     catalog = build_catalog(
         chatgpt_models=[

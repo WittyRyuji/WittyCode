@@ -10,6 +10,8 @@
 
 from dataclasses import dataclass
 
+from core.provider.openai.models import split_speed_model
+
 
 @dataclass(frozen=True)
 class Backend:
@@ -33,3 +35,8 @@ def backend_for(page_id: str) -> Backend | None:
         (b for b in BACKENDS if page_id.startswith(b.prefix) and page_id[len(b.prefix) :].strip()),
         None,
     )
+
+
+def native_model(page_id: str) -> str:
+    speed = split_speed_model(page_id)
+    return speed[0] if speed is not None else page_id.removeprefix("chatgpt:")

@@ -18,7 +18,8 @@ from types import SimpleNamespace
 import pytest
 
 from desktop.core.fusion.main_journal import MainJournal, PAGE_SIZE, READ_JOURNAL
-from desktop.core.fusion.registry import FusionError, FusionRegistry, Policy
+from core.fusion.policy import FusionError, Policy
+from desktop.core.fusion.registry import FusionRegistry
 from desktop.core.fusion.runtime import FusionRuntime
 from desktop.core.harness.command_call import Call, Outcome
 from core.session.output_store import OutputStore

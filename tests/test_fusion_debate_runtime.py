@@ -21,7 +21,7 @@ from contextlib import asynccontextmanager
 
 import pytest
 
-from desktop.core.fusion.registry import Policy
+from core.fusion.policy import Policy
 from desktop.setting.profile import AppSettings
 from desktop.core.viewmodel import turn_json
 from tests.chatgpt_support import make_engine

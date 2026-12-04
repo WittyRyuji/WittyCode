@@ -14,7 +14,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from desktop.core.fusion.identity import DEFAULT_PROFESSORS
+from core.fusion.identity import DEFAULT_PROFESSORS
 from desktop.setting.data_layout import DataPaths, migrate
 from desktop.setting.profile import default_settings_path
 
