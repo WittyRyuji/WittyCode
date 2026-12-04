@@ -304,6 +304,13 @@ def test_configure_and_start_fusion_with_a_local_fake(tmp_path, monkeypatch):
             await rig.send("请检查模块")
             await rig.wait_text(".chip-model .chip-v", "Fusion")
             await rig.wait_text(".transcript", "主代理已检查报告")
+            # The work-order steps read from the desktop catalog (3.10), not as raw operation names.
+            if not await rig.exists(".block.activity .gbody"):
+                await rig.click(".block.activity .gsum")
+            await rig.wait_for(".block.activity .irow")
+            steps = await rig.texts(".block.activity .tname")
+            assert [s for s in steps if s != "declare_topic"] == ["正在计划", "任务排序", "正在计算预算", "启动任务", "获取返回"], steps
+            await rig.capture(tmp_path / "fusion-work-order-steps.png")
             title = await rig.text(".srow.open .stitle")
             assert title.strip() and title != "新会话"
             assert await rig.text(".tab-title") == title

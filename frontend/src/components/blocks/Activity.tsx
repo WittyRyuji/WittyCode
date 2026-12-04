@@ -92,7 +92,7 @@ function ToolRow({ item, sessionId }: { item: ToolItem; sessionId: string }) {
         <span className="sticon">
           <StatusIcon status={item.status} />
         </span>
-        <span className="tname">{toolLabel(item.name)}</span>
+        <span className="tname">{toolLabel(item.name, item.meta)}</span>
         <span className="tdesc">{item.description}</span>
         <span className="tstat num">{right}</span>
       </button>

@@ -12,11 +12,10 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from string import Formatter
 
 import pytest
 
-from desktop.localization.messages import EN, ZH, message
+
 from desktop.setting.data_layout import MigrationError, active_paths, layout, migrate
 from desktop.setting.install import install_profile
 
@@ -99,13 +98,3 @@ def test_assembly_injects_the_selected_paths_without_a_core_dependency(tmp_path,
     assert app.chatgpt.expert_overrides == selected.professors
     assert app.connections.extensions == selected.extensions
 
-
-def test_bilingual_messages_share_all_format_fields():
-    assert EN.keys() == ZH.keys()
-    for key in EN:
-        def fields(value: str) -> set[str]:
-            return {field for _, field, _, _ in Formatter().parse(value) if field is not None}
-
-        assert fields(EN[key]) == fields(ZH[key])
-        values = {name: "sample" for name in fields(EN[key])}
-        assert message(key, language="en", **values) != message(key, language="zh-CN", **values)

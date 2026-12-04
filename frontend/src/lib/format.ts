@@ -1,4 +1,5 @@
 import type { ActivityBlock, Category, ToolItem } from "../types";
+import { t } from "./locale";
 
 // Same wording and rounding as desktop/core/toolinfo.py, so the page and the old Qt UI read alike.
 
@@ -52,7 +53,15 @@ const MEMORY_LABELS: [string, string][] = [
   ["memory_forget", "忘记"],
 ];
 
-export const toolLabel = (name: string) => TOOL_LABELS[name] ?? (name.includes("wittycode-memory") ? MEMORY_LABELS.find(([tool]) => name.endsWith(tool))?.[1] : undefined) ?? name;
+/** The six Fusion work-order operations show their status from the desktop catalog (3.10), not fixed text. */
+function workOrderLabel(name: string, meta?: Record<string, string>): string | undefined {
+  if (name === "plan_init") return t(meta?.plan_id ? "fusion.plan.replanning" : "fusion.plan.planning");
+  if (name === "task_budget") return t(["0", "false", "False"].includes(meta?.is_newrun ?? "") ? "fusion.task.budget.reestimating" : "fusion.task.budget.estimating");
+  const key = { task_join: "fusion.task.join", task_push: "fusion.task.push", resume: "fusion.task.resume", task_get_result: "fusion.task.get_result" }[name];
+  return key ? t(key) : undefined;
+}
+
+export const toolLabel = (name: string, meta?: Record<string, string>) => TOOL_LABELS[name] ?? workOrderLabel(name, meta) ?? (name.includes("wittycode-memory") ? MEMORY_LABELS.find(([tool]) => name.endsWith(tool))?.[1] : undefined) ?? name;
 
 export function groupStats(block: ActivityBlock) {
   const tools = block.entries.filter((e): e is ToolItem => e.kind === "tool");
