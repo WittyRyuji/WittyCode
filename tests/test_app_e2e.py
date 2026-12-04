@@ -1457,12 +1457,34 @@ def test_importing_from_another_application_previews_what_it_has_before_writing_
         rig.core.imports = ImportBridge(
             MemoryStore(launch.root), None, make_sources=lambda: [source]
         )
+        changes_ready = asyncio.Event()
+        call = rig.core.call
+
+        async def load(method, params):
+            if method == "memory.changes":
+                await changes_ready.wait()
+            return await call(method, params)
+
+        rig.core.call = load
         await rig.wait_for(
             ".foot-btn", timeout=10
         )  # (the sidebar is drawn once app.init has answered: a click at once could find nothing)
         await rig.click(".foot-btn", 0)
         await rig.wait_for(".settings")
-        await rig.click_text(".mem-head .btn", "从其他应用导入…")
+        button = '.mem-sec[aria-label="笔记"] .mem-head .btn'
+        await rig.wait_text(button, "从其他应用导入…")
+        point = await rig.center(button)
+        if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+            await rig.shot(
+                '.mem-sec[aria-label="最近由代理写入"]', Path(evidence) / "recent-loading.png"
+            )
+        await rig.mouse("mousePressed", point, button="left", buttons=1, clicks=1)
+        changes_ready.set()  # A history read finishes while the user's mouse is down.
+        await rig.wait_text('.mem-sec[aria-label="最近由代理写入"]', "代理还没有写过笔记")
+        assert await rig.center(button, scroll=False) == pytest.approx(point, abs=1), (
+            "loading history moved the import button"
+        )
+        await rig.mouse("mouseReleased", point, button="left", clicks=1)
         await rig.wait_for(".imp", 1, timeout=10)
         await rig.wait_for(".imp-item", 2)
         assert await rig.texts(".imp-item .mem-title") == ["回答用中文", "提交前跑测试"]

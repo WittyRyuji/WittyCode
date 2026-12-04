@@ -326,7 +326,7 @@ function Recent() {
           全部标为已看过
         </button>
       </header>
-      {changes && changes.length === 0 && <div className="mem-empty">代理还没有写过笔记。它们觉得值得记下来的东西，会出现在这里，你可以撤销。</div>}
+      {!shown.length && <div className="mem-empty">{changes === null ? "正在读取…" : "代理还没有写过笔记。它们觉得值得记下来的东西，会出现在这里，你可以撤销。"}</div>}
       <ul className="mem-changes">
         {shown.map((c) => {
           const conversation = whoConversation(c.by);
