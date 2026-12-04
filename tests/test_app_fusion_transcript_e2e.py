@@ -22,8 +22,6 @@ from tests.fake_responses import call, calls, say
 from tests.test_app_fusion_e2e import build_page
 from tests.test_fusion_debate_runtime import _declare
 from tests.test_fusion_identity_runtime import LIGHT, MAIN, WORKER, _gates
-from tests.test_fusion_route_runtime import UNIT_GATES, _report
-from tests.test_fusion_shell_watch import python_command
 from tests.ui_support import wait_for
 
 pytestmark = pytest.mark.ui
@@ -134,71 +132,6 @@ def test_fusion_activity_stays_above_opening_and_answer(tmp_path, monkeypatch, p
         finally:
             rig.plan.release("reads")
             rig.plan.release("answer")
-            await rig.finish()
-
-    run(scenario())
-
-
-def test_runner_heartbeat_is_visible_only_in_the_running_tool(tmp_path, monkeypatch, page):
-    python_command(
-        monkeypatch,
-        """
-from pathlib import Path
-import time
-for _ in range(1000):
-    if Path('release').exists():
-        break
-    time.sleep(.02)
-else:
-    raise SystemExit(1)
-print('check complete')
-""",
-    )
-
-    async def scenario():
-        rig = await open_rig(tmp_path, page_file=page)
-        release = rig.project / "release"
-        try:
-            settings = rig.core.settings
-            settings.fusion_gates = _gates(*UNIT_GATES)
-            settings.fusion_main, settings.fusion_workers, settings.fusion_light = (
-                MAIN,
-                [WORKER],
-                LIGHT,
-            )
-            result = await rig.core.call(
-                "session.new",
-                {"projectId": str(rig.project), "fusion": True, "settings": {"autonomy": "full"}},
-            )
-            main = rig.core._by_cid[result["id"]].controller
-            frozen = {"task": "Check inventory.", "paths": [], "acceptance": "Run fixture."}
-            rig.plan.script(
-                _declare(),
-                call("delegate_task", frozen),
-                _report(evidence=["Ready."]),
-                call("shell", {"command": "run tests"}),
-                _report(evidence=["Checked."]),
-                say("检查通过。"),
-            )
-            assert main.send_prompt("请跑验收。")
-            await rig.wait_text(".agent-chip", "Runner-task")
-            await rig.click_text(".agent-chip", "Runner-task")
-            activity = ".agentpanel-run .activity"
-            await rig.wait_for(activity + " .gsum")
-            if await rig.exists(activity + ' .gsum[aria-expanded="false"]'):
-                await rig.click(activity + " .gsum")
-            await rig.wait_for(activity + " .st-running .irow", timeout=6)
-            await rig.click(activity + " .st-running .irow")
-            await rig.wait_text(activity + " .idetail", "暂未收到输出")
-            assert len(rig.plan.requests) == 4
-            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
-                await rig.shot(".agentpanel-run", Path(evidence) / "runner-heartbeat.png")
-            release.touch()
-            await rig.wait_text(activity + " .idetail", "check complete")
-            assert "命令仍在运行" not in await rig.text(activity + " .idetail")
-            await wait_for(lambda: not main.busy)
-        finally:
-            release.touch()
             await rig.finish()
 
     run(scenario())

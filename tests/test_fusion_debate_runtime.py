@@ -160,21 +160,6 @@ def test_gates_off_keeps_the_undeclared_flow(tmp_path):
     asyncio.run(go())
 
 
-def test_a_simple_execute_declaration_skips_work_plans(tmp_path):
-    async def go():
-        async with _fusion(tmp_path, active=("v3",)) as (main, fake):
-            await _turn(
-                main,
-                fake,
-                _declare("simple", "execute", "Fix it."),
-                call("submit_work_plan", {"data": _plan()}, call_id="workplan"),
-                say("Done."),
-            )
-            assert "plan or complex-execute" in _output(main, "workplan")
-
-    asyncio.run(go())
-
-
 def test_the_gate_covers_map_tools_and_untrusted_mcp_reads(tmp_path):
     rogue = StubClient("rogue", [tool("rogue", "sweep", readOnlyHint=True)])
     trusty = StubClient(

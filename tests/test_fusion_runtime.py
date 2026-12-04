@@ -205,60 +205,6 @@ def test_incomplete_model_response_never_starts_an_expert(tmp_path):
     asyncio.run(go())
 
 
-@pytest.mark.fusion_gates
-def test_compaction_keeps_main_plan_out_of_expert_model_inputs(tmp_path):
-    from tests.test_fusion_debate_runtime import _declare
-    from tests.test_fusion_identity_runtime import _fusion, _turn
-    from tests.test_fusion_route_runtime import _report
-
-    async def go():
-        async with _fusion(tmp_path) as (main, fake):
-            main.manager.settings.fusion_gates = {}
-            marker = "Unrelated approved UI redesign."
-            main.saved.plan = {"id": "ui-approval", "status": "approved", "text": marker}
-            await _turn(
-                main,
-                fake,
-                _declare("simple", "execute"),
-                call(
-                    "delegate_task",
-                    {"task": "Count stock.", "acceptance": "Confirmed count.", "paths": []},
-                ),
-                _report("blocked", evidence=["Waiting for input."]),
-                say("Waiting."),
-            )
-            (author,) = main.agents.values()
-            child = author.controller
-
-            def child_inputs():
-                return [r["input"] for r in fake.requests if r["model"] == child.model]
-
-            assert child_inputs() and marker not in str(child_inputs())
-            fake.script(say("Stock count is pending."))
-            assert child.start_compaction() is None
-            await finish_turn(child)
-            assert (
-                marker not in child.saved.compaction["continuity"]
-                and author.record.id in child.saved.compaction["continuity"]
-            )
-            fake.script(
-                call("delegate_task", {"unit": "task", "resume": True}),
-                _report(evidence=["Four rows."]),
-                _report(evidence=["Confirmed."]),
-                say("Done."),
-            )
-            assert main.send_prompt("继续")
-            await finish_turn(main)
-            case = next(iter(main._fusion.registry.plans.values()))["cases"]["task"]
-            assert case["next"] == "done" and marker not in str(child_inputs())
-            fake.script(say("The inventory work is complete."))
-            assert main.start_compaction() is None
-            await finish_turn(main)
-            assert marker in main.saved.compaction["continuity"]
-
-    asyncio.run(go())
-
-
 def test_unknown_main_usage_blocks_automatic_delegation_and_further_requests(tmp_path):
     async def go():
         with FakeResponses() as fake:

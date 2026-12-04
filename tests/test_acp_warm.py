@@ -12,17 +12,13 @@ from __future__ import annotations
 
 import asyncio
 
-import pytest
 
 from desktop.core.devin import controller as devin_ctl
-from desktop.core.fusion import acp
-from desktop.core.fusion.registry import Policy
 from desktop.core.session.state import SessionState
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn as finish_own_turn
 from tests.devin_support import finish_turn, make_engine, until
-from tests.fake_responses import call, say
-from tests.fusion_acp_support import make_guarded_engine
+from tests.fake_responses import call
 
 
 def test_shared_devin_wakes_the_same_native_session_after_idle(tmp_path, monkeypatch):
@@ -93,62 +89,6 @@ def test_failed_native_load_returns_new_message_without_dispatch(tmp_path, monke
             assert events.last("restore")["text"] == "Keep this draft"
             assert len(harness.requests("session/prompt")) == count
             assert ctl._parked and ctl.state is SessionState.READY
-        finally:
-            await core.shutdown()
-
-    asyncio.run(go())
-
-
-@pytest.mark.fusion_gates
-def test_fusion_expert_warm_reuse_then_native_load(tmp_path, monkeypatch):
-    from tests.test_fusion_debate_runtime import _declare
-
-    monkeypatch.setattr(acp, "ACP_WARM_SECONDS", 0.4)
-
-    async def go():
-        harness = make_guarded_engine(tmp_path)
-        core, fake, _, _, _ = await ready_core(tmp_path, devin_engine=harness.engine)
-        try:
-            model = "devin:swe-2-high"
-            await until(lambda: core.catalog.find(model), timeout=20)
-            cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj")}))["id"]
-            main = core._by_cid[cid].controller
-            main.enable_fusion(Policy("chatgpt:gpt-6.1-sol", (model,), model, 0))
-            brief = {
-                "task": "[fusion-warm-checkpoint] Inspect.",
-                "paths": [],
-                "acceptance": "Count confirmed.",
-            }
-
-            async def delegate(text):
-                if main.agents:
-                    fake.script(
-                        call("submit_route", {}),
-                        call("delegate_task", {"unit": "task", "resume": True}),
-                        say("Waiting."),
-                    )
-                    text = "继续"
-                else:
-                    fake.script(
-                        _declare("simple", "execute"), call("delegate_task", brief), say("Waiting.")
-                    )
-                assert main.send_prompt(text)
-                await finish_own_turn(main)
-                (view,) = main.agents.values()
-                assert view.record.status == "done"
-                return view
-
-            view = await delegate("First")
-            child = view.controller
-            client = child._acp.client
-            saved = child.saved.origin["fusionAcp"].copy()
-            # Prove warm reuse without a wall-clock race against the 400 ms fake timer.
-            child._acp._cancel_idle()
-            assert (await delegate("Second")).controller is child and child._acp.client is client
-            await until(lambda: child._acp.client is None, timeout=12)
-            assert (await delegate("Third")).controller is child
-            assert child._acp.client is not client
-            assert child.saved.origin["fusionAcp"]["session"] == saved["session"]
         finally:
             await core.shutdown()
 

@@ -17,9 +17,7 @@ import pytest
 from desktop.core.fusion.drive.retention import Retention
 from desktop.core.fusion.tool_contract import RATE_DECLARATION, parse_ratings
 from tests.fake_responses import call, say
-from tests.test_fusion_debate_runtime import _declare
 from tests.test_fusion_identity_runtime import _fusion, _output, _turn
-from tests.test_fusion_route_runtime import UNIT_GATES, _report
 
 GATES = ("drive", "brief", "report", "inject")
 pytestmark = pytest.mark.fusion_gates(*GATES)
@@ -158,27 +156,6 @@ def test_ratings_follow_the_rules_of_a_report(tmp_path):
     asyncio.run(go())
 
 
-def test_missing_verification_is_not_a_request_for_ratings(tmp_path):
-    async def go():
-        async with _fusion(tmp_path, active=(*UNIT_GATES, "drive")) as (main, fake):
-            source = await _record(main)
-            await _turn(
-                main,
-                fake,
-                _declare(),
-                _read(source),
-                call("delegate_task", {"task": "Count.", "paths": [], "acceptance": "Counted."}),
-                _report("blocked"),
-                say("First answer."),
-                say("Final answer."),
-            )
-            assert main.saved.turns[-1].fusion_outcome == "unverified" and not _asks(main)
-            _, stats = await _stored(main, source)
-            assert stats["unrated"] == 1
-
-    asyncio.run(go())
-
-
 def test_without_the_inject_gate_the_main_agent_is_not_asked_to_rate(tmp_path):
     async def go():
         async with _fusion(tmp_path, active=("drive", "brief", "report")) as (main, fake):
@@ -191,23 +168,5 @@ def test_without_the_inject_gate_the_main_agent_is_not_asked_to_rate(tmp_path):
             assert not _asks(main) and len(fake.requests) == 2
             _, stats = await _stored(main, source)
             assert stats["unrated"] == 0 and stats["ratings"] == {-1: 0, 0: 0, 1: 0}
-
-    asyncio.run(go())
-
-
-def test_experts_never_get_the_main_agents_rating_tool(tmp_path):
-    async def go():
-        async with _fusion(tmp_path, active=(*UNIT_GATES, "drive")) as (main, fake):
-            await _turn(
-                main,
-                fake,
-                _declare(),
-                call("delegate_task", {"task": "Count.", "paths": [], "acceptance": "Checked."}),
-                _report(evidence=["count"]),
-                _report(evidence=["checked"]),
-                say("Reviewed."),
-            )
-            expert_tools = {item["name"] for item in fake.requests[2]["tools"]}
-            assert "submit_report" in expert_tools and "rate_records" not in expert_tools
 
     asyncio.run(go())

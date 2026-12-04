@@ -967,12 +967,6 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
         self._tools.level = self.autonomy
         self._tools.strict_context = self._fusion is not None or self._fusion_parent is not None
         fusion = self._fusion or getattr(self._fusion_parent, "_fusion", None)
-        reporting = (
-            fusion.report_runs.get(self.session_id)
-            if fusion is not None and self._fusion_identity is not None
-            else None
-        )
-        self._tools.report_submitter = reporting.submit if reporting is not None else None
         reader = fusion.read_record if fusion is not None and fusion.drive_enabled else None
         rating = self._fusion if self._fusion is not None and self._fusion.rating_enabled else None
         if self._fusion_parent is not None:
@@ -982,23 +976,11 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
             partial(reader, used=used) if reader is not None and used is not None else reader
         )
         self._tools.rating_submitter = rating.rate_records if rating is not None else None
-        self._tools.single_unit_runner = (
-            self._fusion.delegate_single
-            if self._fusion is not None and self._fusion.unit_enabled
-            else None
-        )
-        routing = self._fusion if self._fusion is not None and self._fusion.gate("route") else None
-        self._tools.route_submitter = routing.submit_route if routing is not None else None
-        self._tools.unit_runner = (
-            routing.delegate_unit if routing is not None and routing.unit_tools_available else None
-        )
         self._tools.work_orders = (
             self._work_order_api()
             if self._fusion is not None and self._fusion_parent is None
             else None
         )
-        self._tools.route_guard = self._fusion.route_guard if self._fusion is not None else None
-        self._tools.route_edit = routing.note_edit if routing is not None else None
         mapping = self._fusion if self._fusion is not None and self._fusion.map_available else None
         self._tools.map_reader = mapping.read_project_map if mapping is not None else None
         mapping = mapping if mapping is not None and mapping.map_enabled else None
@@ -1014,7 +996,6 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
         )
         self._tools.topic_declarer = self._declare_topic if debating is not None else None
         self._tools.declare_state = self._declare_state if self._fusion is not None else None
-        self._tools.work_plan_submitter = self._submit_work_plan if debating is not None else None
         return self._tools
 
     def _shell_progress(self, call: Call, status: ShellStatus) -> None:

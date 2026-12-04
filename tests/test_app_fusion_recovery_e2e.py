@@ -10,17 +10,13 @@
 
 from __future__ import annotations
 
-import os
-from pathlib import Path
 
 import pytest
 
 from tests.electron_support import open_rig, run
-from tests.fake_responses import call, fail, say
-from tests.test_fusion_adaptive_rounds import _decision, _run
-from tests.test_fusion_debate_runtime import _declare
-from tests.test_fusion_identity_runtime import LIGHT, MAIN, WORKER, _gates, _manual_steps
-from tests.test_fusion_route_runtime import UNIT_GATES, _report, _unit
+from tests.fake_responses import call, fail
+from tests.test_fusion_identity_runtime import LIGHT, MAIN, WORKER, _gates
+from tests.test_fusion_route_runtime import UNIT_GATES
 from tests.ui_support import wait_for
 
 pytestmark = pytest.mark.ui
@@ -58,143 +54,6 @@ def test_returning_a_queued_resume_does_not_continue_a_fusion_task(tmp_path):
             assert not main.fusion_resume_waiting and len(rig.plan.requests) == before
         finally:
             rig.plan.release("first-failure")
-            await rig.finish()
-
-    run(scenario())
-
-
-def test_desktop_recovery_question_keeps_body_and_only_notifies_after_acceptance(
-    tmp_path, monkeypatch
-):
-    async def scenario():
-        rig = await open_rig(tmp_path)
-        try:
-            sounds = []
-            monkeypatch.setattr(rig.core, "_play_notification", sounds.append)
-            settings = rig.core.settings
-            settings.fusion_gates = _gates(*UNIT_GATES)
-            settings.fusion_main, settings.fusion_workers, settings.fusion_light = (
-                MAIN,
-                [WORKER],
-                LIGHT,
-            )
-            settings.fusion_preference = 25
-            result = await rig.core.call(
-                "session.new", {"projectId": str(rig.project), "fusion": True, "autonomy": "full"}
-            )
-            main = rig.core._by_cid[result["id"]].controller
-            _manual_steps(main, 1, 1)
-            (rig.project / "stock.txt").write_text("Four", encoding="utf-8")
-            main.mode = "spec"
-            rig.plan.script(
-                _declare("simple", "plan"),
-                call("submit_work_plan", {"data": {"units": [_unit(review_required=False)]}}),
-                call("submit_plan", {"plan": "核查库存。"}),
-            )
-            assert main.send_prompt("核查库存。")
-            await wait_for(lambda: not main.busy)
-            (plan,) = main._fusion.registry.plans.values()
-            case = plan["cases"]["stock"]
-            sounds.clear()
-
-            def request():
-                yield from _decision("fixed", case["budgetReview"], "continue", steps=2)
-
-            rig.plan.script(
-                _run("author"),
-                call("read_file", {"file_path": "stock.txt"}),
-                request(),
-                say("已读到库存值，尚未完成验收。"),
-            )
-            assert main.approve_plan(main.saved.plan["id"])
-            await rig.wait_text(TURN + " .prompt.ask", "批准此次额度")
-            await rig.wait_for(TURN + " .prompt.ask input[type=text]", 0)
-            await rig.wait_text(TURN + " .prompt.ask", "取消原任务")
-            await rig.wait_text(TURN + " .turnfoot", "等待用户 · 未完成")
-            await rig.wait_text(TURN + " .text-block", "已读到库存值，尚未完成验收。")
-            assert "complete" not in sounds
-            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
-                await rig.shot(TURN, Path(evidence) / "fusion-fixed-budget-waiting.png")
-
-            rig.plan.script(
-                call("submit_route", {}),
-                _run("author-resume", resume=True),
-                call(
-                    "edit_file",
-                    {"file_path": "stock.txt", "old_str": "Four", "new_str": "Count: four"},
-                    call_id="deliver-stock",
-                ),
-                _report(evidence=["Stock value ready."]),
-                _report(evidence=["Fixture passed."]),
-                say("独立检查通过。"),
-            )
-            await rig.click_text(TURN + " .prompt.ask label", "批准此次额度")
-            await rig.click_text(TURN + " .prompt.ask button", "提交回答")
-            await rig.wait_text(TURN + " .text-block", "独立检查通过。")
-            await rig.wait_for(
-                TURN + " > .user", 0
-            )  # An automatic restart is not attributed to the user.
-            await wait_for(lambda: sounds.count("complete") == 1)
-            assert main.saved.turns[-1].fusion_outcome == "verified"
-            assert not main.transcript.pending_prompts()
-            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
-                await rig.shot(TURN, Path(evidence) / "fusion-verified-after-approval.png")
-        finally:
-            await rig.finish()
-
-    run(scenario())
-
-
-def test_desktop_tool_permission_shows_exact_diff_and_can_resume(tmp_path):
-    async def scenario():
-        rig = await open_rig(tmp_path)
-        try:
-            settings = rig.core.settings
-            settings.fusion_gates = _gates(*UNIT_GATES)
-            settings.fusion_main, settings.fusion_workers, settings.fusion_light = (
-                MAIN,
-                [WORKER],
-                LIGHT,
-            )
-            settings.fusion_preference = 25
-            result = await rig.core.call(
-                "session.new",
-                {"projectId": str(rig.project), "fusion": True, "settings": {"autonomy": "ask"}},
-            )
-            main = rig.core._by_cid[result["id"]].controller
-            _manual_steps(main, 8, 8)
-            main.mode = "spec"
-            rig.plan.script(
-                _declare("simple", "plan"),
-                call("submit_work_plan", {"data": {"units": [_unit(review_required=False)]}}),
-                call("submit_plan", {"plan": "核查库存。"}),
-            )
-            assert main.send_prompt("核查库存。")
-            await wait_for(lambda: not main.busy)
-            args = {"file_path": "stock.txt", "content": "Inventory count: four"}
-            rig.plan.script(_run("author"), call("create_file", args), say("尚未写入，等待授权。"))
-            assert main.approve_plan(main.saved.plan["id"])
-            await rig.wait_text(TURN + " .prompt.perm", "Fusion 续作需要你授权")
-            await rig.wait_text(TURN + " .prompt.perm", "Inventory count: four")
-            await rig.wait_text(TURN + " .turnfoot", "等待用户 · 未完成")
-            assert not (rig.project / "stock.txt").exists()
-            assert "本会话内" not in await rig.text(TURN + " .prompt.perm")
-            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
-                await rig.shot(TURN, Path(evidence) / "fusion-tool-permission.png")
-
-            rig.plan.script(
-                call("submit_route", {}),
-                _run("author-resume", resume=True),
-                call("create_file", args),
-                _report(evidence=["Stock value ready."]),
-                _report(evidence=["Fixture passed."]),
-                say("检查完成。"),
-            )
-            await rig.click_text(TURN + " .prompt.perm button", "允许（仅此一次）")
-            await rig.wait_text(TURN + " .text-block", "检查完成。")
-            assert (rig.project / "stock.txt").read_text(encoding="utf-8") == args["content"]
-            assert main.saved.turns[-1].fusion_outcome == "verified"
-        finally:
             await rig.finish()
 
     run(scenario())
