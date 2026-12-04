@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Session } from "../types";
+import type { Session } from "../../../desktop/frontend/types";
 import { useStore } from "../store";
 import { Markdown } from "./blocks/Markdown";
 

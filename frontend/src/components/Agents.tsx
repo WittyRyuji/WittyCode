@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight, UsersRound, X } from "lucide-react";
-import type { AgentInfo, Session, Usage } from "../types";
+import type { AgentInfo, Session, Usage } from "../../../desktop/frontend/types";
 import { currentSession, useStore } from "../store";
 import { AGENT_STATE, groupAgents } from "../lib/agentTeam";
 import { dragonIdentity, dragonPalette } from "../lib/dragonSprites";

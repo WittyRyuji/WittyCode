@@ -16,7 +16,7 @@ Concepts
   and the earlier text is handed over with the next message (``core/handoff``). The conversation id (``cid``) stays.
 - Sidebar rows are saved sessions (native ids) plus open conversations (cids); a saved session that is open is shown once.
 
-Calls (page -> here) are ``call(method, params)``; events (here -> page) are listed in ``frontend/src/protocol.ts``.
+Calls (page -> here) are ``call(method, params)``; events (here -> page) are listed in ``desktop/frontend/protocol.ts``.
 """
 
 from __future__ import annotations

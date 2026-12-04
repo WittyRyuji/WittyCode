@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { messageOf } from "../lib/errors";
 import { AppWindow, ClipboardCopy, ExternalLink, FileText, FolderOpen, Loader2, X } from "lucide-react";
 import { currentSession, useStore } from "../store";
-import type { FileView } from "../types";
+import type { FileView } from "../../../desktop/frontend/types";
 import { highlight } from "../lib/highlight";
 import { Markdown } from "./blocks/Markdown";
 import { OfficePreview } from "./OfficePreview";

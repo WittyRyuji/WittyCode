@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { useStore } from "../store";
-import type { ModelChoice } from "../types";
+import type { ModelChoice } from "../../../desktop/frontend/types";
 import { Switch } from "./formkit";
 
 /** The models of one maker under that maker's name (like the model menu); sources without makers have no headings. */

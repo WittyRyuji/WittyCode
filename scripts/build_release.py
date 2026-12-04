@@ -128,7 +128,7 @@ def copy_app(target: Path) -> None:
                 "video_files.py",
             }
         if Path(folder) == ROOT / "desktop":
-            return set(ignore(folder, names)) | {"__main__.py"}
+            return set(ignore(folder, names)) | {"__main__.py", "frontend"}
         return set(ignore(folder, names))
 
     for name in ("desktop", "workspace", "core", "config"):

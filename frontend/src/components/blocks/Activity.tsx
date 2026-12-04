@@ -1,5 +1,5 @@
 import { AlertCircle, Check, ChevronRight, Minus, X } from "lucide-react";
-import type { ActivityBlock, ActivityEntry, ThinkingEntry, ToolItem, Turn } from "../../types";
+import type { ActivityBlock, ActivityEntry, ThinkingEntry, ToolItem, Turn } from "../../../../desktop/frontend/types";
 import { openKey, useStore } from "../../store";
 import { clip, formatDuration, groupStats, groupSummary, STATUS_LABELS, toolLabel } from "../../lib/format";
 import { Spinner } from "../ui";

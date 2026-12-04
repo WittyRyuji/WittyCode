@@ -1,8 +1,8 @@
 // What other applications have to bring, for the design page: a few memory notes and conversations in the shape Python
 // sends (desktop/core/importers, AppCore `import.*`). Importing here changes nothing but the page.
 
-import type { Bridge } from "../bridge";
-import type { ImportMemory, ImportSession, ImportSource } from "../types";
+import type { Bridge } from "../../../desktop/frontend/bridge";
+import type { ImportMemory, ImportSession, ImportSource } from "../../../desktop/frontend/types";
 
 const HOUR = 3_600_000;
 const now = Date.now();

@@ -1,4 +1,4 @@
-import type { Turn } from "../types";
+import type { Turn } from "../../../desktop/frontend/types";
 
 /** How much of the earlier conversation goes along when it changes engine. A starting point (an earlier client's
  *  `context_recovery` uses the same figures); the real numbers are Python's to set. */

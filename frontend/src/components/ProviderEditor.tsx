@@ -9,7 +9,7 @@ import { API_EFFORTS, contextProblem, imagesAfterKindChange, imagesByDefault, mo
 import { messageOf } from "../lib/errors";
 import { hasAdvancedProviderOptions, reasoningArgsProblem } from "../lib/reasoningArgs";
 import { formatTokens } from "../lib/format";
-import type { ApiKind, ApiModel, EnvState, KeyMode, ProviderDraft, RemoteModel } from "../types";
+import type { ApiKind, ApiModel, EnvState, KeyMode, ProviderDraft, RemoteModel } from "../../../desktop/frontend/types";
 import { Seg, Select, Stack, Switch, TextInput } from "./formkit";
 import type { MenuItem } from "./ui";
 

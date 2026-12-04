@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { LIVE } from "../mode";
 import { liveCall } from "../liveBridge";
-import { settingsFields } from "../liveReducer";
+import { settingsFields } from "../../../desktop/frontend/page/reducer";
 import { useStore } from "../store";
 import { messageOf } from "../lib/errors";
-import type { ConnectionEntry, ConnectionPreview, ConnectionScan } from "../protocol";
+import type { ConnectionEntry, ConnectionPreview, ConnectionScan } from "../../../desktop/frontend/protocol";
 import { Switch } from "./formkit";
 import { ConnectorCards } from "./ConnectorCards";
 import { SkillStore } from "./SkillStore";

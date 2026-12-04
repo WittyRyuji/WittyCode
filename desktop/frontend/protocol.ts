@@ -42,7 +42,15 @@ import type {
   TurnUpdate,
   Usage,
 } from "./types";
-import type { TestResult } from "./bridge";
+export interface TestResult {
+  ok: boolean;
+  /** one line for the user: "连接成功 · 420 ms · 14 个模型" / "401：密钥无效" */
+  text: string;
+  /** null when the request did not get through */
+  ms?: number | null;
+  /** model ids the server lists (`GET {baseUrl}/models`), when it has that endpoint; null when it does not */
+  models?: string[] | null;
+}
 
 export interface GrokAccount {
   auth: "signed-out" | "signing-in" | "signed-in";

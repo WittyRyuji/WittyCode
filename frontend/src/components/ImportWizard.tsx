@@ -5,7 +5,7 @@ import { bridge } from "../bridge-instance";
 import { messageOf } from "../lib/errors";
 import { formatRelative } from "../lib/time";
 import { kindLabel } from "../lib/memory";
-import type { ImportApp, ImportMemory, ImportResult, ImportSession, ImportSource } from "../types";
+import type { ImportApp, ImportMemory, ImportResult, ImportSession, ImportSource } from "../../../desktop/frontend/types";
 import { Seg } from "./formkit";
 
 const say = (text: string) => useStore.getState().say(text);

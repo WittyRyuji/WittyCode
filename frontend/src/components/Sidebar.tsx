@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Archive, ArchiveRestore, Brain, ChevronRight, ExternalLink, FolderPlus, MoreHorizontal, Pencil, Pin, PinOff, Plus, RefreshCw, Settings as Gear, SquarePen, Trash2, Copy, FolderOpen } from "lucide-react";
 import { useStore } from "../store";
-import type { Project, Session } from "../types";
+import type { Project, Session } from "../../../desktop/frontend/types";
 import { MARK_TEXT } from "../lib/format";
 import { findModel, sourceLabel } from "../lib/models";
-import { pinnedOrder, sameSessionPartition } from "../lib/sessionOrder";
+import { pinnedOrder, sameSessionPartition } from "../../../desktop/frontend/page/sessionOrder";
 import { formatRelative } from "../lib/time";
 import { Menu, StateDot, type Anchor, type MenuItem } from "./ui";
 import "../styles/sidebar.css";

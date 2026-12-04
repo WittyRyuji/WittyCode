@@ -1,5 +1,11 @@
 import type { Turn } from "../types";
 
+export interface ReadingPosition {
+  follow: boolean;
+  top: number;
+  anchor?: { id: string; offset: number };
+}
+
 export interface TurnLink {
   id: string;
   label: string;

@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { ArrowDown, ArrowRightLeft, Copy, HelpCircle, RotateCw, X } from "lucide-react";
-import type { Block, Session, Turn } from "../types";
+import type { Block, Session, Turn } from "../../../desktop/frontend/types";
 import { useStore } from "../store";
 import { selectedChatText } from "../lib/copyChat";
 import { turnSummary } from "../lib/format";
@@ -11,7 +11,7 @@ import { PermissionCard, QuestionCard } from "./blocks/Prompts";
 import { SentAttachments } from "./Attachments";
 import { TurnNav } from "./TurnNav";
 import { OlderTurns, useOlderTurns } from "./OlderTurns";
-import { readingIndex, turnLinks } from "../lib/turnNavigation";
+import { readingIndex, turnLinks, type ReadingPosition } from "../../../desktop/frontend/page/navigation";
 import { Menu, type Anchor } from "./ui";
 
 type OpenCopyMenu = (event: MouseEvent<HTMLDivElement>, text: string) => void;
@@ -163,12 +163,6 @@ export const TurnView = memo(function TurnView({ turn, sessionId, workingLabel =
   );
 });
 
-
-export interface ReadingPosition {
-  follow: boolean;
-  top: number;
-  anchor?: { id: string; offset: number };
-}
 
 export function Transcript({ session, positions }: { session: Session; positions: Map<string, ReadingPosition> }) {
   const scroller = useRef<HTMLDivElement>(null);

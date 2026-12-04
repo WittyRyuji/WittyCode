@@ -1,5 +1,5 @@
 import { useStore } from "../store";
-import type { SoundKey, SoundKind } from "../protocol";
+import type { SoundKey, SoundKind } from "../../../desktop/frontend/protocol";
 import { Field, Switch } from "./formkit";
 
 const SOUNDS: { kind: SoundKind; key: SoundKey; label: string; hint: string }[] = [

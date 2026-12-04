@@ -1,7 +1,8 @@
 // Stands in for the Python side in the design page: the same calls as `Bridge`, answered after a believable delay.
 
-import type { Bridge, TestResult } from "../bridge";
-import type { ApiProvider, ChatGPTAccount, DevinAccount, EnvState, ProviderDraft } from "../types";
+import type { Bridge } from "../../../desktop/frontend/bridge";
+import type { TestResult } from "../../../desktop/frontend/protocol";
+import type { ApiProvider, ChatGPTAccount, DevinAccount, EnvState, ProviderDraft } from "../../../desktop/frontend/types";
 import { envNamesOf, sameProviderEndpoint } from "../lib/models.ts";
 import { CHATGPT_ACCOUNT, DEVIN_ACCOUNT } from "./data.ts";
 import { mockImporter } from "./importer.ts";

@@ -1,4 +1,4 @@
-import type { ModelChoice } from "../types";
+import type { ModelChoice } from "../../../desktop/frontend/types";
 
 /** Respect the same visibility setting as the conversation's model menu, including for ACP experts. */
 export function fusionChoices(models: ModelChoice[], hidden: string[]): (ModelChoice & { labelSuffix?: string })[] {

@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import type { AttachmentView } from "../types";
+import type { AttachmentView } from "../../../desktop/frontend/types";
 import { formatBytes } from "../lib/format";
 import { useStore } from "../store";
 import { useImageMenu } from "./ImageMenu";

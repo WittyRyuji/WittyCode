@@ -3,8 +3,8 @@
 // the late event puts its row in the strip — not back in its project. Plain Node: `node scripts/liveReducer.test.mjs`.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyEvent, applyInit, emptyLiveData } from "../src/liveReducer.ts";
-import { pinnedOrder } from "../src/lib/sessionOrder.ts";
+import { applyEvent, applyInit, emptyLiveData } from "../../desktop/frontend/page/reducer.ts";
+import { pinnedOrder } from "../../desktop/frontend/page/sessionOrder.ts";
 
 const P = "D:\\Work\\proj";
 const NOW = Date.now();

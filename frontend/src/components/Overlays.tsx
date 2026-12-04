@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FolderPlus, X } from "lucide-react";
 import { useStore, type DialogSpec } from "../store";
-import type { AttachmentView } from "../types";
+import type { AttachmentView } from "../../../desktop/frontend/types";
 import { useImageMenu } from "./ImageMenu";
 import { CARRY_HOW, CARRY_KIND, carryOverage } from "../lib/carry";
 import { formatBytes } from "../lib/format";

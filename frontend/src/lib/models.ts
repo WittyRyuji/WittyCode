@@ -1,4 +1,4 @@
-import type { ApiProvider, Engine, ModelChoice, Session } from "../types";
+import type { ApiProvider, Engine, ModelChoice, Session } from "../../../desktop/frontend/types";
 
 /** The engine that runs a model of this source. An API provider's models are run by the application's own loop, the engine
  *  that also runs the ChatGPT plan's (Bedrock's too: it signs its own requests with the user's AWS credentials). */

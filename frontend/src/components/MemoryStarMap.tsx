@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { Minus, Plus } from "lucide-react";
-import type { MemoryEntry } from "../types";
+import type { MemoryEntry } from "../../../desktop/frontend/types";
 import { formatRelative } from "../lib/time";
 import { kindLabel, sourceLine, whoConversation } from "../lib/memory";
 import {

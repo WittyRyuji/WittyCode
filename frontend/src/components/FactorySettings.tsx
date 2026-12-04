@@ -3,7 +3,7 @@ import { LIVE } from "../mode";
 import { liveCall } from "../liveBridge";
 import { messageOf } from "../lib/errors";
 import { useStore } from "../store";
-import type { FactoryState } from "../protocol";
+import type { FactoryState } from "../../../desktop/frontend/protocol";
 import { Switch } from "./formkit";
 import { ModelVisibility } from "./ModelVisibility";
 

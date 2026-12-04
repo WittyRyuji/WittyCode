@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { TurnLink } from "../lib/turnNavigation";
+import type { TurnLink } from "../../../desktop/frontend/page/navigation";
 
 const STATUS = { running: "进行中", done: "已完成", interrupted: "已停止", failed: "本轮失败" } as const;
 

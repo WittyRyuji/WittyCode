@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { DEFAULT_RECONNECT_INTERVAL, DEFAULT_RECONNECT_LIMIT } from "../liveReducer";
+import { DEFAULT_RECONNECT_INTERVAL, DEFAULT_RECONNECT_LIMIT } from "../../../desktop/frontend/page/reducer";
 import { useStore } from "../store";
 import { Field } from "./formkit";
 

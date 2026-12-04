@@ -6,7 +6,7 @@ import { KIND_INFO, PRESETS } from "../lib/vocab";
 import { envNamesOf, envVarText } from "../lib/models";
 import { messageOf } from "../lib/errors";
 import { CHATGPT_USAGE_URL, chatgptState } from "../lib/chatgpt";
-import type { ApiProvider, DevinAccount, EnvState } from "../types";
+import type { ApiProvider, DevinAccount, EnvState } from "../../../desktop/frontend/types";
 import { Switch } from "./formkit";
 import { FactorySettings } from "./FactorySettings";
 import { GrokCard } from "./GrokCard";

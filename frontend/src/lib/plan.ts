@@ -1,4 +1,4 @@
-import type { TodoEntry, Turn } from "../types";
+import type { TodoEntry, Turn } from "../../../desktop/frontend/types";
 
 export interface PlanView {
   id: string;

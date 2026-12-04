@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Background, BackgroundVariant, getViewportForBounds, Handle, Position, ReactFlow, useReactFlow, type Edge, type EdgeProps, type Node, type NodeProps, type Viewport } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
-import type { AgentInfo, Session } from "../types";
+import type { AgentInfo, Session } from "../../../desktop/frontend/types";
 import { useStore } from "../store";
 import { AGENT_STATE, groupAgentIdentities } from "../lib/agentTeam";
 import { FLOW_NODE_WIDTH, FLOW_PORTRAIT_SIZE, buildAgentFlowTree, flowBranchBounds, keepExpandedGroups, type FlowRoute } from "../lib/agentFlowTree";

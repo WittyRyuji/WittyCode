@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Loader2, Pause, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
 import { messageOf } from "../lib/errors";
 import { prepareVideo, type NativeVideo } from "../lib/nativeVideo";
-import type { VideoCommand, VideoInfo, VideoState } from "../protocol";
+import type { VideoCommand, VideoInfo, VideoState } from "../../../desktop/frontend/protocol";
 import { useStore } from "../store";
 
 let nextToken = 0;

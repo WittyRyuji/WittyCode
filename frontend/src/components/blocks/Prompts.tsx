@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { AlertTriangle, HelpCircle } from "lucide-react";
-import type { PermissionPrompt, QuestionPrompt } from "../../types";
+import type { PermissionPrompt, QuestionPrompt } from "../../../../desktop/frontend/types";
 import { useStore } from "../../store";
 import { engineLabel, engineOfSession, findModel } from "../../lib/models";
 import { CodeBlock } from "./Markdown";

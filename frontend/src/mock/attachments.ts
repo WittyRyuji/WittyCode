@@ -1,7 +1,7 @@
 // The design mock's way of turning dropped, pasted or picked files into attachment cards: read in the page, never sent
 // anywhere. The live app hands the files to Python instead (`attachments.add` in live.ts), which admits and shrinks them.
 
-import type { AttachmentView } from "../types";
+import type { AttachmentView } from "../../../desktop/frontend/types";
 
 /** Reads dropped, pasted or picked files into attachment cards (the limits are WittyCode's: 5 MiB pictures, 3 MiB PDFs). */
 export async function readFiles(files: File[], say: (text: string) => void): Promise<AttachmentView[]> {

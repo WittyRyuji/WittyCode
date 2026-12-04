@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Settings } from "lucide-react";
-import type { SessionMark } from "../types";
+import type { SessionMark } from "../../../desktop/frontend/types";
 
 // ---------------------------------------------------------------------------------------------- state dot
 

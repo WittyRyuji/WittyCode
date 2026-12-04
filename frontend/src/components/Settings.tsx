@@ -8,10 +8,10 @@ import { baseModelForChoice, engineOfSource, planSpeedChoice, unavailablePlanSpe
 import { LIVE } from "../mode";
 import { liveCall } from "../liveBridge";
 import { messageOf } from "../lib/errors";
-import type { FontScale, ThemeChoice } from "../types";
-import type { FactoryState, FollowUp } from "../protocol";
+import type { FontScale, ThemeChoice } from "../../../desktop/frontend/types";
+import type { FactoryState, FollowUp } from "../../../desktop/frontend/protocol";
 import { LogoVertical } from "./Brand";
-import { COMPACT_AT_MAX, COMPACT_AT_MIN } from "../liveReducer";
+import { COMPACT_AT_MAX, COMPACT_AT_MIN } from "../../../desktop/frontend/page/reducer";
 import { Field, Select, Seg, Switch } from "./formkit";
 import { buildModelMenu } from "./modelMenu";
 import { MemoryPage } from "./MemoryPage";

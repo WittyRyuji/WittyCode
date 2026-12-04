@@ -4,7 +4,7 @@ import { useStore } from "../store";
 import { baseModelForChoice, findModel, planSpeedChoice, sourceLabel, unavailablePlanSpeed } from "../lib/models";
 import { effortLabel, reasoningChoices } from "../lib/vocab";
 import { fusionEffort, withFusionEffort, type FusionRole } from "../lib/fusionReasoning";
-import type { FusionSettingKey, SettingValue } from "../protocol";
+import type { FusionSettingKey, SettingValue } from "../../../desktop/frontend/protocol";
 import { Field, Select } from "./formkit";
 import { fusionChoices, fusionDisabledReason } from "./fusionModels";
 import { FusionStepBudget, SideRow } from "./FusionStepBudget";

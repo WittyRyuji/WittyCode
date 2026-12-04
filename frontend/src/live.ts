@@ -4,12 +4,12 @@
 
 import { confirmClose, confirmDeleteProvider, confirmQuit, confirmRemoveProject, useStore, type Store } from "./store";
 import { connectTransport, liveCall } from "./liveBridge";
-import { applyEvent, applyInit, chatgptView, clampCompactAt, selectWhenKnown, settingsFields } from "./liveReducer";
+import { applyEvent, applyInit, chatgptView, clampCompactAt, selectWhenKnown, settingsFields } from "../../desktop/frontend/page/reducer";
 import { ElectronTransport, type Transport } from "./transport";
 import { messageOf } from "./lib/errors";
 import { baseModelForChoice, savedPlanSpeed } from "./lib/models";
-import type { ApiProvider, AttachmentView, ProviderDraft } from "./types";
-import type { AttachmentsResult, FileUpload, HandoffChoice, SendOver, SettingKey, SettingValue, VideoUpdate } from "./protocol";
+import type { ApiProvider, AttachmentView, ProviderDraft } from "../../desktop/frontend/types";
+import type { AttachmentsResult, FileUpload, HandoffChoice, SendOver, SettingKey, SettingValue, VideoUpdate } from "../../desktop/frontend/protocol";
 
 /** Python does not even look at a file above this (core/attachments.py MAX_SOURCE_BYTES), so it is not read here either. */
 export const MAX_FILE_BYTES = 64 * 1024 * 1024;

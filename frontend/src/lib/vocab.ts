@@ -1,7 +1,7 @@
 // The words the page uses for settings values: reasoning levels, permission levels, modes, API formats and the provider
 // presets. Shared by the design mock and the live app; the values are the ones Python uses.
 
-import type { ApiKind, ApiProvider, Effort, Engine, ModelChoice } from "../types";
+import type { ApiKind, ApiProvider, Effort, Engine, ModelChoice } from "../../../desktop/frontend/types";
 
 /** Every level an engine may name, with the wording of the menu. A model offers some of them. */
 export const REASONING: { value: Effort; label: string; hint: string }[] = [

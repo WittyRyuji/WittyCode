@@ -5,7 +5,7 @@ import { commands } from "../../desktop/ui/commands.ts";
 import { ElectronTransport } from "../src/transport.ts";
 
 test("every renderer contract method has an explicit desktop validator and no extra method is exposed", () => {
-  const source = readFileSync(new URL("../src/protocol.ts", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../../desktop/frontend/protocol.ts", import.meta.url), "utf8");
   const live = [...source.matchAll(/^  "([a-zA-Z.]+)": \{ params:/gm)].map(row => row[1]);
   assert(live.length > 100);
   assert.deepEqual(Object.keys(commands).sort(), live.sort());

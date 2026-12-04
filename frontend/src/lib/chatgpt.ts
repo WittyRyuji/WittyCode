@@ -3,7 +3,7 @@
 // or the model selector with a "Manage usage" link to the user's ChatGPT usage settings (the page writes the plan with a
 // capital P, as the user asked).
 
-import type { ChatGPTAccount, LimitWindow } from "../types";
+import type { ChatGPTAccount, LimitWindow } from "../../../desktop/frontend/types";
 
 /** Where the user sees what apps used of the plan and sets each app's limit. */
 export const CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage";

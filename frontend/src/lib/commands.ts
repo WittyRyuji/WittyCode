@@ -6,7 +6,7 @@
 // one writes `/name ` into the box, and the message that names it goes out as any message, with the instructions of the skill
 // added by Python (on every engine).
 
-import type { Engine, SkillItem } from "../types";
+import type { Engine, SkillItem } from "../../../desktop/frontend/types";
 
 export interface SlashCommand {
   name: string;

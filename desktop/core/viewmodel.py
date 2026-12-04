@@ -6,7 +6,7 @@
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""The transcript as the React page wants it: plain JSON-able dicts (camelCase keys of ``frontend/src/types.ts``).
+"""The transcript as the React page wants it: plain JSON-able dicts (camelCase keys of ``desktop/frontend/types.ts``).
 
 Pure: no Qt. The reducer (``core/transcript.py``) owns the state; this only reads it. Nothing here may contain a secret.
 """

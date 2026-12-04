@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { fusionChoices, fusionDisabledReason } from "../src/components/fusionModels.ts";
-import { applyEvent, emptyLiveData } from "../src/liveReducer.ts";
+import { applyEvent, emptyLiveData } from "../../desktop/frontend/page/reducer.ts";
 import { buildModelMenu } from "../src/components/modelMenu.ts";
 import { fusionEffort, withFusionEffort } from "../src/lib/fusionReasoning.ts";
 import { toolLabel } from "../src/lib/format.ts";

@@ -5,9 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "npm run typecheck && vite build",
     "build:app": "npm run build && node scripts/copy-app.mjs",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc -p ../desktop/frontend && tsc --noEmit",
     "unit": "node scripts/unit.mjs"
   },
   "dependencies": {

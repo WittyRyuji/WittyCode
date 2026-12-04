@@ -1,4 +1,4 @@
-﻿import type { FileDiff } from "../../types";
+﻿import type { FileDiff } from "../../../../desktop/frontend/types";
 
 const KIND_LABEL = { new: "新文件", edit: "修改", delete: "删除" } as const;
 

@@ -1,4 +1,4 @@
-// Unit tests of the live app's pure parts: how Python's events change the page's state (src/liveReducer.ts) and the
+// Unit tests of the live app's pure parts: how Python's events change the page's state (desktop/frontend/page/reducer.ts) and the
 // relative times of the session list (src/lib/time.ts). Plain Node, no dependencies: `node scripts/unit.mjs`
 // (Node 24 runs the .ts files as they are, it only strips the types).
 import assert from "node:assert/strict";
@@ -6,7 +6,8 @@ import test from "node:test";
 import "./screenshot.test.mjs";
 import "./mock-devin-login.test.mjs";
 import "./liveReducer.test.mjs";
-import { COMPACT_AT_DEFAULT, COMPACT_AT_MAX, COMPACT_AT_MIN, NO_CHATGPT, applyEvent, applyInit, chatgptView, clampCompactAt, emptyLiveData, selectWhenKnown, upsertTurns } from "../src/liveReducer.ts";
+import { COMPACT_AT_DEFAULT, COMPACT_AT_MAX, COMPACT_AT_MIN, NO_CHATGPT, applyEvent, applyInit, chatgptView, clampCompactAt, emptyLiveData, selectWhenKnown } from "../../desktop/frontend/page/reducer.ts";
+import { upsertTurns } from "../../desktop/frontend/page/turns.ts";
 import { chatgptReady, chatgptState, planUsage, usageLevel } from "../src/lib/chatgpt.ts";
 import { buildModelMenu } from "../src/components/modelMenu.ts";
 import { formatRelative } from "../src/lib/time.ts";

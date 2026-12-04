@@ -18,17 +18,7 @@
 //                edits, forgets and restores them; every change is journalled and `undo` takes one back.
 
 import type { ApiProvider, ChatGPTAccount, DevinAccount, EnvState, ProviderDraft, RemoteModel } from "./types";
-import type { Calls, GrokAccount } from "./protocol";
-
-export interface TestResult {
-  ok: boolean;
-  /** one line for the user: "连接成功 · 420 ms · 14 个模型" / "401：密钥无效" */
-  text: string;
-  /** null when the request did not get through */
-  ms?: number | null;
-  /** model ids the server lists (`GET {baseUrl}/models`), when it has that endpoint; null when it does not */
-  models?: string[] | null;
-}
+import type { Calls, GrokAccount, TestResult } from "./protocol";
 
 export interface Bridge {
   devin: {

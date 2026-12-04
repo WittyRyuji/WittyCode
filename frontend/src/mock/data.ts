@@ -15,7 +15,7 @@ import type {
   Session,
   ToolItem,
   Turn,
-} from "../types";
+} from "../../../desktop/frontend/types";
 
 /** The models of a Devin account, run by `devin acp`. Ids carry a `devin:` prefix; the levels are the model's own. */
 export const DEVIN_MODELS: ModelChoice[] = [

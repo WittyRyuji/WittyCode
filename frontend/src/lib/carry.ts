@@ -1,4 +1,4 @@
-import type { CarryItem, HandoffChoice } from "../protocol";
+import type { CarryItem, HandoffChoice } from "../../../desktop/frontend/protocol";
 
 // Type imports only: scripts/unit.mjs runs this file in plain Node, which cannot resolve extensionless imports.
 

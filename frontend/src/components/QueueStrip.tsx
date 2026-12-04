@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { Check, Eye, EyeOff, Paperclip, Pencil, SendHorizontal, X } from "lucide-react";
 import { useStore } from "../store";
-import type { QueuedMessage, Session } from "../types";
+import type { QueuedMessage, Session } from "../../../desktop/frontend/types";
 import { Tip } from "./ui";
 
 function IconButton({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }) {

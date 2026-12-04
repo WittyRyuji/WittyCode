@@ -1,4 +1,4 @@
-import type { ApiKind, ApiModel, RemoteModel } from "../types";
+import type { ApiKind, ApiModel, RemoteModel } from "../../../desktop/frontend/types";
 import specifications from "../../../desktop/core/llm/model_specs.json" with { type: "json" };
 
 export const API_EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;

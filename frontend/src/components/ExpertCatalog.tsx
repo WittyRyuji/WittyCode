@@ -3,7 +3,7 @@ import { LIVE } from "../mode";
 import { liveCall } from "../liveBridge";
 import { messageOf } from "../lib/errors";
 import { useStore } from "../store";
-import type { ExpertCatalogView, ExpertDetail, ExpertDraft, ExpertSummary } from "../protocol";
+import type { ExpertCatalogView, ExpertDetail, ExpertDraft, ExpertSummary } from "../../../desktop/frontend/protocol";
 import { Select, Stack, Switch } from "./formkit";
 
 const DESIGN_WORK_TYPES = [

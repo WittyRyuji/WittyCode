@@ -1,6 +1,6 @@
 // How the shared memory's notes and changes read on the page. Pure functions (the unit script runs them as they are).
 
-import type { MemoryChange, MemoryEntry, MemoryKind, MemoryWho } from "../types";
+import type { MemoryChange, MemoryEntry, MemoryKind, MemoryWho } from "../../../desktop/frontend/types";
 
 export const KINDS: { id: MemoryKind; label: string; hint: string }[] = [
   { id: "preference", label: "偏好", hint: "你喜欢怎样的回答、工具和风格" },

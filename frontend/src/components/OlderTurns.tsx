@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { liveCall } from "../liveBridge";
 import { messageOf } from "../lib/errors";
 import { useStore } from "../store";
-import type { TurnHistory } from "../types";
+import type { TurnHistory } from "../../../desktop/frontend/types";
 
 /** Loading is explicit user intent; a short first page never auto-fetches the entire history on mount. */
 export function useOlderTurns(id: string | undefined, agentId: string | undefined, history: TurnHistory | undefined, before: string | undefined) {

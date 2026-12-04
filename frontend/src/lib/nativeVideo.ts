@@ -1,4 +1,4 @@
-import type { VideoInfo } from "../protocol";
+import type { VideoInfo } from "../../../desktop/frontend/protocol";
 
 const sourcePattern = /^witty-media:\/\/video\/[a-f0-9]{48}$/;
 const unavailable = "这个视频不能在这里预览：用默认程序打开。";

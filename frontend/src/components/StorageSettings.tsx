@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { LIVE } from "../mode";
 import { liveCall } from "../liveBridge";
 import { messageOf } from "../lib/errors";
-import type { StorageCategoryView, StorageView } from "../protocol";
+import type { StorageCategoryView, StorageView } from "../../../desktop/frontend/protocol";
 import { Field, Seg, Switch, TextInput } from "./formkit";
 
 const GIB = 1024 ** 3;

@@ -3,7 +3,7 @@ import { LIVE } from "../mode";
 import { liveCall } from "../liveBridge";
 import { messageOf } from "../lib/errors";
 import { useStore } from "../store";
-import type { Language, RulesDocument } from "../protocol";
+import type { Language, RulesDocument } from "../../../desktop/frontend/protocol";
 import { Field, Seg } from "./formkit";
 
 export function CustomizationPage() {

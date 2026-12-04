@@ -5,7 +5,7 @@ import { LIVE } from "../mode";
 import { liveCall } from "../liveBridge";
 import { messageOf } from "../lib/errors";
 import { useStore } from "../store";
-import type { MarketSkill, SkillInstallPreview, SkillSource } from "../protocol";
+import type { MarketSkill, SkillInstallPreview, SkillSource } from "../../../desktop/frontend/protocol";
 
 const SKILL_ICONS = { document: FileText, table: Sheet, design: Palette, image: Image, browser: Globe, audio: AudioLines, code: Code2, skill: Puzzle };
 

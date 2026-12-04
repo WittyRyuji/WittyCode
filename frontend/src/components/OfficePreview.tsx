@@ -5,7 +5,7 @@ import { readWorkbook, sheetView } from "../lib/officeSheet";
 import { readSlides, type Slide } from "../lib/officeSlides";
 import { readWord } from "../lib/officeWord";
 import { useStore } from "../store";
-import type { OfficeKind } from "../types";
+import type { OfficeKind } from "../../../desktop/frontend/types";
 
 type Preview = { kind: "word"; document: DocumentFragment } | { kind: "sheet"; book: ReturnType<typeof readWorkbook> } | { kind: "slides"; slides: Slide[] };
 const TITLE: Record<OfficeKind, string> = { word: "Word 文档", sheet: "Excel 工作簿", slides: "PowerPoint 演示文稿" };

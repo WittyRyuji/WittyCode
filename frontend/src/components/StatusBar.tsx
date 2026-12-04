@@ -1,10 +1,10 @@
 import { useId } from "react";
 import { currentSession, useStore } from "../store";
-import type { ContextState, Speed, Usage } from "../types";
+import type { ContextState, Speed, Usage } from "../../../desktop/frontend/types";
 import { cacheHitRate, formatCount, formatSpeed, formatTokens, usageTotal } from "../lib/format";
 import { StateDot, Tip } from "./ui";
 import { usageGradient, usagePercent, usageSlices } from "../lib/usage";
-import type { ModelChoice } from "../types";
+import type { ModelChoice } from "../../../desktop/frontend/types";
 
 const UNKNOWN = "—";
 

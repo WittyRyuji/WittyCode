@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { EyeOff, Palette } from "lucide-react";
 import { useStore } from "../store";
-import type { ThemeChoice } from "../types";
+import type { ThemeChoice } from "../../../desktop/frontend/types";
 import { MenuButton, type MenuItem } from "./ui";
 
 export const WIDTHS = [

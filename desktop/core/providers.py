@@ -9,7 +9,7 @@
 """API providers: the ``customModels`` list of WittyCode's own models file (``models.json``), as the settings page shows it.
 
 Nothing here imports Qt. The page talks to ``ProviderStore`` through the bridge; every value that crosses is JSON-shaped
-with the camelCase keys of ``frontend/src/types.ts`` (``ApiProvider``, ``ProviderDraft``, ``ApiModel``) and no returned
+with the camelCase keys of ``desktop/frontend/types.ts`` (``ApiProvider``, ``ProviderDraft``, ``ApiModel``) and no returned
 value ever holds a secret (a legacy plaintext key is only visible as a masked tail).
 
 What the models file holds (``models.json`` -> ``customModels``, an array of objects)

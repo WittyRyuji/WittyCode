@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { openPage } from "./cdp.mjs";
 import { fakeBackendScripts } from "./fake-backend.mjs";
 import { moveBefore, orderProjects } from "../src/lib/projectOrder.ts";
-import { pinnedOrder, sameSessionPartition } from "../src/lib/sessionOrder.ts";
+import { pinnedOrder, sameSessionPartition } from "../../desktop/frontend/page/sessionOrder.ts";
 
 // ---------------------------------------------------------------- pure ordering helpers
 

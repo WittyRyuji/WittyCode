@@ -1,4 +1,4 @@
-import type { ModelChoice } from "../types";
+import type { ModelChoice } from "../../../desktop/frontend/types";
 
 export interface UsageSlice {
   id: string;

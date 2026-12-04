@@ -1,4 +1,4 @@
-import type { ActivityBlock, Category, ToolItem } from "../types";
+import type { ActivityBlock, Category, ToolItem } from "../../../desktop/frontend/types";
 import { t } from "./locale.ts";
 
 // Same wording and rounding as desktop/core/toolinfo.py, so the page and the old Qt UI read alike.

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { activeTurnAt, turnLinks } from "../src/lib/turnNavigation.ts";
+import { activeTurnAt, turnLinks } from "../../desktop/frontend/page/navigation.ts";
 
 const turn = (id, blocks, status = "done") => ({ id, blocks, status, prompts: [] });
 const user = (text, extra = {}) => ({ kind: "user", id: "u", text, ...extra });

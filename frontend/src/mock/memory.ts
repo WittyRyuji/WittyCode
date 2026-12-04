@@ -1,8 +1,8 @@
 // The shared memory of the design page: a few notes and changes in the shape Python sends (desktop/core/memory/bridge.py),
 // and the same rules in small: nothing is deleted, forgetting marks a note, every change has a number to undo it by.
 
-import type { Bridge } from "../bridge";
-import type { MemoryChange, MemoryEntry, MemoryKind, MemoryScope, MemoryReviewItem, MemoryState, MemoryWho } from "../types";
+import type { Bridge } from "../../../desktop/frontend/bridge";
+import type { MemoryChange, MemoryEntry, MemoryKind, MemoryScope, MemoryReviewItem, MemoryState, MemoryWho } from "../../../desktop/frontend/types";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;

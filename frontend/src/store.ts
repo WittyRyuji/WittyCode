@@ -1,6 +1,6 @@
 import { create } from "zustand";
-import type { ApiProvider, AttachmentView, Engine, FileView, MemoryState, ModelChoice, ProviderDraft, Session, SessionSettings, SkillItem, SwitchBlock, Turn } from "./types";
-import type { FollowUp, FusionSettingKey, HandoffChoice, InlineImageInfo, QuestionAnswer, SavedRow, SettingValue, SoundKey, SoundKind, VideoCommand, VideoOpen, VideoUpdate } from "./protocol";
+import type { ApiProvider, AttachmentView, Engine, FileView, MemoryState, ModelChoice, ProviderDraft, Session, SessionSettings, SkillItem, SwitchBlock, Turn } from "../../desktop/frontend/types";
+import type { FollowUp, FusionSettingKey, HandoffChoice, InlineImageInfo, QuestionAnswer, SavedRow, SettingValue, SoundKey, SoundKind, VideoCommand, VideoOpen, VideoUpdate } from "../../desktop/frontend/protocol";
 import {
   API_PROVIDERS,
   CHATGPT_ACCOUNT,
@@ -21,10 +21,10 @@ import { appendChatQuestion } from "./lib/copyChat";
 import { fusionEffort } from "./lib/fusionReasoning";
 import { handoffOf } from "./lib/handoff";
 import { quitWarning } from "./lib/quit";
-import { frontOfPartition, pinnedOrder, sameSessionPartition } from "./lib/sessionOrder";
+import { frontOfPartition, pinnedOrder, sameSessionPartition } from "../../desktop/frontend/page/sessionOrder";
 import { moveBefore, orderProjects } from "./lib/projectOrder";
 import { effortLabel, permissionsFor, startingLevel } from "./lib/vocab";
-import { COMPACT_AT_DEFAULT, DEFAULT_RECONNECT_INTERVAL, DEFAULT_RECONNECT_LIMIT, clampCompactAt, emptyLiveData, type LiveData } from "./liveReducer";
+import { COMPACT_AT_DEFAULT, DEFAULT_RECONNECT_INTERVAL, DEFAULT_RECONNECT_LIMIT, clampCompactAt, emptyLiveData, type LiveData } from "../../desktop/frontend/page/reducer";
 import { LIVE, liveSeed } from "./mode";
 
 /** The skills and commands the design page shows after a slash (the live app reads the user's files). */

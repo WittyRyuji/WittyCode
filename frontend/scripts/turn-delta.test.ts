@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyEvent, emptyLiveData, upsertTurns } from "../src/liveReducer.ts";
-import type { Turn } from "../src/types.ts";
+import { applyEvent, emptyLiveData } from "../../desktop/frontend/page/reducer.ts";
+import { upsertTurns } from "../../desktop/frontend/page/turns.ts";
+import type { Turn } from "../../desktop/frontend/types.ts";
 
 test("live deltas preserve full unchanged evidence and replace changed blocks", () => {
   const evidence = { id: "evidence", kind: "text" as const, markdown: "EVIDENCE".repeat(10000) };

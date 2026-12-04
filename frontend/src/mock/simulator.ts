@@ -2,7 +2,7 @@
 // for approval, and a streamed answer, so the live states (spinner, pulsing dot, cursor, approval card) can be seen.
 
 import { useStore } from "../store";
-import type { ActivityBlock, ActivityEntry, Block, PermissionPrompt, ThinkingEntry, ToolItem, Turn } from "../types";
+import type { ActivityBlock, ActivityEntry, Block, PermissionPrompt, ThinkingEntry, ToolItem, Turn } from "../../../desktop/frontend/types";
 import { asksFirst, CONTEXT_DIFF, SIM_ANSWER } from "./data";
 import { engineOfSession } from "../lib/models";
 

@@ -1,8 +1,8 @@
 // Calls to Python in the live app: `liveCall` (typed by protocol.ts) and the `Bridge` the components use, built on it.
 // Kept apart from live.ts so that bridge-instance.ts can pick it without importing the store.
 
-import type { Bridge } from "./bridge";
-import type { Calls, Method } from "./protocol";
+import type { Bridge } from "../../desktop/frontend/bridge";
+import type { Calls, Method } from "../../desktop/frontend/protocol";
 import { CallError, type Transport } from "./transport";
 
 let transport: Transport | null = null;

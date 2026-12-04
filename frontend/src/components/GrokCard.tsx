@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { bridge } from "../bridge-instance";
 import { messageOf } from "../lib/errors";
 import { GROK_SUBSCRIPTION_SOURCE } from "../lib/models";
-import type { GrokAccount } from "../protocol";
+import type { GrokAccount } from "../../../desktop/frontend/protocol";
 import { useStore } from "../store";
 import { ModelVisibility } from "./ModelVisibility";
 

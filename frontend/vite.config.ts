@@ -31,7 +31,7 @@ function selfContained(): Plugin {
 }
 
 // `npm run build` writes one self-contained dist/index.html (scripts, styles, fonts and pictures inlined): it opens from
-// disk with no server and no network, which is also how the Qt WebEngine view loads it (`npm run build:app`).
+// disk with no server and no network, which is also how the Electron renderer loads it (`npm run build:app`).
 export default defineConfig({
   plugins: [react(), selfContained(), viteSingleFile()],
   build: {

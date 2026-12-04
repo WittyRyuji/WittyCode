@@ -1,4 +1,4 @@
-import type { AgentInfo, SessionMark } from "../types";
+import type { AgentInfo, SessionMark } from "../../../desktop/frontend/types";
 
 /** The words for a sub-agent's state, and its conversation status mark. */
 export const AGENT_STATE: Record<AgentInfo["status"], { text: string; mark: SessionMark }> = {

@@ -332,6 +332,8 @@ def test_public_clients_are_injected_into_the_release_copy_only(tmp_path, monkey
     root = tmp_path / "source"
     (root / "desktop/ui_dist").mkdir(parents=True)
     (root / "desktop/ui_dist/index.html").write_text("demo", encoding="utf-8")
+    (root / "desktop/frontend/page").mkdir(parents=True)
+    (root / "desktop/frontend/page/reducer.ts").write_text("export {};", encoding="utf-8")
     (root / "workspace").mkdir()
     (root / "workspace/project.py").write_text("pass\n", encoding="utf-8")
     (root / "core").mkdir()
@@ -359,6 +361,8 @@ def test_public_clients_are_injected_into_the_release_copy_only(tmp_path, monkey
     target = tmp_path / "release"
     target.mkdir()
     build_release.copy_app(target)
+    assert (target / "desktop/ui_dist/index.html").is_file()
+    assert not (target / "desktop/frontend").exists()
     assert (target / "workspace/project.py").read_text(encoding="utf-8") == "pass\n"
     assert (target / "core/config.toml").read_bytes() == (root / "core/config.toml").read_bytes()
     assert (target / "config/agents/professors/coder.md").is_file()

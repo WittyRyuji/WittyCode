@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, ChevronDown, Paperclip, Square } from "lucide-react";
-import type { FollowUp } from "../protocol";
+import type { FollowUp } from "../../../desktop/frontend/protocol";
 import { currentSession, landingProjectId, settingsForModel, useStore } from "../store";
 import { MODES, effortLabel, permissionsFor, reasoningChoices } from "../lib/vocab";
 import { baseModelForChoice, engineOfSource, findModel, planSpeedChoice, sourceLabel, sourceTag, unavailablePlanSpeed } from "../lib/models";
@@ -8,7 +8,7 @@ import { fusionEffort } from "../lib/fusionReasoning";
 import { CHATGPT_USAGE_URL, chatgptReady } from "../lib/chatgpt";
 import { LIVE } from "../mode";
 import { commandNamed, fromSkills, parseSlash, suggestions, unavailable, type Scene, type SlashCommand } from "../lib/commands";
-import type { Engine, Session, SessionSettings } from "../types";
+import type { Engine, Session, SessionSettings } from "../../../desktop/frontend/types";
 import { AttachmentCard } from "./Attachments";
 import { buildModelMenu, type ModelMenuInput } from "./modelMenu";
 import { QueueStrip } from "./QueueStrip";

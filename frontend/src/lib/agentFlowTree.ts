@@ -1,4 +1,4 @@
-import type { AgentInfo } from "../types";
+import type { AgentInfo } from "../../../desktop/frontend/types";
 import type { AgentIdentityGroup } from "./agentTeam";
 
 export const FLOW_MAIN = "team-main";

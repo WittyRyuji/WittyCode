@@ -1,4 +1,4 @@
-import type { AgentInfo } from "../types";
+import type { AgentInfo } from "../../../desktop/frontend/types";
 
 export type DragonIdentity = "main" | "worker" | "light";
 export type DragonStatus = AgentInfo["status"];

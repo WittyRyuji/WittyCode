@@ -3,7 +3,7 @@
 // the notes themselves as stars on rows of arcs outside them. Pure and deterministic: no clock and no Math.random (the
 // small scatter of the stars comes from a hash of the note's id), so scripts/starmap.test.mjs runs it in Node as it is.
 
-import type { MemoryEntry, MemoryWho } from "../types";
+import type { MemoryEntry, MemoryWho } from "../../../desktop/frontend/types";
 import { KINDS, engineName, kindLabel } from "./memory.ts";
 
 export type ColorBy = "kind" | "source";
