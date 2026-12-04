@@ -207,7 +207,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
             self.manager._notify(self, kind)
 
     def _changed(self) -> None:
-        prompts = self._fusion.recovery_questions() if self._fusion is not None else []
+        prompts = self._fusion.decisions.questions() if self._fusion is not None else []
         if self._fusion_resume_question is not None:
             ident, _, targets = self._fusion_resume_question
             question = (
@@ -905,7 +905,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
             and isinstance(prompt_id, str)
             and prompt_id.startswith("fusion-tool-")
         ):
-            if not self._fusion.answer_tool_permission(prompt_id, value):
+            if not self._fusion.decisions.answer_permission(prompt_id, value):
                 return False
             self._schedule_fusion_recovery()
             return True
@@ -956,7 +956,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
             and isinstance(prompt_id, str)
             and prompt_id.startswith("fusion-")
         ):
-            if not self._fusion.answer_recovery(prompt_id, answers):
+            if not self._fusion.decisions.answer_question(prompt_id, answers):
                 return False
             self._schedule_fusion_recovery()
             return True

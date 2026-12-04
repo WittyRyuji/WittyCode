@@ -663,7 +663,7 @@ class FusionSessionState:
                 and not plan.get("cancelled")
                 and any(
                     verification_case.awaiting_user(owner) or recovery_ledger.waiting(owner)
-                    for _, owner in rt._permission_owners(plan)
+                    for _, owner in recovery_ledger.owners(plan)
                 )
             ):
                 batch.waiting.append(batch.active)
@@ -725,7 +725,7 @@ class FusionSessionState:
             rt.wake_external(plan, now=now)
         except ChatGPTError:
             return
-        owners = rt._permission_owners(plan)
+        owners = recovery_ledger.owners(plan)
         deadlines = [
             owner["externalWait"]["until"] for _, owner in owners if recovery_ledger.waiting(owner)
         ]
@@ -852,7 +852,7 @@ class FusionSessionState:
         key, plan = self._fusion.recovery_plan()
         if plan is None or not any(
             verification_case.awaiting_user(owner) or recovery_ledger.waiting(owner)
-            for _, owner in self._fusion._permission_owners(plan)
+            for _, owner in recovery_ledger.owners(plan)
         ):
             if batch is not None:
                 self._changed()

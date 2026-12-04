@@ -25,6 +25,11 @@ MAX_BACKOFF = 15 * 60
 MAX_RETRIES = 2
 
 
+def owners(plan):
+    """Main and the frozen individual units that may retain recovery requests."""
+    return [(None, plan.get("mainRecovery", {})), *plan["cases"].items()]
+
+
 def owner_version(owner):
     return [
         owner.get("revision", 0),

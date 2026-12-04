@@ -14,7 +14,6 @@ import asyncio
 import contextlib
 import hashlib
 import json
-import math
 import os
 import re
 import sqlite3
@@ -34,10 +33,11 @@ from core.fusion import allocation, dispatch
 from desktop.core.fusion import gates, map as project_map, observer, review_policy
 from core.fusion import model_selection, verification_case
 from desktop.core.fusion import task_assemble
-from core.fusion import case_budget, identity, metrics, step_budget
+from core.fusion import identity, metrics, step_budget
 from core.fusion.artifacts import file_fact, verify_delivery
 from core.fusion import recovery_ledger as recovery
 from core.fusion.turn_metrics import TurnMetrics
+from core.fusion.recovery_decisions import RecoveryDecisions
 from core.fusion.expert_catalog import ExpertCatalog, ExpertCatalogError
 from desktop.core.fusion.drive.fingerprint import (
     Manifest,
@@ -501,7 +501,16 @@ class FusionRuntime:
             raise FusionError("The retained Fusion owner or usage checkpoint is invalid.")
         self.agents = {key: ExpertView(expert) for key, expert in registry.agents.items()}
         self._active: dict[str, tuple[HarnessSession, Tokens | None]] = {}
-        self._inflight_units: set[tuple[str, str]] = set()
+        self.decisions = RecoveryDecisions(
+            current=self.recovery_plan,
+            closing=lambda: self._closing or self.parent._close_requested,
+            update=self._update_unit,
+            changed=lambda: self.parent._changed(),
+            limits=lambda: {
+                "step_cap": self.parent.manager.settings.max_steps,
+                "seconds_cap": self._seconds_cap,
+            },
+        )
         self.report_runs: dict[str, ReportRun] = {}
         self.observer_runs: dict[str, ObservedRun] = {}
         self.route_turn: RouteTurn | None = None
@@ -743,7 +752,7 @@ class FusionRuntime:
         if self.parent._tools is not None:
             tools = self.parent._tools
             owner = plan.setdefault("mainRecovery", {})
-            self.bind_recovery_permissions(tools, key, "Main", owner)
+            self.decisions.bind(tools, key, None, owner)
             self.bind_main_journal(tools, key, owner)
         return self._unit_route(key)
 
@@ -2300,22 +2309,6 @@ class FusionRuntime:
             self.parent.saved.fusion = self.registry.to_json()
             raise
 
-    @staticmethod
-    def _grant_update(case, event):
-        stage = event["stage"]
-        totals = case.get("budgetTotals", {})
-        return {
-            "grant": event["budget"],
-            "budgetReview": None,
-            "budgetTotals": {
-                **totals,
-                stage: {
-                    **totals.get(stage, {}),
-                    **{d: quote["new"] for d, quote in event["changes"].items()},
-                },
-            },
-        }
-
     def recovery_plan(self):
         """Use the active or explicitly selected task before consulting a legacy approval."""
         last = self.parent.saved.turns[-1] if self.parent.saved.turns else None
@@ -2519,7 +2512,7 @@ class FusionRuntime:
     def wake_external(self, plan, *, now):
         updates = [
             (owner, owner["externalWait"])
-            for _, owner in self._permission_owners(plan)
+            for _, owner in recovery.owners(plan)
             if recovery.waiting(owner) and owner["externalWait"]["until"] <= now
         ]
         for owner, wait in updates:
@@ -2532,9 +2525,6 @@ class FusionRuntime:
                     owner["externalWait"] = wait
                 self.parent.saved.fusion = self.registry.to_json()
                 raise
-
-    def _permission_owners(self, plan):
-        return [(None, plan.get("mainRecovery", {})), *plan["cases"].items()]
 
     def bind_main_journal(self, tools, key, owner):
         from desktop.core.fusion.main_journal import MainJournal
@@ -2576,221 +2566,6 @@ class FusionRuntime:
 
         tools.tool_started, tools.tool_recorded = started, recorded
         tools.journal_reader = read
-
-    def bind_recovery_permissions(self, tools, key, name, owner, *, worker=False):
-        def ask(call, verdict):
-            plan = self.registry.plans.get(key)
-            if not plan or plan.get("cancelled") or self._closing or self.parent._close_requested:
-                return "cancel"
-            if row := recovery.authorization(owner, call):
-                if row["status"] == "pending":
-                    return "deferred"
-                return (
-                    "proceed_once"
-                    if row["status"] == "approved"
-                    and row["version"] == recovery.owner_version(owner)
-                    else "cancel"
-                )
-            records = owner.get("permissions", {})
-            if len(records) >= recovery.MAX_REQUESTS:
-                return "cancel"
-            row = recovery.permission_request(key, name, owner, call, tools, verdict.reason)
-            if row is None:
-                return "cancel"  # The input cannot be described safely in an authorization card.
-            self._update_unit(owner, permissions={**records, row["id"]: row})
-            self.parent._changed()
-            return "deferred"
-
-        def guard(call):
-            plan = self.registry.plans.get(key)
-            if not plan or plan.get("cancelled") or self._closing or self.parent._close_requested:
-                return "The bound Fusion task is no longer active."
-            if row := recovery.authorization(owner, call):
-                if (
-                    row["status"] != "approved"
-                    or row["version"] != recovery.owner_version(owner)
-                    or self._closing
-                    or self.parent._close_requested
-                ):
-                    return "The previous authorization is not available. Do not repeat this exact action."
-                # This is the current Harness, not the rules from the earlier approval. DENY is never overridable.
-                from core.harness.command_call import DENY
-
-                if tools.check(call).verdict == DENY:
-                    return "Current policy no longer allows the action."
-                if verification_case.digest(recovery.permission_scope(call, tools)) != row["scope"]:
-                    return (
-                        "The current action target or preview differs from what the user approved."
-                    )
-                records = owner["permissions"]
-                spent = {**row, "status": "consumed", "executedCall": call.call_id}
-                self._update_unit(owner, permissions={**records, row["id"]: spent})
-            return ""
-
-        tools.recovery_ask = ask
-        tools.recovery_guard = guard
-        tools.recovery_pause = (
-            (lambda: any(recovery.pending_permissions(owner))) if worker else None
-        )
-
-    def answer_tool_permission(self, prompt_id, value):
-        key, plan = self.recovery_plan()
-        if (
-            plan is None
-            or self._closing
-            or self.parent._close_requested
-            or value not in ("proceed_once", "cancel")
-        ):
-            return False
-        for name, owner in self._permission_owners(plan):
-            pending = owner.get("permissions", {})
-            row = pending.get(prompt_id)
-            if not row or row["status"] != "pending":
-                continue
-            if (
-                (key, name) in self._inflight_units
-                or owner.get("next") in ("done", "stopped")
-                or row["version"] != recovery.owner_version(owner)
-            ):
-                return False
-            approved = value == "proceed_once"
-            self._update_unit(
-                owner,
-                permissions={
-                    **pending,
-                    prompt_id: {**row, "status": "approved" if approved else "declined"},
-                },
-                resumeSignal={
-                    "id": prompt_id,
-                    "approved": approved,
-                    "requestKind": "toolPermission",
-                },
-            )
-            self.parent._changed()
-            return True
-        return False
-
-    def recovery_questions(self):
-        from core.prompt.interaction import QuestionView
-        from core.session.turn import QuestionPrompt
-
-        _, plan = self.recovery_plan()
-        if plan is None:
-            return []
-        prompts = [
-            recovery.permission_card(row)
-            for _, owner in self._permission_owners(plan)
-            for row in recovery.pending_permissions(owner)
-        ]
-        for name, case in plan["cases"].items():
-            for field in ("budgetRequest", "recoveryRequest"):  # noqa: F402
-                request = case.get(field) or {}
-                if request.get("status") != "pending":
-                    continue
-                if field == "budgetRequest":
-                    lines = [
-                        f"{verification_case.LIMIT_LABELS[d]}：上限 {c['old']} → {c['new']}（可用 {c['left']}，续做需 {c['needed']}）"
-                        for d, c in request["event"]["changes"].items()
-                    ]
-                    question = (
-                        f"{name} 需要提高本工单的固定额度。"
-                        + "；".join(lines)
-                        + "。只批准本次额度，不授予其他权限。"
-                    )
-                    options = ("批准此次额度", "不增加，改用其他方案")
-                else:
-                    question = f"{name}：{request['question']}"
-                    options = ("已完成必要操作", "无法提供，改用其他方案")
-                prompts.append(
-                    QuestionPrompt(
-                        request["id"],
-                        request["id"],
-                        (QuestionView(0, "Fusion 续作", question, options, False),),
-                        who="Fusion",
-                        options_only=True,
-                    )
-                )
-        return prompts
-
-    def answer_recovery(self, prompt_id, answers):
-        key, plan = self.recovery_plan()
-        if plan is None or self._closing or self.parent._close_requested:
-            return False
-        for name, case in plan["cases"].items():
-            for field, choices in [  # noqa: F402
-                ("budgetRequest", ("批准此次额度", "不增加，改用其他方案")),
-                ("recoveryRequest", ("已完成必要操作", "无法提供，改用其他方案")),
-            ]:
-                request = case.get(field) or {}
-                if request.get("id") != prompt_id or request.get("status") != "pending":
-                    continue
-                if (key, name) in self._inflight_units or case[
-                    "next"
-                ] not in verification_case.STAGES:
-                    return False
-                if answers is not None and (
-                    not isinstance(answers, (tuple, list))
-                    or len(answers) != 1
-                    or answers[0] not in choices
-                ):
-                    return False
-                approved = bool(answers and answers[0] == choices[0])
-                if (case["revision"], case["next"]) != (
-                    request.get("revision", case["revision"]),
-                    request.get("stage", case["next"]),
-                ):
-                    return False
-                status = "approved" if approved else "declined"
-                updates = {
-                    field: {**request, "status": status},
-                    "answeredRequests": {**case.get("answeredRequests", {}), prompt_id: status},
-                    "resumeSignal": {"id": prompt_id, "approved": approved, "requestKind": field},
-                }
-                if field == "budgetRequest":
-                    event = request["event"]
-                    review = case.get("budgetReview") or {}
-                    if (review.get("id"), case["next"], case["revision"]) != (
-                        event["review"],
-                        event["stage"],
-                        event["revision"],
-                    ):
-                        return False
-                    if approved:
-                        caps = dict(
-                            step_cap=self.parent.manager.settings.max_steps,
-                            seconds_cap=self._seconds_cap,
-                        )
-                        unit = plan["spec"]["units"][name]
-                        current = case_budget.hard_limits(
-                            unit, case=case, stage=case["next"], **caps
-                        )
-                        consumed = case_budget.usage(case, case["next"])
-                        stale = any(
-                            current[d] != c["old"]
-                            or math.ceil(consumed[d] + c["needed"]) != c["new"]
-                            for d, c in event["changes"].items()
-                        )
-                        if (
-                            stale
-                            or event["budget"].get("steps", 0) > caps["step_cap"]
-                            or event.get("secondsPolicy") != caps["seconds_cap"]
-                        ):
-                            self._update_unit(
-                                case,
-                                budgetRequest={**request, "status": "stale"},
-                                resumeSignal={"id": prompt_id, "approved": False},
-                            )
-                            self.parent._changed()
-                            return True  # Reforecast; a settings change must not approve a stale quote.
-                        updates.update(self._grant_update(case, event))
-                        updates["decisions"] = [
-                            *case.get("decisions", ()),
-                            {**event, "userApproval": prompt_id},
-                        ]
-                self._update_unit(case, **updates)
-                self.parent._changed()
-                return True
-        return False
 
     async def close(self) -> None:
         self._closing = True
