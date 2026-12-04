@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
-    from desktop.core.fusion.task_push import Delivery
+    from core.fusion.task_push import Delivery
 
 _SQL = """
 CREATE TABLE IF NOT EXISTS plans (

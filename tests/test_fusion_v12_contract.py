@@ -20,12 +20,12 @@ from typing import Any
 
 import pytest
 
-from desktop.core.fusion.job_store import Binding, JobStore, Observation, Ticket
-from desktop.core.fusion.plan_init import plan_view
-from desktop.core.fusion.protocol import FusionProtocol
-from desktop.core.fusion.task_budget import approved_first_estimate
-from desktop.core.fusion.task_get_result import record_result
-from desktop.core.fusion.task_push import Delivery, capture
+from core.fusion.job_store import Binding, JobStore, Observation, Ticket
+from core.fusion.plan_init import plan_view
+from core.fusion.protocol import FusionProtocol
+from core.fusion.task_budget import approved_first_estimate
+from core.fusion.task_get_result import record_result
+from core.fusion.task_push import Delivery, capture
 
 
 class _Driver:

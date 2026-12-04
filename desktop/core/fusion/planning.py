@@ -47,7 +47,7 @@ from typing import Any
 
 from core.fusion.allocation import check_deps
 from core.fusion.dispatch import check_score
-from desktop.core.harness.planning import generation_prompt, parse_plan
+from core.harness.planning import parse_plan
 
 DELIVERIES = ("direct", "candidates")
 """Direct delivery by one owner versus a split into candidate workstreams."""
@@ -266,18 +266,6 @@ def check(plan: object) -> dict[str, Any]:
         "items": items,
         "budget": _budget(plan.get("budget")),
     }
-
-
-UNIT_CONTRACT = generation_prompt(
-    'submit_work_plan(data={"units":[{"id":"a","task":"deliverable","J":5,"I":4,"C":2,'
-    '"basis":"observed facts","paths":["src"],"acceptance":"check"}]}) once. '
-    "J=judgment, I=importance, C=coordination (integers 0..10). Optional deps, expert or tags (author), "
-    "work_type (execute/manage/research/verify/review), review_required/risk/force_lead. List required output files "
-    "in artifacts within paths when delivery requires a file or patch; a report alone cannot prove them. "
-    "Optional data.budget {tokens,turns,seconds} caps the whole Plan; Fusion computes unit steps. "
-    "Use [] for Main-only delivery. Do not select a model. After approval or submit_route({}), "
-    'delegate_task({"unit":"a"}) advances the frozen unit. Read the receipt for its next step.'
-)
 
 
 def unit_facts(data: Mapping[str, Any]) -> tuple[list[dict], dict]:

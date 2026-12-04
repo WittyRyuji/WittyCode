@@ -19,10 +19,10 @@ from typing import Any
 
 import pytest
 
-from desktop.core.fusion.job_store import Binding, JobStore
-from desktop.core.fusion.protocol import FusionProtocol
+from core.fusion.job_store import Binding, JobStore
+from core.fusion.protocol import FusionProtocol
 from desktop.core.fusion.session_driver import PreparedOrder, SessionDriver
-from desktop.core.fusion.task_push import capture
+from core.fusion.task_push import capture
 from core.harness.attempt import Status
 from desktop.core.session.conversation import HarnessSession
 from core.harness.result import ExecutionFacts

@@ -15,10 +15,10 @@ import sqlite3
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from desktop.core.fusion.job_store import DomainError, Ticket, dispatch_of, encode, key, task_of
+from core.fusion.job_store import DomainError, Ticket, dispatch_of, encode, key, task_of
 
 if TYPE_CHECKING:
-    from desktop.core.fusion.protocol import FusionProtocol
+    from core.fusion.protocol import FusionProtocol
 
 _OUTCOMES = frozenset({"completed", "paused", "failed", "cancelled"})
 

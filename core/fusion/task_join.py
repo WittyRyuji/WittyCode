@@ -13,11 +13,11 @@ from __future__ import annotations
 import sqlite3
 from typing import TYPE_CHECKING
 
-from desktop.core.fusion.job_store import DomainError, key, task_of
-from desktop.core.fusion.plan_join import plan_join
+from core.fusion.job_store import DomainError, key, task_of
+from core.fusion.plan_join import plan_join
 
 if TYPE_CHECKING:
-    from desktop.core.fusion.protocol import FusionProtocol
+    from core.fusion.protocol import FusionProtocol
 
 
 def enqueue(db: sqlite3.Connection, task: sqlite3.Row) -> bool:

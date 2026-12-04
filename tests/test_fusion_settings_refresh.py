@@ -18,7 +18,6 @@ from dataclasses import replace
 import pytest
 
 from desktop.app_core import AppError
-from desktop.core.fusion import tools
 from desktop.setting.profile import (
     default_settings_path,
     load_settings,
@@ -41,17 +40,6 @@ async def configure(core, *, main=SOL, worker=LUNA, light=LUNA, reasoning=None):
         "fusionReasoning": reasoning or {},
     }.items():
         await core.call("settings.set", {"key": key, "value": value})
-
-
-def assignment(model=LUNA, **extra):
-    return {
-        "workstream": "Login flow",
-        "paths": ["src/auth", "tests/auth"],
-        "model": model,
-        "role": "worker",
-        "task": "Inspect current evidence and implement the next step.",
-        **extra,
-    }
 
 
 async def open_fusion(core, tmp_path):
@@ -377,11 +365,6 @@ def test_cross_engine_fusion_restore_checks_images_after_latest_preset_is_applie
             await core.shutdown()
 
     asyncio.run(go())
-
-
-def test_resume_flag_requires_a_boolean():
-    assert tools.parse(assignment(resume="true"))[0] is None
-    assert tools.parse(assignment(resume=True))[0][-1] is True
 
 
 def test_light_pool_legacy_migration_and_settings_bridge_contract(tmp_path):

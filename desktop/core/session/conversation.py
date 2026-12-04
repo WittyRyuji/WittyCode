@@ -453,8 +453,8 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
 
         One ledger per Main session lives beside its retained outputs; the driver, which holds live
         expert handles, is kept for as long as the Fusion runtime is, so later turns can observe them."""
-        from desktop.core.fusion.job_store import JobStore
-        from desktop.core.fusion.protocol import FusionProtocol
+        from core.fusion.job_store import JobStore
+        from core.fusion.protocol import FusionProtocol
         from desktop.core.fusion.session_driver import SessionDriver
         from desktop.core.fusion.work_policy import RuntimeWorkPolicy, prepare_order
 

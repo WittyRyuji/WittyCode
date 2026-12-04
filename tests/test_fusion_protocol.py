@@ -11,8 +11,6 @@
 import pytest
 
 from desktop.core.fusion.tool_contract import (
-    BRIEF_PARAMETERS,
-    DELEGATE_DECLARATION,
     RATE_DECLARATION,
     REPORT_DECLARATION,
     REPORT_PARAMETERS,
@@ -118,7 +116,6 @@ def test_brief_accepts_a_default_budget(empty):
         del args["budget"]
     brief, problem = parse_brief(args)
     assert not problem and brief is not None and brief.budget == {}
-    assert validate_arguments(BRIEF_PARAMETERS, args) == args
 
 
 @pytest.mark.parametrize(
@@ -623,7 +620,6 @@ def test_checks_after_risk(destination, verification, checks):
 @pytest.mark.parametrize(
     "declaration, name, parameters, args",
     [
-        (DELEGATE_DECLARATION, "delegate_task", BRIEF_PARAMETERS, BRIEF),
         (
             REPORT_DECLARATION,
             "submit_report",

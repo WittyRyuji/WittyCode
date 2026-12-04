@@ -16,11 +16,11 @@ import os
 import sys
 from pathlib import Path
 
-from desktop.core.fusion.job_store import Binding, JobStore, Observation, Ticket
-from desktop.core.fusion.plan_init import plan_view
-from desktop.core.fusion.protocol import FusionProtocol
-from desktop.core.fusion.task_get_result import record_result
-from desktop.core.fusion.task_push import Delivery, capture
+from core.fusion.job_store import Binding, JobStore, Observation, Ticket
+from core.fusion.plan_init import plan_view
+from core.fusion.protocol import FusionProtocol
+from core.fusion.task_get_result import record_result
+from core.fusion.task_push import Delivery, capture
 from tests.test_fusion_v12_contract import _Driver, _formal
 
 

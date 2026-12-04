@@ -15,11 +15,11 @@ import sqlite3
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from desktop.core.fusion.job_store import DomainError, encode, key, task_of, task_view
-from desktop.core.fusion.task_get_result import latest_result, total_usage
+from core.fusion.job_store import DomainError, encode, key, task_of, task_view
+from core.fusion.task_get_result import latest_result, total_usage
 
 if TYPE_CHECKING:
-    from desktop.core.fusion.protocol import FusionProtocol
+    from core.fusion.protocol import FusionProtocol
 
 
 def estimate_stamp(

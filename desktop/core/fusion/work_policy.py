@@ -18,10 +18,10 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from core.fusion.backends import GUARDED
-from desktop.core.fusion.job_store import DomainError
+from core.fusion.job_store import DomainError
 from desktop.core.fusion.session_driver import PreparedOrder
 from core.harness import compact
-from desktop.core.harness.planning import generation_prompt
+from core.harness.planning import generation_prompt
 from core.provider.inference import Shape, build_request
 from core.prompt.items import user_message
 

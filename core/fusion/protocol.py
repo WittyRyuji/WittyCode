@@ -14,13 +14,13 @@ import logging
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
-from desktop.core.fusion.job_store import DomainError, Driver, JobStore, Ticket
-from desktop.core.fusion.plan_init import plan_init
-from desktop.core.fusion.resume import resume
-from desktop.core.fusion.task_budget import task_budget
-from desktop.core.fusion.task_get_result import task_get_result
-from desktop.core.fusion.task_join import task_join
-from desktop.core.fusion.task_push import capture, task_push
+from core.fusion.job_store import DomainError, Driver, JobStore, Ticket
+from core.fusion.plan_init import plan_init
+from core.fusion.resume import resume
+from core.fusion.task_budget import task_budget
+from core.fusion.task_get_result import task_get_result
+from core.fusion.task_join import task_join
+from core.fusion.task_push import capture, task_push
 
 _LOG = logging.getLogger(__name__)
 Receipt = int | list[Any]

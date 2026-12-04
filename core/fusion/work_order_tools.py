@@ -15,7 +15,7 @@ from collections.abc import Awaitable, Mapping
 from copy import deepcopy
 from typing import Any
 
-from desktop.core.fusion.protocol import FusionProtocol, Receipt
+from core.fusion.protocol import FusionProtocol, Receipt
 
 _ID = {"type": "string", "pattern": "^[A-Za-z0-9]{16}$"}
 _TASK = {"task_id": _ID}

@@ -53,50 +53,9 @@ from core.provider.inference import build_request as inference_request
 log = logging.getLogger("desktop.chatgpt")
 
 BASE_URL = "https://api.openai.com/v1"
-NAMESPACE = "wittycode"
 
 
 # ---------------------------------------------------------------------- the request
-
-
-def function_tool(
-    name: str, description: str, parameters: Mapping[str, Any], strict: bool | None = None
-) -> dict[str, Any]:
-    tool = {
-        "type": "function",
-        "name": name,
-        "description": description,
-        "parameters": dict(parameters),
-    }
-    if strict is not None:
-        tool["strict"] = strict
-    return tool
-
-
-def declare_tools(tools: Sequence[Mapping[str, Any]], shape: Shape) -> list[dict[str, Any]]:
-    """``tools`` are ``{name, description, parameters}`` and an optional ``strict``; the request's ``tools`` array for them.
-
-    ``strict`` is sent only when a tool sets it: strict normalization makes every property required.
-    """
-    functions = [
-        function_tool(
-            t["name"],
-            t.get("description", ""),
-            t.get("parameters") or {"type": "object", "properties": {}},
-            t.get("strict"),
-        )
-        for t in tools
-    ]
-    if shape.flat_tools or not functions:
-        return functions
-    return [
-        {
-            "type": "namespace",
-            "name": NAMESPACE,
-            "description": "Tools for working in the user's project.",
-            "tools": functions,
-        }
-    ]
 
 
 _GPT_MODEL = re.compile(r"gpt-([1-9][0-9]*)(?:\.(0|[1-9][0-9]*))?(?:-[a-z0-9]+)*")
@@ -128,7 +87,6 @@ def build_request(
         reasoning=reasoning,
         shape=shape,
         conversation=conversation,
-        encode_tools=declare_tools,
         cache_developer=can_cache_developer_instructions,
     )
 

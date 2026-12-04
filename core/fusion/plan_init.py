@@ -16,11 +16,11 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from core.fusion.allocation import check_deps
-from desktop.core.fusion.job_store import DomainError, encode, identifier, key, plan_of, task_view
-from desktop.core.harness.planning import parse_plan
+from core.fusion.job_store import DomainError, encode, identifier, key, plan_of, task_view
+from core.harness.planning import parse_plan
 
 if TYPE_CHECKING:
-    from desktop.core.fusion.protocol import FusionProtocol
+    from core.fusion.protocol import FusionProtocol
 
 
 def _proposal(raw: object) -> list[dict[str, Any]]:

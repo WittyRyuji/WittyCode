@@ -177,6 +177,7 @@ def declare_tools(tools: Sequence[Mapping[str, Any]], shape: Shape) -> list[dict
             "name": tool["name"],
             "description": tool.get("description", ""),
             "parameters": dict(tool.get("parameters") or {"type": "object", "properties": {}}),
+            **({"strict": tool["strict"]} if tool.get("strict") is not None else {}),
         }
         for tool in tools
     ]

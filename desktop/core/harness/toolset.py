@@ -90,7 +90,7 @@ def ui_call(
 
 
 def _work_order_names() -> frozenset[str]:
-    from desktop.core.fusion import work_order_tools
+    from core.fusion import work_order_tools
 
     return work_order_tools.NAMES
 
@@ -188,7 +188,7 @@ class HarnessTools:
         if self.plan_submitter is not None:
             declared.append(dict(plan_approval.DECLARATION))
         if self.work_orders is not None:
-            from desktop.core.fusion import work_order_tools
+            from core.fusion import work_order_tools
 
             declared.extend(work_order_tools.declarations())
         if self.record_reader is not None:
@@ -561,7 +561,7 @@ class HarnessTools:
 
     async def _run(self, call: Call) -> Outcome:
         if self.work_orders is not None and call.name in _work_order_names():
-            from desktop.core.fusion import work_order_tools
+            from core.fusion import work_order_tools
 
             receipt = await work_order_tools.dispatch(self.work_orders, call.name, call.args)
             ok = receipt == 0 or isinstance(receipt, list) and bool(receipt) and receipt[0] == 0

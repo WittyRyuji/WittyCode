@@ -15,10 +15,10 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from desktop.core.fusion.authorize import resolve_write_paths
-from desktop.core.fusion.job_store import Binding, DomainError, Observation, Ticket, WorkPolicy
+from core.fusion.authorize import resolve_write_paths
+from core.fusion.job_store import Binding, DomainError, Observation, Ticket, WorkPolicy
 from desktop.core.fusion.task_assemble import retain_work_order_report, with_work_order_drive
-from desktop.core.fusion.task_push import Delivery, StartRefused
+from core.fusion.task_push import Delivery, StartRefused
 from core.harness.attempt import RunHandle, Status
 from core.extension.hooks import PromptContext
 from core.session.state import PLAN, SessionState

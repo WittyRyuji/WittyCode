@@ -16,8 +16,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from desktop.core.fusion.authorize import verify
-from desktop.core.fusion.job_store import (
+from core.fusion.authorize import verify
+from core.fusion.job_store import (
     Binding,
     DomainError,
     Ticket,
@@ -26,11 +26,11 @@ from desktop.core.fusion.job_store import (
     task_of,
     task_view,
 )
-from desktop.core.fusion.task_budget import existing_estimate
-from desktop.core.fusion.task_get_result import latest_result, record_result
+from core.fusion.task_budget import existing_estimate
+from core.fusion.task_get_result import latest_result, record_result
 
 if TYPE_CHECKING:
-    from desktop.core.fusion.protocol import FusionProtocol
+    from core.fusion.protocol import FusionProtocol
 
 
 class StartRefused(DomainError):

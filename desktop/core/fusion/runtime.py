@@ -1584,7 +1584,7 @@ class FusionRuntime:
             self._checkpoint()  # Persist uncertainty before any further tool or model request can run.
 
     def instructions(self) -> str:
-        from desktop.core.fusion.work_order_tools import MAIN_GUIDE
+        from core.fusion.work_order_tools import MAIN_GUIDE
 
         return MAIN_GUIDE
 

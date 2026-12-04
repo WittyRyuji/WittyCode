@@ -203,7 +203,7 @@ def test_plans_are_drafted_by_the_first_directly_callable_seat() -> None:
 
     from types import SimpleNamespace
 
-    from desktop.core.fusion.job_store import DomainError
+    from core.fusion.job_store import DomainError
     from core.fusion.policy import Policy
     from desktop.core.fusion.work_policy import RuntimeWorkPolicy
 
@@ -225,7 +225,7 @@ def test_main_does_not_wait_for_a_task_that_already_announced_its_end(monkeypatc
     from functools import partial
     from types import SimpleNamespace
 
-    from desktop.core.fusion.job_store import Ticket
+    from core.fusion.job_store import Ticket
     from desktop.core.session import conversation
     from desktop.core.session.conversation import HarnessSession
 

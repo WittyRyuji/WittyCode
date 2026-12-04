@@ -13,17 +13,17 @@ from __future__ import annotations
 import sqlite3
 from typing import TYPE_CHECKING
 
-from desktop.core.fusion.authorize import verify
-from desktop.core.fusion.job_store import Binding, DomainError, Observation, Ticket, dispatch_of
-from desktop.core.fusion.job_store import identifier, key, plan_of, task_of
-from desktop.core.fusion.plan_join import plan_join
-from desktop.core.fusion.task_budget import estimate_for
-from desktop.core.fusion.task_get_result import latest_result, settle
-from desktop.core.fusion.task_join import enqueue
-from desktop.core.fusion.task_push import commit_start, task_push, void_claim
+from core.fusion.authorize import verify
+from core.fusion.job_store import Binding, DomainError, Observation, Ticket, dispatch_of
+from core.fusion.job_store import identifier, key, plan_of, task_of
+from core.fusion.plan_join import plan_join
+from core.fusion.task_budget import estimate_for
+from core.fusion.task_get_result import latest_result, settle
+from core.fusion.task_join import enqueue
+from core.fusion.task_push import commit_start, task_push, void_claim
 
 if TYPE_CHECKING:
-    from desktop.core.fusion.protocol import FusionProtocol
+    from core.fusion.protocol import FusionProtocol
 
 
 async def resume(api: FusionProtocol, typeid: int, id: str) -> int:

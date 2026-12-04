@@ -193,7 +193,7 @@ def _compaction_from(raw: Any, count: int) -> dict[str, Any]:
 
 
 def _plan_from(raw: Any) -> dict[str, str]:
-    from desktop.core.harness.planning import MAX_PLAN_CHARS
+    from core.harness.planning import MAX_PLAN_CHARS
 
     if not isinstance(raw, Mapping):
         return {}

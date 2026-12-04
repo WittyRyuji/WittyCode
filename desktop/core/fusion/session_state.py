@@ -347,7 +347,7 @@ class FusionSessionState:
         if self._fusion is None:
             return Outcome("Fusion mode is not active; answer directly.", True)
         if kind == "simple":
-            from desktop.core.fusion.work_order_tools import SIMPLE_GUIDE
+            from core.fusion.work_order_tools import SIMPLE_GUIDE
 
             text = "Declared simple: no debate."
             if intent == "execute":
@@ -367,7 +367,7 @@ class FusionSessionState:
 
     async def _team_snapshot(self) -> str:
         """Local model profiles of the Fusion seats, read-only, for planning and work split."""
-        from desktop.core.fusion.work_order_tools import PLAN_GUIDE
+        from core.fusion.work_order_tools import PLAN_GUIDE
 
         return PLAN_GUIDE + await self._frontiercode_reference()
 

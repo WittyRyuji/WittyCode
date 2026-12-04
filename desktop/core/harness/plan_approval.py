@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from desktop.core.harness.planning import generation_prompt, parse_plan
+from core.harness.planning import generation_prompt, parse_plan
 
 NAME = "submit_plan"
 DECLARATION: dict[str, Any] = {

@@ -23,7 +23,7 @@ from desktop.core.fusion.drive.fingerprint import fingerprint
 from desktop.core.fusion.drive.store import Candidate, DriveError, Record
 from core.fusion import first_pack
 from core.fusion.identity import Identity
-from desktop.core.fusion.job_store import DomainError
+from core.fusion.job_store import DomainError
 from core.fusion.policy import FusionError
 from desktop.core.fusion.tool_contract import Brief
 from core.prompt.estimate import estimate_text

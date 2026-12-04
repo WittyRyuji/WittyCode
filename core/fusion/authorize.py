@@ -15,10 +15,10 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, Any
 
-from desktop.core.fusion.job_store import DomainError, task_view
+from core.fusion.job_store import DomainError, task_view
 
 if TYPE_CHECKING:
-    from desktop.core.fusion.protocol import FusionProtocol
+    from core.fusion.protocol import FusionProtocol
 
 
 def resolve_write_paths(project: Path, paths: Iterable[str]) -> tuple[Path, ...]:
