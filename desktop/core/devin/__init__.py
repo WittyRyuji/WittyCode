@@ -73,7 +73,7 @@ from core.provider.acp.errors import (
 )
 from core.provider.acp.locate import DevinBinary, locate_devin
 from core.provider.acp.models import DevinModel
-from desktop.core.devin.policy import MODE_OF_LEVEL, mode_of
+from core.provider.acp.policy import MODE_OF_LEVEL, mode_of
 from core.provider.ordered_rpc import OrderedRpcClient
 
 __all__ = [

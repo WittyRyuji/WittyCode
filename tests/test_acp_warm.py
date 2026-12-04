@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 
 
-from desktop.core.devin import controller as devin_ctl
+from core.provider.acp import warm
 from core.session.state import SessionState
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn as finish_own_turn
@@ -22,7 +22,7 @@ from tests.fake_responses import call
 
 
 def test_shared_devin_wakes_the_same_native_session_after_idle(tmp_path, monkeypatch):
-    monkeypatch.setattr(devin_ctl, "ACP_WARM_SECONDS", 0.12)
+    monkeypatch.setattr(warm, "ACP_WARM_SECONDS", 0.12)
 
     async def go():
         harness = make_engine(tmp_path)
@@ -32,14 +32,16 @@ def test_shared_devin_wakes_the_same_native_session_after_idle(tmp_path, monkeyp
             assert (await finish_turn(first, "First message")).status.value == "done"
             initial = harness.clients[-1]
             first_id = first.session_id
-            await until(lambda: first._parked and first._client is None)
+            await until(lambda: first.transport.parked and first.transport.client is None)
             assert (
-                first.state is SessionState.READY and second._client is initial and initial.running
+                first.state is SessionState.READY
+                and second.transport.client is initial
+                and initial.running
             )
             assert (await finish_turn(first, "Second message")).status.value == "done"
             assert (
                 first.session_id == first_id
-                and first._client is initial
+                and first.transport.client is initial
                 and len(first.transcript.turns) == 2
             )
             await second.close()
@@ -47,7 +49,7 @@ def test_shared_devin_wakes_the_same_native_session_after_idle(tmp_path, monkeyp
             assert (await finish_turn(first, "Third message")).status.value == "done"
             assert (
                 first.session_id == first_id
-                and first._client is not initial
+                and first.transport.client is not initial
                 and len(first.transcript.turns) == 3
             )
             loads = harness.requests("session/load")
@@ -61,7 +63,7 @@ def test_shared_devin_wakes_the_same_native_session_after_idle(tmp_path, monkeyp
 def test_failed_native_load_returns_new_message_without_dispatch(tmp_path, monkeypatch):
     from core.provider.acp.errors import DevinError
 
-    monkeypatch.setattr(devin_ctl, "ACP_WARM_SECONDS", 0.1)
+    monkeypatch.setattr(warm, "ACP_WARM_SECONDS", 0.1)
 
     async def go():
         harness = make_engine(tmp_path)
@@ -77,7 +79,7 @@ def test_failed_native_load_returns_new_message_without_dispatch(tmp_path, monke
             ctl = core.sessions[cid].controller
             await core.call("session.send", {"id": cid, "text": "First message"})
             await finish_own_turn(ctl)
-            await until(lambda: ctl._parked and ctl._client is None)
+            await until(lambda: ctl.transport.parked and ctl.transport.client is None)
             count = len(harness.requests("session/prompt"))
 
             async def missing(*_args, **_kwargs):
@@ -88,7 +90,7 @@ def test_failed_native_load_returns_new_message_without_dispatch(tmp_path, monke
             await until(lambda: bool(events.of("restore")))
             assert events.last("restore")["text"] == "Keep this draft"
             assert len(harness.requests("session/prompt")) == count
-            assert ctl._parked and ctl.state is SessionState.READY
+            assert ctl.transport.parked and ctl.state is SessionState.READY
         finally:
             await core.shutdown()
 

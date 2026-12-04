@@ -227,7 +227,7 @@ def test_a_model_the_account_refuses_is_said_and_the_default_is_used(tmp_path):
     async def scenario():
         harness = make_engine(tmp_path)
         controller = await opened(harness, tmp_path, model="no-such-model")
-        assert controller.model == "swe-2-high" and controller.requested_model == "swe-2-high"
+        assert controller.model == "swe-2-high" and controller.selection.requested == "swe-2-high"
         notes = [
             b.text
             for turn in controller.transcript.turns

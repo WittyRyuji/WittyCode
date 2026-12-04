@@ -2141,7 +2141,7 @@ def test_a_devin_question_is_shown_once_and_names_devin_not_the_app(tmp_path):
             }
             waiting = asyncio.ensure_future(
                 harness.engine._route_request(
-                    controller._client, "elicitation/create", request, "form1"
+                    controller.rpc_client, "elicitation/create", request, "form1"
                 )
             )
             await rig.wait_for(".prompt.ask", 1)

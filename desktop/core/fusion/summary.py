@@ -17,7 +17,7 @@ from core.provider.openai.errors import ChatGPTError
 from desktop.core.provider.openai.responses import Finished, Started, TextDone, Usage
 from desktop.core.devin.items import prompt_blocks, stats_tokens
 from core.provider.acp.models import current_value
-from desktop.core.devin.policy import CANCELLED
+from core.provider.acp.policy import CANCELLED
 from desktop.core.fusion.acp import AcpRun
 from core.harness.compact import render_parts
 from core.session.tokens import Tokens

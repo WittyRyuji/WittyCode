@@ -28,7 +28,6 @@ PENDING_SPLIT = {
     # responsibility (G3) and leaves this list; none may grow meanwhile.
     "desktop/app_core.py": 5013,
     "desktop/core/fusion/runtime.py": 3023,
-    "desktop/core/devin/controller.py": 1170,
 }
 
 CORE_FORBIDDEN = re.compile(

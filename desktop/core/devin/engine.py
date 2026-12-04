@@ -59,7 +59,8 @@ from core.provider.acp.models import (
     model_entries,
     thought_levels,
 )
-from desktop.core.devin.policy import CANCELLED, DEFAULT_LEVEL, normalize_level
+from core.provider.acp.session_options import SessionOptions
+from core.provider.acp.policy import CANCELLED, DEFAULT_LEVEL, normalize_level
 from core.provider.ordered_rpc import OrderedRpcClient
 from core.prompt.handoff import Handoff
 from core.extension.hooks import Hooks
@@ -332,7 +333,8 @@ class DevinEngine:
         """Release the shared process once no open session is attached to it or about to open."""
         async with self._client_lock:
             if self._connection_users or any(
-                c.is_open and (not c._parked or c._client is not None) for c in self.controllers
+                c.is_open and (not c.transport.parked or c.transport.client is not None)
+                for c in self.controllers
             ):
                 return
             client, self._client = self._client, None
@@ -348,7 +350,7 @@ class DevinEngine:
         if self._client is client:
             self._client = None
         for controller in list(self.controllers):
-            if controller._client is client:
+            if controller.transport.client is client:
                 controller._connection_lost(error)
         if client is not None:
             self._retired.append(client)
@@ -359,7 +361,7 @@ class DevinEngine:
     ) -> None:
         params = params if isinstance(params, Mapping) else {}
         controller = self._sessions.get(str(params.get("sessionId") or ""))
-        if controller is not None and controller._client is client:
+        if client is not None and controller is not None and controller.rpc_client is client:
             controller._on_notification(method, params)
 
     async def _route_request(
@@ -367,7 +369,7 @@ class DevinEngine:
     ) -> Any:
         params = params if isinstance(params, Mapping) else {}
         controller = self._sessions.get(str(params.get("sessionId") or ""))
-        if controller is not None and controller._client is client:
+        if client is not None and controller is not None and controller.rpc_client is client:
             return await controller._on_server_request(method, params, request_id)
         if method == "session/request_permission":
             return CANCELLED  # a session nobody shows (any more)
@@ -557,11 +559,13 @@ class DevinEngine:
         controller = DevinController(
             manager=self,
             project=Path(normalize_folder(project)),
-            requested_model=str(model or ""),
-            reasoning=str(getattr(reasoning, "value", reasoning) or ""),
-            autonomy=normalize_level(autonomy)
-            or normalize_level(self.settings.devin_autonomy)
-            or DEFAULT_LEVEL,
+            selection=SessionOptions(
+                requested=str(model or ""),
+                reasoning=str(getattr(reasoning, "value", reasoning) or ""),
+                autonomy=normalize_level(autonomy)
+                or normalize_level(self.settings.devin_autonomy)
+                or DEFAULT_LEVEL,
+            ),
             handoff=handoff,
         )
         if transcript is not None:

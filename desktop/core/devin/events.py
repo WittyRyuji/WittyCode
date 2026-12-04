@@ -17,7 +17,7 @@ from typing import Any
 from desktop.core.engine_items import command_result
 from desktop.core.context import ContextState
 from desktop.core.devin import items
-from desktop.core.devin.policy import level_of
+from core.provider.acp.policy import level_of
 from core.session.turn import PromptStatus, ToolStatus, Turn, TurnStatus
 from desktop.core.devin.wire_values import OUTPUT_KEEP_CHARS, _text
 
@@ -74,7 +74,7 @@ class DevinEvents:
             )
             and self._live()
         ):
-            self._keep_possible_delivery()
+            self.delivery.keep_possible_delivery()
         if kind == "agent_message_chunk":
             self._on_words("text", update)
         elif kind == "agent_thought_chunk":
@@ -95,16 +95,16 @@ class DevinEvents:
         elif kind == "usage_update":
             self._on_usage(update)
         elif kind == "config_option_update":
-            before = (self._model, self.reasoning, self.autonomy)
+            before = (self.selection.model, self.reasoning, self.autonomy)
             self._learn(update.get("configOptions"))
-            if (self._model, self.reasoning, self.autonomy) != before:
-                self.transcript.model = self._model or self.transcript.model
+            if (self.selection.model, self.reasoning, self.autonomy) != before:
+                self.transcript.model = self.selection.model or self.transcript.model
                 self._changed()
                 self._notify("settings")
         elif kind == "current_mode_update":
             level = level_of(update.get("currentModeId"))
             if level and level != self.autonomy:
-                self.autonomy = level
+                self.selection.autonomy = level
                 self._changed()
                 self._notify("settings")
 

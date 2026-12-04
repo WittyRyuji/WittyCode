@@ -32,11 +32,12 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from desktop.core.side_helpers import cheapness, finish, lowest_effort, reason, settle
-from desktop.core.devin.controller import CONFIG_SECONDS, NEW_SESSION_SECONDS
+from core.provider.acp.session_options import CONFIG_SECONDS
+from desktop.core.devin.controller import NEW_SESSION_SECONDS
 from core.provider.acp.errors import DevinError, DevinRpcError
 from desktop.core.devin.items import prompt_blocks
 from core.provider.acp.models import current_value, model_entries, thought_levels
-from desktop.core.devin.policy import mode_of, outcome_for
+from core.provider.acp.policy import mode_of, outcome_for
 
 if TYPE_CHECKING:
     from desktop.core.devin.engine import DevinEngine
@@ -82,11 +83,11 @@ def _session_id(result: Any) -> str:
 
 class _Question:
     """The side session, in the engine's session table where a controller would be: ``DevinEngine._route_notification``
-    and ``_route_request`` hand it what comes for its ``sessionId`` on ``_client``."""
+    and ``_route_request`` hand it what comes for its ``sessionId`` on ``rpc_client``."""
 
     def __init__(self, engine: DevinEngine, client: OrderedRpcClient) -> None:
         self.engine = engine
-        self._client = client
+        self.rpc_client = client
         self.session_id: str | None = None
         self.creating: asyncio.Future[Any] | None = None
         self.asking: asyncio.Future[Any] | None = None
@@ -94,7 +95,7 @@ class _Question:
         """The words of the turn, a new piece after each tool call: the last piece is the answer."""
 
     async def run(self, prompt: str) -> str | None:
-        engine, client = self.engine, self._client
+        engine, client = self.engine, self.rpc_client
         await engine.account_service.ensure_signed_in()
         self.creating = asyncio.ensure_future(
             client.request(
@@ -146,7 +147,7 @@ class _Question:
         return self.answer() or None
 
     async def _set(self, config_id: str, value: str, before: Any) -> Any:
-        result = await self._client.request(
+        result = await self.rpc_client.request(
             "session/set_config_option",
             {"sessionId": self.session_id, "configId": config_id, "value": value},
             timeout=CONFIG_SECONDS,
@@ -183,7 +184,7 @@ class _Question:
 
     async def clean_up(self) -> None:
         """Delete the session (stopping its prompt first if that still runs)."""
-        client = self._client
+        client = self.rpc_client
         try:
             if self.session_id is None:
                 self.session_id = _session_id(await settle(self.creating, SETTLE_SECONDS)) or None

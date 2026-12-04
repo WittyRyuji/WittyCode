@@ -32,6 +32,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime, timezone
 from typing import Any
 
+from core.provider.acp.models import DevinModel
 from core.prompt.attachment import IMAGE, PDF, TEXT, Attachment, sniff_image
 from desktop.core.engine_items import (
     APPLY_PATCH,
@@ -297,6 +298,21 @@ def parse_time(value: Any) -> float | None:
 
 
 # ---------------------------------------------------------------------------------------------- what the user sent
+
+
+def attachment_problem(attachments: Sequence[Attachment], model: DevinModel | None) -> str | None:
+    """Validate native image capability and require extracted text for PDFs."""
+
+    if (
+        model is not None
+        and not model.supports_images
+        and any(item.kind == IMAGE for item in attachments)
+    ):
+        return f"当前模型「{model.display_name}」不支持图片输入：请先移除图片，或换一个支持图片的模型。"
+    for item in attachments:
+        if item.kind == PDF and not (item.parsed_text or "").strip():
+            return f"Devin 只能读 PDF 里的文字，「{item.name}」里没有提取到文字：请换成图片或文本文件再发送。"
+    return None
 
 
 def prompt_blocks(text: str, attachments: Sequence[Attachment] = ()) -> list[dict[str, Any]]:

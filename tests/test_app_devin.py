@@ -20,7 +20,7 @@ import pytest
 
 from desktop.app_core import AppError
 from desktop.core.cache import Cache
-from desktop.core.devin.controller import DevinController
+from core.provider.acp.session_options import SessionOptions
 from core.provider.acp.errors import DevinError
 from core.provider.acp.models import DevinModel
 from core.session.state import SessionState
@@ -278,11 +278,11 @@ def test_a_devin_startup_failure_after_allocation_leaves_no_project_row(tmp_path
         try:
             allocated = []
 
-            async def rejected(controller, *args):
-                allocated.append(controller.session_id)
+            async def rejected(options, client, sid, *args):
+                allocated.append(sid)
                 raise DevinError("demo configuration failure")
 
-            monkeypatch.setattr(DevinController, "_configure", rejected)
+            monkeypatch.setattr(SessionOptions, "configure", rejected)
             with pytest.raises(AppError, match="demo configuration failure"):
                 await core.call(
                     "session.new", {"projectId": project, "modelId": "devin:swe-2-high"}

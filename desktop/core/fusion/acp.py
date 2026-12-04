@@ -31,7 +31,7 @@ from typing import Any
 from core.provider.openai.errors import ChatGPTError
 from desktop.core.devin.items import call_status, native_name
 from core.provider.acp.models import current_value
-from desktop.core.devin.policy import CANCELLED
+from core.provider.acp.policy import CANCELLED
 from core.provider.process_errors import EngineRpcError
 from desktop.core.fusion.acp_server import (
     ADDRESS,
