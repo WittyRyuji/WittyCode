@@ -782,6 +782,38 @@ def test_fusion_model_menus_respect_visibility_and_include_devin(tmp_path):
     run(scenario())
 
 
+def test_a_menu_item_stays_under_the_pointer_when_settings_finishes_opening(tmp_path):
+    async def scenario():
+        rig = await open_rig(tmp_path)
+        try:
+            await select_fusion(rig)
+            await rig.wait_text(".settings-body h2", "Fusion")
+            # Hold the real entrance animation midway, independent of renderer/CI speed.
+            await rig.js("""(() => {
+                const el = document.querySelector('.settings');
+                el.style.animationName = 'none'; void el.offsetWidth;
+                el.style.animationName = ''; el.style.animationPlayState = 'paused';
+                for (const a of el.getAnimations()) a.currentTime = a.effect.getTiming().duration / 2;
+            })()""")
+            await rig.click('.fusion-model-row[data-role="main"] .selectbox')
+            await rig.wait_for(".menu-item")
+            await rig.js("document.querySelector('.menu').getAnimations().forEach(a => a.finish())")
+            point = await rig.center(".menu-item", scroll=False)
+            await rig.mouse("mousePressed", point, button="left", buttons=1, clicks=1)
+            await rig.js(
+                "document.querySelector('.settings').getAnimations().forEach(a => a.finish())"
+            )
+            assert await rig.js(
+                f"document.querySelector('.menu-item').contains(document.elementFromPoint({point[0]}, {point[1]}))"
+            ), "The open menu moved away from the pressed item"
+            await rig.mouse("mouseReleased", point, button="left", clicks=1)
+            await until(lambda: bool(rig.core.settings.fusion_main))
+        finally:
+            await rig.finish()
+
+    run(scenario())
+
+
 def test_the_step_band_saves_as_one_group_in_fusion_settings(tmp_path):
     from desktop.app_core import AppError
 

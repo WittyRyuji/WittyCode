@@ -72,8 +72,8 @@
 .carry-problem { margin: 0 0 12px; padding: 7px 10px; border: 1px solid var(--err); color: var(--err); font-size: 12.5px; line-height: 1.5; }
 .carry-over { margin: 0 0 12px; padding: 7px 10px; border: 1px solid var(--warn-line); background: var(--warn-bg); color: var(--warn); font-size: 12.5px; line-height: 1.5; }
 
-/* settings */
-.settings { width: min(1280px, 96vw); height: min(800px, 92vh); display: grid; grid-template-columns: 200px 1fr; background: var(--bg-raised); border: var(--bw) solid var(--ink); box-shadow: 6px 6px 0 var(--shadow-hard); animation: pop 0.16s ease-out; overflow: hidden; }
+/* Don't transform the panel: its menus use fixed viewport coordinates, including during entry. */
+.settings { width: min(1280px, 96vw); height: min(800px, 92vh); display: grid; grid-template-columns: 200px 1fr; background: var(--bg-raised); border: var(--bw) solid var(--ink); box-shadow: 6px 6px 0 var(--shadow-hard); animation: fade 0.16s ease-out; overflow: hidden; }
 .settings-nav { display: flex; flex-direction: column; gap: 2px; padding: 14px 10px; background: var(--bg-side); border-right: 1px solid var(--line-strong); }
 .settings-title { padding: 0 8px 10px; font-size: 15px; font-weight: 800; }
 .snav { display: flex; align-items: center; gap: 10px; padding: 7px 10px; color: var(--fg-2); font-weight: 600; text-align: left; }
