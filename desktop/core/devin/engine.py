@@ -80,6 +80,21 @@ SESSION_LIST_LIMIT = 50
 ClientFactory = Callable[..., OrderedRpcClient]
 
 
+class SessionEndpoint(Protocol):
+    """A chat controller or private question attached to this particular ACP connection."""
+
+    session_id: str | None
+
+    @property
+    def rpc_client(self) -> OrderedRpcClient | None: ...
+
+    def _on_notification(self, method: str, params: Mapping[str, Any]) -> None: ...
+
+    async def _on_server_request(
+        self, method: str, params: Mapping[str, Any], request_id: Any
+    ) -> Any: ...
+
+
 def default_client_factory(
     binary: DevinBinary, *, acp_args: tuple[str, ...] = (), **handlers: Any
 ) -> OrderedRpcClient:
@@ -191,7 +206,7 @@ class DevinEngine:
         self.hooks = Hooks()
         """The application's hooks (``core/hooks``): consulted before each message of every session."""
         self._listeners: list[Callable[[DevinController, str], None]] = []
-        self._sessions: dict[str, DevinController] = {}
+        self._sessions: dict[str, SessionEndpoint] = {}
         self._client: OrderedRpcClient | None = None
         self._retired: list[OrderedRpcClient] = []
         """Processes that were let go (the path changed, they died): ``close_all`` sees to it that each is really gone."""
@@ -649,11 +664,11 @@ class DevinEngine:
 
     # ------------------------------------------------------------------ bookkeeping (controllers call these)
 
-    def _attach(self, controller: DevinController) -> None:
+    def _attach(self, controller: SessionEndpoint) -> None:
         if controller.session_id:
             self._sessions[controller.session_id] = controller
 
-    def _detach(self, controller: DevinController) -> None:
+    def _detach(self, controller: SessionEndpoint) -> None:
         for session_id, owner in list(self._sessions.items()):
             if owner is controller:
                 del self._sessions[session_id]

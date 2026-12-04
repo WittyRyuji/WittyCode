@@ -799,6 +799,45 @@ def test_the_session_comes_back_with_the_settings_it_had(tmp_path):
     run(scenario())
 
 
+def test_reconnecting_cannot_fall_back_to_an_unconfirmed_model_or_replay_the_prompt(
+    tmp_path, monkeypatch
+):
+    from core.provider.ordered_rpc import OrderedRpcClient
+
+    async def scenario():
+        harness = make_engine(tmp_path)
+        controller = await opened(harness, tmp_path, model="claude-opus-5-5-medium")
+        kept = controller.live_settings()
+        controller.send_prompt("[crash] once")
+        await until(lambda: controller.state is SessionState.DEAD)
+        original = OrderedRpcClient.request
+        selections = []
+
+        async def wrong_model(client, method, params, **kwargs):
+            if method == "session/set_config_option" and params["configId"] == "model":
+                selections.append(params["value"])
+                return {}  # No confirmation of the original model.
+            result = await original(client, method, params, **kwargs)
+            if method == "session/load":
+                for option in result["configOptions"]:
+                    if option.get("id") == "model":
+                        option["currentValue"] = "adaptive"
+            return result
+
+        with monkeypatch.context() as patch:
+            patch.setattr(OrderedRpcClient, "request", wrong_model)
+            await controller.reconnect()
+        assert selections == [kept.model]
+        assert controller.state is SessionState.DEAD and controller.rpc_client is None
+        assert controller.live_settings() == kept and "未确认原模型" in controller.last_error
+        assert not controller.send_prompt("must not be sent")
+        await controller.reconnect()
+        assert controller.state is SessionState.READY and controller.live_settings() == kept
+        assert len(harness.requests("session/prompt")) == 1
+
+    run(scenario())
+
+
 # ---------------------------------------------------------------------------------------------- saved sessions
 
 

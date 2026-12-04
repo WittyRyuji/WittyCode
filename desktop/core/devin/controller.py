@@ -215,7 +215,7 @@ class DevinController(DevinEvents, DevinInteraction):
             and self.manager.can_park
         )
 
-    async def _restore_native(self) -> None:
+    async def _restore_native(self, *, show_history: bool = False) -> None:
         if self._close_requested:
             raise DevinError("会话正在关闭。")
         kept = replace(self.selection)
@@ -225,8 +225,11 @@ class DevinController(DevinEvents, DevinInteraction):
                 if not self.manager.can_park:
                     raise DevinError("当前 Devin 不支持恢复原生会话。")
                 await self.manager.account_service.ensure_signed_in()
-                loaded = await self._load(client, show=False, strict=True)
+                loaded = await self._load(client, show=show_history, strict=True)
                 assert loaded is not None and self.session_id
+                if show_history and not kept.model:
+                    # The saved session never loaded before: its native selection is authoritative.
+                    kept = replace(self.selection)
                 await kept.restore(client, self.session_id, loaded.get("configOptions"))
                 if not client.running or self._close_requested:
                     raise DevinError("Devin 连接未就绪。")
@@ -574,31 +577,19 @@ class DevinController(DevinEvents, DevinInteraction):
         self.state = SessionState.OPENING
         self._notify("state")
         self._changed()
-        if self._background:
-            await asyncio.gather(*list(self._background), return_exceptions=True)
         try:
-            client = await self.manager.connection()
-            await self.manager.account_service.ensure_signed_in()
+            if self._background:
+                await asyncio.gather(*list(self._background), return_exceptions=True)
+            async with self.transport.gate:
+                await self._restore_native(show_history=not self._history_loaded)
         except asyncio.CancelledError:
+            if not self._close_requested:
+                self._give_up("已取消重新连接。")
             raise
         except Exception as error:
             if not self._close_requested:
                 self._give_up(f"重新连接失败：{friendly_failure(error)}")
             return
-        if self._close_requested:
-            return
-        kept = replace(self.selection)
-        loaded = await self._load(client, show=not self._history_loaded)
-        if loaded is None:
-            return
-        kept.model = self.selection.model
-        self.selection = kept
-        with contextlib.suppress(DevinError):
-            self._learn(
-                await kept.configure(
-                    client, self.session_id, loaded.get("configOptions"), self.transcript.add_notice
-                )
-            )
         if self._close_requested:
             return
         self.state = SessionState.READY
