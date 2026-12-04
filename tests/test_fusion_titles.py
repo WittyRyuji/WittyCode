@@ -307,7 +307,7 @@ def test_guarded_devin_main_titles_with_the_same_native_model(tmp_path):
             await until(lambda: ctl.history_ready and conv.in_history, timeout=10)
             assert (
                 ctl.busy
-                and ctl._acp.active
+                and ctl.native_seat.acp.active
                 and sessions_of(events)[cid].get("title") == "库存事务与去重"
             )
             assert engine.sessions.load(ctl.session_id).title == "库存事务与去重"

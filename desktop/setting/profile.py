@@ -23,7 +23,7 @@ from core.session import storage_policy
 from desktop.core.fusion.gates import GATES
 from desktop.core.fusion.preferences import FUSION_SEAT_MODEL_LIMIT
 from core.fusion.reasoning import reasoning_map
-from desktop.core.limits import (
+from core.limits import (
     DEFAULT_MAX_STEPS,
     DEFAULT_RECONNECT_INTERVAL,
     DEFAULT_RECONNECT_LIMIT,

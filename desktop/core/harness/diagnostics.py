@@ -15,8 +15,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from core.fingerprint import fingerprint
-from desktop.core.provider.inference import Finished
-from desktop.core.harness.history import message_text
+from core.provider.inference import Finished
+from core.harness.history import message_text
 
 MAX_RECORDS = 128
 _REASONS = frozenset(

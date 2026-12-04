@@ -17,18 +17,11 @@ from typing import Any
 
 import pytest
 
-from desktop.core.harness.command_call import ALLOW, ASK, Call, Outcome, ToolDispatcher, Verdict
-from desktop.core.harness.runtime import (
-    AgentLoop,
-    BoundTurn,
-    Observer,
-    TurnEnd,
-    TurnEvent,
-    execute_turn,
-    report_event,
-    start_turn,
-)
-from desktop.core.provider.inference import Finished, Started, TextDone
+from core.harness.command_call import ALLOW, ASK, Call, Outcome, ToolDispatcher, Verdict
+from core.harness.attempt import TurnEvent, execute_turn, report_event, start_turn
+from core.harness.result import TurnEnd
+from core.harness.runtime import AgentLoop, BoundTurn, Observer
+from core.provider.inference import Finished, Started, TextDone
 
 
 def test_harness_does_not_import_specific_providers() -> None:

@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -28,6 +29,13 @@ def test_the_step_limit_can_be_saved_in_settings_and_raised_while_a_turn_runs(
     async def scenario() -> None:
         rig = await open_rig(tmp_path)
         try:
+            await rig.core.call(
+                "settings.set",
+                {
+                    "key": "fusionSteps",
+                    "value": {"min": 1, "max": 1, "minAdaptive": False, "maxAdaptive": False},
+                },
+            )
             model = await new_conversation(rig)
 
             async def settings() -> None:
@@ -48,6 +56,9 @@ def test_the_step_limit_can_be_saved_in_settings_and_raised_while_a_turn_runs(
 
             await settings()
             assert await rig.js("document.querySelector('.step-limit-setting input').value") == "80"
+            assert "单对话不使用 Fusion 工单的步数预算" in await rig.text(".settings")
+            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                await rig.shot(".settings", Path(evidence) / "single-conversation-step-setting.png")
             await type_limit("0")
             assert await rig.js("document.querySelector('.step-limit-setting .btn').disabled")
             assert rig.core.settings.max_steps == 80
@@ -77,7 +88,7 @@ def test_the_step_limit_can_be_saved_in_settings_and_raised_while_a_turn_runs(
             model.go()
             await rig.wait_text(".text-block", "continued after raising the limit")
             await rig.wait_for(".send.stop", 0)
-            assert len(model.requests) == 2
+            assert len(model.requests) == 2 and rig.core.settings.fusion_steps_max == 1
             assert "步还没结束" not in await rig.text(".transcript")
         finally:
             await rig.finish()

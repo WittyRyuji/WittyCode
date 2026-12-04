@@ -19,8 +19,8 @@ import pytest
 from core.provider.openai.errors import ChatGPTError
 from desktop.core.provider.openai.responses import call_output
 from core.prompt.items import user_message
-from desktop.core.harness import compact
-from desktop.core.harness.runtime import AgentLoop, Observer
+from core.harness import compact
+from core.harness.runtime import AgentLoop, Observer
 from tests.fake_responses import call, fail, say, usage
 from tests.test_harness_loop import FakeTools, Recorder, Script
 

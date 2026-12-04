@@ -33,7 +33,7 @@ from core.prompt.items import user_message
 from core.fusion.backends import GUARDED
 from desktop.core.fusion.summary import seat_stream
 from core.fusion.policy import FusionError
-from desktop.core.harness import compact
+from core.harness import compact
 from desktop.core.harness.diagnostics import MAX_RECORDS
 from core.session.tokens import Tokens
 

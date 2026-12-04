@@ -308,3 +308,54 @@ def test_fusion_is_not_a_default_model_and_invalid_configuration_does_not_change
             await core.shutdown()
 
     asyncio.run(go())
+
+
+def test_single_turn_after_leaving_fusion_ignores_the_retained_expert_limit(tmp_path):
+    async def go():
+        core, fake, _, _, _ = await ready_core(tmp_path)
+        try:
+            configure(core)
+            await core.call(
+                "settings.set",
+                {
+                    "key": "fusionSteps",
+                    "value": {
+                        "min": 1,
+                        "max": 1,
+                        "minAdaptive": False,
+                        "maxAdaptive": False,
+                    },
+                },
+            )
+            cid = (
+                await core.call(
+                    "session.new",
+                    {"projectId": str(tmp_path / "proj"), "modelId": SOL, "fusion": True},
+                )
+            )["id"]
+            main = core.sessions[cid].controller
+            assert main._fusion is not None
+            assert (await choose(core, cid, SOL))["ok"]
+            assert (
+                main is core.sessions[cid].controller
+                and main._fusion is None
+                and main._paused_fusion is not None
+            )
+            assert (
+                not main.send_prompt("not a dispatch", work_order_steps=1)
+                and main.execution is None
+            )
+            fake.script(
+                call("list_dir", {"directory_path": "."}), say("Single conversation finished.")
+            )
+            await core.call("session.send", {"id": cid, "text": "Inspect the project."})
+            await finish_turn(main)
+            assert len(fake.requests) == 2 and main.saved.turns[-1].status == "done"
+            assert main.execution.step_ceiling is None and not main.saved.turns[-1].fusion_outcome
+            assert not any(
+                t["name"] == "task_push" for t in fake.requests[-1]["tools"] if "name" in t
+            )
+        finally:
+            await core.shutdown()
+
+    asyncio.run(go())

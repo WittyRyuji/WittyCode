@@ -149,7 +149,7 @@ def converse_messages(
         else:
             messages.append({"role": role, "content": list(blocks)})
 
-    from desktop.core.harness.history import replayable, with_tool_picture_messages
+    from core.harness.history import replayable, with_tool_picture_messages
 
     for item in with_tool_picture_messages(replayable(items), supports_images):
         kind = item.get("type")

@@ -44,7 +44,7 @@ from desktop.core.provider.openai.responses import (
     TextDone,
     Usage,
 )
-from desktop.core.harness.history import (
+from core.harness.history import (
     bounded_tool_images,
     replayable,
     tool_images_of,

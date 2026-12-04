@@ -12,8 +12,8 @@ from __future__ import annotations
 
 import datetime
 
-from desktop.core.harness import prompt
-from desktop.core.harness.prompt import build_instructions, find_agents_file, read_agents
+from core.prompt import instructions as prompt
+from core.prompt.instructions import build_instructions, find_agents_file, read_agents
 
 DAY = datetime.date(2026, 11, 4)
 

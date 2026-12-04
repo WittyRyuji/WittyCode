@@ -43,7 +43,7 @@ from desktop.core.provider.openai.responses import (
     TextDone,
     Usage,
 )
-from desktop.core.harness.history import with_tool_picture_messages
+from core.harness.history import with_tool_picture_messages
 from desktop.core.llm.wire import (
     Route,
     apply_reasoning_args,

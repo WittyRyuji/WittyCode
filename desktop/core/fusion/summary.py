@@ -19,7 +19,7 @@ from desktop.core.devin.items import prompt_blocks, stats_tokens
 from core.provider.acp.models import current_value
 from desktop.core.devin.policy import CANCELLED
 from desktop.core.fusion.acp import AcpRun
-from desktop.core.harness.compact import render_parts
+from core.harness.compact import render_parts
 from core.session.tokens import Tokens
 
 

@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 from core.extension import skills
-from desktop.core.harness import prompt
+from core.prompt import instructions as prompt
 from evals import __main__ as cli
 from evals import taskset
 from evals.taskset import TaskError

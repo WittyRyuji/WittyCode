@@ -75,7 +75,7 @@ from core.fusion.expert import Expert
 from core.fusion.policy import FusionError, Policy
 from desktop.core.fusion.registry import FusionRegistry
 from desktop.core.harness import asking, todo
-from desktop.core.harness.command_call import Call, Outcome, clip_tokens
+from core.harness.command_call import Call, Outcome, clip_tokens
 from desktop.core.plugin_http import PluginError
 from core.session.state import SessionState
 from core.session.turn import TextBlockView
@@ -2311,7 +2311,7 @@ class FusionRuntime:
         tokens = self._plan_tokens()
         if tokens is None:
             return ""
-        from desktop.core.harness import compact
+        from core.harness import compact
 
         estimate = compact.estimate_text(task)
         spent = self._plan_spent()
@@ -2819,7 +2819,7 @@ class FusionRuntime:
                 ):
                     return "The previous authorization is not available. Do not repeat this exact action."
                 # This is the current Harness, not the rules from the earlier approval. DENY is never overridable.
-                from desktop.core.harness.command_call import DENY
+                from core.harness.command_call import DENY
 
                 if tools.check(call).verdict == DENY:
                     return "Current policy no longer allows the action."

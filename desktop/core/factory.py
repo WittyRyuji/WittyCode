@@ -33,8 +33,8 @@ from core.provider.process_errors import EngineRpcError
 from desktop.core.engine_items import split_handoff
 from desktop.core.factory_guard import guarded_factory_client
 from desktop.core.harness import rating
-from desktop.core.harness.runtime import RunHandle, start_turn
-from desktop.core.provider.inference import Event, Usage
+from core.harness.attempt import RunHandle, start_turn
+from core.provider.inference import Event, Usage
 from core.extension.hooks import Hooks, PromptContext, PromptEvent
 from core.prompt.interaction import (
     ActionView,

@@ -22,8 +22,9 @@ from core.session import archive_manifest
 from core.session.archive_binding import ArchiveBinding
 from core.session.archive_binding import ARCHIVE_ORIGIN
 from core.prompt.items import user_message
-from desktop.core.harness import compact, recall_tool
-from desktop.core.harness.command_call import Call
+from core.harness import compact
+from desktop.core.harness import recall_tool
+from core.harness.command_call import Call
 from core.session.record import SavedTurn
 from core.session.archive_manifest import ArchiveError
 from core.session.turn import Turn, TurnStatus
@@ -447,7 +448,7 @@ def test_the_archive_segment_uses_only_real_native_ids(tmp_path):
             manifest = manifest_of(tmp_path, binding.archive.sid)
             assert manifest["identities"] == [], "nothing may be written under a stand-in native id"
 
-            controller._acp = SimpleNamespace(session="acp-native-1")
+            controller.native_seat.acp = SimpleNamespace(session="acp-native-1")
             assert controller._archive_segment() == ("fusion", "devin", "acp-native-1")
             controller._archive_sync()
             manifest = manifest_of(tmp_path, binding.archive.sid)
@@ -457,7 +458,7 @@ def test_the_archive_segment_uses_only_real_native_ids(tmp_path):
                 identity["native"] == "acp-native-1" and identity["native"] != controller.session_id
             )
 
-            controller._acp, controller._fusion = None, object()
+            controller.native_seat.acp, controller._fusion = None, object()
             controller.requested_model = "gpt-6.1-sol"
             assert controller._archive_segment() == ("fusion", "gpt", controller.session_id)
             controller._archive_sync()

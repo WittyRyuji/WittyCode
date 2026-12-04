@@ -115,7 +115,7 @@ def mark_candidates(
     The id match covers Responses items, the text match what an adapter wrote without ids (ACP). A message whose
     text was already published is not staged and keeps no flag, so progress stays visible on a reopen too.
     """
-    from desktop.core.harness.history import message_text
+    from core.harness.history import message_text
 
     texts = staging.held()
     flagged: dict[str, dict[str, Any]] = {}

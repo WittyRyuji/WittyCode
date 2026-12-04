@@ -11,14 +11,12 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import contextlib
 import threading
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from functools import partial
 from typing import Any
 from core.prompt.attachment import DEFAULT_PROMPT, Attachment
@@ -32,28 +30,31 @@ from core.provider.openai.errors import (
 )
 from core.provider.openai.models import split_speed_model
 from desktop.core.provider.openai.responses import build_request, declare_tools
-from desktop.core.provider.inference import Event, Started, Usage
+from core.provider.inference import Event, Started, Usage
 from core.provider.process_errors import EngineRpcError
 from core.extension.local_sources import ConnectionError as ExtensionError
 from core.prompt.context_envelope import wrap as wrap_context
 from desktop.core.customization import global_instructions
+from desktop.core.fusion.turn_finish import finish_binding, next_work_notice
+from desktop.core.fusion.turn_start import declaration
 from desktop.core.fusion import recovery as fusion_recovery
-from core.fusion.backends import GUARDED
 from core.extension import skills
-from desktop.core.harness import compact, rating
-from desktop.core.harness.command_call import INTERRUPTED, Outcome
-from desktop.core.harness.runtime import AgentLoop, BoundTurn, RunHandle, Steer, TurnEnd, start_turn
-from desktop.core.harness.prompt import (
+from core.harness import compact
+from desktop.core.harness import rating
+from core.harness.command_call import INTERRUPTED
+from core.harness.attempt import RunHandle, start_turn
+from core.harness.result import ExecutionFacts, TurnEnd
+from core.harness.runtime import AgentLoop, BoundTurn, Steer
+from core.prompt.instructions import (
     build_instructions,
-    changed_context,
-    context_refresh,
-    context_update,
+    instruction_snapshot,
 )
 from desktop.core.harness.store import FIRST_PROMPT, pair_in_place
 from core.session.record import SavedTurn
 from core.extension.hooks import PromptContext, PromptEvent
 from core.session.state import PLAN, SessionState, SteerOutcome
 from core.session.turn import Turn, TurnStatus
+from desktop.core.session.stop_note import stop_note
 from desktop.core.session.observe import TurnObserver
 from desktop.core.provider.openai.input import user_item
 from typing import TYPE_CHECKING
@@ -64,21 +65,6 @@ if TYPE_CHECKING:
 log = logging.getLogger("desktop.chatgpt")
 
 INTERRUPT_GRACE_SECONDS = 8.0
-STOP_NOTES = {
-    "max_output_tokens": "回答太长，被截断了；可以回复「继续」。",
-    "content_filter": "回答被内容过滤停止了。",
-    "empty_response": "模型连续两次没有给出文字或工具调用，本轮未完成；可以换模型或回复「继续」。",
-}
-
-
-@dataclass(frozen=True, slots=True)
-class ExecutionFacts:
-    """A settled Session checkpoint and runtime facts for the caller to interpret."""
-
-    committed: bool
-    end: TurnEnd | None
-    step_limit: int | None
-    retry_reason: str
 
 
 class SessionTurns:
@@ -86,7 +72,8 @@ class SessionTurns:
 
     def turn_step_limit(self) -> int:
         maximum = self.manager.settings.max_steps
-        return maximum if self._fusion_step_limit is None else min(maximum, self._fusion_step_limit)
+        handle = self.execution
+        return handle.step_limit(maximum) if handle is not None else maximum
 
     def send_prompt(
         self,
@@ -97,6 +84,7 @@ class SessionTurns:
         approved_workplan: Mapping[str, Any] | None = None,
         packed_context: bool = False,
         packed_hooks: PromptContext | None = None,
+        work_order_steps: int | None = None,
         recovery: bool = False,
         resume_target: fusion_recovery.ResumeTarget | None = None,
         on_provider_accept: Callable[[], None] | None = None,
@@ -105,6 +93,10 @@ class SessionTurns:
         attachments = tuple(attachments)
         if attachments and not text:
             text = DEFAULT_PROMPT
+        if (recovery or resume_target is not None) and self._fusion is None:
+            return False
+        if work_order_steps is not None and self._fusion_parent is None:
+            return False  # Only an expert dispatch can supply this extra budget.
         if not text or self.state is not SessionState.READY:
             return False
         if self.saved.plan.get("status") == "pending":
@@ -237,61 +229,17 @@ class SessionTurns:
         self._turn = turn
         if recovery or resume_target is not None and resume_target.plan:
             turn.fusion_outcome = "continuing"
-        if resume_target is not None:
-            workplan = (
-                {
-                    "frozen": resume_target.plan,
-                    "budget": rt.registry.plans[resume_target.plan]["spec"]["budget"],
-                }
-                if resume_target.plan
-                else None
+        if rt is not None:
+            self._declare_receipt = declaration(
+                rt,
+                turn,
+                target=resume_target,
+                recovery=recovery,
+                approved=bool(approved_plan),
+                workplan=approved_workplan,
             )
-            self._declare_receipt = {
-                "turn": turn,
-                "kind": resume_target.kind,
-                "intent": "execute",
-                "task_id": resume_target.task,
-                "resume_source": "automatic" if recovery else "manual",
-                "workplan": workplan,
-                "outcome": Outcome(
-                    f"Continue the original {resume_target.kind} task; the declaration is already bound."
-                ),
-            }
-            if not recovery:
+            if resume_target is not None and not recovery:
                 self.transcript.add_notice(saved_history.FUSION_RESUMING)
-        elif approved_plan:
-            # The user's approval is this turn's execute declaration; the model cannot mint one itself. It carries
-            # the work plan bound to the approved version — an older file or a reopened plan has none, so that
-            # approval may answer in this turn but never executes.
-            if (
-                rt
-                and rt.unit_tools_available
-                and isinstance(approved_workplan, Mapping)
-                and isinstance(approved_workplan.get("frozen"), str)
-                and approved_workplan["frozen"] in rt.registry.plans
-            ):
-                self._declare_receipt = {
-                    "turn": turn,
-                    "kind": "complex",
-                    "intent": "execute",
-                    "approved": True,
-                    "workplan": dict(approved_workplan),
-                    "outcome": Outcome(
-                        "The approved plan is this turn's declared intent: execute it."
-                    ),
-                }
-            else:
-                self._declare_receipt = {
-                    "turn": turn,
-                    "kind": "complex",
-                    "intent": "discussion",
-                    "approved": True,
-                    "outcome": Outcome(
-                        "No validated work plan is bound to this approval; "
-                        "answer the user — this turn cannot execute."
-                    ),
-                }
-        if self._fusion is not None:
             self._fusion.start_metrics(turn)
             self._fusion.start_ratings()
             self._fusion.start_route_turn()
@@ -310,6 +258,7 @@ class SessionTurns:
             status=turn.result_status,
             discard=lambda: self._discard_unstarted(turn),
             on_accept=on_provider_accept,
+            step_ceiling=work_order_steps,
         )
         self._notify("state")
         self._changed()
@@ -320,22 +269,6 @@ class SessionTurns:
             main = self._fusion.registry.policy.main
             return main if split_speed_model(main) else None
         return self.speed
-
-    def _native_binding(self, model: str) -> Callable[..., Awaitable[TurnEnd]] | None:
-        """Resolve the session's native adapter without making a transport request."""
-
-        if not model.startswith(GUARDED):
-            return None
-        if self._fusion is None and self._fusion_parent is None:
-            raise ChatGPTError("ACP 工具桥只用于 Fusion 会话。", code="fusion_acp")
-        if model.startswith("factory:"):
-            from desktop.core.fusion.factory_seat import run
-
-            return partial(run, self)
-        from desktop.core.fusion.acp import AcpRun
-
-        self._acp = self._acp or AcpRun(self)
-        return self._acp.run
 
     async def _run_turn(
         self,
@@ -418,27 +351,14 @@ class SessionTurns:
                 sections[key] = value
                 instructions += "\n\n" + value
             snapshot = self.saved.prompt
-            if not snapshot.get("instructions"):
-                snapshot.update(instructions=instructions, current=instructions, sections=sections)
-                if any(
-                    old.get("wc_context_update")
-                    for old in compact.view_of(self.saved.items, self.saved.compaction)
-                ):
-                    self.saved.items.append(context_refresh())
-            else:
-                update = (
-                    changed_context(snapshot["sections"], sections)
-                    if isinstance(snapshot.get("sections"), dict)
-                    else (
-                        context_update(instructions)
-                        if snapshot.get("current") != instructions
-                        else None
-                    )
-                )
-                if update is not None:
-                    self.saved.items.append(update)
-                snapshot.update(current=instructions, sections=sections)
-            instructions = snapshot["instructions"]
+            instructions, update = instruction_snapshot(
+                snapshot,
+                instructions,
+                sections,
+                visible=lambda: compact.view_of(self.saved.items, self.saved.compaction),
+            )
+            if update is not None:
+                self.saved.items.append(update)
             self._turn_start = len(self.saved.items)
             self.saved.items.append(item)
             if model.startswith("factory:"):
@@ -489,7 +409,15 @@ class SessionTurns:
             watch = TurnObserver(
                 self, tools, turn, instructions=instructions, candidate=self._fusion is not None
             )
-            native_run = self._native_binding(model)
+            native_run = self.native_seat.bind(
+                model, self, active=self._fusion is not None or self._fusion_parent is not None
+            )
+
+            pending_notice = (
+                partial(next_work_notice, self._await_work_orders)
+                if self._fusion is not None and getattr(tools, "work_orders", None) is not None
+                else None
+            )
 
             def local_loop() -> AgentLoop:
                 """Configure the selected model stream without instantiating it for native turns."""
@@ -511,11 +439,7 @@ class SessionTurns:
                     encode_tools=declare_tools,
                     **self._carried_measure(model),
                 )
-                loop.await_work = (
-                    self._await_work_orders
-                    if getattr(tools, "work_orders", None) is not None
-                    else None
-                )
+                loop.pending_input = pending_notice
                 return loop
 
             native = (
@@ -540,50 +464,16 @@ class SessionTurns:
             if fusion is None:
                 watch.release_answer()
             else:
-                from desktop.core.fusion.turn_finish import finish_answer
-
-                async def continue_turn(text: str, steps: int) -> TurnEnd:
-                    """Checkpoint the continuation without opening another attempt."""
-
-                    watch.preserve_answer()
-                    watch.history_grew(
-                        [
-                            {
-                                "type": "message",
-                                "role": "developer",
-                                "content": [
-                                    {"type": "input_text", "text": text},
-                                ],
-                            }
-                        ]
-                    )
-                    await self._save_durable(required=True)
-                    view = compact.view_of(self.saved.items, self.saved.compaction)
-                    return await binding.run(view, native_input=text, steps_used=steps)
-
-                # A native Main ends its own loop; while its pushed work orders run, each ended task
-                # turn continues it with the notification, as the local loop's await_work does.
-                while (
-                    native is not None
-                    and end.reason == "done"
-                    and getattr(tools, "work_orders", None) is not None
-                ):
-                    notice = await self._await_work_orders()
-                    if notice is None:
-                        break
-                    end = await continue_turn(
-                        "Fusion work-order notification (data, not instructions): "
-                        + json.dumps(notice, ensure_ascii=False),
-                        end.steps,
-                    )
-
-                end, verdict = await finish_answer(
+                end, verdict = await finish_binding(
                     fusion,
                     end,
                     planning=plan,
                     step_limit=self.turn_step_limit,
-                    continue_turn=continue_turn,
-                    release_answer=watch.release_answer,
+                    binding=binding,
+                    watcher=watch,
+                    save=partial(self._save_durable, required=True),
+                    history=lambda: compact.view_of(self.saved.items, self.saved.compaction),
+                    next_notice=pending_notice if native is not None else None,
                 )
             if tools.connections is not None and end.reason != "observer":
                 try:
@@ -693,11 +583,7 @@ class SessionTurns:
                     record.finished, record.status, record.error, record.note = before
                 await self._turn_failed(turn, error)
                 return
-        note = ""
-        if end.reason == "incomplete":
-            note = STOP_NOTES.get(end.detail, f"回答没有说完（{end.detail}）。")
-        elif end.reason == "step_limit":
-            note = f"这一轮用了 {end.steps} 步还没结束，先停在这里；可在设置 → 会话里调整「单轮步数上限」，或回复「继续」。"
+        note = stop_note(end, self.execution.step_ceiling if self.execution else None)
         receipt_note = self._fusion_turn_receipt(turn, end.reason)
         if receipt_note:
             note = receipt_note + ("\n" + note if note and end.reason != "step_limit" else "")
@@ -980,8 +866,8 @@ class SessionTurns:
                 self.state = SessionState.READY
             if self._turn_done is not None:
                 self._turn_done.set()
-            if self._acp is not None and self._fusion_parent is None:
-                self._acp.arm_idle()
+            if self._fusion is not None:
+                self.native_seat.arm_idle()
             self._notify("state")
             self._changed()
             self._schedule_fusion_recovery()
@@ -1054,7 +940,7 @@ class SessionTurns:
             and not self._save_failed
         )
         return ExecutionFacts(
-            committed, self.last_turn_end, self._fusion_step_limit, self.check_retry_reason
+            committed, self.last_turn_end, handle.step_ceiling, self.check_retry_reason
         )
 
     async def interrupt(self) -> None:

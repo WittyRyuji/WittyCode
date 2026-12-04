@@ -105,7 +105,7 @@ def count(value: Any) -> int:
 
 def text_of(item: Mapping[str, Any]) -> str:
     """The words of a message item (user or assistant)."""
-    from desktop.core.harness.history import message_text
+    from core.harness.history import message_text
 
     return message_text(item)
 

@@ -20,16 +20,16 @@ from typing import TYPE_CHECKING, Any
 from core.fusion.backends import GUARDED
 from desktop.core.fusion.job_store import DomainError
 from desktop.core.fusion.session_driver import PreparedOrder
-from desktop.core.harness import compact
+from core.harness import compact
 from desktop.core.harness.planning import generation_prompt
-from desktop.core.provider.inference import Shape, build_request
+from core.provider.inference import Shape, build_request
 from core.prompt.items import user_message
 
 if TYPE_CHECKING:
     from core.fusion.expert import Expert
     from desktop.core.fusion.runtime import FusionRuntime
-    from desktop.core.harness.runtime import Status
-    from desktop.core.session.turn_flow import ExecutionFacts
+    from core.harness.attempt import Status
+    from core.harness.result import ExecutionFacts
 
 PLAN_FORMAT = generation_prompt(
     'Answer with one JSON object and nothing else: {"tasks":[{"id":"a","goal":"one deliverable",'

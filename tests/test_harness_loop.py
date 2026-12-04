@@ -20,7 +20,7 @@ import pytest
 
 from core.provider.openai.errors import ChatGPTError
 from desktop.core.provider.openai.responses import read_events
-from desktop.core.harness.command_call import (
+from core.harness.command_call import (
     ALLOW,
     ASK,
     DECLINED,
@@ -31,7 +31,7 @@ from desktop.core.harness.command_call import (
     Verdict,
     clip_output,
 )
-from desktop.core.harness.runtime import AgentLoop, Observer, Steer
+from core.harness.runtime import AgentLoop, Observer, Steer
 from tests.fake_responses import call, calls, cut, fail, say, usage
 
 

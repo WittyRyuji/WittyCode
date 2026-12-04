@@ -416,7 +416,7 @@ def test_a_devin_session_opens_runs_and_reports_its_settings_and_total(tmp_path)
 
 def test_each_message_to_devin_asks_for_chinese_thinking_until_the_setting_is_off(tmp_path):
     async def scenario():
-        from desktop.core.language import THINK_CHINESE
+        from core.prompt.language import THINK_CHINESE
 
         core, _, events, harness = await devin_core(tmp_path)
         await core.call("settings.set", {"key": "thinkChinese", "value": True})
@@ -464,7 +464,7 @@ def test_steering_carries_the_chinese_rule_without_showing_it_and_reads_the_sett
     tmp_path,
 ):
     async def scenario():
-        from desktop.core.language import THINK_CHINESE
+        from core.prompt.language import THINK_CHINESE
 
         core, _, events, harness = await devin_core(tmp_path)
         try:

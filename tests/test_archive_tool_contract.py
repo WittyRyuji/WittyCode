@@ -15,7 +15,7 @@ import asyncio
 import pytest
 
 from desktop.core.harness import recall_tool
-from desktop.core.harness.command_call import DENY, Call
+from core.harness.command_call import DENY, Call
 from core.session.archive import SessionArchive
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn

@@ -37,7 +37,7 @@ from collections.abc import Callable, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 
-from desktop.core.limits import LIMITS
+from core.limits import LIMITS
 
 LIMIT = LIMITS.maximum_recall_tokens
 FILENAME = "turn-budget.json"

@@ -66,7 +66,7 @@ def _failed_reads():
 
 def test_observer_dispatch_uses_current_prompt_without_replacing_verdict_contract(tmp_path):
     from desktop.core.fusion.runtime import ObservedRun
-    from desktop.core.harness.command_call import Call, Outcome
+    from core.harness.command_call import Call, Outcome
 
     async def go():
         async with _fusion(tmp_path, active=_ACTIVE) as (main, fake):

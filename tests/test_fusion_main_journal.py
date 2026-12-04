@@ -21,7 +21,7 @@ from desktop.core.fusion.main_journal import MainJournal, PAGE_SIZE, READ_JOURNA
 from core.fusion.policy import FusionError, Policy
 from desktop.core.fusion.registry import FusionRegistry
 from desktop.core.fusion.runtime import FusionRuntime
-from desktop.core.harness.command_call import Call, Outcome
+from core.harness.command_call import Call, Outcome
 from core.session.output_store import OutputStore
 from core.tool.registry import ToolContext, ToolRegistry
 from desktop.core.harness.toolset import HarnessTools

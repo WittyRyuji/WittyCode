@@ -49,7 +49,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from core.provider.errors import is_transient
-from desktop.core.provider.inference import (
+from core.provider.inference import (
     Finished,
     Shape,
     Started,
@@ -60,8 +60,8 @@ from desktop.core.provider.inference import (
 )
 from core.prompt.estimate import estimate_text
 from core.prompt.items import user_message
-from desktop.core.harness.history import tool_images_of
-from desktop.core.harness.prompt import context_refresh, context_update
+from core.harness.history import tool_images_of
+from core.prompt.instructions import context_refresh, context_update
 
 log = logging.getLogger("desktop.harness.compact")
 
@@ -189,7 +189,7 @@ def keep_tokens(window: int) -> int:
 
 
 def _text_of(item: Mapping[str, Any]) -> str:
-    from desktop.core.harness.history import message_text
+    from core.harness.history import message_text
 
     return message_text(item)
 

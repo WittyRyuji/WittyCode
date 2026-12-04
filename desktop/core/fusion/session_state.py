@@ -21,7 +21,7 @@ from typing import Any
 from core.provider.openai.errors import ChatGPTError
 from desktop.core.fusion import recovery as fusion_recovery, verification_case
 from core.fusion.backends import GUARDED
-from desktop.core.harness.command_call import Outcome
+from core.harness.command_call import Outcome
 from core.session.record import SavedTurn
 from core.session.state import SessionState
 from core.session.turn import Turn
@@ -124,8 +124,7 @@ class FusionSessionState:
         archives = self.saved.origin.get("fusionAcpHistory", [])
         if not isinstance(checkpoint, dict) or not isinstance(archives, list):
             raise ChatGPTError("ACP 上下文检查点损坏，未切换模型。", code="fusion_acp_context")
-        if self._acp is not None:
-            await self._acp.close()
+        await self.native_seat.close()
         before = self.saved.origin
         self.saved.origin = {key: value for key, value in before.items() if key != "fusionAcp"}
         self.saved.origin["fusionAcpHistory"] = [*archives, {**checkpoint, "model": self.model}]
@@ -137,18 +136,18 @@ class FusionSessionState:
 
     async def release_inactive_acp(self) -> None:
         """Keep durable contexts, not unused Devin processes, when switching back to the own loop."""
-        if self._acp is not None and not self.model.startswith("devin:"):
-            await self._acp.close()
+        if not self.model.startswith("devin:"):
+            await self.native_seat.close()
         if self._paused_fusion is not None:
             await self._paused_fusion.close()
         if self._fusion is not None:
             retired = [
-                view.controller._acp
+                view.controller.native_seat.acp
                 for view in self._fusion.agents.values()
                 if view.record.status == "retired"
                 and view.controller is not None
-                and view.controller._acp is not None
-                and view.controller._acp.client is not None
+                and view.controller.native_seat.acp is not None
+                and view.controller.native_seat.acp.client is not None
             ]
             if retired:
                 await asyncio.gather(*(acp.close() for acp in retired), return_exceptions=True)

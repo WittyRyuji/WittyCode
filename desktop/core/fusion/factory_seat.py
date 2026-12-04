@@ -17,8 +17,9 @@ from desktop.core.factory_guard import (
     FactoryTurnDisconnected,
     factory_bridge,
 )
-from desktop.core.harness.compact import render_parts
-from desktop.core.harness.runtime import TurnEnd, report_acceptance
+from core.harness.compact import render_parts
+from core.harness.attempt import report_acceptance
+from core.harness.result import TurnEnd
 from core.session.tokens import Tokens
 
 

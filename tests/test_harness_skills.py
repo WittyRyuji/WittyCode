@@ -21,9 +21,9 @@ import pytest
 from desktop.core.harness.builtin_tools import builtin_registry
 from core.prompt.context_envelope import OPEN as ENVELOPE
 from core.extension import skills
-from desktop.core.harness.command_call import ALLOW, ASK, Call
+from core.harness.command_call import ALLOW, ASK, Call
 from desktop.core.harness.permissions import decide
-from desktop.core.harness.prompt import build_instructions
+from core.prompt.instructions import build_instructions
 from core.tool.registry import ToolContext, ToolRegistry
 from desktop.core.harness.toolset import HarnessTools
 from core.extension.hooks import PromptEvent

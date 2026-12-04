@@ -23,8 +23,8 @@ from core.prompt.handoff import (
     clip_message,
     conversation_messages,
 )
-from desktop.core.harness import compact
-from desktop.core.harness.prompt import load_agents
+from core.harness import compact
+from core.prompt.instructions import load_agents
 from core.session.state import SessionState
 from core.session.turn import ActivityBlock, TextBlockView, TurnStatus, UserBlock
 

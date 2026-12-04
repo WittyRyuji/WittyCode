@@ -18,9 +18,9 @@ from desktop.core.session import turn_flow
 from desktop.core.session.observe import TurnObserver
 from core.prompt.items import user_message
 from desktop.core.context import format_tokens
-from desktop.core.harness import compact
-from desktop.core.harness.command_call import INTERRUPTED
-from desktop.core.harness.prompt import build_instructions
+from core.harness import compact
+from core.harness.command_call import INTERRUPTED
+from core.prompt.instructions import build_instructions
 from core.session.record import SavedTurn
 from desktop.core.harness.toolset import HarnessTools
 from core.session.state import SessionState

@@ -116,7 +116,7 @@ def prompt_hook(event: PromptEvent, *, root: Path) -> PromptContext | None:
 
     if event.engine == "chatgpt":
         return None
-    from desktop.core.harness.prompt import load_agents
+    from core.prompt.instructions import load_agents
 
     texts = [global_instructions(root)]
     if event.project:

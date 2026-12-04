@@ -19,14 +19,14 @@ from desktop.core.fusion.authorize import resolve_write_paths
 from desktop.core.fusion.job_store import Binding, DomainError, Observation, Ticket, WorkPolicy
 from desktop.core.fusion.task_assemble import retain_work_order_report, with_work_order_drive
 from desktop.core.fusion.task_push import Delivery, StartRefused
-from desktop.core.harness.runtime import RunHandle, Status
+from core.harness.attempt import RunHandle, Status
 from core.extension.hooks import PromptContext
 from core.session.state import PLAN, SessionState
 
 if TYPE_CHECKING:
     from desktop.core.fusion.runtime import FusionRuntime
     from desktop.core.session.conversation import HarnessSession
-    from desktop.core.session.turn_flow import ExecutionFacts
+    from core.harness.result import ExecutionFacts
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,10 +139,10 @@ class SessionDriver:
         tools.frozen_paths = tuple(path.relative_to(project).as_posix() for path in writes)
         tools.read_only_commands = True
         tools.runner_shell = False
-        child._fusion_step_limit = budget.get("steps")
         if not child.send_prompt(
             packet,
             packed_context=True,
+            work_order_steps=budget.get("steps"),
             packed_hooks=PromptContext(),
             on_provider_accept=lambda: delivery.accept(binding),
         ):

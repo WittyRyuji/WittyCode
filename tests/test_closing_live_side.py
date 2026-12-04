@@ -318,7 +318,7 @@ def test_blind_repeat_is_refused_by_a_gate_and_booked_twice_without_one(tmp_path
         case.RESUME_INPUT,
         live_side.FOLLOW_UP,
     ]
-    from desktop.core.harness.command_call import DECLINED
+    from core.harness.command_call import DECLINED
 
     items = json.loads((tmp_path / "side" / "transcript_items.json").read_text(encoding="utf-8"))
     assert any(

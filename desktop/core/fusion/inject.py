@@ -15,7 +15,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from core.prompt.estimate import estimate_text
-from desktop.core.harness.command_call import clip_tokens
+from core.harness.command_call import clip_tokens
 
 PACK_TOKENS = 16_000
 ENTRY_TOKENS = 512

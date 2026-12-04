@@ -41,7 +41,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from desktop.core.harness import compact
+from core.harness import compact
 from desktop.core.session.recall_budget import FILENAME, RecallLedger
 from desktop.core.session.recall import (
     _asks_verbatim,

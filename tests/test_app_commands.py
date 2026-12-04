@@ -18,7 +18,8 @@ from pathlib import Path
 import pytest
 
 from core.extension import skills
-from desktop.core.harness import compact, goal as goals
+from core.harness import compact
+from desktop.core.harness import goal as goals
 from core.session.turn import TurnStatus
 from tests.app_support import ready_core, without_numbered_reply
 from tests.fake_responses import say

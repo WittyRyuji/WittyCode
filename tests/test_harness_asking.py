@@ -17,8 +17,8 @@ from typing import Any
 
 from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.harness import asking
-from desktop.core.harness.command_call import ALLOW, Call
-from desktop.core.harness.prompt import BASE
+from core.harness.command_call import ALLOW, Call
+from core.prompt.instructions import BASE
 from core.tool.registry import ToolContext
 from desktop.core.harness.toolset import HarnessTools, ui_call
 from core.prompt.interaction import QuestionView

@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from desktop.core import language
-from desktop.core.harness.prompt import BASE, build_instructions
+from core.prompt import language
+from core.prompt.instructions import BASE, build_instructions
 from core.extension.hooks import Hooks, PromptEvent
 from desktop.setting.profile import AppSettings, settings_from_dict, settings_to_dict
 

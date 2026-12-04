@@ -31,8 +31,10 @@ from desktop.core.context import ContextState
 from desktop.core.fusion import recovery as fusion_recovery
 from core.prompt.handoff import Handoff
 from desktop.core.harness import asking, recall_tool
-from desktop.core.harness.command_call import Call
-from desktop.core.harness.runtime import RunHandle, Steer, TurnEnd
+from core.harness.command_call import Call
+from core.harness.attempt import RunHandle
+from core.harness.result import TurnEnd
+from core.harness.runtime import Steer
 from core.extension.mcp_host import McpHost
 from desktop.core.harness.diagnostics import RequestTrace
 from desktop.core.harness.store import (
@@ -55,6 +57,7 @@ from desktop.core.session.turn_flow import SessionTurns, INTERRUPT_GRACE_SECONDS
 from desktop.core.session.window import SessionWindow
 from desktop.core.session.checkpoint import SessionCheckpoints, _Checkpoint
 from core.session.state import PLAN
+from desktop.core.fusion.native_seat import NativeSeat
 from desktop.core.fusion.session_state import FusionSessionState, _ResumeBatch
 from desktop.core.harness.permissions import normalize_level
 from typing import TYPE_CHECKING
@@ -167,8 +170,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
     _fusion_parent: Any = None
     _fusion_identity: Identity | None = None
     _fusion_read_only: bool = False
-    _fusion_step_limit: int | None = None
-    _acp: Any = None
+    native_seat: NativeSeat = field(default_factory=NativeSeat, init=False)
     _unsent_prompt: str = ""
     _archive_binding: ArchiveBinding | None = None
     """The session archive this log is mirrored to (``chatgpt/archive_binding``): ``None`` until a new session's
@@ -652,8 +654,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
         runtime = self._fusion or self._paused_fusion
         if runtime is not None:
             await runtime.close()
-        if self._acp is not None:
-            await self._acp.close()
+        await self.native_seat.close()
         await self.servers.close()
         with contextlib.suppress(Exception):
             await self._hook_context.end(

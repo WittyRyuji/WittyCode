@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import threading
 
-from desktop.core.harness import compact
+from core.harness import compact
 from desktop.core.session.recall_budget import RecallLedger, utf8_bound
 from desktop.core.session.recall import recall_history
 from core.session.archive import SessionArchive

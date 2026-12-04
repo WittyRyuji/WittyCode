@@ -40,8 +40,8 @@ from typing import Any
 
 from core.session.record import SavedRow, SavedSession, SavedTurn
 from core.tool.diffs import DiffLine, FileDiff
-from desktop.core.harness.compact import mend_boundary
-from desktop.core.harness.history import bounded_tool_images, prune_tool_images
+from core.harness.compact import mend_boundary
+from core.harness.history import bounded_tool_images, prune_tool_images
 from workspace.project import same_folder
 
 log = logging.getLogger("desktop.harness.store")
@@ -153,7 +153,7 @@ def _turn_from(raw: Mapping[str, Any]) -> SavedTurn:
 
 def _session_json(session: SavedSession) -> dict[str, Any]:
     from core.session.output_store import RETAIN_CHARS, hint
-    from desktop.core.harness.command_call import clip_output
+    from core.harness.command_call import clip_output
 
     # Full results are immutable sidecars written once, not re-encoded at every checkpoint. Remove the reference
     # before clipping so it cannot displace the tail; leave room for clip_output's omission marker on later saves.
@@ -452,7 +452,7 @@ def recover(session: SavedSession) -> bool:
     summary stops inside a step (an earlier version put it one place too early when the conversation began with a
     message that looked like a summary) is moved to the end of that step, so that no tool result is sent without its
     call. Whether anything changed (the caller saves it then, once: a recovered conversation has nothing left to recover)."""
-    from desktop.core.harness.history import orphan_reasoning
+    from core.harness.history import orphan_reasoning
 
     changed = pair_in_place(session)
     dropped = orphan_reasoning(session.items)

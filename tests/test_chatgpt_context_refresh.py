@@ -20,8 +20,8 @@ from desktop.core.session.conversation import PLAN
 from desktop.core.provider.openai.responses import Shape
 from core.prompt.items import user_message
 from core.fusion.policy import Policy
-from desktop.core.harness.compact import continuity_item, summary_item
-from desktop.core.harness.prompt import context_update
+from core.harness.compact import continuity_item, summary_item
+from core.prompt.instructions import context_update
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import DEFAULT_MODELS, FakeResponses, call, say, usage
 

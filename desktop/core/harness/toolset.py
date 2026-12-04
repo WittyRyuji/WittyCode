@@ -38,7 +38,7 @@ from desktop.core.fusion import tools as fusion_tools
 from desktop.core.fusion.main_journal import READ_JOURNAL
 from desktop.core.harness import asking, plan_approval, recall_tool
 from core.session import output_store as outputs
-from desktop.core.harness.command_call import ALLOW, ASK, DENY, Call, Outcome, Verdict
+from core.harness.command_call import ALLOW, ASK, DENY, Call, Outcome, Verdict
 from core.extension.mcp import McpClient, McpTool
 from desktop.core.harness.permissions import (
     _rememberable_command,

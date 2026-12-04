@@ -23,9 +23,9 @@ from desktop.core.fusion.job_store import Binding, JobStore
 from desktop.core.fusion.protocol import FusionProtocol
 from desktop.core.fusion.session_driver import PreparedOrder, SessionDriver
 from desktop.core.fusion.task_push import capture
-from desktop.core.harness.runtime import Status
+from core.harness.attempt import Status
 from desktop.core.session.conversation import HarnessSession
-from desktop.core.session.turn_flow import ExecutionFacts
+from core.harness.result import ExecutionFacts
 from tests.fake_responses import call, cut, say, usage
 from tests.fakes import until
 from tests.test_fusion_identity_runtime import _fusion
@@ -456,5 +456,69 @@ def test_resume_uses_a_real_checkpoint_and_keeps_both_results(tmp_path: Path) ->
             assert previous_inputs == [None, original[1]] and len(fake.requests) == 2
             assert "Inspect the second item" in str(fake.requests[1]["input"])
             assert policy.usages[-1] == {"tokens": 150}
+
+    asyncio.run(scenario())
+
+
+def test_work_order_steps_bind_only_the_accepted_attempt(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        async with _fusion(tmp_path) as (main, fake):
+            main.manager.settings.max_steps = 4
+            professor = "inventory-expert"
+            child = HarnessSession(
+                main.manager, main.project, requested_model="gpt-6.1-sol", _fusion_parent=main
+            )
+            child.saved.origin = {"app": "fusion", "parent": main.session_id, "expert": professor}
+            main.manager.controllers.append(child)
+            await child.open_new()
+            await child._save_durable(required=True)
+            settled = []
+
+            class Policy(_Driver):
+                def estimate(self, task, previous, used):
+                    estimate = dict(super().estimate(task, previous, used))
+                    return estimate if settled else {**estimate, "steps": 1}
+
+            def formal(facts, status):
+                settled.append(facts)
+                return {
+                    "outcome": "completed" if facts.committed else "failed",
+                    "reason": facts.end.reason,
+                    "usage": {"steps": facts.end.steps},
+                    "completed": [],
+                    "remaining": [],
+                }
+
+            async def prepare(task, previous):
+                return PreparedOrder(professor, child, task["goal"], formal)
+
+            api = FusionProtocol(
+                JobStore(tmp_path / "jobs.sqlite"),
+                SessionDriver(Policy(), prepare=prepare),
+                owner=main.session_id,
+                user_turn="first",
+            )
+            code, proposal = await api.plan_init("Inspect both inventory lists")
+            assert code == 0
+            first, second = (task["task_id"] for task in proposal["tasks"])
+            _queue(api, first)
+            fake.script(call("list_dir", {"directory_path": "."}))
+            assert await api.task_push(first) == 0
+            await until(lambda: api.task_get_result(first, 0)[0] == 0)
+            original = child.execution
+            assert settled[0].step_limit == 1 and settled[0].end.reason == "step_limit"
+            assert not settled[0].committed and len(fake.requests) == 1
+            assert "工单已用完授权的 1 步" in child.saved.turns[-1].note
+            _queue(api, second)
+            fake.script(
+                call("list_dir", {"directory_path": "."}, call_id="second"), say("Inspected.")
+            )
+            assert await api.task_push(second) == 0
+            await until(lambda: api.task_get_result(second, 0)[0] == 0)
+            assert (
+                settled[1].committed and settled[1].end.steps == 2 and settled[1].step_limit is None
+            )
+            assert original is not child.execution and original.step_ceiling == 1
+            assert len(fake.requests) == 3
 
     asyncio.run(scenario())

@@ -19,7 +19,8 @@ from core.fusion.expert_catalog import CatalogSource
 from desktop.app_core import AppCore
 from desktop.ui.platform import Platform
 from desktop.core.cache import Cache
-from desktop.core import customization, language
+from desktop.core import customization
+from core.prompt import language
 from desktop.setting.extension_panel import ExtensionPanel
 from desktop.core.connections import ConnectionStore
 from desktop.core.connector_auth import ConnectorStore

@@ -259,14 +259,14 @@ class SessionCheckpoints:
         """``(backend, connection, native id)`` the current stretch of the log is archived under, by the actual
         conversation backend — ``gpt`` on the ChatGPT plan, ``wittyharness`` on API providers (the harness is the
         conversation), ``fusion`` on Fusion routing. The ACP stretch's native id comes only from the real
-        handshake (``_acp.session`` / the persisted ``saved.origin['fusionAcp']['session']``) — before one
+        handshake (``native_seat.acp.session`` / the persisted ``saved.origin['fusionAcp']['session']``) — before one
         exists nothing may be written, so ``None`` means "not yet archivable". A Fusion session on a local
         driver is still ``fusion`` (its ``_fusion`` state, not a model prefix) and uses our session id. Local
         backends sharing that id and driver get separate connection keys, so a switch creates a new archive
         instance and a switch back resumes the old one."""
         model = self.running_model or self.model or ""
         if model.startswith("devin:"):
-            acp = getattr(self._acp, "session", "")
+            acp = getattr(self.native_seat.acp, "session", "")
             origin = self.saved.origin.get("fusionAcp")
             saved_native = origin.get("session") if isinstance(origin, dict) else ""
             native = acp or (saved_native if isinstance(saved_native, str) else "")

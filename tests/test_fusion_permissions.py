@@ -14,8 +14,8 @@ import asyncio
 
 
 from desktop.core.harness.builtin_tools import builtin_registry
-from desktop.core.harness.command_call import Call
-from desktop.core.harness.runtime import AgentLoop, Observer
+from core.harness.command_call import Call
+from core.harness.runtime import AgentLoop, Observer
 from core.tool.registry import ToolContext
 from desktop.core.harness.toolset import HarnessTools
 from tests.chatgpt_support import finish_turn

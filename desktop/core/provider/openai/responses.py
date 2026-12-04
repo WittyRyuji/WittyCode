@@ -31,7 +31,7 @@ from collections.abc import AsyncIterator, Mapping, Sequence
 from typing import Any
 
 from core.provider.openai.errors import ChatGPTError
-from desktop.core.provider.inference import (
+from core.provider.inference import (
     CallBegun,
     CallDone,
     Event,
@@ -48,7 +48,7 @@ from desktop.core.provider.inference import (
     developer_message,  # noqa: F401 (re-exported)
     history_item,  # noqa: F401 (re-exported)
 )
-from desktop.core.provider.inference import build_request as inference_request
+from core.provider.inference import build_request as inference_request
 
 log = logging.getLogger("desktop.chatgpt")
 
@@ -139,7 +139,7 @@ def for_responses(
     """The history as the Responses API takes it: a ``reasoning`` item that another API's adapter wrote (``wc_*``, no encrypted
     content) means nothing to it and is left out. The request the loop builds keeps those items (the adapters of the other APIs
     read them from it); whoever sends it to a Responses endpoint passes it through here."""
-    from desktop.core.harness.history import replayable, with_tool_picture_messages
+    from core.harness.history import replayable, with_tool_picture_messages
 
     sent: list[dict[str, Any]] = []
     for item in with_tool_picture_messages(replayable(items), supports_images):
@@ -153,7 +153,7 @@ def for_responses(
 
 
 def _message_text(item: Mapping[str, Any]) -> str:
-    from desktop.core.harness.history import message_text
+    from core.harness.history import message_text
 
     return message_text(item)
 

@@ -29,7 +29,6 @@ PENDING_SPLIT = {
     "desktop/app_core.py": 5013,
     "desktop/core/fusion/runtime.py": 3023,
     "desktop/core/devin/controller.py": 1170,
-    "desktop/core/session/turn_flow.py": 1102,
 }
 
 CORE_FORBIDDEN = re.compile(

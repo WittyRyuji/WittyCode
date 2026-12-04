@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.limits import CONFIG_FILE, LIMITS, ExecutionLimits, load_limits
+from core.limits import CONFIG_FILE, LIMITS, ExecutionLimits, load_limits
 from desktop.setting.profile import settings_from_dict
 
 

@@ -26,7 +26,7 @@ from desktop.core.fusion.job_store import DomainError
 from core.fusion.policy import FusionError
 from desktop.core.fusion.tool_contract import Brief
 from core.prompt.estimate import estimate_text
-from desktop.core.harness.prompt import load_agents
+from core.prompt.instructions import load_agents
 from core.tool.registry import ToolError
 from core.memory import recall
 

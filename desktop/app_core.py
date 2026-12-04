@@ -69,7 +69,7 @@ from desktop.core.catalog import (
 )
 from core.provider.openai.errors import ChatGPTError
 from core.provider.openai.models import split_speed_model
-from desktop.core.limits import MAX_STEPS_RANGE, RECONNECT_INTERVAL_RANGE, RECONNECT_LIMIT_RANGE
+from core.limits import MAX_STEPS_RANGE, RECONNECT_INTERVAL_RANGE, RECONNECT_LIMIT_RANGE
 from desktop.core.llm.backend import is_api_model
 from core.provider.grok import GrokSubscription, PREFIX as GROK_PREFIX
 from desktop.ui.file_panel import FilePanel, PreviewScope

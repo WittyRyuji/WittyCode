@@ -41,7 +41,7 @@ from core.prompt.items import user_message
 from desktop.core.fusion.allocation import SEAT_ROLE
 from desktop.core.fusion.debate import STATUS_CONCLUDED, DebateError, DebateResult, run_debate
 from core.fusion.policy import FusionError
-from desktop.core.harness import compact
+from core.harness import compact
 from desktop.core.harness.diagnostics import MAX_RECORDS
 
 if TYPE_CHECKING:

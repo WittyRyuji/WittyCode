@@ -14,7 +14,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-CONFIG_FILE = Path(__file__).resolve().parents[2] / "core" / "config.toml"
+CONFIG_FILE = Path(__file__).with_name("config.toml")
 
 
 @dataclass(frozen=True, slots=True)

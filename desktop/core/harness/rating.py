@@ -19,7 +19,7 @@ from contextlib import aclosing
 from dataclasses import dataclass
 from typing import Any
 
-from desktop.core.provider.inference import (
+from core.provider.inference import (
     CallBegun,
     CallDone,
     Event,

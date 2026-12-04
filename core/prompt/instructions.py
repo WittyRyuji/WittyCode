@@ -22,12 +22,13 @@ from __future__ import annotations
 import datetime
 import os
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from typing import Any
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from core.extension.skills import Skill, skills_prompt
-from desktop.core.language import rules_for
+from core.prompt.language import rules_for
 
 AGENTS_FILE = "AGENTS.md"
 AGENTS_LIMIT = 24_000
@@ -397,3 +398,25 @@ def changed_context(previous: dict[str, str], current: dict[str, str]) -> dict[s
             }
         ],
     }
+
+
+def instruction_snapshot(
+    snapshot: dict[str, Any],
+    instructions: str,
+    sections: dict[str, str],
+    *,
+    visible: Callable[[], Sequence[dict[str, Any]]],
+) -> tuple[str, dict[str, object] | None]:
+    """Keep the cache prefix stable and return a single history update when rules change."""
+
+    if not snapshot.get("instructions"):
+        snapshot["instructions"] = instructions
+        update = (
+            context_refresh() if any(item.get("wc_context_update") for item in visible()) else None
+        )
+    elif isinstance(snapshot.get("sections"), dict):
+        update = changed_context(snapshot["sections"], sections)
+    else:
+        update = context_update(instructions) if snapshot.get("current") != instructions else None
+    snapshot.update(current=instructions, sections=sections)
+    return snapshot["instructions"], update

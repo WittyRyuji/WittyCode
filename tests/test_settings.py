@@ -267,7 +267,7 @@ def test_the_compaction_threshold_of_the_chatgpt_plan_defaults_to_85_percent_and
 
 
 def test_the_step_limit_defaults_to_80_and_accepts_larger_positive_integers():
-    from desktop.core.harness.runtime import MAX_STEPS
+    from core.harness.runtime import MAX_STEPS
 
     assert settings_from_dict({}).max_steps == MAX_STEPS == 80
     for value in (1, 200, 1000, 2**53 - 1):

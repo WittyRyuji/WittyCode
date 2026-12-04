@@ -12,7 +12,7 @@ export function StepLimitSetting() {
   const valid = Number.isSafeInteger(value) && value >= 1;
   const save = () => { if (valid && value !== saved) setLimit(value); };
   return (
-    <Field label="单轮步数上限" hint="WittyHarness 单轮模型决策次数（非工具次数），默认 80。保存后下一步生效，不打断工具。">
+    <Field label="单轮步数上限" hint="WittyHarness 每轮最多请求模型多少次，默认 80。保存后从下一步生效，不打断工具。单对话不使用 Fusion 工单的步数预算。">
       <div className="step-limit-setting">
         <input className="textin num" type="number" min={1} max={Number.MAX_SAFE_INTEGER} step={1} aria-label="单轮步数上限" aria-invalid={!valid} value={draft}
           onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); save(); } }} />

@@ -27,9 +27,9 @@ from desktop.core.provider.openai.responses import (
     TextDelta,
 )
 from core.prompt.items import user_message
-from desktop.core.harness import compact
-from desktop.core.harness.command_call import Outcome
-from desktop.core.harness.runtime import AgentLoop, Observer
+from core.harness import compact
+from core.harness.command_call import Outcome
+from core.harness.runtime import AgentLoop, Observer
 from desktop.core.harness.permissions import decide
 from core.tool.registry import ToolContext
 from desktop.core.harness.toolset import HarnessTools

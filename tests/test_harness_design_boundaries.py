@@ -21,7 +21,7 @@ from desktop.core.session.observe import TurnObserver as _Watch
 from core.provider.openai.errors import ChatGPTError
 from desktop.core.provider.openai.responses import ItemDone, Started
 from core.prompt.items import user_message
-from desktop.core.harness.command_call import Call
+from core.harness.command_call import Call
 from desktop.core.connections import ConnectionStore
 from core.extension.mcp import McpClient, McpTool
 from desktop.core.harness.toolset import mcp_name

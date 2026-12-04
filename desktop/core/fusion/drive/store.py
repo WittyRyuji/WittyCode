@@ -32,7 +32,7 @@ from pathlib import Path, PurePosixPath
 from desktop.core.fusion.drive.filter import scrub
 from desktop.core.fusion.drive.retention import Retention, in_use, next_q, temperature
 from core.prompt.estimate import estimate_text
-from desktop.core.harness.command_call import clip_tokens
+from core.harness.command_call import clip_tokens
 
 L0_TOKENS = 512
 L1_TOKENS = 8000

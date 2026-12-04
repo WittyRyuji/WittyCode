@@ -54,8 +54,9 @@ from desktop.core.fusion.tools import (
     SUBMIT_ROUTE,
     UPDATE_MAP,
 )
-from desktop.core.harness.command_call import Call, ToolDispatcher
-from desktop.core.harness.runtime import TurnEnd, report_acceptance
+from core.harness.command_call import Call, ToolDispatcher
+from core.harness.attempt import report_acceptance
+from core.harness.result import TurnEnd
 from core.memory.launch import PACKAGE_ROOT, console_python
 
 log = logging.getLogger(__name__)
@@ -806,7 +807,7 @@ class AcpRun:
                 or not 0 <= upto <= len(self.host.saved.items)
             ):
                 raise ChatGPTError("ACP 上下文检查点损坏，未继续。", code="fusion_acp")
-            from desktop.core.harness import compact
+            from core.harness import compact
 
             record = self.host.saved.compaction
             # Checkpoints are log offsets, not offsets into the compacted view. Never serialize image data or

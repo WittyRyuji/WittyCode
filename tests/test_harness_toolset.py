@@ -14,7 +14,7 @@ import asyncio
 from typing import Any
 
 from desktop.core.harness.builtin_tools import builtin_registry
-from desktop.core.harness.command_call import ALLOW, ASK, Call
+from core.harness.command_call import ALLOW, ASK, Call
 from core.extension.mcp import McpResult, McpTool
 from core.tool.registry import ToolContext
 from desktop.core.harness.toolset import NAME_LIMIT, HarnessTools, mcp_name, ui_call

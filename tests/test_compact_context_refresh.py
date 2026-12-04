@@ -17,8 +17,8 @@ import pytest
 
 from desktop.core.provider.openai.responses import build_request
 from core.prompt.items import user_message
-from desktop.core.harness import compact
-from desktop.core.harness.prompt import context_refresh, context_update
+from core.harness import compact
+from core.prompt.instructions import context_refresh, context_update
 from tests.fake_responses import say
 from tests.test_harness_loop import Script
 

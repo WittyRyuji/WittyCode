@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 
 from desktop.core.harness.rating import text_of
-from desktop.core.provider.inference import Finished, TextDone
+from core.provider.inference import Finished, TextDone
 from core.session.state import SessionState
 from core.session.turn import NoticeBlock, Turn, TurnStatus
 from tests.devin_support import make_engine

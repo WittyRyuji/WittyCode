@@ -21,12 +21,12 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
 from core.prompt.estimate import estimate_text
-from desktop.core.harness.compact import estimate_item, estimate_items, fixed_tokens
-from desktop.core.harness.history import prune_tool_images
-from desktop.core.provider.inference import CallDone, call_output
+from core.harness.compact import estimate_item, estimate_items, fixed_tokens
+from core.harness.history import prune_tool_images
+from core.provider.inference import CallDone, call_output
 
 if TYPE_CHECKING:
-    from desktop.core.harness.runtime import Observer
+    from core.harness.runtime import Observer
 
 log = logging.getLogger("desktop.harness")
 

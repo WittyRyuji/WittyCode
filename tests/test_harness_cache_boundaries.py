@@ -16,9 +16,9 @@ import json
 
 from desktop.core.provider.openai.responses import build_request
 from core.prompt.items import user_message
-from desktop.core.harness import compact
+from core.harness import compact
 from core.extension.mcp import McpClient
-from desktop.core.harness.prompt import context_update
+from core.prompt.instructions import context_update
 from core.memory.launch import MemoryLaunch
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import FakeResponses, say

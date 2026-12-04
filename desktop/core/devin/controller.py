@@ -59,8 +59,8 @@ from core.memory.launch import new_run
 from core.session.state import SESSION_STATE_LABELS, LiveSettings, SessionState, SteerOutcome
 from desktop.core.toolinfo import working_label as label_for_working_state
 from desktop.core.harness import rating
-from desktop.core.harness.runtime import RunHandle, start_turn
-from desktop.core.provider.inference import Usage
+from core.harness.attempt import RunHandle, start_turn
+from core.provider.inference import Usage
 from core.session.transcript import Transcript
 from core.session.turn import Turn, TurnStatus, UserBlock
 from core.session.tokens import Tokens, own_output

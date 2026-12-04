@@ -26,7 +26,7 @@ from typing import Any
 
 from desktop.core.engine_items import user_message_parts
 from desktop.core.fusion.candidate import CANDIDATE
-from desktop.core.harness.command_call import DECLINED, INTERRUPTED
+from core.harness.command_call import DECLINED, INTERRUPTED
 from desktop.core.harness.store import LOST, diff_from_json
 from core.session.record import SavedSession, SavedTurn
 from core.tool.registry import ToolRegistry
@@ -64,7 +64,7 @@ def user_parts(item: Mapping[str, Any]) -> tuple[str, list[Any], tuple[int, bool
 
 
 def _assistant_text(item: Mapping[str, Any]) -> str:
-    from desktop.core.harness.history import message_text
+    from core.harness.history import message_text
 
     return message_text(item)
 

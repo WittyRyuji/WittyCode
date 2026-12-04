@@ -19,7 +19,7 @@ import pytest
 
 from desktop.core.harness.builtin_tools import builtin_registry
 from core.tool import file_search
-from desktop.core.harness.runtime import AgentLoop, Observer
+from core.harness.runtime import AgentLoop, Observer
 from core.tool.registry import ToolContext, ToolRegistry, ToolResult, ToolSpec
 from desktop.core.harness.toolset import HarnessTools
 from tests.fake_responses import calls, say

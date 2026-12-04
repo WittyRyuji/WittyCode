@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 from core.prompt.items import user_message
-from desktop.core.harness import compact
+from core.harness import compact
 from core.session import output_store as outputs
 from core.session.output_store import OutputStore
 from core.tool.read_output import read_output
@@ -168,7 +168,7 @@ def test_long_result_survives_model_preview_and_reopening(tmp_path):
                 ui_input=dict,
             )
             ctl = await engine.open_new(tmp_path / "project", model="gpt-6.1-sol")
-            from desktop.core.harness.command_call import Verdict
+            from core.harness.command_call import Verdict
 
             tools = await ctl._ensure_tools()
             tools.check = lambda call: Verdict("allow")
@@ -342,7 +342,7 @@ def test_parallel_retention_failures_pair_every_completed_result(tmp_path, monke
 
 
 def test_retention_failure_does_not_repeat_a_completed_write(tmp_path, monkeypatch):
-    from desktop.core.harness.command_call import Verdict
+    from core.harness.command_call import Verdict
 
     async def go():
         with FakeResponses() as fake:
@@ -436,7 +436,7 @@ def test_cancel_during_retention_keeps_the_completed_reference(tmp_path, monkeyp
 
 @pytest.mark.parametrize("legacy_preview", [False, True])
 def test_output_preview_is_stable_across_repeated_save_and_load(tmp_path, legacy_preview):
-    from desktop.core.harness.command_call import clip_output
+    from core.harness.command_call import clip_output
     from desktop.core.harness.store import SessionStore
     from core.session.record import SavedSession
 

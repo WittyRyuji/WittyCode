@@ -10,7 +10,7 @@
 
 WittyCode 是 Windows 上的编程代理桌面应用。Electron 承载 React 页面，通过受限桥连接 Python 服务。同一套界面和记忆供各绑定使用。自有代理循环跑 ChatGPT 订阅或配置的 API Provider，不依赖其他代理程序；Devin 和 Factory 是可选原生后端。README、Roadmap 各有中英版本，演示不用真实对话。
 
-执行入口在 `desktop/core/harness/runtime.py`：每次尝试绑定一个任务，走模型流或委托原生整轮执行。OpenAI 传输、登录与线格式在 `desktop/core/provider/openai/`；Session 保有历史、换绑和持久化检查点，Fusion 在 Harness 外处理派工与验收。换引擎保留同一逻辑会话，通过 `core/handoff.py` 交接文字。
+执行入口在 `core/harness/runtime.py`：每次尝试绑定一个任务，走模型流或委托原生整轮执行。OpenAI 传输、登录与线格式在 `desktop/core/provider/openai/`；Session 保有历史、换绑和持久化检查点，Fusion 在 Harness 外处理派工与验收。换引擎保留同一逻辑会话，通过 `core/prompt/handoff.py` 交接文字。
 
 应用名是 **WittyCode**（窗口标题、设置目录 `%APPDATA%\WittyCode\`、`WittyCode.log`、`WittyCode.pyw`、AppUserModelID `WittyCode.app`）；Python 包是 `desktop/`。应用原名 droid-desk，改名前的设置在 `%APPDATA%\droid-desk\settings.json`，第一次启动时复制（不移动、不删除）到新位置（`desktop/setting/profile.py` 的 `LEGACY_APP_DIR`）。
 
@@ -30,7 +30,8 @@ WittyCode 是 Windows 上的编程代理桌面应用。Electron 承载 React 页
 | `core/provider/grok.py`、`desktop/setting/grok_panel.py` | Provider 持有设备登录与订阅模型资格；请求只能用该账号发现的地址与模型，不能改走 API Key。设置页只读状态，提供登录、重新打开、取消、退出按钮。 |
 | `core/provider/openai/`、`desktop/setting/plan_panel.py` | `PlanSubscription` 管 ChatGPT Plan 登录、取消、切换和注销。`accounts.py`、`oauth.py`、`jwt.py`、`http.py` 管凭据存储、校验、刷新和传输。设置面板消费状态和回执，只保存启用与欢迎提示偏好。 |
 | `desktop/core/provider/openai/` | `engine.py` 装配订阅、会话和执行绑定；`input.py` 编码输入，`responses.py` 将 SSE 转成 `provider/inference.py` 的中立事件。Harness 不导入此适配器。 |
-| `desktop/core/harness/` | `runtime.py` 提供一次执行的观察、取消和终态；自有模型循环只实现一次。`command_call.py` 供模型和受控原生桥复用权限检查、写前检查点和有序回执；`builtin_tools.py` 注册工具，`core/tool/files.py` 声明文件工具，读、写、文件名与内容搜索各自执行；`shell.py` 执行命令。`core/harness/switcher.py` 负责候选换绑：隔离打开事件，校验旧绑定、就绪状态与检查点，失败只关闭候选；`planning.py` 只生成和校验计划、不授执行权，`rating.py` 评分不阻塞交付或代替验收。`compact.py` 生成上下文候选，`store.py` 保留会话磁盘格式。Harness 权限不是操作系统沙箱。 |
+| `core/harness/`、`core/provider/inference.py` | `attempt.py` 的回执、取消和可选派工步数都只属于本次执行，`runtime.py` 只消费中立模型事件或委托原生回合。普通单对话没有工单限额；独立的单轮设置仍在每步前读取。`command_call.py` 共享权限检查和写前检查点，`compact.py` 生成上下文候选，`switcher.py` 管候选换绑及失败回收。 |
+| `core/prompt/instructions.py`、`desktop/core/harness/` | Prompt 生成并比较指令快照；桌面适配器注册工具、执行命令并保存会话。`planning.py` 只生成和校验计划、不授执行权，`rating.py` 评分不代替验收。Harness 权限不是操作系统沙箱。 |
 | `core/fusion/`、`desktop/setting/expert_panel.py` | Fusion 持有专家身份、版本目录、受控正文存储、首包上限、席位配置和阶段预算计算。设置页和执行端在同一配置根按需打开同一目录；浏览目录不启动工单。`expert.py` 的运行绑定不同于目录里的专家定义。 |
 | `desktop/core/fusion/` | `session_state.py` 管会话上的团队状态，`turn_finish.py` 消费执行结果并处理候选答复，`runtime.py` 管派工、预算、恢复和验收；与 Harness 的终态分开。 |
 | `desktop/core/llm/` | 自有 harness 对各家 API 的连接（见「API Provider 由自有 harness 直接请求」一条）：每种接口一个适配器（`chat.py` Chat Completions、`anthropic.py` Messages、`responses_api.py` OpenAI Responses、`bedrock.py` Bedrock 的 Converse / InvokeModel 请求体和 AWS 事件流），请求翻成各自的线格式、响应流翻回循环的中立事件；`aws.py` 是标准库实现的 SigV4 签名和 AWS 凭据链；`backend.py` 的 `ApiBackend` 按模型找配置、读密钥、发请求；`wire.py` 放 `Route` 和 SSE |
@@ -44,7 +45,7 @@ WittyCode 是 Windows 上的编程代理桌面应用。Electron 承载 React 页
 | `core/session/tokens.py`、`core/session/usage.py` | `Tokens` 统一单次用量的值类型；`UsageLedger` 持有整个会话的总和及各绑定的计数基线。 |
 | `core/provider/api/`、`desktop/setting/provider_panel.py` | API Provider 独立维护当前资料目录的 `models.json` 和分组别名，解析配置草稿、绑定凭据，按需请求模型清单。窗口只看脱敏配置，修改成功后再刷新模型菜单；查询模型不保存草稿。 |
 | `core/session/{turn,transcript}.py`、`desktop/core/viewmodel.py` | 引擎的中立事件归约成轮 / 块 / 活动组（transcript）；视图模型转页面要的 JSON（viewmodel） |
-| `desktop/setting/profile.py`、`core/config.toml` | 前者存用户偏好和设置文件路径；后者随应用交付，由 `desktop/core/limits.py` 加载执行边界。核心由装配层注入数据路径和偏好值，不查桌面的设置文件。 |
+| `desktop/setting/profile.py`、`core/config.toml` | 前者存用户偏好和设置文件路径；后者随应用交付，由 `core/limits.py` 加载执行边界。核心由装配层注入数据路径和偏好值，不查桌面的设置文件。 |
 | `core/prompt/attachment.py` | 用户显式上传：Pillow 校验、转换和压缩图片，pypdf 提取 PDF 文本，统一处理路径与字节。不负责文件预览，不授予模型工具访问权。 |
 | `core/prompt/{handoff,interaction}.py`、`core/tool/{diffs,description}.py`、`desktop/core/{catalog,context,toolinfo,language,timefmt,winproc}.py` | 换引擎的文字交接、模型目录、上下文用量、diff、工具摘要、审批 / 提问、思考用中文、时间格式、CREATE_NO_WINDOW |
 | `desktop/devtools/` | `samples.py`（样例文件） |

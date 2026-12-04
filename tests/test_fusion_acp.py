@@ -327,13 +327,13 @@ def test_missing_guard_or_bridge_stops_before_model_request_and_does_not_persist
                 for line in path.read_text(encoding="utf-8").splitlines()
             ]
             assert not any(json.loads(line).get("method") == "session/prompt" for line in lines)
-            credential = main._acp.credential
+            credential = main.native_seat.acp.credential
             assert all(
                 credential not in path.read_text(encoding="utf-8")
                 for path in tmp_path.rglob("*.json")
             )
             assert all(credential not in line for line in lines)
-            assert main._acp.client is None and main._acp.server is None
+            assert main.native_seat.acp.client is None and main.native_seat.acp.server is None
         finally:
             await core.shutdown()
 
@@ -625,10 +625,12 @@ def test_acp_stop_closes_its_bridge_without_automatically_replaying(tmp_path):
             )["id"]
             main = core.sessions[cid].controller
             assert main.send_prompt("[fusion-slow] Wait")
-            await until(lambda: main._acp is not None and main._acp.active, timeout=30)
+            await until(
+                lambda: main.native_seat.acp is not None and main.native_seat.acp.active, timeout=30
+            )
             await core.call("session.stop", {"id": cid})
             await finish_turn(main)
-            assert main._acp.client is None and main._acp.server is None
+            assert main.native_seat.acp.client is None and main.native_seat.acp.server is None
             assert main.transcript.turns[-1].status.value == "interrupted"
             requests = [
                 json.loads(line)

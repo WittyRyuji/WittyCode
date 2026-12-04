@@ -64,7 +64,7 @@ from core.provider.ordered_rpc import OrderedRpcClient
 from core.prompt.handoff import Handoff
 from core.extension.hooks import Hooks
 from core.memory.launch import MemoryLaunch
-from desktop.core.provider.inference import Event
+from core.provider.inference import Event
 from core.session.state import SessionState
 from workspace.project import normalize_folder
 from core.session.transcript import Transcript

@@ -18,7 +18,7 @@ import pytest
 
 from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.harness import shell
-from desktop.core.harness.command_call import Call
+from core.harness.command_call import Call
 from core.tool.registry import ToolContext
 from desktop.core.harness.toolset import HarnessTools
 

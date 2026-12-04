@@ -20,7 +20,7 @@ import asyncio
 import pytest
 
 from desktop.core.fusion.candidate import CANDIDATE, Staging, mark_candidates, unflag
-from desktop.core.harness.history import message_text
+from core.harness.history import message_text
 from core.session.turn import TextBlockView, TurnStatus
 from tests.fake_responses import cut, say
 from tests.fakes import until

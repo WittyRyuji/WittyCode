@@ -120,7 +120,7 @@ def test_missing_native_context_is_never_recreated_when_a_request_might_have_run
                 assert main.send_prompt("One confirmed request")
                 await finish_turn(main)
                 assert main.saved.turns[-1].status == "done"
-                await main._acp.close()
+                await main.native_seat.acp.close()
             else:
                 main.saved.origin["fusionAcp"] = {"session": "missing-native-context", "upto": 0}
             before = dict(main.saved.origin["fusionAcp"])
