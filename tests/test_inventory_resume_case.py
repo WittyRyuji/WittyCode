@@ -29,7 +29,7 @@ MODES = ("pre_commit", "pre_receipt")
 def _prepare(tmp_path: Path, mode: str, name: str = "") -> Path:
     d = tmp_path / (name or mode)
     done = subprocess.run([sys.executable, "-m", "evals.inventory_resume_case", "prepare",
-                           "--dir", str(d), "--mode", mode], cwd=REPO, capture_output=True, text=True, timeout=120)
+                           "--dir", str(d), "--mode", mode], cwd=REPO, capture_output=True, encoding="utf-8", timeout=120)
     assert done.returncode == 0, done.stderr
     meta = json.loads(done.stdout.splitlines()[0])
     assert meta["mode"] == mode and meta["crash_rc"] == 9
@@ -49,7 +49,7 @@ def test_prepare_refuses_an_existing_directory(tmp_path):
     d = _prepare(tmp_path, "pre_commit")
     again = subprocess.run([sys.executable, "-m", "evals.inventory_resume_case", "prepare",
                             "--dir", str(d), "--mode", "pre_receipt"],
-                           cwd=REPO, capture_output=True, text=True, timeout=30)
+                           cwd=REPO, capture_output=True, encoding="utf-8", timeout=30)
     assert again.returncode == 2 and "existing" in again.stderr
 
 
@@ -202,7 +202,7 @@ def test_selfcheck_cli_writes_evidence_under_the_managed_env(tmp_path, monkeypat
     monkeypatch.setenv("WITTYCODE_TEST_WORK", str(work))
     monkeypatch.setenv("WITTYCODE_TEST_EVIDENCE", str(evidence))
     done = subprocess.run([sys.executable, "-m", "evals.inventory_resume_case", "selfcheck"],
-                          cwd=REPO, capture_output=True, text=True, timeout=180)
+                          cwd=REPO, capture_output=True, encoding="utf-8", timeout=180)
     assert done.returncode == 0, done.stderr
     report = json.loads((evidence / "inventory-resume-selfcheck.json").read_text(encoding="utf-8"))
     assert report["ok"] and report["model_score"] is False and report["tokens"] is None

@@ -55,6 +55,8 @@ def _selfcheck(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8")  # scene text is Chinese; a pipe would otherwise use the ANSI code page
     root = argparse.ArgumentParser(prog="python -m evals.inventory_resume_case", description=__doc__)
     commands = root.add_subparsers(dest="command", required=True)
     p = commands.add_parser("prepare", help="build a fresh interrupted scene; refuses an existing --dir")
