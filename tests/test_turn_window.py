@@ -535,6 +535,8 @@ def test_closed_expert_inspector_pages_without_opening_parent_or_child(
                 "session.openSaved", {"id": "cg:main", "projectId": str(project)}
             )
             cid = opened["id"]
+            # A renderer reload that omits the old paging hint cannot turn inspection into execution.
+            await core.call("app.init")
             reads = observe_reads(
                 monkeypatch,
                 {engine.sessions._path(expert.id), engine.sessions._manifest(expert.id)},

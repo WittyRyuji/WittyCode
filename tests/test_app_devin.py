@@ -730,7 +730,9 @@ def test_saved_devin_sessions_are_in_the_sidebar_and_open_from_there(tmp_path):
             meta(events, again)["engine"] == "devin"
             and meta(events, again)["nativeId"] == session_id
         )
-        assert [t.user_block.text for t in core.sessions[again].controller.transcript.turns] == [
+        assert not harness.engine.controllers
+        page = next(p for p in reversed(events.of("turns")) if p["id"] == again)
+        assert [b["text"] for t in page["turns"] for b in t["blocks"] if b["kind"] == "user"] == [
             "first question"
         ]
         # an open saved session is listed once, as the conversation

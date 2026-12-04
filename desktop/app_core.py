@@ -136,6 +136,7 @@ from core.session.usage import UsageLedger
 from core.session.tokens import Tokens
 from desktop.core.viewmodel import attachment_json, context_json, turn_json, usage_json
 from desktop.core.turn_delta import changed_blocks
+from desktop.ui.expert_history import ExpertHistory
 from desktop.core.turn_window import DiskView, TurnWindow, view_window
 from desktop.core.context import ContextState
 from desktop.sidebar import (
@@ -276,9 +277,6 @@ class Conversation:
     """The page shows the cached conversation while the real history is still being loaded."""
     cached_turns: list[dict[str, Any]] = field(default_factory=list)
     disk: DiskView | None = None
-    agent_disk: DiskView | None = None
-    agent_read: object | None = None
-    agent_binding: tuple | None = None
     cached_prefix: int = 0
     cached_cursor: tuple[str, str] | None = None
     cached_older_plan: dict[str, Any] | None = None
@@ -297,11 +295,7 @@ class Conversation:
     memory_capture: TurnCapture = field(default_factory=TurnCapture)
     ledger: UsageLedger = field(default_factory=UsageLedger)
     """The conversation's token total over all its sessions (see ``core/usage``)."""
-    watching: str | None = None
-    """The sub-agent whose run the page's side panel shows (its thread id): only that one is pushed to the page."""
-    agent_sent_ids: list[str] = field(default_factory=list)
-    agent_sent_versions: dict[str, int] = field(default_factory=dict)
-    agent_window: TurnWindow = field(default_factory=view_window)
+    inspector: ExpertHistory = field(default_factory=ExpertHistory)
 
     def __post_init__(self) -> None:
         self.queue = MessageQueue(self.cid)
@@ -1159,9 +1153,7 @@ class AppCore:
         }
 
     def _view_store(self, row: str) -> Cache:
-        if self._paged_turns and (
-            row.startswith(("dv:", "fy:")) or row in self.settings.session_links.values()
-        ):
+        if row.startswith(("dv:", "fy:")) or row in self.settings.session_links.values():
             return self._native_pages
         return self.cache
 
@@ -1274,7 +1266,7 @@ class AppCore:
         ):  # a page that has just (re)started knows nothing of the open conversations yet
             conv.meta, conv.sent_ids, conv.sent_versions, conv.dirty = {}, [], {}, True
             conv.turn_window.reset()
-            conv.agent_window.reset()
+            conv.inspector.window.reset()
         self._schedule_flush()
         for folder in list(self.workspace.projects):
             self._spawn(self._reload_project(folder), quiet=True)
@@ -1955,51 +1947,33 @@ class AppCore:
 
     async def _m_session_olderTurns(self, params: dict[str, Any]) -> dict[str, bool]:
         conv = self._conversation(params["id"])
-        if not self._paged_turns:
-            return {"loaded": False}
-        agent_id = params.get("agentId")
-        disk = conv.disk if agent_id is None else conv.agent_disk
-        if disk is not None:
-
-            def current():
-                return self.sessions.owns(conv) and (
-                    conv.disk is disk
-                    if agent_id is None
-                    else conv.watching == agent_id
-                    and conv.agent_disk is disk
-                    and self._archived_binding(conv, agent_id) == conv.agent_binding
-                )
-
-            if not current():
-                return {"loaded": False}
-            payload = await disk.older(
-                conv.turn_window if agent_id is None else conv.agent_window,
-                params.get("generation"),
-                params.get("before"),
-                current,
+        generation, before = params.get("generation"), params.get("before")
+        if (agent_id := params.get("agentId")) is not None:
+            agent = (getattr(conv.controller, "agents", None) or {}).get(agent_id)
+            payload = await conv.inspector.older(
+                agent_id,
+                generation,
+                before,
+                agent.transcript.turns if agent else None,
+                lambda turn: turn_json(turn, self._thumb),
+                lambda: self._archived_binding(conv, agent_id)
+                if self.sessions.owns(conv)
+                else None,
             )
             if payload:
-                if agent_id is None:
-                    self.emit("turns", {"id": conv.cid, **payload})
-                else:
-                    self.emit("agentTurns", {"id": conv.cid, "agentId": agent_id, **payload})
-            return {"loaded": payload is not None}
-        if agent_id is not None:
-            agent = (
-                (getattr(conv.controller, "agents", None) or {}).get(agent_id)
-                if agent_id == conv.watching
-                else None
-            )
-            if agent is None:
-                return {"loaded": False}
-            payload = conv.agent_window.older(
-                agent.transcript.turns,
-                lambda turn: turn_json(turn, self._thumb),
-                generation=params.get("generation"),
-                before=params.get("before"),
-            )
-            if payload is not None:
                 self.emit("agentTurns", {"id": conv.cid, "agentId": agent_id, **payload})
+            return {"loaded": payload is not None}
+        disk = conv.disk
+        if disk is not None:
+            payload = await disk.older(
+                conv.turn_window,
+                generation,
+                before,
+                lambda: self.sessions.owns(conv) and conv.disk is disk,
+            )
+            if payload:
+                self.emit("turns", {"id": conv.cid, **payload})
+            return {"loaded": payload is not None}
         else:
             source = conv.cached_turns if conv.preview else conv.controller.transcript.turns
             window = conv.turn_window
@@ -2377,7 +2351,7 @@ class AppCore:
     async def _m_session_openSaved(self, params: dict[str, Any]) -> dict[str, Any]:
         row_id: str = self._resolve_row(params["id"])
         folder = normalize_folder(params["projectId"])
-        if self._paged_turns:
+        if self._paged_turns or row_id.startswith(("dv:", "fy:")):
             async with self._browse_open:
                 return await self._open_browse(row_id, folder, params.get("title"))
         for conv in self.order:
@@ -2414,22 +2388,7 @@ class AppCore:
         self._opening_history = history
         self._opening_saved_row = row_id
         try:
-            if row_id.startswith("fy:"):
-                if self.factory is None:
-                    raise AppError("没有找到 Factory CLI。")
-                controller = await self.factory.open_saved(
-                    folder, row_id[3:], title=params.get("title") or None, modified=modified
-                )
-            elif row_id.startswith(DEVIN_ROW_PREFIX):
-                if self.devin is None:
-                    raise AppError("没有找到 Devin 命令行。")
-                controller = await self.devin.open_saved(
-                    folder,
-                    row_id[len(DEVIN_ROW_PREFIX) :],
-                    title=params.get("title") or None,
-                    modified=modified,
-                )
-            elif row_id.startswith(CHATGPT_ROW_PREFIX):
+            if row_id.startswith(CHATGPT_ROW_PREFIX):
                 if self.chatgpt is None:
                     raise AppError("ChatGPT Plan 在这个版本里不可用。")
                 try:
@@ -2594,9 +2553,9 @@ class AppCore:
                 conv.history = history
                 if conv.disk is None:
                     conv.ledger = UsageLedger.from_json(history["ledger"])
-            conv.disk = conv.agent_disk = None
+            conv.disk = None
             conv.turn_window.reset()
-            conv.agent_window.reset()
+            conv.inspector.select(conv.inspector.agent)
             self._handle_event(controller, "state")
             self._flush(conv)
 
@@ -2822,12 +2781,14 @@ class AppCore:
         cid, _, agent_id = params["id"].partition("::")
         conv = self._conversation(cid)
         if agent_id:
-            if conv.watching == agent_id and (bound := self._archived_binding(conv, agent_id)):
+            if conv.inspector.agent == agent_id and (
+                bound := self._archived_binding(conv, agent_id)
+            ):
                 if not await asyncio.to_thread(
                     self.chatgpt.sessions.prepare_pages, bound[0], conv.project
                 ):
                     raise AppError("无法建立专家记录的本地索引，原记录未改动。")
-                if self.sessions.get(cid) is conv and conv.watching == agent_id:
+                if self.sessions.get(cid) is conv and conv.inspector.agent == agent_id:
                     await self._m_agents_watch({"id": cid, "agentId": agent_id})
             return
         if isinstance(conv.controller, BrowseSession):
@@ -3557,111 +3518,45 @@ class AppCore:
 
     def _flush_agent(self, conv: Conversation) -> None:
         """The run of the sub-agent on show in the side panel, like ``_flush`` does for the conversation."""
-        agent_id = conv.watching
-        if agent_id is None or conv.agent_read is not None:
-            return
-        if (
-            conv.agent_disk is not None
-            and self._archived_binding(conv, agent_id) != conv.agent_binding
-        ):
-            conv.agent_disk = conv.agent_binding = None
-            conv.agent_window.reset()
-        if conv.agent_disk is not None:
-            if payload := conv.agent_disk.sync(conv.agent_window):
-                self.emit("agentTurns", {"id": conv.cid, "agentId": agent_id, **payload})
+        inspector = conv.inspector
+        agent_id = inspector.agent
+        if not agent_id:
             return
         agent = (getattr(conv.controller, "agents", None) or {}).get(agent_id)
-        if agent is None:
-            if not isinstance(conv.controller, BrowseSession):
-                conv.watching = None
-            return
-        turns = agent.transcript.turns
-        if self._paged_turns:
-            payload = conv.agent_window.sync(turns, lambda turn: turn_json(turn, self._thumb))
-            if payload is not None:
-                self.emit("agentTurns", {"id": conv.cid, "agentId": agent_id, **payload})
-            return
-        ids = [turn.id for turn in turns]
-        replace = ids[: len(conv.agent_sent_ids)] != conv.agent_sent_ids
-        if replace:
-            conv.agent_sent_versions = {}
-        changed = [t for t in turns if conv.agent_sent_versions.get(t.id) != t.version]
-        if changed or replace:
-            conv.agent_sent_ids = ids
-            for turn in changed:
-                conv.agent_sent_versions[turn.id] = turn.version
-            self.emit(
-                "agentTurns",
-                {
-                    "id": conv.cid,
-                    "agentId": agent_id,
-                    "turns": [turn_json(t, self._thumb) for t in changed],
-                    "all": replace,
-                },
-            )
+        payload = inspector.sync(
+            self._archived_binding(conv, agent_id),
+            agent.transcript.turns if agent else None,
+            lambda turn: turn_json(turn, self._thumb),
+        )
+        if payload:
+            self.emit("agentTurns", {"id": conv.cid, "agentId": agent_id, **payload})
 
     async def _m_agents_watch(self, params: dict[str, Any]) -> dict[str, Any]:
         conv = self._conversation(params["id"])
         agent_id = str(params.get("agentId") or "")
-        if self._paged_turns:
-            conv.agent_disk = conv.agent_read = None
-            conv.agent_window.reset()
-            conv.watching = agent_id
-            if bound := self._archived_binding(conv, agent_id):
-                sid, binding = bound
-                reader = self._browse_reader(conv.project, binding=binding)
-                ticket = conv.agent_read = object()
-                try:
-                    page = await asyncio.to_thread(reader, sid) if reader else None
-                    if (
-                        conv.agent_read is not ticket
-                        or not self.sessions.owns(conv)
-                        or self._archived_binding(conv, agent_id) != bound
-                    ):
-                        return {"ok": False}
-                    if page is None:
-                        return {"ok": False, "needsPreparation": True}
-                    conv.agent_disk = DiskView(page, reader)
-                    conv.agent_binding = bound
-                finally:
-                    if conv.agent_read is ticket:
-                        conv.agent_read = None
-                self._flush_agent(conv)
-                return {"ok": True}
-            if isinstance(conv.controller, BrowseSession):
-                if any(agent["id"] == agent_id for agent in self._agents_json(conv)):
-                    return {"ok": True}  # an allocated, not yet started expert
-                raise AppError("这个子任务已经不在了。")
-        if agent_id not in (getattr(conv.controller, "agents", None) or {}):
-            raise AppError("这个子任务已经不在了。")
-        fusion = getattr(conv.controller, "_fusion", None) or getattr(
-            conv.controller, "_paused_fusion", None
-        )
-        if fusion is not None and not self._paged_turns:
-            view = fusion.agents[agent_id]
-            if view.controller is None and not (
-                view.record.transferred_from and not view.record.started_at
+        inspector = conv.inspector
+        inspector.select(agent_id)
+        if bound := self._archived_binding(conv, agent_id):
+            result = await inspector.read(
+                bound,
+                self._browse_reader(conv.project, binding=bound[1]),
+                lambda: self.sessions.owns(conv)
+                and self._archived_binding(conv, agent_id) == bound,
+            )
+            if not result["ok"]:
+                return result
+        elif agent_id not in (getattr(conv.controller, "agents", None) or {}):
+            if not (
+                isinstance(conv.controller, BrowseSession)
+                and any(a["id"] == agent_id for a in self._agents_json(conv))
             ):
-                try:
-                    await fusion._open(view, created=False)
-                except Exception as error:
-                    raise AppError(
-                        "专家上下文无法恢复，原记录仍保留；不会自动创建新的专家。"
-                    ) from error
-        conv.watching = agent_id
-        conv.agent_sent_ids, conv.agent_sent_versions = (
-            ["fresh"],
-            {},
-        )  # legacy panel requires an initial replacement
-        conv.agent_window.reset()
+                inspector.select(None)
+                raise AppError("这个子任务已经不在了。")
         self._flush_agent(conv)
         return {"ok": True}
 
     async def _m_agents_unwatch(self, params: dict[str, Any]) -> dict[str, Any]:
-        conv = self._conversation(params["id"])
-        conv.watching = None
-        conv.agent_read = conv.agent_disk = None
-        conv.agent_window.reset()
+        self._conversation(params["id"]).inspector.select(None)
         return {"ok": True}
 
     def _queued_json(self, conv: Conversation) -> list[dict[str, Any]]:
@@ -4038,7 +3933,7 @@ class AppCore:
                 found = next(
                     (
                         disk.page.attachments[wanted]
-                        for disk in (conv.disk, conv.agent_disk)
+                        for disk in (conv.disk, conv.inspector.disk)
                         if disk and wanted in disk.page.attachments
                     ),
                     None,
@@ -4896,7 +4791,7 @@ class AppCore:
             ):
                 raise SwitchError("会话绑定已改变，不能接管另一个会话。")
             candidate.transcript, candidate.active_at = transcript, old.active_at
-            conv.watching = None
+            conv.inspector.select(None)
             conv.requested = dict(settings)
             conv.ledger = ledger
 

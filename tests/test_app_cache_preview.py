@@ -15,6 +15,9 @@ import threading
 import time
 from datetime import datetime, timezone
 
+import pytest
+
+from desktop.app_core import AppError
 from desktop.sidebar import SavedRow
 from desktop.core.cache import Cache
 from core.session.state import SessionState
@@ -96,16 +99,18 @@ def test_stale_local_history_and_settings_survive_connection_failure_without_ove
                 and answer(events, core.order[0].cid) == "An answer available offline"
             )
             conv = core.order[0]
-            assert conv.controller.state is SessionState.OPENING
+            view = conv.controller
+            assert not harness.engine.controllers
             assert sessions_of(events)[conv.cid]["settings"] == original["meta"]["settings"]
             await opening
+            with pytest.raises(AppError):
+                await core.call("session.send", {"id": conv.cid, "text": "should not be delivered"})
             core._flush(conv)
-            assert conv.controller.state is SessionState.DEAD and conv.preview
+            assert conv.controller is view and not harness.engine.controllers
             assert answer(events, conv.cid) == "An answer available offline"
             assert sessions_of(events)[conv.cid]["context"]["used"] == 1400
             assert sessions_of(events)[conv.cid]["usage"]["output"] == 200
-            assert "本地缓存" in sessions_of(events)[conv.cid]["workingLabel"]
-            assert any("仍显示本地缓存" in item["text"] for item in events.of("notice"))
+            assert "本地历史" in sessions_of(events)[conv.cid]["workingLabel"]
             core._write_snapshots_now()
             assert cache.load_session("dv:cached-session")["turns"] == original["turns"]
         finally:

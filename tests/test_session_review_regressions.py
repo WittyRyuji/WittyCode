@@ -55,11 +55,16 @@ def test_factory_segment_restores_only_the_typed_question_beside_the_archived_pr
                 )
             )["id"]
             await idle(core, cid)
+            assert not factory.controllers
+            expected = ["检查库存导入", "继续检查事务"]
+            page = next(p for p in reversed(events.of("turns")) if p["id"] == cid)
+            assert [
+                b["text"] for t in page["turns"] for b in t["blocks"] if b["kind"] == "user"
+            ] == expected
+            await core.call("session.send", {"id": cid, "text": "检查下一项"})
+            await idle(core, cid)
             turns = core.sessions[cid].controller.transcript.turns
-            assert [t.user_block.text for t in turns if t.user_block] == [
-                "检查库存导入",
-                "继续检查事务",
-            ]
+            assert [t.user_block.text for t in turns if t.user_block] == [*expected, "检查下一项"]
         finally:
             await core.shutdown()
 
