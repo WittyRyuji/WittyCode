@@ -1,4 +1,5 @@
 """A page's live transcript window; the engine/archive still owns the complete history."""
+
 from __future__ import annotations
 
 import asyncio
@@ -17,7 +18,7 @@ log = logging.getLogger("wittycode.turn_reads")
 def read_body(stream: BinaryIO, size: int, *, phase: str) -> bytes:
     """Single instrumentable I/O boundary. Never log a session id or user content."""
     if type(size) is not int or size < 0:
-        raise ValueError('Invalid history read length')
+        raise ValueError("Invalid history read length")
     start = stream.tell()
     data = stream.read(size)
     log.debug("%s: read %d bytes at %d", phase, len(data), start)
@@ -73,8 +74,13 @@ class TurnWindow(Generic[T]):
         return {"generation": self.generation, "more": self.start + self.earlier_on_disk > 0}
 
     def _matches(self, source: Sequence[T]) -> bool:
-        return self.source is source and len(source) >= self.start + len(self.ids) and all(
-            self.identify(source[self.start + i]) == ident for i, ident in enumerate(self.ids))
+        return (
+            self.source is source
+            and len(source) >= self.start + len(self.ids)
+            and all(
+                self.identify(source[self.start + i]) == ident for i, ident in enumerate(self.ids)
+            )
+        )
 
     def _record(self, items: Sequence[T], render: Callable[[T], View], *, full: bool) -> list[View]:
         out = []
@@ -87,13 +93,21 @@ class TurnWindow(Generic[T]):
                 self.sent[ident] = version, shown
         return out
 
-    def sync(self, source: Sequence[T], render: Callable[[T], View], *, earlier_on_disk: int = 0,
-             preserve_expansion: bool = False) -> View | None:
+    def sync(
+        self,
+        source: Sequence[T],
+        render: Callable[[T], View],
+        *,
+        earlier_on_disk: int = 0,
+        preserve_expansion: bool = False,
+    ) -> View | None:
         self.earlier_on_disk = earlier_on_disk
         replace = not self._matches(source)
         trim = 0
         if replace:
-            keep = max(PAGE_SIZE, len(self.ids)) if preserve_expansion and self.expanded else PAGE_SIZE
+            keep = (
+                max(PAGE_SIZE, len(self.ids)) if preserve_expansion and self.expanded else PAGE_SIZE
+            )
             expanded = keep > PAGE_SIZE
             self.reset()
             self.expanded = expanded
@@ -106,28 +120,45 @@ class TurnWindow(Generic[T]):
                 self.sent.pop(ident, None)
             del self.ids[:trim]
             self.start = start
-        self.ids.extend(self.identify(source[i]) for i in range(self.start + len(self.ids), len(source)))
-        turns = self._record(source[self.start:], render, full=replace)
+        self.ids.extend(
+            self.identify(source[i]) for i in range(self.start + len(self.ids), len(source))
+        )
+        turns = self._record(source[self.start :], render, full=replace)
         if replace or turns or trim:
-            return {"turns": turns, "all": replace, "history": self._history(), **({"trim": trim} if trim else {})}
+            return {
+                "turns": turns,
+                "all": replace,
+                "history": self._history(),
+                **({"trim": trim} if trim else {}),
+            }
         return None
 
     def accepts(self, source: Sequence[T], generation: Any, before: Any) -> bool:
         # The cursor describes what the page has. A late request cannot mix archives or duplicate a page.
-        return type(generation) is int and generation == self.generation and bool(self.ids) and before == self.ids[0] and self._matches(source)
+        return (
+            type(generation) is int
+            and generation == self.generation
+            and bool(self.ids)
+            and before == self.ids[0]
+            and self._matches(source)
+        )
 
-    def older(self, source: Sequence[T], render: Callable[[T], View], *, generation: Any, before: Any) -> View | None:
+    def older(
+        self, source: Sequence[T], render: Callable[[T], View], *, generation: Any, before: Any
+    ) -> View | None:
         if self.start == 0 or not self.accepts(source, generation, before):
             return None
         start = max(0, self.start - PAGE_SIZE)
-        items = source[start:self.start]
+        items = source[start : self.start]
         turns = self._record(items, render, full=True)
         self.ids[0:0] = [self.identify(item) for item in items]
         self.start = start
         self.expanded = True
         return {"turns": turns, "all": False, "prepend": True, "history": self._history()}
 
-    def prepend_disk(self, source: list[T], page: list[T], render: Callable[[T], View]) -> View | None:
+    def prepend_disk(
+        self, source: list[T], page: list[T], render: Callable[[T], View]
+    ) -> View | None:
         """A validated disk page immediately before this cache snapshot's first in-memory turn."""
         if self.start or len(page) != min(PAGE_SIZE, self.earlier_on_disk) or not page:
             return None
@@ -142,16 +173,21 @@ class TurnWindow(Generic[T]):
 @dataclass
 class DiskView:
     """A tab or inspector owns this cursor; in-flight reads cannot mutate a replacement view."""
+
     page: TurnPage
     read: Callable[[str, TurnCursor], TurnPage | None]
 
     def sync(self, window: TurnWindow) -> View | None:
-        payload = window.sync(self.page.turns, lambda turn: turn, earlier_on_disk=self.page.cursor.end)
-        if payload and payload['all']:
-            payload['history']['olderPlan'] = self.page.meta.get('olderPlan')
+        payload = window.sync(
+            self.page.turns, lambda turn: turn, earlier_on_disk=self.page.cursor.end
+        )
+        if payload and payload["all"]:
+            payload["history"]["olderPlan"] = self.page.meta.get("olderPlan")
         return payload
 
-    async def older(self, window: TurnWindow, generation: int, before: str, current: Callable[[], bool]):
+    async def older(
+        self, window: TurnWindow, generation: int, before: str, current: Callable[[], bool]
+    ):
         source, cursor = self.page.turns, self.page.cursor
         if not window.accepts(source, generation, before):
             return None
@@ -160,8 +196,13 @@ class DiskView:
             return memory
         page = await asyncio.to_thread(self.read, cursor.key, cursor)
         expected = TurnCursor(cursor.key, cursor.stamp, max(0, cursor.end - PAGE_SIZE))
-        if (page is None or page.cursor != expected or not current() or self.page.cursor != cursor
-                or not window.accepts(source, generation, before)):
+        if (
+            page is None
+            or page.cursor != expected
+            or not current()
+            or self.page.cursor != cursor
+            or not window.accepts(source, generation, before)
+        ):
             return None
         payload = window.prepend_disk(source, page.turns, lambda turn: turn)
         if payload:
@@ -171,5 +212,7 @@ class DiskView:
 
 
 def view_window() -> TurnWindow[Any]:
-    return TurnWindow(lambda turn: turn["id"] if isinstance(turn, dict) else turn.id,
-                      lambda turn: 0 if isinstance(turn, dict) else turn.version)
+    return TurnWindow(
+        lambda turn: turn["id"] if isinstance(turn, dict) else turn.id,
+        lambda turn: 0 if isinstance(turn, dict) else turn.version,
+    )

@@ -48,7 +48,13 @@ from desktop.core.devin.errors import (
     friendly_failure,
 )
 from desktop.core.devin.locate import DevinBinary, locate_devin
-from desktop.core.devin.models import DevinModel, build_models, cli_info, model_entries, thought_levels
+from desktop.core.devin.models import (
+    DevinModel,
+    build_models,
+    cli_info,
+    model_entries,
+    thought_levels,
+)
 from desktop.core.devin.policy import CANCELLED, DEFAULT_LEVEL, normalize_level
 from desktop.core.devin.rpc import AcpClient
 from desktop.core.handoff import Handoff
@@ -75,7 +81,9 @@ Locate = Callable[[str | None], DevinBinary | None]
 ClientFactory = Callable[..., AcpClient]
 
 
-def default_client_factory(binary: DevinBinary, *, acp_args: tuple[str, ...] = (), **handlers: Any) -> AcpClient:
+def default_client_factory(
+    binary: DevinBinary, *, acp_args: tuple[str, ...] = (), **handlers: Any
+) -> AcpClient:
     """``devin acp`` over stdio, with the given ``on_*`` handlers."""
     return AcpClient(binary.argv("acp", *acp_args), **handlers)
 
@@ -177,7 +185,9 @@ class DevinEngine:
         self.settings = settings
         self._draft_root = profile_root / "devin-drafts"
         self._locate: Locate = locate if locate is not None else locate_devin
-        self._client_factory: ClientFactory = client_factory if client_factory is not None else default_client_factory
+        self._client_factory: ClientFactory = (
+            client_factory if client_factory is not None else default_client_factory
+        )
         self._open_url = open_url if open_url is not None else webbrowser.open
         self._clock = clock
         self.login_timeout = login_timeout
@@ -302,7 +312,12 @@ class DevinEngine:
             if binary is None:
                 raise DevinNotFoundError()
             route = _Route(self)
-            client = self._client_factory(binary, on_notification=route.notification, on_request=route.request, on_exit=route.exit)
+            client = self._client_factory(
+                binary,
+                on_notification=route.notification,
+                on_request=route.request,
+                on_exit=route.exit,
+            )
             route.client = client
             await client.start()
             try:
@@ -328,7 +343,9 @@ class DevinEngine:
             if self._closing:
                 await client.close()
                 raise DevinProcessError("Devin is shutting down", closed=True)
-            caps = initialized.get("agentCapabilities") if isinstance(initialized, Mapping) else None
+            caps = (
+                initialized.get("agentCapabilities") if isinstance(initialized, Mapping) else None
+            )
             self.can_park = isinstance(caps, Mapping) and caps.get("loadSession") is True
             log.info("devin acp %s started (pid %s)", binary.version, client.pid)
             self._client = client
@@ -352,12 +369,15 @@ class DevinEngine:
     async def release_idle(self) -> None:
         """Release the shared process once no open session is attached to it or about to open."""
         async with self._client_lock:
-            if self._connection_users or any(c.is_open and (not c._parked or c._client is not None)
-                                             for c in self.controllers):
+            if self._connection_users or any(
+                c.is_open and (not c._parked or c._client is not None) for c in self.controllers
+            ):
                 return
             client, self._client = self._client, None
             if client is not None:
-                self._retired.append(client)  # Shutdown can retry cleanup if this task is cancelled.
+                self._retired.append(
+                    client
+                )  # Shutdown can retry cleanup if this task is cancelled.
                 await client.close()
                 self._retired.remove(client)
 
@@ -378,7 +398,9 @@ class DevinEngine:
         if controller is not None and controller._client is client:
             controller._on_notification(method, params)
 
-    async def _route_request(self, client: AcpClient | None, method: str, params: Any, request_id: Any) -> Any:
+    async def _route_request(
+        self, client: AcpClient | None, method: str, params: Any, request_id: Any
+    ) -> Any:
         params = params if isinstance(params, Mapping) else {}
         controller = self._sessions.get(str(params.get("sessionId") or ""))
         if controller is not None and controller._client is client:
@@ -394,7 +416,9 @@ class DevinEngine:
         binary = await self.binary()
         if binary is None:
             raise DevinNotFoundError()
-        options: dict[str, Any] = {"creationflags": CREATE_NO_WINDOW} if sys.platform == "win32" else {}
+        options: dict[str, Any] = (
+            {"creationflags": CREATE_NO_WINDOW} if sys.platform == "win32" else {}
+        )
         process = await self._start_process(
             binary.argv(*arguments),
             stdin=subprocess.DEVNULL,
@@ -406,7 +430,9 @@ class DevinEngine:
             out, _ = await asyncio.wait_for(process.communicate(), timeout)
         except asyncio.TimeoutError:
             await self._reap(process)
-            raise DevinProcessError(f"devin {' '.join(arguments)} did not finish within {timeout:g} s") from None
+            raise DevinProcessError(
+                f"devin {' '.join(arguments)} did not finish within {timeout:g} s"
+            ) from None
         except BaseException:
             # (cancelled, e.g. at shutdown: a process left running keeps its pipes open past the end of the event loop)
             await self._reap(process)
@@ -417,7 +443,9 @@ class DevinEngine:
         if self._closing:
             raise DevinProcessError("Devin is shutting down", closed=True)
         # Windows can launch the child before create_subprocess_exec returns. Cancellation must still acquire it.
-        starting = asyncio.create_task(asyncio.create_subprocess_exec(*argv, env=self._cli_env, **options))
+        starting = asyncio.create_task(
+            asyncio.create_subprocess_exec(*argv, env=self._cli_env, **options)
+        )
         try:
             return await asyncio.shield(starting)
         except asyncio.CancelledError:
@@ -433,10 +461,12 @@ class DevinEngine:
         transport = process._transport
         transport.close()  # Disconnect pipes even if a descendant inherited an output handle.
         await asyncio.wait_for(process.wait(), 5.0)
+
         # Process.wait() may return as soon as returncode is known, before the pipe callbacks have run.
         async def disconnected() -> None:
             while transport._loop is not None:
                 await asyncio.sleep(0.01)
+
         await asyncio.wait_for(disconnected(), 5.0)
 
     # ------------------------------------------------------------------ the account
@@ -454,19 +484,32 @@ class DevinEngine:
             try:
                 code, text = await self._cli("auth", "status")
                 if code != 0:
-                    raise DevinProcessError("Devin CLI could not check authentication", exit_code=code)
+                    raise DevinProcessError(
+                        "Devin CLI could not check authentication", exit_code=code
+                    )
             except DevinError as error:
-                return account_json(binary, self._status, signing_in=self._login is not None, error=friendly_failure(error))
+                return account_json(
+                    binary,
+                    self._status,
+                    signing_in=self._login is not None,
+                    error=friendly_failure(error),
+                )
             status = parse_status(text)
             if status != self._status:
-                self._models = None  # A guest model list must not survive a newly authenticated CLI account.
+                self._models = (
+                    None  # A guest model list must not survive a newly authenticated CLI account.
+                )
             self._status = status
             self._status_at = self._clock()
         return account_json(binary, self._status, signing_in=self._login is not None)
 
     async def ensure_signed_in(self) -> None:
         """Refuse to open a session without credentials: its prompts would only fail, and ``session/new`` would only warn."""
-        recent = self._status is not None and self._status.signed_in and self._clock() - self._status_at < SIGNED_IN_CACHE_SECONDS
+        recent = (
+            self._status is not None
+            and self._status.signed_in
+            and self._clock() - self._status_at < SIGNED_IN_CACHE_SECONDS
+        )
         if not recent:
             await self.account()
         if self._status is None or not self._status.signed_in:
@@ -488,9 +531,15 @@ class DevinEngine:
                 binary = await self.binary()
                 if binary is None:
                     raise DevinNotFoundError()
-                options: dict[str, Any] = {"creationflags": subprocess.CREATE_NEW_CONSOLE} if sys.platform == "win32" else {}
+                options: dict[str, Any] = (
+                    {"creationflags": subprocess.CREATE_NEW_CONSOLE}
+                    if sys.platform == "win32"
+                    else {}
+                )
                 # No redirected standard handles: the native picker must receive real console input.
-                process = await self._start_process(binary.argv("auth", "login"), stdin=None, stdout=None, stderr=None, **options)
+                process = await self._start_process(
+                    binary.argv("auth", "login"), stdin=None, stdout=None, stderr=None, **options
+                )
                 attempt = _Login(process)
                 self._login = attempt
                 self._emit_account(self.cached_account())
@@ -561,7 +610,11 @@ class DevinEngine:
             await self.ensure_signed_in()
             if self._models is None or refresh:
                 async with self._metadata_connection() as client:
-                    created = await client.request("session/new", {"cwd": self._scratch(), "mcpServers": []}, timeout=NEW_SESSION_SECONDS)
+                    created = await client.request(
+                        "session/new",
+                        {"cwd": self._scratch(), "mcpServers": []},
+                        timeout=NEW_SESSION_SECONDS,
+                    )
                     created = created if isinstance(created, Mapping) else {}
                     session_id = str(created.get("sessionId") or "")
                     entries = model_entries(created.get("configOptions"))
@@ -571,16 +624,26 @@ class DevinEngine:
                             try:
                                 after = await client.request(
                                     "session/set_config_option",
-                                    {"sessionId": session_id, "configId": "model", "value": model_id},
+                                    {
+                                        "sessionId": session_id,
+                                        "configId": "model",
+                                        "value": model_id,
+                                    },
                                     timeout=REQUEST_SECONDS,
                                 )
                             except DevinRpcError:
                                 continue
-                            levels[model_id] = thought_levels(after.get("configOptions") if isinstance(after, Mapping) else None)
+                            levels[model_id] = thought_levels(
+                                after.get("configOptions") if isinstance(after, Mapping) else None
+                            )
                     finally:
                         if session_id:
                             with contextlib.suppress(DevinError):
-                                await client.request("session/delete", {"sessionId": session_id}, timeout=REQUEST_SECONDS)
+                                await client.request(
+                                    "session/delete",
+                                    {"sessionId": session_id},
+                                    timeout=REQUEST_SECONDS,
+                                )
                     self._models = build_models(entries, levels, await self._cli_models())
             return [self._with_window(model) for model in self._models]
 
@@ -595,16 +658,30 @@ class DevinEngine:
     def memory_servers(self, controller: DevinController) -> list[dict[str, Any]]:
         """``mcpServers`` of ``session/new`` and ``session/load``: the shared memory's server (ACP's stdio form; the
         environment is a list of name / value pairs). Empty when the memory is off."""
-        command = self.memory.server_for("devin", controller.project, controller.run) if self.memory is not None else None
+        command = (
+            self.memory.server_for("devin", controller.project, controller.run)
+            if self.memory is not None
+            else None
+        )
         commands = [command] if command is not None else []
         connections = getattr(self, "connections", None)
         if connections is not None:
             commands += connections.mcp_commands(controller.project)
-        return [{"name": c.name, "command": c.command, "args": list(c.args), "env": [{"name": k, "value": v} for k, v in c.env.items()]} for c in commands]
+        return [
+            {
+                "name": c.name,
+                "command": c.command,
+                "args": list(c.args),
+                "env": [{"name": k, "value": v} for k, v in c.env.items()],
+            }
+            for c in commands
+        ]
 
     def _with_window(self, model: DevinModel) -> DevinModel:
         window = self._windows.get(model.id)
-        return replace(model, context_window=window) if window and not model.context_window else model
+        return (
+            replace(model, context_window=window) if window and not model.context_window else model
+        )
 
     def model_info(self, model_id: str) -> DevinModel | None:
         model = next((model for model in self._models or () if model.id == model_id), None)
@@ -635,21 +712,31 @@ class DevinEngine:
         else:
             marker.unlink(missing_ok=True)
 
-    async def list_sessions(self, project: str | Path, limit: int | None = SESSION_LIST_LIMIT) -> list[DevinSavedSession]:
+    async def list_sessions(
+        self, project: str | Path, limit: int | None = SESSION_LIST_LIMIT
+    ) -> list[DevinSavedSession]:
         """Saved sessions of ``project`` that have a message, most recently used first ([] when Devin is not available)."""
         folder = normalize_folder(project)
         found: dict[str, DevinSavedSession] = {}
         try:
             async with self._metadata_connection() as client:
                 for variant in cwd_variants(folder):
-                    result = await client.request("session/list", {"cwd": variant}, timeout=REQUEST_SECONDS)
-                    for raw in (result.get("sessions") if isinstance(result, Mapping) else None) or ():
+                    result = await client.request(
+                        "session/list", {"cwd": variant}, timeout=REQUEST_SECONDS
+                    )
+                    for raw in (
+                        result.get("sessions") if isinstance(result, Mapping) else None
+                    ) or ():
                         if not isinstance(raw, Mapping) or not raw.get("sessionId"):
                             continue
                         meta = raw.get("_meta") if isinstance(raw.get("_meta"), Mapping) else {}
                         native = str(raw["sessionId"])
                         used = meta.get("cognition.ai/hasUserMessages")
-                        if used is False or used is not True and self._draft_marker(native).is_file():
+                        if (
+                            used is False
+                            or used is not True
+                            and self._draft_marker(native).is_file()
+                        ):
                             continue  # an old CLI may omit this flag; only suppress IDs we allocated as drafts
                         found.setdefault(native, saved_session(raw))
         except Exception as error:
@@ -660,7 +747,10 @@ class DevinEngine:
         return ordered[:limit] if limit else ordered
 
     def find(self, session_id: str) -> DevinController | None:
-        return next((c for c in self.controllers if c.session_id == session_id and not c._close_requested), None)
+        return next(
+            (c for c in self.controllers if c.session_id == session_id and not c._close_requested),
+            None,
+        )
 
     def open_controllers(self) -> list[DevinController]:
         return [c for c in self.controllers if c.is_open]
@@ -683,7 +773,9 @@ class DevinEngine:
             project=Path(normalize_folder(project)),
             requested_model=str(model or ""),
             reasoning=str(getattr(reasoning, "value", reasoning) or ""),
-            autonomy=normalize_level(autonomy) or normalize_level(self.settings.devin_autonomy) or DEFAULT_LEVEL,
+            autonomy=normalize_level(autonomy)
+            or normalize_level(self.settings.devin_autonomy)
+            or DEFAULT_LEVEL,
             handoff=handoff,
         )
         if transcript is not None:
@@ -701,13 +793,20 @@ class DevinEngine:
         return controller
 
     async def open_saved(
-        self, project: str | Path, session_id: str, *, title: str | None = None, modified: float | None = None
+        self,
+        project: str | Path,
+        session_id: str,
+        *,
+        title: str | None = None,
+        modified: float | None = None,
     ) -> DevinController:
         """Resume a session. ``modified`` (epoch seconds): when it last had a message, kept as its activity time."""
         existing = self.find(session_id)
         if existing is not None:
             return existing
-        leaving = next((c for c in self.controllers if c.session_id == session_id and c._close_requested), None)
+        leaving = next(
+            (c for c in self.controllers if c.session_id == session_id and c._close_requested), None
+        )
         if leaving is not None:
             await leaving.close()
         controller = DevinController(
@@ -738,7 +837,10 @@ class DevinEngine:
         controllers = list(self.controllers)
         if controllers:
             with contextlib.suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(asyncio.gather(*(c.close() for c in controllers), return_exceptions=True), timeout)
+                await asyncio.wait_for(
+                    asyncio.gather(*(c.close() for c in controllers), return_exceptions=True),
+                    timeout,
+                )
         self.controllers.clear()
         self._sessions.clear()
         if self._login is not None:

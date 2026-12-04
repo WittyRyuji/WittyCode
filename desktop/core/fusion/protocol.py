@@ -29,8 +29,15 @@ Receipt = int | list[Any]
 class FusionProtocol:
     """Bind one durable ledger to the authenticated Main session and its user turn."""
 
-    def __init__(self, store: JobStore, driver: Driver, *, owner: str, user_turn: str,
-                 notify: Callable[[dict[str, Any]], None] | None = None) -> None:
+    def __init__(
+        self,
+        store: JobStore,
+        driver: Driver,
+        *,
+        owner: str,
+        user_turn: str,
+        notify: Callable[[dict[str, Any]], None] | None = None,
+    ) -> None:
         """Keep session scope separate from public plan and task identifiers."""
 
         if not owner or not user_turn:
@@ -39,23 +46,29 @@ class FusionProtocol:
         self.owner, self.user_turn = owner, user_turn
         self._notify = notify
 
-    async def plan_init(self, goal: str, constraints: Any = None,
-                        plan_id: str | None = None) -> Receipt:
+    async def plan_init(
+        self, goal: str, constraints: Any = None, plan_id: str | None = None
+    ) -> Receipt:
         """Generate a validated plan or replan inside this same user turn."""
 
-        return await _async(plan_init(self, goal, constraints, plan_id), operation="Plan generation")
+        return await _async(
+            plan_init(self, goal, constraints, plan_id), operation="Plan generation"
+        )
 
     def task_join(self, task_id: str) -> Receipt:
         """Enqueue a single task without authorizing execution."""
 
         return _sync(lambda: task_join(self, task_id), operation="Task enqueue")
 
-    def task_budget(self, task_id: str, is_newrun: int | bool,
-                    last_run_result: Mapping[str, Any] | None = None) -> Receipt:
+    def task_budget(
+        self, task_id: str, is_newrun: int | bool, last_run_result: Mapping[str, Any] | None = None
+    ) -> Receipt:
         """Compute remaining resources without granting permission."""
 
-        return _sync(lambda: task_budget(self, task_id, is_newrun, last_run_result),
-                     operation="Task estimation")
+        return _sync(
+            lambda: task_budget(self, task_id, is_newrun, last_run_result),
+            operation="Task estimation",
+        )
 
     def task_push(self, task_id: str) -> Awaitable[Receipt]:
         """Capture the batch now, even when a transport defers delivery of the awaitable."""
@@ -74,15 +87,20 @@ class FusionProtocol:
     def task_get_result(self, task_id: str, run_turn: int) -> Receipt:
         """Read the immutable result for an exact task turn."""
 
-        return _sync(lambda: task_get_result(self, task_id, run_turn), operation="Formal result read")
+        return _sync(
+            lambda: task_get_result(self, task_id, run_turn), operation="Formal result read"
+        )
 
     async def _deliver(self, ticket: Ticket) -> Receipt:
         """Redeem only the batch captured by the trusted sending side."""
 
-        return await _async(task_push(self, ticket), operation="Task start; reconcile delivery before retrying")
+        return await _async(
+            task_push(self, ticket), operation="Task start; reconcile delivery before retrying"
+        )
 
-    def _notice(self, event: str, plan_id: str, task_id: str | None = None,
-                run_turn: int | None = None) -> None:
+    def _notice(
+        self, event: str, plan_id: str, task_id: str | None = None, run_turn: int | None = None
+    ) -> None:
         """Publish identity fields only at the notification's own object level."""
 
         if self._notify is None:

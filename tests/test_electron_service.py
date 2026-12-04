@@ -45,10 +45,16 @@ def test_frames_round_trip_unicode_with_short_reads_and_clean_eof() -> None:
     assert read_frame(stream) is None
 
 
-@pytest.mark.parametrize("data, error", [
-    (b"\0", EOFError), (b"\0\0\0\3{}", EOFError), (b"\0\0\0\2[]", ValueError),
-    (b"\0\0\0\0", ValueError), ((MAX_FRAME + 1).to_bytes(4, "big"), ValueError),
-])
+@pytest.mark.parametrize(
+    "data, error",
+    [
+        (b"\0", EOFError),
+        (b"\0\0\0\3{}", EOFError),
+        (b"\0\0\0\2[]", ValueError),
+        (b"\0\0\0\0", ValueError),
+        ((MAX_FRAME + 1).to_bytes(4, "big"), ValueError),
+    ],
+)
 def test_invalid_or_truncated_frame_is_rejected(data: bytes, error: type[Exception]) -> None:
     """Reject incomplete, oversized and non-object messages before dispatch."""
 
@@ -97,7 +103,9 @@ def test_stop_can_complete_while_send_is_pending_and_replies_keep_their_ids() ->
         await service.serve(UntilReplies(), dispatch, str)
         output.seek(0)
         assert read_frame(output) == {
-            "kind": "event", "name": "notice", "payload": {"text": "in flight"},
+            "kind": "event",
+            "name": "notice",
+            "payload": {"text": "in flight"},
         }
         assert read_frame(output) == {"kind": "reply", "id": 2, "ok": True, "payload": "stop"}
         assert read_frame(output) == {"kind": "reply", "id": 1, "ok": True, "payload": "send"}

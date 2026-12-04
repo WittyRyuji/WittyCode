@@ -34,14 +34,20 @@ def project(home) -> Path:
     return folder
 
 
-def event(text: str, project: Path, *, internal: bool = False, engine: str = "chatgpt") -> PromptEvent:
+def event(
+    text: str, project: Path, *, internal: bool = False, engine: str = "chatgpt"
+) -> PromptEvent:
     return PromptEvent(engine, project, text, internal=internal)
 
 
-def user_skill(home: Path, name: str = official_skill.NAME, body: str = "The user's own take.") -> Path:
+def user_skill(
+    home: Path, name: str = official_skill.NAME, body: str = "The user's own take."
+) -> Path:
     path = home / ".factory" / "skills" / name / "SKILL.md"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f"---\nname: {name}\ndescription: User's own skill.\n---\n\n{body}\n", encoding="utf-8")
+    path.write_text(
+        f"---\nname: {name}\ndescription: User's own skill.\n---\n\n{body}\n", encoding="utf-8"
+    )
     return path
 
 
@@ -52,9 +58,13 @@ def test_the_bundled_file_is_a_real_skill():
     assert official_skill.FILE.is_file()
     data, body = skills.split_front_matter(official_skill.FILE.read_text(encoding="utf-8"))
     assert data.get("name") == official_skill.NAME and str(data.get("description", "")).strip()
-    assert body.strip() and "1." in body, "the conclusion-first, numbered shape is the skill's whole point"
+    assert body.strip() and "1." in body, (
+        "the conclusion-first, numbered shape is the skill's whole point"
+    )
     assert "JSON" in body, "it tells the model what not to wrap the answer into"
-    assert len(body.split()) < 160, "the body is injected into every message; it stays a short standing rule"
+    assert len(body.split()) < 160, (
+        "the body is injected into every message; it stays a short standing rule"
+    )
 
 
 # ----------------------------------------------------------------------------------------------- the shared hook
@@ -77,20 +87,32 @@ def test_off_means_no_injection_and_missing_file_means_no_context(project, home,
 
 def test_internal_delegation_prompts_get_nothing(project, home):
     hook = official_skill.prompt_hook(lambda: True)
-    internal = event("Your responsibility / deliverable: Coder-xyz.\nDeclared write paths: a.py.", project, internal=True)
+    internal = event(
+        "Your responsibility / deliverable: Coder-xyz.\nDeclared write paths: a.py.",
+        project,
+        internal=True,
+    )
     assert hook(internal) is None
-    assert hook(event("same words, but the user's own message", project, internal=False)) is not None
+    assert (
+        hook(event("same words, but the user's own message", project, internal=False)) is not None
+    )
 
 
 def test_a_message_that_names_the_users_same_named_skill_is_left_to_it(project, home):
     user_skill(home, body="MY OWN NUMBERED-REPLY BODY.")
     found = skills.discover(project, home)
-    assert skills.named_in("/numbered-reply go", found), "the user's skill answers an explicit /name"
+    assert skills.named_in("/numbered-reply go", found), (
+        "the user's skill answers an explicit /name"
+    )
     assert official_skill.prompt_hook(lambda: True)(event("/numbered-reply go", project)) is None
     named = skills.prompt_hook(event("/numbered-reply go", project))
-    assert named is not None and "MY OWN NUMBERED-REPLY BODY." in named.text, "explicit invocation keeps the existing rules"
+    assert named is not None and "MY OWN NUMBERED-REPLY BODY." in named.text, (
+        "explicit invocation keeps the existing rules"
+    )
     plain = official_skill.prompt_hook(lambda: True)(event("no slash here", project))
-    assert plain is not None and "MY OWN NUMBERED-REPLY BODY." not in plain.text, "the bundled body is never the user's file"
+    assert plain is not None and "MY OWN NUMBERED-REPLY BODY." not in plain.text, (
+        "the bundled body is never the user's file"
+    )
 
 
 # ----------------------------------------------------------------------------------------------- the persisted switch
@@ -137,7 +159,9 @@ def test_a_fusion_experts_send_is_marked_internal(tmp_path, home):
         with FakeResponses() as fake:
             fake.script(say("Done."), say("More."))
             engine, controller = await opened(tmp_path, fake)
-            parent = await engine.open_new(controller.project, model="gpt-6.1-sol", reasoning="medium", autonomy="code")
+            parent = await engine.open_new(
+                controller.project, model="gpt-6.1-sol", reasoning="medium", autonomy="code"
+            )
             seen: list[PromptEvent] = []
             engine.hooks.on_prompt(lambda e: seen.append(e) or None)
             controller.send_prompt("an ordinary user turn")

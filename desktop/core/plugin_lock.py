@@ -19,15 +19,17 @@ def lock_file(file: Path, *, busy_message: str = "插件配置正在使用中，
             try:
                 if sys.platform == "win32":
                     import msvcrt
+
                     msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
                 else:
                     import fcntl
+
                     fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except OSError:
                 if time.monotonic() >= deadline:
                     raise PluginError(busy_message)
-                time.sleep(.05)
+                time.sleep(0.05)
         try:
             yield
         finally:

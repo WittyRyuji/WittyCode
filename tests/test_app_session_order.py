@@ -31,7 +31,9 @@ def test_last_activity_decides_default_order_and_old_indices_keep_creation_metad
         await core.call("project.refresh")
         core._emit_sidebar()
         assert listed(events) == ["cg:old", "cg:new", "cg:mid"]
-        assert engine.sessions.rows(str(proj))[0].created_at == old.created_at, "creation time comes from the archive, not activity"
+        assert engine.sessions.rows(str(proj))[0].created_at == old.created_at, (
+            "creation time comes from the archive, not activity"
+        )
         await core.shutdown()
 
     asyncio.run(scenario())
@@ -41,14 +43,20 @@ def test_dragged_order_survives_opening_activity_closing_refresh_and_restart(tmp
     async def scenario():
         core, plan, events, _, _ = await ready_core(tmp_path, projects=False)
         proj, _ = await three_saved(core, events, tmp_path)
-        await core.call("session.reorder", {"projectId": str(proj), "id": "cg:old", "targetId": "cg:new", "after": False})
+        await core.call(
+            "session.reorder",
+            {"projectId": str(proj), "id": "cg:old", "targetId": "cg:new", "after": False},
+        )
         assert listed(events) == ["cg:old", "cg:new", "cg:mid"]
         cid = (await core.call("session.openSaved", {"id": "cg:old", "projectId": str(proj)}))["id"]
         await idle(core, cid)
         await talk(core, plan, cid, "keep my position")
         core._emit_sidebar()
         assert listed(events) == [cid, "cg:new", "cg:mid"]
-        await core.call("session.reorder", {"projectId": str(proj), "id": cid, "targetId": "cg:mid", "after": True})
+        await core.call(
+            "session.reorder",
+            {"projectId": str(proj), "id": cid, "targetId": "cg:mid", "after": True},
+        )
         assert listed(events) == ["cg:new", "cg:mid", cid]
         await core.call("session.close", {"id": cid})
         await core.call("project.refresh")
@@ -63,7 +71,12 @@ def test_dragged_order_survives_opening_activity_closing_refresh_and_restart(tmp
         assert again.project_rows()[0]["sessionIds"] == ["cg:new", "cg:mid", "cg:old"]
         save_conversation(again.chatgpt, proj, "later", "A later conversation", minutes_ago=0)
         await again.call("project.refresh")
-        assert again.project_rows()[0]["sessionIds"] == ["cg:later", "cg:new", "cg:mid", "cg:old"], "new sessions precede the manual order"
+        assert again.project_rows()[0]["sessionIds"] == [
+            "cg:later",
+            "cg:new",
+            "cg:mid",
+            "cg:old",
+        ], "new sessions precede the manual order"
         await again.call("session.archive", {"id": "cg:mid"})
         await again.call("session.unarchive", {"id": "cg:mid"})
         assert again.project_rows()[0]["sessionIds"] == ["cg:later", "cg:new", "cg:mid", "cg:old"]
@@ -81,8 +94,20 @@ def test_drag_refuses_unknown_rows_cross_project_moves_and_invalid_values(tmp_pa
         save_conversation(core.chatgpt, other, "other", "Another project")
         await core.call("project.add", {"path": str(other)})
         await core.call("project.refresh")
-        for change in ({"id": "unknown"}, {"targetId": "cg:other"}, {"after": 1}, {"id": []}, {"projectId": []}):
-            params = {"projectId": str(proj), "id": "cg:old", "targetId": "cg:new", "after": False, **change}
+        for change in (
+            {"id": "unknown"},
+            {"targetId": "cg:other"},
+            {"after": 1},
+            {"id": []},
+            {"projectId": []},
+        ):
+            params = {
+                "projectId": str(proj),
+                "id": "cg:old",
+                "targetId": "cg:new",
+                "after": False,
+                **change,
+            }
             with pytest.raises(AppError):
                 await core.call("session.reorder", params)
         assert core.settings.session_order == []
@@ -104,7 +129,9 @@ def test_rows_do_not_vanish_at_an_activity_based_cutoff(tmp_path):
         old.modified_at = time.time()
         engine.sessions.save(old)
         await core.call("project.refresh")
-        assert core.project_rows()[0]["sessionIds"] == ["cg:row-51", *ids[:-1]], "all rows remain, ordered by activity"
+        assert core.project_rows()[0]["sessionIds"] == ["cg:row-51", *ids[:-1]], (
+            "all rows remain, ordered by activity"
+        )
         await core.shutdown()
 
     asyncio.run(scenario())
@@ -120,7 +147,10 @@ def test_manual_order_and_creation_identity_follow_an_engine_change(tmp_path, pi
         cid = (await core.call("session.openSaved", {"id": "cg:old", "projectId": str(proj)}))["id"]
         await idle(core, cid)
         created = core._by_cid[cid].created_at
-        await core.call("session.reorder", {"projectId": str(proj), "id": cid, "targetId": "cg:new", "after": False})
+        await core.call(
+            "session.reorder",
+            {"projectId": str(proj), "id": cid, "targetId": "cg:new", "after": False},
+        )
         if pinned:
             await core.call("session.pin", {"projectId": str(proj), "id": cid, "pinned": True})
         assert (await ask_to_switch(core, cid))["switched"]
@@ -138,7 +168,9 @@ def test_manual_order_and_creation_identity_follow_an_engine_change(tmp_path, pi
             await core.call("session.close", {"id": cid})
             await core.call("project.refresh")
             assert core.project_rows()[0]["sessionIds"] == [key, "cg:new", "cg:mid"]
-            reopened = (await core.call("session.openSaved", {"id": "cg:old", "projectId": str(proj)}))["id"]
+            reopened = (
+                await core.call("session.openSaved", {"id": "cg:old", "projectId": str(proj)})
+            )["id"]
             assert core.project_rows()[0]["sessionIds"] == [reopened, "cg:new", "cg:mid"]
             assert core._session_meta(core._by_cid[reopened])["pinned"] is True
         await core.shutdown()
@@ -157,12 +189,16 @@ def test_pins_partition_activity_drag_archive_and_restart(tmp_path, monkeypatch)
             core.persist = True
             project = {"projectId": str(proj)}
             for row in ("cg:old", "cg:mid"):
-                assert await core.call("session.pin", {**project, "id": row, "pinned": True}) == {"ok": True}
+                assert await core.call("session.pin", {**project, "id": row, "pinned": True}) == {
+                    "ok": True
+                }
             assert listed(events) == ["cg:mid", "cg:old", "cg:new"]
             assert events.last("sidebar")["pinnedSessionIds"] == ["cg:mid", "cg:old"]
             assert events.last("sidebar")["sessions"]["cg:old"]["pinned"] is True
 
-            await core.call("session.reorder", {**project, "id": "cg:old", "targetId": "cg:mid", "after": False})
+            await core.call(
+                "session.reorder", {**project, "id": "cg:old", "targetId": "cg:mid", "after": False}
+            )
             cid = (await core.call("session.openSaved", {**project, "id": "cg:mid"}))["id"]
             await idle(core, cid)
             await talk(core, plan, cid, "Pinned activity does not reorder the pins")
@@ -173,7 +209,9 @@ def test_pins_partition_activity_drag_archive_and_restart(tmp_path, monkeypatch)
             assert draft not in core.project_rows()[0]["sessionIds"]
             await talk(core, plan, draft, "This becomes a new ordinary row")
             assert core.project_rows()[0]["sessionIds"] == ["cg:old", cid, draft, "cg:new"]
-            await core.call("session.reorder", {**project, "id": "cg:new", "targetId": draft, "after": False})
+            await core.call(
+                "session.reorder", {**project, "id": "cg:new", "targetId": draft, "after": False}
+            )
             assert listed(events) == ["cg:old", cid, "cg:new", draft]
             new_row = core._by_cid[draft].sidebar_key
             await core.call("session.close", {"id": draft})
@@ -191,12 +229,29 @@ def test_pins_partition_activity_drag_archive_and_restart(tmp_path, monkeypatch)
         try:
             await again.call("app.init")
             await again.call("project.refresh")
-            assert again.project_rows()[0]["sessionIds"] == ["cg:mid", "cg:later", "cg:new", new_row]
+            assert again.project_rows()[0]["sessionIds"] == [
+                "cg:mid",
+                "cg:later",
+                "cg:new",
+                new_row,
+            ]
             assert again._archived_json()[0]["id"] == "cg:old"
             await again.call("session.unarchive", {"id": "cg:old"})
-            assert again.project_rows()[0]["sessionIds"] == ["cg:old", "cg:mid", "cg:later", "cg:new", new_row]
+            assert again.project_rows()[0]["sessionIds"] == [
+                "cg:old",
+                "cg:mid",
+                "cg:later",
+                "cg:new",
+                new_row,
+            ]
             await again.call("session.pin", {**project, "id": "cg:old", "pinned": False})
-            assert again.project_rows()[0]["sessionIds"] == ["cg:mid", "cg:old", "cg:later", "cg:new", new_row]
+            assert again.project_rows()[0]["sessionIds"] == [
+                "cg:mid",
+                "cg:old",
+                "cg:later",
+                "cg:new",
+                new_row,
+            ]
             assert again._saved_sessions_json()["cg:old"]["pinned"] is False
         finally:
             await again.shutdown()
@@ -219,9 +274,19 @@ def test_pin_refuses_invalid_project_row_flag_and_cross_partition_drag(tmp_path)
             await idle(core, draft)
             await core.call("session.archive", {"id": "cg:mid"})
             params = {**project, "id": "cg:old", "pinned": True}
-            for change in ({"id": "unknown"}, {"id": draft}, {"id": "cg:mid"}, {"id": "cg:other"},
-                           {"id": []}, {"projectId": str(other)}, {"projectId": "\0"}, {"projectId": []},
-                           {"pinned": 1}, {"pinned": "false"}, {"pinned": None}):
+            for change in (
+                {"id": "unknown"},
+                {"id": draft},
+                {"id": "cg:mid"},
+                {"id": "cg:other"},
+                {"id": []},
+                {"projectId": str(other)},
+                {"projectId": "\0"},
+                {"projectId": []},
+                {"pinned": 1},
+                {"pinned": "false"},
+                {"pinned": None},
+            ):
                 with pytest.raises(AppError):
                     await core.call("session.pin", {**params, **change})
             with pytest.raises(AppError):
@@ -235,10 +300,14 @@ def test_pin_refuses_invalid_project_row_flag_and_cross_partition_drag(tmp_path)
             await core.call("session.pin", params)
             await core.call("session.pin", params)  # idempotent
             assert core.settings.session_pins == {folder_key(proj): ["cg:old"]}
-            assert next(p for p in core.project_rows() if p["id"] == str(other))["sessionIds"] == ["cg:other"]
+            assert next(p for p in core.project_rows() if p["id"] == str(other))["sessionIds"] == [
+                "cg:other"
+            ]
             for source, target in (("cg:old", "cg:new"), ("cg:new", "cg:old"), (draft, "cg:new")):
                 with pytest.raises(AppError):
-                    await core.call("session.reorder", {**project, "id": source, "targetId": target})
+                    await core.call(
+                        "session.reorder", {**project, "id": source, "targetId": target}
+                    )
             assert not core.settings.session_order
         finally:
             await core.shutdown()
@@ -247,6 +316,17 @@ def test_pin_refuses_invalid_project_row_flag_and_cross_partition_drag(tmp_path)
 
 
 def test_order_settings_are_sanitized_and_round_trip():
-    settings = settings_from_dict({"session_order": ["cg:b", "cg:a", "cg:b", 1, "", []], "session_created": {"cg:a": 12, "bad": True, "nan": float("nan"), "inf": float("inf"), "negative": -1}})
+    settings = settings_from_dict(
+        {
+            "session_order": ["cg:b", "cg:a", "cg:b", 1, "", []],
+            "session_created": {
+                "cg:a": 12,
+                "bad": True,
+                "nan": float("nan"),
+                "inf": float("inf"),
+                "negative": -1,
+            },
+        }
+    )
     assert settings.session_order == ["cg:b", "cg:a"] and settings.session_created == {"cg:a": 12.0}
     assert settings_from_dict(settings_to_dict(settings)) == settings

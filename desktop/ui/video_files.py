@@ -25,10 +25,19 @@ from desktop.core.files import INLINE_VIDEO_BYTES, FileProblem, InlineVideoSourc
 _CHUNK_BYTES = 256 * 1024
 _POSTER_SECONDS = 12
 _TYPES = {
-    ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime",
-    ".3gp": "video/3gpp", ".webm": "video/webm", ".mkv": "video/x-matroska",
-    ".avi": "video/x-msvideo", ".wmv": "video/x-ms-wmv", ".mpg": "video/mpeg",
-    ".mpeg": "video/mpeg", ".ogv": "video/ogg", ".ts": "video/mp2t", ".m2ts": "video/mp2t",
+    ".mp4": "video/mp4",
+    ".m4v": "video/mp4",
+    ".mov": "video/quicktime",
+    ".3gp": "video/3gpp",
+    ".webm": "video/webm",
+    ".mkv": "video/x-matroska",
+    ".avi": "video/x-msvideo",
+    ".wmv": "video/x-ms-wmv",
+    ".mpg": "video/mpeg",
+    ".mpeg": "video/mpeg",
+    ".ogv": "video/ogg",
+    ".ts": "video/mp2t",
+    ".m2ts": "video/mp2t",
 }
 
 
@@ -69,12 +78,18 @@ class VideoFiles:
             raise FileProblem("读不了此视频文件。") from error
         try:
             info = os.fstat(file.fileno())
-            if (not stat.S_ISREG(info.st_mode) or not 0 < info.st_size < 2**53
-                    or (inline and info.st_size > INLINE_VIDEO_BYTES)):
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or not 0 < info.st_size < 2**53
+                or (inline and info.st_size > INLINE_VIDEO_BYTES)
+            ):
                 raise FileProblem("这个文件不能作为本地视频预览。")
             key = token_hex(24)
-            timer = (asyncio.get_running_loop().call_later(_POSTER_SECONDS, self._retire, key)
-                     if poster else None)
+            timer = (
+                asyncio.get_running_loop().call_later(_POSTER_SECONDS, self._retire, key)
+                if poster
+                else None
+            )
             with self._lock:
                 self._leases[key] = _Lease(file, info.st_size, mime, timer)
         except BaseException:
@@ -118,8 +133,13 @@ class VideoFiles:
                 lease = self._leases.get(key)
                 return {"size": lease.size, "mime": lease.mime} if lease else None
         start, length = params.get("start"), params.get("length")
-        if (method != "media.read" or type(start) is not int or type(length) is not int
-                or not 0 <= start < 2**53 or not 0 < length <= _CHUNK_BYTES):
+        if (
+            method != "media.read"
+            or type(start) is not int
+            or type(length) is not int
+            or not 0 <= start < 2**53
+            or not 0 < length <= _CHUNK_BYTES
+        ):
             return None
         return await asyncio.to_thread(self._read, key, start, length)
 

@@ -68,7 +68,9 @@ def park_before_the_replace(monkeypatch, parked: threading.Event, release: threa
     monkeypatch.setattr(fs_tools, "_temporary_beside", gated)
 
 
-def watching(registry: ToolRegistry, outcome: list[object], finished: threading.Event) -> ToolRegistry:
+def watching(
+    registry: ToolRegistry, outcome: list[object], finished: threading.Event
+) -> ToolRegistry:
     """A registry whose create_file records what the handler itself saw, cancellation included."""
     real = fs_tools.create_file
     watched = ToolRegistry()
@@ -93,19 +95,25 @@ def watching(registry: ToolRegistry, outcome: list[object], finished: threading.
 # --------------------------------------------------------------------------- the window the audit found
 
 
-def test_a_cancel_while_the_temporary_file_waits_leaves_the_target_alone(project, ctx, registry, monkeypatch, caplog):
+def test_a_cancel_while_the_temporary_file_waits_leaves_the_target_alone(
+    project, ctx, registry, monkeypatch, caplog
+):
     monkeypatch.setattr("desktop.core.harness.tools.THREAD_WAIT_SECONDS", 0.3)
     caplog.set_level(logging.WARNING, logger="desktop.harness.tools")
     target = project / "f.txt"
     target.write_bytes(b"before\n")
-    fs_tools.read_file({"file_path": "f.txt"}, ctx)  # replacing an existing file requires a current read
+    fs_tools.read_file(
+        {"file_path": "f.txt"}, ctx
+    )  # replacing an existing file requires a current read
     parked, release, finished = threading.Event(), threading.Event(), threading.Event()
     park_before_the_replace(monkeypatch, parked, release)
     outcome: list[object] = []
     watched = watching(registry, outcome, finished)
 
     async def scenario() -> str:
-        task = asyncio.ensure_future(watched.run("create_file", {"file_path": "f.txt", "content": "after\n"}, ctx))
+        task = asyncio.ensure_future(
+            watched.run("create_file", {"file_path": "f.txt", "content": "after\n"}, ctx)
+        )
         await until(parked)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -117,29 +125,41 @@ def test_a_cancel_while_the_temporary_file_waits_leaves_the_target_alone(project
 
     at_cancel = asyncio.run(scenario())
     assert at_cancel == "before\n"
-    assert target.read_text(encoding="utf-8") == "before\n", "the released thread replaced the file after the cancel"
+    assert target.read_text(encoding="utf-8") == "before\n", (
+        "the released thread replaced the file after the cancel"
+    )
     assert isinstance(outcome[0], ToolError) and "Stopped by the user" in str(outcome[0])
     assert leftovers(project) == [], "the temporary file was left behind"
-    assert not began(caplog), "nothing had begun to be written, so nothing may be logged as under way"
+    assert not began(caplog), (
+        "nothing had begun to be written, so nothing may be logged as under way"
+    )
 
 
-def test_a_stop_between_two_replace_attempts_leaves_the_target_alone(project, ctx, registry, monkeypatch):
+def test_a_stop_between_two_replace_attempts_leaves_the_target_alone(
+    project, ctx, registry, monkeypatch
+):
     target = project / "f.txt"
     target.write_bytes(b"before\n")
-    fs_tools.read_file({"file_path": "f.txt"}, ctx)  # replacing an existing file requires a current read
+    fs_tools.read_file(
+        {"file_path": "f.txt"}, ctx
+    )  # replacing an existing file requires a current read
     attempts: list[int] = []
     real = os.replace
 
     def locked_once(source, destination):
         attempts.append(1)
         if len(attempts) == 1:
-            raise PermissionError(13, "The process cannot access the file because it is being used by another process")
+            raise PermissionError(
+                13, "The process cannot access the file because it is being used by another process"
+            )
         return real(source, destination)
 
     monkeypatch.setattr(os, "replace", locked_once)
     monkeypatch.setattr(fs_tools, "REPLACE_RETRY_SECONDS", 0.05)
     threading.Timer(0.01, ctx.abort.set).start()
-    result = asyncio.run(registry.run("create_file", {"file_path": "f.txt", "content": "after\n"}, ctx))
+    result = asyncio.run(
+        registry.run("create_file", {"file_path": "f.txt", "content": "after\n"}, ctx)
+    )
     assert result.is_error and "Stopped by the user" in result.output
     assert len(attempts) == 1, "the retry ran although the call had been stopped"
     assert target.read_bytes() == b"before\n"
@@ -150,22 +170,32 @@ def test_a_stop_is_refused_before_the_in_place_fallback(project, ctx, registry, 
     """The fallback for a file that cannot be replaced must be guarded like the replace itself."""
     target = project / "f.txt"
     target.write_bytes(b"before\n")
-    fs_tools.read_file({"file_path": "f.txt"}, ctx)  # replacing an existing file requires a current read
+    fs_tools.read_file(
+        {"file_path": "f.txt"}, ctx
+    )  # replacing an existing file requires a current read
 
     def no_temporary_file_and_stopped(path: Path, data: bytes):
         ctx.abort.set()
         return None
 
     monkeypatch.setattr(fs_tools, "_temporary_beside", no_temporary_file_and_stopped)
-    result = asyncio.run(registry.run("create_file", {"file_path": "f.txt", "content": "after\n"}, ctx))
+    result = asyncio.run(
+        registry.run("create_file", {"file_path": "f.txt", "content": "after\n"}, ctx)
+    )
     assert result.is_error and "Stopped by the user" in result.output
-    assert target.read_bytes() == b"before\n", "the in-place write ran although the call had been stopped"
+    assert target.read_bytes() == b"before\n", (
+        "the in-place write ran although the call had been stopped"
+    )
 
 
-def test_a_stop_during_the_last_replace_attempt_is_refused_before_the_in_place_fallback(project, ctx, registry, monkeypatch):
+def test_a_stop_during_the_last_replace_attempt_is_refused_before_the_in_place_fallback(
+    project, ctx, registry, monkeypatch
+):
     target = project / "f.txt"
     target.write_bytes(b"before\n")
-    fs_tools.read_file({"file_path": "f.txt"}, ctx)  # replacing an existing file requires a current read
+    fs_tools.read_file(
+        {"file_path": "f.txt"}, ctx
+    )  # replacing an existing file requires a current read
     attempts: list[int] = []
 
     def locked(source, destination):
@@ -176,14 +206,18 @@ def test_a_stop_during_the_last_replace_attempt_is_refused_before_the_in_place_f
 
     monkeypatch.setattr(os, "replace", locked)
     monkeypatch.setattr(fs_tools, "REPLACE_RETRY_SECONDS", 0.01)
-    result = asyncio.run(registry.run("create_file", {"file_path": "f.txt", "content": "after\n"}, ctx))
+    result = asyncio.run(
+        registry.run("create_file", {"file_path": "f.txt", "content": "after\n"}, ctx)
+    )
     assert len(attempts) == fs_tools.REPLACE_ATTEMPTS
     assert result.is_error and "Stopped by the user" in result.output
     assert target.read_bytes() == b"before\n"
     assert leftovers(project) == []
 
 
-def test_a_call_that_was_already_stopped_writes_no_temporary_file(project, ctx, registry, monkeypatch):
+def test_a_call_that_was_already_stopped_writes_no_temporary_file(
+    project, ctx, registry, monkeypatch
+):
     seen: list[str] = []
     real = fs_tools._temporary_beside
 
@@ -199,11 +233,15 @@ def test_a_call_that_was_already_stopped_writes_no_temporary_file(project, ctx, 
     assert not (project / "new.txt").exists()
 
 
-def test_a_call_stopped_after_planning_writes_no_temporary_file(project, ctx, registry, monkeypatch):
+def test_a_call_stopped_after_planning_writes_no_temporary_file(
+    project, ctx, registry, monkeypatch
+):
     """``create_file`` checks before it makes folders; an edit reaches the write with only the check at its top."""
     target = project / "f.txt"
     target.write_bytes(b"before\n")
-    fs_tools.read_file({"file_path": "f.txt"}, ctx)  # replacing an existing file requires a current read
+    fs_tools.read_file(
+        {"file_path": "f.txt"}, ctx
+    )  # replacing an existing file requires a current read
     seen: list[str] = []
     real_temporary, real_plan = fs_tools._temporary_beside, fs_tools._plan_edit
 
@@ -218,7 +256,11 @@ def test_a_call_stopped_after_planning_writes_no_temporary_file(project, ctx, re
 
     monkeypatch.setattr(fs_tools, "_temporary_beside", spy)
     monkeypatch.setattr(fs_tools, "_plan_edit", planned_then_stopped)
-    result = asyncio.run(registry.run("edit_file", {"file_path": "f.txt", "old_str": "before", "new_str": "after"}, ctx))
+    result = asyncio.run(
+        registry.run(
+            "edit_file", {"file_path": "f.txt", "old_str": "before", "new_str": "after"}, ctx
+        )
+    )
     assert result.is_error and "Stopped by the user" in result.output
     assert seen == [], "a stopped call still wrote a temporary file"
     assert target.read_bytes() == b"before\n"
@@ -227,12 +269,16 @@ def test_a_call_stopped_after_planning_writes_no_temporary_file(project, ctx, re
 # --------------------------------------------------------------------------- an honest answer for a write under way
 
 
-def test_a_cancel_that_arrives_during_the_commit_does_not_claim_that_nothing_was_written(project, ctx, registry, monkeypatch, caplog):
+def test_a_cancel_that_arrives_during_the_commit_does_not_claim_that_nothing_was_written(
+    project, ctx, registry, monkeypatch, caplog
+):
     monkeypatch.setattr("desktop.core.harness.tools.THREAD_WAIT_SECONDS", 0.3)
     caplog.set_level(logging.WARNING, logger="desktop.harness.tools")
     target = project / "f.txt"
     target.write_bytes(b"before\n")
-    fs_tools.read_file({"file_path": "f.txt"}, ctx)  # replacing an existing file requires a current read
+    fs_tools.read_file(
+        {"file_path": "f.txt"}, ctx
+    )  # replacing an existing file requires a current read
     inside, release, finished = threading.Event(), threading.Event(), threading.Event()
     real = os.replace
 
@@ -246,7 +292,9 @@ def test_a_cancel_that_arrives_during_the_commit_does_not_claim_that_nothing_was
     watched = watching(registry, outcome, finished)
 
     async def scenario() -> None:
-        task = asyncio.ensure_future(watched.run("create_file", {"file_path": "f.txt", "content": "after\n"}, ctx))
+        task = asyncio.ensure_future(
+            watched.run("create_file", {"file_path": "f.txt", "content": "after\n"}, ctx)
+        )
         await until(inside)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -293,13 +341,17 @@ def test_a_failed_write_lets_a_later_attempt_commit():
     assert guard.written
 
 
-def test_a_stopped_call_does_not_stop_the_writes_of_a_later_turn(project, ctx, registry, monkeypatch):
+def test_a_stopped_call_does_not_stop_the_writes_of_a_later_turn(
+    project, ctx, registry, monkeypatch
+):
     """The controller keeps one context for the session and gives each turn a new ``abort``. A cancelled call must not
     leave anything behind on it that refuses the writes of every later call."""
     monkeypatch.setattr("desktop.core.harness.tools.THREAD_WAIT_SECONDS", 0.3)
     target = project / "f.txt"
     target.write_bytes(b"before\n")
-    fs_tools.read_file({"file_path": "f.txt"}, ctx)  # replacing an existing file requires a current read
+    fs_tools.read_file(
+        {"file_path": "f.txt"}, ctx
+    )  # replacing an existing file requires a current read
     parked, release, finished = threading.Event(), threading.Event(), threading.Event()
     real = fs_tools._temporary_beside
 
@@ -315,7 +367,9 @@ def test_a_stopped_call_does_not_stop_the_writes_of_a_later_turn(project, ctx, r
     watched = watching(registry, outcome, finished)
 
     async def stopped_turn() -> None:
-        task = asyncio.ensure_future(watched.run("create_file", {"file_path": "f.txt", "content": "after\n"}, ctx))
+        task = asyncio.ensure_future(
+            watched.run("create_file", {"file_path": "f.txt", "content": "after\n"}, ctx)
+        )
         await until(parked)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -326,7 +380,9 @@ def test_a_stopped_call_does_not_stop_the_writes_of_a_later_turn(project, ctx, r
     asyncio.run(stopped_turn())
     assert target.read_bytes() == b"before\n"
     ctx.abort = threading.Event()  # what the controller does for the next turn
-    result = asyncio.run(registry.run("create_file", {"file_path": "g.txt", "content": "next\n"}, ctx))
+    result = asyncio.run(
+        registry.run("create_file", {"file_path": "g.txt", "content": "next\n"}, ctx)
+    )
     assert not result.is_error, result.output
     assert (project / "g.txt").read_text(encoding="utf-8") == "next\n"
 
@@ -343,18 +399,26 @@ def test_every_call_gets_its_own_guard(project, registry, monkeypatch):
 
     watched = ToolRegistry()
     watched.register(fs_tools.CREATE_FILE, handler, ui_input=lambda args: {})
-    assert not asyncio.run(watched.run("create_file", {"file_path": "one.txt", "content": "1"}, ctx)).is_error
-    assert not asyncio.run(watched.run("create_file", {"file_path": "two.txt", "content": "2"}, ctx)).is_error
+    assert not asyncio.run(
+        watched.run("create_file", {"file_path": "one.txt", "content": "1"}, ctx)
+    ).is_error
+    assert not asyncio.run(
+        watched.run("create_file", {"file_path": "two.txt", "content": "2"}, ctx)
+    ).is_error
     assert len(guards) == 2 and guards[0] is not guards[1]
     assert guards[0] is not ctx.writes
     assert (project / "one.txt").read_text(encoding="utf-8") == "1"
     assert (project / "two.txt").read_text(encoding="utf-8") == "2"
 
 
-def test_an_ordinary_write_still_goes_through_a_temporary_file_and_a_replace(project, ctx, registry, monkeypatch):
+def test_an_ordinary_write_still_goes_through_a_temporary_file_and_a_replace(
+    project, ctx, registry, monkeypatch
+):
     target = project / "f.txt"
     target.write_bytes(b"before\n")
-    fs_tools.read_file({"file_path": "f.txt"}, ctx)  # replacing an existing file requires a current read
+    fs_tools.read_file(
+        {"file_path": "f.txt"}, ctx
+    )  # replacing an existing file requires a current read
     seen: list[bytes] = []
     real = os.replace
 
@@ -363,7 +427,9 @@ def test_an_ordinary_write_still_goes_through_a_temporary_file_and_a_replace(pro
         return real(source, destination)
 
     monkeypatch.setattr(os, "replace", spy)
-    result = asyncio.run(registry.run("create_file", {"file_path": "f.txt", "content": "after\n"}, ctx))
+    result = asyncio.run(
+        registry.run("create_file", {"file_path": "f.txt", "content": "after\n"}, ctx)
+    )
     assert not result.is_error, result.output
     assert seen == [b"after\n"]
     assert target.read_bytes() == b"after\n"

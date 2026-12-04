@@ -41,7 +41,13 @@ USAGE_NAME = "usage.json"
 USAGE_FORMAT = "wittycode-session-usage/1"
 CATEGORIES = ("history", "dump")
 """The categories this ledger accounts for; ``index`` is measured live, ``cache`` is not the archive's."""
-INDEX_FILES = (io.INDEX_NAME, io.INDEX_NAME + "-wal", io.INDEX_NAME + "-shm", io.INDEX_NAME + "-journal", USAGE_NAME)
+INDEX_FILES = (
+    io.INDEX_NAME,
+    io.INDEX_NAME + "-wal",
+    io.INDEX_NAME + "-shm",
+    io.INDEX_NAME + "-journal",
+    USAGE_NAME,
+)
 BOOKKEEPING = frozenset(INDEX_FILES)
 """Top-level names that are never unmetered content: the rebuildable index and this ledger."""
 
@@ -118,7 +124,12 @@ class MeterTxn:
         A corrupt ledger is unusable evidence: the check refuses ``usage_unknown`` even with
         no gate, so no write proceeds unaccounted and the broken file is left for the user."""
         if self._broken:
-            return {"allowed": False, "reason": "usage_unknown", "overAlert": False, "reclaimable": []}
+            return {
+                "allowed": False,
+                "reason": "usage_unknown",
+                "overAlert": False,
+                "reclaimable": [],
+            }
         gate = self._meter._gate
         if gate is None:
             return {"allowed": True, "reason": "ungated", "overAlert": False, "reclaimable": []}
@@ -135,6 +146,7 @@ class MeterTxn:
         verdict = self._verdict(category, incoming)
         if not verdict.get("allowed") and verdict.get("reclaimable"):
             from desktop.core import storage_reclaim
+
             verdict = storage_reclaim.reclaim(self, category, incoming, verdict)
         if not verdict.get("allowed"):
             raise QuotaExceeded(verdict)
@@ -145,8 +157,12 @@ class MeterTxn:
         if nbytes is None:
             self.drop(relpath)
             return
-        if (category not in CATEGORIES or not isinstance(nbytes, int)
-                or isinstance(nbytes, bool) or nbytes < 0):
+        if (
+            category not in CATEGORIES
+            or not isinstance(nbytes, int)
+            or isinstance(nbytes, bool)
+            or nbytes < 0
+        ):
             raise ValueError(f"Illegal meter record: {relpath!r} {category!r} {nbytes!r}")
         self._files[relpath] = {"cat": category, "bytes": nbytes}
         self._dirty = True
@@ -185,8 +201,13 @@ class ArchiveMeter:
     the application's other categories. It is consulted inside the writer transaction, so it should
     read live configuration rather than a snapshot. ``None`` meters without limiting."""
 
-    def __init__(self, root: Path | str, gate: Callable[[str, int, Mapping[str, int]], dict] | None = None,
-                 *, clock: Callable[[], float] = time.time) -> None:
+    def __init__(
+        self,
+        root: Path | str,
+        gate: Callable[[str, int, Mapping[str, int]], dict] | None = None,
+        *,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
         self._root = Path(root)
         self._gate = gate
         self._clock = clock
@@ -207,7 +228,7 @@ class ArchiveMeter:
             "boundary": {
                 "created": self._clock(),
                 "note": "usage covers bytes written through this meter from this point on; "
-                        "anything older or foreign stays unmetered and is never scanned",
+                "anything older or foreign stays unmetered and is never scanned",
             },
             "files": {},
         }
@@ -221,19 +242,29 @@ class ArchiveMeter:
         except (OSError, ValueError):
             return None
         files = data.get("files") if isinstance(data, dict) else None
-        if (not isinstance(data, dict) or data.get("format") != USAGE_FORMAT
-                or not isinstance(data.get("boundary"), dict) or not isinstance(files, dict)):
+        if (
+            not isinstance(data, dict)
+            or data.get("format") != USAGE_FORMAT
+            or not isinstance(data.get("boundary"), dict)
+            or not isinstance(files, dict)
+        ):
             return None
         for rel, entry in files.items():
-            if (not isinstance(rel, str) or not isinstance(entry, dict)
-                    or entry.get("cat") not in CATEGORIES
-                    or not isinstance(entry.get("bytes"), int) or isinstance(entry.get("bytes"), bool)
-                    or entry["bytes"] < 0):
+            if (
+                not isinstance(rel, str)
+                or not isinstance(entry, dict)
+                or entry.get("cat") not in CATEGORIES
+                or not isinstance(entry.get("bytes"), int)
+                or isinstance(entry.get("bytes"), bool)
+                or entry["bytes"] < 0
+            ):
                 return None
         return data
 
     def _write_ledger(self, ledger: dict) -> None:
-        io.atomic_write_text(self.ledger_path, json.dumps(ledger, ensure_ascii=False, indent=2) + "\n")
+        io.atomic_write_text(
+            self.ledger_path, json.dumps(ledger, ensure_ascii=False, indent=2) + "\n"
+        )
 
     # ---- figures -----------------------------------------------------------
 
@@ -286,8 +317,9 @@ class ArchiveMeter:
         ``MeterTxn.check`` inside the transaction stays authoritative; this one can only race.
         A corrupt ledger refuses here too: it is unusable evidence, never silently zero."""
         if self._read_ledger() is None and self.ledger_path.exists():
-            raise QuotaExceeded({"allowed": False, "reason": "usage_unknown",
-                                 "overAlert": False, "reclaimable": []})
+            raise QuotaExceeded(
+                {"allowed": False, "reason": "usage_unknown", "overAlert": False, "reclaimable": []}
+            )
         if self._gate is None:
             return {"allowed": True, "reason": "ungated", "overAlert": False, "reclaimable": []}
         verdict = self._gate(category, incoming, self.usage())

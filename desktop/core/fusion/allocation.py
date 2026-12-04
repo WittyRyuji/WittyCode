@@ -6,11 +6,11 @@ with :func:`dispatch.tier`, so a stored or re-submitted allocation can never dis
 its inputs — re-scoring or renaming is refused at freeze time and a tampered record at load
 time. Pure helpers: no I/O and no knowledge of the registry or the models themselves.
 """
+
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from decimal import Decimal
-from fractions import Fraction
 from typing import Any
 
 from desktop.core.fusion.dispatch import check_index, check_score, tier
@@ -20,7 +20,9 @@ SEATS = ("L1", "L2", "L3")
 SEAT_ROLE = {"L1": "main", "L2": "worker", "L3": "light"}
 """Which policy reasoning level a seat uses."""
 _ROLES = ("worker", "light")
-_ITEM_KEYS = frozenset(("id", "workstream", "role", "score", "reason", "paths", "deps", "acceptance"))
+_ITEM_KEYS = frozenset(
+    ("id", "workstream", "role", "score", "reason", "paths", "deps", "acceptance")
+)
 _MAX_ID = 64
 _MAX_DEPS = 16
 _MAX_PATHS = 128
@@ -32,7 +34,12 @@ def key(workstream: str, role: str) -> tuple[str, str]:
 
 
 def _text(value: Any, field_name: str, limit: int, *, required: bool = True) -> str:
-    if not isinstance(value, str) or (required and not value.strip()) or len(value) > limit or any(ord(c) < 32 for c in value):
+    if (
+        not isinstance(value, str)
+        or (required and not value.strip())
+        or len(value) > limit
+        or any(ord(c) < 32 for c in value)
+    ):
         raise ValueError(f"A work item needs a valid {field_name}.")
     return value.strip()
 
@@ -40,8 +47,14 @@ def _text(value: Any, field_name: str, limit: int, *, required: bool = True) -> 
 def _paths(value: Any) -> tuple[str, ...]:
     if value is None:
         return ()
-    if not isinstance(value, (list, tuple)) or len(value) > _MAX_PATHS or any(
-            not isinstance(path, str) or not path.strip() or any(c in path for c in "*?\0") for path in value):
+    if (
+        not isinstance(value, (list, tuple))
+        or len(value) > _MAX_PATHS
+        or any(
+            not isinstance(path, str) or not path.strip() or any(c in path for c in "*?\0")
+            for path in value
+        )
+    ):
         raise ValueError("A work item's paths must be a list of concrete project-relative paths.")
     return tuple(dict.fromkeys(path.strip().replace("\\", "/") for path in value))
 
@@ -49,8 +62,11 @@ def _paths(value: Any) -> tuple[str, ...]:
 def _deps(value: Any) -> tuple[str, ...]:
     if value is None:
         return ()
-    if not isinstance(value, (list, tuple)) or len(value) > _MAX_DEPS or any(
-            not isinstance(dep, str) or not dep.strip() or len(dep) > _MAX_ID for dep in value):
+    if (
+        not isinstance(value, (list, tuple))
+        or len(value) > _MAX_DEPS
+        or any(not isinstance(dep, str) or not dep.strip() or len(dep) > _MAX_ID for dep in value)
+    ):
         raise ValueError("A work item's deps must be a short list of other item ids.")
     return tuple(dep.strip() for dep in value)
 
@@ -104,7 +120,9 @@ def seal(raw: Mapping[str, Any], N: object, *, from_route: bool = False) -> dict
         "reason": checked(_text, raw.get("reason"), "reason", 4000),
         "paths": checked(_paths, raw.get("paths")),
         "deps": checked(_deps, raw.get("deps")),
-        "acceptance": checked(_text, raw.get("acceptance", ""), "acceptance", 50_000, required=False),
+        "acceptance": checked(
+            _text, raw.get("acceptance", ""), "acceptance", 50_000, required=False
+        ),
     }
     if index is not None and score is not None:
         record["seat"] = tier(index, check_score(record["score"]))
@@ -128,11 +146,15 @@ def same(frozen: Mapping[str, Any], candidate: Mapping[str, Any]) -> bool:
     if not isinstance(candidate, Mapping):
         return False
     try:
-        other = seal({name: candidate[name] for name in _ITEM_KEYS if name in candidate}, frozen["N"])
+        other = seal(
+            {name: candidate[name] for name in _ITEM_KEYS if name in candidate}, frozen["N"]
+        )
     except ValueError:
         return False
     fields = _ITEM_KEYS - {"score"}
-    return all(frozen.get(field) == other[field] for field in fields) and _score_of(frozen) == _score_of(other)
+    return all(frozen.get(field) == other[field] for field in fields) and _score_of(
+        frozen
+    ) == _score_of(other)
 
 
 def reestimate(frozen: Mapping[str, Any], candidate: Mapping[str, Any]) -> bool:
@@ -148,7 +170,10 @@ def covers(record: Mapping[str, Any], given: Sequence[str]) -> bool:
     frozen = record.get("paths") or ()
     if not given or not frozen:
         return False
-    return all(any(given_path == path or given_path.startswith(path + "/") for path in frozen) for given_path in given)
+    return all(
+        any(given_path == path or given_path.startswith(path + "/") for path in frozen)
+        for given_path in given
+    )
 
 
 def check_deps(records: Sequence[Mapping[str, Any]]) -> str:

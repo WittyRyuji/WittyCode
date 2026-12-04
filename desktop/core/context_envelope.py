@@ -16,7 +16,9 @@ CLOSE = "</wittycode-context>"
 # (an unclosed block runs to the end: a title or preview may have been cut in the middle of it)
 _BLOCK = re.compile(r"\n*" + re.escape(OPEN) + r".*?(?:" + re.escape(CLOSE) + r"|\Z)", re.DOTALL)
 # The first version put the note in front of the message, with no tags; conversations made then are read the same way.
-_LEGACY = re.compile(r"\A\[Shared memory of the user's coding agents is available:.*?\n\n", re.DOTALL)
+_LEGACY = re.compile(
+    r"\A\[Shared memory of the user's coding agents is available:.*?\n\n", re.DOTALL
+)
 
 
 def wrap(*parts: str) -> str:

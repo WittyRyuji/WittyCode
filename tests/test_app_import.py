@@ -45,10 +45,15 @@ class QuietEngine:
 
 def core_with(tmp_path: Path, source: FakeSource):
     memory = MemoryLaunch(tmp_path / "memory", python=sys.executable)
-    core, factory, events, platform, _ = make_core(tmp_path, projects=False, chatgpt_engine=QuietEngine(tmp_path / "chatgpt"), memory=memory)
+    core, factory, events, platform, _ = make_core(
+        tmp_path, projects=False, chatgpt_engine=QuietEngine(tmp_path / "chatgpt"), memory=memory
+    )
     made = ImportBridge(
-        MemoryStore(tmp_path / "memory"), core.chatgpt.sessions, make_sources=lambda: [source],
-        row=lambda native: "cg:" + native, defaults=lambda: {"model": "chatgpt:gpt-6.1-sol", "reasoning": "", "autonomy": "code"},
+        MemoryStore(tmp_path / "memory"),
+        core.chatgpt.sessions,
+        make_sources=lambda: [source],
+        row=lambda native: "cg:" + native,
+        defaults=lambda: {"model": "chatgpt:gpt-6.1-sol", "reasoning": "", "autonomy": "code"},
     )
     core.imports = made
     return core, events, made
@@ -56,7 +61,9 @@ def core_with(tmp_path: Path, source: FakeSource):
 
 def test_the_wizard_is_created_with_the_shared_memory(tmp_path):
     memory = MemoryLaunch(tmp_path / "memory", python=sys.executable)
-    core, _, _, _, _ = make_core(tmp_path, memory=memory, chatgpt_engine=QuietEngine(tmp_path / "chatgpt"))
+    core, _, _, _, _ = make_core(
+        tmp_path, memory=memory, chatgpt_engine=QuietEngine(tmp_path / "chatgpt")
+    )
     assert isinstance(core.imports, ImportBridge)
     core, _, _, _, _ = make_core(tmp_path, chatgpt_engine=QuietEngine(tmp_path / "chatgpt"))
     assert core.imports is None, "no shared memory, no notes to import"
@@ -78,8 +85,14 @@ def test_the_wizard_reads_the_preview_through_the_core(tmp_path):
         project.mkdir()
         info = conversation("claude:n1", project)
         source = FakeSource(
-            "claude", sessions=[info],
-            messages={info.key: [Message("user", "你好"), Message("assistant", "你好，有什么可以帮你的？")]},
+            "claude",
+            sessions=[info],
+            messages={
+                info.key: [
+                    Message("user", "你好"),
+                    Message("assistant", "你好，有什么可以帮你的？"),
+                ]
+            },
         )
         core, _, _ = core_with(tmp_path, source)
         sources = await core.call("import.scan")
@@ -97,19 +110,38 @@ def test_a_confirmed_conversation_is_added_to_its_project_and_the_sidebar_reload
         project.mkdir()
         info = conversation("claude:n1", project)
         source = FakeSource(
-            "claude", sessions=[info],
-            messages={info.key: [Message("user", "你好"), Message("assistant", "你好，有什么可以帮你的？")]},
+            "claude",
+            sessions=[info],
+            messages={
+                info.key: [
+                    Message("user", "你好"),
+                    Message("assistant", "你好，有什么可以帮你的？"),
+                ]
+            },
         )
         core, events, _ = core_with(tmp_path, source)
         result = await core.call("import.commit", {"memories": [], "sessions": ["claude:n1"]})
         assert result["sessions"][0]["id"] == saved_id("claude:n1")
         assert [item["title"] for item in result["sessions"]] == ["修缓存"]
-        assert str(project) in core.settings.projects, "the conversation's project is in the sidebar now"
+        assert str(project) in core.settings.projects, (
+            "the conversation's project is in the sidebar now"
+        )
         assert events.of("settings"), "the page hears about the new project"
         assert core.chatgpt.sessions.load(saved_id("claude:n1")) is not None
-        await until(lambda: any("cg:" + saved_id("claude:n1") in (payload.get("sessions") or {}) for payload in events.of("sidebar")), timeout=3)
-        assert any("cg:" + saved_id("claude:n1") in (payload.get("sessions") or {}) for payload in events.of("sidebar")), "the row is in the sidebar"
-        assert result["latest"] == 0 and result["unseen"] == 0, "the memory state comes back with it"
+        await until(
+            lambda: any(
+                "cg:" + saved_id("claude:n1") in (payload.get("sessions") or {})
+                for payload in events.of("sidebar")
+            ),
+            timeout=3,
+        )
+        assert any(
+            "cg:" + saved_id("claude:n1") in (payload.get("sessions") or {})
+            for payload in events.of("sidebar")
+        ), "the row is in the sidebar"
+        assert result["latest"] == 0 and result["unseen"] == 0, (
+            "the memory state comes back with it"
+        )
         await core.shutdown()
 
     run(scenario())
@@ -120,7 +152,12 @@ def test_undo_of_an_import_returns_the_memory_state(tmp_path):
         source = FakeSource("claude", memories=[])
         core, _, _ = core_with(tmp_path, source)
         result = await core.call("import.undo", {"ids": []})
-        assert result["forgotten"] == 0 and "latest" in result and "unseen" in result and "pending" in result
+        assert (
+            result["forgotten"] == 0
+            and "latest" in result
+            and "unseen" in result
+            and "pending" in result
+        )
         await core.shutdown()
 
     run(scenario())

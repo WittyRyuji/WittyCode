@@ -46,7 +46,9 @@ def fail(_entry) -> None:
     raise OSError("compat save failed")
 
 
-def test_a_failed_checkpoint_restores_the_old_latest_and_locations(archive: SessionArchive, root: Path):
+def test_a_failed_checkpoint_restores_the_old_latest_and_locations(
+    archive: SessionArchive, root: Path
+):
     instance = bind(archive)
     e1 = archive.append_event(instance, {"type": "user", "text": "x"})
     prepared = _staged(archive, instance, [e1], [e1["id"]])
@@ -87,8 +89,11 @@ def test_a_failed_checkpoint_keeps_earlier_generations_and_live_rows(archive: Se
     e2 = archive.append_event(instance, {"type": "assistant", "text": "newer"})
 
     with pytest.raises(RuntimeError, match="save blew up"):
-        archive.publish(_staged(archive, instance, [e1, e2], [e2["id"]]), {"text": "gen-2"},
-                        checkpoint=lambda _entry: (_ for _ in ()).throw(RuntimeError("save blew up")))
+        archive.publish(
+            _staged(archive, instance, [e1, e2], [e2["id"]]),
+            {"text": "gen-2"},
+            checkpoint=lambda _entry: (_ for _ in ()).throw(RuntimeError("save blew up")),
+        )
 
     assert archive.latest() == (1, None)
     assert archive.read_generation(1)["header"]["generation"] == 1
@@ -107,8 +112,9 @@ def test_a_failed_checkpoint_with_meter_returns_the_commit_bytes(root: Path):
     before = meter.usage()
 
     with pytest.raises(OSError, match="compat save failed"):
-        archive.publish(_staged(archive, instance, [e1], [e1["id"]]), {"text": "summary"},
-                        checkpoint=fail)
+        archive.publish(
+            _staged(archive, instance, [e1], [e1["id"]]), {"text": "summary"}, checkpoint=fail
+        )
 
     after = meter.usage()
     assert archive.latest() == (None, None)
@@ -120,13 +126,24 @@ def test_a_failed_checkpoint_with_meter_returns_the_commit_bytes(root: Path):
 def test_binding_publish_passes_the_checkpoint_through(archive: SessionArchive, root: Path):
     binding = ArchiveBinding(archive, "native-1")
     binding.ensure_instance("gpt", "native-1", "conn-a")
-    items = [{"type": "user", "text": "a"}, {"type": "assistant", "text": "b"},
-             {"type": "user", "text": "c"}]
+    items = [
+        {"type": "user", "text": "a"},
+        {"type": "assistant", "text": "b"},
+        {"type": "user", "text": "c"},
+    ]
     binding.sync(items, [])
     history = [{"kind": "summary", "text": "digest"}, *items]
     pending = binding.prepare(history, 0, 1)
-    entry = {"upto": 2, "summary": "digest", "kept": "", "at": 0.0, "before": 9, "after": 3,
-             "model": "synthetic", "mechanical": False}
+    entry = {
+        "upto": 2,
+        "summary": "digest",
+        "kept": "",
+        "at": 0.0,
+        "before": 9,
+        "after": 3,
+        "model": "synthetic",
+        "mechanical": False,
+    }
 
     with pytest.raises(OSError, match="compat save failed"):
         binding.publish(pending, entry, checkpoint=fail)
@@ -153,7 +170,7 @@ def test_process_loss_at_repack_commit_replays_only_this_instance(root, archive,
 
     # Oversized *numbered* source and complete, equal-count index. Neither row count
     # nor the disappearance of events.jsonl can detect a crash after the file swap.
-    script = '''
+    script = """
 import os, sys
 from contextlib import contextmanager
 from pathlib import Path
@@ -172,10 +189,16 @@ def interrupted(index):
         os._exit(73)
 a.io.Index.write = interrupted
 a.SessionArchive.open(root, sid)
-'''
-    result = subprocess.run([sys.executable, "-c", script, str(root), archive.sid, instance.iid, side],
-                            cwd=Path(__file__).resolve().parents[1], timeout=30)
-    assert result.returncode == 73 and (directory / archive_mod.REPACK / archive_mod.REPACK_DONE).is_file()
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script, str(root), archive.sid, instance.iid, side],
+        cwd=Path(__file__).resolve().parents[1],
+        timeout=30,
+    )
+    assert (
+        result.returncode == 73
+        and (directory / archive_mod.REPACK / archive_mod.REPACK_DONE).is_file()
+    )
     assert other.locate(peer_event["id"])["pos"] == 1
     assert other.append_event(peer, {"text": "still writable"})["seq"] == 2
     assert archive.locate(events[-1]["id"])["file"].endswith("0001.jsonl") == (side == "before")
@@ -183,8 +206,10 @@ a.SessionArchive.open(root, sid)
         binding.sync(items + [{"text": "wait for recovery"}], [])
 
     monkeypatch.setattr(archive_mod, "VOLUME_HARD", 700)
+
     def no_rebuild(*_args):
         pytest.fail("recovery must not scan sibling manifests")
+
     monkeypatch.setattr(archive_mod, "_manifest_names", no_rebuild)
     recovered = SessionArchive.open(root, archive.sid)
     assert not (directory / archive_mod.REPACK).exists()
@@ -192,7 +217,8 @@ a.SessionArchive.open(root, sid)
     assert recovered.read_generation(1)["records"] == events
     assert recovered.locate(owned) == dump_location
     rows = archive_mod.io.Index(root / archive_mod.INDEX_NAME).query(
-        "SELECT * FROM events WHERE sid = ? ORDER BY seq", (archive.sid,))
+        "SELECT * FROM events WHERE sid = ? ORDER BY seq", (archive.sid,)
+    )
     assert len(rows) == len(events) and len({row["file"] for row in rows}) > 1
     for row, event in zip(rows, events, strict=True):
         assert row["record_id"] == event["id"] and row["item_index"] == event["index"]
@@ -200,8 +226,13 @@ a.SessionArchive.open(root, sid)
             stream.seek(row["byte_offset"])
             assert json.loads(stream.read(row["byte_length"])) == event
         if event["id"] != owned:
-            assert recovered.locate(event["id"]) == {"generation": None, "backend": instance.backend,
-                "iid": instance.iid, "file": row["file"], "pos": event["seq"]}
+            assert recovered.locate(event["id"]) == {
+                "generation": None,
+                "backend": instance.backend,
+                "iid": instance.iid,
+                "file": row["file"],
+                "pos": event["seq"],
+            }
     ArchiveBinding(recovered, instance.native_id).sync(items + [{"text": "continued"}], [])
     assert recovered.events(instance)[-1]["seq"] == len(events) + 1
 
@@ -215,6 +246,7 @@ def test_metered_checkpoint_commit_error_gates_retry_until_reopen(root, side, mo
     items = [{"text": "first"}, {"text": "second"}, {"text": "third"}]
     binding.sync(items[:1], [])
     txn = meter.txn
+
     @contextmanager
     def interrupted():
         with txn() as tx:
@@ -222,6 +254,7 @@ def test_metered_checkpoint_commit_error_gates_retry_until_reopen(root, side, mo
             if side == "before":
                 raise OSError("commit interrupted")
         raise OSError("commit acknowledgement lost")
+
     with monkeypatch.context() as patch:
         patch.setattr(meter, "txn", interrupted)
         with pytest.raises(archive_mod.ArchiveUnavailable):

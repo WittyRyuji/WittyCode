@@ -3,6 +3,7 @@ cap each delegation inside the configured band and the session limit — never w
 and plan ``tokens`` stays an estimate threshold the runtime checks honestly against this turn's
 known spend. Adaptive fields leave the configured sides in charge and unknown usage can never
 pass for zero: the gate says the budget needs review instead."""
+
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -17,32 +18,62 @@ from desktop.core.fusion.runtime import FusionRuntime, RouteTurn
 pytestmark = pytest.mark.fusion_gates
 
 
-def _runtime(tmp_path, plan_budget=None, *, preference=50, max_seconds=60, max_tokens=0, **gate_overrides):
-    policy = Policy("chatgpt:main", ("chatgpt:worker",), "chatgpt:light", 0, max_tokens, max_seconds,
-                    preference, {})
+def _runtime(
+    tmp_path, plan_budget=None, *, preference=50, max_seconds=60, max_tokens=0, **gate_overrides
+):
+    policy = Policy(
+        "chatgpt:main",
+        ("chatgpt:worker",),
+        "chatgpt:light",
+        0,
+        max_tokens,
+        max_seconds,
+        preference,
+        {},
+    )
     registry = FusionRegistry(tmp_path, policy)
-    settings = SimpleNamespace(fusion_steps_min=4, fusion_steps_min_adaptive=True,
-                               fusion_steps_max=200, fusion_steps_max_adaptive=True,
-                               max_steps=1000, fusion_gates={"v3": True, **gate_overrides})
-    manager = SimpleNamespace(settings=settings,
-                              model_info=lambda native: SimpleNamespace(efforts=("low", "medium", "high", "max")))
+    settings = SimpleNamespace(
+        fusion_steps_min=4,
+        fusion_steps_min_adaptive=True,
+        fusion_steps_max=200,
+        fusion_steps_max_adaptive=True,
+        max_steps=1000,
+        fusion_gates={"v3": True, **gate_overrides},
+    )
+    manager = SimpleNamespace(
+        settings=settings,
+        model_info=lambda native: SimpleNamespace(efforts=("low", "medium", "high", "max")),
+    )
     turn = object()
-    receipt = {"turn": turn, "status": "open",
-               "workplan": {"delivery": "direct", "budget": plan_budget} if plan_budget is not None else None}
+    receipt = {
+        "turn": turn,
+        "status": "open",
+        "workplan": {"delivery": "direct", "budget": plan_budget}
+        if plan_budget is not None
+        else None,
+    }
 
     def _declare_state():
         return receipt if receipt.get("turn") is turn else None
 
-    parent = SimpleNamespace(manager=manager, project=tmp_path, _turn=turn, _declare_state=_declare_state,
-                             usage=SimpleNamespace(total=0), session_id="fusion-plan-budget",
-                             saved=SimpleNamespace(origin={}, plan={}, goal={}))
+    parent = SimpleNamespace(
+        manager=manager,
+        project=tmp_path,
+        _turn=turn,
+        _declare_state=_declare_state,
+        usage=SimpleNamespace(total=0),
+        session_id="fusion-plan-budget",
+        saved=SimpleNamespace(origin={}, plan={}, goal={}),
+    )
     rt = FusionRuntime(parent, registry, owner="fusion-plan-budget-test", main_tokens=0)
     rt.__dict__["identities"] = SimpleNamespace(get=lambda name: SimpleNamespace(role="worker"))
     return rt
 
 
 def _brief(**budget):
-    return Brief("ws", "Coder", "fix the thing", "keep it small", "it works", ("a.py",), dict(budget))
+    return Brief(
+        "ws", "Coder", "fix the thing", "keep it small", "it works", ("a.py",), dict(budget)
+    )
 
 
 # --------------------------------------------------------------------------- resolver
@@ -58,7 +89,9 @@ def test_planned_budget_resolves_the_plan_fields():
 
 def test_planned_budget_clamps_into_the_band_and_session_cap():
     band = step_budget.Band(20, 40, "adaptive")
-    planned = step_budget.planned_budget({"turns": 500, "seconds": 9999, "tokens": "adaptive"}, band, 60)
+    planned = step_budget.planned_budget(
+        {"turns": 500, "seconds": 9999, "tokens": "adaptive"}, band, 60
+    )
     assert planned.steps == 40 and planned.seconds == 60 and planned.tokens is None
     low = step_budget.planned_budget({"turns": 1, "seconds": 0, "tokens": 0}, band, 60)
     # The step floor still wins; a plan can only declare positive numbers, so a stray zero adds no cap.
@@ -67,7 +100,9 @@ def test_planned_budget_clamps_into_the_band_and_session_cap():
 
 def test_planned_budget_adaptive_adds_no_cap():
     band = step_budget.Band(20, 40, "adaptive")
-    planned = step_budget.planned_budget({"turns": "adaptive", "seconds": "adaptive", "tokens": "adaptive"}, band, 60)
+    planned = step_budget.planned_budget(
+        {"turns": "adaptive", "seconds": "adaptive", "tokens": "adaptive"}, band, 60
+    )
     assert planned == step_budget.PlannedBudget(None, None, None, "plan budget adaptive")
 
 
@@ -90,7 +125,9 @@ def test_bounded_brief_plan_never_widens_the_band_or_session_cap(tmp_path):
     rt = _runtime(tmp_path, plan_budget={"turns": 500, "seconds": 9999, "tokens": "adaptive"})
     bounded = rt._bounded_brief(_brief(steps=4, seconds=10))
     assert bounded.budget["steps"] == 20  # manual-ish floor of the adaptive band still wins
-    assert bounded.budget["seconds"] == 10  # plan's 9999 resolves to the session cap but never raises the brief's 10
+    assert (
+        bounded.budget["seconds"] == 10
+    )  # plan's 9999 resolves to the session cap but never raises the brief's 10
 
 
 def test_bounded_brief_plan_seconds_apply_when_the_brief_asked_for_none(tmp_path):
@@ -114,7 +151,9 @@ def test_bounded_brief_without_a_plan_keeps_existing_behavior(tmp_path):
 
 
 def test_plan_budget_needs_v3(tmp_path):
-    rt = _runtime(tmp_path, plan_budget={"turns": 20, "seconds": 30, "tokens": "adaptive"}, v3=False)
+    rt = _runtime(
+        tmp_path, plan_budget={"turns": 20, "seconds": 30, "tokens": "adaptive"}, v3=False
+    )
     bounded = rt._bounded_brief(_brief(steps=60, seconds=600))
     assert bounded.budget["steps"] == 40 and bounded.budget["seconds"] == 60
     assert "plan" not in bounded.budget_note
@@ -124,7 +163,9 @@ def test_plan_budget_needs_v3(tmp_path):
 
 
 def test_token_gate_passes_while_the_turn_stays_under_the_estimate(tmp_path):
-    rt = _runtime(tmp_path, plan_budget={"tokens": 1000, "turns": "adaptive", "seconds": "adaptive"})
+    rt = _runtime(
+        tmp_path, plan_budget={"tokens": 1000, "turns": "adaptive", "seconds": "adaptive"}
+    )
     assert rt._plan_budget_gate("small task") == ""
 
 
@@ -147,7 +188,9 @@ def test_token_gate_refuses_when_the_task_alone_would_exceed_the_estimate(tmp_pa
 
 
 def test_token_gate_unknown_usage_needs_review_never_zero(tmp_path):
-    rt = _runtime(tmp_path, plan_budget={"tokens": 1000, "turns": "adaptive", "seconds": "adaptive"})
+    rt = _runtime(
+        tmp_path, plan_budget={"tokens": 1000, "turns": "adaptive", "seconds": "adaptive"}
+    )
     rt.registry.unmetered = True
     refusal = rt._plan_budget_gate("x")
     assert refusal and "unknown" in refusal and "review" in refusal
@@ -162,28 +205,40 @@ def test_token_gate_silent_without_a_numeric_plan_budget(tmp_path):
 # --------------------------------------------------------------------------- curve04 plan upper limits
 
 
-@pytest.mark.parametrize(("manual_high", "global_cap", "plan", "expected"), [
-    (95, 100, 98, 95),   # the selected manual upper is not widened by global or plan numbers
-    (95, 80, 98, 80),    # the global cap tightens it
-    (95, 100, 70, 70),   # the plan cap tightens it
-    (95, 80, 70, 70),    # independent upper limits never stack into a larger allowance
-])
-def test_curve04_manual_global_and_plan_upper_limits_never_exceed_the_tightest(manual_high, global_cap, plan, expected):
-    decision = step_budget.resolve_curve04(step_budget.Side(False, 35), step_budget.Side(False, manual_high),
-                                           size=0, cap=global_cap, plan=plan)
+@pytest.mark.parametrize(
+    ("manual_high", "global_cap", "plan", "expected"),
+    [
+        (95, 100, 98, 95),  # the selected manual upper is not widened by global or plan numbers
+        (95, 80, 98, 80),  # the global cap tightens it
+        (95, 100, 70, 70),  # the plan cap tightens it
+        (95, 80, 70, 70),  # independent upper limits never stack into a larger allowance
+    ],
+)
+def test_curve04_manual_global_and_plan_upper_limits_never_exceed_the_tightest(
+    manual_high, global_cap, plan, expected
+):
+    decision = step_budget.resolve_curve04(
+        step_budget.Side(False, 35),
+        step_budget.Side(False, manual_high),
+        size=0,
+        cap=global_cap,
+        plan=plan,
+    )
     assert (decision.m, decision.low, decision.high, decision.steps) == (35, 35, expected, 35)
     assert decision.high <= manual_high and decision.high <= global_cap and decision.high <= plan
 
 
 def test_curve04_plan_upper_limit_wins_even_below_the_minimum():
-    decision = step_budget.resolve_curve04(step_budget.Side(True, 0), step_budget.Side(True, 0),
-                                           size=0, cap=1000, plan=10)
+    decision = step_budget.resolve_curve04(
+        step_budget.Side(True, 0), step_budget.Side(True, 0), size=0, cap=1000, plan=10
+    )
     assert (decision.m, decision.low, decision.high, decision.steps) == (16, 10, 10, 10)
     assert "plan cap 10" in decision.caps
 
 
 def test_curve04_plan_numbers_do_not_widen_the_adaptive_ceiling_or_change_the_default_start():
-    decision = step_budget.resolve_curve04(step_budget.Side(True, 0), step_budget.Side(True, 0),
-                                           size=0, cap=1000, plan=500)
+    decision = step_budget.resolve_curve04(
+        step_budget.Side(True, 0), step_budget.Side(True, 0), size=0, cap=1000, plan=500
+    )
     assert (decision.low, decision.high, decision.steps) == (16, 69, 16)
     assert decision.steps == decision.low < decision.high

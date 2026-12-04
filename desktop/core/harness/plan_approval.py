@@ -1,4 +1,5 @@
 """The model's explicit, complete plan, submitted for the user's decision."""
+
 from __future__ import annotations
 
 from collections.abc import Mapping

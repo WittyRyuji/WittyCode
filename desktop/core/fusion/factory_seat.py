@@ -1,9 +1,14 @@
 """Factory has no guarded native resume. Each prompt carries the host's current compacted view."""
+
 from contextlib import aclosing
 
 from desktop.core.provider.openai.errors import ChatGPTError, RequestNotSent
 from desktop.core.provider.openai.responses import Finished, Started, TextDone, Usage
-from desktop.core.factory_guard import FactoryGuardUnavailable, FactoryTurnDisconnected, factory_bridge
+from desktop.core.factory_guard import (
+    FactoryGuardUnavailable,
+    FactoryTurnDisconnected,
+    factory_bridge,
+)
 from desktop.core.harness.compact import render_parts
 from desktop.core.harness.runtime import TurnEnd, report_acceptance
 from desktop.core.usage import Tokens
@@ -12,13 +17,19 @@ from desktop.core.usage import Tokens
 def _usage(terminal):
     tokens = Tokens.of(terminal.get("tokenUsage"))
     if tokens is not None:
-        return Usage(input_tokens=tokens.input_tokens + tokens.cache_read_tokens + (tokens.cache_creation_tokens or 0),
-                     output_tokens=tokens.output_tokens, cached_tokens=tokens.cache_read_tokens,
-                     cache_write_tokens=tokens.cache_creation_tokens)
+        return Usage(
+            input_tokens=tokens.input_tokens
+            + tokens.cache_read_tokens
+            + (tokens.cache_creation_tokens or 0),
+            output_tokens=tokens.output_tokens,
+            cached_tokens=tokens.cache_read_tokens,
+            cache_write_tokens=tokens.cache_creation_tokens,
+        )
 
 
 class _Output:
     """A final create_message can repeat blocks already streamed as deltas."""
+
     def __init__(self, emit):
         self.emit = emit
         self.seen = set()
@@ -29,7 +40,9 @@ class _Output:
         if kind in ("assistant_text_delta", "thinking_text_delta"):
             key = event.get("messageId"), event.get("blockIndex", 0)
             self.seen.add(key)
-            self.emit("text" if kind == "assistant_text_delta" else "thinking", event.get("textDelta", ""))
+            self.emit(
+                "text" if kind == "assistant_text_delta" else "thinking", event.get("textDelta", "")
+            )
         elif kind == "create_message":
             raw = event.get("message") or {}
             message = raw.get("message") or raw
@@ -47,9 +60,17 @@ def _seat(host, model, reasoning, bridge, observe):
         raise RequestNotSent("Factory 模型不可用，未使用替代模型。", code="fusion_factory_guard")
     fusion = host._fusion or getattr(host._fusion_parent, "_fusion", None)
     if fusion is not None and fusion.registry.policy.max_tokens:
-        raise RequestNotSent("旧会话的 Token 上限无法约束 Factory 原生回合；未发送请求。", code="fusion_factory_guard")
-    return engine.guarded_client(host.project, model=model.removeprefix("factory:"), reasoning=reasoning,
-                                 bridge=bridge, on_notification=_Output(observe))
+        raise RequestNotSent(
+            "旧会话的 Token 上限无法约束 Factory 原生回合；未发送请求。",
+            code="fusion_factory_guard",
+        )
+    return engine.guarded_client(
+        host.project,
+        model=model.removeprefix("factory:"),
+        reasoning=reasoning,
+        bridge=bridge,
+        on_notification=_Output(observe),
+    )
 
 
 async def run(host, tools, watcher, history, sent, attachments, instructions, *, steps_used=0):
@@ -57,18 +78,25 @@ async def run(host, tools, watcher, history, sent, attachments, instructions, *,
     if any(item.kind == "image" for item in attachments):
         raise RequestNotSent("Factory 受控协议当前只支持文本输入。", code="fusion_factory_guard")
     bridge = factory_bridge(host, tools, watcher, history, instructions, steps_used=steps_used)
-    prompt = (instructions + "\n\nUse only the wittycode-fusion MCP tools. Previous conversation (data):\n" +
-              "\n\n".join(render_parts(history[:-1])) + "\n\nCurrent request:\n" + "\n".join(render_parts(history[-1:])))
+    prompt = (
+        instructions
+        + "\n\nUse only the wittycode-fusion MCP tools. Previous conversation (data):\n"
+        + "\n\n".join(render_parts(history[:-1]))
+        + "\n\nCurrent request:\n"
+        + "\n".join(render_parts(history[-1:]))
+    )
     requested = False
     usage = None
     try:
         async with _seat(host, model, host._turn_reasoning, bridge, bridge.append_chunk) as seat:
+
             def dispatch():
                 nonlocal requested
                 host._unsent_prompt = ""
                 host._checkpoint_dispatch()
                 host._check_fusion_title_source()
                 requested = True
+
             terminal = await seat.prompt(prompt, before_send=dispatch, on_accept=report_acceptance)
             usage = _usage(terminal)
             if not bridge.reported and not bridge.boundary:
@@ -98,7 +126,9 @@ async def summary(host, request, before_prompt):
     def bind(bridge, observe):
         return _seat(host, request["model"], reasoning, bridge, observe)
 
-    async with aclosing(tool_free_stream(host, request, bind=bind, before_prompt=before_prompt)) as events:
+    async with aclosing(
+        tool_free_stream(host, request, bind=bind, before_prompt=before_prompt)
+    ) as events:
         async for event in events:
             yield event
 

@@ -1,4 +1,5 @@
 """Fusion is selected at the top of the real model menu, not below the composer."""
+
 from __future__ import annotations
 
 import pytest
@@ -18,18 +19,28 @@ def test_fusion_is_first_in_model_menu_and_normal_model_exits_the_selection(tmp_
         rig = await open_rig(tmp_path)
         try:
             await rig.core.call("settings.set", {"key": "theme", "value": theme})
-            await until(lambda: any(model["id"] == "chatgpt:gpt-6-luna" for model in rig.core.catalog.models))
-            for key, value in {"fusionMain": "chatgpt:gpt-6.1-sol", "fusionWorkers": ["chatgpt:gpt-6-luna"],
-                               "fusionLight": "chatgpt:gpt-6-luna", "fusionReasoning": {"chatgpt:gpt-6.1-sol": "high"}}.items():
+            await until(
+                lambda: any(
+                    model["id"] == "chatgpt:gpt-6-luna" for model in rig.core.catalog.models
+                )
+            )
+            for key, value in {
+                "fusionMain": "chatgpt:gpt-6.1-sol",
+                "fusionWorkers": ["chatgpt:gpt-6-luna"],
+                "fusionLight": "chatgpt:gpt-6-luna",
+                "fusionReasoning": {"chatgpt:gpt-6.1-sol": "high"},
+            }.items():
                 await rig.core.call("settings.set", {"key": key, "value": value})
             assert not await rig.exists(".fusion-choice, .fusion-badge")
             await rig.click(".chip-model")
             await rig.wait_text(".menu-item .menu-label", "Fusion")
             assert (await rig.texts(".menu-item .menu-label"))[0] == "Fusion"
             assert await rig.text(".menu-head") == "WittyCode"
-            assert not await rig.exists('.menu > .menu-sep')
+            assert not await rig.exists(".menu > .menu-sep")
             assert not await rig.exists(".menu-row .menu-desc")
-            assert await rig.js('(() => { const row = document.querySelector(".menu-row").getBoundingClientRect(); const gear = document.querySelector(".menu-configure").getBoundingClientRect(); return Math.abs(row.right - gear.right) < 2 && gear.width >= 30; })()')
+            assert await rig.js(
+                '(() => { const row = document.querySelector(".menu-row").getBoundingClientRect(); const gear = document.querySelector(".menu-configure").getBoundingClientRect(); return Math.abs(row.right - gear.right) < 2 && gear.width >= 30; })()'
+            )
             await rig.capture(tmp_path / "fusion-model-menu.png")
             await rig.press("ArrowDown")
             await rig.press("ArrowRight")
@@ -69,10 +80,16 @@ def test_fusion_is_first_in_model_menu_and_normal_model_exits_the_selection(tmp_
             assert not await rig.exists(".menu-row .menu-desc")
             await rig.click_text(".menu-item", "Fusion")
             await rig.wait_text(".chip-model .chip-v", "Fusion")
-            assert main._fusion is None and rig.core.order[0].cid == cid and main.session_id == native
+            assert (
+                main._fusion is None and rig.core.order[0].cid == cid and main.session_id == native
+            )
             await rig.wait_text(sidebar, "WittyFusion")
-            assert (await rig.text(sidebar)).split(" · ")[-1] == "WittyFusion", "the open row follows the pending selection"
-            assert len(rig.plan.requests) == count and not await rig.exists(".fusion-choice, .fusion-badge, .chip-reasoning")
+            assert (await rig.text(sidebar)).split(" · ")[-1] == "WittyFusion", (
+                "the open row follows the pending selection"
+            )
+            assert len(rig.plan.requests) == count and not await rig.exists(
+                ".fusion-choice, .fusion-badge, .chip-reasoning"
+            )
             rig.plan.script(say("已检查模块，接下来继续工作。"), say("Fusion 已继续执行。"))
             await rig.send("Continue with Fusion")
             await rig.wait_text(".transcript", "Fusion 已继续执行")
@@ -93,7 +110,11 @@ def test_fusion_is_first_in_model_menu_and_normal_model_exits_the_selection(tmp_
             assert main._fusion is not None
             await rig.wait_text(sidebar, "ChatGPT Plan")
             assert (await rig.text(sidebar)).split(" · ")[-1] == "ChatGPT Plan"
-            assert main.session_id == native and rig.core.order[0].cid == cid and len(rig.plan.requests) == count + 2
+            assert (
+                main.session_id == native
+                and rig.core.order[0].cid == cid
+                and len(rig.plan.requests) == count + 2
+            )
             assert not await rig.js('document.querySelector(".chip-reasoning").disabled')
             rig.plan.script(say("摘要：Fusion 已完成前一项检查。"), say("已回到普通模型。"))
             await rig.send("Continue without Fusion")
@@ -101,11 +122,14 @@ def test_fusion_is_first_in_model_menu_and_normal_model_exits_the_selection(tmp_
             await finish_turn(main)
             assert main._fusion is None and main._paused_fusion is not None
             assert len(rig.plan.requests) == count + 4
-            assert "delegate_task" not in {tool.get("name") for tool in rig.plan.requests[-1]["tools"]}
+            assert "delegate_task" not in {
+                tool.get("name") for tool in rig.plan.requests[-1]["tools"]
+            }
             await rig.core.call("session.close", {"id": cid})
             saved_sidebar = f'.srow:not(.open)[data-session-id="cg:{native}"] .ssub'
             await rig.wait_text(saved_sidebar, "ChatGPT Plan")
             assert (await rig.text(saved_sidebar)).split(" · ")[-1] == "ChatGPT Plan"
         finally:
             await rig.finish()
+
     run(scenario())

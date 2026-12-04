@@ -55,7 +55,11 @@ DELETE_SECONDS = 10.0
 def side_model(offered: Sequence[str], engine: DevinEngine) -> str | None:
     """The model of ``offered`` (the session's ``model`` select) a side question runs on: a free one, else one of the
     SWE-2 family, the cheapest kind first in either; ``None``: the session's default stays."""
-    free = [model for model in offered if (info := engine.model_info(model)) is not None and info.note == FREE]
+    free = [
+        model
+        for model in offered
+        if (info := engine.model_info(model)) is not None and info.note == FREE
+    ]
     pool = free or [model for model in offered if model.startswith(FAMILY)]
     return min(pool, key=cheapness) if pool else None
 
@@ -85,7 +89,11 @@ class _Question:
         engine, client = self.engine, self._client
         await engine.ensure_signed_in()
         self.creating = asyncio.ensure_future(
-            client.request("session/new", {"cwd": engine._scratch(), "mcpServers": []}, timeout=NEW_SESSION_SECONDS)
+            client.request(
+                "session/new",
+                {"cwd": engine._scratch(), "mcpServers": []},
+                timeout=NEW_SESSION_SECONDS,
+            )
         )
         created = await asyncio.shield(self.creating)
         self.session_id = _session_id(created) or None
@@ -98,7 +106,11 @@ class _Question:
             try:
                 options = await self._set("model", model, options)
             except DevinRpcError as error:
-                log.info("Devin did not take %s for the side question (%s): its default model answers", model, error.message or error.code)
+                log.info(
+                    "Devin did not take %s for the side question (%s): its default model answers",
+                    model,
+                    error.message or error.code,
+                )
         levels, level = thought_levels(options)
         lowest = lowest_effort(levels)
         if lowest and lowest != level:
@@ -106,9 +118,17 @@ class _Question:
                 options = await self._set("thought_level", lowest, options)
         mode = mode_of(LEVEL)
         if current_value(options, "mode") != mode:
-            await client.request("session/set_mode", {"sessionId": self.session_id, "modeId": mode}, timeout=CONFIG_SECONDS)
+            await client.request(
+                "session/set_mode",
+                {"sessionId": self.session_id, "modeId": mode},
+                timeout=CONFIG_SECONDS,
+            )
         self.asking = asyncio.ensure_future(
-            client.request("session/prompt", {"sessionId": self.session_id, "prompt": prompt_blocks(prompt)}, timeout=None)
+            client.request(
+                "session/prompt",
+                {"sessionId": self.session_id, "prompt": prompt_blocks(prompt)},
+                timeout=None,
+            )
         )
         result = await asyncio.shield(self.asking)
         stop = _text(result.get("stopReason")) if isinstance(result, Mapping) else ""
@@ -119,7 +139,9 @@ class _Question:
 
     async def _set(self, config_id: str, value: str, before: Any) -> Any:
         result = await self._client.request(
-            "session/set_config_option", {"sessionId": self.session_id, "configId": config_id, "value": value}, timeout=CONFIG_SECONDS
+            "session/set_config_option",
+            {"sessionId": self.session_id, "configId": config_id, "value": value},
+            timeout=CONFIG_SECONDS,
         )
         after = result.get("configOptions") if isinstance(result, Mapping) else None
         return after or before
@@ -138,11 +160,18 @@ class _Question:
         elif kind in ("tool_call", "tool_call_update") and self._said[-1]:
             self._said.append("")
 
-    async def _on_server_request(self, method: str, params: Mapping[str, Any], request_id: Any) -> Any:
+    async def _on_server_request(
+        self, method: str, params: Mapping[str, Any], request_id: Any
+    ) -> Any:
         if method != "session/request_permission":
-            raise DevinRpcError(METHOD_NOT_FOUND, f"a WittyCode side question does not handle {method}")
+            raise DevinRpcError(
+                METHOD_NOT_FOUND, f"a WittyCode side question does not handle {method}"
+            )
         log.info("Devin asked the side question for a permission: refused")
-        return outcome_for("cancel", [option for option in params.get("options") or () if isinstance(option, Mapping)])
+        return outcome_for(
+            "cancel",
+            [option for option in params.get("options") or () if isinstance(option, Mapping)],
+        )
 
     async def clean_up(self) -> None:
         """Delete the session (stopping its prompt first if that still runs)."""
@@ -157,20 +186,29 @@ class _Question:
                     await client.notify("session/cancel", {"sessionId": self.session_id})
                 await settle(self.asking, CANCEL_SECONDS)
             try:
-                await client.request("session/delete", {"sessionId": self.session_id}, timeout=DELETE_SECONDS)
+                await client.request(
+                    "session/delete", {"sessionId": self.session_id}, timeout=DELETE_SECONDS
+                )
             except DevinError as error:
                 log.info("the side question's session could not be deleted: %s", error)
         finally:
             self.engine._detach(self)
 
 
-async def ask(engine: DevinEngine, project: str, prompt: str, *, timeout: float = SECONDS) -> str | None:
+async def ask(
+    engine: DevinEngine, project: str, prompt: str, *, timeout: float = SECONDS
+) -> str | None:
     """The model's answer to ``prompt``, or ``None`` when Devin cannot be asked now: switched off, ``devin acp`` not
     running, signed out, an error, a turn that was stopped or refused, no answer within ``timeout`` seconds (the reason
     is only logged: it is not the user's turn that failed). ``project`` is the conversation's folder; the question does
     not run there (see the module's docstring). Never raises but ``asyncio.CancelledError``."""
     client = engine._client
-    if not engine.settings.devin_enabled or client is None or not client.running or not prompt.strip():
+    if (
+        not engine.settings.devin_enabled
+        or client is None
+        or not client.running
+        or not prompt.strip()
+    ):
         return None
     if engine.cached_account().get("auth") == "signed-out":
         return None

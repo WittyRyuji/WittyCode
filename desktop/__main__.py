@@ -22,8 +22,14 @@ _ROOT = Path(__file__).resolve().parent.parent
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="WittyCode", description="启动 Electron 桌面应用")
     parser.add_argument("--settings", metavar="FILE", type=Path, help="使用指定的设置文件")
-    parser.add_argument("--project", metavar="DIR", type=Path, action="append", default=[],
-                        help="启动时加入项目文件夹（可重复）")
+    parser.add_argument(
+        "--project",
+        metavar="DIR",
+        type=Path,
+        action="append",
+        default=[],
+        help="启动时加入项目文件夹（可重复）",
+    )
     parser.add_argument("--page", metavar="FILE", type=Path, help="使用指定的已构建界面文件")
     parser.add_argument("--preview", action="store_true", help="启动没有应用权限的设计预览")
     parser.add_argument("--debug", action="store_true", help="在控制台输出后台调试日志")
@@ -40,7 +46,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     entry = host / "build/entry.js"
     page = options.page or _ROOT / "desktop/ui_dist/index.html"
     if not electron.is_file() or not entry.is_file():
-        raise SystemExit("请先在 desktop/ui 安装并构建锁定版本的 Electron（见 docs/development.md）。")
+        raise SystemExit(
+            "请先在 desktop/ui 安装并构建锁定版本的 Electron（见 docs/development.md）。"
+        )
     if not page.is_file():
         raise SystemExit("找不到前端页面，请先在 frontend 执行 npm run build:app。")
     service = Path(sys.executable)

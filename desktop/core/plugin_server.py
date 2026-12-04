@@ -15,15 +15,31 @@ from desktop.core.plugin_http import PluginError
 
 async def handle(message, tools=None, remote=None):
     ident, method = message.get("id"), message.get("method")
-    if method not in ("initialize", "notifications/initialized", "tools/list", "tools/call", "ping", "notifications/cancelled"):
-        return {"jsonrpc": "2.0", "id": ident, "error": {"code": -32601, "message": "Method not supported"}}
+    if method not in (
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call",
+        "ping",
+        "notifications/cancelled",
+    ):
+        return {
+            "jsonrpc": "2.0",
+            "id": ident,
+            "error": {"code": -32601, "message": "Method not supported"},
+        }
     try:
         if remote:
             return await remote.forward(message)
         if "id" not in message:
             return None
         if method == "initialize":
-            result = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "wittycode-connectors", "version": "1"}, "instructions": tools.instructions}
+            result = {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "wittycode-connectors", "version": "1"},
+                "instructions": tools.instructions,
+            }
         elif method == "tools/list":
             if not tools.store.config(tools.provider)["enabled"]:
                 raise PluginError("连接器已停用。")
@@ -40,8 +56,27 @@ async def handle(message, tools=None, remote=None):
     except (PluginError, OSError, ValueError, TypeError, KeyError):
         # Never echo service bodies, credentials or raw networking errors into a transcript.
         if method == "tools/call":
-            return {"jsonrpc": "2.0", "id": ident, "result": {"content": [{"type": "text", "text": "连接器调用失败，请检查账号授权、服务权限和工具参数；可在设置 → 插件重新连接。"}], "isError": True}}
-        return {"jsonrpc": "2.0", "id": ident, "error": {"code": -32000, "message": "Connector unavailable; check configuration and authorization in WittyCode settings"}}
+            return {
+                "jsonrpc": "2.0",
+                "id": ident,
+                "result": {
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": "连接器调用失败，请检查账号授权、服务权限和工具参数；可在设置 → 插件重新连接。",
+                        }
+                    ],
+                    "isError": True,
+                },
+            }
+        return {
+            "jsonrpc": "2.0",
+            "id": ident,
+            "error": {
+                "code": -32000,
+                "message": "Connector unavailable; check configuration and authorization in WittyCode settings",
+            },
+        }
 
 
 def main():
@@ -58,7 +93,15 @@ def main():
     elif args.registry and args.mcp:
         from desktop.core.connections import ConnectionStore
         from desktop.core.http_mcp import HttpMcp
-        entry = next((e for e in ConnectionStore(Path(args.registry)).active("mcp", args.project) if e["id"] == args.mcp), None)
+
+        entry = next(
+            (
+                e
+                for e in ConnectionStore(Path(args.registry)).active("mcp", args.project)
+                if e["id"] == args.mcp
+            ),
+            None,
+        )
         if entry is None or not entry["config"].get("url"):
             return 1
         remote = HttpMcp(entry["config"])
@@ -77,7 +120,11 @@ def main():
                     raise ValueError()
                 response = asyncio.run(handle(message, tools, remote))
             except (ValueError, UnicodeError):
-                response = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Invalid JSON-RPC"}}
+                response = {
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32700, "message": "Invalid JSON-RPC"},
+                }
             if response is not None:
                 sys.stdout.write(json.dumps(response, ensure_ascii=False) + "\n")
                 sys.stdout.flush()

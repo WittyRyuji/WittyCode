@@ -1,4 +1,5 @@
 """Provider editor model-grid layout in the real Electron page."""
+
 from __future__ import annotations
 
 import json
@@ -12,13 +13,28 @@ from tests.electron_support import open_rig, run
 from tests.test_provider_keys import direct
 from tests.test_providers import make_store, model
 
-pytestmark = [pytest.mark.ui, pytest.mark.skipif(sys.platform != "win32", reason="Windows current-user DPAPI")]
+pytestmark = [
+    pytest.mark.ui,
+    pytest.mark.skipif(sys.platform != "win32", reason="Windows current-user DPAPI"),
+]
 
 
 def layout_models():
     return [
-        model("demo-l2-long-model-name-for-layout", displayName="L2 长模型名称", contextWindow=64000, maxOutput=8192, reasoning="minimal"),
-        model("demo-l3-even-longer-model-name-for-layout", displayName="L3 更长模型名称", contextWindow=128000, maxOutput=16384, reasoning="high"),
+        model(
+            "demo-l2-long-model-name-for-layout",
+            displayName="L2 长模型名称",
+            contextWindow=64000,
+            maxOutput=8192,
+            reasoning="minimal",
+        ),
+        model(
+            "demo-l3-even-longer-model-name-for-layout",
+            displayName="L3 更长模型名称",
+            contextWindow=128000,
+            maxOutput=16384,
+            reasoning="high",
+        ),
     ]
 
 
@@ -35,7 +51,9 @@ async def open_editor(tmp_path, size):
 
 
 async def add_empty_key_row_if_supported(rig):
-    supported = await rig.js('[...document.querySelectorAll(".pe button")].some(e => e.textContent.includes("添加 Key"))')
+    supported = await rig.js(
+        '[...document.querySelectorAll(".pe button")].some(e => e.textContent.includes("添加 Key"))'
+    )
     if not supported:
         return False
     await rig.click_text(".pe button", "添加 Key")
@@ -84,16 +102,24 @@ JSON.stringify((() => {
 
 def assert_common_layout(stats, keyed):
     assert stats["rows"] == 3
-    assert stats["mismatch"] <= 1.5, "header and model-row cells keep the same x positions and widths"
+    assert stats["mismatch"] <= 1.5, (
+        "header and model-row cells keep the same x positions and widths"
+    )
     assert len(stats["reasoning"]) == 2
-    assert all(item["text"] and not item["clipped"] for item in stats["reasoning"]), "reasoning labels are not truncated"
+    assert all(item["text"] and not item["clipped"] for item in stats["reasoning"]), (
+        "reasoning labels are not truncated"
+    )
     assert all(item["gap"] <= 6.5 for item in stats["reasoning"])
-    assert stats["pageScroll"] <= stats["pageClient"] + 1, "the settings page itself does not scroll sideways"
+    assert stats["pageScroll"] <= stats["pageClient"] + 1, (
+        "the settings page itself does not scroll sideways"
+    )
     assert stats["columns"] == (8 if keyed else 7)
     if keyed:
         assert stats["withKeys"]
         assert len(stats["keyRows"]) == 2
-        assert all(row["password"] > row["name"] for row in stats["keyRows"]), "the password field gets the remaining width"
+        assert all(row["password"] > row["name"] for row in stats["keyRows"]), (
+            "the password field gets the remaining width"
+        )
 
 
 async def check_layout(tmp_path, size, expect_table_scroll, evidence_name):
@@ -108,7 +134,9 @@ async def check_layout(tmp_path, size, expect_table_scroll, evidence_name):
         else:
             assert overflow <= 1, "wide table fits without a horizontal scrollbar"
         if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
-            await rig.js('document.querySelector(".pe .mtable").scrollIntoView({block: "center", inline: "nearest"})')
+            await rig.js(
+                'document.querySelector(".pe .mtable").scrollIntoView({block: "center", inline: "nearest"})'
+            )
             await rig.shot(".settings", Path(evidence) / evidence_name)
     finally:
         await rig.finish()

@@ -19,11 +19,91 @@ SKIPPABLE = 0x184D2A50
 MAX_BLOCK = 128 * 1024
 MAX_WINDOW = 1 << 31
 
-LL_BASE = tuple(range(16)) + (16, 18, 20, 22, 24, 28, 32, 40, 48, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536)
+LL_BASE = tuple(range(16)) + (
+    16,
+    18,
+    20,
+    22,
+    24,
+    28,
+    32,
+    40,
+    48,
+    64,
+    128,
+    256,
+    512,
+    1024,
+    2048,
+    4096,
+    8192,
+    16384,
+    32768,
+    65536,
+)
 LL_BITS = (0,) * 16 + (1, 1, 1, 1, 2, 2, 3, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)
-ML_BASE = tuple(range(3, 35)) + (35, 37, 39, 41, 43, 47, 51, 59, 67, 83, 99, 131, 259, 515, 1027, 2051, 4099, 8195, 16387, 32771, 65539)
+ML_BASE = tuple(range(3, 35)) + (
+    35,
+    37,
+    39,
+    41,
+    43,
+    47,
+    51,
+    59,
+    67,
+    83,
+    99,
+    131,
+    259,
+    515,
+    1027,
+    2051,
+    4099,
+    8195,
+    16387,
+    32771,
+    65539,
+)
 ML_BITS = (0,) * 32 + (1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)
-LL_DEFAULT = (4, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 2, 1, 1, 1, 1, 1, -1, -1, -1, -1)
+LL_DEFAULT = (
+    4,
+    3,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    1,
+    1,
+    1,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    3,
+    2,
+    1,
+    1,
+    1,
+    1,
+    1,
+    -1,
+    -1,
+    -1,
+    -1,
+)
 ML_DEFAULT = (1, 4, 3) + (2,) * 6 + (1,) * 37 + (-1,) * 7
 OF_DEFAULT = (1, 1, 1, 1, 1, 1, 2, 2, 2) + (1,) * 15 + (-1,) * 5
 
@@ -78,15 +158,21 @@ class _Backward:
             # (past the start: the missing low bits are zeros)
             if start + count <= 0:
                 return 0
-            return (int.from_bytes(self.data[0:8], "little") & ((1 << (start + count)) - 1)) << -start
+            return (
+                int.from_bytes(self.data[0:8], "little") & ((1 << (start + count)) - 1)
+            ) << -start
         index = start >> 3
-        return (int.from_bytes(self.data[index : index + 8], "little") >> (start & 7)) & ((1 << count) - 1)
+        return (int.from_bytes(self.data[index : index + 8], "little") >> (start & 7)) & (
+            (1 << count) - 1
+        )
 
 
 # ---------------------------------------------------------------------------------------------- FSE
 
 
-def _read_counts(data: bytes, start: int, max_symbol: int, max_log: int) -> tuple[list[int], int, int]:
+def _read_counts(
+    data: bytes, start: int, max_symbol: int, max_log: int
+) -> tuple[list[int], int, int]:
     """An FSE table description: (normalized counts, accuracy log, index of the byte after it)."""
     bits = _Forward(data, start)
     log = bits.take(4) + 5
@@ -129,7 +215,9 @@ def _read_counts(data: bytes, start: int, max_symbol: int, max_log: int) -> tupl
     return counts, log, bits.end()
 
 
-def _fse_table(counts: tuple[int, ...] | list[int], log: int) -> tuple[list[int], list[int], list[int]]:
+def _fse_table(
+    counts: tuple[int, ...] | list[int], log: int
+) -> tuple[list[int], list[int], list[int]]:
     """(symbol, bits to read, baseline) of every state."""
     size = 1 << log
     symbols = [0] * size
@@ -262,7 +350,9 @@ def _huffman_stream(data: bytes, count: int, table: list[int], max_bits: int) ->
     index = 0
     for _ in range(quads):
         if have < 44:
-            acc = ((acc & ((1 << have) - 1)) << 48) | int.from_bytes(reverse[position : position + 6], "big")
+            acc = ((acc & ((1 << have) - 1)) << 48) | int.from_bytes(
+                reverse[position : position + 6], "big"
+            )
             position += 6
             have += 48
         entry = table[(acc >> (have - max_bits)) & mask]
@@ -280,7 +370,9 @@ def _huffman_stream(data: bytes, count: int, table: list[int], max_bits: int) ->
         index += 4
     for index in range(quads * 4, count):
         if have < max_bits:
-            acc = ((acc & ((1 << have) - 1)) << 48) | int.from_bytes(reverse[position : position + 6], "big")
+            acc = ((acc & ((1 << have) - 1)) << 48) | int.from_bytes(
+                reverse[position : position + 6], "big"
+            )
             position += 6
             have += 48
         entry = table[(acc >> (have - max_bits)) & mask]
@@ -300,7 +392,11 @@ class _Frame:
         self.window = window
         self.history = bytearray()
         self.huffman: tuple[list[int], int] | None = None
-        self.tables: list[tuple[tuple[list[int], list[int], list[int]], int] | None] = [None, None, None]
+        self.tables: list[tuple[tuple[list[int], list[int], list[int]], int] | None] = [
+            None,
+            None,
+            None,
+        ]
         self.offsets = [1, 4, 8]
 
     def literals(self, block: bytes) -> tuple[bytes, int]:
@@ -324,7 +420,12 @@ class _Frame:
             return bytes([block[used]]) * size, used + 1
         if form < 2:
             value = int.from_bytes(block[0:3], "little")
-            size, compressed, used, streams = (value >> 4) & 0x3FF, (value >> 14) & 0x3FF, 3, 1 if form == 0 else 4
+            size, compressed, used, streams = (
+                (value >> 4) & 0x3FF,
+                (value >> 14) & 0x3FF,
+                3,
+                1 if form == 0 else 4,
+            )
         elif form == 2:
             value = int.from_bytes(block[0:4], "little")
             size, compressed, used, streams = (value >> 4) & 0x3FFF, (value >> 18) & 0x3FFF, 4, 4
@@ -355,10 +456,22 @@ class _Frame:
         sizes = [part, part, part, size - 3 * part]
         if sizes[3] < 0:
             raise ZstdError("damaged literals")
-        out = b"".join(_huffman_stream(block[bounds[i] : bounds[i + 1]], sizes[i], table, max_bits) for i in range(4))
+        out = b"".join(
+            _huffman_stream(block[bounds[i] : bounds[i + 1]], sizes[i], table, max_bits)
+            for i in range(4)
+        )
         return out, end
 
-    def _table(self, mode: int, which: int, block: bytes, position: int, default: tuple[tuple[list[int], list[int], list[int]], int], max_symbol: int, max_log: int) -> int:
+    def _table(
+        self,
+        mode: int,
+        which: int,
+        block: bytes,
+        position: int,
+        default: tuple[tuple[list[int], list[int], list[int]], int],
+        max_symbol: int,
+        max_log: int,
+    ) -> int:
         if mode == 0:
             self.tables[which] = default
         elif mode == 1:
@@ -385,7 +498,10 @@ class _Frame:
         elif head < 255:
             count, position = ((head - 128) << 8) + block[position + 1], position + 2
         else:
-            count, position = block[position + 1] + (block[position + 2] << 8) + 0x7F00, position + 3
+            count, position = (
+                block[position + 1] + (block[position + 2] << 8) + 0x7F00,
+                position + 3,
+            )
         history = self.history
         start = len(history)
         if count == 0:
@@ -491,7 +607,9 @@ class _Frame:
                 if have < wanted:
                     chunk = reverse[index : index + 7]
                     index += len(chunk)
-                    acc = ((acc & ((1 << have) - 1)) << (8 * len(chunk))) | int.from_bytes(chunk, "big")
+                    acc = ((acc & ((1 << have) - 1)) << (8 * len(chunk))) | int.from_bytes(
+                        chunk, "big"
+                    )
                     have += 8 * len(chunk)
                     if have < wanted:
                         acc <<= wanted - have
@@ -561,7 +679,9 @@ def _frame(stream: BinaryIO) -> Iterator[bytes]:
     size_bytes = (1 if single else 0, 2, 4, 8)[size_flag]
     content = 0
     if size_bytes:
-        content = int.from_bytes(_read(stream, size_bytes), "little") + (256 if size_bytes == 2 else 0)
+        content = int.from_bytes(_read(stream, size_bytes), "little") + (
+            256 if size_bytes == 2 else 0
+        )
     if single:
         window = content
     if window > MAX_WINDOW:

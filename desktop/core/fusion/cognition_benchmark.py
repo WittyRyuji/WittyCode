@@ -1,4 +1,5 @@
 """Cognition's public FrontierCode 2.0 measurements, not an Artificial Analysis substitute."""
+
 from __future__ import annotations
 
 import json
@@ -53,7 +54,9 @@ def parse(payload: Any) -> dict[str, dict[str, float]]:
     model = payload["data"].get("SWE-2.1")
     if not isinstance(model, dict):
         return {}
-    return clean({effort: row.get("main") for effort, row in model.items() if isinstance(row, dict)})
+    return clean(
+        {effort: row.get("main") for effort, row in model.items() if isinstance(row, dict)}
+    )
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

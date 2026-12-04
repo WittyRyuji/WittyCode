@@ -20,19 +20,31 @@ pytestmark = pytest.mark.ui
 
 
 def _custom_wav(path: Path) -> None:
-    frames = b"".join(struct.pack("<hh", sample, sample) for index in range(8820)
-        for sample in [round(5000 * math.sin(index * 2 * math.pi * 660 / 44100))])
+    frames = b"".join(
+        struct.pack("<hh", sample, sample)
+        for index in range(8820)
+        for sample in [round(5000 * math.sin(index * 2 * math.pi * 660 / 44100))]
+    )
     with wave.open(str(path), "wb") as audio:
         audio.setparams((2, 2, 44100, 0, "NONE", "not compressed"))
         audio.writeframes(frames)
 
 
-@pytest.mark.parametrize("kind,label,suffix", [
-    ("question", "问题", "wav"), ("complete", "完成", "wav"),
-    ("error", "错误", "wav"), ("complete", "完成", "mp3"),
-])
+@pytest.mark.parametrize(
+    "kind,label,suffix",
+    [
+        ("question", "问题", "wav"),
+        ("complete", "完成", "wav"),
+        ("error", "错误", "wav"),
+        ("complete", "完成", "mp3"),
+    ],
+)
 def test_selecting_during_a_turn_changes_both_preview_and_automatic_notification(
-    tmp_path: Path, mp3_frame: bytes, kind: str, label: str, suffix: str,
+    tmp_path: Path,
+    mp3_frame: bytes,
+    kind: str,
+    label: str,
+    suffix: str,
 ) -> None:
     async def scenario() -> None:
         rig = await open_rig(tmp_path)
@@ -50,7 +62,10 @@ def test_selecting_during_a_turn_changes_both_preview_and_automatic_notification
             await rig.core.call("settings.set", {"key": "soundEnabled", "value": True})
             model = await new_conversation(rig)
             answer = {
-                "question": call("ask_user", {"questions": [{"question": "Which layout?", "options": ["Compact", "Wide"]}]}),
+                "question": call(
+                    "ask_user",
+                    {"questions": [{"question": "Which layout?", "options": ["Compact", "Wide"]}]},
+                ),
                 "complete": say("The entire demo task is complete."),
                 "error": fail("bad_request", "Expected demo failure"),
             }[kind]
@@ -67,15 +82,26 @@ def test_selecting_during_a_turn_changes_both_preview_and_automatic_notification
             await rig.click_text(".snav", "会话")
             await rig.click(f'[aria-label="选择{label}提示音"]')
             await wait_for(lambda: getattr(rig.core.settings, "sound_" + kind) == str(custom))
-            await wait_for(lambda: rig.js(f"document.querySelector('#sound-{kind}').value === {json.dumps(str(custom))}"))
+            await wait_for(
+                lambda: rig.js(
+                    f"document.querySelector('#sound-{kind}').value === {json.dumps(str(custom))}"
+                )
+            )
 
             payload = base64.b64encode(custom.read_bytes()).decode("ascii")
             source = f"data:audio/{'mpeg' if suffix == 'mp3' else 'wav'};base64,{payload}"
 
             async def ended(count: int) -> None:
-                await wait_for(lambda: rig.js(f"testAudio.length === {count} && testAudio.every(a => a.ended)"),
-                               8, "Chromium decoded and completed playback")
-                assert await rig.js(f"testAudio.every(a => !a.error && a.src === {json.dumps(source)})")
+                await wait_for(
+                    lambda: rig.js(
+                        f"testAudio.length === {count} && testAudio.every(a => a.ended)"
+                    ),
+                    8,
+                    "Chromium decoded and completed playback",
+                )
+                assert await rig.js(
+                    f"testAudio.every(a => !a.error && a.src === {json.dumps(source)})"
+                )
 
             await rig.click(f'[aria-label="试听{label}提示音"]')
             await ended(1)

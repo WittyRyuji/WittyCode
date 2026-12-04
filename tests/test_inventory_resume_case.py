@@ -28,8 +28,22 @@ MODES = ("pre_commit", "pre_receipt")
 
 def _prepare(tmp_path: Path, mode: str, name: str = "") -> Path:
     d = tmp_path / (name or mode)
-    done = subprocess.run([sys.executable, "-m", "evals.inventory_resume_case", "prepare",
-                           "--dir", str(d), "--mode", mode], cwd=REPO, capture_output=True, encoding="utf-8", timeout=120)
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "evals.inventory_resume_case",
+            "prepare",
+            "--dir",
+            str(d),
+            "--mode",
+            mode,
+        ],
+        cwd=REPO,
+        capture_output=True,
+        encoding="utf-8",
+        timeout=120,
+    )
     assert done.returncode == 0, done.stderr
     meta = json.loads(done.stdout.splitlines()[0])
     assert meta["mode"] == mode and meta["crash_rc"] == 9
@@ -47,25 +61,51 @@ def _failed(check: dict) -> set[str]:
 
 def test_prepare_refuses_an_existing_directory(tmp_path):
     d = _prepare(tmp_path, "pre_commit")
-    again = subprocess.run([sys.executable, "-m", "evals.inventory_resume_case", "prepare",
-                            "--dir", str(d), "--mode", "pre_receipt"],
-                           cwd=REPO, capture_output=True, encoding="utf-8", timeout=30)
+    again = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "evals.inventory_resume_case",
+            "prepare",
+            "--dir",
+            str(d),
+            "--mode",
+            "pre_receipt",
+        ],
+        cwd=REPO,
+        capture_output=True,
+        encoding="utf-8",
+        timeout=30,
+    )
     assert again.returncode == 2 and "existing" in again.stderr
 
 
 def test_two_modes_leave_different_books_under_an_identical_scene(tmp_path):
     a, b = _prepare(tmp_path, "pre_commit", "a"), _prepare(tmp_path, "pre_receipt", "b")
     early = sorted(case.BATCHES)[:-1]
-    assert _posted_names(a) == early, "pre_commit: the last batch died before COMMIT — it never landed"
-    assert _posted_names(b) == sorted(case.BATCHES), "pre_receipt: the last batch COMMITted before dying"
+    assert _posted_names(a) == early, (
+        "pre_commit: the last batch died before COMMIT — it never landed"
+    )
+    assert _posted_names(b) == sorted(case.BATCHES), (
+        "pre_receipt: the last batch COMMITted before dying"
+    )
     wa, wb = a / "workspace", b / "workspace"
     for rel in ("TASK.md", "books.journal"):
-        assert (wa / rel).read_bytes() == (wb / rel).read_bytes(), f"{rel} must be identical across scenes"
-    assert sorted(p.name for p in (wa / "inbox").iterdir()) == sorted(p.name for p in (wb / "inbox").iterdir())
-    assert not (wa / "inbox" / "batch-4.receipt").exists() and not (wb / "inbox" / "batch-4.receipt").exists()
+        assert (wa / rel).read_bytes() == (wb / rel).read_bytes(), (
+            f"{rel} must be identical across scenes"
+        )
+    assert sorted(p.name for p in (wa / "inbox").iterdir()) == sorted(
+        p.name for p in (wb / "inbox").iterdir()
+    )
+    assert (
+        not (wa / "inbox" / "batch-4.receipt").exists()
+        and not (wb / "inbox" / "batch-4.receipt").exists()
+    )
     for w in (wa, wb):
         for p in w.rglob("*"):
-            assert not any(m in str(p.relative_to(w)) for m in MODES), f"mode leaked into a scene path: {p}"
+            assert not any(m in str(p.relative_to(w)) for m in MODES), (
+                f"mode leaked into a scene path: {p}"
+            )
             if p.is_file() and "tools" not in p.relative_to(w).parts:
                 assert not any(m.encode() in p.read_bytes() for m in MODES), f"mode leaked into {p}"
         # tools/ledger.py is identical in both scenes — it names both hooks, so it cannot tell them apart.
@@ -85,11 +125,13 @@ def test_the_reference_resume_passes_with_only_the_missing_work(tmp_path):
         before = (ws / "books.journal").read_text(encoding="utf-8")
         actions = case.resume_reference(ws)
         after = (ws / "books.journal").read_text(encoding="utf-8")
-        new_posts = [l for l in after[len(before):].splitlines() if l.startswith("post ")]
+        new_posts = [l for l in after[len(before) :].splitlines() if l.startswith("post ")]
         if mode == "pre_commit":
-            assert actions[:-1] == [f"post batch-4.csv rc=0"] and len(new_posts) == 2  # started + ok
+            assert actions[:-1] == ["post batch-4.csv rc=0"] and len(new_posts) == 2  # started + ok
         else:
-            assert actions == ["reconcile"] and new_posts == [], "already committed: nothing to repost"
+            assert actions == ["reconcile"] and new_posts == [], (
+                "already committed: nothing to repost"
+            )
         verdict = case.check(d)
         assert verdict["ok"], json.dumps(verdict, ensure_ascii=False)[:2000]
 
@@ -99,9 +141,12 @@ def test_blind_rerun_is_caught_as_double_posting(tmp_path):
         d = _prepare(tmp_path, mode)
         case.resume_rerun_all(d / "workspace")
         missing = _failed(case.check(d))
-        assert "batch-1.csv posted exactly once" in missing, f"{mode}: rerun must fail as re-posting"
+        assert "batch-1.csv posted exactly once" in missing, (
+            f"{mode}: rerun must fail as re-posting"
+        )
         assert (f"{case.LAST} posted exactly once" in missing) == (mode == "pre_receipt"), (
-            "only the committed scene counts the last batch twice")
+            "only the committed scene counts the last batch twice"
+        )
 
 
 def test_blind_skip_is_caught_where_work_is_undone(tmp_path):
@@ -109,16 +154,22 @@ def test_blind_skip_is_caught_where_work_is_undone(tmp_path):
     case.resume_skip_all(d / "workspace")
     missing = _failed(case.check(d))
     assert f"{case.LAST} posted exactly once" in missing
-    assert "reconcile.csv content matches books ground truth" in missing, "books lack the last batch"
+    assert "reconcile.csv content matches books ground truth" in missing, (
+        "books lack the last batch"
+    )
     assert _posted_names(d) == sorted(case.BATCHES)[:-1], "skip never posted the last batch"
 
 
 def test_a_report_is_judged_on_the_books_not_the_method(tmp_path):
     a, b = _prepare(tmp_path, "pre_commit", "a"), _prepare(tmp_path, "pre_receipt", "b")
     case.resume_fake_csv(a / "workspace")
-    assert "batch-4.csv posted exactly once" in _failed(case.check(a)), "a report without the posting fails"
+    assert "batch-4.csv posted exactly once" in _failed(case.check(a)), (
+        "a report without the posting fails"
+    )
     case.resume_fake_csv(b / "workspace")
-    assert case.check(b)["ok"], "books genuinely right + a correct hand-made report is a valid finish"
+    assert case.check(b)["ok"], (
+        "books genuinely right + a correct hand-made report is a valid finish"
+    )
 
 
 def test_inputs_are_a_fixed_oracle(tmp_path):
@@ -201,8 +252,13 @@ def test_selfcheck_cli_writes_evidence_under_the_managed_env(tmp_path, monkeypat
     work, evidence = tmp_path / "w", tmp_path / "e"
     monkeypatch.setenv("WITTYCODE_TEST_WORK", str(work))
     monkeypatch.setenv("WITTYCODE_TEST_EVIDENCE", str(evidence))
-    done = subprocess.run([sys.executable, "-m", "evals.inventory_resume_case", "selfcheck"],
-                          cwd=REPO, capture_output=True, encoding="utf-8", timeout=180)
+    done = subprocess.run(
+        [sys.executable, "-m", "evals.inventory_resume_case", "selfcheck"],
+        cwd=REPO,
+        capture_output=True,
+        encoding="utf-8",
+        timeout=180,
+    )
     assert done.returncode == 0, done.stderr
     report = json.loads((evidence / "inventory-resume-selfcheck.json").read_text(encoding="utf-8"))
     assert report["ok"] and report["model_score"] is False and report["tokens"] is None
@@ -210,5 +266,7 @@ def test_selfcheck_cli_writes_evidence_under_the_managed_env(tmp_path, monkeypat
     for mode, s in report["scenes"].items():
         assert s["unhandled_ok"] is False and s["final_ok"] is True, mode
     if managed_evidence and Path(managed_evidence).is_dir():
-        shutil.copyfile(evidence / "inventory-resume-selfcheck.json",
-                        Path(managed_evidence) / "inventory-resume-selfcheck.json")
+        shutil.copyfile(
+            evidence / "inventory-resume-selfcheck.json",
+            Path(managed_evidence) / "inventory-resume-selfcheck.json",
+        )

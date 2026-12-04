@@ -122,14 +122,20 @@ def _pattern_roots(args: Mapping[str, Any]) -> list[str]:
     return roots
 
 
-def _touched(spec: ToolSpec, args: Mapping[str, Any], ctx: ToolContext) -> list[tuple[Path | None, bool]]:
+def _touched(
+    spec: ToolSpec, args: Mapping[str, Any], ctx: ToolContext
+) -> list[tuple[Path | None, bool]]:
     """Every location a call reads or writes, as ``(resolved path or None, inside the project)``."""
     key = _PATH_ARGS.get(spec.name)
     if key is None:
         # A tool this module does not know (an MCP tool): trust only the conventional argument names.
         key = next((name for name in _FALLBACK_ARGS if _text(args, name)), None)
         if key is None:
-            return [(None, False)] if spec.kind in ("read", "edit") else [(ctx.project.resolve(), True)]
+            return (
+                [(None, False)]
+                if spec.kind in ("read", "edit")
+                else [(ctx.project.resolve(), True)]
+            )
     raw = _text(args, key)
     if raw is None and spec.name in _REQUIRED_PATH:
         return [(None, False)]
@@ -167,7 +173,9 @@ def _remote_path(spec: ToolSpec, args: Mapping[str, Any]) -> str | None:
     Refused at every level, ``full`` included, because no tool acts on one either: the message is the whole answer,
     and asking the user about it would mean resolving the path (which connects to that host) just to show what it is.
     """
-    key = _PATH_ARGS.get(spec.name) or next((name for name in _FALLBACK_ARGS if _text(args, name)), None)
+    key = _PATH_ARGS.get(spec.name) or next(
+        (name for name in _FALLBACK_ARGS if _text(args, name)), None
+    )
     raw = _text(args, key) if key else None
     return raw if raw is not None and fs_tools.is_remote_path(raw) else None
 
@@ -191,7 +199,9 @@ _SIMPLE_COMMANDS = frozenset(
     }
 )  # fmt: skip
 _GIT_READ = frozenset({"status", "diff", "log", "show", "blame", "rev-parse", "ls-files"})
-_GIT_BRANCH_FLAGS = frozenset({"-a", "-r", "-v", "-vv", "--all", "--remotes", "--list", "--show-current", "--verbose"})
+_GIT_BRANCH_FLAGS = frozenset(
+    {"-a", "-r", "-v", "-vv", "--all", "--remotes", "--list", "--show-current", "--verbose"}
+)
 _RG_EXECUTES = ("--pre", "--hostname-bin", "-z", "--search-zip")
 _EXECUTABLE_SUFFIXES = (".exe", ".cmd", ".bat", ".com", ".ps1")
 
@@ -199,7 +209,9 @@ _EXECUTABLE_SUFFIXES = (".exe", ".cmd", ".bat", ".com", ".ps1")
 def _follows_links(item: str) -> bool:
     """ripgrep's ``-L`` / ``--follow``, which makes it walk through a directory link; ``-l`` is another flag, so the
     short form is matched with its case, cluster included (``-Ln``)."""
-    return item == "--follow" or (item.startswith("-") and not item.startswith("--") and "L" in item)
+    return item == "--follow" or (
+        item.startswith("-") and not item.startswith("--") and "L" in item
+    )
 
 
 def _mask(command: str) -> tuple[str, bool] | None:
@@ -304,7 +316,9 @@ def _segment_is_readonly(tokens: list[str], cwd: Path, project: Path) -> bool:
         if rest != ["--version"]:
             return False
     elif name in _SIMPLE_COMMANDS:
-        if name == "rg" and any(item.lower().startswith(_RG_EXECUTES) or _follows_links(item) for item in rest):
+        if name == "rg" and any(
+            item.lower().startswith(_RG_EXECUTES) or _follows_links(item) for item in rest
+        ):
             return False
         if name == "where" and any(item.lower() in ("/r", "-r") for item in rest):
             return False  # ``where /r <folder> <pattern>`` walks the tree, links included
@@ -314,7 +328,12 @@ def _segment_is_readonly(tokens: list[str], cwd: Path, project: Path) -> bool:
         return False
     if name == "git" and rest[0].lower() in ("show", "log", "diff", "blame"):
         # Git's object:path syntax is not a PowerShell provider. Check its tree path, not an invented local PSDrive.
-        rest = [token.split(":", 1)[1] if re.match(r"^(?:HEAD(?:~\d+|\^\d*)*|[0-9a-fA-F]{4,40}):[^:]", token) else token for token in rest]
+        rest = [
+            token.split(":", 1)[1]
+            if re.match(r"^(?:HEAD(?:~\d+|\^\d*)*|[0-9a-fA-F]{4,40}):[^:]", token)
+            else token
+            for token in rest
+        ]
     return not any(_points_outside(token, cwd, project) for token in rest)
 
 
@@ -359,8 +378,14 @@ def _rememberable_command(command: str) -> bool:
         return False
     name = _program_key(command)
     tokens = {token.lower() for token in command_tokens(command)}
-    interpreter = re.fullmatch(r"python(?:[0-9.]+)?|py|node(?:js)?|powershell|pwsh|cmd|bash|sh|ruby|perl|php|wscript|cscript", name)
-    return not (interpreter and tokens.intersection({"-c", "-command", "-encodedcommand", "-enc", "/c", "-e", "--eval"}))
+    interpreter = re.fullmatch(
+        r"python(?:[0-9.]+)?|py|node(?:js)?|powershell|pwsh|cmd|bash|sh|ruby|perl|php|wscript|cscript",
+        name,
+    )
+    return not (
+        interpreter
+        and tokens.intersection({"-c", "-command", "-encodedcommand", "-enc", "/c", "-e", "--eval"})
+    )
 
 
 def _program_key(command: str) -> str:
@@ -377,7 +402,18 @@ def _program_key(command: str) -> str:
 # --------------------------------------------------------------------------- what a repository makes Git run
 
 _GIT_RUNS_PROGRAM: dict[str, frozenset[str] | None] = {
-    "core": frozenset({"fsmonitor", "hookspath", "sshcommand", "askpass", "editor", "pager", "gitproxy", "alternaterefscommand"}),
+    "core": frozenset(
+        {
+            "fsmonitor",
+            "hookspath",
+            "sshcommand",
+            "askpass",
+            "editor",
+            "pager",
+            "gitproxy",
+            "alternaterefscommand",
+        }
+    ),
     "credential": frozenset({"helper"}),
     "diff": frozenset({"external", "textconv", "command"}),
     "merge": frozenset({"driver"}),
@@ -555,7 +591,11 @@ def _submodule_folders(shared: Path) -> list[Path]:
         raise _GitUnknown(_GIT_REMOTE)
     try:
         with os.scandir(folder) as entries:
-            return [Path(entry.path) for _, entry in zip(range(_GIT_FOLDERS + 1), entries) if entry.is_dir()]
+            return [
+                Path(entry.path)
+                for _, entry in zip(range(_GIT_FOLDERS + 1), entries)
+                if entry.is_dir()
+            ]
     except (FileNotFoundError, NotADirectoryError):
         return []
     except OSError:
@@ -575,7 +615,11 @@ def _git_folder(tree: Path, git_dir: Path) -> tuple[_GitFolder, list[tuple[str, 
     a submodule's folder inside the superproject's.
     """
     shared = _shared_folder(git_dir)
-    settings = [pair for path in _git_config_files(git_dir, shared) for pair in _git_settings(_git_text(path) or "")]
+    settings = [
+        pair
+        for path in _git_config_files(git_dir, shared)
+        for pair in _git_settings(_git_text(path) or "")
+    ]
     told = next((value for key, value in reversed(settings) if key == "core.worktree"), None)
     root = _metadata_path(told, git_dir) if told else tree
     return _GitFolder(own=git_dir, shared=shared, root=root), settings
@@ -587,7 +631,11 @@ def _shared_indexes(git_dir: Path) -> list[Path]:
         raise _GitUnknown(_GIT_REMOTE)
     try:
         with os.scandir(git_dir) as entries:
-            return [Path(entry.path) for entry in entries if entry.name.lower().startswith("sharedindex.")]
+            return [
+                Path(entry.path)
+                for entry in entries
+                if entry.name.lower().startswith("sharedindex.")
+            ]
     except (FileNotFoundError, NotADirectoryError):
         return []
     except OSError:
@@ -620,11 +668,15 @@ def _index_gitlinks(data: bytes, size: int) -> list[bytes]:
         raise ValueError(f"index version {version}")
     links: list[bytes] = []
     offset, previous = 12, b""
-    flags_at = 40 + size  # ten 32-bit fields of stat data, the mode the seventh, then the object name
+    flags_at = (
+        40 + size
+    )  # ten 32-bit fields of stat data, the mode the seventh, then the object name
     for _ in range(count):
         (mode,) = struct.unpack_from(">I", data, offset + 24)
         (flags,) = struct.unpack_from(">H", data, offset + flags_at)
-        start = offset + flags_at + (4 if flags & 0x4000 else 2)  # an extended entry has two more bytes of flags
+        start = (
+            offset + flags_at + (4 if flags & 0x4000 else 2)
+        )  # an extended entry has two more bytes of flags
         length = flags & 0xFFF
         if version == 4:
             strip, start = _varint(data, start)
@@ -635,7 +687,10 @@ def _index_gitlinks(data: bytes, size: int) -> list[bytes]:
             name, after = kept + data[start:end], end + 1
         else:
             end = data.index(b"\0", start) if length == 0xFFF else start + length
-            name, after = data[start:end], offset + ((end - offset + 8) & ~7)  # padded with NULs to eight bytes
+            name, after = (
+                data[start:end],
+                offset + ((end - offset + 8) & ~7),
+            )  # padded with NULs to eight bytes
         if end < start or end >= len(data):
             raise ValueError("malformed name in the index")
         offset, previous = after, name
@@ -651,14 +706,20 @@ def _gitlinks(git_dir: Path, settings: list[tuple[str, str]]) -> list[str]:
     ``sharedindex.<hash>`` beside a split index is read too, an outdated one included, which can only add a submodule
     that is no longer there.
     """
-    sha256 = any(key == "extensions.objectformat" and value.lower() == "sha256" for key, value in settings)
+    sha256 = any(
+        key == "extensions.objectformat" and value.lower() == "sha256" for key, value in settings
+    )
     links: dict[str, None] = {}
     for path in [git_dir / "index", *_shared_indexes(git_dir)]:
         data = _git_bytes(path)
         if not data or _GITLINK_MODE not in data:
             continue
         try:
-            links.update(dict.fromkeys(name.decode("utf-8") for name in _index_gitlinks(data, 32 if sha256 else 20)))
+            links.update(
+                dict.fromkeys(
+                    name.decode("utf-8") for name in _index_gitlinks(data, 32 if sha256 else 20)
+                )
+            )
         except (ValueError, IndexError, struct.error):  # a UnicodeDecodeError is a ValueError
             raise _GitUnknown(_GIT_UNREADABLE) from None
         if len(links) > _GIT_LINKS:
@@ -666,7 +727,9 @@ def _gitlinks(git_dir: Path, settings: list[tuple[str, str]]) -> list[str]:
     return list(links)
 
 
-def _checked_out_submodules(where: _GitFolder, settings: list[tuple[str, str]]) -> list[tuple[Path, Path]]:
+def _checked_out_submodules(
+    where: _GitFolder, settings: list[tuple[str, str]]
+) -> list[tuple[Path, Path]]:
     """The working tree and Git folder of each submodule the index records and that is checked out.
 
     A status or a diff refreshes their indexes as well, which runs their hooks: both those of a ``git submodule``,
@@ -749,7 +812,9 @@ def _git_settings(text: str) -> Iterator[tuple[str, str]]:
             if end < 0:
                 break
             name, sub = _header_parts(line[1:end])
-            section = ".".join(part for part in (name.lower(), sub.strip().strip('"').lower()) if part)
+            section = ".".join(
+                part for part in (name.lower(), sub.strip().strip('"').lower()) if part
+            )
             line = line[end + 1 :].strip()
         if not line or line[0] in "#;" or not section:
             continue
@@ -806,7 +871,9 @@ def _folder_runs_programs(where: _GitFolder, settings: list[tuple[str, str]]) ->
             # Every value is a folder, ``false`` and ``0`` included (Git runs ``false/post-index-change``), and it
             # replaces ``<Git folder>/hooks``: what lies in the default one is not run any more.
             if value.startswith(("~", "%(")):
-                return key  # Git expands these itself; the folder is asked about rather than guessed
+                return (
+                    key  # Git expands these itself; the folder is asked about rather than guessed
+                )
             hooks, hooks_key = _metadata_path(value, where.root), key
             continue
         if _names_a_program(key, value):
@@ -878,15 +945,26 @@ def remember_key(spec: ToolSpec, args: Any, ctx: ToolContext) -> str:
         # Program-wide or even subcommand-wide grants include destructive flags (reset --hard, clean -fdx).
         # Bind approval to the exact command and cwd, not to a parser's guess at an operation category.
         resolved, _ = _locate(ctx, _text(args, "cwd"))
-        cwd = os.path.normcase(str(resolved)) if resolved is not None else "unresolved:" + str(_text(args, "cwd"))
-        return "exec:" + hashlib.sha256((cwd + "\0" + _command(args).strip()).encode("utf-8")).hexdigest()
+        cwd = (
+            os.path.normcase(str(resolved))
+            if resolved is not None
+            else "unresolved:" + str(_text(args, "cwd"))
+        )
+        return (
+            "exec:"
+            + hashlib.sha256((cwd + "\0" + _command(args).strip()).encode("utf-8")).hexdigest()
+        )
     touched = _touched(spec, args, ctx)
     outside = next(((path, inside) for path, inside in touched if not inside), None)
     if spec.kind == "edit":
         if outside is None:
             internals = _git_internals(spec, args, ctx)
             # Not the plain ``edit`` key: approving edits of project files must not approve edits of what Git runs.
-            return "edit:" + os.path.normcase(str(internals.parent)) if internals is not None else "edit"
+            return (
+                "edit:" + os.path.normcase(str(internals.parent))
+                if internals is not None
+                else "edit"
+            )
         path = outside[0]
         return "edit:" + os.path.normcase(str(path.parent)) if path is not None else "edit:?"
     if spec.kind == "read":
@@ -924,7 +1002,10 @@ def _base(level: str, spec: ToolSpec, args: Mapping[str, Any], ctx: ToolContext)
             if cwd is not None and is_readonly_command(command, cwd, ctx.project):
                 setting = git_runs_own_programs(cwd) if _runs_git(command) else None
                 if setting is not None:
-                    return Decision("ask", f"这个仓库的 Git 配置或钩子（{setting}）可能让 Git 运行仓库自己的程序，需要确认")
+                    return Decision(
+                        "ask",
+                        f"这个仓库的 Git 配置或钩子（{setting}）可能让 Git 运行仓库自己的程序，需要确认",
+                    )
                 return Decision("allow", "只读命令，直接放行")
         return Decision("ask", "运行命令需要确认")
     touched = _touched(spec, args, ctx)
@@ -938,13 +1019,20 @@ def _base(level: str, spec: ToolSpec, args: Mapping[str, Any], ctx: ToolContext)
     if spec.kind == "edit":
         if inside and level == "code":
             if _git_internals(spec, args, ctx) is not None:
-                return Decision("ask", "修改 Git 仓库内部（.git）的文件需要确认：那里的配置和钩子决定 Git 会运行什么")
+                return Decision(
+                    "ask",
+                    "修改 Git 仓库内部（.git）的文件需要确认：那里的配置和钩子决定 Git 会运行什么",
+                )
             return Decision("allow", "写代码：项目目录内的修改直接放行")
-        return Decision("ask", "修改项目目录之外的文件需要确认" if not inside else "修改文件需要确认")
+        return Decision(
+            "ask", "修改项目目录之外的文件需要确认" if not inside else "修改文件需要确认"
+        )
     return Decision("ask", "需要确认")
 
 
-def decide(level: str, spec: ToolSpec, args: Any, ctx: ToolContext, *, remembered: set[str]) -> Decision:
+def decide(
+    level: str, spec: ToolSpec, args: Any, ctx: ToolContext, *, remembered: set[str]
+) -> Decision:
     args = _args(args)
     denied = _protected_reason(spec, args, ctx)
     if denied is not None:
@@ -990,21 +1078,29 @@ def action_view(tool_use_id: str, spec: ToolSpec, args: Any, ctx: ToolContext) -
         diff = fs_tools.preview_diff(ctx, spec, args)
         if diff is None:
             old, new = args.get("old_str"), args.get("new_str")
-            diff = diff_from_fragments(path or "", old if isinstance(old, str) else "", new if isinstance(new, str) else "")
-        return ActionView(kind="edit", title=f"编辑文件 {_name(path or '')}", path=path, diffs=(diff,), **base)
+            diff = diff_from_fragments(
+                path or "", old if isinstance(old, str) else "", new if isinstance(new, str) else ""
+            )
+        return ActionView(
+            kind="edit", title=f"编辑文件 {_name(path or '')}", path=path, diffs=(diff,), **base
+        )
     if spec.name == "create_file":
         diff = fs_tools.preview_diff(ctx, spec, args)
         if diff is None:
             content = args.get("content")
             diff = diff_for_new_file(path or "", content if isinstance(content, str) else "")
-        return ActionView(kind="create", title=f"创建文件 {_name(path or '')}", path=path, diffs=(diff,), **base)
+        return ActionView(
+            kind="create", title=f"创建文件 {_name(path or '')}", path=path, diffs=(diff,), **base
+        )
     if spec.name == "read_file":
         title = f"读取文件 {_name(path or '')}"
     elif spec.name == "list_dir":
         title = f"列出文件夹 {_name(path or '')}"
     elif spec.name == "glob":
         patterns = args.get("patterns")
-        shown = ", ".join(str(item) for item in patterns) if isinstance(patterns, (list, tuple)) else ""
+        shown = (
+            ", ".join(str(item) for item in patterns) if isinstance(patterns, (list, tuple)) else ""
+        )
         title = f"查找文件 {shown}".strip()
     elif spec.name == "grep":
         title = f"搜索 “{_text(args, 'pattern') or ''}”"
@@ -1017,6 +1113,11 @@ def permission_options(spec: ToolSpec, args: Any, ctx: ToolContext) -> tuple[Opt
     """The three buttons of an approval card. ``proceed_always`` means: do not ask again this session for this key."""
     return (
         OptionView("proceed_once", OPTION_LABELS["proceed_once"], "Allow once", "primary"),
-        OptionView("proceed_always", "允许，本会话内同类操作不再询问", "Allow, and do not ask again this session", "normal"),
+        OptionView(
+            "proceed_always",
+            "允许，本会话内同类操作不再询问",
+            "Allow, and do not ask again this session",
+            "normal",
+        ),
         OptionView("cancel", OPTION_LABELS["cancel"], "Deny", "danger"),
     )

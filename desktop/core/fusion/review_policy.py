@@ -8,6 +8,7 @@ QualitySampler and the optional checks are each decided on their own merit;
 the mandatory acceptance run is never traded away against the preference, and
 a deliverable nothing verifies is not marked sufficient.
 """
+
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
@@ -27,6 +28,7 @@ REVIEW_PREFERENCE = 90
 @dataclass(frozen=True, slots=True)
 class OptionalCheck:
     """A proposed spot check: a short name and its own 0..100 risk index."""
+
     name: str
     risk: int = 0
 
@@ -39,6 +41,7 @@ class ReviewPlan:
     selected optional checks ordered by descending risk, whether all that
     leaves enough verification on record to report success, and one short
     reason per decision."""
+
     runner: bool
     sampler: bool
     review: bool
@@ -69,9 +72,15 @@ def _optional(item: object) -> OptionalCheck:
     return OptionalCheck(name.strip(), _index("check risk", risk))
 
 
-def plan_review(preference: int, risk: int, runnable: bool, has_current_evidence: bool,
-                optional_checks: Iterable[OptionalCheck | tuple[str, int] | Mapping[str, object]] = (), *,
-                suppress_risk_sampler: bool = False) -> ReviewPlan:
+def plan_review(
+    preference: int,
+    risk: int,
+    runnable: bool,
+    has_current_evidence: bool,
+    optional_checks: Iterable[OptionalCheck | tuple[str, int] | Mapping[str, object]] = (),
+    *,
+    suppress_risk_sampler: bool = False,
+) -> ReviewPlan:
     """Decide the verification for one deliverable.
 
     The Runner runs the mandatory acceptance checks whenever they are runnable,
@@ -88,25 +97,54 @@ def plan_review(preference: int, risk: int, runnable: bool, has_current_evidence
     preference, risk = _index("preference", preference), _index("risk", risk)
     review = risk >= REVIEW_RISK and preference >= REVIEW_PREFERENCE
     runner = bool(runnable) and not has_current_evidence
-    reasons = ["runner: " + ("runs the mandatory acceptance checks" if runner else
-                             "skipped, current evidence already covers the final state" if has_current_evidence else
-                             "skipped, the acceptance checks are not runnable")]
+    reasons = [
+        "runner: "
+        + (
+            "runs the mandatory acceptance checks"
+            if runner
+            else "skipped, current evidence already covers the final state"
+            if has_current_evidence
+            else "skipped, the acceptance checks are not runnable"
+        )
+    ]
     candidates: dict[str, int] = {}
     for item in optional_checks:
         check = _optional(item)
         candidates[check.name] = max(check.risk, candidates.get(check.name, 0))
-    ordered = sorted(candidates.items(), key=lambda entry: -entry[1])  # stable: ties keep proposal order
+    ordered = sorted(
+        candidates.items(), key=lambda entry: -entry[1]
+    )  # stable: ties keep proposal order
     pressure = max(preference, risk)
-    checks = tuple(OptionalCheck(name, check_risk) for name, check_risk in ordered
-                   if check_risk + pressure >= COVERAGE_BAR)
-    by_risk = risk + preference >= SAMPLER_BAR and (not suppress_risk_sampler or bool(checks) or review)
+    checks = tuple(
+        OptionalCheck(name, check_risk)
+        for name, check_risk in ordered
+        if check_risk + pressure >= COVERAGE_BAR
+    )
+    by_risk = risk + preference >= SAMPLER_BAR and (
+        not suppress_risk_sampler or bool(checks) or review
+    )
     sampler = by_risk or bool(checks)
-    reasons.append("sampler: " + (f"dispatched, risk {risk} + preference {preference} reaches {SAMPLER_BAR}" if by_risk else
-                                  f"dispatched for the {len(checks)} selected optional checks" if checks else
-                                  "not dispatched"))
-    reasons.append("review: " + (f"L1 review, risk {risk} at preference {preference} is high-risk on a quality-lean session"
-                                 if review else "not added"))
+    reasons.append(
+        "sampler: "
+        + (
+            f"dispatched, risk {risk} + preference {preference} reaches {SAMPLER_BAR}"
+            if by_risk
+            else f"dispatched for the {len(checks)} selected optional checks"
+            if checks
+            else "not dispatched"
+        )
+    )
+    reasons.append(
+        "review: "
+        + (
+            f"L1 review, risk {risk} at preference {preference} is high-risk on a quality-lean session"
+            if review
+            else "not added"
+        )
+    )
     sufficient = bool(has_current_evidence) or runner or sampler or review
     if not sufficient:
-        reasons.append("insufficient verification: nothing runs and no evidence is current, do not report success")
+        reasons.append(
+            "insufficient verification: nothing runs and no evidence is current, do not report success"
+        )
     return ReviewPlan(runner, sampler, review, checks, sufficient, tuple(reasons))

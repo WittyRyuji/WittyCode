@@ -28,7 +28,7 @@ import tempfile
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 from typing import Any
 
 
@@ -46,7 +46,14 @@ class PathRejected(ArchiveIOError, ValueError):
 
 ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 SEGMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\Z")
-RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
+RESERVED = {
+    "CON",
+    "PRN",
+    "AUX",
+    "NUL",
+    *(f"COM{i}" for i in range(1, 10)),
+    *(f"LPT{i}" for i in range(1, 10)),
+}
 MAX_PATH = 260
 """The Windows path limit the archive enforces on the final absolute path (temp name included)."""
 SQLITE_TIMEOUT = 10.0
@@ -60,7 +67,9 @@ def is_link(path: Path) -> bool:
         info = path.lstat()
     except FileNotFoundError:
         return False
-    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+    return stat.S_ISLNK(info.st_mode) or bool(
+        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
 
 
 def reject_link(path: Path) -> None:
@@ -70,8 +79,13 @@ def reject_link(path: Path) -> None:
 
 def check_segment(name: str) -> str:
     """One path segment of an archive name. Only our own ids and fixed names pass; caller text never becomes a segment."""
-    if (not isinstance(name, str) or SEGMENT.fullmatch(name) is None or name.endswith((".", " "))
-            or name.split(".")[0].upper() in RESERVED or len(name.encode("utf-8")) > 120):
+    if (
+        not isinstance(name, str)
+        or SEGMENT.fullmatch(name) is None
+        or name.endswith((".", " "))
+        or name.split(".")[0].upper() in RESERVED
+        or len(name.encode("utf-8")) > 120
+    ):
         raise PathRejected(f"Illegal archive path segment: {name!r}")
     return name
 
@@ -96,7 +110,9 @@ def descend(root: Path, *names: str, must_exist: bool = False) -> Path:
     return path
 
 
-def reserve_name(parent: Path, length: int, *, source: Callable[[], str] | None = None, attempts: int = 64) -> str:
+def reserve_name(
+    parent: Path, length: int, *, source: Callable[[], str] | None = None, attempts: int = 64
+) -> str:
     """Claim a new random child directory of ``parent`` and return its name.
 
     ``os.mkdir`` is the atomic occupation: two concurrent reservers never split a name. A candidate that differs
@@ -106,7 +122,11 @@ def reserve_name(parent: Path, length: int, *, source: Callable[[], str] | None 
     generate = source or (lambda: "".join(secrets.choice(ALPHABET) for _ in range(length)))
     for _ in range(attempts):
         name = generate()
-        if not isinstance(name, str) or len(name) != length or any(char not in ALPHABET for char in name):
+        if (
+            not isinstance(name, str)
+            or len(name) != length
+            or any(char not in ALPHABET for char in name)
+        ):
             raise PathRejected(f"Illegal generated archive name: {name!r}")
         if name.casefold() in existing:
             continue
@@ -193,7 +213,9 @@ def read_lines(path: Path, *, limit: int = READ_LIMIT) -> list[bytes]:
     return lines
 
 
-def iter_lines(path: Path, *, line_limit: int = READ_LIMIT, require_newline: bool = False) -> Iterator[tuple[int, bytes]]:
+def iter_lines(
+    path: Path, *, line_limit: int = READ_LIMIT, require_newline: bool = False
+) -> Iterator[tuple[int, bytes]]:
     """Each non-empty line of a log with its byte offset, one at a time: memory holds a line, never the file."""
     reject_link(path)
     offset = 0
@@ -226,7 +248,9 @@ def last_line(path: Path, *, window: int = 1 << 20, require_newline: bool = Fals
             if start == 0 or len(lines) > 1:
                 return lines[-1].rstrip(b"\r") if lines else b""
             if window > READ_LIMIT:
-                raise ArchiveIOError(f"The last line of an archive log is too large to load: {path}")
+                raise ArchiveIOError(
+                    f"The last line of an archive log is too large to load: {path}"
+                )
             window *= 2
 
 
@@ -323,12 +347,17 @@ class Index:
         while (remaining := deadline - time.monotonic()) > 0:
             try:
                 with self._connect(timeout=min(0.1, remaining)) as db:
-                    if (db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
-                            or db.execute("PRAGMA journal_mode = WAL").fetchone()[0] == "wal"):
+                    if (
+                        db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+                        or db.execute("PRAGMA journal_mode = WAL").fetchone()[0] == "wal"
+                    ):
                         db.executescript("BEGIN IMMEDIATE;\n" + _INDEX_SCHEMA + "\nCOMMIT;")
                         return
             except sqlite3.OperationalError as error:
-                if (error.sqlite_errorcode & 0xFF) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                if (error.sqlite_errorcode & 0xFF) not in (
+                    sqlite3.SQLITE_BUSY,
+                    sqlite3.SQLITE_LOCKED,
+                ):
                     raise
                 last_lock = error
             delay = min(0.02, deadline - time.monotonic())

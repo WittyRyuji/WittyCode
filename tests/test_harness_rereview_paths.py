@@ -80,7 +80,19 @@ def test_a_network_or_device_path_is_refused_without_being_resolved(ctx, raw, no
     assert not no_resolve
 
 
-@pytest.mark.parametrize("raw", [r"C:\Windows\win.ini", "a.txt", "./a.txt", r".\a.txt", "sub/a.txt", "sub//a.txt", r"C:/x", "~/x"])
+@pytest.mark.parametrize(
+    "raw",
+    [
+        r"C:\Windows\win.ini",
+        "a.txt",
+        "./a.txt",
+        r".\a.txt",
+        "sub/a.txt",
+        "sub//a.txt",
+        r"C:/x",
+        "~/x",
+    ],
+)
 def test_an_ordinary_path_is_not_taken_for_a_network_one(ctx, raw):
     assert not fs_tools.is_remote_path(raw)
     assert fs_tools.resolve_path(ctx, raw)
@@ -91,7 +103,9 @@ def test_a_quoted_network_path_is_refused_too(ctx, no_resolve):
     with pytest.raises(ToolError):
         fs_tools.resolve_path(ctx, f'  "{HOST}"  ')
     for level in LEVELS:
-        decision = decide(level, fs_tools.READ_FILE, {"file_path": f'"{HOST}\\x.txt"'}, ctx, remembered=set())
+        decision = decide(
+            level, fs_tools.READ_FILE, {"file_path": f'"{HOST}\\x.txt"'}, ctx, remembered=set()
+        )
         assert decision.verdict == "deny", level
     assert not no_resolve
 
@@ -100,12 +114,17 @@ def test_a_tool_this_module_does_not_know_is_refused_a_network_path_too(ctx, no_
     """An MCP tool: only the conventional argument names are trusted, and they are read the same way."""
     spec = ToolSpec(name="mcp_reader", description="", parameters={}, ui_name="Read", kind="read")
     for level in LEVELS:
-        assert decide(level, spec, {"path": HOST + r"\x.txt"}, ctx, remembered={"read:?"}).verdict == "deny", level
+        assert (
+            decide(level, spec, {"path": HOST + r"\x.txt"}, ctx, remembered={"read:?"}).verdict
+            == "deny"
+        ), level
     assert decide("code", spec, {"path": "a.txt"}, ctx, remembered=set()).verdict == "allow"
     assert not no_resolve
 
 
-def test_a_command_that_names_a_network_folder_is_asked_about_without_listing_it(ctx, no_resolve, monkeypatch):
+def test_a_command_that_names_a_network_folder_is_asked_about_without_listing_it(
+    ctx, no_resolve, monkeypatch
+):
     """The text of a command is the user's to approve; working out where its wildcard leads must not list the share."""
     real = fs_tools.os.scandir
     listed: list[str] = []
@@ -117,8 +136,15 @@ def test_a_command_that_names_a_network_folder_is_asked_about_without_listing_it
         return real(path, *args, **kwargs)
 
     monkeypatch.setattr(fs_tools.os, "scandir", spy)
-    for command in (f"cat {HOST}\\x.txt", f"cat {HOST}\\*", f"Get-ChildItem {HOST}\\*\\x.txt", "cat //review.invalid/share/*"):
-        assert decide("code", SHELL, {"command": command}, ctx, remembered=set()).verdict == "ask", command
+    for command in (
+        f"cat {HOST}\\x.txt",
+        f"cat {HOST}\\*",
+        f"Get-ChildItem {HOST}\\*\\x.txt",
+        "cat //review.invalid/share/*",
+    ):
+        assert (
+            decide("code", SHELL, {"command": command}, ctx, remembered=set()).verdict == "ask"
+        ), command
     assert not listed and not no_resolve
 
 
@@ -129,7 +155,11 @@ def calls(ctx: ToolContext) -> list[tuple[str, object, dict]]:
         ("glob", fs_tools.GLOB, {"patterns": ["*"], "folder": HOST}),
         ("grep", fs_tools.GREP, {"pattern": "x", "path": HOST}),
         ("create_file", fs_tools.CREATE_FILE, {"file_path": HOST + r"\x.txt", "content": "x"}),
-        ("edit_file", fs_tools.EDIT_FILE, {"file_path": HOST + r"\x.txt", "old_str": "a", "new_str": "b"}),
+        (
+            "edit_file",
+            fs_tools.EDIT_FILE,
+            {"file_path": HOST + r"\x.txt", "old_str": "a", "new_str": "b"},
+        ),
         ("shell", SHELL, {"command": "dir", "cwd": HOST}),
     ]
 
@@ -137,7 +167,9 @@ def calls(ctx: ToolContext) -> list[tuple[str, object, dict]]:
 def test_no_tool_resolves_a_network_path_while_the_level_is_decided(ctx, no_resolve):
     for name, spec, args in calls(ctx):
         for level in LEVELS:
-            decision = decide(level, spec, args, ctx, remembered={"read", "edit", "exec:dir", "read:?", "edit:?"})
+            decision = decide(
+                level, spec, args, ctx, remembered={"read", "edit", "exec:dir", "read:?", "edit:?"}
+            )
             assert decision.verdict == "deny", (name, level, decision)
             assert "network or device path" in decision.reason, (name, decision.reason)
         assert not no_resolve, name
@@ -158,7 +190,10 @@ def test_a_protected_path_written_as_an_extended_length_path_is_refused(ctx, sec
     result = asyncio.run(ToolRegistry.default().run("read_file", {"file_path": raw}, ctx))
     assert result.is_error and "SENTINEL" not in result.output
     for level in LEVELS:
-        assert decide(level, fs_tools.READ_FILE, {"file_path": raw}, ctx, remembered=set()).verdict == "deny", level
+        assert (
+            decide(level, fs_tools.READ_FILE, {"file_path": raw}, ctx, remembered=set()).verdict
+            == "deny"
+        ), level
 
 
 def test_an_ordinary_call_still_works(ctx):

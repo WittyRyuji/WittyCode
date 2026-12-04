@@ -11,6 +11,7 @@ import threading
 import pytest
 from _pytest import faulthandler as faulthandler_plugin
 
+
 @pytest.fixture(autouse=True)
 def _no_skills_of_the_real_user(tmp_path_factory, monkeypatch):
     """The user's own skills and commands (``~/.factory/skills`` …) are not part of any test: what the instructions or a message
@@ -77,7 +78,12 @@ def pytest_runtest_logreport(report: pytest.TestReport) -> None:
     """A failure is printed by pytest only when the whole session ends: say it at once, so that a run that hangs after
     a failing test (and is killed) still leaves the reason behind."""
     if report.failed:
-        os.write(_stderr_fd(), f"\n=== FAILED {report.nodeid} ({report.when}) ===\n{report.longreprtext}\n".encode("utf-8", "replace"))
+        os.write(
+            _stderr_fd(),
+            f"\n=== FAILED {report.nodeid} ({report.when}) ===\n{report.longreprtext}\n".encode(
+                "utf-8", "replace"
+            ),
+        )
 
 
 def _report_hang(event_loop, finished: threading.Event, phase: dict[str, str]) -> None:
@@ -87,7 +93,10 @@ def _report_hang(event_loop, finished: threading.Event, phase: dict[str, str]) -
         return
     fd = _stderr_fd()
     out = io.StringIO()
-    print(f"\n=== HANG: a test has been running for {HANG_SECONDS} s (phase: {phase['name']}) ===", file=out)
+    print(
+        f"\n=== HANG: a test has been running for {HANG_SECONDS} s (phase: {phase['name']}) ===",
+        file=out,
+    )
     print(f"loop closed={event_loop.is_closed()}", file=out)
     for task in list(asyncio.all_tasks(event_loop)):
         print(f"--- {task!r}", file=out)

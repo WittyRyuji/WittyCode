@@ -1,16 +1,21 @@
 """Ordered live updates use the last full view sent on this channel as their base."""
+
 from __future__ import annotations
 
 from typing import Any
 
 
 def _fields(current: dict[str, Any], previous: dict[str, Any], append: str) -> dict[str, Any]:
-    changed = {key: value for key, value in current.items() if key not in previous or previous[key] != value}
+    changed = {
+        key: value
+        for key, value in current.items()
+        if key not in previous or previous[key] != value
+    }
     removed = list(previous.keys() - current.keys())
     patch: dict[str, Any] = {}
     value, old = changed.get(append), previous.get(append)
     if isinstance(value, str) and isinstance(old, str) and old and value.startswith(old):
-        patch["suffix"] = value[len(old):]
+        patch["suffix"] = value[len(old) :]
         del changed[append]
     if changed:
         patch["fields"] = changed
@@ -30,7 +35,9 @@ def _activity(current: dict[str, Any], previous: dict[str, Any]) -> dict[str, An
             additions.append(entry)
         else:
             key = "text" if entry["kind"] == "thinking" else "output"
-            additions.append({"id": entry["id"], "kind": "entryPatch", **_fields(entry, before, key)})
+            additions.append(
+                {"id": entry["id"], "kind": "entryPatch", **_fields(entry, before, key)}
+            )
     order = [entry["id"] for entry in current["entries"]]
     natural_order = [*old, *(entry["id"] for entry in additions if entry["id"] not in old)]
     patch = {"id": current["id"], "kind": "activityPatch", "entries": additions}
@@ -60,13 +67,23 @@ def _large(value: Any) -> bool:
     return isinstance(value, list) and any(_large(item) for item in value)
 
 
-def changed_blocks(current: dict[str, Any], previous: dict[str, Any] | None, *, legacy: bool = False) -> dict[str, Any]:
+def changed_blocks(
+    current: dict[str, Any], previous: dict[str, Any] | None, *, legacy: bool = False
+) -> dict[str, Any]:
     if previous is None:
         return current
     old = {block["id"]: block for block in previous["blocks"]}
     if legacy:
-        return {**current, "blocks": [
-            {"id": block["id"], "kind": "unchanged"} if old.get(block["id"]) == block and _large(block) else block
-            for block in current["blocks"]
-        ]}
-    return {**current, "blocks": [_block(block, old.get(block["id"])) for block in current["blocks"]]}
+        return {
+            **current,
+            "blocks": [
+                {"id": block["id"], "kind": "unchanged"}
+                if old.get(block["id"]) == block and _large(block)
+                else block
+                for block in current["blocks"]
+            ],
+        }
+    return {
+        **current,
+        "blocks": [_block(block, old.get(block["id"])) for block in current["blocks"]],
+    }

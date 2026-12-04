@@ -1,4 +1,5 @@
 """Tool-free, guarded ACP summary requests using the source model, never a cheaper fallback."""
+
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -24,8 +25,11 @@ class AcpSummary(AcpRun):
     def __init__(self, manager, *, before_prompt=None, advisory: bool = False):
         self.before_prompt = before_prompt
         self.advisory = advisory
-        host = SimpleNamespace(manager=manager, session_id="summary-" + uuid.uuid4().hex,
-                               saved=SimpleNamespace(origin={}))
+        host = SimpleNamespace(
+            manager=manager,
+            session_id="summary-" + uuid.uuid4().hex,
+            saved=SimpleNamespace(origin={}),
+        )
         super().__init__(host)
         self.tools = SimpleNamespace(declarations=lambda: [])
         self.answer = ""
@@ -35,7 +39,11 @@ class AcpSummary(AcpRun):
         return CANCELLED
 
     def _notify(self, method, params):
-        if not self.summary_active or not isinstance(params, dict) or params.get("sessionId") != self.session:
+        if (
+            not self.summary_active
+            or not isinstance(params, dict)
+            or params.get("sessionId") != self.session
+        ):
             return
         if method == "_cognition.ai/turn_stats":
             key = params.get("turnClientMessageId")
@@ -55,29 +63,49 @@ class AcpSummary(AcpRun):
         try:
             await self._open()
             model = request["model"].removeprefix("devin:")
-            options = await self.client.request("session/set_config_option", {
-                "sessionId": self.session, "configId": "model", "value": model,
-            }, timeout=30)
+            options = await self.client.request(
+                "session/set_config_option",
+                {
+                    "sessionId": self.session,
+                    "configId": "model",
+                    "value": model,
+                },
+                timeout=30,
+            )
             if current_value(options.get("configOptions"), "model") != model:
                 raise ChatGPTError("ACP 未确认用于压缩的原模型，未切换。", code="compaction")
             effort = request.get("reasoning", {}).get("effort")
             if effort:
-                options = await self.client.request("session/set_config_option", {
-                    "sessionId": self.session, "configId": "thought_level", "value": effort,
-                }, timeout=30)
+                options = await self.client.request(
+                    "session/set_config_option",
+                    {
+                        "sessionId": self.session,
+                        "configId": "thought_level",
+                        "value": effort,
+                    },
+                    timeout=30,
+                )
                 if current_value(options.get("configOptions"), "thought_level") != effort:
                     raise ChatGPTError("ACP 未确认摘要思考档位，未切换。", code="compaction")
-            suffix = ("Do not call any tools. Respect the response format above." if self.advisory
-                      else "Do not call any tools. Return only the summary.")
+            suffix = (
+                "Do not call any tools. Respect the response format above."
+                if self.advisory
+                else "Do not call any tools. Return only the summary."
+            )
             supplied = "\n\n".join(render_parts(request.get("input", [])))
             prompt = request.get("instructions", "") + "\n\n" + suffix + "\n\n" + supplied
             if self.before_prompt is not None and not self.before_prompt():
                 return
             self.summary_active = True
             yield Started()
-            result = await self.client.request("session/prompt", {
-                "sessionId": self.session, "prompt": prompt_blocks(prompt),
-            }, timeout=180)
+            result = await self.client.request(
+                "session/prompt",
+                {
+                    "sessionId": self.session,
+                    "prompt": prompt_blocks(prompt),
+                },
+                timeout=180,
+            )
             if self.violation:
                 raise ChatGPTError(self.violation, code="compaction")
             if result.get("stopReason") != "end_turn" or not self.answer.strip():
@@ -85,9 +113,18 @@ class AcpSummary(AcpRun):
             tokens = Tokens()
             for more in self._usage.values():
                 tokens = tokens.plus(more)
-            usage = Usage(input_tokens=tokens.input_tokens + tokens.cache_read_tokens + (tokens.cache_creation_tokens or 0),
-                          output_tokens=tokens.output_tokens, cached_tokens=tokens.cache_read_tokens,
-                          cache_write_tokens=tokens.cache_creation_tokens) if self._usage else None
+            usage = (
+                Usage(
+                    input_tokens=tokens.input_tokens
+                    + tokens.cache_read_tokens
+                    + (tokens.cache_creation_tokens or 0),
+                    output_tokens=tokens.output_tokens,
+                    cached_tokens=tokens.cache_read_tokens,
+                    cache_write_tokens=tokens.cache_creation_tokens,
+                )
+                if self._usage
+                else None
+            )
             yield TextDone("summary", self.answer.strip())
             yield Finished(usage)
         finally:
@@ -99,7 +136,10 @@ def seat_stream(controller, model, *, before_prompt=None):
     """Tool-free requests belong to the selected seat even when it has no Responses transport."""
     if model.startswith("factory:"):
         from desktop.core.fusion.factory_seat import summary
+
         return lambda request: summary(controller, request, before_prompt)
     if model.startswith("devin:"):
-        return lambda request: AcpSummary(controller.manager, before_prompt=before_prompt).stream(request)
+        return lambda request: AcpSummary(controller.manager, before_prompt=before_prompt).stream(
+            request
+        )
     return controller.manager.stream

@@ -1,4 +1,5 @@
 """Real Electron pointer/keyboard resizing and saved width for the plan/Agents Team rail."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -18,16 +19,26 @@ def test_right_rail_drag_keyboard_cancel_and_reload(tmp_path: Path, size: tuple[
     async def scenario() -> None:
         rig = await open_rig(tmp_path, size=size)
         try:
-            rig.plan.script(call("todo_write", {"todos": [
-                {"content": "Implement login flow", "status": "in_progress"},
-                {"content": "Verify output", "status": "pending"},
-            ]}), say("Work plan ready."))
+            rig.plan.script(
+                call(
+                    "todo_write",
+                    {
+                        "todos": [
+                            {"content": "Implement login flow", "status": "in_progress"},
+                            {"content": "Verify output", "status": "pending"},
+                        ]
+                    },
+                ),
+                say("Work plan ready."),
+            )
             await rig.send("Prepare the work")
             await rig.wait_for(_SPLITTER)
             await rig.wait_text(".transcript", "Work plan ready.")
 
             async def width() -> int:
-                return await rig.js(f"+document.querySelector('{_SPLITTER}').getAttribute('aria-valuenow')")
+                return await rig.js(
+                    f"+document.querySelector('{_SPLITTER}').getAttribute('aria-valuenow')"
+                )
 
             await rig.js("""window.testPointer = [];
                 for (const name of ['pointerdown', 'pointermove', 'pointerup', 'lostpointercapture'])
@@ -44,26 +55,41 @@ def test_right_rail_drag_keyboard_cancel_and_reload(tmp_path: Path, size: tuple[
             try:
                 await wait_for(dragged, 5, "drag to 380 pixels")
             except AssertionError as error:
-                raise AssertionError(f"width={await width()}, events={await rig.js('testPointer')}") from error
-            assert rig.core.settings.conversation_width == 280, "do not write settings on each pointer move"
+                raise AssertionError(
+                    f"width={await width()}, events={await rig.js('testPointer')}"
+                ) from error
+            assert rig.core.settings.conversation_width == 280, (
+                "do not write settings on each pointer move"
+            )
             await rig.mouse("mouseReleased", (x - 100, y), button="left", clicks=1)
             await wait_for(lambda: rig.core.settings.conversation_width == 380)
             assert not await rig.js("document.body.classList.contains('resizing')")
             assert await rig.js("document.documentElement.scrollWidth <= innerWidth")
-            assert await rig.js("document.querySelector('.conversation-column').getBoundingClientRect().width >= 400")
+            assert await rig.js(
+                "document.querySelector('.conversation-column').getBoundingClientRect().width >= 400"
+            )
             await rig.reload()
             await rig.wait_for(_SPLITTER)
             assert await width() == 380
             await rig.click(_SPLITTER)
+
             async def commit_key(key: str, expected: int) -> None:
                 await rig.press(key)
-                await wait_for(lambda: rig.core.settings.conversation_width == expected, 5, f"{key} saved {expected}px")
-                await rig.js("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(null))))")
+                await wait_for(
+                    lambda: rig.core.settings.conversation_width == expected,
+                    5,
+                    f"{key} saved {expected}px",
+                )
+                await rig.js(
+                    "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(null))))"
+                )
                 assert await width() == expected
 
             await commit_key("Home", 240)
             await commit_key("ArrowLeft", 256)
-            limit = await rig.js(f"+document.querySelector('{_SPLITTER}').getAttribute('aria-valuemax')")
+            limit = await rig.js(
+                f"+document.querySelector('{_SPLITTER}').getAttribute('aria-valuemax')"
+            )
             await commit_key("End", limit)
             x, y = await rig.center(_SPLITTER)
             await rig.mouse("mouseMoved", (x, y))

@@ -15,13 +15,31 @@ pytestmark = pytest.mark.ui
 
 
 @pytest.mark.parametrize("theme,width", [("light", 1500), ("dark", 900)])
-def test_square_frames_sidebar_gutters_and_question_answers_in_the_real_page(tmp_path, theme, width):
+def test_square_frames_sidebar_gutters_and_question_answers_in_the_real_page(
+    tmp_path, theme, width
+):
     async def scenario():
-        rig = await open_rig(tmp_path, size=(width, 960), saved=[("saved", "Review inventory changes", 30)])
+        rig = await open_rig(
+            tmp_path, size=(width, 960), saved=[("saved", "Review inventory changes", 30)]
+        )
         try:
             await rig.core.call("settings.set", {"key": "theme", "value": theme})
             model = await new_conversation(rig)
-            model.next(call("ask_user", {"questions": [{"question": "Which storage?", "header": "Storage", "options": ["SQLite", "Postgres"]}]}), hold=False)
+            model.next(
+                call(
+                    "ask_user",
+                    {
+                        "questions": [
+                            {
+                                "question": "Which storage?",
+                                "header": "Storage",
+                                "options": ["SQLite", "Postgres"],
+                            }
+                        ]
+                    },
+                ),
+                hold=False,
+            )
             model.next(say("Continue with the selected storage."), hold=False)
             await rig.send("Choose storage for the inventory service")
             await rig.wait_for(".prompt.ask")
@@ -49,7 +67,13 @@ def test_square_frames_sidebar_gutters_and_question_answers_in_the_real_page(tmp
                 return Math.abs(t.left - c.left) < 1 && Math.abs(t.right - c.right) < 1;
             })()"""), "restoring the frame language keeps the newer reading grid"
             await rig.focus_composer()
-            await wait_for(lambda: rig.js("getComputedStyle(document.querySelector('.composer')).boxShadow.includes('4px 4px 0px')"), 3, "the original hard focus shadow")
+            await wait_for(
+                lambda: rig.js(
+                    "getComputedStyle(document.querySelector('.composer')).boxShadow.includes('4px 4px 0px')"
+                ),
+                3,
+                "the original hard focus shadow",
+            )
             before = await rig.js("document.querySelector('.scroller').scrollTop")
             await rig.type("A draft without layout changes")
             assert abs(await rig.js("document.querySelector('.scroller').scrollTop") - before) < 2

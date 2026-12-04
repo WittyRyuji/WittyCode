@@ -41,7 +41,9 @@ REPEATED = (
     "different result. Change your approach (other arguments, another tool, a closer look at the error), or stop and tell the user "
     "what is blocking you.]"
 )
-INTERRUPTED = "The user interrupted this turn before the tool ran or finished; its result is unknown."
+INTERRUPTED = (
+    "The user interrupted this turn before the tool ran or finished; its result is unknown."
+)
 DECLINED = "The user declined this action. Do not try again unless they ask; say what you could not do and why."
 
 ALLOW, ASK, DENY = "allow", "ask", "deny"
@@ -120,7 +122,9 @@ def clip_tokens(text: str, tokens: int) -> str:
         return text[:head] + _SHARED.format(omitted=len(text) - keep) + tail
 
     low, high = 0, len(text) - 1
-    while low < high:  # (the most characters that fit: the head and the tail may be denser than the text on the whole)
+    while (
+        low < high
+    ):  # (the most characters that fit: the head and the tail may be denser than the text on the whole)
         middle = (low + high + 1) // 2
         if estimate_text(kept(middle)) <= tokens:
             low = middle
@@ -133,7 +137,11 @@ def clip_read_output(text: str, tokens: int) -> str:
     """A read page is a consecutive line range, never a head/tail splice with a misleading EOF footer."""
     if estimate_text(text) <= tokens:
         return text
-    numbered = [(int(match[1]), line) for line in text.splitlines() if (match := re.match(r"^\s*(\d+)\t", line))]
+    numbered = [
+        (int(match[1]), line)
+        for line in text.splitlines()
+        if (match := re.match(r"^\s*(\d+)\t", line))
+    ]
     if not numbered:
         return clip_tokens(text, tokens)
     kept: list[str] = []
@@ -148,7 +156,10 @@ def clip_read_output(text: str, tokens: int) -> str:
         last = number
     if not kept:
         return f"No file lines fit in this step's remaining context. Read a smaller part with offset={last + 1}, limit=1, or use grep; a very long single line may need a shell command."
-    return "\n".join(kept) + f"\n[Showing lines {numbered[0][0]}-{last} only: the results of this step had to share what is left of the context window. Later lines were not shown. Call read_file again with offset={last + 1} to continue.]"
+    return (
+        "\n".join(kept)
+        + f"\n[Showing lines {numbered[0][0]}-{last} only: the results of this step had to share what is left of the context window. Later lines were not shown. Call read_file again with offset={last + 1} to continue.]"
+    )
 
 
 _OUTPUT_ITEM = estimate_item(call_output("", "")) - estimate_text("")
@@ -195,7 +206,9 @@ class ToolDispatcher:
     def _image_prefix_changed(self, first: int) -> None:
         """Native callbacks have no model measurement to invalidate."""
 
-    async def run_calls(self, history: list[dict[str, Any]], calls: list[Call], *, incomplete: bool = False) -> None:
+    async def run_calls(
+        self, history: list[dict[str, Any]], calls: list[Call], *, incomplete: bool = False
+    ) -> None:
         """Settle ordered tool results before returning control to the same turn."""
 
         answered: set[str] = set()
@@ -217,6 +230,7 @@ class ToolDispatcher:
             notified.add(index)
             self.observer.call_done(call, outcome)
             from desktop.core.harness.outputs import hint
+
             reference_note = "\n" + hint(outcome.reference) if outcome.reference else ""
             _, reminder, _ = self.reminder(call, outcome)
             output = clip_output(outcome.output) + reminder
@@ -226,7 +240,11 @@ class ToolDispatcher:
                 quota = min(room, share + extra)
                 budget = max(OUTPUT_FLOOR, quota) - _OUTPUT_ITEM - estimate_text(reference_note)
                 fits = estimate_text(output) <= budget
-                clip = clip_read_output if call.name == "read_file" and not outcome.is_error else clip_tokens
+                clip = (
+                    clip_read_output
+                    if call.name == "read_file" and not outcome.is_error
+                    else clip_tokens
+                )
                 output = clip(output, budget)
             item = call_output(call.call_id, output + reference_note)
             if outcome.images:
@@ -237,7 +255,9 @@ class ToolDispatcher:
                 used = estimate_item(item)
                 room = max(0, room - used)
                 if fits:
-                    released += max(0, quota - used)  # Redistribute genuinely short results, not line-rounding slack.
+                    released += max(
+                        0, quota - used
+                    )  # Redistribute genuinely short results, not line-rounding slack.
             history.append(item)
             if outcome.images:
                 first = prune_tool_images(history)
@@ -254,32 +274,60 @@ class ToolDispatcher:
             while index < len(calls):
                 if incomplete:
                     for position in range(index, len(calls)):
-                        await commit(position, calls[position], Outcome("Not run: the model response was incomplete.", True, cancelled=True))
+                        await commit(
+                            position,
+                            calls[position],
+                            Outcome(
+                                "Not run: the model response was incomplete.", True, cancelled=True
+                            ),
+                        )
                     break
                 if reason := self.observer.finish_requested():
-                    message = ("Not run: Observer paused the expert." if reason == "observer" else
-                               f"Not run: this turn ended after the {reason} was submitted.")
+                    message = (
+                        "Not run: Observer paused the expert."
+                        if reason == "observer"
+                        else f"Not run: this turn ended after the {reason} was submitted."
+                    )
                     for position in range(index, len(calls)):
-                        await commit(position, calls[position], Outcome(message, True, cancelled=True))
+                        await commit(
+                            position, calls[position], Outcome(message, True, cancelled=True)
+                        )
                     break
                 ending = getattr(self.tools, "finish_call", None)
                 if len(calls) > 1 and ending is not None and (reason := ending(calls[index])):
                     # Accepting a bundled submission would drop the rest of the step; the other calls still ran.
-                    await commit(index, calls[index], Outcome(
-                        f"Not submitted: the {reason} must be the only call of its step, not bundled with other calls. "
-                        f"The other calls of this step will be processed normally; submit the {reason} alone once their results are in.", True))
+                    await commit(
+                        index,
+                        calls[index],
+                        Outcome(
+                            f"Not submitted: the {reason} must be the only call of its step, not bundled with other calls. "
+                            f"The other calls of this step will be processed normally; submit the {reason} alone once their results are in.",
+                            True,
+                        ),
+                    )
                     index += 1
                     continue
                 if getattr(self.tools, "strict_context", False):
                     check = getattr(self.observer, "before_tools", None)
                     if check is None or not await check():
                         for position in range(index, len(calls)):
-                            await commit(position, calls[position], Outcome("Not run: session rules changed; review the updated context before retrying.", True, cancelled=True))
+                            await commit(
+                                position,
+                                calls[position],
+                                Outcome(
+                                    "Not run: session rules changed; review the updated context before retrying.",
+                                    True,
+                                    cancelled=True,
+                                ),
+                            )
                         break
                 end = index + 1
                 category = group(calls[index])
                 if category:
-                    while end < min(index + MAX_PARALLEL_READS, len(calls)) and group(calls[end]) == category:
+                    while (
+                        end < min(index + MAX_PARALLEL_READS, len(calls))
+                        and group(calls[end]) == category
+                    ):
                         end += 1
                 tasks = [asyncio.create_task(execute(position)) for position in range(index, end)]
                 await asyncio.gather(*tasks)
@@ -321,6 +369,7 @@ class ToolDispatcher:
                     item = call_output(call.call_id, note + clip_output(outcome.output))
                     if outcome.reference:
                         from desktop.core.harness.outputs import hint
+
                         item["output"] += "\n" + hint(outcome.reference)
                         item["wc_output_ref"] = outcome.reference
                 history.append(item)
@@ -347,15 +396,23 @@ class ToolDispatcher:
             refusal = getattr(self.tools, "identity_refusal", None)
             if refusal is not None and (reason := refusal(call.name)):
                 return Outcome(f"Refused: {reason}", True)
-            return Outcome(f"There is no tool named {call.name!r}. Use one of: {', '.join(d['name'] for d in self.tools.declarations())}.", True)
+            return Outcome(
+                f"There is no tool named {call.name!r}. Use one of: {', '.join(d['name'] for d in self.tools.declarations())}.",
+                True,
+            )
         verdict = self.tools.check(call)
         if verdict.verdict == DENY:
-            return Outcome(f"Refused: {verdict.reason}" if verdict.reason else "Refused.", True, cancelled=True)
+            return Outcome(
+                f"Refused: {verdict.reason}" if verdict.reason else "Refused.", True, cancelled=True
+            )
         if verdict.verdict == ASK:
             self.observer.working("waiting_for_tool_confirmation")
             answer = await self.observer.ask(call, verdict)
-            if answer == 'deferred':
-                return Outcome('Not executed. This exact action is waiting for a durable user decision. Continue other authorized work.', True)
+            if answer == "deferred":
+                return Outcome(
+                    "Not executed. This exact action is waiting for a durable user decision. Continue other authorized work.",
+                    True,
+                )
             if answer not in ("proceed_once", "proceed_always"):
                 return Outcome(DECLINED, True, cancelled=True)
             if answer == "proceed_always":
@@ -368,6 +425,8 @@ class ToolDispatcher:
             return await self.tools.run(call)
         except asyncio.CancelledError:
             raise
-        except Exception as error:  # a tool's bug is the model's information, not the end of the conversation
+        except (
+            Exception
+        ) as error:  # a tool's bug is the model's information, not the end of the conversation
             log.exception("tool %s failed", call.name)
             return Outcome(f"The tool failed unexpectedly: {type(error).__name__}: {error}", True)

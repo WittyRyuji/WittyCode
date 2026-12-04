@@ -1,4 +1,5 @@
 """The resizable conversation rail persists a bounded preference, not a viewport-specific width."""
+
 import asyncio
 
 import pytest
@@ -34,4 +35,5 @@ def test_width_bridge_validates_and_is_in_initial_settings(tmp_path):
                 assert core.settings.conversation_width == 600
         finally:
             await core.shutdown()
+
     asyncio.run(go())

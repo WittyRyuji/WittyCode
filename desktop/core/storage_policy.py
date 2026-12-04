@@ -80,20 +80,36 @@ def policy_from(raw: object) -> StoragePolicy:
     source = raw if isinstance(raw, Mapping) else {}
     policy = StoragePolicy()
     max_bytes = source.get("storage_max_bytes")
-    if not isinstance(max_bytes, int) or isinstance(max_bytes, bool) or not MAX_BYTES_RANGE[0] <= max_bytes <= MAX_BYTES_RANGE[1]:
+    if (
+        not isinstance(max_bytes, int)
+        or isinstance(max_bytes, bool)
+        or not MAX_BYTES_RANGE[0] <= max_bytes <= MAX_BYTES_RANGE[1]
+    ):
         max_bytes = policy.max_bytes
     shares = shares_from(source.get("storage_shares")) or policy.shares
     alert_at = source.get("storage_alert_at")
-    if not isinstance(alert_at, int) or isinstance(alert_at, bool) or not ALERT_RANGE[0] <= alert_at <= ALERT_RANGE[1]:
+    if (
+        not isinstance(alert_at, int)
+        or isinstance(alert_at, bool)
+        or not ALERT_RANGE[0] <= alert_at <= ALERT_RANGE[1]
+    ):
         alert_at = policy.alert_at
     full_policy = source.get("storage_full_policy")
     if full_policy not in FULL_POLICIES:
         full_policy = policy.full_policy
     autoclean = autoclean_from(source.get("storage_autoclean"))
-    return StoragePolicy(max_bytes, dict(shares), alert_at, full_policy, tuple(autoclean) if autoclean is not None else policy.autoclean)
+    return StoragePolicy(
+        max_bytes,
+        dict(shares),
+        alert_at,
+        full_policy,
+        tuple(autoclean) if autoclean is not None else policy.autoclean,
+    )
 
 
-def check_write(policy: StoragePolicy, usage: Mapping[str, int | None], category: str, incoming: int) -> dict:
+def check_write(
+    policy: StoragePolicy, usage: Mapping[str, int | None], category: str, incoming: int
+) -> dict:
     """Whether ``incoming`` bytes fit ``category`` right now — the pre-write gate the archive layer calls.
 
     Fails closed: an unknown category or a usage figure the application does not actually know
@@ -103,10 +119,20 @@ def check_write(policy: StoragePolicy, usage: Mapping[str, int | None], category
     can clean and retry — an empty list means there is nothing safe to drop.
     """
     verdict = {"allowed": False, "reason": "", "overAlert": False, "reclaimable": []}
-    if category not in CATEGORIES or not isinstance(incoming, int) or isinstance(incoming, bool) or incoming < 0:
+    if (
+        category not in CATEGORIES
+        or not isinstance(incoming, int)
+        or isinstance(incoming, bool)
+        or incoming < 0
+    ):
         verdict["reason"] = "unknown_category"
         return verdict
-    known = all(isinstance(usage.get(name), int) and not isinstance(usage.get(name), bool) and usage.get(name, 0) >= 0 for name in CATEGORIES)
+    known = all(
+        isinstance(usage.get(name), int)
+        and not isinstance(usage.get(name), bool)
+        and usage.get(name, 0) >= 0
+        for name in CATEGORIES
+    )
     if not known:
         verdict["reason"] = "usage_unknown"
         verdict["reclaimable"] = reclaimable(policy, usage)
@@ -129,7 +155,13 @@ def reclaimable(policy: StoragePolicy, usage: Mapping[str, int | None]) -> list[
     """Authorised categories with known bytes an autoclean pass could work on — nothing when none qualify."""
     if policy.full_policy != "autoclean":
         return []
-    return [name for name in policy.autoclean if isinstance(usage.get(name), int) and not isinstance(usage.get(name), bool) and (usage.get(name) or 0) > 0]
+    return [
+        name
+        for name in policy.autoclean
+        if isinstance(usage.get(name), int)
+        and not isinstance(usage.get(name), bool)
+        and (usage.get(name) or 0) > 0
+    ]
 
 
 def report(policy: StoragePolicy, usage: Mapping[str, int | None]) -> dict:
@@ -139,15 +171,17 @@ def report(policy: StoragePolicy, usage: Mapping[str, int | None]) -> dict:
     for name in CATEGORIES:
         used = usage.get(name)
         known = isinstance(used, int) and not isinstance(used, bool) and used >= 0
-        categories.append({
-            "id": name,
-            "label": CATEGORY_LABELS[name],
-            "share": policy.shares[name],
-            "budget": policy.budget(name),
-            "used": used if known else None,
-            "known": known,
-            "over": bool(known and used > policy.budget(name)),
-        })
+        categories.append(
+            {
+                "id": name,
+                "label": CATEGORY_LABELS[name],
+                "share": policy.shares[name],
+                "budget": policy.budget(name),
+                "used": used if known else None,
+                "known": known,
+                "over": bool(known and used > policy.budget(name)),
+            }
+        )
     total_known = all(row["known"] for row in categories)
     total = sum(row["used"] or 0 for row in categories)
     return {
@@ -157,5 +191,9 @@ def report(policy: StoragePolicy, usage: Mapping[str, int | None]) -> dict:
         "shares": dict(policy.shares),
         "autoclean": list(policy.autoclean),
         "categories": categories,
-        "total": {"used": total if total_known else None, "known": total_known, "alerted": total_known and total * 100 >= policy.alert_at * policy.max_bytes},
+        "total": {
+            "used": total if total_known else None,
+            "known": total_known,
+            "alerted": total_known and total * 100 >= policy.alert_at * policy.max_bytes,
+        },
     }

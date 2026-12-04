@@ -1,4 +1,5 @@
 """Provider editor round trip through the real Electron preload, using only a fake API."""
+
 from __future__ import annotations
 
 import json
@@ -13,7 +14,10 @@ from tests.electron_support import open_rig, run
 from tests.test_provider_keys import KEY, NEXT_KEY, direct
 from tests.test_providers import Opener, entries_of, make_store, model
 
-pytestmark = [pytest.mark.ui, pytest.mark.skipif(sys.platform != "win32", reason="Windows current-user DPAPI")]
+pytestmark = [
+    pytest.mark.ui,
+    pytest.mark.skipif(sys.platform != "win32", reason="Windows current-user DPAPI"),
+]
 
 
 def test_provider_editor_round_trips_the_write_only_key_over_qwebchannel(tmp_path):
@@ -36,7 +40,10 @@ def test_provider_editor_round_trips_the_write_only_key_over_qwebchannel(tmp_pat
             await rig.wait_text(".test-res.ok", "连接成功")
             await rig.click_text(".pe-btns .btn", "从服务端获取列表")
             await rig.wait_text(".id-chip", "remote-demo-model")
-            assert opener.headers["authorization"] == "Bearer " + KEY and store.models_file.read_bytes() == before
+            assert (
+                opener.headers["authorization"] == "Bearer " + KEY
+                and store.models_file.read_bytes() == before
+            )
             await rig.click_text(".pe-foot .btn", "保存")
             await rig.wait_for(".pe", 0)
             await rig.wait_text(".prov-meta", "已保存加密 API Key")
@@ -58,7 +65,14 @@ def test_provider_editor_round_trips_the_write_only_key_over_qwebchannel(tmp_pat
 def test_provider_editor_adds_named_keys_and_persists_each_models_selection(tmp_path):
     async def scenario():
         store = make_store(tmp_path, environ={"DEMO_FIRST": "first", "DEMO_SECOND": "second"})
-        store.save(direct(keyMode="env", keyHint="${DEMO_FIRST}", newApiKey="", models=[model("alpha", contextWindow=64000), model("beta", contextWindow=64000)]))
+        store.save(
+            direct(
+                keyMode="env",
+                keyHint="${DEMO_FIRST}",
+                newApiKey="",
+                models=[model("alpha", contextWindow=64000), model("beta", contextWindow=64000)],
+            )
+        )
         rig = await open_rig(tmp_path, providers=store, size=(1360, 1020))
         beta = 'button[aria-label="模型 beta 的 API Key"]'
 
@@ -97,7 +111,9 @@ def test_provider_editor_adds_named_keys_and_persists_each_models_selection(tmp_
 
             await rig.click_text(".prov .btn", "编辑")
             await rig.wait_text(beta, "Secondary")
-            assert await rig.js('[...document.querySelectorAll(".pe input[type=password]")].every(e => !e.value)')
+            assert await rig.js(
+                '[...document.querySelectorAll(".pe input[type=password]")].every(e => !e.value)'
+            )
             if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
                 await rig.js('document.querySelector(".mtable").scrollIntoView({block:"nearest"})')
                 await rig.shot(".settings", Path(evidence) / "provider-model-keys.png")

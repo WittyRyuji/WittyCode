@@ -43,7 +43,9 @@ def fake_env(home: Path, **extra: Any) -> dict[str, str]:
 
 
 def fake_binary() -> DevinBinary:
-    return DevinBinary(path=FAKE, version="3000.11.238", source="test", command=(sys.executable, str(FAKE)))
+    return DevinBinary(
+        path=FAKE, version="3000.11.238", source="test", command=(sys.executable, str(FAKE))
+    )
 
 
 @dataclass
@@ -59,11 +61,19 @@ class Harness:
         path = self.home / "received.jsonl"
         if not path.is_file():
             return []
-        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        return [
+            json.loads(line)
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
 
     def requests(self, method: str) -> list[dict[str, Any]]:
         """The params of every request or notification ``method`` the fake got (all its processes)."""
-        return [message.get("params") or {} for message in self.received() if message.get("method") == method]
+        return [
+            message.get("params") or {}
+            for message in self.received()
+            if message.get("method") == method
+        ]
 
     def answers(self) -> list[dict[str, Any]]:
         """What the engine answered to the fake's own requests (approvals)."""
@@ -114,8 +124,12 @@ async def until(predicate: Any, timeout: float = 30.0) -> None:
         await asyncio.sleep(0.01)
 
 
-async def finish_turn(controller: Any, text: str, attachments: Any = (), timeout: float = 30.0) -> Any:
+async def finish_turn(
+    controller: Any, text: str, attachments: Any = (), timeout: float = 30.0
+) -> Any:
     """Send ``text`` and wait until the session is ready again; returns the turn."""
-    assert controller.send_prompt(text, attachments), f"send_prompt refused in state {controller.state}"
+    assert controller.send_prompt(text, attachments), (
+        f"send_prompt refused in state {controller.state}"
+    )
     await until(lambda: controller.state.value != "running", timeout)
     return controller.transcript.turns[-1]

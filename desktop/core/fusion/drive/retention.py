@@ -5,6 +5,7 @@ adapts while the program runs. A record's age counts from its last update; being
 The caller decides which records the rules apply to: they govern one conversation using another's records, not a
 conversation's own records, map entries or the long-term memory.
 """
+
 from __future__ import annotations
 
 import math
@@ -29,7 +30,12 @@ class Retention:
 
     def __post_init__(self) -> None:
         values = (self.warm, self.keep_days, self.qk)
-        if any(isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) for value in values):
+        if any(
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            for value in values
+        ):
             raise ValueError("Retention settings must be finite numbers.")
         if not (0 <= self.warm <= 1 and self.keep_days > 0 and -1 <= self.qk <= 1):
             raise ValueError("Retention settings are out of range.")

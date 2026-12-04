@@ -1140,3 +1140,20 @@ test("chat math: backslash delimiters become dollars, display stays display, and
     "a pair further apart than the size cap reads as its literal source",
   );
 });
+
+test("the six work-order operations read their status from the desktop catalogs", async () => {
+  const { CATALOGS, readCatalog, setLanguage, t } = await import("../src/lib/locale.ts");
+  assert.deepEqual(Object.keys(CATALOGS).sort(), ["en-US", "zh-CN"]);
+  assert.deepEqual(Object.keys(CATALOGS["zh-CN"]).sort(), Object.keys(CATALOGS["en-US"]).sort());
+  assert.equal(toolLabel("task_push"), "启动任务");
+  assert.equal(toolLabel("plan_init", { goal: "g", plan_id: "P".repeat(16) }), "重新计划");
+  assert.equal(toolLabel("task_budget", { task_id: "T", is_newrun: "0" }), "正在重算预算");
+  assert.equal(toolLabel("task_budget", { task_id: "T", is_newrun: "1" }), "正在计算预算");
+  setLanguage("en");
+  assert.equal(toolLabel("task_get_result"), "Fetching result");
+  assert.equal(t("installer.launch_error", { detail: "E1" }), "Installation or startup failed: E1");
+  assert.equal(t("no.such_key"), "no.such_key");
+  setLanguage("zh-CN");
+  assert.throws(() => readCatalog('a.b: "one"\na.b: "two"'));
+  assert.throws(() => readCatalog('a.b: "broken {brace"'));
+});

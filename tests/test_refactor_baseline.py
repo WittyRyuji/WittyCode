@@ -30,7 +30,9 @@ async def _steer_and_cancel(root: Path) -> list[object]:
     core, turns, events, cid = await running_turn(root)
     try:
         trace = [[turns.prompts[0], len(turns.plan.requests)]]
-        receipt = await core.call("session.send", {"id": cid, "text": "also the docs", "how": "steer"})
+        receipt = await core.call(
+            "session.send", {"id": cid, "text": "also the docs", "how": "steer"}
+        )
         await until(lambda: any(b.get("steer") for b in blocks_of_last_turn(events)))
         part = next(b for b in blocks_of_last_turn(events) if b.get("steer"))
         visible = [part["kind"], part["text"], part.get("pending"), queued_texts(events, cid)]
@@ -39,7 +41,14 @@ async def _steer_and_cancel(root: Path) -> list[object]:
         accepted = [turns.prompts[-1], len(core._by_cid[cid].controller.transcript.turns)]
         stopped = await core.call("session.stop", {"id": cid})
         await until(lambda: last_turn(events)["status"] == "interrupted")
-        return [*trace, receipt, visible, accepted, stopped, ["interrupted", len(turns.plan.requests)]]
+        return [
+            *trace,
+            receipt,
+            visible,
+            accepted,
+            stopped,
+            ["interrupted", len(turns.plan.requests)],
+        ]
     finally:
         await stop_all(core, turns)
 
@@ -52,7 +61,7 @@ async def _rejected_send(root: Path) -> list[object]:
         cid = await new_session(core, events, root / "proj")
         files = [png_upload("demo.png"), {"name": "empty.bin", "data": "", "type": ""}]
         admitted = await core.call("attachments.add", {"id": cid, "files": files})
-        view, = admitted["added"]
+        (view,) = admitted["added"]
         plan.script(fail("invalid_request_error", "sample rejection"))
         receipt = await core.call(
             "session.send", {"id": cid, "text": "try this", "attachmentIds": [view["id"]]}
@@ -63,7 +72,9 @@ async def _rejected_send(root: Path) -> list[object]:
         with pytest.raises(AppError) as refused:
             await core.call("session.send", {"id": "not-a-session", "text": "never deliver"})
         return [
-            [view["name"], view["kind"], admitted["rejected"]], receipt, restored,
+            [view["name"], view["kind"], admitted["rejected"]],
+            receipt,
+            restored,
             [type(refused.value).__name__, str(refused.value), len(plan.requests)],
         ]
     finally:
@@ -83,7 +94,11 @@ async def _native_disconnect(root: Path) -> list[object]:
             """Separate the conversation prompt from the independent title request."""
 
             prompts = native.requests("session/prompt")
-            return [controller.state.value, sum(p.get("sessionId") == session for p in prompts), len(prompts)]
+            return [
+                controller.state.value,
+                sum(p.get("sessionId") == session for p in prompts),
+                len(prompts),
+            ]
 
         sent = await core.call("session.send", {"id": cid, "text": "[crash] demo"})
         await until(lambda: controller.state == SessionState.DEAD, 15)
@@ -98,19 +113,41 @@ async def _native_disconnect(root: Path) -> list[object]:
             await native.engine.close_all()
 
 
-@pytest.mark.parametrize("sample, expected", [
-    (_steer_and_cancel, [
-        ["first", 1], {"ok": True, "steered": True}, ["user", "also the docs", True, []],
-        ["also the docs", 1], None, ["interrupted", 2],
-    ]),
-    (_rejected_send, [
-        ["demo.png", "image", "• empty.bin：文件是空的。"], {"ok": True, "prepared": True},
-        ["try this", ["demo.png"], 1], ["AppError", "这个会话已经关闭。", 1],
-    ]),
-    (_native_disconnect, [
-        {"ok": True, "prepared": True}, ["dead", 1, 2], None, ["ready", 1, 2],
-    ]),
-], ids=["steer-stop", "attachments-restore", "disconnect-no-replay"])
+@pytest.mark.parametrize(
+    "sample, expected",
+    [
+        (
+            _steer_and_cancel,
+            [
+                ["first", 1],
+                {"ok": True, "steered": True},
+                ["user", "also the docs", True, []],
+                ["also the docs", 1],
+                None,
+                ["interrupted", 2],
+            ],
+        ),
+        (
+            _rejected_send,
+            [
+                ["demo.png", "image", "• empty.bin：文件是空的。"],
+                {"ok": True, "prepared": True},
+                ["try this", ["demo.png"], 1],
+                ["AppError", "这个会话已经关闭。", 1],
+            ],
+        ),
+        (
+            _native_disconnect,
+            [
+                {"ok": True, "prepared": True},
+                ["dead", 1, 2],
+                None,
+                ["ready", 1, 2],
+            ],
+        ),
+    ],
+    ids=["steer-stop", "attachments-restore", "disconnect-no-replay"],
+)
 def test_conversation_contract_replays_twice(tmp_path, monkeypatch, sample, expected):
     """Both independent runs must match the original baseline, not just each other."""
 

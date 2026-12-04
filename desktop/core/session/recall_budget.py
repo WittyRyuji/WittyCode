@@ -34,10 +34,10 @@ from desktop.core.limits import LIMITS
 LIMIT = LIMITS.maximum_recall_tokens
 FILENAME = "turn-budget.json"
 
-_LOCK_WAIT = 10.0     # seconds a charge may queue on the cross-process lock before the book closes
+_LOCK_WAIT = 10.0  # seconds a charge may queue on the cross-process lock before the book closes
 _LOCK_POLL = 0.01
 
-_ABSENT = object()    # the file was read at construction and found missing
+_ABSENT = object()  # the file was read at construction and found missing
 
 _path_locks: dict[Path, threading.Lock] = {}
 _path_locks_guard = threading.Lock()
@@ -64,9 +64,11 @@ def _ledger_lock(path: Path):
             try:
                 if sys.platform == "win32":
                     import msvcrt
+
                     msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
                 else:
                     import fcntl
+
                     fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except OSError:
@@ -89,12 +91,22 @@ def _book(data: object) -> dict | None:
     if not isinstance(data, Mapping):
         return None
     turn, spent, total = data.get("turn"), data.get("spent"), data.get("total")
-    if not isinstance(turn, str) or not isinstance(spent, Mapping) \
-            or isinstance(total, bool) or not isinstance(total, int) or total < 0:
+    if (
+        not isinstance(turn, str)
+        or not isinstance(spent, Mapping)
+        or isinstance(total, bool)
+        or not isinstance(total, int)
+        or total < 0
+    ):
         return None
     clean: dict[str, int] = {}
     for key, cost in spent.items():
-        if not isinstance(key, str) or isinstance(cost, bool) or not isinstance(cost, int) or cost < 0:
+        if (
+            not isinstance(key, str)
+            or isinstance(cost, bool)
+            or not isinstance(cost, int)
+            or cost < 0
+        ):
             return None
         clean[key] = cost
     if sum(clean.values()) != total:
@@ -116,8 +128,14 @@ class RecallLedger:
     the default and needs no model files.
     """
 
-    def __init__(self, path: Path | str | None = None, turn_id: str = "", *, limit: int = LIMIT,
-                 tokenizer: Callable[[str], int] | None = None) -> None:
+    def __init__(
+        self,
+        path: Path | str | None = None,
+        turn_id: str = "",
+        *,
+        limit: int = LIMIT,
+        tokenizer: Callable[[str], int] | None = None,
+    ) -> None:
         self.path = Path(path) if path is not None else None
         self.turn_id = turn_id
         self.limit = limit
@@ -126,7 +144,7 @@ class RecallLedger:
         self._spent: dict[str, int] = {}
         self._corrupt = False
         self._stale = False
-        self._seen: str | object | None = None   # the turn the file showed at construction
+        self._seen: str | object | None = None  # the turn the file showed at construction
         if self.path is not None:
             try:
                 with _file_lock(self.path.resolve()), _ledger_lock(self.path):
@@ -171,7 +189,9 @@ class RecallLedger:
             self._corrupt = True
             return None
 
-    def _charge(self, key: str, cost: int, room: int | None, *, persist: bool = False) -> int | None:
+    def _charge(
+        self, key: str, cost: int, room: int | None, *, persist: bool = False
+    ) -> int | None:
         """Check-and-add under the caller's locks: a closed book and a charge that does not fit return
         ``None``; a key already delivered this turn returns ``0`` and is never added or written again."""
         if self._corrupt or self._stale:
@@ -211,15 +231,18 @@ class RecallLedger:
             for key, cost in spent.items():
                 self._spent[key] = max(self._spent.get(key, 0), cost)
         elif self._seen is not None and self._seen != observed:
-            self._stale = True     # the page moved to a turn we never read — ours is over; do not rewrite
+            self._stale = (
+                True  # the page moved to a turn we never read — ours is over; do not rewrite
+            )
         if self._seen is None:
             self._seen = observed
 
     def _save(self) -> None:
         """Atomic like the session files: a temp file in the same folder, then ``os.replace``."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        body = json.dumps({"turn": self.turn_id, "total": self.total, "spent": self._spent},
-                          ensure_ascii=False).encode("utf-8")
+        body = json.dumps(
+            {"turn": self.turn_id, "total": self.total, "spent": self._spent}, ensure_ascii=False
+        ).encode("utf-8")
         fd, temp = tempfile.mkstemp(dir=self.path.parent, suffix=".tmp")
         try:
             with os.fdopen(fd, "wb") as stream:

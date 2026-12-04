@@ -12,7 +12,14 @@ import pytest
 
 from desktop.core import toolinfo
 from desktop.core.harness import fs_tools
-from desktop.core.harness.tools import ToolContext, ToolError, ToolRegistry, ToolResult, ToolSpec, validate_arguments
+from desktop.core.harness.tools import (
+    ToolContext,
+    ToolError,
+    ToolRegistry,
+    ToolResult,
+    ToolSpec,
+    validate_arguments,
+)
 
 WINDOWS = pytest.mark.skipif(sys.platform != "win32", reason="Windows path semantics")
 
@@ -50,7 +57,9 @@ def make_dir_link(link: Path, target: Path) -> None:
     except (OSError, NotImplementedError):
         pass
     if sys.platform == "win32":
-        done = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True)
+        done = subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True
+        )
         if done.returncode == 0:
             return
     pytest.skip("cannot create a symlink or junction here")
@@ -61,7 +70,18 @@ def make_dir_link(link: Path, target: Path) -> None:
 
 def test_default_registry_has_the_ten_tools(registry: ToolRegistry):
     specs = {spec.name: spec for spec in registry.specs()}
-    assert list(specs) == ["read_output", "read_file", "list_dir", "glob", "grep", "create_file", "edit_file", "shell", "todo_write", "skill"]
+    assert list(specs) == [
+        "read_output",
+        "read_file",
+        "list_dir",
+        "glob",
+        "grep",
+        "create_file",
+        "edit_file",
+        "shell",
+        "todo_write",
+        "skill",
+    ]
     assert {name: (spec.ui_name, spec.kind) for name, spec in specs.items()} == {
         "read_output": ("ReadOutput", "read"),
         "read_file": ("Read", "read"),
@@ -82,8 +102,12 @@ def test_schemas_are_plain_json_schema_with_required_lists(registry: ToolRegistr
     for spec in registry.specs():
         schema = spec.parameters
         assert schema["type"] == "object"
-        assert isinstance(schema["required"], list) and set(schema["required"]) <= set(schema["properties"])
-        assert schema["required"] or spec.name == "read_output", "listing retained output needs no arguments"
+        assert isinstance(schema["required"], list) and set(schema["required"]) <= set(
+            schema["properties"]
+        )
+        assert schema["required"] or spec.name == "read_output", (
+            "listing retained output needs no arguments"
+        )
         assert "strict" not in schema and "additionalProperties" not in schema
         assert spec.description.isascii() and len(spec.description) > 40
         for prop in schema["properties"].values():
@@ -91,26 +115,50 @@ def test_schemas_are_plain_json_schema_with_required_lists(registry: ToolRegistr
 
 
 def test_ui_names_are_categorised_by_the_page(registry: ToolRegistry):
-    expected = {"read": toolinfo.Category.READ, "edit": toolinfo.Category.EDIT, "exec": toolinfo.Category.COMMAND}
+    expected = {
+        "read": toolinfo.Category.READ,
+        "edit": toolinfo.Category.EDIT,
+        "exec": toolinfo.Category.COMMAND,
+    }
     for spec in registry.specs():
         # (the checklist is only "read" to the permissions, it touches nothing; the page files it under the plan)
         # (and the skill, which the page has always filed under the others)
-        wanted = {"todo_write": toolinfo.Category.PLAN, "skill": toolinfo.Category.OTHER}.get(spec.name, expected[spec.kind])
+        wanted = {"todo_write": toolinfo.Category.PLAN, "skill": toolinfo.Category.OTHER}.get(
+            spec.name, expected[spec.kind]
+        )
         assert toolinfo.tool_category(spec.ui_name) is wanted
 
 
 def test_ui_input_maps_to_the_keys_the_page_reads(registry: ToolRegistry):
     assert registry.ui_input("read_file", {"file_path": "a.py"}) == {"file_path": "a.py"}
-    assert registry.ui_input("read_file", {"file_path": "a.py", "offset": 3, "limit": 4}) == {"file_path": "a.py", "offset": 3, "limit": 4}
+    assert registry.ui_input("read_file", {"file_path": "a.py", "offset": 3, "limit": 4}) == {
+        "file_path": "a.py",
+        "offset": 3,
+        "limit": 4,
+    }
     assert registry.ui_input("list_dir", {"directory_path": "src"}) == {"directory_path": "src"}
-    assert registry.ui_input("glob", {"patterns": ["*.py"], "folder": "src"}) == {"patterns": ["*.py"], "folder": "src"}
+    assert registry.ui_input("glob", {"patterns": ["*.py"], "folder": "src"}) == {
+        "patterns": ["*.py"],
+        "folder": "src",
+    }
     assert registry.ui_input("glob", {"patterns": ["*.py"]}) == {"patterns": ["*.py"]}
-    grep = registry.ui_input("grep", {"pattern": "x", "path": "src", "glob_pattern": "*.py", "context": 2})
+    grep = registry.ui_input(
+        "grep", {"pattern": "x", "path": "src", "glob_pattern": "*.py", "context": 2}
+    )
     assert grep == {"pattern": "x", "path": "src", "glob_pattern": "*.py", "context": 2}
-    assert registry.ui_input("create_file", {"file_path": "a", "content": "c"}) == {"file_path": "a", "content": "c"}
-    edit = registry.ui_input("edit_file", {"file_path": "a", "old_str": "o", "new_str": "n", "change_all": True})
+    assert registry.ui_input("create_file", {"file_path": "a", "content": "c"}) == {
+        "file_path": "a",
+        "content": "c",
+    }
+    edit = registry.ui_input(
+        "edit_file", {"file_path": "a", "old_str": "o", "new_str": "n", "change_all": True}
+    )
     assert edit == {"file_path": "a", "old_str": "o", "new_str": "n", "change_all": True}
-    assert registry.ui_input("shell", {"command": "ls", "cwd": "src", "timeout": 5}) == {"command": "ls", "cwd": "src", "timeout": 5}
+    assert registry.ui_input("shell", {"command": "ls", "cwd": "src", "timeout": 5}) == {
+        "command": "ls",
+        "cwd": "src",
+        "timeout": 5,
+    }
     assert registry.ui_input("shell", {"command": "ls", "cwd": None}) == {"command": "ls"}
     assert registry.ui_input("read_file", "garbage") == {}
     assert registry.ui_input("unknown", {"a": 1}) == {"a": 1}
@@ -131,7 +179,9 @@ def test_page_can_describe_every_ui_input(registry: ToolRegistry):
         assert spec is not None
         text = toolinfo.describe_input(spec.ui_name, registry.ui_input(name, args))
         assert text, name
-    assert toolinfo.describe_input("Read", {"file_path": "a.py", "offset": 10}) == "a.py（从第 10 行）"
+    assert (
+        toolinfo.describe_input("Read", {"file_path": "a.py", "offset": 10}) == "a.py（从第 10 行）"
+    )
     assert "**/*.py, *.md" in toolinfo.describe_input("Glob", {"patterns": ["**/*.py", "*.md"]})
 
 
@@ -165,7 +215,9 @@ def test_unknown_tool_is_an_error_result(registry: ToolRegistry, ctx: ToolContex
         ("shell", {"command": None}, "'command' is required"),
     ],
 )
-def test_invalid_arguments_come_back_as_errors(registry: ToolRegistry, ctx: ToolContext, name, args, fragment):
+def test_invalid_arguments_come_back_as_errors(
+    registry: ToolRegistry, ctx: ToolContext, name, args, fragment
+):
     result = run(registry.run(name, args, ctx))
     assert result.is_error
     assert fragment in result.output
@@ -183,8 +235,14 @@ def test_null_counts_as_absent_unknown_keys_are_errors_and_integral_values_are_a
     assert validate_arguments(schema, {"file_path": "a", "offset": None}) == {"file_path": "a"}
     with pytest.raises(ToolError, match="unknown parameter 'bogus'"):
         validate_arguments(schema, {"file_path": "a", "offset": None, "bogus": 1})
-    assert validate_arguments(schema, {"file_path": "a", "limit": "5"}) == {"file_path": "a", "limit": 5}
-    assert validate_arguments(schema, {"file_path": "a", "limit": 5.0}) == {"file_path": "a", "limit": 5}
+    assert validate_arguments(schema, {"file_path": "a", "limit": "5"}) == {
+        "file_path": "a",
+        "limit": 5,
+    }
+    assert validate_arguments(schema, {"file_path": "a", "limit": 5.0}) == {
+        "file_path": "a",
+        "limit": 5,
+    }
     with pytest.raises(ToolError):
         validate_arguments(schema, {"file_path": "a", "limit": 5.5})
 
@@ -200,13 +258,20 @@ def test_a_failing_handler_never_raises(ctx: ToolContext):
 
     schema = {"type": "object", "properties": {}, "required": []}
     registry.register(ToolSpec("boom", "d", schema, "Boom", "read"), boom, ui_input=lambda a: {})
-    registry.register(ToolSpec("aboom", "d", schema, "ABoom", "read"), async_boom, ui_input=lambda a: {}, is_async=True)
+    registry.register(
+        ToolSpec("aboom", "d", schema, "ABoom", "read"),
+        async_boom,
+        ui_input=lambda a: {},
+        is_async=True,
+    )
     first = run(registry.run("boom", {}, ctx))
     assert first.is_error and "RuntimeError" in first.output and "kaput" in first.output
     second = run(registry.run("aboom", {}, ctx))
     assert second.is_error and second.output == "tell the model this"
     with pytest.raises(ValueError):
-        registry.register(ToolSpec("boom", "d", schema, "Boom", "read"), boom, ui_input=lambda a: {})
+        registry.register(
+            ToolSpec("boom", "d", schema, "Boom", "read"), boom, ui_input=lambda a: {}
+        )
 
 
 def test_context_defaults(project: Path):
@@ -258,7 +323,9 @@ def test_link_out_of_the_project_is_outside(ctx: ToolContext, project: Path, tmp
     assert path == (outside / "f.txt").resolve() and not inside
 
 
-def test_search_does_not_walk_through_links(ctx: ToolContext, project: Path, tmp_path: Path, registry: ToolRegistry):
+def test_search_does_not_walk_through_links(
+    ctx: ToolContext, project: Path, tmp_path: Path, registry: ToolRegistry
+):
     outside = tmp_path / "outside"
     outside.mkdir()
     (outside / "f.txt").write_text("hidden TREASURE", encoding="utf-8")
@@ -266,7 +333,9 @@ def test_search_does_not_walk_through_links(ctx: ToolContext, project: Path, tmp
     make_dir_link(project / "link", outside)
     assert call(registry, ctx, "grep", pattern="TREASURE").output == "mine.txt"
     found = call(registry, ctx, "glob", patterns=["**/*.txt"]).output.splitlines()
-    assert "mine.txt" in found and not any(line.startswith("link/") for line in found if "/" in line)
+    assert "mine.txt" in found and not any(
+        line.startswith("link/") for line in found if "/" in line
+    )
 
 
 # --------------------------------------------------------------------------- protected paths
@@ -308,13 +377,18 @@ def test_protected_handlers_refuse_when_called_directly(guarded):
     with pytest.raises(ToolError, match="protected"):
         fs_tools.read_file({"file_path": "secrets/token.json"}, context)
     with pytest.raises(ToolError, match="protected"):
-        fs_tools.edit_file({"file_path": "secrets/token.json", "old_str": "a", "new_str": "b"}, context)
+        fs_tools.edit_file(
+            {"file_path": "secrets/token.json", "old_str": "a", "new_str": "b"}, context
+        )
 
 
 def test_searches_skip_protected_paths_silently(guarded, registry: ToolRegistry):
     context, _ = guarded
     assert run(registry.run("grep", {"pattern": "SEEKRIT"}, context)).output == "open.txt"
-    assert run(registry.run("grep", {"pattern": "SEEKRIT", "output_mode": "content"}, context)).output == "open.txt:1:SEEKRIT open"
+    assert (
+        run(registry.run("grep", {"pattern": "SEEKRIT", "output_mode": "content"}, context)).output
+        == "open.txt:1:SEEKRIT open"
+    )
     found = run(registry.run("glob", {"patterns": ["**/*"]}, context)).output.splitlines()
     assert "open.txt" in found and not any("token" in line for line in found)
     listing = run(registry.run("list_dir", {"directory_path": "."}, context)).output
@@ -341,7 +415,9 @@ def test_read_file_numbers_lines(registry, ctx, project):
 
 def test_read_file_accepts_absolute_paths(registry, ctx, project):
     (project / "a.txt").write_text("alpha", encoding="utf-8")
-    assert call(registry, ctx, "read_file", file_path=str(project / "a.txt")).output == "     1\talpha"
+    assert (
+        call(registry, ctx, "read_file", file_path=str(project / "a.txt")).output == "     1\talpha"
+    )
 
 
 def test_read_file_pages_with_offset_and_limit(registry, ctx, project):
@@ -360,7 +436,10 @@ def test_read_file_stops_at_2000_lines_by_default(registry, ctx, project):
     (project / "big.txt").write_text("".join(f"{n}\n" for n in range(1, 2501)), encoding="utf-8")
     lines = call(registry, ctx, "read_file", file_path="big.txt").output.splitlines()
     assert lines[1999] == "  2000\t2000"
-    assert lines[2000] == "[Showing lines 1-2000 of 2500. Call read_file again with offset=2001 to continue.]"
+    assert (
+        lines[2000]
+        == "[Showing lines 1-2000 of 2500. Call read_file again with offset=2001 to continue.]"
+    )
 
 
 def test_read_file_cuts_long_lines(registry, ctx, project):
@@ -372,12 +451,17 @@ def test_read_file_cuts_long_lines(registry, ctx, project):
 
 def test_read_file_tolerates_bom_and_crlf(registry, ctx, project):
     (project / "bom.txt").write_bytes(b"\xef\xbb\xbfhello\r\nworld\r\n")
-    assert call(registry, ctx, "read_file", file_path="bom.txt").output == "     1\thello\n     2\tworld"
+    assert (
+        call(registry, ctx, "read_file", file_path="bom.txt").output
+        == "     1\thello\n     2\tworld"
+    )
 
 
 def test_read_file_reads_utf16_with_bom(registry, ctx, project):
     (project / "ps.txt").write_bytes("你好\r\nworld\r\n".encode("utf-16"))
-    assert call(registry, ctx, "read_file", file_path="ps.txt").output == "     1\t你好\n     2\tworld"
+    assert (
+        call(registry, ctx, "read_file", file_path="ps.txt").output == "     1\t你好\n     2\tworld"
+    )
 
 
 def test_read_file_lossy_decode_says_so(registry, ctx, project):
@@ -390,7 +474,10 @@ def test_read_file_lossy_decode_says_so(registry, ctx, project):
 def test_read_file_chinese_name_and_content(registry, ctx, project):
     (project / "文档").mkdir()
     (project / "文档" / "说明.txt").write_text("你好\n世界\n", encoding="utf-8")
-    assert call(registry, ctx, "read_file", file_path="文档/说明.txt").output == "     1\t你好\n     2\t世界"
+    assert (
+        call(registry, ctx, "read_file", file_path="文档/说明.txt").output
+        == "     1\t你好\n     2\t世界"
+    )
 
 
 def test_read_file_refuses_a_folder(registry, ctx, project):
@@ -433,7 +520,9 @@ def test_read_file_over_5_mb_needs_a_window(registry, ctx, project):
     window = call(registry, ctx, "read_file", file_path="huge.txt", offset=5, limit=2)
     assert not window.is_error
     lines = window.output.splitlines()
-    assert lines[0].startswith("     5\trow 0000005 ") and lines[1].startswith("     6\trow 0000006 ")
+    assert lines[0].startswith("     5\trow 0000005 ") and lines[1].startswith(
+        "     6\trow 0000006 "
+    )
     assert "offset=7" in lines[2] and "more lines" in lines[2]
     deep = call(registry, ctx, "read_file", file_path="huge.txt", offset=59_999, limit=50)
     assert deep.output.startswith(" 59999\trow 0059999 ") and "offset=" not in deep.output
@@ -465,7 +554,10 @@ def test_list_dir_sorts_folders_first_and_marks_sizes(registry, ctx, project):
 def test_list_dir_chinese_names(registry, ctx, project):
     (project / "文件夹").mkdir()
     (project / "说明.md").write_text("你好", encoding="utf-8")
-    assert call(registry, ctx, "list_dir", directory_path=".").output.splitlines()[1:] == ["文件夹/", "说明.md (6 B)"]
+    assert call(registry, ctx, "list_dir", directory_path=".").output.splitlines()[1:] == [
+        "文件夹/",
+        "说明.md (6 B)",
+    ]
 
 
 def test_list_dir_empty_missing_and_file(registry, ctx, project):
@@ -492,13 +584,20 @@ def test_list_dir_caps_at_500_entries(registry, ctx, project):
 
 def test_glob_finds_files_newest_first(registry, ctx, project):
     (project / "sub" / "deep").mkdir(parents=True)
-    for rel, stamp in (("a.py", 1000), ("sub/b.py", 3000), ("sub/deep/c.py", 2000), ("sub/readme.md", 4000)):
+    for rel, stamp in (
+        ("a.py", 1000),
+        ("sub/b.py", 3000),
+        ("sub/deep/c.py", 2000),
+        ("sub/readme.md", 4000),
+    ):
         (project / rel).write_text("x", encoding="utf-8")
         os.utime(project / rel, (stamp, stamp))
     result = call(registry, ctx, "glob", patterns=["**/*.py"])
     assert result.output.splitlines() == ["sub/b.py", "sub/deep/c.py", "a.py"]
     assert call(registry, ctx, "glob", patterns=["*.py"]).output == "a.py"
-    assert call(registry, ctx, "glob", patterns=["sub/*.py", "*.md", "sub/*.md"]).output.splitlines() == ["sub/readme.md", "sub/b.py"]
+    assert call(
+        registry, ctx, "glob", patterns=["sub/*.py", "*.md", "sub/*.md"]
+    ).output.splitlines() == ["sub/readme.md", "sub/b.py"]
 
 
 def test_glob_braces_and_backslashes(registry, ctx, project):
@@ -507,7 +606,9 @@ def test_glob_braces_and_backslashes(registry, ctx, project):
         (project / "src" / name).write_text("x", encoding="utf-8")
     found = set(call(registry, ctx, "glob", patterns=["src/*.{ts,tsx}"]).output.splitlines())
     assert found == {"src/a.ts", "src/b.tsx"}
-    assert set(call(registry, ctx, "glob", patterns=["src\\*.ts"]).output.splitlines()) == {"src/a.ts"}
+    assert set(call(registry, ctx, "glob", patterns=["src\\*.ts"]).output.splitlines()) == {
+        "src/a.ts"
+    }
 
 
 def test_glob_folder_is_given_and_results_are_relative_to_it(registry, ctx, project):
@@ -519,7 +620,18 @@ def test_glob_folder_is_given_and_results_are_relative_to_it(registry, ctx, proj
 
 
 def test_glob_skips_noise_folders_unless_named(registry, ctx, project):
-    for folder in (".git", "node_modules/pkg", "__pycache__", ".venv", "venv", ".mypy_cache", ".pytest_cache", "dist", "build", "src"):
+    for folder in (
+        ".git",
+        "node_modules/pkg",
+        "__pycache__",
+        ".venv",
+        "venv",
+        ".mypy_cache",
+        ".pytest_cache",
+        "dist",
+        "build",
+        "src",
+    ):
         (project / folder).mkdir(parents=True)
         (project / folder / "m.py").write_text("x", encoding="utf-8")
     found = call(registry, ctx, "glob", patterns=["**/*.py"]).output.splitlines()
@@ -575,11 +687,22 @@ def test_grep_lists_matching_files(registry, ctx, tree):
 
 
 def test_grep_case_insensitive_and_glob_pattern(registry, ctx, tree):
-    assert call(registry, ctx, "grep", pattern="todo", case_insensitive=True).output.splitlines() == ["a.py", "sub/b.py", "sub/c.txt"]
+    assert call(
+        registry, ctx, "grep", pattern="todo", case_insensitive=True
+    ).output.splitlines() == ["a.py", "sub/b.py", "sub/c.txt"]
     assert call(registry, ctx, "grep", pattern="TODO", glob_pattern="*.py").output == "a.py"
-    assert call(registry, ctx, "grep", pattern="todo", case_insensitive=True, glob_pattern="sub/*.py").output == "sub/b.py"
-    assert call(registry, ctx, "grep", pattern="TODO", glob_pattern="*.{py,txt}").output.splitlines() == ["a.py", "sub/c.txt"]
-    assert call(registry, ctx, "grep", pattern="TODO", glob_pattern="**/*.txt").output == "sub/c.txt"
+    assert (
+        call(
+            registry, ctx, "grep", pattern="todo", case_insensitive=True, glob_pattern="sub/*.py"
+        ).output
+        == "sub/b.py"
+    )
+    assert call(
+        registry, ctx, "grep", pattern="TODO", glob_pattern="*.{py,txt}"
+    ).output.splitlines() == ["a.py", "sub/c.txt"]
+    assert (
+        call(registry, ctx, "grep", pattern="TODO", glob_pattern="**/*.txt").output == "sub/c.txt"
+    )
 
 
 def test_grep_content_mode_and_context(registry, ctx, project):
@@ -589,18 +712,31 @@ def test_grep_content_mode_and_context(registry, ctx, project):
     near = call(registry, ctx, "grep", pattern="l4", output_mode="content", context=1)
     assert near.output.splitlines() == ["f.txt-3-l3", "f.txt:4:l4", "f.txt-5-l5"]
     apart = call(registry, ctx, "grep", pattern="l2|l8", output_mode="content", context=1)
-    assert apart.output.splitlines() == ["f.txt-1-l1", "f.txt:2:l2", "f.txt-3-l3", "--", "f.txt-7-l7", "f.txt:8:l8", "f.txt-9-l9"]
+    assert apart.output.splitlines() == [
+        "f.txt-1-l1",
+        "f.txt:2:l2",
+        "f.txt-3-l3",
+        "--",
+        "f.txt-7-l7",
+        "f.txt:8:l8",
+        "f.txt-9-l9",
+    ]
 
 
 def test_grep_path_can_be_a_file_or_folder(registry, ctx, tree):
     assert call(registry, ctx, "grep", pattern="TODO", path="sub").output == "sub/c.txt"
-    assert call(registry, ctx, "grep", pattern="todo", path="sub/b.py", output_mode="content").output == "sub/b.py:1:todo lower"
+    assert (
+        call(registry, ctx, "grep", pattern="todo", path="sub/b.py", output_mode="content").output
+        == "sub/b.py:1:todo lower"
+    )
     assert call(registry, ctx, "grep", pattern="x", path="nope").is_error
 
 
 def test_grep_invalid_regex_is_an_error_message(registry, ctx, tree):
     result = call(registry, ctx, "grep", pattern="(unclosed")
-    assert result.is_error and "Invalid regular expression" in result.output and "re" in result.output
+    assert (
+        result.is_error and "Invalid regular expression" in result.output and "re" in result.output
+    )
 
 
 def test_grep_skips_binary_big_and_noise_folders(registry, ctx, project):
@@ -610,20 +746,30 @@ def test_grep_skips_binary_big_and_noise_folders(registry, ctx, project):
     (project / "node_modules" / "m.js").write_text("NEEDLE", encoding="utf-8")
     (project / "ok.txt").write_text("NEEDLE", encoding="utf-8")
     assert call(registry, ctx, "grep", pattern="NEEDLE").output == "ok.txt"
-    assert call(registry, ctx, "grep", pattern="NEEDLE", path="node_modules").output == "node_modules/m.js"
-    assert call(registry, ctx, "grep", pattern="NEEDLE", glob_pattern="node_modules/*.js").output == "node_modules/m.js"
+    assert (
+        call(registry, ctx, "grep", pattern="NEEDLE", path="node_modules").output
+        == "node_modules/m.js"
+    )
+    assert (
+        call(registry, ctx, "grep", pattern="NEEDLE", glob_pattern="node_modules/*.js").output
+        == "node_modules/m.js"
+    )
 
 
 def test_grep_head_limit(registry, ctx, project):
     (project / "f.txt").write_text("hit\n" * 10, encoding="utf-8")
     for name in "abcde":
         (project / f"{name}.txt").write_text("hit", encoding="utf-8")
-    content = call(registry, ctx, "grep", pattern="hit", path="f.txt", output_mode="content", head_limit=3).output.splitlines()
+    content = call(
+        registry, ctx, "grep", pattern="hit", path="f.txt", output_mode="content", head_limit=3
+    ).output.splitlines()
     assert content[:3] == ["f.txt:1:hit", "f.txt:2:hit", "f.txt:3:hit"]
     assert content[3].startswith("[Output limited to 3 lines")
     files = call(registry, ctx, "grep", pattern="hit", head_limit=2).output.splitlines()
     assert len(files) == 3 and files[2].startswith("[Output limited to 2 files")
-    exact = call(registry, ctx, "grep", pattern="hit", path="f.txt", output_mode="content", head_limit=10).output.splitlines()
+    exact = call(
+        registry, ctx, "grep", pattern="hit", path="f.txt", output_mode="content", head_limit=10
+    ).output.splitlines()
     assert len(exact) == 10 and "limited" not in exact[-1]
 
 
@@ -632,7 +778,10 @@ def test_grep_chinese_content_names_and_utf16(registry, ctx, project):
     (project / "文档" / "说明.txt").write_text("第一行\n关键字：你好\n", encoding="utf-8")
     (project / "ps.txt").write_bytes("关键字 in utf16\r\n".encode("utf-16"))
     result = call(registry, ctx, "grep", pattern="关键字", output_mode="content")
-    assert result.output.splitlines() == ["ps.txt:1:关键字 in utf16", "文档/说明.txt:2:关键字：你好"]
+    assert result.output.splitlines() == [
+        "ps.txt:1:关键字 in utf16",
+        "文档/说明.txt:2:关键字：你好",
+    ]
 
 
 def test_grep_long_lines_are_cut(registry, ctx, project):
@@ -645,7 +794,9 @@ def test_grep_long_lines_are_cut(registry, ctx, project):
 
 
 def test_create_file_writes_utf8_without_bom_and_makes_parents(registry, ctx, project):
-    result = call(registry, ctx, "create_file", file_path="new/dir/文件.txt", content="你好\r\n世界\n")
+    result = call(
+        registry, ctx, "create_file", file_path="new/dir/文件.txt", content="你好\r\n世界\n"
+    )
     assert not result.is_error and "Created" in result.output and "2 lines" in result.output
     data = (project / "new" / "dir" / "文件.txt").read_bytes()
     assert data == "你好\r\n世界\n".encode("utf-8") and not data.startswith(b"\xef\xbb\xbf")
@@ -657,7 +808,9 @@ def test_create_file_writes_utf8_without_bom_and_makes_parents(registry, ctx, pr
 def test_create_file_overwrites_and_diffs(registry, ctx, project):
     (project / "a.txt").write_text("one\ntwo\nthree\n", encoding="utf-8")
     assert not call(registry, ctx, "read_file", file_path="a.txt").is_error
-    result = call(registry, ctx, "create_file", file_path="a.txt", content="one\nTWO\nthree\nfour\n")
+    result = call(
+        registry, ctx, "create_file", file_path="a.txt", content="one\nTWO\nthree\nfour\n"
+    )
     assert "Overwrote" in result.output
     (diff,) = result.diffs
     assert not diff.is_new_file and diff.added == 2 and diff.removed == 1
@@ -719,7 +872,9 @@ def test_edit_keeps_lf_and_missing_final_newline(registry, ctx, project):
 def test_edit_keeps_bom(registry, ctx, project):
     (project / "f.txt").write_bytes(b"\xef\xbb\xbfhello\r\nworld\r\n")
     assert not edit(registry, ctx, old="world", new="世界").is_error
-    assert (project / "f.txt").read_bytes() == b"\xef\xbb\xbfhello\r\n" + "世界".encode("utf-8") + b"\r\n"
+    assert (project / "f.txt").read_bytes() == b"\xef\xbb\xbfhello\r\n" + "世界".encode(
+        "utf-8"
+    ) + b"\r\n"
 
 
 def test_edit_keeps_utf16(registry, ctx, project):
@@ -767,7 +922,9 @@ def test_edit_no_match_shows_the_closest_candidate(registry, ctx, project):
 def test_edit_many_matches_needs_context_or_change_all(registry, ctx, project):
     (project / "f.txt").write_text("x = 1\ny = 2\nx = 1\nz\nx = 1\n", encoding="utf-8")
     result = edit(registry, ctx, old="x = 1", new="x = 9")
-    assert result.is_error and "appears 3 times" in result.output and "lines 1, 3, 5" in result.output
+    assert (
+        result.is_error and "appears 3 times" in result.output and "lines 1, 3, 5" in result.output
+    )
     assert "change_all" in result.output and "surrounding" in result.output
     assert (project / "f.txt").read_text(encoding="utf-8").count("x = 1") == 3
     done = edit(registry, ctx, old="x = 1", new="x = 9", change_all=True)
@@ -813,13 +970,22 @@ def test_preview_diff_matches_what_the_edit_would_do(ctx, project):
     spec = fs_tools.EDIT_FILE
     diff = fs_tools.preview_diff(ctx, spec, {"file_path": "f.txt", "old_str": "b", "new_str": "B"})
     assert diff is not None and (diff.added, diff.removed) == (1, 1)
-    assert fs_tools.preview_diff(ctx, spec, {"file_path": "f.txt", "old_str": "zzz", "new_str": "B"}) is None
+    assert (
+        fs_tools.preview_diff(ctx, spec, {"file_path": "f.txt", "old_str": "zzz", "new_str": "B"})
+        is None
+    )
     assert fs_tools.preview_diff(ctx, spec, {"file_path": "f.txt"}) is None
-    created = fs_tools.preview_diff(ctx, fs_tools.CREATE_FILE, {"file_path": "new.txt", "content": "x\ny\n"})
+    created = fs_tools.preview_diff(
+        ctx, fs_tools.CREATE_FILE, {"file_path": "new.txt", "content": "x\ny\n"}
+    )
     assert created is not None and created.is_new_file and created.added == 2
-    again = fs_tools.preview_diff(ctx, fs_tools.CREATE_FILE, {"file_path": "f.txt", "content": "a\nc\n"})
+    again = fs_tools.preview_diff(
+        ctx, fs_tools.CREATE_FILE, {"file_path": "f.txt", "content": "a\nc\n"}
+    )
     assert again is not None and not again.is_new_file and again.removed == 1
-    assert (project / "f.txt").read_text(encoding="utf-8") == "a\nb\nc\n" and not (project / "new.txt").exists()
+    assert (project / "f.txt").read_text(encoding="utf-8") == "a\nb\nc\n" and not (
+        project / "new.txt"
+    ).exists()
 
 
 # --------------------------------------------------------------------------- helpers

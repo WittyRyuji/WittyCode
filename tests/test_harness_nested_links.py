@@ -65,7 +65,9 @@ def test_reading_what_a_recursive_walk_finds_is_not_a_read_only_command(nested, 
     assert not is_readonly_command(command, nested.project, nested.project), command
     assert verdict("code", command, nested) == "ask", command
     assert verdict("ask", command, nested) == "ask", command
-    assert verdict("full", command, nested) == "allow", "full allows everything that is not named as protected"
+    assert verdict("full", command, nested) == "allow", (
+        "full allows everything that is not named as protected"
+    )
 
 
 @pytest.mark.parametrize("command", LISTS_ONLY)
@@ -74,7 +76,10 @@ def test_listing_names_and_reading_what_is_named_stay_free(nested, command):
     assert verdict("code", command, nested) == "allow", command
 
 
-@pytest.mark.skipif(sys.platform != "win32" or shutil.which("rg") is None, reason="runs Windows PowerShell and ripgrep")
+@pytest.mark.skipif(
+    sys.platform != "win32" or shutil.which("rg") is None,
+    reason="runs Windows PowerShell and ripgrep",
+)
 def test_ripgrep_does_not_walk_through_the_link_so_it_can_stay_free(nested):
     """The other recursive reader that is allowed: it does not follow links unless it is told to (``-L``, which asks)."""
     result = asyncio.run(ToolRegistry.default().run("shell", {"command": f"rg {SENTINEL}"}, nested))
@@ -85,7 +90,11 @@ def test_ripgrep_does_not_walk_through_the_link_so_it_can_stay_free(nested):
 @pytest.mark.skipif(sys.platform != "win32", reason="runs Windows PowerShell")
 def test_the_walk_really_does_reach_the_secret_so_asking_is_not_overcaution(nested):
     """Straight through the tool (which does not decide): the command gives the sentinel up."""
-    result = asyncio.run(ToolRegistry.default().run("shell", {"command": "Get-ChildItem -Recurse -Include *.txt | Get-Content"}, nested))
+    result = asyncio.run(
+        ToolRegistry.default().run(
+            "shell", {"command": "Get-ChildItem -Recurse -Include *.txt | Get-Content"}, nested
+        )
+    )
     if SENTINEL not in result.output:
         pytest.skip("this PowerShell does not walk through the link")
     assert SENTINEL in result.output

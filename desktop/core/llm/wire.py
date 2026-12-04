@@ -54,7 +54,9 @@ class Route:
 def apply_reasoning_args(body: dict[str, Any], request: Mapping[str, Any], route: Route) -> None:
     """Resolve the current request's effort, including off, without changing the common protocol defaults."""
     reasoning = request.get("reasoning")
-    effort = request.get("wc_reasoning_effort") or (reasoning.get("effort") if isinstance(reasoning, Mapping) else None)
+    effort = request.get("wc_reasoning_effort") or (
+        reasoning.get("effort") if isinstance(reasoning, Mapping) else None
+    )
     for key, value in route.reasoning_args.get(effort, {}).items():
         if value is None:
             body.pop(key, None)
@@ -86,12 +88,17 @@ def load_json(text: str) -> Mapping[str, Any] | None:
 
 
 def count(value: Any) -> int:
-    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else 0
+    return (
+        int(value)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
+        else 0
+    )
 
 
 def text_of(item: Mapping[str, Any]) -> str:
     """The words of a message item (user or assistant)."""
     from desktop.core.harness.history import message_text
+
     return message_text(item)
 
 
@@ -100,7 +107,9 @@ def images_of(item: Mapping[str, Any]) -> list[str]:
     return [
         part["image_url"]
         for part in item.get("content") or ()
-        if isinstance(part, Mapping) and part.get("type") == "input_image" and isinstance(part.get("image_url"), str)
+        if isinstance(part, Mapping)
+        and part.get("type") == "input_image"
+        and isinstance(part.get("image_url"), str)
     ]
 
 
@@ -112,8 +121,16 @@ def split_data_url(url: str) -> tuple[str, str] | None:
     return head[5:] or "application/octet-stream", payload
 
 
-def usage_of(input_tokens: Any, output_tokens: Any, cached: Any = 0, reasoning: Any = 0, written: Any = None) -> Usage:
-    return Usage(count(input_tokens), count(cached), count(output_tokens), count(reasoning), None if written is None else count(written))
+def usage_of(
+    input_tokens: Any, output_tokens: Any, cached: Any = 0, reasoning: Any = 0, written: Any = None
+) -> Usage:
+    return Usage(
+        count(input_tokens),
+        count(cached),
+        count(output_tokens),
+        count(reasoning),
+        None if written is None else count(written),
+    )
 
 
 def declared_functions(tools: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:

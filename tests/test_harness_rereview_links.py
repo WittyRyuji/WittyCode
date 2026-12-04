@@ -35,7 +35,9 @@ def make_dir_link(link: Path, target: Path) -> None:
     except (OSError, NotImplementedError):
         pass
     if sys.platform == "win32":
-        done = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True)
+        done = subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True
+        )
         if done.returncode == 0:
             return
     pytest.skip("cannot create a symlink or junction here")
@@ -105,14 +107,22 @@ def test_a_wildcard_that_picks_the_link_is_denied_at_every_level(linked, level, 
     assert decision.verdict == "deny", (level, command)
     assert "protected" in decision.reason
     assert not is_readonly_command(command, linked.project, linked.project), command
-    remembered = {remember_key(SHELL, args, linked), "exec:get-content", "exec:cat", "exec:type", "exec:gci"}
+    remembered = {
+        remember_key(SHELL, args, linked),
+        "exec:get-content",
+        "exec:cat",
+        "exec:type",
+        "exec:gci",
+    }
     assert decide(level, SHELL, args, linked, remembered=remembered).verdict == "deny", command
 
 
 def test_a_wildcard_is_expanded_against_the_commands_own_cwd(linked):
     for level in LEVELS:
         assert verdict(level, {"command": "cat ../linked*", "cwd": "src"}, linked) == "deny", level
-    assert verdict("code", {"command": "cat *", "cwd": "src"}, linked) == "allow", "src holds no link"
+    assert verdict("code", {"command": "cat *", "cwd": "src"}, linked) == "allow", (
+        "src holds no link"
+    )
 
 
 def test_a_wildcard_that_picks_a_link_out_of_the_project_asks(portal):
@@ -128,7 +138,9 @@ def test_where_one_argument_can_lead_includes_what_its_wildcard_picks(linked, pr
     assert project.resolve() in targets, "the folder in front of the wildcard is still an answer"
     assert secret.resolve() in targets, "what the wildcard picks is missing"
     assert argument_targets("a.txt", project) == [(project / "a.txt").resolve()]
-    assert argument_targets("nothing-*", project) == [project.resolve()], "a pattern that picks nothing adds nothing"
+    assert argument_targets("nothing-*", project) == [project.resolve()], (
+        "a pattern that picks nothing adds nothing"
+    )
     picked = argument_targets("*", project)
     assert (project / "a.txt").resolve() in picked and secret.resolve() in picked
 
@@ -154,12 +166,21 @@ ORDINARY = [
 
 
 @pytest.mark.parametrize("command", ORDINARY)
-def test_ordinary_commands_still_run_without_a_question_although_the_project_holds_a_link(linked, command):
+def test_ordinary_commands_still_run_without_a_question_although_the_project_holds_a_link(
+    linked, command
+):
     assert is_readonly_command(command, linked.project, linked.project), command
     assert verdict("code", {"command": command}, linked) == "allow", command
 
 
-FOLLOWS_LINKS = ["rg -L alpha", "rg --follow alpha", "rg -Ln alpha", "rg alpha -L", "where /r . *.txt", "where /R . *.txt"]
+FOLLOWS_LINKS = [
+    "rg -L alpha",
+    "rg --follow alpha",
+    "rg -Ln alpha",
+    "rg alpha -L",
+    "where /r . *.txt",
+    "where /R . *.txt",
+]
 
 
 @pytest.mark.parametrize("command", FOLLOWS_LINKS)
@@ -170,10 +191,16 @@ def test_a_command_told_to_walk_through_links_is_not_allowed_on_its_own(linked, 
 
 @windows_only
 def test_the_shell_tool_itself_refuses_a_wildcard_that_picks_the_link(linked):
-    result: ToolResult = asyncio.run(ToolRegistry.default().run("shell", {"command": "Get-ChildItem -Recurse linked* | Get-Content"}, linked))
+    result: ToolResult = asyncio.run(
+        ToolRegistry.default().run(
+            "shell", {"command": "Get-ChildItem -Recurse linked* | Get-Content"}, linked
+        )
+    )
     assert result.is_error and "protected" in result.output
     assert SENTINEL not in result.output
-    allowed = asyncio.run(ToolRegistry.default().run("shell", {"command": "Get-Content *.txt"}, linked))
+    allowed = asyncio.run(
+        ToolRegistry.default().run("shell", {"command": "Get-Content *.txt"}, linked)
+    )
     assert not allowed.is_error and "alpha" in allowed.output
 
 
@@ -219,7 +246,10 @@ def test_a_second_wildcard_folder_is_expanded_through_a_link_at_the_top(linked):
 def test_where_a_later_wildcard_leads(deep, project, secret):
     assert secret.resolve() in shell._wildcard_targets("*/linked*", project)
     assert (secret / "marker.txt").resolve() in shell._wildcard_targets("s*/l*/m*", project)
-    assert shell._wildcard_targets("*/nothing-*/x", project) == [(project / "a.txt").resolve(), (project / "src").resolve()]
+    assert shell._wildcard_targets("*/nothing-*/x", project) == [
+        (project / "a.txt").resolve(),
+        (project / "src").resolve(),
+    ]
 
 
 def test_ordinary_commands_are_still_allowed_beside_a_deeper_link(deep):
@@ -252,6 +282,8 @@ def test_a_listing_that_was_cut_off_counts_as_unknown(project, monkeypatch):
 
 @windows_only
 def test_the_shell_tool_itself_refuses_a_link_behind_a_later_wildcard(deep):
-    result: ToolResult = asyncio.run(ToolRegistry.default().run("shell", {"command": "cat */linked*/*"}, deep))
+    result: ToolResult = asyncio.run(
+        ToolRegistry.default().run("shell", {"command": "cat */linked*/*"}, deep)
+    )
     assert result.is_error and "protected" in result.output
     assert SENTINEL not in result.output

@@ -54,9 +54,18 @@ class SessionCheckpoints:
             self._session_lock = None
 
     def _record_turn(self, status: str, error: str = "", note: str = "") -> None:
-        if self.saved.turns and self.saved.turns[-1].start == self._turn_start and self.saved.turns[-1].finished is None:
+        if (
+            self.saved.turns
+            and self.saved.turns[-1].start == self._turn_start
+            and self.saved.turns[-1].finished is None
+        ):
             record = self.saved.turns[-1]
-            record.finished, record.status, record.error, record.note = time.time(), status, error, note
+            record.finished, record.status, record.error, record.note = (
+                time.time(),
+                status,
+                error,
+                note,
+            )
 
     def _snapshot(self, *, pair: bool = True) -> SavedSession:
         saved = self.saved
@@ -90,10 +99,18 @@ class SessionCheckpoints:
             self._save_handle = None
         if not self._checkpoint_written and FIRST_PROMPT not in self.saved.origin:
             acp = self.saved.origin.get("fusionAcp")
-            if self._turn is not None and isinstance(acp, dict) and acp.get("promptAttempted") is True:
+            if (
+                self._turn is not None
+                and isinstance(acp, dict)
+                and acp.get("promptAttempted") is True
+            ):
                 # The ACP bridge sets this only at its durable dispatch boundary.
                 self.saved.origin[FIRST_PROMPT] = True
-            elif not (any(t.finished is not None for t in self.saved.turns) or self.saved.goal and not self.transcript.turns):
+            elif not (
+                any(t.finished is not None for t in self.saved.turns)
+                or self.saved.goal
+                and not self.transcript.turns
+            ):
                 return True  # settings, Fusion configuration and local turn setup are not archives
         if not title_only and self._archive_pending and not self._archive_broken:
             self._archive_begin()
@@ -159,17 +176,32 @@ class SessionCheckpoints:
         if decision is not None:
             return decision
         snapshot = deepcopy(self._snapshot(pair=False))
-        segment = None if self._archive_binding is None or (self._turn and self._unsent_prompt == self._turn.id) else self._archive_segment()
-        archive = (lambda: self._archive_sync(snapshot=snapshot, segment=segment)) if segment is not None else None
+        segment = (
+            None
+            if self._archive_binding is None
+            or (self._turn and self._unsent_prompt == self._turn.id)
+            else self._archive_segment()
+        )
+        archive = (
+            (lambda: self._archive_sync(snapshot=snapshot, segment=segment))
+            if segment is not None
+            else None
+        )
         store = self.manager.sessions
-        pending = self._checkpoint = _Checkpoint(_CHECKPOINT_WRITERS.submit(lambda: store.save(paired(snapshot))), archive)
+        pending = self._checkpoint = _Checkpoint(
+            _CHECKPOINT_WRITERS.submit(lambda: store.save(paired(snapshot))), archive
+        )
         await self._wait_checkpoint(pending)
         if pending.error is not None and required:
             # The notice precedes this error, which must still stop the caller's side effect or next request.
-            raise ChatGPTError("会话保存失败，后续请求和写操作已暂停。", code="checkpoint") from pending.error
+            raise ChatGPTError(
+                "会话保存失败，后续请求和写操作已暂停。", code="checkpoint"
+            ) from pending.error
         return pending.error is None
 
-    def _save_now(self, *, required: bool = False, title_only: bool = False, already_synced: bool = False) -> bool:
+    def _save_now(
+        self, *, required: bool = False, title_only: bool = False, already_synced: bool = False
+    ) -> bool:
         """For synchronous state transactions only; never let a pending older write overwrite this one."""
         if self._checkpoint is not None:
             self._finish_checkpoint(self._checkpoint)
@@ -204,7 +236,9 @@ class SessionCheckpoints:
         self._archive_broken = True
         log.warning("the session archive of %s failed", self.session_id, exc_info=True)
         if first:
-            self.transcript.add_notice("会话归档写入失败：原文证据未继续归档，压缩已被阻止；请检查存储设置与磁盘空间。")
+            self.transcript.add_notice(
+                "会话归档写入失败：原文证据未继续归档，压缩已被阻止；请检查存储设置与磁盘空间。"
+            )
             self._changed()
 
     def _archive_begin(self) -> None:
@@ -237,9 +271,15 @@ class SessionCheckpoints:
             native = acp or (saved_native if isinstance(saved_native, str) else "")
             return ("fusion", "devin", native) if native else None
         if model.startswith("factory:"):
-            return ("fusion", "factory", self.session_id)  # The guarded session is host-owned, never resumed by CLI id.
+            return (
+                "fusion",
+                "factory",
+                self.session_id,
+            )  # The guarded session is host-owned, never resumed by CLI id.
         driver = "api" if model.startswith("api:") else "gpt"
-        backend = "fusion" if self._fusion is not None else ("wittyharness" if driver == "api" else "gpt")
+        backend = (
+            "fusion" if self._fusion is not None else ("wittyharness" if driver == "api" else "gpt")
+        )
         binding = self._archive_binding
         connection = binding.local_connection(backend, driver) if binding is not None else driver
         return backend, connection, self.session_id
@@ -253,16 +293,26 @@ class SessionCheckpoints:
                 self._archive_begin()
             if self._archive_binding is None:
                 if self._archive_pending or self._archive_broken:
-                    raise ChatGPTError("会话归档不可用，未进行交接；原始历史完整保留。请检查归档目录或存储设置后重试。", code="archive")
+                    raise ChatGPTError(
+                        "会话归档不可用，未进行交接；原始历史完整保留。请检查归档目录或存储设置后重试。",
+                        code="archive",
+                    )
                 return
         self._archive_sync()
         if self._archive_broken:
-            raise ChatGPTError("会话归档写入失败，未进行交接；原始历史完整保留。请检查归档目录或存储设置后重试。", code="archive")
+            raise ChatGPTError(
+                "会话归档写入失败，未进行交接；原始历史完整保留。请检查归档目录或存储设置后重试。",
+                code="archive",
+            )
 
-    def _archive_sync(self, *, snapshot: SavedSession | None = None, segment: tuple[str, str, str] | None = None) -> None:
+    def _archive_sync(
+        self, *, snapshot: SavedSession | None = None, segment: tuple[str, str, str] | None = None
+    ) -> None:
         """Append what was durable in this checkpoint, never live state that grew while the worker wrote."""
         binding = self._archive_binding
-        if binding is None or (snapshot is None and self._turn and self._unsent_prompt == self._turn.id):
+        if binding is None or (
+            snapshot is None and self._turn and self._unsent_prompt == self._turn.id
+        ):
             return  # Do not append an unsent, still reversible user item to an immutable archive.
         try:
             if segment is None:

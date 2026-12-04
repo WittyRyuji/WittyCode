@@ -21,7 +21,17 @@ def _prompt(request):
 
 
 def _rated_report(*records, score=0):
-    return call("submit_report", {"status": "done", "summary": "Checked against retained evidence.", "evidence": [], "notes": [],
-                                  "ratings": [{"record": record.id, "score": score, "reason": "Useful evidence."}
-                                              for record in records]}, call_id="rated")
-
+    return call(
+        "submit_report",
+        {
+            "status": "done",
+            "summary": "Checked against retained evidence.",
+            "evidence": [],
+            "notes": [],
+            "ratings": [
+                {"record": record.id, "score": score, "reason": "Useful evidence."}
+                for record in records
+            ],
+        },
+        call_id="rated",
+    )

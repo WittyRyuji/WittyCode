@@ -13,7 +13,12 @@ from __future__ import annotations
 import pytest
 
 from desktop.core.provider.openai.responses import Shape, build_request
-from desktop.core.fusion.tool_contract import SINGLE_UNIT, UNIT_BATCH, UNIT_DELEGATE, valid_unit_action
+from desktop.core.fusion.tool_contract import (
+    SINGLE_UNIT,
+    UNIT_BATCH,
+    UNIT_DELEGATE,
+    valid_unit_action,
+)
 
 
 @pytest.mark.parametrize("flat", [True, False])
@@ -21,8 +26,14 @@ def test_frozen_actions_preserve_optional_fields_on_wire(flat: bool) -> None:
     """Both declaration shapes opt out of strict normalization only for frozen actions."""
 
     def declarations(*tools):
-        body = build_request(model="demo", instructions="", items=[], tools=tools, reasoning=None,
-                             shape=Shape(flat_tools=flat))
+        body = build_request(
+            model="demo",
+            instructions="",
+            items=[],
+            tools=tools,
+            reasoning=None,
+            shape=Shape(flat_tools=flat),
+        )
         return body["tools"] if flat else body["tools"][0]["tools"]
 
     single, batch = declarations(UNIT_DELEGATE, UNIT_BATCH)
@@ -36,7 +47,12 @@ def test_first_dispatch_is_not_a_budget_decision() -> None:
     """Optional fields must be omitted, not converted to synthetic authorizations."""
 
     assert valid_unit_action({"unit": "s0"})
-    assert not valid_unit_action({
-        "unit": "s0", "resume": False, "replan": False, "user_question": "",
-        "budget_decision": {"review": "", "action": "continue", "steps": 1, "seconds": 1},
-    })
+    assert not valid_unit_action(
+        {
+            "unit": "s0",
+            "resume": False,
+            "replan": False,
+            "user_question": "",
+            "budget_decision": {"review": "", "action": "continue", "steps": 1, "seconds": 1},
+        }
+    )

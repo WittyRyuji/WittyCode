@@ -1,4 +1,5 @@
 """Saved ChatGPT speed model choices, from the application settings to the loopback transport."""
+
 from __future__ import annotations
 
 from dataclasses import replace
@@ -21,7 +22,10 @@ FAST, ULTRA, LIGHT = SOL + "@priority", SOL + "@ultrafast", LUNA + "@priority"
 
 
 def directory(*tiers):
-    return [{**DEFAULT_MODELS[0], "service_tiers": list(tiers)}, {**DEFAULT_MODELS[1], "service_tiers": ["priority"]}]
+    return [
+        {**DEFAULT_MODELS[0], "service_tiers": list(tiers)},
+        {**DEFAULT_MODELS[1], "service_tiers": ["priority"]},
+    ]
 
 
 async def set_model(core, model, **params):
@@ -29,7 +33,9 @@ async def set_model(core, model, **params):
 
 
 async def open_session(core, events, tmp_path, *, fusion=False):
-    cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "fusion": fusion}))["id"]
+    cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "fusion": fusion}))[
+        "id"
+    ]
     await until(lambda: meta(events, cid).get("mark") == "ready")
     return cid, core._by_cid[cid].controller
 
@@ -48,9 +54,14 @@ def test_saved_default_follows_the_active_account_only_after_live_confirmation(t
             finally:
                 await core.shutdown()
 
-            core, _, events, engine = await chatgpt_core(tmp_path, fake, settings=load_settings(config))
+            core, _, events, engine = await chatgpt_core(
+                tmp_path, fake, settings=load_settings(config)
+            )
             try:
-                assert [choice["modelId"] for choice in core.catalog.models[0]["speedChoices"]] == [FAST, ULTRA]
+                assert [choice["modelId"] for choice in core.catalog.models[0]["speedChoices"]] == [
+                    FAST,
+                    ULTRA,
+                ]
                 assert core.defaults()["model"] == FAST
                 first, ctrl = await open_session(core, events, tmp_path)
                 assert meta(events, first)["settings"]["model"] == FAST
@@ -61,17 +72,26 @@ def test_saved_default_follows_the_active_account_only_after_live_confirmation(t
                 second = replace(record(client_id="oaiapp_demo2"), access_token="access-token-2")
                 engine.accounts.save(second)
                 await core.call("chatgpt.use", {"clientId": second.client_id})
-                assert (await core.call("session.send", {"id": first, "text": "Second turn."}))["ok"]
+                assert (await core.call("session.send", {"id": first, "text": "Second turn."}))[
+                    "ok"
+                ]
                 await finish_turn(ctrl)
-                assert [(r["model"], r["service_tier"]) for r in fake.requests] == [("gpt-6.1-sol", "priority")] * 2
-                assert [h["authorization"] for h in fake.headers] == [f"Bearer {ACCESS_TOKEN}", f"Bearer {second.access_token}"]
+                assert [(r["model"], r["service_tier"]) for r in fake.requests] == [
+                    ("gpt-6.1-sol", "priority")
+                ] * 2
+                assert [h["authorization"] for h in fake.headers] == [
+                    f"Bearer {ACCESS_TOKEN}",
+                    f"Bearer {second.access_token}",
+                ]
                 assert all("service_tier" not in request for request in fake.title_requests)
 
                 third = record(client_id="oaiapp_demo3")
                 engine.accounts.save(third)
                 fake.models = directory()
                 await core.call("chatgpt.use", {"clientId": third.client_id})
-                assert core.defaults()["model"] == FAST  # Do not silently replace the saved selection.
+                assert (
+                    core.defaults()["model"] == FAST
+                )  # Do not silently replace the saved selection.
                 with pytest.raises(AppError, match="请重新选择"):
                     await open_session(core, events, tmp_path)
                 with pytest.raises(AppError, match="请重新选择"):
@@ -92,14 +112,22 @@ def test_enabling_fusion_with_an_accelerated_main_preserves_the_pending_mode(tmp
             core, _, events, _ = await chatgpt_core(tmp_path, fake)
             try:
                 await set_model(core, SOL)
-                for key, value in {"fusionMain": FAST, "fusionWorkers": [LUNA], "fusionLights": [LUNA]}.items():
+                for key, value in {
+                    "fusionMain": FAST,
+                    "fusionWorkers": [LUNA],
+                    "fusionLights": [LUNA],
+                }.items():
                     await core.call("settings.set", {"key": key, "value": value})
                 cid, ctrl = await open_session(core, events, tmp_path)
-                assert (await core.call("session.send", {"id": cid, "text": "Start ordinarily."}))["ok"]
+                assert (await core.call("session.send", {"id": cid, "text": "Start ordinarily."}))[
+                    "ok"
+                ]
                 await finish_turn(ctrl)
                 assert (await set_model(core, "fusion", id=cid))["ok"]
                 assert core.order[0].pending_model["model"] == "fusion" and ctrl._fusion is None
-                assert (await core.call("session.send", {"id": cid, "text": "Continue in Fusion."}))["ok"]
+                assert (
+                    await core.call("session.send", {"id": cid, "text": "Continue in Fusion."})
+                )["ok"]
                 await finish_turn(ctrl)
                 assert ctrl._fusion.registry.policy.main == FAST and not ctrl.saved.compaction
                 assert [r.get("service_tier") for r in fake.requests] == [None, "priority"]
@@ -112,12 +140,21 @@ def test_enabling_fusion_with_an_accelerated_main_preserves_the_pending_mode(tmp
 def test_fusion_main_worker_and_light_choices_keep_native_models_and_selected_tiers(tmp_path):
     async def scenario():
         with FakeResponses(models=directory("priority", "ultrafast"), token=ACCESS_TOKEN) as fake:
-            fake.script(call("read_file", {"file_path": "sample.txt"}), say("First answer."), say("Fast answer."),
-                        say("Worker answer."), say("Light answer."))
+            fake.script(
+                call("read_file", {"file_path": "sample.txt"}),
+                say("First answer."),
+                say("Fast answer."),
+                say("Worker answer."),
+                say("Light answer."),
+            )
             core, _, events, engine = await chatgpt_core(tmp_path, fake)
             try:
-                for key, value in {"fusionMain": ULTRA, "fusionWorkers": [LIGHT], "fusionLights": [LIGHT],
-                                   "fusionReasoning": {f"main:{SOL}": "high"}}.items():
+                for key, value in {
+                    "fusionMain": ULTRA,
+                    "fusionWorkers": [LIGHT],
+                    "fusionLights": [LIGHT],
+                    "fusionReasoning": {f"main:{SOL}": "high"},
+                }.items():
                     await core.call("settings.set", {"key": key, "value": value})
                 assert core.settings.fusion_main == ULTRA
                 (tmp_path / "proj" / "sample.txt").write_text("Example.", encoding="utf-8")
@@ -126,14 +163,22 @@ def test_fusion_main_worker_and_light_choices_keep_native_models_and_selected_ti
                 assert meta(events, cid)["settings"]["model"] == ULTRA
                 assert actual_model_id(ULTRA) == ctrl.model == "gpt-6.1-sol"
                 assert runtime._actual_model(LIGHT) == "gpt-6-luna"
-                assert (await core.call("session.send", {"id": cid, "text": "Read the sample."}))["ok"]
+                assert (await core.call("session.send", {"id": cid, "text": "Read the sample."}))[
+                    "ok"
+                ]
                 await finish_turn(ctrl)
                 assert len(fake.requests) == 2
 
                 sid = ctrl.session_id
                 assert (await core.call("fusion.changeMain", {"id": cid, "model": FAST}))["ok"]
-                assert runtime.registry.policy.main == FAST and ctrl.session_id == sid and not ctrl.saved.compaction
-                assert (await core.call("session.send", {"id": cid, "text": "Second question."}))["ok"]
+                assert (
+                    runtime.registry.policy.main == FAST
+                    and ctrl.session_id == sid
+                    and not ctrl.saved.compaction
+                )
+                assert (await core.call("session.send", {"id": cid, "text": "Second question."}))[
+                    "ok"
+                ]
                 await finish_turn(ctrl)
 
                 # Exercise the same expert controller binding used at dispatch, without asking a model to plan a task.
@@ -142,17 +187,33 @@ def test_fusion_main_worker_and_light_choices_keep_native_models_and_selected_ti
                 child = await runtime._open(view, created=True)
                 assert child.send_prompt("Read-only task.")
                 await finish_turn(child)
-                assert await side.ask(engine, "Short judgement.", model_id="gpt-6-luna", fusion_host=ctrl, speed_model=LIGHT) == "Light answer."
+                assert (
+                    await side.ask(
+                        engine,
+                        "Short judgement.",
+                        model_id="gpt-6-luna",
+                        fusion_host=ctrl,
+                        speed_model=LIGHT,
+                    )
+                    == "Light answer."
+                )
                 assert [(r["model"], r["service_tier"]) for r in fake.requests] == [
-                    ("gpt-6.1-sol", "ultrafast"), ("gpt-6.1-sol", "ultrafast"), ("gpt-6.1-sol", "priority"),
-                    ("gpt-6-luna", "priority"), ("gpt-6-luna", "priority"),
+                    ("gpt-6.1-sol", "ultrafast"),
+                    ("gpt-6.1-sol", "ultrafast"),
+                    ("gpt-6.1-sol", "priority"),
+                    ("gpt-6-luna", "priority"),
+                    ("gpt-6-luna", "priority"),
                 ]
                 assert [r["reasoning"]["effort"] for r in fake.requests[:3]] == ["high"] * 3
-                assert fake.title_requests and all("service_tier" not in request for request in fake.title_requests)
+                assert fake.title_requests and all(
+                    "service_tier" not in request for request in fake.title_requests
+                )
                 fake.models = directory()
                 await engine.list_models(refresh=True)
                 with pytest.raises(AppError, match="请重新选择"):
-                    await core.call("session.send", {"id": cid, "text": "Do not fall back in Fusion."})
+                    await core.call(
+                        "session.send", {"id": cid, "text": "Do not fall back in Fusion."}
+                    )
                 assert len(fake.requests) == 5 and runtime.registry.policy.main == FAST
             finally:
                 await core.shutdown()

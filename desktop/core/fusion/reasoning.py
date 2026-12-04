@@ -1,4 +1,5 @@
 """Bounded role/model Fusion effort overrides, with legacy per-model fallback."""
+
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
@@ -17,21 +18,32 @@ def reasoning_model(key: str) -> str:
 
 
 def reasoning_map(value: Any) -> dict[str, str]:
-    if not isinstance(value, Mapping) or len(value) > 256 or any(
-        not isinstance(key, str) or backend_for(reasoning_model(key)) is None
-        or len(reasoning_model(key)) > 512
-        or not isinstance(effort, str) or not effort.strip() or len(effort) > 64
-        for key, effort in value.items()
+    if (
+        not isinstance(value, Mapping)
+        or len(value) > 256
+        or any(
+            not isinstance(key, str)
+            or backend_for(reasoning_model(key)) is None
+            or len(reasoning_model(key)) > 512
+            or not isinstance(effort, str)
+            or not effort.strip()
+            or len(effort) > 64
+            for key, effort in value.items()
+        )
     ):
         raise ValueError("The Fusion reasoning settings are invalid.")
     return dict(value)
 
 
-def configured_effort(values: Mapping[str, str], model: str, efforts: Iterable[str], *, role: str = "main") -> str | None:
+def configured_effort(
+    values: Mapping[str, str], model: str, efforts: Iterable[str], *, role: str = "main"
+) -> str | None:
     """Role-specific values win; all speed variants use their base model's effort."""
     if speed := split_speed_model(model):
         model = f"chatgpt:{speed[0]}"
     effort = values.get(f"{role}:{model}", values.get(model))
     if effort is not None and effort not in efforts:
-        raise ValueError("The configured Fusion reasoning level is no longer supported by this model.")
+        raise ValueError(
+            "The configured Fusion reasoning level is no longer supported by this model."
+        )
     return effort

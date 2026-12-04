@@ -46,17 +46,35 @@ from desktop.core.provider.openai.responses import (
     TextDone,
 )
 from desktop.core.llm.anthropic import anthropic_body, thinking_effort, thinking_fields
-from desktop.core.llm.wire import DEFAULT_MAX_OUTPUT, Route, count, declared_functions, images_of, load_json, split_data_url, text_of, usage_of
+from desktop.core.llm.wire import (
+    DEFAULT_MAX_OUTPUT,
+    Route,
+    count,
+    declared_functions,
+    images_of,
+    load_json,
+    split_data_url,
+    text_of,
+    usage_of,
+)
 
 log = logging.getLogger("desktop.llm")
 
 CACHE_POINT = {"cachePoint": {"type": "default"}}
-IMAGE_FORMATS = {"image/png": "png", "image/jpeg": "jpeg", "image/jpg": "jpeg", "image/gif": "gif", "image/webp": "webp"}
+IMAGE_FORMATS = {
+    "image/png": "png",
+    "image/jpeg": "jpeg",
+    "image/jpg": "jpeg",
+    "image/gif": "gif",
+    "image/webp": "webp",
+}
 ANTHROPIC_VERSION = "bedrock-2023-05-31"
 NO_OUTPUT = "(no output)"
 MAX_FRAME = 32 * 1024 * 1024
 """A frame larger than this is not one (a corrupt length would otherwise make the reader wait for gigabytes)."""
-_CACHING_MODELS = re.compile(r"claude-(?:3-5-haiku|3-7-sonnet|(?:opus|sonnet|haiku|fable)-\d)|nova-(?:micro|lite|pro|premier)")
+_CACHING_MODELS = re.compile(
+    r"claude-(?:3-5-haiku|3-7-sonnet|(?:opus|sonnet|haiku|fable)-\d)|nova-(?:micro|lite|pro|premier)"
+)
 _EXCEPTION_STATUS = {
     "throttlingException": 429,
     "validationException": 400,
@@ -96,7 +114,9 @@ def _image_block(url: str) -> dict[str, Any] | None:
     if split is None:
         return None
     image_format = IMAGE_FORMATS.get(split[0].lower())
-    return {"image": {"format": image_format, "source": {"bytes": split[1]}}} if image_format else None
+    return (
+        {"image": {"format": image_format, "source": {"bytes": split[1]}}} if image_format else None
+    )
 
 
 def _arguments(text: Any) -> dict[str, Any]:
@@ -107,7 +127,9 @@ def _arguments(text: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def converse_messages(items: Sequence[Mapping[str, Any]], origin: str, *, supports_images: bool = True) -> list[dict[str, Any]]:
+def converse_messages(
+    items: Sequence[Mapping[str, Any]], origin: str, *, supports_images: bool = True
+) -> list[dict[str, Any]]:
     """The conversation as Converse ``messages``: alternating roles, results before words, thinking in front of its answer."""
     messages: list[dict[str, Any]] = []
 
@@ -129,15 +151,48 @@ def converse_messages(items: Sequence[Mapping[str, Any]], origin: str, *, suppor
             if item.get("wc_data"):
                 push("assistant", [{"reasoningContent": {"redactedContent": item["wc_data"]}}])
             elif item.get("wc_signature"):
-                push("assistant", [{"reasoningContent": {"reasoningText": {"text": item.get("wc_reasoning", ""), "signature": item["wc_signature"]}}}])
+                push(
+                    "assistant",
+                    [
+                        {
+                            "reasoningContent": {
+                                "reasoningText": {
+                                    "text": item.get("wc_reasoning", ""),
+                                    "signature": item["wc_signature"],
+                                }
+                            }
+                        }
+                    ],
+                )
         elif kind == "message" and item.get("role") == "assistant":
             text = text_of(item)
             push("assistant", [{"text": text}] if text.strip() else [])
         elif kind == "function_call":
-            push("assistant", [{"toolUse": {"toolUseId": item.get("call_id", ""), "name": item.get("name", ""), "input": _arguments(item.get("arguments"))}}])
+            push(
+                "assistant",
+                [
+                    {
+                        "toolUse": {
+                            "toolUseId": item.get("call_id", ""),
+                            "name": item.get("name", ""),
+                            "input": _arguments(item.get("arguments")),
+                        }
+                    }
+                ],
+            )
         elif kind == "function_call_output":
             output = str(item.get("output", ""))
-            push("user", [{"toolResult": {"toolUseId": item.get("call_id", ""), "content": [{"text": output if output.strip() else NO_OUTPUT}]}}])
+            push(
+                "user",
+                [
+                    {
+                        "toolResult": {
+                            "toolUseId": item.get("call_id", ""),
+                            "content": [{"text": output if output.strip() else NO_OUTPUT}],
+                        }
+                    }
+                ],
+            )
         elif kind == "message":
             blocks: list[dict[str, Any]] = []
             text = text_of(item)
@@ -157,11 +212,15 @@ def _merge(body: dict[str, Any], extra: Mapping[str, Any]) -> None:
             body[key] = value
 
 
-def converse_body(request: Mapping[str, Any], route: Route, metadata: Mapping[str, str] | None = None) -> dict[str, Any]:
+def converse_body(
+    request: Mapping[str, Any], route: Route, metadata: Mapping[str, str] | None = None
+) -> dict[str, Any]:
     """The JSON body of ``converse-stream`` for the route, from the loop's request."""
     model = route.model
     cache = caches(model)
-    messages = converse_messages(request.get("input") or (), route.origin, supports_images=route.supports_images)
+    messages = converse_messages(
+        request.get("input") or (), route.origin, supports_images=route.supports_images
+    )
     if messages and cache:
         messages[-1]["content"].append(CACHE_POINT)
     body: dict[str, Any] = {"messages": messages}
@@ -172,13 +231,27 @@ def converse_body(request: Mapping[str, Any], route: Route, metadata: Mapping[st
     if functions:
         body["toolConfig"] = {
             "tools": [
-                {"toolSpec": {"name": f["name"], **({"description": f["description"]} if f.get("description") else {}), "inputSchema": {"json": f.get("parameters") or {"type": "object", "properties": {}}}}}
+                {
+                    "toolSpec": {
+                        "name": f["name"],
+                        **({"description": f["description"]} if f.get("description") else {}),
+                        "inputSchema": {
+                            "json": f.get("parameters") or {"type": "object", "properties": {}}
+                        },
+                    }
+                }
                 for f in functions
             ],
             "toolChoice": {"auto": {}},
         }
     max_tokens = route.max_output
-    thinking = thinking_fields(model, thinking_effort(request), max_tokens or DEFAULT_MAX_OUTPUT, route.thinking) if is_claude(model) else {}
+    thinking = (
+        thinking_fields(
+            model, thinking_effort(request), max_tokens or DEFAULT_MAX_OUTPUT, route.thinking
+        )
+        if is_claude(model)
+        else {}
+    )
     if thinking:
         max_tokens = max_tokens or DEFAULT_MAX_OUTPUT
         body["additionalModelRequestFields"] = thinking
@@ -214,7 +287,12 @@ class Frame:
 
     @property
     def name(self) -> str:
-        return str(self.headers.get(":event-type") or self.headers.get(":exception-type") or self.headers.get(":error-code") or "")
+        return str(
+            self.headers.get(":event-type")
+            or self.headers.get(":exception-type")
+            or self.headers.get(":error-code")
+            or ""
+        )
 
 
 def _header_value(data: bytes, at: int, kind: int) -> tuple[Any, int]:
@@ -239,7 +317,10 @@ def parse_frame(data: bytes) -> Frame:
     """One complete frame (all of its bytes). Raises ``ChatGPTError`` if a CRC or a length is wrong."""
     try:
         total, header_length, prelude_crc = struct.unpack_from(">III", data, 0)
-        if zlib.crc32(data[:8]) != prelude_crc or zlib.crc32(data[:-4]) != struct.unpack_from(">I", data, len(data) - 4)[0]:
+        if (
+            zlib.crc32(data[:8]) != prelude_crc
+            or zlib.crc32(data[:-4]) != struct.unpack_from(">I", data, len(data) - 4)[0]
+        ):
             raise ValueError("checksum")
         headers: dict[str, Any] = {}
         at, end = 12, 12 + header_length
@@ -250,7 +331,9 @@ def parse_frame(data: bytes) -> Frame:
             headers[name], at = _header_value(data, at + 2 + name_length, kind)
         return Frame(headers, data[end : total - 4])
     except (ValueError, struct.error, IndexError):
-        raise ChatGPTError("Bedrock 的响应流损坏了（帧校验失败）。", code="stream", transient=False) from None
+        raise ChatGPTError(
+            "Bedrock 的响应流损坏了（帧校验失败）。", code="stream", transient=False
+        ) from None
 
 
 async def frames(chunks: AsyncIterator[bytes]) -> AsyncIterator[Frame]:
@@ -261,28 +344,43 @@ async def frames(chunks: AsyncIterator[bytes]) -> AsyncIterator[Frame]:
         while len(buffer) >= 12:
             (total,) = struct.unpack_from(">I", buffer, 0)
             if total < 16 or total > MAX_FRAME:
-                raise ChatGPTError("Bedrock 的响应流损坏了（帧长度不对）。", code="stream", transient=False)
+                raise ChatGPTError(
+                    "Bedrock 的响应流损坏了（帧长度不对）。", code="stream", transient=False
+                )
             if len(buffer) < total:
                 break
             frame = parse_frame(bytes(buffer[:total]))
             del buffer[:total]
             yield frame
     if buffer:
-        raise ChatGPTError("The stream ended before the response was complete.", code="stream", transient=False)
+        raise ChatGPTError(
+            "The stream ended before the response was complete.", code="stream", transient=False
+        )
 
 
 def failure_of(frame: Frame) -> ChatGPTError:
     """The error an ``exception`` / ``error`` frame carries."""
     payload = load_json(frame.payload.decode("utf-8", "replace")) or {}
-    message = payload.get("message") if isinstance(payload.get("message"), str) else (frame.payload.decode("utf-8", "replace")[:300] or "The response failed.")
+    message = (
+        payload.get("message")
+        if isinstance(payload.get("message"), str)
+        else (frame.payload.decode("utf-8", "replace")[:300] or "The response failed.")
+    )
     name = frame.name
-    return ChatGPTError(message, code=name or None, status=_EXCEPTION_STATUS.get(name), body=dict(payload) or None)
+    return ChatGPTError(
+        message, code=name or None, status=_EXCEPTION_STATUS.get(name), body=dict(payload) or None
+    )
 
 
 # ---------------------------------------------------------------------- the stream: Converse
 
 
-_STOPS = {"max_tokens": "max_output_tokens", "content_filtered": "content_filter", "guardrail_intervened": "content_filter", "model_context_window_exceeded": "context_window"}
+_STOPS = {
+    "max_tokens": "max_output_tokens",
+    "content_filtered": "content_filter",
+    "guardrail_intervened": "content_filter",
+    "model_context_window_exceeded": "context_window",
+}
 
 
 class _Block:
@@ -316,12 +414,18 @@ async def read_converse(chunks: AsyncIterator[bytes], origin: str = "") -> Async
             log.warning("a stream event was not JSON: %.200s", frame.payload)
             continue
         name = frame.name
-        index = payload.get("contentBlockIndex") if isinstance(payload.get("contentBlockIndex"), int) else 0
+        index = (
+            payload.get("contentBlockIndex")
+            if isinstance(payload.get("contentBlockIndex"), int)
+            else 0
+        )
         if name == "contentBlockStart":
             start = payload.get("start") if isinstance(payload.get("start"), Mapping) else {}
             tool = start.get("toolUse") if isinstance(start.get("toolUse"), Mapping) else None
             if tool is not None:
-                block = blocks[index] = _Block("tool", id=str(tool.get("toolUseId") or ""), name=str(tool.get("name") or ""))
+                block = blocks[index] = _Block(
+                    "tool", id=str(tool.get("toolUseId") or ""), name=str(tool.get("name") or "")
+                )
                 yield CallBegun(f"toolu_{index}", block.fields["id"], block.fields["name"])
         elif name == "contentBlockDelta":
             delta = payload.get("delta") if isinstance(payload.get("delta"), Mapping) else {}
@@ -348,20 +452,47 @@ async def read_converse(chunks: AsyncIterator[bytes], origin: str = "") -> Async
                 continue
             if found.kind == "text":
                 yield TextDone(f"msg_{index}", found.text)
-                yield ItemDone({"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": found.text}]})
+                yield ItemDone(
+                    {
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [{"type": "output_text", "text": found.text}],
+                    }
+                )
             elif found.kind == "thinking":
                 if found.redacted and not found.text:
-                    yield ItemDone({"type": "reasoning", "summary": [], "wc_data": found.redacted, "wc_origin": origin})
+                    yield ItemDone(
+                        {
+                            "type": "reasoning",
+                            "summary": [],
+                            "wc_data": found.redacted,
+                            "wc_origin": origin,
+                        }
+                    )
                 else:
                     yield ReasoningDone(f"rs_{index}", found.text)
-                    item: dict[str, Any] = {"type": "reasoning", "summary": [{"type": "summary_text", "text": found.text}], "wc_reasoning": found.text, "wc_origin": origin}
+                    item: dict[str, Any] = {
+                        "type": "reasoning",
+                        "summary": [{"type": "summary_text", "text": found.text}],
+                        "wc_reasoning": found.text,
+                        "wc_origin": origin,
+                    }
                     if found.signature:
                         item["wc_signature"] = found.signature
                     yield ItemDone(item)
             elif found.kind == "tool":
                 arguments = found.text or "{}"
-                yield CallDone(f"toolu_{index}", found.fields["id"], found.fields["name"], arguments)
-                yield ItemDone({"type": "function_call", "call_id": found.fields["id"], "name": found.fields["name"], "arguments": arguments})
+                yield CallDone(
+                    f"toolu_{index}", found.fields["id"], found.fields["name"], arguments
+                )
+                yield ItemDone(
+                    {
+                        "type": "function_call",
+                        "call_id": found.fields["id"],
+                        "name": found.fields["name"],
+                        "arguments": arguments,
+                    }
+                )
         elif name == "messageStop":
             stop = str(payload.get("stopReason") or "")
             stopped = True
@@ -369,10 +500,21 @@ async def read_converse(chunks: AsyncIterator[bytes], origin: str = "") -> Async
             usage = payload.get("usage") if isinstance(payload.get("usage"), Mapping) else {}
             finished = True
     if not (stopped or finished):
-        raise ChatGPTError("The stream ended before the response was complete.", code="stream", transient=False)
-    cached, written = count(usage.get("cacheReadInputTokens")), count(usage.get("cacheWriteInputTokens"))
+        raise ChatGPTError(
+            "The stream ended before the response was complete.", code="stream", transient=False
+        )
+    cached, written = (
+        count(usage.get("cacheReadInputTokens")),
+        count(usage.get("cacheWriteInputTokens")),
+    )
     total = (
-        usage_of(count(usage.get("inputTokens")) + cached + written, usage.get("outputTokens"), cached, 0, written if "cacheWriteInputTokens" in usage else None)
+        usage_of(
+            count(usage.get("inputTokens")) + cached + written,
+            usage.get("outputTokens"),
+            cached,
+            0,
+            written if "cacheWriteInputTokens" in usage else None,
+        )
         if usage
         else None
     )

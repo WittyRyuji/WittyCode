@@ -22,14 +22,18 @@ _TASK = {"task_id": _ID}
 
 
 def _tool(
-    description: str, fields: dict[str, Any], required: tuple[str, ...],
+    description: str,
+    fields: dict[str, Any],
+    required: tuple[str, ...],
 ) -> dict[str, Any]:
     """Keep optional fields genuinely omittable, including for Responses endpoints."""
 
     return {
         "description": description,
         "parameters": {
-            "type": "object", "properties": fields, "required": list(required),
+            "type": "object",
+            "properties": fields,
+            "required": list(required),
             "additionalProperties": False,
         },
         "strict": False,
@@ -39,22 +43,29 @@ def _tool(
 _TOOLS = {
     "plan_init": _tool(
         "Propose a work-order plan, or amend one in this user turn. Does not authorize work.",
-        {"goal": {"type": "string"}, "constraints": {}, "plan_id": _ID}, ("goal",),
+        {"goal": {"type": "string"}, "constraints": {}, "plan_id": _ID},
+        ("goal",),
     ),
     "task_join": _tool("Queue a task without starting it.", _TASK, ("task_id",)),
     "task_budget": _tool(
         "Estimate remaining resources. For a repeat estimate pass the latest formal result.",
-        {**_TASK, "is_newrun": {"enum": [0, 1, False, True]},
-         "last_run_result": {"type": "object"}}, ("task_id", "is_newrun"),
+        {
+            **_TASK,
+            "is_newrun": {"enum": [0, 1, False, True]},
+            "last_run_result": {"type": "object"},
+        },
+        ("task_id", "is_newrun"),
     ),
     "task_push": _tool("Start the current authorized enqueue batch once.", _TASK, ("task_id",)),
     "resume": _tool(
         "Reconcile a plan (0) or continue a formally paused task (1).",
-        {"typeid": {"type": "integer", "enum": [0, 1]}, "id": _ID}, ("typeid", "id"),
+        {"typeid": {"type": "integer", "enum": [0, 1]}, "id": _ID},
+        ("typeid", "id"),
     ),
     "task_get_result": _tool(
         "Read the immutable result for an exact task turn. Never starts or resumes work.",
-        {**_TASK, "run_turn": {"type": "integer", "minimum": 0}}, ("task_id", "run_turn"),
+        {**_TASK, "run_turn": {"type": "integer", "minimum": 0}},
+        ("task_id", "run_turn"),
     ),
 }
 NAMES = frozenset(_TOOLS)
@@ -82,7 +93,9 @@ async def _ready(value: Receipt) -> Receipt:
 
 
 def dispatch(
-    api: FusionProtocol, name: str, arguments: Mapping[str, Any],
+    api: FusionProtocol,
+    name: str,
+    arguments: Mapping[str, Any],
 ) -> Awaitable[Receipt]:
     """Capture the invocation now, before the transport can defer or await a reply."""
 

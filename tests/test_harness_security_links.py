@@ -32,7 +32,9 @@ def make_dir_link(link: Path, target: Path) -> None:
     except (OSError, NotImplementedError):
         pass
     if sys.platform == "win32":
-        done = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True)
+        done = subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True
+        )
         if done.returncode == 0:
             return
     pytest.skip("cannot create a symlink or junction here")
@@ -84,7 +86,7 @@ THROUGH_THE_LINK = [
     "cat a.txt | Select-String linked-private/marker.txt",
     "Get-Content a.txt,linked-private/marker.txt",
     'cmd /c "type linked-private\\marker.txt"',
-    'powershell -NoProfile -Command "Get-Content \'linked-private/marker.txt\'"',
+    "powershell -NoProfile -Command \"Get-Content 'linked-private/marker.txt'\"",
 ]
 
 
@@ -95,13 +97,22 @@ def test_a_command_reaching_the_protected_folder_through_a_link_is_denied(linked
     decision = decide(level, SHELL, args, linked, remembered=set())
     assert decision.verdict == "deny", (level, command)
     assert "protected" in decision.reason and "not" in decision.reason
-    remembered = {remember_key(SHELL, args, linked), "exec:get-content", "exec:cat", "exec:type", "exec:select-string"}
+    remembered = {
+        remember_key(SHELL, args, linked),
+        "exec:get-content",
+        "exec:cat",
+        "exec:type",
+        "exec:select-string",
+    }
     assert decide(level, SHELL, args, linked, remembered=remembered).verdict == "deny", command
 
 
 def test_a_link_reached_from_a_cwd_deeper_in_the_project_is_denied(linked):
     for level in LEVELS:
-        assert verdict(level, {"command": "cat ../linked-private/marker.txt", "cwd": "src"}, linked) == "deny"
+        assert (
+            verdict(level, {"command": "cat ../linked-private/marker.txt", "cwd": "src"}, linked)
+            == "deny"
+        )
 
 
 def test_an_extended_length_path_through_the_link_is_denied(linked, project):
@@ -137,7 +148,9 @@ def test_a_link_named_through_an_environment_variable_is_denied(linked, project,
 
 
 @windows_only
-def test_the_shell_tool_itself_refuses_a_command_that_leads_into_the_protected_folder(linked, project):
+def test_the_shell_tool_itself_refuses_a_command_that_leads_into_the_protected_folder(
+    linked, project
+):
     result = shell(linked, "Get-Content linked-private/marker.txt")
     assert result.is_error and "protected" in result.output
     assert SENTINEL not in result.output
@@ -165,7 +178,9 @@ ORDINARY = [
 
 
 @pytest.mark.parametrize("command", ORDINARY)
-def test_ordinary_read_only_commands_inside_the_project_still_run_without_a_question(linked, command):
+def test_ordinary_read_only_commands_inside_the_project_still_run_without_a_question(
+    linked, command
+):
     assert is_readonly_command(command, linked.project, linked.project), command
     assert verdict("code", {"command": command}, linked) == "allow", command
     assert verdict("code", {"command": command, "cwd": "src"}, linked) == "allow", command
@@ -207,7 +222,13 @@ def test_an_argument_that_cannot_be_resolved_asks(linked):
 
 @pytest.mark.parametrize(
     "command",
-    ["cat linked-*/marker.txt", "cat */marker.txt", "Get-Content linked-pri?ate/marker.txt", "type l[i]nked-private\\marker.txt", "cat LINKED-*/marker.txt"],
+    [
+        "cat linked-*/marker.txt",
+        "cat */marker.txt",
+        "Get-Content linked-pri?ate/marker.txt",
+        "type l[i]nked-private\\marker.txt",
+        "cat LINKED-*/marker.txt",
+    ],
 )
 @pytest.mark.parametrize("level", LEVELS)
 def test_a_wildcard_that_expands_through_the_link_is_denied(linked, level, command):
@@ -218,4 +239,7 @@ def test_a_wildcard_that_expands_through_the_link_is_denied(linked, level, comma
 
 def test_a_wildcard_is_expanded_in_the_folder_it_names(linked):
     for level in LEVELS:
-        assert verdict(level, {"command": "cat ../linked-*/marker.txt", "cwd": "src"}, linked) == "deny", level
+        assert (
+            verdict(level, {"command": "cat ../linked-*/marker.txt", "cwd": "src"}, linked)
+            == "deny"
+        ), level

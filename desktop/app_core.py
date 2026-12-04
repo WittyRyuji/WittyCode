@@ -20,10 +20,7 @@ import copy
 import dataclasses
 import itertools
 import logging
-import os
 import stat
-import subprocess
-import sys
 import time
 import weakref
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -58,7 +55,15 @@ from desktop.core import storage_meter
 from desktop.core.conversation_history import ConversationHistory, prepend as prepend_history
 from desktop.core.fusion.backends import GUARDED, PREFIXES
 from desktop.core.fusion.preferences import FUSION_SEAT_MODEL_LIMIT, fusion_light_pool
-from desktop.core.catalog import API_PREFIX, SPEED_PREFIX, Catalog, Target, build_catalog, settings_for_model, speed_choice_id
+from desktop.core.catalog import (
+    API_PREFIX,
+    SPEED_PREFIX,
+    Catalog,
+    Target,
+    build_catalog,
+    settings_for_model,
+    speed_choice_id,
+)
 from desktop.core.provider.openai.errors import ChatGPTError
 from desktop.core.provider.openai.models import split_speed_model
 from desktop.core.hooks import Hooks
@@ -66,7 +71,15 @@ from desktop.core.limits import MAX_STEPS_RANGE, RECONNECT_INTERVAL_RANGE, RECON
 from desktop.core.llm.backend import is_api_model
 from desktop.core.llm.grok import GrokError, GrokSubscription, PREFIX as GROK_PREFIX
 from desktop.core import files as filetools
-from desktop.core.handoff import AS_TEXT, CarryOption, attachment_text, build_handoff, carry_options, carry_overage, conversation_messages
+from desktop.core.handoff import (
+    AS_TEXT,
+    CarryOption,
+    attachment_text,
+    build_handoff,
+    carry_options,
+    carry_overage,
+    conversation_messages,
+)
 from desktop.core.harness import goal as goals
 from desktop.core import customization, language, session_title, sounds
 from desktop.core.harness import official_skill, skills
@@ -226,17 +239,17 @@ class Platform(Protocol):
         """A ``data:`` URI of the whole picture, for the big view."""
         ...
 
-    async def video_poster(self, path: filetools.InlineVideoSource, width: int) -> dict[str, Any]:
-        ...
+    async def video_poster(
+        self, path: filetools.InlineVideoSource, width: int
+    ) -> dict[str, Any]: ...
 
-    async def video_open(self, path: str, width: int, publish: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
-        ...
+    async def video_open(
+        self, path: str, width: int, publish: Callable[[dict[str, Any]], None]
+    ) -> dict[str, Any]: ...
 
-    def video_control(self, action: str, params: dict[str, Any]) -> None:
-        ...
+    def video_control(self, action: str, params: dict[str, Any]) -> None: ...
 
-    def video_close(self) -> None:
-        ...
+    def video_close(self) -> None: ...
 
     def converted_picture(self, path: str) -> str:
         """A converted picture as a PNG data URI, decoded off the event loop."""
@@ -251,10 +264,10 @@ class Platform(Protocol):
         ...
 
 
-
 @dataclass(eq=False)
 class BrowseSession:
     """Display identity only: no writer claim, engine client, MCP or recovery tasks."""
+
     project: str
     engine: str
     session_id: str
@@ -380,7 +393,17 @@ def json_copy(value: Any) -> Any:
 
 
 def _row_to_cache(row: SavedRow) -> dict[str, Any]:
-    return {"id": row.id, "native": row.native, "engine": row.engine, "title": row.title, "modified": row.modified.timestamp(), "count": row.count, "model": row.model, "created": row.created.timestamp() if row.created else None, "fusion": row.fusion}
+    return {
+        "id": row.id,
+        "native": row.native,
+        "engine": row.engine,
+        "title": row.title,
+        "modified": row.modified.timestamp(),
+        "count": row.count,
+        "model": row.model,
+        "created": row.created.timestamp() if row.created else None,
+        "fusion": row.fusion,
+    }
 
 
 def _row_from_cache(raw: Any) -> SavedRow | None:
@@ -393,7 +416,9 @@ def _row_from_cache(raw: Any) -> SavedRow | None:
             datetime.fromtimestamp(float(raw["modified"]), timezone.utc),
             int(raw.get("count") or 0),
             str(raw.get("model") or ""),
-            datetime.fromtimestamp(float(raw["created"]), timezone.utc) if raw.get("created") else None,
+            datetime.fromtimestamp(float(raw["created"]), timezone.utc)
+            if raw.get("created")
+            else None,
             fusion=raw.get("fusion") is True,
         )
     except (KeyError, TypeError, ValueError, OSError, OverflowError, AttributeError):
@@ -414,7 +439,12 @@ def _is_complete(snapshot: Mapping[str, Any]) -> bool:
     if not snapshot.get("turns") or not isinstance(meta, Mapping):
         return False
     context = meta.get("context")
-    return bool(meta.get("settings")) and bool(meta.get("usage")) and isinstance(context, Mapping) and context.get("used") is not None
+    return (
+        bool(meta.get("settings"))
+        and bool(meta.get("usage"))
+        and isinstance(context, Mapping)
+        and context.get("used") is not None
+    )
 
 
 class AppCore:
@@ -435,7 +465,9 @@ class AppCore:
         settings_path: Path | None = None,
     ) -> None:
         self.settings: AppSettings = settings
-        self._settings_path = settings_path if settings_path is not None else default_settings_path()
+        self._settings_path = (
+            settings_path if settings_path is not None else default_settings_path()
+        )
         self.profile_root = self._settings_path.parent
         self.workspace = Workspace(settings)
         self.platform = platform
@@ -457,7 +489,8 @@ class AppCore:
             """The shared usage meter the session archives write through (``chatgpt/archive_binding``):
             the engines ask their manager for it, here the manager is this engine."""
         self.connections = ConnectionStore(
-            self.profile_root / "connections.json", extensions=active_paths(self.profile_root).extensions
+            self.profile_root / "connections.json",
+            extensions=active_paths(self.profile_root).extensions,
         )
         self.connectors = ConnectorStore(self.profile_root)
         self.skill_marketplace = SkillMarketplace(self.connections)
@@ -482,11 +515,19 @@ class AppCore:
         self.hooks.on_prompt(partial(skills.prompt_hook, connections=self.connections))
         # The bundled numbered-reply skill (harness/official_skill): every engine's user-facing message, until the
         # settings switch turns it off; internal delegation prompts are left to their own protocol.
-        self.hooks.on_prompt(official_skill.prompt_hook(
-            lambda: self.settings.numbered_reply, connections=self.connections
-        ))
+        self.hooks.on_prompt(
+            official_skill.prompt_hook(
+                lambda: self.settings.numbered_reply, connections=self.connections
+            )
+        )
         # The language of the models' thinking (core/language): the own loop has it in its instructions.
-        self.hooks.on_prompt(language.prompt_hook(lambda: self.settings.think_chinese, lambda: self.settings.answer_language, lambda: self.settings.thinking_language))
+        self.hooks.on_prompt(
+            language.prompt_hook(
+                lambda: self.settings.think_chinese,
+                lambda: self.settings.answer_language,
+                lambda: self.settings.thinking_language,
+            )
+        )
         self.hooks.on_prompt(partial(customization.prompt_hook, root=self.profile_root))
         for engine in (factory, devin, chatgpt):
             if engine is not None and hasattr(engine, "hooks"):
@@ -496,7 +537,9 @@ class AppCore:
         at the week's notes once, on the memory page (``core/memory/review``)."""
         if self.memory is not None:
             self.curator = Curator(
-                self.memory.store, self.memory.proposals, self._extract_for_memory,
+                self.memory.store,
+                self.memory.proposals,
+                self._extract_for_memory,
                 review=self.memory.review,
                 learner=self.memory.learner,
                 enabled=lambda engine: (
@@ -525,14 +568,20 @@ class AppCore:
         self.cache = cache if cache is not None else Cache(None)
         # Native engines cannot serve an arbitrary page. If the optional UI cache is disabled,
         # keep their page directory next to the engine-neutral conversation history instead.
-        self._native_pages = self.cache if self.cache.enabled else Cache(self.profile_root / 'conversations' / 'pages')
+        self._native_pages = (
+            self.cache
+            if self.cache.enabled
+            else Cache(self.profile_root / "conversations" / "pages")
+        )
         self._snapshot_jobs: dict[str, asyncio.Future] = {}
         self._archive_meter: storage_meter.ArchiveMeter | None = None
         self._expert_catalog: Any = None
         self._index: dict[str, Any] = {}
         self._index_handle: asyncio.TimerHandle | None = None
         self._hydrated = False
-        self._paged_turns = False  # opt-in at app.init so a previously built desktop page still works
+        self._paged_turns = (
+            False  # opt-in at app.init so a previously built desktop page still works
+        )
         self._preview: dict[str, Any] | None = None
         self._windows: dict[str, int] = {}
         """Context window of each model (page model id) as a live session last reported it: kept in the cache so that
@@ -573,7 +622,9 @@ class AppCore:
         self._sidebar_reload: set[str] = set()
         # per attachment object, not per id: every transcript numbers its attachments from the same start, so two
         # conversations have an "a3" each; and an entry goes when its attachment does (a removed draft, a closed tab)
-        self._thumbs: weakref.WeakKeyDictionary[Attachment, Thumbnail | None] = weakref.WeakKeyDictionary()
+        self._thumbs: weakref.WeakKeyDictionary[Attachment, Thumbnail | None] = (
+            weakref.WeakKeyDictionary()
+        )
         self._models_loaded = False
         self._shutting_down = False
         self._video_preview: tuple[str, str] | None = None
@@ -619,9 +670,18 @@ class AppCore:
             raise AppError(f"没有这个操作：{method}")
         try:
             args = dict(params or {})
-            if method in {"session.send", "session.compact", "session.goal", "session.choose",
-                          "session.approvePlan", "fusion.transferExpert", "fusion.changeMain", "fusion.authorizeModel",
-                          "fusion.updateBudget", "fusion.resumeExpert"}:
+            if method in {
+                "session.send",
+                "session.compact",
+                "session.goal",
+                "session.choose",
+                "session.approvePlan",
+                "fusion.transferExpert",
+                "fusion.changeMain",
+                "fusion.authorizeModel",
+                "fusion.updateBudget",
+                "fusion.resumeExpert",
+            }:
                 conv = self._by_cid.get(args.get("id"))
                 if conv is not None and isinstance(conv.controller, BrowseSession):
                     await self._activate_browse(conv)
@@ -669,13 +729,21 @@ class AppCore:
         speed = split_speed_model(model)
         if speed and (model in hidden or self.catalog.page_id(OWN_ENGINE, speed[0]) in hidden):
             model = ""
-        if model and not speed and self.catalog.models and (self.catalog.find(model) is None or model in hidden):
+        if (
+            model
+            and not speed
+            and self.catalog.models
+            and (self.catalog.find(model) is None or model in hidden)
+        ):
             # removed (an API provider), of an engine that is not available now, or hidden by the user from the model
             # menu: not a model to start with (the setting stays, so unhiding it brings it back)
             model = ""
         if not model:
             # the first model of whatever there is, in the menu's order
-            first = next((m for m in self.catalog.models if not m.get("disabled") and m["id"] not in hidden), None)
+            first = next(
+                (m for m in self.catalog.models if not m.get("disabled") and m["id"] not in hidden),
+                None,
+            )
             model = first["id"] if first else ""
         return self._engine_defaults(model)
 
@@ -704,7 +772,9 @@ class AppCore:
             "fusionMain": self.settings.fusion_main,
             "fusionWorkers": list(self.settings.fusion_workers),
             "fusionLights": fusion_light_pool(self.settings),
-            "fusionLight": fusion_light_pool(self.settings)[0] if fusion_light_pool(self.settings) else "",
+            "fusionLight": fusion_light_pool(self.settings)[0]
+            if fusion_light_pool(self.settings)
+            else "",
             "fusionReasoning": dict(self.settings.fusion_reasoning),
             "fusionPreference": self.settings.fusion_preference,
             "fusionMaxCalls": self.settings.fusion_max_calls,
@@ -717,7 +787,8 @@ class AppCore:
             "fusionStepsMaxAdaptive": self.settings.fusion_steps_max_adaptive,
             "thinkChinese": self.settings.think_chinese,
             "answerLanguage": self.settings.answer_language,
-            "thinkingLanguage": self.settings.thinking_language or ("zh-CN" if self.settings.think_chinese else "auto"),
+            "thinkingLanguage": self.settings.thinking_language
+            or ("zh-CN" if self.settings.think_chinese else "auto"),
             "numberedReply": self.settings.numbered_reply,
             "soundEnabled": self.settings.sound_enabled,
             "soundQuestion": sounds.sound_path("question", self.settings.sound_question),
@@ -757,17 +828,22 @@ class AppCore:
         ``meter`` so its writes are gated and counted. The gate reads live settings, so a changed
         policy applies to the next write, not the next launch."""
         if self._archive_meter is None:
-            self._archive_meter = storage_meter.ArchiveMeter(self.session_archive_root(), gate=self._archive_gate)
+            self._archive_meter = storage_meter.ArchiveMeter(
+                self.session_archive_root(), gate=self._archive_gate
+            )
         return self._archive_meter
 
-    def _archive_gate(self, category: str, incoming: int,
-                      archive_usage: dict[str, int | None]) -> dict[str, Any]:
+    def _archive_gate(
+        self, category: str, incoming: int, archive_usage: dict[str, int | None]
+    ) -> dict[str, Any]:
         """The verdict the meter consults inside its serialized transaction: archive-side usage merged
         with the application's own cache and shared memory index, judged by the current policy."""
         usage = self._storage_usage(archive_usage=archive_usage)
         return storage_policy.check_write(self._storage_policy(), usage, category, incoming)
 
-    def _storage_usage(self, archive_usage: dict[str, int | None] | None = None) -> dict[str, int | None]:
+    def _storage_usage(
+        self, archive_usage: dict[str, int | None] | None = None
+    ) -> dict[str, int | None]:
         """Occupancy the application itself can state, per managed-data category; anything it does not
         measure stays unknown — the page must never draw it as zero (``storage_policy.report``).
 
@@ -779,7 +855,10 @@ class AppCore:
         archive root is an explicit boundary: never scanned, never silently counted as zero."""
         usage: dict[str, int | None] = {name: None for name in storage_policy.CATEGORIES}
         if self.cache.enabled and self.cache.folder is not None:
-            total = sum(self._managed_file_bytes(path) for path in (self.cache.folder / "sessions").glob("*.json"))
+            total = sum(
+                self._managed_file_bytes(path)
+                for path in (self.cache.folder / "sessions").glob("*.json")
+            )
             usage["cache"] = total + self._managed_file_bytes(self.cache.folder / "index.json")
         elif self.cache.folder is None:
             usage["cache"] = 0
@@ -788,8 +867,10 @@ class AppCore:
         index_bytes = archive["index"] or 0
         if self.memory is not None:
             index = self.memory.store.index_path
-            index_bytes += sum(self._managed_file_bytes(index.with_name(index.name + suffix))
-                               for suffix in ("", "-wal", "-shm", "-journal"))
+            index_bytes += sum(
+                self._managed_file_bytes(index.with_name(index.name + suffix))
+                for suffix in ("", "-wal", "-shm", "-journal")
+            )
         usage["index"] = index_bytes
         return usage
 
@@ -802,7 +883,9 @@ class AppCore:
 
     def check_capacity(self, category: str, incoming: int) -> dict[str, Any]:
         """Pre-write gate for the archive layer — see ``storage_policy.check_write`` for the verdict shape."""
-        return storage_policy.check_write(self._storage_policy(), self._storage_usage(), category, incoming)
+        return storage_policy.check_write(
+            self._storage_policy(), self._storage_usage(), category, incoming
+        )
 
     def project_rows(self) -> list[dict[str, object]]:
         """Expose the workspace and current visible session IDs to the sidebar projection."""
@@ -822,12 +905,18 @@ class AppCore:
         return row
 
     def _visible_saved(self, folder: str) -> list[SavedRow]:
-        return [row for row in self._saved.get(normalize_folder(folder), []) if self._resolve_row(row.id) == row.id]
+        return [
+            row
+            for row in self._saved.get(normalize_folder(folder), [])
+            if self._resolve_row(row.id) == row.id
+        ]
 
     def _mirror_pins(self, folder: str, *, add: str = "", drop: str = "") -> None:
         """Keep this project's legacy ``session_pins`` a mirror of the global pin list, in its order."""
         key = folder_key(folder)
-        known = {row["key"] for row in self._rows_for(folder) if row["pinned"]} | set(self.settings.session_pins.get(key, ()))
+        known = {row["key"] for row in self._rows_for(folder) if row["pinned"]} | set(
+            self.settings.session_pins.get(key, ())
+        )
         if add:
             known.add(add)
         known.discard(drop)
@@ -851,14 +940,28 @@ class AppCore:
                 taken.update(prefix + native for prefix in ROW_PREFIXES.values())
         rows: list[tuple[str, float, str]] = []
         for saved in self._visible_saved(folder):
-            if saved.native in taken or saved.id in taken or saved.id in self.settings.archived_sessions:
+            if (
+                saved.native in taken
+                or saved.id in taken
+                or saved.id in self.settings.archived_sessions
+            ):
                 continue
             rows.append((saved.id, saved.modified.timestamp(), saved.id))
         for conv in open_here:
             # A titled first draft already has its row: the first dispatch decides whether it stays or goes again.
-            if (conv.in_history or conv.draft_title) and conv.sidebar_key not in self.settings.archived_sessions:
-                rows.append((conv.sidebar_key or self._row_of(conv) or conv.cid, conv.sidebar_active_at, conv.cid))
-        return order_sessions(rows, pinned=self.settings.pinned_sessions, remembered=self.settings.session_order)
+            if (
+                conv.in_history or conv.draft_title
+            ) and conv.sidebar_key not in self.settings.archived_sessions:
+                rows.append(
+                    (
+                        conv.sidebar_key or self._row_of(conv) or conv.cid,
+                        conv.sidebar_active_at,
+                        conv.cid,
+                    )
+                )
+        return order_sessions(
+            rows, pinned=self.settings.pinned_sessions, remembered=self.settings.session_order
+        )
 
     def _sync_sidebar_key(self, conv: Conversation) -> None:
         if conv.switching or not conv.in_history:
@@ -869,9 +972,17 @@ class AppCore:
         previous = conv.sidebar_key
         conv.sidebar_key = key
         if previous in self.settings.session_order:
-            self.settings.session_order = list(dict.fromkeys(key if item == previous else item for item in self.settings.session_order))
+            self.settings.session_order = list(
+                dict.fromkeys(
+                    key if item == previous else item for item in self.settings.session_order
+                )
+            )
         if previous in self.settings.pinned_sessions:
-            self.settings.pinned_sessions = list(dict.fromkeys(key if item == previous else item for item in self.settings.pinned_sessions))
+            self.settings.pinned_sessions = list(
+                dict.fromkeys(
+                    key if item == previous else item for item in self.settings.pinned_sessions
+                )
+            )
         for mirror in self.settings.session_pins.values():
             if previous in mirror:
                 mirror[:] = dict.fromkeys(key if item == previous else item for item in mirror)
@@ -893,7 +1004,9 @@ class AppCore:
 
     def _remember_session_order(self, keys: list[str]) -> None:
         known = set(keys)
-        self.settings.session_order = keys + [item for item in self.settings.session_order if item not in known]
+        self.settings.session_order = keys + [
+            item for item in self.settings.session_order if item not in known
+        ]
 
     def _promote_session(self, conv: Conversation) -> None:
         """Move to the front of ordinary rows after significant activity; pinned order only changes by user action."""
@@ -934,7 +1047,9 @@ class AppCore:
         else:
             pins.remove(key)
             self._mirror_pins(folder, drop=key)
-            self._remember_session_order([key, *(item["key"] for item in rows if not item["pinned"])])
+            self._remember_session_order(
+                [key, *(item["key"] for item in rows if not item["pinned"])]
+            )
         self._save()
         if ident in self._by_cid:
             self.emit("session", {"id": ident, "patch": {"pinned": pinned}})
@@ -955,7 +1070,13 @@ class AppCore:
             return {"ok": True}
         if source["pinned"]:
             found = next(
-                ((other, row) for other in self.workspace.projects for row in self._rows_for(other) if row["id"] == target), None
+                (
+                    (other, row)
+                    for other in self.workspace.projects
+                    for row in self._rows_for(other)
+                    if row["id"] == target
+                ),
+                None,
             )
             if found is None or not found[1]["pinned"]:
                 raise AppError("只能在同一置顶分区内拖动会话。")
@@ -978,7 +1099,10 @@ class AppCore:
         return {
             "id": saved.id,
             "projectId": folder,
-            "title": self.settings.session_titles.get(saved.id) or self.settings.session_auto_titles.get(saved.id) or saved.title or "（无标题）",
+            "title": self.settings.session_titles.get(saved.id)
+            or self.settings.session_auto_titles.get(saved.id)
+            or saved.title
+            or "（无标题）",
             "modified": format_relative(saved.modified),
             "modifiedAt": int(saved.modified.timestamp() * 1000),
             "engine": saved.engine,
@@ -1016,12 +1140,25 @@ class AppCore:
         if not self.settings.pinned_sessions:
             return []
         rank = {key: i for i, key in enumerate(self.settings.pinned_sessions)}
-        rows = [row for folder in self.workspace.projects for row in self._rows_for(folder) if row["key"] in rank]
+        rows = [
+            row
+            for folder in self.workspace.projects
+            for row in self._rows_for(folder)
+            if row["key"] in rank
+        ]
         rows.sort(key=lambda row: rank[row["key"]])
         return [row["id"] for row in rows]
 
     def _emit_sidebar(self) -> None:
-        self.emit("sidebar", {"projects": self.project_rows(), "pinnedSessionIds": self._pinned_ids(), "sessions": self._saved_sessions_json(), "archived": self._archived_json()})
+        self.emit(
+            "sidebar",
+            {
+                "projects": self.project_rows(),
+                "pinnedSessionIds": self._pinned_ids(),
+                "sessions": self._saved_sessions_json(),
+                "archived": self._archived_json(),
+            },
+        )
 
     def _schedule_sidebar(self, folder: str | Path, *, reload: bool = False) -> None:
         if not self.workspace.contains(folder):
@@ -1029,7 +1166,9 @@ class AppCore:
         if reload:
             self._sidebar_reload.add(normalize_folder(folder))
         if self._sidebar_handle is None and not self._shutting_down:
-            self._sidebar_handle = asyncio.get_running_loop().call_later(SIDEBAR_SECONDS, self._flush_sidebar)
+            self._sidebar_handle = asyncio.get_running_loop().call_later(
+                SIDEBAR_SECONDS, self._flush_sidebar
+            )
 
     def _flush_sidebar(self) -> None:
         self._sidebar_handle = None
@@ -1037,7 +1176,9 @@ class AppCore:
             return
         reload, self._sidebar_reload = self._sidebar_reload, set()
         for key in reload:
-            folder = next((item for item in self.workspace.projects if normalize_folder(item) == key), None)
+            folder = next(
+                (item for item in self.workspace.projects if normalize_folder(item) == key), None
+            )
             if folder is not None:
                 self._spawn(self._reload_project(folder), quiet=True)
         self._emit_sidebar()
@@ -1047,19 +1188,47 @@ class AppCore:
         if self.factory is not None and self.settings.factory_enabled:
             with contextlib.suppress(Exception):
                 for item in await self.factory.list_sessions(folder, SESSION_LIST_LIMIT):
-                    rows.append(SavedRow("fy:" + item.id, item.id, "factory", item.title or "", item.modified_at, item.message_count or 0, self.catalog.page_id("factory", item.model), item.created_at))
+                    rows.append(
+                        SavedRow(
+                            "fy:" + item.id,
+                            item.id,
+                            "factory",
+                            item.title or "",
+                            item.modified_at,
+                            item.message_count or 0,
+                            self.catalog.page_id("factory", item.model),
+                            item.created_at,
+                        )
+                    )
         if self.devin is not None and self.settings.devin_enabled:
             with contextlib.suppress(Exception):
                 for item in await self.devin.list_sessions(folder, SESSION_LIST_LIMIT):
                     devin_row = DEVIN_ROW_PREFIX + item.id
-                    live = next((conv for conv in self.order if self._row_of(conv) == devin_row), None)
+                    live = next(
+                        (conv for conv in self.order if self._row_of(conv) == devin_row), None
+                    )
                     if live is not None and not live.in_history:
                         if not getattr(item, "has_user_messages", False):
                             continue  # older ACPs can omit the flag; allocation alone says nothing about a live draft
                         self._admit_history(live)
-                    rows.append(SavedRow(devin_row, item.id, "devin", item.title or "", self._latest(devin_row, item.modified_at), item.message_count or 0, created=_aware(item.created_at)))
+                    rows.append(
+                        SavedRow(
+                            devin_row,
+                            item.id,
+                            "devin",
+                            item.title or "",
+                            self._latest(devin_row, item.modified_at),
+                            item.message_count or 0,
+                            created=_aware(item.created_at),
+                        )
+                    )
         own_loop = self.settings.chatgpt_enabled or self._has_api_models()
-        guarded = (self.devin is not None and self.settings.devin_enabled or self.factory is not None and self.settings.factory_enabled)
+        guarded = (
+            self.devin is not None
+            and self.settings.devin_enabled
+            or self.factory is not None
+            and self.settings.factory_enabled
+        )
         if self.chatgpt is not None and (own_loop or guarded):
             with contextlib.suppress(Exception):
                 for item in await self.chatgpt.list_sessions(folder, SESSION_LIST_LIMIT):
@@ -1067,16 +1236,35 @@ class AppCore:
                         continue  # A native Fusion seat uses the host's archive, not its standalone CLI index.
                     chatgpt_row = CHATGPT_ROW_PREFIX + item.id
                     stamp = datetime.fromtimestamp(item.modified_at, timezone.utc)
-                    page_model = self.catalog.page_id("chatgpt", item.model) if item.model and self.catalog is not None else ""
+                    page_model = (
+                        self.catalog.page_id("chatgpt", item.model)
+                        if item.model and self.catalog is not None
+                        else ""
+                    )
                     created = datetime.fromtimestamp(item.created_at, timezone.utc)
-                    rows.append(SavedRow(chatgpt_row, item.id, "chatgpt", item.title or "", self._latest(chatgpt_row, stamp), item.messages, page_model, created, fusion=item.fusion))
+                    rows.append(
+                        SavedRow(
+                            chatgpt_row,
+                            item.id,
+                            "chatgpt",
+                            item.title or "",
+                            self._latest(chatgpt_row, stamp),
+                            item.messages,
+                            page_model,
+                            created,
+                            fusion=item.fusion,
+                        )
+                    )
         # A just-switched segment may have no native messages yet, or its CLI may currently be unavailable.
         for head in set(self.settings.session_links.values()):
             if self._resolve_row(head) != head or any(row.id == head for row in rows):
                 continue
             try:
                 if self._paged_turns:
-                    cached = next((r for r in self._saved.get(normalize_folder(folder), []) if r.id == head), None)
+                    cached = next(
+                        (r for r in self._saved.get(normalize_folder(folder), []) if r.id == head),
+                        None,
+                    )
                     if cached:
                         rows.append(cached)
                     saved = None  # sidebar refresh is not permission to unpack a linked transcript
@@ -1084,14 +1272,32 @@ class AppCore:
                     saved = await asyncio.to_thread(self.history.load, head)
                 if saved and same_folder(saved["project"], folder):
                     engine, native = head.split(":", 1)
-                    rows.append(SavedRow(head, native, {"cg": "chatgpt", "dv": "devin", "fy": "factory"}[engine], saved["title"], datetime.fromtimestamp(saved["activeAt"], timezone.utc), created=datetime.fromtimestamp(saved["created"], timezone.utc)))
+                    rows.append(
+                        SavedRow(
+                            head,
+                            native,
+                            {"cg": "chatgpt", "dv": "devin", "fy": "factory"}[engine],
+                            saved["title"],
+                            datetime.fromtimestamp(saved["activeAt"], timezone.utc),
+                            created=datetime.fromtimestamp(saved["created"], timezone.utc),
+                        )
+                    )
             except (OSError, ValueError, KeyError, TypeError):
                 log.warning("a conversation segment could not be listed")
             if not any(row.id == head for row in rows):
                 earlier = next((row for row in rows if self._resolve_row(row.id) == head), None)
                 if earlier is not None:
                     prefix, native = head.split(":", 1)
-                    rows.append(dataclasses.replace(earlier, id=head, native=native, engine={"cg": "chatgpt", "dv": "devin", "fy": "factory"}[prefix], model="", fusion=False))
+                    rows.append(
+                        dataclasses.replace(
+                            earlier,
+                            id=head,
+                            native=native,
+                            engine={"cg": "chatgpt", "dv": "devin", "fy": "factory"}[prefix],
+                            model="",
+                            fusion=False,
+                        )
+                    )
         self._saved[normalize_folder(folder)] = rows
         self._remember_rows(folder, rows)
         self._schedule_sidebar(folder)
@@ -1139,13 +1345,22 @@ class AppCore:
             if self.chatgpt is None or lister is None:
                 return []
             try:
-                return [spec for spec in await asyncio.to_thread(lister) if not spec.id.startswith(GROK_PREFIX)]
+                return [
+                    spec
+                    for spec in await asyncio.to_thread(lister)
+                    if not spec.id.startswith(GROK_PREFIX)
+                ]
             except Exception as error:
                 log.warning("could not read the API providers' models: %s", error)
                 return []
 
         # Some take seconds (the Devin account and its process): asked together, not one after the other.
-        factory_models, devin_models, (chatgpt_models, speed_scope), api_models = await asyncio.gather(from_factory(), from_devin(), from_chatgpt(), from_providers())
+        (
+            factory_models,
+            devin_models,
+            (chatgpt_models, speed_scope),
+            api_models,
+        ) = await asyncio.gather(from_factory(), from_devin(), from_chatgpt(), from_providers())
         if self.grok is not None:
             api_models.extend(self.grok.specs())
         provider_of = getattr(self.providers, "provider_of", None)
@@ -1169,11 +1384,15 @@ class AppCore:
         if refresh_profiles:
             s = self.settings
             models = [m["id"] for m in self.catalog.models]
-            models.extend((s.default_model, s.fusion_main, *s.fusion_workers, *fusion_light_pool(s)))
+            models.extend(
+                (s.default_model, s.fusion_main, *s.fusion_workers, *fusion_light_pool(s))
+            )
             self._spawn(self._refresh_profiles(models), quiet=True)
 
     def _schedule_models(self, *, startup: bool = False, refresh_profiles: bool = False) -> None:
-        self._spawn(self._load_models(startup=startup, refresh_profiles=refresh_profiles), quiet=True)
+        self._spawn(
+            self._load_models(startup=startup, refresh_profiles=refresh_profiles), quiet=True
+        )
 
     def _on_devin_account(self, account: Mapping[str, Any]) -> None:
         """The engine noticed a change of the account (a sign-in finished, a sign-out)."""
@@ -1208,7 +1427,11 @@ class AppCore:
             self._schedule_flush()
 
     def _chatgpt_view(self, account: Mapping[str, Any]) -> dict[str, Any]:
-        return {**account, "enabled": self.settings.chatgpt_enabled, "welcomed": self.settings.chatgpt_welcomed}
+        return {
+            **account,
+            "enabled": self.settings.chatgpt_enabled,
+            "welcomed": self.settings.chatgpt_welcomed,
+        }
 
     def _chatgpt_data(self) -> dict[str, Any]:
         """What the engine knows of the account, from the credential files (no network)."""
@@ -1221,21 +1444,34 @@ class AppCore:
     def _chatgpt_now(self) -> dict[str, Any]:
         """The ChatGPT account for the page (the page has it with ``app.init``, before anything is connected)."""
         if self.chatgpt is None:
-            return {"auth": "signed-out", "email": "", "planEnabled": False, "accounts": [], "available": False, "enabled": False, "welcomed": True}
+            return {
+                "auth": "signed-out",
+                "email": "",
+                "planEnabled": False,
+                "accounts": [],
+                "available": False,
+                "enabled": False,
+                "welcomed": True,
+            }
         return {**self._chatgpt_view(self._chatgpt_data()), "available": True}
 
     async def _chatgpt_account(self) -> dict[str, Any]:
         if self.chatgpt is None:
             return self._chatgpt_now()
         data = await asyncio.to_thread(self._chatgpt_data)
-        return {**self._chatgpt_view(data), "available": True}  # (the settings are read here, after the wait)
+        return {
+            **self._chatgpt_view(data),
+            "available": True,
+        }  # (the settings are read here, after the wait)
 
     def _provider_rows(self) -> list[dict[str, Any]]:
         if self.providers is None:
             return []
         try:
             return list(self.providers.list())
-        except Exception as error:  # e.g. an unreadable providers file: say so, keep the rest of the app
+        except (
+            Exception
+        ) as error:  # e.g. an unreadable providers file: say so, keep the rest of the app
             log.warning("could not read the API providers: %s", error)
             self.say(f"读取 API Provider 失败：{error_text(error)}")
             return []
@@ -1257,26 +1493,39 @@ class AppCore:
         self._hydrated = True
         self._index = {key: value for key, value in self.cache.load_index().items() if key != "v"}
         rows = self._index.get("rows")
-        for folder, items in (rows.items() if isinstance(rows, dict) else ()):
+        for folder, items in rows.items() if isinstance(rows, dict) else ():
             if not self.workspace.contains(folder):
                 continue
-            self._saved[normalize_folder(folder)] = [row for row in map(_row_from_cache, items if isinstance(items, list) else ()) if row]
+            self._saved[normalize_folder(folder)] = [
+                row for row in map(_row_from_cache, items if isinstance(items, list) else ()) if row
+            ]
         models = self._index.get("models")
         if isinstance(models, list) and not self.catalog.models:
             grok_ids = {spec.id for spec in self.grok.specs()} if self.grok is not None else set()
-            items = [m for m in models if isinstance(m, dict) and isinstance(mid := m.get("id"), str)
-                     and (not mid.startswith(GROK_PREFIX) or mid in grok_ids)]
+            items = [
+                m
+                for m in models
+                if isinstance(m, dict)
+                and isinstance(mid := m.get("id"), str)
+                and (not mid.startswith(GROK_PREFIX) or mid in grok_ids)
+            ]
             if items:
                 self.catalog = Catalog.from_items(items)
         windows = self._index.get("windows")
         if isinstance(windows, dict):
-            self._windows = {str(k): int(v) for k, v in windows.items() if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0}
+            self._windows = {
+                str(k): int(v)
+                for k, v in windows.items()
+                if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0
+            }
 
     def _schedule_index(self) -> None:
         if not self.cache.enabled or self._index_handle is not None or self._shutting_down:
             return
         try:
-            self._index_handle = asyncio.get_running_loop().call_later(INDEX_SECONDS, self._write_index)
+            self._index_handle = asyncio.get_running_loop().call_later(
+                INDEX_SECONDS, self._write_index
+            )
         except RuntimeError:  # no loop running (a synchronous caller): nothing to write later
             return
 
@@ -1289,11 +1538,15 @@ class AppCore:
     def _remember_accounts(self, payload: Mapping[str, Any]) -> None:
         devin = payload.get("devin")
         if isinstance(devin, Mapping) and devin.get("auth") in ("signed-in", "signed-out"):
-            self._index["devin"] = {key: devin[key] for key in ("cli", "auth", "email", "plan") if key in devin}
+            self._index["devin"] = {
+                key: devin[key] for key in ("cli", "auth", "email", "plan") if key in devin
+            }
         self._schedule_index()
 
     def _remember_rows(self, folder: str, rows: Sequence[SavedRow]) -> None:
-        self._index.setdefault("rows", {})[normalize_folder(folder)] = [_row_to_cache(row) for row in rows]
+        self._index.setdefault("rows", {})[normalize_folder(folder)] = [
+            _row_to_cache(row) for row in rows
+        ]
         self._schedule_index()
 
     def _remember_models(self) -> None:
@@ -1323,10 +1576,20 @@ class AppCore:
         if not isinstance(context, Mapping) or not isinstance(settings, Mapping):
             return
         window, model_id = context.get("window"), settings.get("model")
-        if not model_id or model_id in self._windows or isinstance(window, bool) or not isinstance(window, (int, float)) or window <= 0:
+        if (
+            not model_id
+            or model_id in self._windows
+            or isinstance(window, bool)
+            or not isinstance(window, (int, float))
+            or window <= 0
+        ):
             return
         served = context.get("model")
-        if served and self.catalog.page_id(str(snapshot.get("engine") or OWN_ENGINE), str(served)) != model_id:
+        if (
+            served
+            and self.catalog.page_id(str(snapshot.get("engine") or OWN_ENGINE), str(served))
+            != model_id
+        ):
             return
         self._windows[str(model_id)] = int(window)
         self._index["windows"] = self._windows
@@ -1334,7 +1597,11 @@ class AppCore:
 
     def _cached_devin(self) -> dict[str, Any] | None:
         cached = self._index.get("devin")
-        if self.devin is None or not isinstance(cached, dict) or cached.get("auth") not in ("signed-in", "signed-out"):
+        if (
+            self.devin is None
+            or not isinstance(cached, dict)
+            or cached.get("auth") not in ("signed-in", "signed-out")
+        ):
             return None
         return {**cached, "cli": "found", "enabled": self.settings.devin_enabled}
 
@@ -1343,8 +1610,16 @@ class AppCore:
         controller = conv.controller
         native = getattr(controller, "session_id", None)
         turns = [turn for turn in controller.transcript.turns if turn.id not in conv.unsent_turns]
-        if not conv.in_history or not native or not turns or conv.preview or not getattr(controller, "_history_loaded", True):
-            return None  # a failed/incomplete load must never overwrite the last usable local history
+        if (
+            not conv.in_history
+            or not native
+            or not turns
+            or conv.preview
+            or not getattr(controller, "_history_loaded", True)
+        ):
+            return (
+                None  # a failed/incomplete load must never overwrite the last usable local history
+            )
         listed = []
         for turn in turns:
             entry = conv.json_cache.get(turn.id)
@@ -1354,7 +1629,11 @@ class AppCore:
             listed.append(entry[1])
         meta = self._session_meta(conv)
         if meta["settings"].get("model", "").startswith(SPEED_PREFIX):
-            meta["settings"] = dict(conv.pending_model["settings"]) if conv.pending_model is not None else self._page_settings(conv)
+            meta["settings"] = (
+                dict(conv.pending_model["settings"])
+                if conv.pending_model is not None
+                else self._page_settings(conv)
+            )
         return self._snapshot_data(
             conv.engine,
             native,
@@ -1389,7 +1668,9 @@ class AppCore:
         }
 
     def _view_store(self, row: str) -> Cache:
-        if self._paged_turns and (row.startswith(('dv:', 'fy:')) or row in self.settings.session_links.values()):
+        if self._paged_turns and (
+            row.startswith(("dv:", "fy:")) or row in self.settings.session_links.values()
+        ):
             return self._native_pages
         return self.cache
 
@@ -1411,11 +1692,21 @@ class AppCore:
         self._snapshot_jobs[key] = self._spawn(write(), quiet=True)
 
     def _mark_cache_dirty(self, conv: Conversation) -> None:
-        if isinstance(conv.controller, BrowseSession) or not self._view_store(self._row_of(conv)).enabled:
+        if (
+            isinstance(conv.controller, BrowseSession)
+            or not self._view_store(self._row_of(conv)).enabled
+        ):
             return
         conv.cache_dirty = True
-        if conv.cache_handle is None and not self._shutting_down and conv.controller.state in (SessionState.READY, SessionState.RUNNING, SessionState.DEAD):
-            conv.cache_handle = asyncio.get_running_loop().call_later(SNAPSHOT_SECONDS, self._write_snapshot, conv)
+        if (
+            conv.cache_handle is None
+            and not self._shutting_down
+            and conv.controller.state
+            in (SessionState.READY, SessionState.RUNNING, SessionState.DEAD)
+        ):
+            conv.cache_handle = asyncio.get_running_loop().call_later(
+                SNAPSHOT_SECONDS, self._write_snapshot, conv
+            )
 
     def _write_snapshot(self, conv: Conversation) -> None:
         conv.cache_handle = None
@@ -1450,13 +1741,19 @@ class AppCore:
         conv.cached_cursor = None
         conv.cached_prefix = 0
         conv.cached_older_plan = None
-        if isinstance(snapshot.get("offsets"), list) and isinstance(snapshot.get("stamp"), str) and isinstance(snapshot.get("key"), str):
+        if (
+            isinstance(snapshot.get("offsets"), list)
+            and isinstance(snapshot.get("stamp"), str)
+            and isinstance(snapshot.get("key"), str)
+        ):
             conv.cached_cursor = snapshot["key"], snapshot["stamp"]
             offset = snapshot.get("pageStart")
             conv.cached_prefix = offset if type(offset) is int and offset > 0 else 0
             conv.cached_older_plan = snapshot.get("olderPlan")
         conv.cached_meta = dict(snapshot.get("meta") or {})
-        conv.sent_ids = ["preview"]  # whatever is sent next replaces the list instead of adding to it
+        conv.sent_ids = [
+            "preview"
+        ]  # whatever is sent next replaces the list instead of adding to it
         patch = {
             "id": conv.cid,
             "projectId": conv.project,
@@ -1481,7 +1778,9 @@ class AppCore:
         first_init = not self._hydrated
         self._paged_turns = params.get("turnWindow") is True
         self._hydrate()
-        for conv in self.order:  # a page that has just (re)started knows nothing of the open conversations yet
+        for conv in (
+            self.order
+        ):  # a page that has just (re)started knows nothing of the open conversations yet
             conv.meta, conv.sent_ids, conv.sent_versions, conv.dirty = {}, [], {}, True
             conv.turn_window.reset()
             conv.agent_window.reset()
@@ -1500,7 +1799,9 @@ class AppCore:
             memory = await asyncio.to_thread(self.memory.state)
             if self._memory_handle is None and not self._shutting_down:
                 self._memory_state = self.memory.store.version()
-                self._memory_handle = asyncio.get_running_loop().call_later(MEMORY_POLL_SECONDS, self._watch_memory)
+                self._memory_handle = asyncio.get_running_loop().call_later(
+                    MEMORY_POLL_SECONDS, self._watch_memory
+                )
         return {
             "version": 1,
             "memory": memory,
@@ -1534,7 +1835,12 @@ class AppCore:
 
     def _handle_event(self, controller: Any, kind: str) -> None:
         conv = self._conv_of(controller)
-        if conv is None and self._restoring and (getattr(controller, 'engine', OWN_ENGINE), controller.session_id) in self._restoring:
+        if (
+            conv is None
+            and self._restoring
+            and (getattr(controller, "engine", OWN_ENGINE), controller.session_id)
+            in self._restoring
+        ):
             return  # only publish after the complete execution restore succeeds
         if conv is None and (draft := self._binding_drafts.get(controller.transcript)) is not None:
             draft.attach(controller)
@@ -1559,8 +1865,13 @@ class AppCore:
             # conversation output or a completed user prompt, not merely RUNNING or a local error block.
             ready = getattr(controller, "history_ready", None)
             if ready is None:
-                ready = turn is not None and turn.user_block is not None and (
-                    turn.status is TurnStatus.DONE or any(b.kind in ("text", "thinking", "tool") for b in turn.blocks)
+                ready = (
+                    turn is not None
+                    and turn.user_block is not None
+                    and (
+                        turn.status is TurnStatus.DONE
+                        or any(b.kind in ("text", "thinking", "tool") for b in turn.blocks)
+                    )
                 )
             if ready:
                 self._admit_history(conv)
@@ -1568,7 +1879,12 @@ class AppCore:
                 conv.unsent_turns.add(turn.id)
                 self._discard_draft_title(conv)
         self._sync_sidebar_key(conv)
-        if conv.history and not conv.switching and controller.state in (SessionState.READY, SessionState.RUNNING) and getattr(controller, "_history_loaded", True):
+        if (
+            conv.history
+            and not conv.switching
+            and controller.state in (SessionState.READY, SessionState.RUNNING)
+            and getattr(controller, "_history_loaded", True)
+        ):
             prefix = conv.history["turns"]
             if prefix and prefix[0] not in controller.transcript.turns:
                 if not controller.transcript.turns:
@@ -1582,7 +1898,10 @@ class AppCore:
             self._schedule_sidebar(conv.project, reload=controller.state is SessionState.READY)
             if conv.preview and controller.state is SessionState.DEAD:
                 self.say(f"{controller.last_error}；仍显示本地缓存，可以重新连接。")
-        elif controller.state is SessionState.RUNNING and time.time() - controller.active_at >= ACTIVITY_STEP:
+        elif (
+            controller.state is SessionState.RUNNING
+            and time.time() - controller.active_at >= ACTIVITY_STEP
+        ):
             # A long turn is conversation too: keep its displayed activity age current without changing its position.
             controller.active_at = time.time()
             self._schedule_sidebar(conv.project)
@@ -1598,7 +1917,9 @@ class AppCore:
         if self.offline or not self.settings.sound_enabled:
             return
         try:
-            path = sounds.validate_path(sounds.sound_path(kind, getattr(self.settings, "sound_" + kind)))
+            path = sounds.validate_path(
+                sounds.sound_path(kind, getattr(self.settings, "sound_" + kind))
+            )
             self.platform.play_sound(path)
         except (sounds.SoundProblem, OSError):
             self.say("提示音无法播放，请在设置 → 会话中检查声音路径。")
@@ -1650,13 +1971,28 @@ class AppCore:
         """Stage completion only for the settled conversation, never a tool step or an intermediate goal/queued turn."""
         pending, conv.sound_complete_pending = conv.sound_complete_pending, False
         controller = conv.controller
-        if not pending or self._shutting_down or conv.switching or controller.state is not SessionState.READY or conv.queue or conv.goal is not None:
+        if (
+            not pending
+            or self._shutting_down
+            or conv.switching
+            or controller.state is not SessionState.READY
+            or conv.queue
+            or conv.goal is not None
+        ):
             return
-        if controller.transcript.active_turn is not None or getattr(controller, "stop_hook_blocked", False) or getattr(controller, "_save_failed", False):
+        if (
+            controller.transcript.active_turn is not None
+            or getattr(controller, "stop_hook_blocked", False)
+            or getattr(controller, "_save_failed", False)
+        ):
             return
         turns = controller.transcript.turns
         turn = turns[-1] if turns else None
-        if turn is None or turn.status is not TurnStatus.DONE or getattr(turn, 'fusion_outcome', '') not in ('', 'verified'):
+        if (
+            turn is None
+            or turn.status is not TurnStatus.DONE
+            or getattr(turn, "fusion_outcome", "") not in ("", "verified")
+        ):
             return
         if previous_goal is not None:
             texts = [block.text for block in turn.blocks if block.kind == "text" and block.text]
@@ -1691,7 +2027,9 @@ class AppCore:
         if controller.state is SessionState.OPENING:
             conv.opening_row = saved
         conv.created_at = self.settings.session_created.get(key) or (
-            _aware(saved.created).timestamp() if saved is not None and saved.created else conv.created_at
+            _aware(saved.created).timestamp()
+            if saved is not None and saved.created
+            else conv.created_at
         )
         self._sync_sidebar_key(conv)
         if self._ledger_seed is not None:
@@ -1699,7 +2037,13 @@ class AppCore:
         self.order.append(conv)
         self._by_controller[controller] = conv
         self._by_cid[conv.cid] = conv
-        self.emit("tabs", {"tabs": [c.cid for c in self.order], "select": conv.cid if self._select_next else None})
+        self.emit(
+            "tabs",
+            {
+                "tabs": [c.cid for c in self.order],
+                "select": conv.cid if self._select_next else None,
+            },
+        )
         self._select_next = False
         self._emit_sidebar()
         if self._preview is not None:
@@ -1714,7 +2058,10 @@ class AppCore:
             if len(conv.queue) == 1:
                 self.say(f"没有连上，这条消息没有发出：{conv.queue[0].text or '（只有附件）'}")
             else:
-                self.say("没有连上，这些消息没有发出：" + "；".join(m.text or "（只有附件）" for m in conv.queue))
+                self.say(
+                    "没有连上，这些消息没有发出："
+                    + "；".join(m.text or "（只有附件）" for m in conv.queue)
+                )
             conv.queue.clear()
         self._remove(conv)
         self._schedule_sidebar(conv.project, reload=True)
@@ -1742,7 +2089,11 @@ class AppCore:
             conv.cache_handle = None
         if conv.queue_task is not None:
             conv.queue_task.cancel()
-        if conv.cache_dirty and conv.controller.state is not SessionState.RUNNING and not self._shutting_down:
+        if (
+            conv.cache_dirty
+            and conv.controller.state is not SessionState.RUNNING
+            and not self._shutting_down
+        ):
             built = self._snapshot(conv)
             conv.cache_dirty = False
             if built is not None:
@@ -1758,7 +2109,9 @@ class AppCore:
 
     def _schedule_flush(self) -> None:
         if self._flush_handle is None and not self._shutting_down:
-            self._flush_handle = asyncio.get_running_loop().call_later(FLUSH_SECONDS, self._flush_all)
+            self._flush_handle = asyncio.get_running_loop().call_later(
+                FLUSH_SECONDS, self._flush_all
+            )
 
     def _flush_all(self) -> None:
         self._flush_handle = None
@@ -1785,7 +2138,9 @@ class AppCore:
         }
 
     def _page_settings(self, conv: Conversation) -> dict[str, str]:
-        live = conv.controller.live_settings() if hasattr(conv.controller, "live_settings") else None
+        live = (
+            conv.controller.live_settings() if hasattr(conv.controller, "live_settings") else None
+        )
         if live is not None and conv.controller.state in (SessionState.READY, SessionState.RUNNING):
             return self._settings_of(conv.engine, live)
         return dict(conv.requested)
@@ -1794,10 +2149,14 @@ class AppCore:
         """The engine's settings, overlaid by a selection waiting for the next explicit send."""
         if conv.pending_model is not None:
             settings = dict(conv.pending_model["settings"])
-            if (choice := conv.pending_model.get("speed")) and (split_speed_model(choice) or self.catalog.target(choice).speed):
+            if (choice := conv.pending_model.get("speed")) and (
+                split_speed_model(choice) or self.catalog.target(choice).speed
+            ):
                 settings["model"] = choice
             return settings
-        live = conv.controller.live_settings() if hasattr(conv.controller, "live_settings") else None
+        live = (
+            conv.controller.live_settings() if hasattr(conv.controller, "live_settings") else None
+        )
         if live is not None and conv.controller.state in (SessionState.READY, SessionState.RUNNING):
             settings = self._settings_of(conv.engine, live)
             if conv.engine == OWN_ENGINE and (speed := self._speed_choice(conv)) is not None:
@@ -1807,7 +2166,11 @@ class AppCore:
                     settings["model"] = choice
             return settings
         saved = getattr(conv.controller, "saved_settings", None)
-        left = self._settings_of(conv.engine, saved) if saved is not None else dict(conv.cached_meta.get("settings") or {})
+        left = (
+            self._settings_of(conv.engine, saved)
+            if saved is not None
+            else dict(conv.cached_meta.get("settings") or {})
+        )
         if saved is None and conv.opening_row is not None and conv.opening_row.model:
             left["model"] = conv.opening_row.model
         return {**left, **conv.requested}
@@ -1819,12 +2182,21 @@ class AppCore:
         if getattr(conv.controller, "_fusion", None) is not None:
             return True
         if isinstance(conv.controller, BrowseSession):
-            return bool(conv.cached_meta.get('fusion') or conv.opening_row and conv.opening_row.fusion)
-        return conv.controller.state is SessionState.OPENING and conv.opening_row is not None and conv.opening_row.fusion
+            return bool(
+                conv.cached_meta.get("fusion") or conv.opening_row and conv.opening_row.fusion
+            )
+        return (
+            conv.controller.state is SessionState.OPENING
+            and conv.opening_row is not None
+            and conv.opening_row.fusion
+        )
 
     def _attention_prompts(self, conv: Conversation) -> list[Any]:
         controller = conv.controller
-        return [*controller.transcript.pending_prompts(), *getattr(controller, "agent_prompts", lambda: [])()]
+        return [
+            *controller.transcript.pending_prompts(),
+            *getattr(controller, "agent_prompts", lambda: [])(),
+        ]
 
     def _mark(self, conv: Conversation) -> str:
         controller = conv.controller
@@ -1833,7 +2205,11 @@ class AppCore:
             return "running"
         if state is SessionState.RUNNING:
             return "attention" if self._attention_prompts(conv) else "running"
-        return {SessionState.READY: "ready", SessionState.OPENING: "opening", SessionState.DEAD: "dead"}.get(state, "ready")
+        return {
+            SessionState.READY: "ready",
+            SessionState.OPENING: "opening",
+            SessionState.DEAD: "dead",
+        }.get(state, "ready")
 
     def _feed_usage(self, conv: Conversation) -> None:
         """Add what the engine has counted since last time to the conversation's total."""
@@ -1849,10 +2225,12 @@ class AppCore:
         conv.ledger.feed(series)
         models_of = getattr(controller, "usage_model_series", None)
         if models_of is not None:
-            conv.ledger.feed_models({
-                key: (self.catalog.page_id(conv.engine, model), tokens)
-                for key, (model, tokens) in models_of().items()
-            })
+            conv.ledger.feed_models(
+                {
+                    key: (self.catalog.page_id(conv.engine, model), tokens)
+                    for key, (model, tokens) in models_of().items()
+                }
+            )
 
     def _row_of(self, conv: Conversation) -> str:
         """The sidebar row of an open conversation ("" until the engine has given it an id of its own)."""
@@ -1862,8 +2240,12 @@ class AppCore:
     def _title_of(self, conv: Conversation) -> str:
         """The name the user gave the conversation here, else the engine's title."""
         row = self._resolve_row(self._row_of(conv))
-        return (self.settings.session_titles.get(row) or conv.draft_title
-                or self.settings.session_auto_titles.get(row) or conv.controller.title)
+        return (
+            self.settings.session_titles.get(row)
+            or conv.draft_title
+            or self.settings.session_auto_titles.get(row)
+            or conv.controller.title
+        )
 
     @staticmethod
     def _cache_fits(live: Mapping[str, Any], cached: Mapping[str, Any]) -> bool:
@@ -1884,13 +2266,24 @@ class AppCore:
             model_id = self.catalog.page_id(OWN_ENGINE, saved_speed[0])
         elif model_id.startswith(SPEED_PREFIX):
             target = self.catalog.target(model_id)
-            model_id = self.catalog.page_id(target.engine, target.model) if target.speed else self._page_settings(conv).get("model", "")
+            model_id = (
+                self.catalog.page_id(target.engine, target.model)
+                if target.speed
+                else self._page_settings(conv).get("model", "")
+            )
         model = self.catalog.find(model_id)
         handoff = getattr(controller, "handoff", None)
         plan = getattr(getattr(controller, "saved", None), "plan", {})
-        pending_plan = ({"id": plan["id"], "text": plan["text"]}
-                        if controller.state is SessionState.READY and isinstance(plan, dict) and plan.get("status") == "pending"
-                        and settings.get("mode") == "spec" and isinstance(plan.get("id"), str) and isinstance(plan.get("text"), str) else None)
+        pending_plan = (
+            {"id": plan["id"], "text": plan["text"]}
+            if controller.state is SessionState.READY
+            and isinstance(plan, dict)
+            and plan.get("status") == "pending"
+            and settings.get("mode") == "spec"
+            and isinstance(plan.get("id"), str)
+            and isinstance(plan.get("text"), str)
+            else None
+        )
         if pending_plan is not None and isinstance(plan.get("warning"), str) and plan["warning"]:
             pending_plan["warning"] = plan["warning"]
         active = datetime.fromtimestamp(controller.active_at, timezone.utc)
@@ -1915,15 +2308,25 @@ class AppCore:
         found = speed_of(controller.transcript.turns)
         speed = found.to_json() if found is not None else cached.get("speed")
         self._learn_window(conv, model_id)
-        context = context_json(controller.context, window_hint=(model or {}).get("window") or self._windows.get(model_id))
-        if context.get("used") is None and not context.get("compacted") and cached.get("context") and self._cache_fits(context, cached["context"]):
+        context = context_json(
+            controller.context,
+            window_hint=(model or {}).get("window") or self._windows.get(model_id),
+        )
+        if (
+            context.get("used") is None
+            and not context.get("compacted")
+            and cached.get("context")
+            and self._cache_fits(context, cached["context"])
+        ):
             context = cached["context"]
         return {
             "id": conv.cid,
             "projectId": conv.project,
             "title": self._title_of(conv),
             "mark": self._mark(conv),
-            "workingLabel": ("正在生成会话名称…" if conv.naming else "正在压缩并切换模型…") if conv.switch_task is not None else ("本地缓存 · " if conv.preview else "") + controller.working_label,
+            "workingLabel": ("正在生成会话名称…" if conv.naming else "正在压缩并切换模型…")
+            if conv.switch_task is not None
+            else ("本地缓存 · " if conv.preview else "") + controller.working_label,
             "modified": format_relative(active),
             "modifiedAt": int(controller.active_at * 1000),
             "engine": conv.engine,
@@ -1935,19 +2338,38 @@ class AppCore:
             "speed": speed,
             "context": context,
             "queued": self._queued_json(conv),
-            "preparing": ({"id": conv.preparing.id, "text": conv.preparing.text,
-                           "attachments": [self._attachment_view(a) for a in conv.preparing.attachments]}
-                          if conv.preparing is not None else None),
+            "preparing": (
+                {
+                    "id": conv.preparing.id,
+                    "text": conv.preparing.text,
+                    "attachments": [self._attachment_view(a) for a in conv.preparing.attachments],
+                }
+                if conv.preparing is not None
+                else None
+            ),
             "agents": self._agents_json(conv),
             "fusion": self._shown_fusion(conv),
-            "fusionPolicy": ({"workers": list(controller._fusion.registry.policy.workers), "light": controller._fusion.registry.policy.light,
-                              "maxCalls": controller._fusion.registry.policy.max_calls, "calls": controller._fusion.registry.calls,
-                              "maxTokens": controller._fusion.registry.policy.max_tokens, "knownTokens": controller._fusion.known_tokens(),
-                              "unknown": controller._fusion.registry.unmetered, "hadUnknown": controller._fusion.registry.had_unknown}
-                             if getattr(controller, "_fusion", None) is not None else None),
+            "fusionPolicy": (
+                {
+                    "workers": list(controller._fusion.registry.policy.workers),
+                    "light": controller._fusion.registry.policy.light,
+                    "maxCalls": controller._fusion.registry.policy.max_calls,
+                    "calls": controller._fusion.registry.calls,
+                    "maxTokens": controller._fusion.registry.policy.max_tokens,
+                    "knownTokens": controller._fusion.known_tokens(),
+                    "unknown": controller._fusion.registry.unmetered,
+                    "hadUnknown": controller._fusion.registry.had_unknown,
+                }
+                if getattr(controller, "_fusion", None) is not None
+                else None
+            ),
             "historyNeedsPreparation": isinstance(controller, BrowseSession) and conv.disk is None,
-            "pendingPlan": (cached.get('pendingPlan') if isinstance(controller, BrowseSession)
-                            and (cached.get('pendingPlan') or {}).get('status', 'pending') == 'pending' else pending_plan),
+            "pendingPlan": (
+                cached.get("pendingPlan")
+                if isinstance(controller, BrowseSession)
+                and (cached.get("pendingPlan") or {}).get("status", "pending") == "pending"
+                else pending_plan
+            ),
             "goal": conv.goal.text if conv.goal is not None else "",
             "handoff": (
                 {
@@ -1967,7 +2389,10 @@ class AppCore:
         transcript = controller.transcript
         turns = transcript.turns
         # Keep the local history through connection failures as well as loading. An error turn is not loaded history.
-        hold = conv.preview and (controller.state is SessionState.OPENING or not getattr(controller, "_history_loaded", True))
+        hold = conv.preview and (
+            controller.state is SessionState.OPENING
+            or not getattr(controller, "_history_loaded", True)
+        )
         promoting_preview = conv.preview and not hold
         if promoting_preview:
             conv.preview = False
@@ -1975,9 +2400,9 @@ class AppCore:
             conv.cached_cursor = None
             conv.cached_prefix = 0
             conv.cached_older_plan = None
-        if getattr(conv, 'disk', None) is not None:
+        if getattr(conv, "disk", None) is not None:
             if payload := conv.disk.sync(conv.turn_window):
-                self.emit('turns', {'id': conv.cid, **payload})
+                self.emit("turns", {"id": conv.cid, **payload})
         elif getattr(self, "_paged_turns", False):
             if hold or conv.switch_task is None:
                 self._flush_window(conv, cached=hold, preserve_expansion=promoting_preview)
@@ -1999,7 +2424,11 @@ class AppCore:
                         previous = None  # A cache write may have rebuilt this turn before the page received it.
                     entry = (turn.version, turn_json(turn, self._thumb))
                     conv.json_cache[turn.id] = entry
-                    built.append(changed_blocks(entry[1], previous[1] if previous is not None else None, legacy=True))
+                    built.append(
+                        changed_blocks(
+                            entry[1], previous[1] if previous is not None else None, legacy=True
+                        )
+                    )
                 payload = {"id": conv.cid, "turns": built, "all": replace}
                 conv.sent_ids = ids
                 for turn in changed:
@@ -2015,7 +2444,10 @@ class AppCore:
             conv.meta.update(patch)
             self.emit("session", {"id": conv.cid, "patch": {"id": conv.cid, **patch}})
             if "usage" in patch or "context" in patch or "speed" in patch:
-                conv.cache_dirty = not isinstance(controller, BrowseSession) and self._view_store(self._row_of(conv)).enabled
+                conv.cache_dirty = (
+                    not isinstance(controller, BrowseSession)
+                    and self._view_store(self._row_of(conv)).enabled
+                )
         self._notify_session(conv, meta["mark"])
         if conv.cache_dirty:
             self._mark_cache_dirty(conv)  # (it only schedules the write once the session is idle)
@@ -2031,14 +2463,20 @@ class AppCore:
             conv.json_cache[turn.id] = entry
         return entry[1]
 
-    def _flush_window(self, conv: Conversation, *, cached: bool, preserve_expansion: bool = False) -> None:
+    def _flush_window(
+        self, conv: Conversation, *, cached: bool, preserve_expansion: bool = False
+    ) -> None:
         source = conv.cached_turns if cached else conv.controller.transcript.turns
         window = conv.turn_window
         # A different source can reuse the same ids and versions (preview, history restore, engine handoff).
         if not cached and window.source is not source:
             conv.json_cache.clear()
-        payload = window.sync(source, lambda turn: self._window_turn(conv, turn),
-                              earlier_on_disk=conv.cached_prefix if cached else 0, preserve_expansion=preserve_expansion)
+        payload = window.sync(
+            source,
+            lambda turn: self._window_turn(conv, turn),
+            earlier_on_disk=conv.cached_prefix if cached else 0,
+            preserve_expansion=preserve_expansion,
+        )
         if payload is None:
             return
         if payload["all"] or payload.get("trim"):
@@ -2048,10 +2486,17 @@ class AppCore:
                 if cached:
                     plan = turn.get("plan")
                 elif turn.plan is not None:
-                    plan = {"id": turn.plan.id, "steps": [{"text": step.text, "state": step.status} for step in turn.plan.steps]}
+                    plan = {
+                        "id": turn.plan.id,
+                        "steps": [
+                            {"text": step.text, "state": step.status} for step in turn.plan.steps
+                        ],
+                    }
                 if plan is not None:
                     break
-            payload["history"]["olderPlan"] = conv.cached_older_plan if cached and plan is None else plan
+            payload["history"]["olderPlan"] = (
+                conv.cached_older_plan if cached and plan is None else plan
+            )
         self.emit("turns", {"id": conv.cid, **payload})
         if not cached:
             self._mark_cache_dirty(conv)
@@ -2063,26 +2508,44 @@ class AppCore:
         agent_id = params.get("agentId")
         disk = conv.disk if agent_id is None else conv.agent_disk
         if disk is not None:
+
             def current():
-                return self._by_cid.get(conv.cid) is conv and (conv.disk is disk if agent_id is None else
-                                                               conv.watching == agent_id and conv.agent_disk is disk
-                                                               and self._archived_binding(conv, agent_id) == conv.agent_binding)
+                return self._by_cid.get(conv.cid) is conv and (
+                    conv.disk is disk
+                    if agent_id is None
+                    else conv.watching == agent_id
+                    and conv.agent_disk is disk
+                    and self._archived_binding(conv, agent_id) == conv.agent_binding
+                )
+
             if not current():
-                return {'loaded': False}
-            payload = await disk.older(conv.turn_window if agent_id is None else conv.agent_window,
-                                       params.get('generation'), params.get('before'), current)
+                return {"loaded": False}
+            payload = await disk.older(
+                conv.turn_window if agent_id is None else conv.agent_window,
+                params.get("generation"),
+                params.get("before"),
+                current,
+            )
             if payload:
                 if agent_id is None:
-                    self.emit('turns', {'id': conv.cid, **payload})
+                    self.emit("turns", {"id": conv.cid, **payload})
                 else:
-                    self.emit('agentTurns', {'id': conv.cid, 'agentId': agent_id, **payload})
-            return {'loaded': payload is not None}
+                    self.emit("agentTurns", {"id": conv.cid, "agentId": agent_id, **payload})
+            return {"loaded": payload is not None}
         if agent_id is not None:
-            agent = (getattr(conv.controller, "agents", None) or {}).get(agent_id) if agent_id == conv.watching else None
+            agent = (
+                (getattr(conv.controller, "agents", None) or {}).get(agent_id)
+                if agent_id == conv.watching
+                else None
+            )
             if agent is None:
                 return {"loaded": False}
-            payload = conv.agent_window.older(agent.transcript.turns, lambda turn: turn_json(turn, self._thumb),
-                                              generation=params.get("generation"), before=params.get("before"))
+            payload = conv.agent_window.older(
+                agent.transcript.turns,
+                lambda turn: turn_json(turn, self._thumb),
+                generation=params.get("generation"),
+                before=params.get("before"),
+            )
             if payload is not None:
                 self.emit("agentTurns", {"id": conv.cid, "agentId": agent_id, **payload})
         else:
@@ -2091,11 +2554,24 @@ class AppCore:
             generation, before = params.get("generation"), params.get("before")
             render = lambda turn: self._window_turn(conv, turn)
             payload = window.older(source, render, generation=generation, before=before)
-            if payload is None and conv.preview and conv.cached_cursor is not None and conv.cached_prefix > 0 and window.accepts(source, generation, before):
+            if (
+                payload is None
+                and conv.preview
+                and conv.cached_cursor is not None
+                and conv.cached_prefix > 0
+                and window.accepts(source, generation, before)
+            ):
                 offset = conv.cached_prefix
-                page = await asyncio.to_thread(self.cache.load_session_page, *conv.cached_cursor, offset)
-                if (page is not None and conv.preview and self._by_cid.get(conv.cid) is conv
-                        and conv.cached_prefix == offset and window.accepts(source, generation, before)):
+                page = await asyncio.to_thread(
+                    self.cache.load_session_page, *conv.cached_cursor, offset
+                )
+                if (
+                    page is not None
+                    and conv.preview
+                    and self._by_cid.get(conv.cid) is conv
+                    and conv.cached_prefix == offset
+                    and window.accepts(source, generation, before)
+                ):
                     payload = window.prepend_disk(source, page, render)
                     conv.cached_prefix = window.earlier_on_disk
             if payload is not None:
@@ -2106,12 +2582,18 @@ class AppCore:
     def _failed_queue_turn(conv: Conversation) -> Turn | None:
         controller = conv.controller
         turns = controller.transcript.turns
-        if (conv.ran and controller.state is SessionState.READY and turns
-                and turns[-1].status is TurnStatus.FAILED):
+        if (
+            conv.ran
+            and controller.state is SessionState.READY
+            and turns
+            and turns[-1].status is TurnStatus.FAILED
+        ):
             return turns[-1]
         return None
 
-    def _take_inflight(self, conv: Conversation, finished: Turn | None) -> tuple[str, Sequence[Attachment]] | None:
+    def _take_inflight(
+        self, conv: Conversation, finished: Turn | None
+    ) -> tuple[str, Sequence[Attachment]] | None:
         pending = conv.inflight
         if pending is None:
             return None
@@ -2124,7 +2606,9 @@ class AppCore:
             return None  # an error stopping an accepted native turn is not a failed delivery
         if getattr(conv.controller, "_unsent_prompt", None) == turn.id:
             conv.unsent_turns.add(turn.id)
-        if turn.id not in conv.unsent_turns and (not attachments or turn.status is not TurnStatus.FAILED):
+        if turn.id not in conv.unsent_turns and (
+            not attachments or turn.status is not TurnStatus.FAILED
+        ):
             return None
         return text, attachments
 
@@ -2137,13 +2621,20 @@ class AppCore:
         items = ([pending] if pending is not None else []) + queued
         if not items:
             return
-        notice = ("上一轮没有成功：排队的消息没有发出，已放回输入框。" if queued else
-                  "这条消息没有发出，已放回输入框，可以重试。" if not pending[1] else "")
+        notice = (
+            "上一轮没有成功：排队的消息没有发出，已放回输入框。"
+            if queued
+            else "这条消息没有发出，已放回输入框，可以重试。"
+            if not pending[1]
+            else ""
+        )
         self._restore(conv, items, notice)
         if any(attached for _, attached in items):
             over = overage([*self._carried_attachments(conv), *conv.drafts])
             if over.over:
-                self.say(f"{RETRY_OVER_NOTICE}加上输入框里原有的附件，{over.describe()}，重试时会让你确认。")
+                self.say(
+                    f"{RETRY_OVER_NOTICE}加上输入框里原有的附件，{over.describe()}，重试时会让你确认。"
+                )
             elif pending is not None and pending[1] and not queued:
                 self.say(RETRY_NOTICE)
 
@@ -2198,21 +2689,31 @@ class AppCore:
     def _has_api_models(self) -> bool:
         """Whether the model list holds a model of an API provider: it runs in the same engine as the ChatGPT plan's models, so
         that engine's saved conversations are listed for it even when the plan is switched off."""
-        return self.catalog is not None and any(model.get("engine") == "chatgpt" for model in self.catalog.models)
+        return self.catalog is not None and any(
+            model.get("engine") == "chatgpt" for model in self.catalog.models
+        )
 
     async def _make_room(self, *, keep: Conversation | None = None) -> None:
         """Close the idle conversation that was used longest ago until there is a free slot, or say there is none."""
         limit = self.settings.max_open_sessions
         while self._total_open() >= limit:
             idle = sorted(
-                (c for c in self.order if c is not keep and c.controller.state is SessionState.READY),
+                (
+                    c
+                    for c in self.order
+                    if c is not keep and c.controller.state is SessionState.READY
+                ),
                 key=lambda c: c.controller.used_at,
             )
             if not idle:
                 raise SessionLimitError(f"最多同时打开 {limit} 个会话；请先停止或关闭一个。")
             victim = idle[0]
-            reopenable = any(turn.user_block is not None for turn in victim.controller.transcript.turns)
-            victim.controller.eviction_notice = eviction_message(victim.controller.title, reopenable=reopenable)
+            reopenable = any(
+                turn.user_block is not None for turn in victim.controller.transcript.turns
+            )
+            victim.controller.eviction_notice = eviction_message(
+                victim.controller.title, reopenable=reopenable
+            )
             self.say(victim.controller.eviction_notice)
             await self._close_conversation(victim)
 
@@ -2229,7 +2730,9 @@ class AppCore:
 
     def _session_target(self, page_model: str) -> Target:
         target = self._target(page_model)
-        if (page_model.startswith(SPEED_PREFIX) or split_speed_model(page_model)) and target.speed is None:
+        if (
+            page_model.startswith(SPEED_PREFIX) or split_speed_model(page_model)
+        ) and target.speed is None:
             raise AppError("所选 ChatGPT 速度档已不可用，请重新选择模型。")
         return target
 
@@ -2258,11 +2761,16 @@ class AppCore:
             if self.catalog.target(page_model).speed is None:
                 await self._load_models()
         target = self._session_target(page_model)
-        if target.speed and (self.chatgpt is None or await self.chatgpt.turn_service_tier(target.model, *target.speed) is None):
+        if target.speed and (
+            self.chatgpt is None
+            or await self.chatgpt.turn_service_tier(target.model, *target.speed) is None
+        ):
             raise AppError("所选 ChatGPT 速度档已不可用，请重新选择模型。")
         return target
 
-    def _open_settings(self, page_model: str, base: Mapping[str, str] | None = None) -> dict[str, str]:
+    def _open_settings(
+        self, page_model: str, base: Mapping[str, str] | None = None
+    ) -> dict[str, str]:
         start = dict(base) if base is not None else self.defaults()
         engine = self._target(page_model).engine
         # The defaults carry the level of the default model's engine; the scales share names (``code``, ``full``), so a
@@ -2287,11 +2795,21 @@ class AppCore:
         open sessions does not apply to it (the tab was counted already), so it closes no other conversation."""
         target = self._session_target(page_model)
         if not target.model:
-            raise AppError("还没有可用的模型：先在「设置 → 账号与模型」里登录 ChatGPT、添加一个 API Provider，或登录 Devin。")
+            raise AppError(
+                "还没有可用的模型：先在「设置 → 账号与模型」里登录 ChatGPT、添加一个 API Provider，或登录 Devin。"
+            )
         if target.engine == "factory":
             if self.factory is None:
                 raise AppError("这个版本未提供 Factory CLI 兼容。")
-            return await self.factory.open_new(folder, model=target.model, reasoning=settings.get("reasoning", ""), autonomy=settings.get("autonomy", self.settings.factory_autonomy), mode=settings.get("mode", "auto"), transcript=transcript or Transcript(), handoff=handoff)
+            return await self.factory.open_new(
+                folder,
+                model=target.model,
+                reasoning=settings.get("reasoning", ""),
+                autonomy=settings.get("autonomy", self.settings.factory_autonomy),
+                mode=settings.get("mode", "auto"),
+                transcript=transcript or Transcript(),
+                handoff=handoff,
+            )
         if target.engine == "devin":
             if self.devin is None:
                 raise AppError("没有找到 Devin 命令行：先在「设置 → 账号与模型」里安装并登录。")
@@ -2314,7 +2832,11 @@ class AppCore:
                 mode=settings.get("mode", self.settings.mode),
                 transcript=transcript,
                 handoff=handoff,
-                **({"speed": self._selected_speed(page_model, target)} if target.speed is not None else {}),
+                **(
+                    {"speed": self._selected_speed(page_model, target)}
+                    if target.speed is not None
+                    else {}
+                ),
             )
         except ChatGPTError as error:
             raise AppError(chatgpt_error_text(error)) from error
@@ -2324,7 +2846,11 @@ class AppCore:
         if self.workspace.remember(folder):
             self._save()
         overrides = params.get("settings")
-        if overrides is not None and (not isinstance(overrides, dict) or set(overrides) - {"model", "reasoning", "autonomy", "mode"} or any(not isinstance(v, str) for v in overrides.values())):
+        if overrides is not None and (
+            not isinstance(overrides, dict)
+            or set(overrides) - {"model", "reasoning", "autonomy", "mode"}
+            or any(not isinstance(v, str) for v in overrides.values())
+        ):
             raise AppError("新会话的临时设置不合法。")
         base = {**self.defaults(), **overrides} if overrides is not None else None
         fusion = params.get("fusion", False)
@@ -2334,6 +2860,7 @@ class AppCore:
         page_model = params.get("modelId") or (base or self.defaults())["model"]
         if fusion:
             from desktop.core.fusion.registry import FusionError
+
             try:
                 policy = fusion_policy_of(self.settings)
             except FusionError as error:
@@ -2343,11 +2870,13 @@ class AppCore:
             await self._verified_session_target(page_model)
         if policy is not None:
             from desktop.core.fusion.runtime import native_model
+
             if self.chatgpt is None or self.chatgpt.model_info(native_model(page_model)) is None:
                 raise AppError("Fusion 主模型当前不可用；不会自动替换成其他模型。")
         settings = self._open_settings(page_model, base)
         if policy is not None:
             from desktop.core.fusion.reasoning import configured_effort
+
             chosen = self.catalog.find(page_model) or {}
             try:
                 effort = configured_effort(policy.reasoning, page_model, chosen.get("efforts", ()))
@@ -2360,7 +2889,9 @@ class AppCore:
                 settings["mode"] = "spec"
                 settings["autonomy"] = "ask"
             else:
-                settings["autonomy"] = "code"  # Never inherit native Smart auto-approval into the common tool policy.
+                settings["autonomy"] = (
+                    "code"  # Never inherit native Smart auto-approval into the common tool policy.
+                )
         if settings.get("mode") not in ("auto", "spec"):
             raise AppError("新会话的模式不合法。")
         await self._make_room()
@@ -2368,8 +2899,13 @@ class AppCore:
         self._opening_meta = settings
         try:
             if policy is not None and page_model.startswith(GUARDED):
-                controller = await self.chatgpt.open_new(folder, model=page_model, reasoning=settings.get("reasoning", ""),
-                                                         autonomy=settings.get("autonomy", "code"), mode=settings.get("mode", "auto"))
+                controller = await self.chatgpt.open_new(
+                    folder,
+                    model=page_model,
+                    reasoning=settings.get("reasoning", ""),
+                    autonomy=settings.get("autonomy", "code"),
+                    mode=settings.get("mode", "auto"),
+                )
             else:
                 controller = await self._open_controller(folder, page_model, settings)
             if policy is not None:
@@ -2391,10 +2927,18 @@ class AppCore:
         folder = normalize_folder(params["projectId"])
         if self._paged_turns:
             async with self._browse_open:
-                return await self._open_browse(row_id, folder, params.get('title'))
+                return await self._open_browse(row_id, folder, params.get("title"))
         for conv in self.order:
             native = getattr(conv.controller, "session_id", None)
-            if row_id in (conv.cid, native, *(prefix + (native or "") for prefix in ROW_PREFIXES.values())) or row_id in conv.hidden:
+            if (
+                row_id
+                in (
+                    conv.cid,
+                    native,
+                    *(prefix + (native or "") for prefix in ROW_PREFIXES.values()),
+                )
+                or row_id in conv.hidden
+            ):
                 return {"id": conv.cid}
         # Opening is not a message: the session keeps the time of its last one, so it stays where it was in the list.
         saved = next((item for item in self._saved.get(folder, []) if item.id == row_id), None)
@@ -2407,7 +2951,9 @@ class AppCore:
                 if not history or not same_folder(history["project"], folder):
                     raise ValueError("missing history")
             except (OSError, ValueError, KeyError, TypeError) as error:
-                raise AppError("这个会话的跨引擎交接记录无法读取，暂不打开，避免丢失之前的对话。") from error
+                raise AppError(
+                    "这个会话的跨引擎交接记录无法读取，暂不打开，避免丢失之前的对话。"
+                ) from error
         await self._make_room()
         self._select_next = True
         self._opening_meta = {}
@@ -2419,19 +2965,27 @@ class AppCore:
             if row_id.startswith("fy:"):
                 if self.factory is None:
                     raise AppError("没有找到 Factory CLI。")
-                controller = await self.factory.open_saved(folder, row_id[3:], title=params.get("title") or None, modified=modified)
+                controller = await self.factory.open_saved(
+                    folder, row_id[3:], title=params.get("title") or None, modified=modified
+                )
             elif row_id.startswith(DEVIN_ROW_PREFIX):
                 if self.devin is None:
                     raise AppError("没有找到 Devin 命令行。")
                 controller = await self.devin.open_saved(
-                    folder, row_id[len(DEVIN_ROW_PREFIX) :], title=params.get("title") or None, modified=modified
+                    folder,
+                    row_id[len(DEVIN_ROW_PREFIX) :],
+                    title=params.get("title") or None,
+                    modified=modified,
                 )
             elif row_id.startswith(CHATGPT_ROW_PREFIX):
                 if self.chatgpt is None:
                     raise AppError("ChatGPT Plan 在这个版本里不可用。")
                 try:
                     controller = await self.chatgpt.open_saved(
-                        folder, row_id[len(CHATGPT_ROW_PREFIX) :], title=params.get("title") or None, modified=modified
+                        folder,
+                        row_id[len(CHATGPT_ROW_PREFIX) :],
+                        title=params.get("title") or None,
+                        modified=modified,
                     )
                 except ChatGPTError as error:
                     raise AppError(chatgpt_error_text(error)) from error
@@ -2449,17 +3003,27 @@ class AppCore:
             pending = await asyncio.to_thread(self.history.load, "pending-switch:" + row_id)
             if pending is not None and same_folder(pending.get("project", ""), folder):
                 target = pending.get("target")
-                if isinstance(target, dict) and isinstance(target.get("model"), str) and isinstance(target.get("settings"), dict):
+                if (
+                    isinstance(target, dict)
+                    and isinstance(target.get("model"), str)
+                    and isinstance(target.get("settings"), dict)
+                ):
                     conv.pending_model = target
                     conv.dirty = True
                     self._schedule_flush()
         return {"id": conv.cid if conv else None}
 
     def _browse_reader(self, project, *, binding=None):
-        store = getattr(self.chatgpt, 'sessions', None)
-        if not hasattr(store, 'read_page'):
+        store = getattr(self.chatgpt, "sessions", None)
+        if not hasattr(store, "read_page"):
             return None
-        return partial(store.read_page, project=project, registry=self.chatgpt.registry, binding=binding, thumbnail=self.platform.thumbnail)
+        return partial(
+            store.read_page,
+            project=project,
+            registry=self.chatgpt.registry,
+            binding=binding,
+            thumbnail=self.platform.thumbnail,
+        )
 
     async def _browse_disk(self, row, folder):
         if row.startswith(CHATGPT_ROW_PREFIX) and row not in self.settings.session_links.values():
@@ -2477,43 +3041,78 @@ class AppCore:
         if disk is None:
             return
         meta = disk.page.meta
-        if 'meta' in meta:  # desktop snapshot (also carries the cross-engine usage ledger)
-            conv.cached_meta = dict(meta['meta'])
+        if "meta" in meta:  # desktop snapshot (also carries the cross-engine usage ledger)
+            conv.cached_meta = dict(meta["meta"])
             conv.ledger = self._ledger_of(meta)
-        elif 'model' in meta:
-            conv.cached_meta = {'settings': {'model': self.catalog.page_id(OWN_ENGINE, meta['model']),
-                                              'mode': meta['mode'] or 'auto', 'autonomy': meta['autonomy'],
-                                              'reasoning': meta['reasoning']}, 'usage': meta['usage'],
-                                'fusion': meta['fusion'], 'pendingPlan': meta.get('plan')}
-            conv.controller.context = ContextState(used=meta['context_used'] or None, model=meta['model'])
-        conv.controller.title = meta.get('title') or conv.controller.title
+        elif "model" in meta:
+            conv.cached_meta = {
+                "settings": {
+                    "model": self.catalog.page_id(OWN_ENGINE, meta["model"]),
+                    "mode": meta["mode"] or "auto",
+                    "autonomy": meta["autonomy"],
+                    "reasoning": meta["reasoning"],
+                },
+                "usage": meta["usage"],
+                "fusion": meta["fusion"],
+                "pendingPlan": meta.get("plan"),
+            }
+            conv.controller.context = ContextState(
+                used=meta["context_used"] or None, model=meta["model"]
+            )
+        conv.controller.title = meta.get("title") or conv.controller.title
 
     async def _open_browse(self, row, folder, title):
         for conv in self.order:
-            if same_folder(conv.project, folder) and row in (conv.cid, self._row_of(conv), *conv.hidden):
-                return {'id': conv.cid}
+            if same_folder(conv.project, folder) and row in (
+                conv.cid,
+                self._row_of(conv),
+                *conv.hidden,
+            ):
+                return {"id": conv.cid}
         engine = next((k for k, prefix in ROW_PREFIXES.items() if row.startswith(prefix)), None)
         if not engine:
-            raise AppError('无法识别此会话的引擎。')
+            raise AppError("无法识别此会话的引擎。")
         saved = next((r for r in self._saved.get(folder, []) if r.id == row), None)
         disk = await self._browse_disk(row, folder)
         if disk is None and saved is None:
-            raise AppError('当前项目中没有可读取的会话。')
+            raise AppError("当前项目中没有可读取的会话。")
         await self._make_room()
-        active = saved.modified.timestamp() if saved else disk.page.meta.get('activeAt') or disk.page.meta.get('modified_at') or time.time()
-        view = BrowseSession(folder, engine, row[len(ROW_PREFIXES[engine]):], title or (saved.title if saved else ''), active)
-        conv = Conversation(f'c{next(self._cids)}', view, folder, in_history=True, opening_row=saved,
-                            created_at=self.settings.session_created.get(row) or active, sidebar_key=row, sidebar_active_at=active)
+        active = (
+            saved.modified.timestamp()
+            if saved
+            else disk.page.meta.get("activeAt") or disk.page.meta.get("modified_at") or time.time()
+        )
+        view = BrowseSession(
+            folder,
+            engine,
+            row[len(ROW_PREFIXES[engine]) :],
+            title or (saved.title if saved else ""),
+            active,
+        )
+        conv = Conversation(
+            f"c{next(self._cids)}",
+            view,
+            folder,
+            in_history=True,
+            opening_row=saved,
+            created_at=self.settings.session_created.get(row) or active,
+            sidebar_key=row,
+            sidebar_active_at=active,
+        )
         self._set_browse_disk(conv, disk)
-        pending = await asyncio.to_thread(self.history.load, 'pending-switch:' + row)
-        if pending and same_folder(pending.get('project', ''), folder) and isinstance(pending.get('target'), dict):
-            conv.pending_model = pending['target']
+        pending = await asyncio.to_thread(self.history.load, "pending-switch:" + row)
+        if (
+            pending
+            and same_folder(pending.get("project", ""), folder)
+            and isinstance(pending.get("target"), dict)
+        ):
+            conv.pending_model = pending["target"]
         self.order.append(conv)
         self._by_cid[conv.cid] = self._by_controller[view] = conv
-        self.emit('tabs', {'tabs': [c.cid for c in self.order], 'select': conv.cid})
+        self.emit("tabs", {"tabs": [c.cid for c in self.order], "select": conv.cid})
         self._emit_sidebar()
         self._flush(conv)
-        return {'id': conv.cid}
+        return {"id": conv.cid}
 
     async def _activate_browse(self, conv):
         view = conv.controller
@@ -2521,34 +3120,39 @@ class AppCore:
             return
         async with view.lock:
             if self._by_cid.get(conv.cid) is not conv:
-                raise AppError('这个会话已经关闭。')
+                raise AppError("这个会话已经关闭。")
             if conv.controller is not view:
                 return
             engine = getattr(self, view.engine)
             if engine is None:
-                raise AppError('此引擎当前不可用；本地历史仍可浏览。')
+                raise AppError("此引擎当前不可用；本地历史仍可浏览。")
             key = view.engine, view.session_id
             row = self._row_of(conv)
             if row in self.settings.session_links.values():
                 history = await asyncio.to_thread(self.history.load, row)
-                if not history or not same_folder(history['project'], conv.project):
-                    raise AppError('跨引擎记录不可读，未恢复执行。')
+                if not history or not same_folder(history["project"], conv.project):
+                    raise AppError("跨引擎记录不可读，未恢复执行。")
                 conv.history = history
             if key in self._restoring:
-                raise AppError('会话正在恢复，请稍后再试。')
+                raise AppError("会话正在恢复，请稍后再试。")
             self._restoring.add(key)
             try:
-                controller = await engine.open_saved(conv.project, view.session_id, title=view.title, modified=view.active_at)
-                if self._by_cid.get(conv.cid) is not conv or controller.state is not SessionState.READY:
+                controller = await engine.open_saved(
+                    conv.project, view.session_id, title=view.title, modified=view.active_at
+                )
+                if (
+                    self._by_cid.get(conv.cid) is not conv
+                    or controller.state is not SessionState.READY
+                ):
                     await controller.close()
-                    raise AppError(controller.last_error or '会话未恢复，消息没有发出。')
+                    raise AppError(controller.last_error or "会话未恢复，消息没有发出。")
                 self._by_controller.pop(view, None)
                 self._by_controller[controller] = conv
                 conv.controller = controller
                 conv.disk = conv.agent_disk = None
                 conv.turn_window.reset()
                 conv.agent_window.reset()
-                self._handle_event(controller, 'state')
+                self._handle_event(controller, "state")
                 self._flush(conv)
             finally:
                 self._restoring.discard(key)
@@ -2556,30 +3160,36 @@ class AppCore:
     async def _prepare_history(self, conv):
         view = conv.controller
         if not isinstance(view, BrowseSession) or conv.disk is not None:
-            return {'ok': False}
+            return {"ok": False}
         async with view.lock:
             if conv.controller is not view or conv.disk is not None:
-                return {'ok': False}
+                return {"ok": False}
             row = self._row_of(conv)
-            store = getattr(self.chatgpt, 'sessions', None)
-            native = view.engine == OWN_ENGINE and row not in self.settings.session_links.values() and hasattr(store, 'prepare_pages')
-            if not native or not await asyncio.to_thread(store.prepare_pages, view.session_id, conv.project):
+            store = getattr(self.chatgpt, "sessions", None)
+            native = (
+                view.engine == OWN_ENGINE
+                and row not in self.settings.session_links.values()
+                and hasattr(store, "prepare_pages")
+            )
+            if not native or not await asyncio.to_thread(
+                store.prepare_pages, view.session_id, conv.project
+            ):
                 await asyncio.to_thread(self._view_store(row).prepare_session, row)
             disk = await self._browse_disk(row, conv.project)
             if self._by_cid.get(conv.cid) is not conv:
-                return {'ok': False}
+                return {"ok": False}
             if not disk and not native:
                 await self._import_browse_snapshot(conv, row)
                 if self._by_cid.get(conv.cid) is not conv:
-                    return {'ok': False}
+                    return {"ok": False}
                 disk = await self._browse_disk(row, conv.project)
             if not disk:
-                raise AppError('无法建立分页索引。未改动原存档，也没有发送消息。')
+                raise AppError("无法建立分页索引。未改动原存档，也没有发送消息。")
             if self._by_cid.get(conv.cid) is not conv:
-                return {'ok': False}
+                return {"ok": False}
             self._set_browse_disk(conv, disk)
             self._flush(conv)
-            return {'ok': True}
+            return {"ok": True}
 
     async def _import_browse_snapshot(self, conv, row):
         """Explicit import only. Never leave a live execution controller behind the inspector."""
@@ -2587,15 +3197,17 @@ class AppCore:
         prefix = None
         if row in self.settings.session_links.values():
             prefix = await asyncio.to_thread(self.history.load, row)
-            if not prefix or not same_folder(prefix['project'], conv.project):
-                raise AppError('无法读取跨引擎历史；没有更改记录。')
+            if not prefix or not same_folder(prefix["project"], conv.project):
+                raise AppError("无法读取跨引擎历史；没有更改记录。")
         engine = getattr(self, view.engine)
         if engine is None:
-            raise AppError('原引擎不可用，无法导入历史记录。')
+            raise AppError("原引擎不可用，无法导入历史记录。")
         if view.engine == OWN_ENGINE:
             # A linked own-loop segment can be combined locally; never run recovery just to index it.
             reader = self._browse_reader(conv.project)
-            if reader is None or not await asyncio.to_thread(engine.sessions.prepare_pages, view.session_id, conv.project):
+            if reader is None or not await asyncio.to_thread(
+                engine.sessions.prepare_pages, view.session_id, conv.project
+            ):
                 return
             pages = []
             page = await asyncio.to_thread(reader, view.session_id)
@@ -2606,22 +3218,24 @@ class AppCore:
                 page = await asyncio.to_thread(reader, view.session_id, page.cursor)
             if page is None:
                 return
-            turns = [turn_json(t, self._thumb) for t in prefix['turns']] if prefix else []
+            turns = [turn_json(t, self._thumb) for t in prefix["turns"]] if prefix else []
             turns.extend(t for chunk in reversed(pages) for t in chunk)
         else:
             if self.offline or any(c.session_id == view.session_id for c in engine.controllers):
-                raise AppError('原会话离线或正在使用，未导入记录。')
+                raise AppError("原会话离线或正在使用，未导入记录。")
             key = view.engine, view.session_id
             if key in self._restoring:
-                raise AppError('会话正在恢复，请稍后再试。')
+                raise AppError("会话正在恢复，请稍后再试。")
             self._restoring.add(key)
             controller = None
             try:
-                controller = await engine.open_saved(view.project, view.session_id, title=view.title, modified=view.active_at)
+                controller = await engine.open_saved(
+                    view.project, view.session_id, title=view.title, modified=view.active_at
+                )
                 if controller.state is not SessionState.READY:
-                    raise AppError(controller.last_error or '原引擎未能提供会话记录。')
+                    raise AppError(controller.last_error or "原引擎未能提供会话记录。")
                 if prefix:
-                    prepend_history(controller.transcript, prefix['turns'], row)
+                    prepend_history(controller.transcript, prefix["turns"], row)
                 turns = [turn_json(t, self._thumb) for t in controller.transcript.turns]
             finally:
                 try:
@@ -2630,8 +3244,15 @@ class AppCore:
                 finally:
                     self._restoring.discard(key)
         if self._by_cid.get(conv.cid) is conv:
-            data = {'project': conv.project, 'title': view.title, 'activeAt': view.active_at, 'turns': turns,
-                    'engine': conv.engine, 'meta': conv.cached_meta, 'ledger': prefix['ledger'] if prefix else {}}
+            data = {
+                "project": conv.project,
+                "title": view.title,
+                "activeAt": view.active_at,
+                "turns": turns,
+                "engine": conv.engine,
+                "meta": conv.cached_meta,
+                "ledger": prefix["ledger"] if prefix else {},
+            }
             await asyncio.to_thread(self._view_store(row).save_session, row, data)
 
     async def _cached_conversation(
@@ -2751,19 +3372,21 @@ class AppCore:
             conv.switch_task.cancel()
         elif conv.controller.busy:
             self._spawn(conv.controller.interrupt())
-        elif cancel := getattr(conv.controller, 'cancel_waiting_fusion', None):
+        elif cancel := getattr(conv.controller, "cancel_waiting_fusion", None):
             if cancel() and conv.goal is not None:
-                self._stop_goal(conv, '目标已取消，未标记完成。')
+                self._stop_goal(conv, "目标已取消，未标记完成。")
 
     async def _m_session_reconnect(self, params: dict[str, Any]) -> None:
-        cid, _, agent_id = params['id'].partition('::')
+        cid, _, agent_id = params["id"].partition("::")
         conv = self._conversation(cid)
         if agent_id:
             if conv.watching == agent_id and (bound := self._archived_binding(conv, agent_id)):
-                if not await asyncio.to_thread(self.chatgpt.sessions.prepare_pages, bound[0], conv.project):
-                    raise AppError('无法建立专家记录的本地索引，原记录未改动。')
+                if not await asyncio.to_thread(
+                    self.chatgpt.sessions.prepare_pages, bound[0], conv.project
+                ):
+                    raise AppError("无法建立专家记录的本地索引，原记录未改动。")
                 if self._by_cid.get(cid) is conv and conv.watching == agent_id:
-                    await self._m_agents_watch({'id': cid, 'agentId': agent_id})
+                    await self._m_agents_watch({"id": cid, "agentId": agent_id})
             return
         if isinstance(conv.controller, BrowseSession):
             await self._prepare_history(conv)
@@ -2778,13 +3401,22 @@ class AppCore:
         conv = self._conversation(params["id"])
         start = getattr(conv.controller, "start_compaction", None)
         if start is None:
-            return {"ok": False, "text": f"{engine_label(conv.engine, None)} 没有提供手动压缩：它自己管上下文。"}
-        if not any(turn.user_block is not None and turn.status is TurnStatus.DONE for turn in conv.controller.transcript.turns):
+            return {
+                "ok": False,
+                "text": f"{engine_label(conv.engine, None)} 没有提供手动压缩：它自己管上下文。",
+            }
+        if not any(
+            turn.user_block is not None and turn.status is TurnStatus.DONE
+            for turn in conv.controller.transcript.turns
+        ):
             return {"ok": False, "text": "还没有对话可以压缩。"}
         if conv.queue:
             return {"ok": False, "text": "还有排队的消息没有发出：它们发完后再压缩。"}
         if conv.goal is not None:
-            return {"ok": False, "text": "目标还在进行：先用「/goal off」取消它，或等它结束，再压缩。"}
+            return {
+                "ok": False,
+                "text": "目标还在进行：先用「/goal off」取消它，或等它结束，再压缩。",
+            }
         problem = start()
         if problem:
             return {"ok": False, "text": problem}
@@ -2802,7 +3434,9 @@ class AppCore:
                 return {"ok": True, "text": "现在没有进行中的目标。"}
             conv.goal = None
             self._checkpoint_goal(conv, None)
-            conv.dirty = True  # (the page shows no goal any more: closing the window need not warn about it)
+            conv.dirty = (
+                True  # (the page shows no goal any more: closing the window need not warn about it)
+            )
             self._schedule_flush()
             return {"ok": True, "text": "目标已取消。"}
         controller = conv.controller
@@ -2813,13 +3447,23 @@ class AppCore:
         if conv.queue:
             return {"ok": False, "text": "还有排队的消息没有发出：它们发完后再设目标。"}
         if self._page_settings(conv).get("mode") == "spec":
-            return {"ok": False, "text": "Plan 模式只出方案、不动手，做不了目标：先用 /plan 回到 Auto。"}
+            return {
+                "ok": False,
+                "text": "Plan 模式只出方案、不动手，做不了目标：先用 /plan 回到 Auto。",
+            }
         resuming = text.lower() == "resume"
-        goal = goals.Goal.from_json(getattr(getattr(controller, "saved", None), "goal", {})) if resuming else goals.Goal(text)
+        goal = (
+            goals.Goal.from_json(getattr(getattr(controller, "saved", None), "goal", {}))
+            if resuming
+            else goals.Goal(text)
+        )
         if goal is None:
             return {"ok": False, "text": "没有已保存的目标可以恢复：用 /goal 目标 设置一个新目标。"}
         if resuming and goal.rounds >= goals.ROUNDS:
-            return {"ok": False, "text": "已保存目标已用完轮数：检查结果后，用 /goal 目标 明确开始新一批。"}
+            return {
+                "ok": False,
+                "text": "已保存目标已用完轮数：检查结果后，用 /goal 目标 明确开始新一批。",
+            }
         await self._refresh_fusion_settings(conv)
         controller = conv.controller
         if isinstance(speed := self._speed_choice(conv), str):
@@ -2844,7 +3488,9 @@ class AppCore:
             return {"ok": False, "text": "目标未启动：会话保存失败，请先检查存储空间和权限。"}
         conv.goal = goal
         try:
-            accepted = controller.send_prompt(goal.next_message() if resuming else goals.opening(text))
+            accepted = controller.send_prompt(
+                goal.next_message() if resuming else goals.opening(text)
+            )
         except BaseException:
             conv.goal = None
             self._checkpoint_goal(conv, goals.Goal.from_json(previous))
@@ -2886,25 +3532,41 @@ class AppCore:
         turns = controller.transcript.turns
         turn = turns[-1] if turns else None
         if getattr(controller, "stop_hook_blocked", False):
-            self._stop_goal(conv, "目标先停下了：Stop Hook 未通过；模型回合已保留，但目标未标记完成。")
+            self._stop_goal(
+                conv, "目标先停下了：Stop Hook 未通过；模型回合已保留，但目标未标记完成。"
+            )
             return
-        fusion_outcome = getattr(turn, 'fusion_outcome', '')
-        if fusion_outcome in ('waiting_user', 'unverified'):
+        fusion_outcome = getattr(turn, "fusion_outcome", "")
+        if fusion_outcome in ("waiting_user", "unverified"):
             return  # Checkpoint recovery owns the next turn. An engine finish is not acceptance.
-        if turn is None or turn.status is not TurnStatus.DONE or fusion_outcome == 'cancelled':
-            why = "这一轮出错了。" if turn is not None and turn.status is TurnStatus.FAILED else "这一轮被停止了。"
+        if turn is None or turn.status is not TurnStatus.DONE or fusion_outcome == "cancelled":
+            why = (
+                "这一轮出错了。"
+                if turn is not None and turn.status is TurnStatus.FAILED
+                else "这一轮被停止了。"
+            )
             self._stop_goal(conv, "目标先停下了：" + why)
             return
         end = getattr(controller, "last_turn_end", None)
-        if conv.engine == OWN_ENGINE and (end is None or end.reason != "done" or getattr(controller, "_save_failed", False)):
+        if conv.engine == OWN_ENGINE and (
+            end is None or end.reason != "done" or getattr(controller, "_save_failed", False)
+        ):
             goal.rounds += 1
-            self._stop_goal(conv, "目标先停下了：这一轮未正常完成或未成功保存，未接受完成标记，也不会自动续跑。检查结果后可用 /goal resume 继续。")
+            self._stop_goal(
+                conv,
+                "目标先停下了：这一轮未正常完成或未成功保存，未接受完成标记，也不会自动续跑。检查结果后可用 /goal resume 继续。",
+            )
             return
         texts = [block.text for block in turn.blocks if block.kind == "text" and block.text]
         outcome = goals.step(goal, texts[-1] if texts else "", bool(turn.tools))
         if not outcome.prompt:
-            self._stop_goal(conv, outcome.notice, finished=goals.mark_of(texts[-1] if texts else "")[0] == "done")
+            self._stop_goal(
+                conv,
+                outcome.notice,
+                finished=goals.mark_of(texts[-1] if texts else "")[0] == "done",
+            )
         else:
+
             def send() -> None:
                 if conv.goal is not goal or conv.cid not in self._by_cid:
                     return
@@ -2914,17 +3576,23 @@ class AppCore:
                     self._schedule_flush()
                 else:
                     self._stop_goal(conv, "目标先停下了：下一轮没能发出（会话不能接收消息）。")
+
             fusion = getattr(controller, "_fusion", None)
             if fusion is not None and fusion.pending_settings() is not None:
+
                 async def refresh_then_send() -> None:
                     try:
                         await self._refresh_fusion_settings(conv)
                     except (asyncio.CancelledError, Exception):
-                        self._stop_goal(conv, "目标先停下了：Fusion 配置未能更新，下一轮没有发出；检查设置后可恢复目标。")
+                        self._stop_goal(
+                            conv,
+                            "目标先停下了：Fusion 配置未能更新，下一轮没有发出；检查设置后可恢复目标。",
+                        )
                         return
                     finally:
                         conv.switch_task = None
                     send()
+
                 conv.switch_task = self._spawn(refresh_then_send(), quiet=True)
             else:
                 send()
@@ -2952,8 +3620,13 @@ class AppCore:
         row = self._row_of(conv)
 
         def unnamed() -> bool:
-            return (not self._shutting_down and self._by_cid.get(conv.cid) is conv and conv.controller is controller
-                    and row not in self.settings.session_titles and session_title.is_default(self._title_of(conv)))
+            return (
+                not self._shutting_down
+                and self._by_cid.get(conv.cid) is conv
+                and conv.controller is controller
+                and row not in self.settings.session_titles
+                and session_title.is_default(self._title_of(conv))
+            )
 
         if unnamed() and question.strip() and not controller.fusion_title_attempted:
             controller.prepare_fusion_title(question, unnamed)
@@ -2963,14 +3636,17 @@ class AppCore:
             if conv.engine == OWN_ENGINE and conv.controller.saved.title == conv.draft_title:
                 conv.controller.saved.title = ""
             conv.draft_title = ""
-            self._schedule_sidebar(conv.project)  # its row leaves again with the title it only borrowed
+            self._schedule_sidebar(
+                conv.project
+            )  # its row leaves again with the title it only borrowed
 
     def _needs_first_title(self, conv: Conversation) -> bool:
         # Factory's title is provided by the native conversation, never by another account.
         return not conv.in_history and conv.engine in (OWN_ENGINE, "devin") and not conv.draft_title
 
-    async def _prepare_first_title(self, conv: Conversation, text: str,
-                                   *, current: Callable[[], bool] = lambda: True) -> None:
+    async def _prepare_first_title(
+        self, conv: Conversation, text: str, *, current: Callable[[], bool] = lambda: True
+    ) -> None:
         if not self._needs_first_title(conv):
             return
         from desktop.core.fusion.title import generate, source
@@ -2981,9 +3657,16 @@ class AppCore:
         account = source(controller, model) if own else self.devin.cached_account().get("email")
 
         def allowed() -> bool:
-            return (not self._shutting_down and current() and self._by_cid.get(conv.cid) is conv
-                    and conv.controller is controller and controller.state is SessionState.READY and controller.model == model
-                    and (source(controller, model) if own else self.devin.cached_account().get("email")) == account)
+            return (
+                not self._shutting_down
+                and current()
+                and self._by_cid.get(conv.cid) is conv
+                and conv.controller is controller
+                and controller.state is SessionState.READY
+                and controller.model == model
+                and (source(controller, model) if own else self.devin.cached_account().get("email"))
+                == account
+            )
 
         question = text if text.strip() else "（仅发送附件）"
         prompt = session_title.FIRST_SYSTEM + "\n\n" + session_title.prompt(question, first=True)
@@ -2996,9 +3679,17 @@ class AppCore:
                 reason = ""
                 try:
                     if own:
-                        title = await generate(controller, question, model, account, allowed, draft=True) if account is not None else None
+                        title = (
+                            await generate(
+                                controller, question, model, account, allowed, draft=True
+                            )
+                            if account is not None
+                            else None
+                        )
                     else:
-                        answer = await devin_side.ask(self.devin, conv.project, prompt, timeout=session_title.FIRST_TIMEOUT)
+                        answer = await devin_side.ask(
+                            self.devin, conv.project, prompt, timeout=session_title.FIRST_TIMEOUT
+                        )
                         title = session_title.clean(answer, first=True)
                 except ChatGPTError as error:
                     title = None
@@ -3013,7 +3704,9 @@ class AppCore:
                     self._emit_sidebar()  # The named draft is a sidebar row at once, not after the reply.
                     return
                 if attempt == session_title.FIRST_MAX_ATTEMPTS:
-                    raise AppError(f"自动命名尝试 {attempt} 次后仍未成功，首条消息没有发出。{reason}")
+                    raise AppError(
+                        f"自动命名尝试 {attempt} 次后仍未成功，首条消息没有发出。{reason}"
+                    )
                 await asyncio.sleep(0.2)
             raise AppError("会话已变化，首条消息没有发出。")
         finally:
@@ -3046,9 +3739,13 @@ class AppCore:
         controller = conv.controller
         carried = self._carried_attachments(conv)
         fusion = getattr(controller, "_fusion", None)
-        changing = conv.pending_model is not None or (fusion is not None and fusion.pending_settings() is not None)
+        changing = conv.pending_model is not None or (
+            fusion is not None and fusion.pending_settings() is not None
+        )
         # A queued/new turn belongs to the destination model; steering still belongs to the running source.
-        if not changing or (controller.state is SessionState.RUNNING and params.get("how") == "steer"):
+        if not changing or (
+            controller.state is SessionState.RUNNING and params.get("how") == "steer"
+        ):
             problem = controller.attachment_problem(carried + tuple(attachments))
             if problem:
                 raise AppError(problem)
@@ -3061,7 +3758,13 @@ class AppCore:
         if held.over and not confirmed:
             return {
                 "ok": False,
-                "over": {"count": held.count, "total": held.total, "files": held.files, "bytes": held.bytes, "text": held.describe()},
+                "over": {
+                    "count": held.count,
+                    "total": held.total,
+                    "files": held.files,
+                    "bytes": held.bytes,
+                    "text": held.describe(),
+                },
             }
         draft = str(params.get("text", ""))
         text = draft.strip()
@@ -3070,8 +3773,14 @@ class AppCore:
             raise AppError("发送方式不合法。")
         state = controller.state
         plan = getattr(getattr(controller, "saved", None), "plan", {})
-        if isinstance(plan, dict) and plan.get("status") == "pending" and getattr(controller, "mode", "") != "spec":
-            raise AppError("计划仍待确认；请切回 Plan 并明确执行或修改，切换模式和普通回复不会批准计划。")
+        if (
+            isinstance(plan, dict)
+            and plan.get("status") == "pending"
+            and getattr(controller, "mode", "") != "spec"
+        ):
+            raise AppError(
+                "计划仍待确认；请切回 Plan 并明确执行或修改，切换模式和普通回复不会批准计划。"
+            )
 
         def taken() -> None:
             conv.drafts = [a for a in conv.drafts if a.id not in wanted]
@@ -3086,15 +3795,25 @@ class AppCore:
                 self._schedule_flush()
                 return {"ok": True, "steered": True}
             if outcome is not None and outcome.over:
-                state = controller.state  # the turn ended while it was on its way: an ordinary message now
+                state = (
+                    controller.state
+                )  # the turn ended while it was on its way: an ordinary message now
             else:
-                self.say(f"没能引导本轮：{outcome.message if outcome else '这个会话不支持'}。已改为排队，本轮结束后发出。")
-        if state is SessionState.OPENING or state is SessionState.RUNNING or (conv.queue and state is SessionState.READY):
+                self.say(
+                    f"没能引导本轮：{outcome.message if outcome else '这个会话不支持'}。已改为排队，本轮结束后发出。"
+                )
+        if (
+            state is SessionState.OPENING
+            or state is SessionState.RUNNING
+            or (conv.queue and state is SessionState.READY)
+        ):
             # Typed while the session connects, or a turn runs (or ahead of messages that are still waiting): kept,
             # shown, and sent by itself in its turn, one message at a time.
             if not text and not attachments:
                 raise AppError("现在不能发送：没有内容。")
-            conv.queue.append(QueuedMessage(f"q{next(self._queue_ids)}", text, tuple(attachments), raw_text=draft))
+            conv.queue.append(
+                QueuedMessage(f"q{next(self._queue_ids)}", text, tuple(attachments), raw_text=draft)
+            )
             taken()
             conv.dirty = True
             self._schedule_flush()
@@ -3130,22 +3849,30 @@ class AppCore:
             self._schedule_flush()
         return {"ok": True, "prepared": True}
 
-    async def _send_ready(self, conv: Conversation, text: str, attachments: Sequence[Attachment], wanted: set[str]) -> None:
+    async def _send_ready(
+        self, conv: Conversation, text: str, attachments: Sequence[Attachment], wanted: set[str]
+    ) -> None:
         if conv.pending_model is not None:
             await self._apply_pending_model(conv)
         await self._refresh_fusion_settings(conv)
         controller = conv.controller
         if isinstance(speed := self._speed_choice(conv), str):
             await self._check_saved_speed(speed)
-        problem = controller.attachment_problem(self._carried_attachments(conv) + tuple(attachments))
+        problem = controller.attachment_problem(
+            self._carried_attachments(conv) + tuple(attachments)
+        )
         if problem:
             raise AppError(problem)
         if controller.state is not SessionState.READY:
             raise AppError("现在不能发送：会话没有就绪。")
-        await self._prepare_first_title(conv, conv.preparing.text if conv.preparing is not None else text)
+        await self._prepare_first_title(
+            conv, conv.preparing.text if conv.preparing is not None else text
+        )
         pending = conv.pending_model
         if pending is not None:
-            self._set_pending_model(conv, None)  # Persist before accepting the message; a disk failure must not invite replay.
+            self._set_pending_model(
+                conv, None
+            )  # Persist before accepting the message; a disk failure must not invite replay.
         try:
             accepted = controller.send_prompt(text, attachments)
         except BaseException:
@@ -3158,48 +3885,79 @@ class AppCore:
             if pending is not None:
                 self._set_pending_model(conv, pending)
             raise AppError("现在不能发送：会话没有就绪。")
-        if getattr(controller, 'fusion_resume_waiting', False):
+        if getattr(controller, "fusion_resume_waiting", False):
             return  # The local choice/authorization card is not a model turn or an inflight message.
         self._start_title(conv, text)
         conv.drafts = [a for a in conv.drafts if a.id not in wanted]
-        if attachments or not conv.in_history or conv.engine == "devin" or getattr(controller, "_fusion", None) is not None:
+        if (
+            attachments
+            or not conv.in_history
+            or conv.engine == "devin"
+            or getattr(controller, "_fusion", None) is not None
+        ):
             conv.inflight = (controller.transcript.turns[-1], text, tuple(attachments))
 
     async def _m_session_approvePlan(self, params: dict[str, Any]) -> dict[str, Any]:
         conv = self._conversation(params["id"])
         plan_id = params.get("planId")
         approve = getattr(conv.controller, "approve_plan", None)
-        if conv.switching or conv.queue or conv.drafts or not isinstance(plan_id, str) or approve is None:
+        if (
+            conv.switching
+            or conv.queue
+            or conv.drafts
+            or not isinstance(plan_id, str)
+            or approve is None
+        ):
             return {"ok": False}
         return {"ok": bool(approve(plan_id))}
 
     async def _m_fusion_transferExpert(self, params: dict[str, Any]) -> dict[str, Any]:
         from desktop.core.fusion.registry import FusionError
+
         conv = self._conversation(params["id"])
         fusion = getattr(conv.controller, "_fusion", None)
         agent_id, model, role = params.get("agentId"), params.get("model"), params.get("role")
-        if (fusion is None or conv.switching or conv.queue or conv.controller.state is not SessionState.READY
-                or not all(isinstance(item, str) for item in (agent_id, model, role))):
+        if (
+            fusion is None
+            or conv.switching
+            or conv.queue
+            or conv.controller.state is not SessionState.READY
+            or not all(isinstance(item, str) for item in (agent_id, model, role))
+        ):
             raise AppError("会话未就绪，暂时不能转交专家。")
         await self._check_saved_speed(model)
         try:
             replacement = await fusion.transfer(agent_id, model, role)
         except FusionError as error:
-            raise AppError("无法转交：请确认原专家存档完整、新模型可用且已在本会话的授权池中。") from error
+            raise AppError(
+                "无法转交：请确认原专家存档完整、新模型可用且已在本会话的授权池中。"
+            ) from error
         return {"ok": True, "agentId": replacement}
 
     async def _m_fusion_changeMain(self, params: dict[str, Any]) -> dict[str, Any]:
         from desktop.core.fusion.registry import FusionError
+
         conv = self._conversation(params["id"])
         fusion, model = getattr(conv.controller, "_fusion", None), params.get("model")
-        if (fusion is None or conv.switching or conv.switch_task is not None or conv.queue
-                or conv.controller.state is not SessionState.READY or not isinstance(model, str)):
+        if (
+            fusion is None
+            or conv.switching
+            or conv.switch_task is not None
+            or conv.queue
+            or conv.controller.state is not SessionState.READY
+            or not isinstance(model, str)
+        ):
             raise AppError("会话未就绪，暂时不能更换 Fusion 主模型。")
         if split_speed_model(model):
             await self._verified_session_target(model)
         chosen = self.catalog.find(model)
         target = self.catalog.target(model)
-        if not chosen or chosen.get("disabled") or model.startswith(SPEED_PREFIX) or target.engine not in ("chatgpt", "devin"):
+        if (
+            not chosen
+            or chosen.get("disabled")
+            or model.startswith(SPEED_PREFIX)
+            or target.engine not in ("chatgpt", "devin")
+        ):
             raise AppError("主模型当前不可用；未自动更换其他模型。")
         settings, changed = settings_for_model(self.catalog, self._page_settings(conv), model)
         reasoning = settings.get("reasoning", "") if "reasoning" in changed else None
@@ -3207,6 +3965,7 @@ class AppCore:
         conv.switching = True
         try:
             from desktop.core.fusion.runtime import native_model
+
             if conv.controller.model != native_model(model):
                 await self._compact_model_switch(conv, model)
             changed_main = fusion.change_main(model, reasoning)
@@ -3223,9 +3982,16 @@ class AppCore:
 
     async def _m_fusion_authorizeModel(self, params: dict[str, Any]) -> dict[str, Any]:
         from desktop.core.fusion.registry import FusionError
+
         conv = self._conversation(params["id"])
         fusion, model = getattr(conv.controller, "_fusion", None), params.get("model")
-        if fusion is None or conv.switching or conv.queue or conv.controller.state is not SessionState.READY or not isinstance(model, str):
+        if (
+            fusion is None
+            or conv.switching
+            or conv.queue
+            or conv.controller.state is not SessionState.READY
+            or not isinstance(model, str)
+        ):
             raise AppError("会话未就绪，暂时不能授权模型。")
         await self._check_saved_speed(model)
         try:
@@ -3235,26 +4001,40 @@ class AppCore:
 
     async def _m_fusion_updateBudget(self, params: dict[str, Any]) -> dict[str, Any]:
         from desktop.core.fusion.registry import FusionError
+
         conv = self._conversation(params["id"])
         fusion = getattr(conv.controller, "_fusion", None)
         unknown = params.get("acceptUnknown", False)
-        if (fusion is None or conv.switching or conv.queue or conv.controller.state is not SessionState.READY
-                or not isinstance(unknown, bool)):
+        if (
+            fusion is None
+            or conv.switching
+            or conv.queue
+            or conv.controller.state is not SessionState.READY
+            or not isinstance(unknown, bool)
+        ):
             raise AppError("会话未就绪，暂时不能调整 Fusion 预算。")
         if conv.naming or conv.controller.fusion_title_running:
             raise AppError("正在记录会话标题的用量，请稍后再调整预算。")
         try:
-            fusion.update_budget(params.get("maxCalls"), params.get("maxTokens"), accept_unknown=unknown)
+            fusion.update_budget(
+                params.get("maxCalls"), params.get("maxTokens"), accept_unknown=unknown
+            )
         except FusionError as error:
             raise AppError("预算不能低于原上限或已知用量；存在未知用量时须明确确认。") from error
         return {"ok": True}
 
     async def _m_fusion_resumeExpert(self, params: dict[str, Any]) -> dict[str, Any]:
         from desktop.core.fusion.registry import FusionError
+
         conv = self._conversation(params["id"])
         fusion, agent_id = getattr(conv.controller, "_fusion", None), params.get("agentId")
-        if (fusion is None or conv.switching or conv.queue or conv.controller.state is not SessionState.READY
-                or not isinstance(agent_id, str)):
+        if (
+            fusion is None
+            or conv.switching
+            or conv.queue
+            or conv.controller.state is not SessionState.READY
+            or not isinstance(agent_id, str)
+        ):
             return {"ok": False}
         try:
             await fusion._archive(fusion.archive_source(agent_id))
@@ -3272,20 +4052,28 @@ class AppCore:
             state = conv.controller.state
             if state in (SessionState.READY, SessionState.RUNNING):
                 return True
-            if state is not SessionState.OPENING or loop.time() > end or conv.cid not in self._by_cid:
+            if (
+                state is not SessionState.OPENING
+                or loop.time() > end
+                or conv.cid not in self._by_cid
+            ):
                 return False
             await asyncio.sleep(0.05)
 
     def _agents_json(self, conv: Conversation) -> list[dict[str, Any]]:
         """The sub-agents the conversation's thread has started (an engine that has them), oldest first."""
         if isinstance(conv.controller, BrowseSession) and conv.disk:
-            if 'agents' in conv.cached_meta:
-                return conv.cached_meta['agents']
-            return [self._archived_agent(raw) for raw in conv.disk.page.meta.get('experts', ())]
+            if "agents" in conv.cached_meta:
+                return conv.cached_meta["agents"]
+            return [self._archived_agent(raw) for raw in conv.disk.page.meta.get("experts", ())]
         agents = getattr(conv.controller, "agents", None) or {}
         out = []
         for agent in agents.values():
-            model = self.catalog.find(self.catalog.page_id(conv.engine, agent.agent_model)) if agent.agent_model else None
+            model = (
+                self.catalog.find(self.catalog.page_id(conv.engine, agent.agent_model))
+                if agent.agent_model
+                else None
+            )
             child = getattr(agent, "controller", None)
             record = getattr(agent, "record", None)
             tokens = child.usage if child is not None and child.is_open else None
@@ -3305,7 +4093,9 @@ class AppCore:
                     "fusionModel": getattr(record, "model", None),
                     "fusionRole": getattr(record, "role", None),
                     "fusionIdentity": getattr(record, "identity", None) or None,
-                    "unstartedTransfer": bool(record and record.transferred_from and not record.started_at),
+                    "unstartedTransfer": bool(
+                        record and record.transferred_from and not record.started_at
+                    ),
                     "startedAt": int(agent.started_at_s * 1000),
                     "finishedAt": int(agent.finished_at_s * 1000) if agent.finished_at_s else None,
                 }
@@ -3314,38 +4104,56 @@ class AppCore:
 
     @staticmethod
     def _archived_agent(raw):
-        state = raw.get('status', 'idle')
-        return {'id': raw['id'], 'name': raw.get('displayName') or raw.get('scope') or raw['id'],
-                'role': '轻量专家' if raw['role'] == 'light' else '工作专家', 'model': raw['model'],
-                'task': raw.get('task', ''), 'effort': '', 'fusionModel': raw['model'], 'fusionRole': raw['role'],
-                'fusionState': state, 'status': {'done': 'done', 'failed': 'failed', 'idle': 'pending'}.get(state, 'stopped'),
-                'startedAt': int((raw.get('startedAt') or 0) * 1000), 'tokens': None}
+        state = raw.get("status", "idle")
+        return {
+            "id": raw["id"],
+            "name": raw.get("displayName") or raw.get("scope") or raw["id"],
+            "role": "轻量专家" if raw["role"] == "light" else "工作专家",
+            "model": raw["model"],
+            "task": raw.get("task", ""),
+            "effort": "",
+            "fusionModel": raw["model"],
+            "fusionRole": raw["role"],
+            "fusionState": state,
+            "status": {"done": "done", "failed": "failed", "idle": "pending"}.get(state, "stopped"),
+            "startedAt": int((raw.get("startedAt") or 0) * 1000),
+            "tokens": None,
+        }
 
     def _archived_binding(self, conv, agent_id):
         if isinstance(conv.controller, BrowseSession) and conv.disk is not None:
             meta = conv.disk.page.meta
-            raw = next((r for r in meta.get('experts', ()) if r['id'] == agent_id), None)
-            owner = meta.get('owner')
+            raw = next((r for r in meta.get("experts", ()) if r["id"] == agent_id), None)
+            owner = meta.get("owner")
         else:
-            fusion = getattr(conv.controller, '_fusion', None) or getattr(conv.controller, '_paused_fusion', None)
+            fusion = getattr(conv.controller, "_fusion", None) or getattr(
+                conv.controller, "_paused_fusion", None
+            )
             agent = fusion.agents.get(agent_id) if fusion else None
             raw = agent.record.to_json() if agent and agent.controller is None else None
             owner = fusion.owner if fusion else None
-        if not raw or raw.get('transferredFrom') and not raw.get('startedAt'):
+        if not raw or raw.get("transferredFrom") and not raw.get("startedAt"):
             return None
-        return raw.get('session') or agent_id, (owner, agent_id if raw.get('session') else '', raw.get('generation', 0))
+        return raw.get("session") or agent_id, (
+            owner,
+            agent_id if raw.get("session") else "",
+            raw.get("generation", 0),
+        )
 
     def _flush_agent(self, conv: Conversation) -> None:
         """The run of the sub-agent on show in the side panel, like ``_flush`` does for the conversation."""
         agent_id = conv.watching
         if agent_id is None or conv.agent_read is not None:
             return
-        if conv.agent_disk is not None and self._archived_binding(conv, agent_id) != conv.agent_binding:
+        if (
+            conv.agent_disk is not None
+            and self._archived_binding(conv, agent_id) != conv.agent_binding
+        ):
             conv.agent_disk = conv.agent_binding = None
             conv.agent_window.reset()
         if conv.agent_disk is not None:
             if payload := conv.agent_disk.sync(conv.agent_window):
-                self.emit('agentTurns', {'id': conv.cid, 'agentId': agent_id, **payload})
+                self.emit("agentTurns", {"id": conv.cid, "agentId": agent_id, **payload})
             return
         agent = (getattr(conv.controller, "agents", None) or {}).get(agent_id)
         if agent is None:
@@ -3367,7 +4175,15 @@ class AppCore:
             conv.agent_sent_ids = ids
             for turn in changed:
                 conv.agent_sent_versions[turn.id] = turn.version
-            self.emit("agentTurns", {"id": conv.cid, "agentId": agent_id, "turns": [turn_json(t, self._thumb) for t in changed], "all": replace})
+            self.emit(
+                "agentTurns",
+                {
+                    "id": conv.cid,
+                    "agentId": agent_id,
+                    "turns": [turn_json(t, self._thumb) for t in changed],
+                    "all": replace,
+                },
+            )
 
     async def _m_agents_watch(self, params: dict[str, Any]) -> dict[str, Any]:
         conv = self._conversation(params["id"])
@@ -3382,33 +4198,46 @@ class AppCore:
                 ticket = conv.agent_read = object()
                 try:
                     page = await asyncio.to_thread(reader, sid) if reader else None
-                    if conv.agent_read is not ticket or self._by_cid.get(conv.cid) is not conv or self._archived_binding(conv, agent_id) != bound:
-                        return {'ok': False}
+                    if (
+                        conv.agent_read is not ticket
+                        or self._by_cid.get(conv.cid) is not conv
+                        or self._archived_binding(conv, agent_id) != bound
+                    ):
+                        return {"ok": False}
                     if page is None:
-                        return {'ok': False, 'needsPreparation': True}
+                        return {"ok": False, "needsPreparation": True}
                     conv.agent_disk = DiskView(page, reader)
                     conv.agent_binding = bound
                 finally:
                     if conv.agent_read is ticket:
                         conv.agent_read = None
                 self._flush_agent(conv)
-                return {'ok': True}
+                return {"ok": True}
             if isinstance(conv.controller, BrowseSession):
-                if any(agent['id'] == agent_id for agent in self._agents_json(conv)):
-                    return {'ok': True}  # an allocated, not yet started expert
-                raise AppError('这个子任务已经不在了。')
+                if any(agent["id"] == agent_id for agent in self._agents_json(conv)):
+                    return {"ok": True}  # an allocated, not yet started expert
+                raise AppError("这个子任务已经不在了。")
         if agent_id not in (getattr(conv.controller, "agents", None) or {}):
             raise AppError("这个子任务已经不在了。")
-        fusion = getattr(conv.controller, "_fusion", None) or getattr(conv.controller, "_paused_fusion", None)
+        fusion = getattr(conv.controller, "_fusion", None) or getattr(
+            conv.controller, "_paused_fusion", None
+        )
         if fusion is not None and not self._paged_turns:
             view = fusion.agents[agent_id]
-            if view.controller is None and not (view.record.transferred_from and not view.record.started_at):
+            if view.controller is None and not (
+                view.record.transferred_from and not view.record.started_at
+            ):
                 try:
                     await fusion._open(view, created=False)
                 except Exception as error:
-                    raise AppError("专家上下文无法恢复，原记录仍保留；不会自动创建新的专家。") from error
+                    raise AppError(
+                        "专家上下文无法恢复，原记录仍保留；不会自动创建新的专家。"
+                    ) from error
         conv.watching = agent_id
-        conv.agent_sent_ids, conv.agent_sent_versions = ["fresh"], {}  # legacy panel requires an initial replacement
+        conv.agent_sent_ids, conv.agent_sent_versions = (
+            ["fresh"],
+            {},
+        )  # legacy panel requires an initial replacement
         conv.agent_window.reset()
         self._flush_agent(conv)
         return {"ok": True}
@@ -3422,13 +4251,30 @@ class AppCore:
 
     def _queued_json(self, conv: Conversation) -> list[dict[str, Any]]:
         return [
-            {"id": m.id, "text": m.text, "attachments": [self._attachment_view(a) for a in m.attachments]} for m in conv.queue
+            {
+                "id": m.id,
+                "text": m.text,
+                "attachments": [self._attachment_view(a) for a in m.attachments],
+            }
+            for m in conv.queue
         ]
 
-    def _restore(self, conv: Conversation, items: Sequence[tuple[str, Sequence[Attachment]]], notice: str = "") -> None:
+    def _restore(
+        self,
+        conv: Conversation,
+        items: Sequence[tuple[str, Sequence[Attachment]]],
+        notice: str = "",
+    ) -> None:
         """Messages that did not go out are put back into the composer (words in order, attachments in front)."""
         text, conv.drafts = restored_draft(items, conv.drafts)
-        self.emit("restore", {"id": conv.cid, "text": text, "attachments": [self._attachment_view(a) for a in conv.drafts]})
+        self.emit(
+            "restore",
+            {
+                "id": conv.cid,
+                "text": text,
+                "attachments": [self._attachment_view(a) for a in conv.drafts],
+            },
+        )
         if notice:
             self.say(notice)
         conv.dirty = True
@@ -3451,24 +4297,35 @@ class AppCore:
         take = getattr(conv.controller, "take_unadopted", None)
         items = take() if take is not None else []
         if items:
-            self._restore(conv, items, "引导没有来得及生效（本轮已经结束或被停止），内容已放回输入框。")
+            self._restore(
+                conv, items, "引导没有来得及生效（本轮已经结束或被停止），内容已放回输入框。"
+            )
 
     def _pump(self, conv: Conversation) -> None:
         """Send the next queued message, if the session can take one now."""
         controller = conv.controller
-        if conv.switch_task is not None or conv.switching or not conv.queue or controller.state is not SessionState.READY or conv.cid not in self._by_cid:
+        if (
+            conv.switch_task is not None
+            or conv.switching
+            or not conv.queue
+            or controller.state is not SessionState.READY
+            or conv.cid not in self._by_cid
+        ):
             return
         if failed := self._failed_queue_turn(conv):
             self._settle_inflight(conv, failed=failed)
             return
-        if getattr(controller, 'fusion_resume_waiting', False):
+        if getattr(controller, "fusion_resume_waiting", False):
             return
         plan = getattr(getattr(controller, "saved", None), "plan", {})
         if isinstance(plan, dict) and plan.get("status") == "pending":
-            self._unqueue_all(conv, "计划等待确认：排队的消息没有发出，已放回输入框；请明确执行或修改计划。")
+            self._unqueue_all(
+                conv, "计划等待确认：排队的消息没有发出，已放回输入框；请明确执行或修改计划。"
+            )
             return
         fusion = getattr(controller, "_fusion", None)
         if fusion is not None and fusion.pending_settings() is not None:
+
             async def refresh_then_pump() -> None:
                 try:
                     await self._refresh_fusion_settings(conv)
@@ -3476,25 +4333,35 @@ class AppCore:
                     self._unqueue_all(conv, "Fusion 配置更新已停止，排队消息已放回输入框。")
                     return
                 except Exception as error:
-                    self._unqueue_all(conv, f"Fusion 配置更新失败，排队消息已放回输入框：{error_text(error)}")
+                    self._unqueue_all(
+                        conv, f"Fusion 配置更新失败，排队消息已放回输入框：{error_text(error)}"
+                    )
                     return
                 finally:
                     conv.switch_task = None
                 self._pump(conv)
+
             conv.switch_task = self._spawn(refresh_then_pump(), quiet=True)
             return
         head = conv.queue[0]
-        problem = controller.attachment_problem(self._carried_attachments(conv) + tuple(head.attachments))
+        problem = controller.attachment_problem(
+            self._carried_attachments(conv) + tuple(head.attachments)
+        )
         if problem:
             self._unqueue_all(conv, problem)
             return
         if self._needs_first_title(conv):
+
             def current() -> bool:
                 return bool(conv.queue) and conv.queue[0] is head
 
             async def name_then_pump() -> None:
                 try:
-                    await self._prepare_first_title(conv, head.raw_text if head.raw_text is not None else head.text, current=current)
+                    await self._prepare_first_title(
+                        conv,
+                        head.raw_text if head.raw_text is not None else head.text,
+                        current=current,
+                    )
                 except asyncio.CancelledError:
                     self._unqueue_all(conv, "命名已停止，消息已放回输入框。")
                     return
@@ -3520,9 +4387,14 @@ class AppCore:
             self._unqueue_all(conv, "会话没有就绪，排队消息已放回输入框。")
             return
         conv.queue.take(head)
-        if not getattr(controller, 'fusion_resume_waiting', False):
+        if not getattr(controller, "fusion_resume_waiting", False):
             self._start_title(conv, head.text)
-            if head.attachments or not conv.in_history or conv.engine == "devin" or fusion is not None:
+            if (
+                head.attachments
+                or not conv.in_history
+                or conv.engine == "devin"
+                or fusion is not None
+            ):
                 conv.inflight = (controller.transcript.turns[-1], head.text, head.attachments)
         conv.dirty = True
         self._schedule_flush()
@@ -3551,7 +4423,9 @@ class AppCore:
             self._notify_complete(conv, previous_goal)
         elif state is SessionState.DEAD and conv.queue:
             if conv.ran:
-                self._unqueue_all(conv, "连接断开了：排队的消息没有发出，已放回输入框，重新连接后可以再发。")
+                self._unqueue_all(
+                    conv, "连接断开了：排队的消息没有发出，已放回输入框，重新连接后可以再发。"
+                )
             else:
                 self._unqueue_all(conv, "没有连上：消息已放回输入框，可以重试。")
             conv.ran = False
@@ -3636,8 +4510,12 @@ class AppCore:
                 self._schedule_flush()
                 return {"ok": True}
             conv.queue.restore(item, position=index)
-            self.say(f"没能引导本轮：{outcome.message if outcome else '这个会话不支持'}。这条还在排队，本轮结束后发出。")
-            if controller.state is SessionState.READY:  # (the turn ended meanwhile: nothing else would send it)
+            self.say(
+                f"没能引导本轮：{outcome.message if outcome else '这个会话不支持'}。这条还在排队，本轮结束后发出。"
+            )
+            if (
+                controller.state is SessionState.READY
+            ):  # (the turn ended meanwhile: nothing else would send it)
                 self._pump(conv)
             conv.dirty = True
             self._schedule_flush()
@@ -3655,7 +4533,9 @@ class AppCore:
         agent_id = params.get("agentId")
         if agent_id:  # a sub-agent's approval, shown in the side panel
             answer = getattr(conv.controller, "answer_agent_permission", None)
-            return {"ok": bool(answer and answer(str(agent_id), params["promptId"], params["value"]))}
+            return {
+                "ok": bool(answer and answer(str(agent_id), params["promptId"], params["value"]))
+            }
         return {"ok": conv.controller.answer_permission(params["promptId"], params["value"])}
 
     async def _m_session_answerQuestion(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -3663,7 +4543,11 @@ class AppCore:
         agent_id = params.get("agentId")
         if agent_id:
             answer = getattr(conv.controller, "answer_agent_question", None)
-            return {"ok": bool(answer and answer(str(agent_id), params["promptId"], params.get("answers")))}
+            return {
+                "ok": bool(
+                    answer and answer(str(agent_id), params["promptId"], params.get("answers"))
+                )
+            }
         return {"ok": conv.controller.answer_question(params["promptId"], params.get("answers"))}
 
     # ------------------------------------------------------------------ attachments
@@ -3677,12 +4561,16 @@ class AppCore:
         handoff = getattr(conv.controller, "handoff", None)
         return tuple(handoff.attachments) if handoff is not None and not handoff.empty else ()
 
-    async def _admit(self, conv: Conversation, loaded: Sequence[Attachment | Rejection]) -> dict[str, Any]:
+    async def _admit(
+        self, conv: Conversation, loaded: Sequence[Attachment | Rejection]
+    ) -> dict[str, Any]:
         candidates = [item for item in loaded if not isinstance(item, Rejection)]
         rejected = [item for item in loaded if isinstance(item, Rejection)]
         # the next message also carries what was picked at the engine change: it counts with the box
         carried = self._carried_attachments(conv)
-        accepted, over = admit([*carried, *conv.drafts], candidates)  # only the safety ceiling refuses
+        accepted, over = admit(
+            [*carried, *conv.drafts], candidates
+        )  # only the safety ceiling refuses
         rejected += over
         added = [self._own_draft(item) for item in accepted]
         conv.drafts.extend(added)
@@ -3703,7 +4591,9 @@ class AppCore:
             except ValueError:
                 loaded.append(Rejection(str(item.get("name", "?")), "数据已损坏。"))
                 continue
-            loaded.append(await asyncio.to_thread(load_bytes, str(item.get("name") or "粘贴的文件"), data))
+            loaded.append(
+                await asyncio.to_thread(load_bytes, str(item.get("name") or "粘贴的文件"), data)
+            )
         return await self._admit(conv, loaded)
 
     async def _m_attachments_pick(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -3718,11 +4608,21 @@ class AppCore:
 
     async def _m_attachments_full(self, params: dict[str, Any]) -> dict[str, Any]:
         wanted = params["attachmentId"]
-        for conv in ([self._by_cid[params["id"]]] if params.get("id") in self._by_cid else []) or self.order:
-            found = next((a for a in conv.drafts if a.id == wanted), None) or conv.controller.transcript.attachment(wanted)
+        for conv in (
+            [self._by_cid[params["id"]]] if params.get("id") in self._by_cid else []
+        ) or self.order:
+            found = next(
+                (a for a in conv.drafts if a.id == wanted), None
+            ) or conv.controller.transcript.attachment(wanted)
             if found is None:
-                found = next((disk.page.attachments[wanted] for disk in (conv.disk, conv.agent_disk)
-                              if disk and wanted in disk.page.attachments), None)
+                found = next(
+                    (
+                        disk.page.attachments[wanted]
+                        for disk in (conv.disk, conv.agent_disk)
+                        if disk and wanted in disk.page.attachments
+                    ),
+                    None,
+                )
             if found is not None:
                 return {"url": self.platform.full_picture(found)}
         return {"url": None}
@@ -3751,7 +4651,11 @@ class AppCore:
         if kind is not None:
             try:
                 size = await asyncio.to_thread(filetools.preview_size, path, kind)
-                pages = [{"w": w, "h": h} for w, h in self.platform.pdf_pages(str(path))] if kind == "pdf" else []
+                pages = (
+                    [{"w": w, "h": h} for w, h in self.platform.pdf_pages(str(path))]
+                    if kind == "pdf"
+                    else []
+                )
             except filetools.FileProblem as problem:
                 raise AppError(str(problem)) from problem
             return {
@@ -3799,7 +4703,15 @@ class AppCore:
         page, width = params.get("page", 0), params.get("width", 900)
         if kind is None or kind == "video":
             raise AppError("这个文件不能在侧栏里画出来。")
-        if not (isinstance(page, int) and not isinstance(page, bool) and isinstance(width, int) and not isinstance(width, bool)) or page < 0:
+        if (
+            not (
+                isinstance(page, int)
+                and not isinstance(page, bool)
+                and isinstance(width, int)
+                and not isinstance(width, bool)
+            )
+            or page < 0
+        ):
             raise AppError("页码或宽度不合法。")
         try:
             if kind == "pdf":
@@ -3831,7 +4743,10 @@ class AppCore:
                 raise AppError("这个会话已经关闭。")
             try:
                 image = await asyncio.to_thread(
-                    filetools.inline_image, params.get("path"), conv.project, gif_poster=gif_poster_png
+                    filetools.inline_image,
+                    params.get("path"),
+                    conv.project,
+                    gif_poster=gif_poster_png,
                 )
             except filetools.FileProblem as problem:
                 raise AppError(str(problem)) from problem
@@ -3936,15 +4851,23 @@ class AppCore:
         if action not in ("play", "pause", "seek", "volume", "close"):
             raise AppError("视频操作不合法。")
         if self._video_preview != lease:
-            return None  # An old panel's cleanup or delayed control must not affect its replacement.
+            return (
+                None  # An old panel's cleanup or delayed control must not affect its replacement.
+            )
         if action == "close":
             self._close_video_preview()
             return None
-        if action == "seek" and (not _is_int(params.get("position")) or not 0 <= params["position"] < 2**53):
+        if action == "seek" and (
+            not _is_int(params.get("position")) or not 0 <= params["position"] < 2**53
+        ):
             raise AppError("视频播放位置不合法。")
         if action == "volume":
             volume = params.get("volume")
-            if type(volume) not in (int, float) or not 0 <= volume <= 1 or type(params.get("muted")) is not bool:
+            if (
+                type(volume) not in (int, float)
+                or not 0 <= volume <= 1
+                or type(params.get("muted")) is not bool
+            ):
                 raise AppError("视频音量不合法。")
         self.platform.video_control(action, params)
         return None
@@ -3965,7 +4888,11 @@ class AppCore:
             self.platform.open_path(target)
         elif filetools.is_runnable(path):
             self.platform.show_in_folder(target)
-            return {"ok": True, "shown": True, "message": f"「{path.name}」是程序或脚本，不会直接运行：已在文件夹中显示。想用别的程序打开，右键选「选择打开方式」。"}
+            return {
+                "ok": True,
+                "shown": True,
+                "message": f"「{path.name}」是程序或脚本，不会直接运行：已在文件夹中显示。想用别的程序打开，右键选「选择打开方式」。",
+            }
         else:
             self.platform.open_path(target)
         return {"ok": True}
@@ -3988,11 +4915,17 @@ class AppCore:
         conv = self._conversation(cid)
         if conv.switching or conv.switch_task is not None:
             raise AppError("模型正在压缩交接，稍后再修改设置。")
-        if field_name == "model" and value == "fusion" and conv.controller.state is SessionState.OPENING:
+        if (
+            field_name == "model"
+            and value == "fusion"
+            and conv.controller.state is SessionState.OPENING
+        ):
             raise AppError("会话就绪后才能切换 Fusion。")
         if conv.controller.state is SessionState.OPENING:
             # A paid choice is only shown after it has been checked against the live account.
-            if field_name != "model" or not (value.startswith(SPEED_PREFIX) or split_speed_model(value)):
+            if field_name != "model" or not (
+                value.startswith(SPEED_PREFIX) or split_speed_model(value)
+            ):
                 conv.requested[field_name] = value
                 conv.dirty = True
                 self._schedule_flush()
@@ -4000,7 +4933,9 @@ class AppCore:
                 return {"ok": False}
         if field_name == "model":
             carry_ids = params.get("attachments")
-            if carry_ids is not None and not (isinstance(carry_ids, list) and all(isinstance(i, str) for i in carry_ids)):
+            if carry_ids is not None and not (
+                isinstance(carry_ids, list) and all(isinstance(i, str) for i in carry_ids)
+            ):
                 raise AppError("这个设置的值不合法。")
             over_ok = params.get("overLimit")
             if over_ok is not None and not isinstance(over_ok, bool):
@@ -4008,9 +4943,13 @@ class AppCore:
             target = await self._verified_session_target(value)
             controller = conv.controller
             active_fusion = getattr(controller, "_fusion", None) is not None
-            if (target.engine == conv.engine == OWN_ENGINE and target.model == controller.model and not active_fusion
-                    and controller.state in (SessionState.READY, SessionState.RUNNING)
-                    and (target.speed is not None or getattr(controller, "speed", None) is not None)):
+            if (
+                target.engine == conv.engine == OWN_ENGINE
+                and target.model == controller.model
+                and not active_fusion
+                and controller.state in (SessionState.READY, SessionState.RUNNING)
+                and (target.speed is not None or getattr(controller, "speed", None) is not None)
+            ):
                 # Same native model: this is not a model switch and does not touch reasoning, context or history.
                 if conv.pending_model is not None:
                     self._set_pending_model(conv, None)
@@ -4025,12 +4964,21 @@ class AppCore:
             model = self.catalog.find(conv.pending_model["settings"]["model"]) or {}
             if conv.pending_model["model"] == "fusion" or value not in model.get("efforts", ()):
                 raise AppError("所选模型不支持这个推理档位。")
-            pending = {**conv.pending_model, "settings": {**conv.pending_model["settings"], "reasoning": value}}
+            pending = {
+                **conv.pending_model,
+                "settings": {**conv.pending_model["settings"], "reasoning": value},
+            }
             self._set_pending_model(conv, pending)
             return {"ok": True}
         ok = await self._update_live(conv, **{field_name: value})
         if ok and conv.pending_model is not None:
-            pending = {**conv.pending_model, "settings": {**conv.pending_model["settings"], field_name: self._page_settings(conv).get(field_name, value)}}
+            pending = {
+                **conv.pending_model,
+                "settings": {
+                    **conv.pending_model["settings"],
+                    field_name: self._page_settings(conv).get(field_name, value),
+                },
+            }
             self._set_pending_model(conv, pending)
         return {"ok": ok}
 
@@ -4069,13 +5017,21 @@ class AppCore:
         self._schedule_flush()
         return ok
 
-    def _set_pending_model(self, conv: Conversation, target: dict[str, Any] | None, *, row: str = "") -> None:
+    def _set_pending_model(
+        self, conv: Conversation, target: dict[str, Any] | None, *, row: str = ""
+    ) -> None:
         # This intent is not a disposable UI cache or an engine setting. Reopening never executes it on its own.
         row = row or self._row_of(conv)
         if row and conv.in_history:
             try:
-                saved = {key: value for key, value in target.items() if key != "speed"} if target is not None else None
-                self.history.save("pending-switch:" + row, {"project": conv.project, "turns": [], "target": saved})
+                saved = (
+                    {key: value for key, value in target.items() if key != "speed"}
+                    if target is not None
+                    else None
+                )
+                self.history.save(
+                    "pending-switch:" + row, {"project": conv.project, "turns": [], "target": saved}
+                )
             except OSError as error:
                 raise AppError("无法保存模型选择，消息没有发出；请检查存储后重试。") from error
         conv.pending_model = target
@@ -4083,12 +5039,21 @@ class AppCore:
         self._schedule_flush()
 
     def _select_model(
-        self, conv: Conversation, page_model: str, carry_ids: Sequence[str] | None, over_ok: bool,
+        self,
+        conv: Conversation,
+        page_model: str,
+        carry_ids: Sequence[str] | None,
+        over_ok: bool,
     ) -> dict[str, Any]:
         self._check_fusion_switch(conv)
         active_fusion = getattr(conv.controller, "_fusion", None) is not None
-        if (page_model == "fusion" and active_fusion or page_model != "fusion" and not active_fusion
-                and self._page_settings(conv).get("model") == page_model):
+        if (
+            page_model == "fusion"
+            and active_fusion
+            or page_model != "fusion"
+            and not active_fusion
+            and self._page_settings(conv).get("model") == page_model
+        ):
             self._set_pending_model(conv, None)
             return {"ok": True}
         policy = None
@@ -4108,17 +5073,29 @@ class AppCore:
         settings = self._open_settings(destination, self._page_settings(conv))
         if policy is not None:
             from desktop.core.fusion.reasoning import configured_effort
+
             try:
                 effort = configured_effort(policy.reasoning, policy.main, chosen.get("efforts", ()))
             except ValueError as error:
                 raise AppError("Fusion 主模型的推理档位不可用。") from error
             if effort is not None:
                 settings["reasoning"] = effort
-        speed = {"speed": page_model} if page_model.startswith(SPEED_PREFIX) and target.speed else {}
+        speed = (
+            {"speed": page_model} if page_model.startswith(SPEED_PREFIX) and target.speed else {}
+        )
         if speed:
             page_model = settings["model"] = self.catalog.page_id(target.engine, target.model)
-        self._set_pending_model(conv, {"model": page_model, "settings": settings, "attachments": list(carry_ids or ()),
-                                      "overLimit": over_ok, "policy": policy.to_json() if policy is not None else None, **speed})
+        self._set_pending_model(
+            conv,
+            {
+                "model": page_model,
+                "settings": settings,
+                "attachments": list(carry_ids or ()),
+                "overLimit": over_ok,
+                "policy": policy.to_json() if policy is not None else None,
+                **speed,
+            },
+        )
         return {"ok": True}
 
     async def _apply_pending_model(self, conv: Conversation) -> dict[str, Any]:
@@ -4132,12 +5109,21 @@ class AppCore:
         conv.dirty = True
         self._schedule_flush()
         try:
-            result = await self._choose_model(conv, pending.get("speed", pending["model"]), pending["attachments"], pending["overLimit"])
+            result = await self._choose_model(
+                conv,
+                pending.get("speed", pending["model"]),
+                pending["attachments"],
+                pending["overLimit"],
+            )
             if not result.get("ok"):
                 raise AppError("所选模型未能接收交接；消息和待切换选择保留，请重试。")
             # The pending target may have its own reasoning scale. Do not modify the source model at selection time.
-            if pending["model"] != "fusion" and pending["settings"].get("reasoning") != self._page_settings(conv).get("reasoning"):
-                if not await self._update_live(conv, reasoning=pending["settings"].get("reasoning", "")):
+            if pending["model"] != "fusion" and pending["settings"].get(
+                "reasoning"
+            ) != self._page_settings(conv).get("reasoning"):
+                if not await self._update_live(
+                    conv, reasoning=pending["settings"].get("reasoning", "")
+                ):
                     raise AppError("目标模型的推理设置未生效，消息没有发出。")
             return result
         except asyncio.CancelledError:
@@ -4146,7 +5132,10 @@ class AppCore:
             try:
                 if conv.in_history and self._row_of(conv) != old_row:
                     self._set_pending_model(conv, pending)
-                    self.history.save("pending-switch:" + old_row, {"project": conv.project, "turns": [], "target": None})
+                    self.history.save(
+                        "pending-switch:" + old_row,
+                        {"project": conv.project, "turns": [], "target": None},
+                    )
             except OSError as error:
                 raise AppError("无法保存模型切换，消息没有发出；请检查存储后重试。") from error
             finally:
@@ -4162,15 +5151,20 @@ class AppCore:
             return ""  # no prompt was delivered to the source, so there is nothing to summarize
         from desktop.core.provider.openai.errors import ChatGPTError
         from desktop.core.model_switch import compact_native, recall_for_switch
+
         old = conv.controller
         window = int((self.catalog.find(page_model) or {}).get("window") or 0)
         previous_task = conv.switch_task
         conv.switch_task = asyncio.current_task()
         try:
             compact = getattr(old, "compact_for_switch", None)
-            summary = await compact(window) if compact is not None else await compact_native(old, window)
+            summary = (
+                await compact(window) if compact is not None else await compact_native(old, window)
+            )
             if summary and getattr(old, "saved", None) is not None and old.saved.compaction:
-                memory = recall_for_switch(old.manager.memory, old.engine, old.project, old.transcript)
+                memory = recall_for_switch(
+                    old.manager.memory, old.engine, old.project, old.transcript
+                )
                 if memory:
                     record = dict(old.saved.compaction)
                     record["continuity"] = (record.get("continuity", "") + "\n\n" + memory).strip()
@@ -4190,7 +5184,11 @@ class AppCore:
             conv.switch_task = previous_task
 
     async def _choose_model(
-        self, conv: Conversation, page_model: str, carry_ids: Sequence[str] | None = None, over_ok: bool = False
+        self,
+        conv: Conversation,
+        page_model: str,
+        carry_ids: Sequence[str] | None = None,
+        over_ok: bool = False,
     ) -> dict[str, Any]:
         if page_model == "fusion":
             return await self._enable_fusion(conv, carry_ids, over_ok)
@@ -4205,7 +5203,9 @@ class AppCore:
         if getattr(conv.controller, "_fusion", None) is not None:
             self._check_fusion_switch(conv)
             if target.engine == "chatgpt":
-                settings, _ = settings_for_model(self.catalog, self._page_settings(conv), page_model)
+                settings, _ = settings_for_model(
+                    self.catalog, self._page_settings(conv), page_model
+                )
                 conv.switching = True
                 try:
                     if conv.controller.model != target.model:
@@ -4222,7 +5222,9 @@ class AppCore:
                     self._schedule_flush()
                 self.say("已退出 Fusion；历史和专家上下文保留，后续消息使用所选普通模型。")
                 return {"ok": True}
-        if target.engine != conv.engine or (target.engine in ("devin", "factory") and conv.controller.transcript.turns):
+        if target.engine != conv.engine or (
+            target.engine in ("devin", "factory") and conv.controller.transcript.turns
+        ):
             plan = getattr(getattr(conv.controller, "saved", None), "plan", {})
             if isinstance(plan, dict) and plan.get("status") == "pending":
                 raise AppError("计划仍待确认；请先执行或修改计划，再切换引擎。")
@@ -4256,25 +5258,45 @@ class AppCore:
     def _check_fusion_switch(self, conv: Conversation) -> None:
         controller = conv.controller
         plan = getattr(getattr(controller, "saved", None), "plan", {})
-        if (conv.switching or conv.queue or conv.goal is not None or controller.state is not SessionState.READY
-                or getattr(controller, "_turn", None) is not None or self._attention_prompts(conv)):
+        if (
+            conv.switching
+            or conv.queue
+            or conv.goal is not None
+            or controller.state is not SessionState.READY
+            or getattr(controller, "_turn", None) is not None
+            or self._attention_prompts(conv)
+        ):
             raise AppError("本轮还在运行或仍有排队消息、目标任务；请先结束，再切换模型或 Fusion。")
         if isinstance(plan, dict) and plan.get("status") == "pending":
             raise AppError("计划仍待确认；请先处理计划，再切换 Fusion。")
 
     def _retained_fusion(self, conv: Conversation) -> dict[str, Any] | None:
         controller = conv.controller
-        runtime = getattr(controller, "_fusion", None) or getattr(controller, "_paused_fusion", None)
+        runtime = getattr(controller, "_fusion", None) or getattr(
+            controller, "_paused_fusion", None
+        )
         if runtime is None:
             return (conv.history or {}).get("fusion")
         prefixes = tuple("agent:" + ident for ident in runtime.agents)
+
         def expert_series(values):
-            return {key: tokens.to_json() for key, tokens in values.items()
-                    if any(key == prefix or key.startswith(prefix + ":") for prefix in prefixes)}
-        return {"owner": runtime.owner, "registry": runtime.registry.to_json(),
-                "settings": controller.saved.origin.get("fusionSettings", runtime.settings_snapshot(runtime.registry.policy)),
-                "mainTokens": runtime.main_tokens + (controller.usage.total if controller.usage is not None else 0),
-                "seen": expert_series(conv.ledger.seen), "modelSeen": expert_series(conv.ledger.model_seen)}
+            return {
+                key: tokens.to_json()
+                for key, tokens in values.items()
+                if any(key == prefix or key.startswith(prefix + ":") for prefix in prefixes)
+            }
+
+        return {
+            "owner": runtime.owner,
+            "registry": runtime.registry.to_json(),
+            "settings": controller.saved.origin.get(
+                "fusionSettings", runtime.settings_snapshot(runtime.registry.policy)
+            ),
+            "mainTokens": runtime.main_tokens
+            + (controller.usage.total if controller.usage is not None else 0),
+            "seen": expert_series(conv.ledger.seen),
+            "modelSeen": expert_series(conv.ledger.model_seen),
+        }
 
     @staticmethod
     def _fusion_series(retained: Any, agents: Any) -> tuple[dict[str, Tokens], dict[str, Tokens]]:
@@ -4288,14 +5310,18 @@ class AppCore:
                 raise AppError("保留的专家用量记录损坏，原会话未改变。")
             for key, raw in values.items():
                 tokens = Tokens.of(raw)
-                if (tokens is None or not isinstance(key, str)
-                        or not any(key == prefix or key.startswith(prefix + ":") for prefix in prefixes)):
+                if (
+                    tokens is None
+                    or not isinstance(key, str)
+                    or not any(key == prefix or key.startswith(prefix + ":") for prefix in prefixes)
+                ):
                     raise AppError("保留的专家用量记录损坏，原会话未改变。")
                 series[key] = tokens
         return restored
 
     def _fusion_selection(self, conv: Conversation) -> tuple[Any, Any, Any]:
         from desktop.core.fusion.registry import FusionError, FusionRegistry
+
         retained = self._retained_fusion(conv)
         restored = ({}, {})
         try:
@@ -4308,12 +5334,16 @@ class AppCore:
             else:
                 policy = fusion_policy_of(self.settings)
         except FusionError as error:
-            raise AppError("Fusion 配置不可用；请检查设置或保留的专家配置，原会话未改变。") from error
+            raise AppError(
+                "Fusion 配置不可用；请检查设置或保留的专家配置，原会话未改变。"
+            ) from error
         return policy, retained, restored
 
     # ------------------------------------------------------------------ model profiles (public leaderboard)
 
-    async def _refresh_profiles(self, models: Sequence[str], *, added: Mapping[str, str] | None = None) -> None:
+    async def _refresh_profiles(
+        self, models: Sequence[str], *, added: Mapping[str, str] | None = None
+    ) -> None:
         from desktop.core.fusion import aa_catalog, profiles
 
         # Each startup or addition gets its own source; models in that batch share one download.
@@ -4325,21 +5355,29 @@ class AppCore:
             if model.startswith(API_PREFIX):
                 if native_ids is None:
                     lister = getattr(self.providers, "api_models", None)
-                    native_ids = {spec.id: spec.native for spec in lister()} if lister is not None else {}
+                    native_ids = (
+                        {spec.id: spec.native for spec in lister()} if lister is not None else {}
+                    )
                 model = native_ids.get(model, model)
             return fetch(model)
 
-        selected = list(dict.fromkeys(
-            self.catalog.page_id(OWN_ENGINE, speed[0]) if (speed := split_speed_model(model)) else model
-            for model in models if model.startswith(PREFIXES)
-        ))
+        selected = list(
+            dict.fromkeys(
+                self.catalog.page_id(OWN_ENGINE, speed[0])
+                if (speed := split_speed_model(model))
+                else model
+                for model in models
+                if model.startswith(PREFIXES)
+            )
+        )
         refresh = asyncio.to_thread(
             profiles.refresh, self.profile_root, selected, lookup, include_saved=added is None
         )
         if added is None:
             await asyncio.gather(
-            refresh, asyncio.to_thread(profiles.refresh_frontiercode, self.profile_root, selected)
-        )
+                refresh,
+                asyncio.to_thread(profiles.refresh_frontiercode, self.profile_root, selected),
+            )
         else:
             await refresh
 
@@ -4347,6 +5385,7 @@ class AppCore:
         """Adopt the global preset at a new-turn boundary, never in a running model/tool step."""
         from desktop.core.fusion.reasoning import configured_effort
         from desktop.core.fusion.runtime import native_model
+
         fusion = getattr(conv.controller, "_fusion", None)
         if fusion is None:
             return
@@ -4366,19 +5405,26 @@ class AppCore:
             if native_model(policy.main) != conv.controller.model:
                 await self._compact_model_switch(conv, policy.main)
             fusion.check_budget()  # A source summary may exhaust a legacy limit or make its usage uncertain.
-            fusion.apply_settings(prepared, effort if effort is not None else settings.get("reasoning", ""))
+            fusion.apply_settings(
+                prepared, effort if effort is not None else settings.get("reasoning", "")
+            )
             await conv.controller.release_inactive_acp()
         except ValueError as error:
-            raise AppError(f"Fusion 新配置未应用，消息没有发出；请检查模型和推理设置：{error}") from error
+            raise AppError(
+                f"Fusion 新配置未应用，消息没有发出；请检查模型和推理设置：{error}"
+            ) from error
         finally:
             conv.switching, conv.switch_task = False, previous_task
             conv.dirty = True
             self._feed_usage(conv)
             self._schedule_flush()
 
-    async def _enable_fusion(self, conv: Conversation, carry_ids: Sequence[str] | None, over_ok: bool) -> dict[str, Any]:
+    async def _enable_fusion(
+        self, conv: Conversation, carry_ids: Sequence[str] | None, over_ok: bool
+    ) -> dict[str, Any]:
         from desktop.core.fusion.registry import FusionError
         from desktop.core.fusion.runtime import native_model
+
         self._check_fusion_switch(conv)
         if getattr(conv.controller, "_fusion", None) is not None:
             return {"ok": True}
@@ -4398,19 +5444,35 @@ class AppCore:
             raise AppError("Fusion 主模型当前不可用；不会自动替换模型。")
         settings = self._open_settings(policy.main, self._page_settings(conv))
         if conv.engine != "chatgpt":
-            return await self._switch_engine(conv, policy.main, carry_ids, over_ok, fusion_policy=policy, fusion_retained=retained)
+            return await self._switch_engine(
+                conv,
+                policy.main,
+                carry_ids,
+                over_ok,
+                fusion_policy=policy,
+                fusion_retained=retained,
+            )
         conv.switching = True
         try:
             if conv.controller.model != model:
                 await self._compact_model_switch(conv, policy.main)
             if prepared is not None:
                 from desktop.core.fusion.reasoning import configured_effort
-                effort = configured_effort(policy.reasoning, policy.main, self.chatgpt.model_info(model).efforts)
-                paused.apply_settings(prepared, effort if effort is not None else settings.get("reasoning", ""))
+
+                effort = configured_effort(
+                    policy.reasoning, policy.main, self.chatgpt.model_info(model).efforts
+                )
+                paused.apply_settings(
+                    prepared, effort if effort is not None else settings.get("reasoning", "")
+                )
             else:
-                conv.controller.enable_fusion(policy, reasoning=settings.get("reasoning", ""), retained=retained)
+                conv.controller.enable_fusion(
+                    policy, reasoning=settings.get("reasoning", ""), retained=retained
+                )
         except FusionError as error:
-            raise AppError("无法启用 Fusion：模型档位或保留的专家配置不可用，原会话未改变。") from error
+            raise AppError(
+                "无法启用 Fusion：模型档位或保留的专家配置不可用，原会话未改变。"
+            ) from error
         finally:
             conv.switching = False
             self._feed_usage(conv)
@@ -4452,8 +5514,18 @@ class AppCore:
     @staticmethod
     def _carry_json(option: CarryOption) -> dict[str, Any]:
         item = option.attachment
-        size = len(attachment_text(item).encode("utf-8")) if option.mode == AS_TEXT else (item.size or len(item.data))
-        out: dict[str, Any] = {"id": item.id, "name": item.name, "kind": item.kind, "as": option.mode, "bytes": size}
+        size = (
+            len(attachment_text(item).encode("utf-8"))
+            if option.mode == AS_TEXT
+            else (item.size or len(item.data))
+        )
+        out: dict[str, Any] = {
+            "id": item.id,
+            "name": item.name,
+            "kind": item.kind,
+            "as": option.mode,
+            "bytes": size,
+        }
         if option.reason:
             out["reason"] = option.reason
         return out
@@ -4473,18 +5545,28 @@ class AppCore:
         return chosen
 
     def _switch_carry(
-        self, conv: Conversation, page_model: str, carry_ids: Sequence[str] | None, over_ok: bool,
+        self,
+        conv: Conversation,
+        page_model: str,
+        carry_ids: Sequence[str] | None,
+        over_ok: bool,
     ) -> list[Attachment] | dict[str, Any]:
-        options = carry_options(conv.controller.transcript.turns, images_problem=self._images_problem(page_model),
-                                scans_problem=self._scans_problem(page_model))
+        options = carry_options(
+            conv.controller.transcript.turns,
+            images_problem=self._images_problem(page_model),
+            scans_problem=self._scans_problem(page_model),
+        )
         in_box, in_box_bytes = len(conv.drafts), sum(item.size or 0 for item in conv.drafts)
         if options and carry_ids is None:
-            return {"ok": False, "choose": {
-                "attachments": [self._carry_json(option) for option in options],
-                "limits": {"files": SOFT_ATTACHMENTS, "bytes": SOFT_TOTAL_BYTES},
-                "hard": {"files": HARD_ATTACHMENTS, "bytes": HARD_TOTAL_BYTES},
-                "drafts": {"count": in_box, "bytes": in_box_bytes},
-            }}
+            return {
+                "ok": False,
+                "choose": {
+                    "attachments": [self._carry_json(option) for option in options],
+                    "limits": {"files": SOFT_ATTACHMENTS, "bytes": SOFT_TOTAL_BYTES},
+                    "hard": {"files": HARD_ATTACHMENTS, "bytes": HARD_TOTAL_BYTES},
+                    "drafts": {"count": in_box, "bytes": in_box_bytes},
+                },
+            }
         chosen = self._resolve_carry(options, carry_ids or ())
         held = carry_overage(chosen, other_count=in_box, other_bytes=in_box_bytes)
         if held.beyond_ceiling:
@@ -4506,7 +5588,11 @@ class AppCore:
         if isinstance(origin, dict):
             return origin.get("sessionArchive")
         native = getattr(controller, "session_id", None)
-        if getattr(controller, "engine", "") != "devin" or not isinstance(native, str) or not native:
+        if (
+            getattr(controller, "engine", "") != "devin"
+            or not isinstance(native, str)
+            or not native
+        ):
             return None
         from desktop.core.session.archive import resolve_local
 
@@ -4525,7 +5611,9 @@ class AppCore:
         if new.engine == "devin":
             from desktop.core.session.archive import SessionArchive
 
-            archive = SessionArchive.open(self.session_archive_root(), sid, meter=self.archive_meter())
+            archive = SessionArchive.open(
+                self.session_archive_root(), sid, meter=self.archive_meter()
+            )
             archive.enter("devin", "devin", new.session_id)
             new._archive, new._archive_sid = archive, sid
             return
@@ -4540,8 +5628,14 @@ class AppCore:
         new._archive_pending = False
 
     async def _switch_engine(
-        self, conv: Conversation, page_model: str, carry_ids: Sequence[str] | None = None, over_ok: bool = False,
-        *, fusion_policy: Any = None, fusion_retained: Any = None,
+        self,
+        conv: Conversation,
+        page_model: str,
+        carry_ids: Sequence[str] | None = None,
+        over_ok: bool = False,
+        *,
+        fusion_policy: Any = None,
+        fusion_retained: Any = None,
     ) -> dict[str, Any]:
         """Continue this conversation with the other engine: a new native session, the earlier text handed over.
 
@@ -4589,18 +5683,36 @@ class AppCore:
             conv.dirty = True
             self._schedule_flush()
         from desktop.core.model_switch import summary_handoff
+
         sent_as_files = any(not attachment_text(item).strip() for item in chosen)
         handoff = (
             summary_handoff(
-                summary, transcript, project=conv.project, memory=getattr(old.manager, "memory", None),
-                engine=self.catalog.target(page_model).engine, window=window, carry=chosen,
+                summary,
+                transcript,
+                project=conv.project,
+                memory=getattr(old.manager, "memory", None),
+                engine=self.catalog.target(page_model).engine,
+                window=window,
+                carry=chosen,
                 global_rules=customization.global_instructions(self.profile_root),
             )
-            if summary else build_handoff(prior_turns, window_tokens=window, carry=chosen)
-            if sent_as_files or conversation_messages(prior_turns, carry={item.id for item in chosen}) else None
+            if summary
+            else build_handoff(prior_turns, window_tokens=window, carry=chosen)
+            if sent_as_files
+            or conversation_messages(prior_turns, carry={item.id for item in chosen})
+            else None
         )
-        settings = self._open_settings(page_model, {**self._page_settings(conv),
-                                                   **({"autonomy": ""} if self.catalog.target(page_model).engine != conv.engine else {})})
+        settings = self._open_settings(
+            page_model,
+            {
+                **self._page_settings(conv),
+                **(
+                    {"autonomy": ""}
+                    if self.catalog.target(page_model).engine != conv.engine
+                    else {}
+                ),
+            },
+        )
         if fusion_policy is not None and settings.get("autonomy") in ("plan", "smart"):
             if settings["autonomy"] == "plan":
                 settings["mode"], settings["autonomy"] = "spec", "ask"
@@ -4615,16 +5727,30 @@ class AppCore:
         try:
             if fusion_policy is not None:
                 from desktop.core.fusion.runtime import native_model
-                controller = await self.chatgpt.open_new(conv.project, model=native_model(page_model),
-                                                         reasoning=settings.get("reasoning", ""), autonomy=settings.get("autonomy", "code"),
-                                                         mode=settings.get("mode", "auto"), transcript=draft, handoff=handoff)
-                controller.enable_fusion(fusion_policy, reasoning=settings.get("reasoning", ""), retained=fusion_retained)
+
+                controller = await self.chatgpt.open_new(
+                    conv.project,
+                    model=native_model(page_model),
+                    reasoning=settings.get("reasoning", ""),
+                    autonomy=settings.get("autonomy", "code"),
+                    mode=settings.get("mode", "auto"),
+                    transcript=draft,
+                    handoff=handoff,
+                )
+                controller.enable_fusion(
+                    fusion_policy, reasoning=settings.get("reasoning", ""), retained=fusion_retained
+                )
                 restored = self._fusion_series(fusion_retained, controller.agents)
                 switch.ledger.seen.update(restored[0])
                 switch.ledger.model_seen.update(restored[1])
             else:
                 controller = await self._open_controller(
-                    conv.project, page_model, settings, transcript=draft, handoff=handoff, replacing=True
+                    conv.project,
+                    page_model,
+                    settings,
+                    transcript=draft,
+                    handoff=handoff,
+                    replacing=True,
                 )
             switch.attach(controller)
             if controller.state is not SessionState.READY:
@@ -4634,18 +5760,39 @@ class AppCore:
                 self._adopt_archive(archive_sid, controller)
             if handoff is not None and not window and not summary:
                 window = await self._window_of(controller, page_model)
-                if window and getattr(controller, "handoff", None) is handoff and controller.state is SessionState.READY:
-                    handoff = controller.handoff = build_handoff(prior_turns, window_tokens=window, carry=chosen)
+                if (
+                    window
+                    and getattr(controller, "handoff", None) is handoff
+                    and controller.state is SessionState.READY
+                ):
+                    handoff = controller.handoff = build_handoff(
+                        prior_turns, window_tokens=window, carry=chosen
+                    )
             if handoff is not None and handoff.carried:
                 draft.add_switch(
-                    from_model=was.get("label", ""), from_engine="Fusion" if getattr(old, "_fusion", None) is not None else engine_label(old.engine, was),
-                    to_model=model["label"], to_engine="Fusion" if fusion_policy is not None else engine_label(controller.engine, model),
-                    carried=handoff.carried, total=handoff.total, size=handoff.size, truncated=handoff.truncated,
+                    from_model=was.get("label", ""),
+                    from_engine="Fusion"
+                    if getattr(old, "_fusion", None) is not None
+                    else engine_label(old.engine, was),
+                    to_model=model["label"],
+                    to_engine="Fusion"
+                    if fusion_policy is not None
+                    else engine_label(controller.engine, model),
+                    carried=handoff.carried,
+                    total=handoff.total,
+                    size=handoff.size,
+                    truncated=handoff.truncated,
                 )
             new_row = row_id(controller.engine, controller.session_id)
-            history = {"project": conv.project, "title": previous_title, "activeAt": old.active_at, "created": conv.created_at,
-                       "turns": [*prior_turns, *draft.turns],
-                       "ledger": switch.ledger.to_json(), "handoff": handoff}
+            history = {
+                "project": conv.project,
+                "title": previous_title,
+                "activeAt": old.active_at,
+                "created": conv.created_at,
+                "turns": [*prior_turns, *draft.turns],
+                "ledger": switch.ledger.to_json(),
+                "handoff": handoff,
+            }
             if retained is not None:
                 history["fusion"] = retained
             if conv.in_history:
@@ -4660,6 +5807,7 @@ class AppCore:
                 # A Devin ``enter`` writes the archive's timeline and current at once: last, after every other
                 # fallible write, so a failed checkpoint never leaves the archive switched to a lost segment.
                 self._adopt_archive(archive_sid, controller)
+
             def publish(candidate: Any) -> None:
                 """Change the tab binding only after all candidate checkpoints have succeeded."""
 
@@ -4695,7 +5843,9 @@ class AppCore:
         if conv.in_history:
             if old.session_id:
                 conv.hidden.add(old.session_id)
-            aliases = [key for key in self.settings.session_links if self._resolve_row(key) == old_row]
+            aliases = [
+                key for key in self.settings.session_links if self._resolve_row(key) == old_row
+            ]
             for key in [*aliases, old_row]:
                 if key and key != new_row:
                     self.settings.session_links[key] = new_row
@@ -4710,8 +5860,11 @@ class AppCore:
         conv.meta = {}
         conv.dirty = True
         self._flush(conv)
-        note = (f"已在本会话启用 Fusion，主模型为 {model['label']}。" if fusion_policy is not None
-                else f"已换到 {model['label']}（{engine_label(controller.engine, model)}）。")
+        note = (
+            f"已在本会话启用 Fusion，主模型为 {model['label']}。"
+            if fusion_policy is not None
+            else f"已换到 {model['label']}（{engine_label(controller.engine, model)}）。"
+        )
         if handoff is not None and not handoff.empty:
             if handoff.carried:
                 note += f"之前 {handoff.carried} 条对话的文字会随下一条消息交给它。"
@@ -4752,7 +5905,11 @@ class AppCore:
                 chatgpt_model = self.catalog.page_id(OWN_ENGINE, speed[0]) if speed else model
             else:
                 chatgpt_model = next(
-                    (item["id"] for item in self.catalog.models if item["source"] == "chatgpt" and not item.get("disabled")),
+                    (
+                        item["id"]
+                        for item in self.catalog.models
+                        if item["source"] == "chatgpt" and not item.get("disabled")
+                    ),
                     "",
                 )
         return {"model": chatgpt_model, "reasoning": "", "autonomy": settings.chatgpt_autonomy}
@@ -4774,13 +5931,17 @@ class AppCore:
         result = await self._import_call("commit", params)
         projects = result.pop("projects", [])
         added = False
-        for folder in reversed(projects):  # new projects lead the list: keep the import's own order there
+        for folder in reversed(
+            projects
+        ):  # new projects lead the list: keep the import's own order there
             added = self.workspace.register(folder) is not None or added
         if added:
             self._save()
             self.emit("settings", {"settings": self.settings_view()})
         for folder in projects:
-            self._schedule_sidebar(folder, reload=True)  # (the new conversation is in the store: read the folder again)
+            self._schedule_sidebar(
+                folder, reload=True
+            )  # (the new conversation is in the store: read the folder again)
         return {**result, **self._no_memory().state()}
 
     async def _m_import_undo(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -4824,7 +5985,9 @@ class AppCore:
         try:
             migrate_proposals(memory.proposals, memory.store, memory.review, memory.learner)
         except Exception:
-            log.warning("the suggestions from before could not be moved to the review", exc_info=True)
+            log.warning(
+                "the suggestions from before could not be moved to the review", exc_info=True
+            )
 
     async def _m_memory_review(self, params: dict[str, Any]) -> dict[str, Any]:
         return await self._memory_call("review_batch", params)
@@ -4858,7 +6021,9 @@ class AppCore:
             conversation=controller.title or "",
             row=row_id(conv.engine, native) if native else "",
             user=turn.user_block.text if turn.user_block is not None else "",
-            assistant="\n\n".join(block.text for block in turn.blocks if block.kind == "text" and block.text),
+            assistant="\n\n".join(
+                block.text for block in turn.blocks if block.kind == "text" and block.text
+            ),
             key=conv.cid,
         )
         if curator.worth_asking(exchange):
@@ -4867,7 +6032,9 @@ class AppCore:
     def _can_ask(self, engine: str) -> bool:
         """Whether this engine can be asked outside its conversations at all (``_extract_for_memory``). A turn of an engine
         that cannot is not offered to the curator: it would take the hour's allowance and return nothing."""
-        return (engine == "chatgpt" and self.chatgpt is not None) or (engine == "devin" and self.devin is not None)
+        return (engine == "chatgpt" and self.chatgpt is not None) or (
+            engine == "devin" and self.devin is not None
+        )
 
     async def _extract_for_memory(self, engine: str, project: str, prompt: str) -> str | None:
         """One question to the engine of the conversation, outside it. Only an engine that can be asked without leaving a
@@ -4885,7 +6052,9 @@ class AppCore:
     async def _m_memory_markSeen(self, params: dict[str, Any]) -> dict[str, Any]:
         memory = self._no_memory()
         seq = params.get("seq")
-        state = await asyncio.to_thread(memory.mark_seen, seq if isinstance(seq, int) and not isinstance(seq, bool) else None)
+        state = await asyncio.to_thread(
+            memory.mark_seen, seq if isinstance(seq, int) and not isinstance(seq, bool) else None
+        )
         self.emit("memory", state)
         return state
 
@@ -4896,7 +6065,16 @@ class AppCore:
         run = getattr(controller, "run", "")
         if memory is None or not run:
             return
-        if memory.note_run(run, conv.engine, getattr(controller, "session_id", None) or "", controller.title, conv.project) and self._runs_handle is None:
+        if (
+            memory.note_run(
+                run,
+                conv.engine,
+                getattr(controller, "session_id", None) or "",
+                controller.title,
+                conv.project,
+            )
+            and self._runs_handle is None
+        ):
             with contextlib.suppress(RuntimeError):
                 self._runs_handle = asyncio.get_running_loop().call_later(1.0, self._write_runs)
 
@@ -4918,7 +6096,9 @@ class AppCore:
             self._memory_state = version
         finally:
             with contextlib.suppress(RuntimeError):
-                self._memory_handle = asyncio.get_running_loop().call_later(MEMORY_POLL_SECONDS, self._watch_memory)
+                self._memory_handle = asyncio.get_running_loop().call_later(
+                    MEMORY_POLL_SECONDS, self._watch_memory
+                )
 
     async def _announce_memory(self) -> None:
         if self.memory is not None:
@@ -4934,6 +6114,7 @@ class AppCore:
         """
         if self._expert_catalog is None:
             from desktop.core.fusion.expert_catalog import ExpertCatalog
+
             self._expert_catalog = ExpertCatalog(active_paths(self.profile_root).professors)
         return self._expert_catalog
 
@@ -4957,16 +6138,25 @@ class AppCore:
 
     def _experts_view(self) -> dict[str, Any]:
         from desktop.core.fusion.expert_catalog import WORK_TYPE_LABELS, WORK_TYPES
+
         snapshot = self.expert_catalog().snapshot()
         return {
             "revision": snapshot.revision,
             "experts": [self._expert_json(entry) for entry in snapshot.entries],
-            "workTypes": [{"id": work_type, "label": WORK_TYPE_LABELS[work_type]} for work_type in WORK_TYPES],
+            "workTypes": [
+                {"id": work_type, "label": WORK_TYPE_LABELS[work_type]} for work_type in WORK_TYPES
+            ],
         }
 
     @staticmethod
     def _expert_error(error: Exception) -> AppError:
-        from desktop.core.fusion.expert_catalog import ExpertConflictError, ExpertStorageError, ProtectedExpertError, UnknownExpertError
+        from desktop.core.fusion.expert_catalog import (
+            ExpertConflictError,
+            ExpertStorageError,
+            ProtectedExpertError,
+            UnknownExpertError,
+        )
+
         if isinstance(error, ExpertConflictError):
             return AppError("这个专家已有新版本，本次未保存。请刷新后再编辑。")
         if isinstance(error, ProtectedExpertError):
@@ -4979,6 +6169,7 @@ class AppCore:
 
     async def _experts_call(self, operation: Callable[[], Any]) -> dict[str, Any]:
         from desktop.core.fusion.expert_catalog import ExpertCatalogError
+
         try:
             await asyncio.to_thread(operation)
         except (ExpertCatalogError, ValueError) as error:
@@ -4987,6 +6178,7 @@ class AppCore:
 
     async def _m_experts_list(self, params: dict[str, Any]) -> dict[str, Any]:
         from desktop.core.fusion.expert_catalog import ExpertCatalogError
+
         try:
             return await asyncio.to_thread(self._experts_view)
         except (ExpertCatalogError, ValueError) as error:
@@ -5002,10 +6194,15 @@ class AppCore:
             if summary is None:
                 raise UnknownExpertError("No visible expert matches this stable id.")
             resolved = self.expert_catalog().resolve_version(summary.stable_id, summary.version)
-            return {"expert": self._expert_json(resolved.summary), "markdown": resolved.markdown,
-                    "description": resolved.identity.description, "body": resolved.identity.editable_body}
+            return {
+                "expert": self._expert_json(resolved.summary),
+                "markdown": resolved.markdown,
+                "description": resolved.identity.description,
+                "body": resolved.identity.editable_body,
+            }
 
         from desktop.core.fusion.expert_catalog import ExpertCatalogError, UnknownExpertError
+
         try:
             return await asyncio.to_thread(read)
         except (ExpertCatalogError, ValueError) as error:
@@ -5013,14 +6210,25 @@ class AppCore:
 
     async def _m_experts_create(self, params: dict[str, Any]) -> dict[str, Any]:
         required = ("stableId", "name", "workType", "markdown")
-        if any(not isinstance(params.get(key), str) for key in required) or not isinstance(params.get("enabled", True), bool):
+        if any(not isinstance(params.get(key), str) for key in required) or not isinstance(
+            params.get("enabled", True), bool
+        ):
             raise AppError("专家设置不合法。")
         tags = params.get("tags", "")
-        if not isinstance(tags, (str, list)) or (isinstance(tags, list) and not all(isinstance(item, str) for item in tags)):
+        if not isinstance(tags, (str, list)) or (
+            isinstance(tags, list) and not all(isinstance(item, str) for item in tags)
+        ):
             raise AppError("专家标签不合法。")
-        return await self._experts_call(lambda: self.expert_catalog().create(
-            stable_id=params["stableId"], name=params["name"], work_type=params["workType"],
-            markdown=params["markdown"], tags=tags, enabled=params.get("enabled", True)))
+        return await self._experts_call(
+            lambda: self.expert_catalog().create(
+                stable_id=params["stableId"],
+                name=params["name"],
+                work_type=params["workType"],
+                markdown=params["markdown"],
+                tags=tags,
+                enabled=params.get("enabled", True),
+            )
+        )
 
     async def _m_experts_update(self, params: dict[str, Any]) -> dict[str, Any]:
         stable_id = params.get("stableId")
@@ -5041,7 +6249,9 @@ class AppCore:
                 edits[{"workType": "work_type"}.get(key, key)] = params[key]
         if "tags" in params:
             tags = params["tags"]
-            if not isinstance(tags, (str, list)) or (isinstance(tags, list) and not all(isinstance(item, str) for item in tags)):
+            if not isinstance(tags, (str, list)) or (
+                isinstance(tags, list) and not all(isinstance(item, str) for item in tags)
+            ):
                 raise AppError("专家标签不合法。")
             edits["tags"] = tags
         if "enabled" in params:
@@ -5054,7 +6264,9 @@ class AppCore:
         stable_id, enabled = params.get("stableId"), params.get("enabled")
         if not isinstance(stable_id, str) or not stable_id.strip() or not isinstance(enabled, bool):
             raise AppError("专家启停设置不合法。")
-        return await self._experts_call(lambda: self.expert_catalog().set_enabled(stable_id, enabled))
+        return await self._experts_call(
+            lambda: self.expert_catalog().set_enabled(stable_id, enabled)
+        )
 
     async def _m_experts_delete(self, params: dict[str, Any]) -> dict[str, Any]:
         stable_id = params.get("stableId")
@@ -5081,27 +6293,65 @@ class AppCore:
             s.memory_capture = value
         elif key == "memoryCurate" and isinstance(value, bool):
             s.memory_curate = value
-        elif key == "memoryEngines" and isinstance(value, list) and all(isinstance(name, str) for name in value):
+        elif (
+            key == "memoryEngines"
+            and isinstance(value, list)
+            and all(isinstance(name, str) for name in value)
+        ):
             s.memory_engines = [name for name in MEMORY_ENGINES if name in value]
         elif key == "compactAuto" and isinstance(value, bool):
             s.chatgpt_compact = value
-        elif key == "compactAt" and _is_int(value) and COMPACT_AT_RANGE[0] <= value <= COMPACT_AT_RANGE[1]:
+        elif (
+            key == "compactAt"
+            and _is_int(value)
+            and COMPACT_AT_RANGE[0] <= value <= COMPACT_AT_RANGE[1]
+        ):
             s.chatgpt_compact_at = value
-        elif key == "maxSteps" and _is_int(value) and MAX_STEPS_RANGE[0] <= value <= MAX_STEPS_RANGE[1]:
+        elif (
+            key == "maxSteps"
+            and _is_int(value)
+            and MAX_STEPS_RANGE[0] <= value <= MAX_STEPS_RANGE[1]
+        ):
             s.max_steps = value
-        elif key == "reconnectInterval" and _is_int(value) and RECONNECT_INTERVAL_RANGE[0] <= value <= RECONNECT_INTERVAL_RANGE[1]:
+        elif (
+            key == "reconnectInterval"
+            and _is_int(value)
+            and RECONNECT_INTERVAL_RANGE[0] <= value <= RECONNECT_INTERVAL_RANGE[1]
+        ):
             s.reconnect_interval = value
-        elif key == "reconnectLimit" and _is_int(value) and RECONNECT_LIMIT_RANGE[0] <= value <= RECONNECT_LIMIT_RANGE[1]:
+        elif (
+            key == "reconnectLimit"
+            and _is_int(value)
+            and RECONNECT_LIMIT_RANGE[0] <= value <= RECONNECT_LIMIT_RANGE[1]
+        ):
             s.reconnect_limit = value
-        elif key == "fusionMain" and isinstance(value, str) and len(value) <= 512 and (not value or value.startswith(PREFIXES)):
+        elif (
+            key == "fusionMain"
+            and isinstance(value, str)
+            and len(value) <= 512
+            and (not value or value.startswith(PREFIXES))
+        ):
             await self._check_saved_speed(value)
             s.fusion_main = value
-        elif key == "fusionLight" and isinstance(value, str) and len(value) <= 512 and (not value or value.startswith(PREFIXES)):
+        elif (
+            key == "fusionLight"
+            and isinstance(value, str)
+            and len(value) <= 512
+            and (not value or value.startswith(PREFIXES))
+        ):
             # Legacy single-choice bridge: it replaces the whole L3 pool, and the scalar mirror stays the first item.
             await self._check_saved_speed(value)
             s.fusion_lights = [value] if value else []
             s.fusion_light = value
-        elif key in ("fusionWorkers", "fusionLights") and isinstance(value, list) and len(value) <= FUSION_SEAT_MODEL_LIMIT and all(isinstance(item, str) and len(item) <= 512 and item.startswith(PREFIXES) for item in value):
+        elif (
+            key in ("fusionWorkers", "fusionLights")
+            and isinstance(value, list)
+            and len(value) <= FUSION_SEAT_MODEL_LIMIT
+            and all(
+                isinstance(item, str) and len(item) <= 512 and item.startswith(PREFIXES)
+                for item in value
+            )
+        ):
             chosen = list(dict.fromkeys(value))
             previous = s.fusion_workers if key == "fusionWorkers" else fusion_light_pool(s)
             for model in chosen:
@@ -5114,6 +6364,7 @@ class AppCore:
                 s.fusion_light = chosen[0] if chosen else ""
         elif key == "fusionReasoning":
             from desktop.core.fusion.reasoning import reasoning_map, reasoning_model
+
             try:
                 levels = reasoning_map(value)
             except ValueError as error:
@@ -5134,21 +6385,30 @@ class AppCore:
             s.fusion_max_tokens = value
         elif key == "fusionMaxSeconds":
             pair = {"seconds": value, "adaptive": False} if _is_int(value) else value
-            if not (isinstance(pair, Mapping) and set(pair) == {"seconds", "adaptive"} and type(pair["adaptive"]) is bool
-                    and _is_int(pair["seconds"]) and 1 <= pair["seconds"] <= 86_400):
+            if not (
+                isinstance(pair, Mapping)
+                and set(pair) == {"seconds", "adaptive"}
+                and type(pair["adaptive"]) is bool
+                and _is_int(pair["seconds"])
+                and 1 <= pair["seconds"] <= 86_400
+            ):
                 raise AppError("这个设置的值不合法。")
             s.fusion_max_seconds, s.fusion_max_seconds_adaptive = pair["seconds"], pair["adaptive"]
         elif key == "fusionSteps":
             pair = value if isinstance(value, Mapping) else {}
             low, high = pair.get("min"), pair.get("max")
             low_adaptive, high_adaptive = pair.get("minAdaptive"), pair.get("maxAdaptive")
-            valid = (set(pair) == {"min", "minAdaptive", "max", "maxAdaptive"}
-                     and _is_int(low) and _is_int(high)
-                     and STEP_BUDGET_RANGE[0] <= low <= STEP_BUDGET_RANGE[1]
-                     and STEP_BUDGET_RANGE[0] <= high <= STEP_BUDGET_RANGE[1]
-                     and type(low_adaptive) is bool and type(high_adaptive) is bool
-                     # A disabled input never counts as inverted; a both-manual inversion is refused whole.
-                     and (low_adaptive or high_adaptive or low <= high))
+            valid = (
+                set(pair) == {"min", "minAdaptive", "max", "maxAdaptive"}
+                and _is_int(low)
+                and _is_int(high)
+                and STEP_BUDGET_RANGE[0] <= low <= STEP_BUDGET_RANGE[1]
+                and STEP_BUDGET_RANGE[0] <= high <= STEP_BUDGET_RANGE[1]
+                and type(low_adaptive) is bool
+                and type(high_adaptive) is bool
+                # A disabled input never counts as inverted; a both-manual inversion is refused whole.
+                and (low_adaptive or high_adaptive or low <= high)
+            )
             if not valid:
                 raise AppError("这个设置的值不合法。")
             s.fusion_steps_min, s.fusion_steps_min_adaptive = low, low_adaptive
@@ -5175,11 +6435,23 @@ class AppCore:
             except sounds.SoundProblem as error:
                 raise AppError(str(error)) from error
             setattr(s, "sound_" + kind, path)
-        elif key == "maxOpen" and _is_int(value) and MAX_OPEN_SESSIONS_RANGE[0] <= value <= MAX_OPEN_SESSIONS_RANGE[1]:
+        elif (
+            key == "maxOpen"
+            and _is_int(value)
+            and MAX_OPEN_SESSIONS_RANGE[0] <= value <= MAX_OPEN_SESSIONS_RANGE[1]
+        ):
             s.max_open_sessions = value
-        elif key == "sidebarWidth" and _is_int(value) and SIDEBAR_WIDTH_RANGE[0] <= value <= SIDEBAR_WIDTH_RANGE[1]:
+        elif (
+            key == "sidebarWidth"
+            and _is_int(value)
+            and SIDEBAR_WIDTH_RANGE[0] <= value <= SIDEBAR_WIDTH_RANGE[1]
+        ):
             s.sidebar_width = value
-        elif key == "conversationWidth" and _is_int(value) and CONVERSATION_WIDTH_RANGE[0] <= value <= CONVERSATION_WIDTH_RANGE[1]:
+        elif (
+            key == "conversationWidth"
+            and _is_int(value)
+            and CONVERSATION_WIDTH_RANGE[0] <= value <= CONVERSATION_WIDTH_RANGE[1]
+        ):
             s.conversation_width = value
         elif key == "inspectorWidth" and valid_inspector_width(value):
             s.inspector_width = value
@@ -5201,14 +6473,22 @@ class AppCore:
     async def _m_storage_set(self, params: dict[str, Any]) -> dict[str, Any]:
         key, value = params.get("key"), params.get("value")
         s = self.settings
-        if key == "maxBytes" and _is_int(value) and storage_policy.MAX_BYTES_RANGE[0] <= value <= storage_policy.MAX_BYTES_RANGE[1]:
+        if (
+            key == "maxBytes"
+            and _is_int(value)
+            and storage_policy.MAX_BYTES_RANGE[0] <= value <= storage_policy.MAX_BYTES_RANGE[1]
+        ):
             s.storage_max_bytes = value
         elif key == "shares":
             shares = storage_policy.shares_from(value)
             if shares is None:
                 raise AppError("各类占比必须合计 100%。")
             s.storage_shares = shares
-        elif key == "alertAt" and _is_int(value) and storage_policy.ALERT_RANGE[0] <= value <= storage_policy.ALERT_RANGE[1]:
+        elif (
+            key == "alertAt"
+            and _is_int(value)
+            and storage_policy.ALERT_RANGE[0] <= value <= storage_policy.ALERT_RANGE[1]
+        ):
             s.storage_alert_at = value
         elif key == "fullPolicy" and value in storage_policy.FULL_POLICIES:
             s.storage_full_policy = value
@@ -5239,7 +6519,10 @@ class AppCore:
         if not self.settings.sound_enabled:
             return {"ok": False}
         try:
-            path = await asyncio.to_thread(sounds.validate_path, sounds.sound_path(kind, getattr(self.settings, "sound_" + kind)))
+            path = await asyncio.to_thread(
+                sounds.validate_path,
+                sounds.sound_path(kind, getattr(self.settings, "sound_" + kind)),
+            )
             if not self.settings.sound_enabled or self._shutting_down:
                 return {"ok": False}
             self.platform.play_sound(path)
@@ -5251,14 +6534,20 @@ class AppCore:
         """A new Devin program: read its account and models again, and drop the old process unless sessions use it."""
         stopped = await self.devin.path_changed()
         if not stopped:
-            self.say("Devin 的路径已改：已打开的 Devin 会话还在用原来的程序，把它们关掉之后新路径才会生效。")
+            self.say(
+                "Devin 的路径已改：已打开的 Devin 会话还在用原来的程序，把它们关掉之后新路径才会生效。"
+            )
         self.emit("accounts", {"devin": await self._devin_account()})
         self._schedule_models()
 
     async def _m_models_setVisible(self, params: dict[str, Any]) -> dict[str, Any]:
         """Show or hide models in the conversation's model menu (the user's pick, per page model id)."""
         ids, visible = params.get("ids"), params.get("visible")
-        if not isinstance(visible, bool) or not isinstance(ids, list) or not all(isinstance(i, str) and i for i in ids):
+        if (
+            not isinstance(visible, bool)
+            or not isinstance(ids, list)
+            or not all(isinstance(i, str) and i for i in ids)
+        ):
             raise AppError("这个设置的值不合法。")
         hidden = list(self.settings.hidden_models)
         if visible:
@@ -5270,11 +6559,12 @@ class AppCore:
         self._save()
         view = self.settings_view()
         self.emit("settings", {"settings": view})
-        self.emit("defaults", {"defaults": self.defaults()})  # the default model may have just been hidden (or unhidden)
+        self.emit(
+            "defaults", {"defaults": self.defaults()}
+        )  # the default model may have just been hidden (or unhidden)
         return view
 
     # ------------------------------------------------------------------ accounts and providers
-
 
     async def _m_devin_account(self, params: dict[str, Any]) -> dict[str, Any]:
         return await self._devin_account()
@@ -5313,19 +6603,36 @@ class AppCore:
 
     def _rules_path(self, params: dict[str, Any]) -> Path:
         project = self._connection_project(params)
-        return Path(project) / "AGENTS.md" if project else customization.global_rules_path(self.profile_root)
+        return (
+            Path(project) / "AGENTS.md"
+            if project
+            else customization.global_rules_path(self.profile_root)
+        )
 
     async def _m_customization_read(self, params: dict[str, Any]) -> dict[str, Any]:
         try:
             return await asyncio.to_thread(customization.read_rules, self._rules_path(params))
         except (OSError, customization.RulesError) as error:
-            raise AppError(str(error) if isinstance(error, customization.RulesError) else "规则文件不可读，请检查权限。") from error
+            raise AppError(
+                str(error)
+                if isinstance(error, customization.RulesError)
+                else "规则文件不可读，请检查权限。"
+            ) from error
 
     async def _m_customization_save(self, params: dict[str, Any]) -> dict[str, Any]:
         try:
-            return await asyncio.to_thread(customization.save_rules, self._rules_path(params), params.get("text"), params.get("revision"))
+            return await asyncio.to_thread(
+                customization.save_rules,
+                self._rules_path(params),
+                params.get("text"),
+                params.get("revision"),
+            )
         except (OSError, customization.RulesError) as error:
-            raise AppError(str(error) if isinstance(error, customization.RulesError) else "规则文件未保存，请检查权限。") from error
+            raise AppError(
+                str(error)
+                if isinstance(error, customization.RulesError)
+                else "规则文件未保存，请检查权限。"
+            ) from error
 
     async def _m_connectors_list(self, params: dict[str, Any]) -> list:
         try:
@@ -5337,7 +6644,9 @@ class AppCore:
         try:
             if isinstance(params.get("config"), dict) and params["config"].get("enabled") is False:
                 self.connectors.cancel(params.get("provider"))
-            return await asyncio.to_thread(self.connectors.configure, params.get("provider"), params.get("config"))
+            return await asyncio.to_thread(
+                self.connectors.configure, params.get("provider"), params.get("config")
+            )
         except PluginError as error:
             raise AppError(str(error)) from error
 
@@ -5363,7 +6672,9 @@ class AppCore:
 
     async def _m_marketplace_list(self, params: dict[str, Any]) -> dict:
         try:
-            return await self.skill_marketplace.catalog(params.get("source"), refresh=params.get("refresh") is True)
+            return await self.skill_marketplace.catalog(
+                params.get("source"), refresh=params.get("refresh") is True
+            )
         except PluginError as error:
             raise AppError(str(error)) from error
 
@@ -5375,7 +6686,11 @@ class AppCore:
 
     async def _m_marketplace_install(self, params: dict[str, Any]) -> dict:
         try:
-            return await asyncio.to_thread(self.skill_marketplace.install, params.get("preview"), confirmed=params.get("confirmed") is True)
+            return await asyncio.to_thread(
+                self.skill_marketplace.install,
+                params.get("preview"),
+                confirmed=params.get("confirmed") is True,
+            )
         except (PluginError, ConnectionError) as error:
             raise AppError(str(error)) from error
 
@@ -5384,7 +6699,13 @@ class AppCore:
 
     async def _m_connections_addMcp(self, params: dict[str, Any]) -> dict:
         try:
-            return await asyncio.to_thread(self.connections.add_mcp, params.get("name", ""), params.get("configText"), self._connection_project(params), confirmed=params.get("confirmed") is True)
+            return await asyncio.to_thread(
+                self.connections.add_mcp,
+                params.get("name", ""),
+                params.get("configText"),
+                self._connection_project(params),
+                confirmed=params.get("confirmed") is True,
+            )
         except ConnectionError as error:
             raise AppError(str(error)) from error
 
@@ -5397,19 +6718,30 @@ class AppCore:
 
     async def _m_connections_preview(self, params: dict[str, Any]) -> dict[str, Any]:
         try:
-            return await asyncio.to_thread(self.connections.preview, params.get("path", ""), self._connection_project(params))
+            return await asyncio.to_thread(
+                self.connections.preview, params.get("path", ""), self._connection_project(params)
+            )
         except ConnectionError as error:
             raise AppError(str(error)) from error
 
     async def _m_connections_import(self, params: dict[str, Any]) -> dict[str, Any]:
         try:
-            return await asyncio.to_thread(self.connections.commit, params.get("preview"), params.get("confirmed"))
+            return await asyncio.to_thread(
+                self.connections.commit, params.get("preview"), params.get("confirmed")
+            )
         except ConnectionError as error:
             raise AppError(str(error)) from error
 
     async def _m_connections_update(self, params: dict[str, Any]) -> dict[str, Any]:
         try:
-            return await asyncio.to_thread(self.connections.update, params.get("id"), enabled=params.get("enabled"), config=params.get("config"), confirmed=params.get("confirmed") is True, project=self._connection_project(params))
+            return await asyncio.to_thread(
+                self.connections.update,
+                params.get("id"),
+                enabled=params.get("enabled"),
+                config=params.get("config"),
+                confirmed=params.get("confirmed") is True,
+                project=self._connection_project(params),
+            )
         except ConnectionError as error:
             raise AppError(str(error)) from error
 
@@ -5421,7 +6753,12 @@ class AppCore:
 
     async def _m_factory_account(self, params: dict[str, Any]) -> dict[str, Any]:
         if self.factory is None:
-            return {"cli": "missing", "cliPath": "", "enabled": False, "path": self.settings.factory_path}
+            return {
+                "cli": "missing",
+                "cliPath": "",
+                "enabled": False,
+                "path": self.settings.factory_path,
+            }
         account = await self.factory.account()
         if params.get("refresh") is True and account["enabled"]:
             self._schedule_models()
@@ -5430,7 +6767,11 @@ class AppCore:
     async def _m_factory_configure(self, params: dict[str, Any]) -> dict[str, Any]:
         path = params.get("path", self.settings.factory_path)
         enabled = params.get("enabled", self.settings.factory_enabled)
-        if not ({"path", "enabled"} & params.keys()) or not isinstance(path, str) or not isinstance(enabled, bool):
+        if (
+            not ({"path", "enabled"} & params.keys())
+            or not isinstance(path, str)
+            or not isinstance(enabled, bool)
+        ):
             raise AppError("Factory 路径或启用状态不合法。")
         self.settings.factory_path, self.settings.factory_enabled = path.strip(), enabled
         self._save()
@@ -5469,7 +6810,9 @@ class AppCore:
 
     async def _m_chatgpt_login(self, params: dict[str, Any]) -> dict[str, Any]:
         """Open the browser for "Continue with ChatGPT"; answers when the user has finished there (or it failed or timed out)."""
-        return await self._chatgpt_call("login", add=bool(params.get("add")), force_consent=bool(params.get("forceConsent")))
+        return await self._chatgpt_call(
+            "login", add=bool(params.get("add")), force_consent=bool(params.get("forceConsent"))
+        )
 
     async def _m_chatgpt_cancelLogin(self, params: dict[str, Any]) -> dict[str, Any]:
         return await self._chatgpt_call("cancel_login")
@@ -5544,13 +6887,18 @@ class AppCore:
     def _save_provider(self, draft: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
         store = self._providers()
         lister = None if self.offline else getattr(store, "api_models", None)
-        before = {(spec.provider_id, spec.native) for spec in lister()} if lister is not None else set()
+        before = (
+            {(spec.provider_id, spec.native) for spec in lister()} if lister is not None else set()
+        )
         saved = store.save(draft)
         provider = saved["id"]
         if lister is None or all((provider, row["id"]) in before for row in saved["models"]):
             return saved, {}
-        added = {spec.id: spec.native for spec in lister()
-                 if spec.provider_id == provider and (provider, spec.native) not in before}
+        added = {
+            spec.id: spec.native
+            for spec in lister()
+            if spec.provider_id == provider and (provider, spec.native) not in before
+        }
         return saved, added
 
     async def _m_providers_save(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -5565,7 +6913,9 @@ class AppCore:
         provider_id = str(params["id"])
         await asyncio.to_thread(self._providers().remove, provider_id)
         if self.settings.default_model.startswith(f"{API_PREFIX}{provider_id}:"):
-            self.settings.default_model = ""  # the model is gone with its provider: defaults() falls back to the first one
+            self.settings.default_model = (
+                ""  # the model is gone with its provider: defaults() falls back to the first one
+            )
             self._save()
         self._schedule_models()
 
@@ -5618,7 +6968,12 @@ class AppCore:
         await asyncio.to_thread(self.skill_marketplace.close)
         if self.memory is not None:
             self.memory.flush_runs()
-        for handle in (self._flush_handle, self._sidebar_handle, self._memory_handle, self._runs_handle):
+        for handle in (
+            self._flush_handle,
+            self._sidebar_handle,
+            self._memory_handle,
+            self._runs_handle,
+        ):
             if handle is not None:
                 handle.cancel()
         for task in list(self._tasks):
@@ -5636,7 +6991,13 @@ class AppCore:
             except Exception:
                 log.exception("%s did not cleanly shut down", type(engine).__name__)
 
-        await asyncio.gather(*(close(engine) for engine in (self.factory, self.devin, self.chatgpt) if engine is not None))
+        await asyncio.gather(
+            *(
+                close(engine)
+                for engine in (self.factory, self.devin, self.chatgpt)
+                if engine is not None
+            )
+        )
 
 
 _MISSING = object()

@@ -11,23 +11,31 @@ import pytest
 from desktop.core import sounds
 
 
-@pytest.mark.parametrize("prefix", [
-    b"",
-    b"ID3\x03\x00\x00\x00\x04\x00\x00" + bytes(65536),  # A syncsafe tag size can exceed the frame scan window.
-    b"ID3\x04\x00\x10\x00\x00\x01\x02" + bytes(130) + b"3DI\x04\x00\x10\x00\x00\x01\x02",
-], ids=["bare", "id3v2", "id3v2-footer"])
+@pytest.mark.parametrize(
+    "prefix",
+    [
+        b"",
+        b"ID3\x03\x00\x00\x00\x04\x00\x00"
+        + bytes(65536),  # A syncsafe tag size can exceed the frame scan window.
+        b"ID3\x04\x00\x10\x00\x00\x01\x02" + bytes(130) + b"3DI\x04\x00\x10\x00\x00\x01\x02",
+    ],
+    ids=["bare", "id3v2", "id3v2-footer"],
+)
 def test_mp3_accepts_consecutive_frames_with_or_without_id3v2(tmp_path, mp3_frame, prefix):
     path = tmp_path / "sound.MP3"
     path.write_bytes(prefix + mp3_frame * 10)
     assert sounds.validate_path(str(path)) == str(path.resolve())
 
 
-@pytest.mark.parametrize("first_header,size", [
-    (b"\xff\xfb\xa2\x00", 523),  # MPEG-1 Layer III, 160 kbit/s with padding.
-    (b"\xff\xf3\x82\x00", 209),  # MPEG-2 Layer III, 64 kbit/s with padding.
-    (b"\xff\xe3\x80\x00", 417),  # MPEG-2.5 Layer III, 64 kbit/s.
-    (b"\xff\xff\x42\x00", 140),  # MPEG-1 Layer I, 128 kbit/s with four-byte slot padding.
-])
+@pytest.mark.parametrize(
+    "first_header,size",
+    [
+        (b"\xff\xfb\xa2\x00", 523),  # MPEG-1 Layer III, 160 kbit/s with padding.
+        (b"\xff\xf3\x82\x00", 209),  # MPEG-2 Layer III, 64 kbit/s with padding.
+        (b"\xff\xe3\x80\x00", 417),  # MPEG-2.5 Layer III, 64 kbit/s.
+        (b"\xff\xff\x42\x00", 140),  # MPEG-1 Layer I, 128 kbit/s with four-byte slot padding.
+    ],
+)
 def test_mp3_frame_lengths_account_for_version_layer_and_padding(tmp_path, first_header, size):
     path = tmp_path / "sound.mp3"
     path.write_bytes((first_header + bytes(size - 4)) * 2)
@@ -40,7 +48,9 @@ def test_mp3_accepts_variable_bitrate_and_leading_junk(tmp_path, mp3_frame):
     assert sounds.validate_path(str(path)) == str(path.resolve())
 
 
-@pytest.mark.parametrize("case", ["junk", "truncated", "unpaired", "empty", "too-large", "bad-tag", "tag-only", "ogg"])
+@pytest.mark.parametrize(
+    "case", ["junk", "truncated", "unpaired", "empty", "too-large", "bad-tag", "tag-only", "ogg"]
+)
 def test_invalid_sound_files_are_rejected(tmp_path, mp3_frame, case):
     path = tmp_path / ("sound.ogg" if case == "ogg" else "sound.mp3")
     contents = {
@@ -61,13 +71,16 @@ def test_invalid_sound_files_are_rejected(tmp_path, mp3_frame, case):
         sounds.validate_path(str(path))
 
 
-@pytest.mark.parametrize("header", [
-    b"\xff\xeb\x90\x00",  # Reserved version.
-    b"\xff\xf9\x90\x00",  # Reserved layer.
-    b"\xff\xfb\x00\x00",  # Free bitrate.
-    b"\xff\xfb\xf0\x00",  # Invalid bitrate.
-    b"\xff\xfb\x9c\x00",  # Reserved sample rate.
-])
+@pytest.mark.parametrize(
+    "header",
+    [
+        b"\xff\xeb\x90\x00",  # Reserved version.
+        b"\xff\xf9\x90\x00",  # Reserved layer.
+        b"\xff\xfb\x00\x00",  # Free bitrate.
+        b"\xff\xfb\xf0\x00",  # Invalid bitrate.
+        b"\xff\xfb\x9c\x00",  # Reserved sample rate.
+    ],
+)
 def test_reserved_mpeg_header_values_are_rejected(tmp_path, header):
     path = tmp_path / "sound.mp3"
     path.write_bytes((header + bytes(413)) * 2)
@@ -75,7 +88,15 @@ def test_reserved_mpeg_header_values_are_rejected(tmp_path, header):
         sounds.validate_path(str(path))
 
 
-@pytest.mark.parametrize("path", [r"\\server\share\sound.mp3", "//server/share/sound.mp3", "https://example.com/sound.mp3", "sound.mp3"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        r"\\server\share\sound.mp3",
+        "//server/share/sound.mp3",
+        "https://example.com/sound.mp3",
+        "sound.mp3",
+    ],
+)
 def test_mp3_must_be_local_and_absolute(path):
     with pytest.raises(sounds.SoundProblem, match="不能使用网络路径"):
         sounds.validate_path(path)

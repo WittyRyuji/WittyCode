@@ -24,8 +24,15 @@ run = asyncio.run
 
 
 def rec(rid: str, text: str, role: str = "user", **extra) -> dict:
-    return {"id": rid, "item": {"type": "message", "role": role,
-                                "content": [{"type": "input_text", "text": text}]}, **extra}
+    return {
+        "id": rid,
+        "item": {
+            "type": "message",
+            "role": role,
+            "content": [{"type": "input_text", "text": text}],
+        },
+        **extra,
+    }
 
 
 def gen(parent, records, evicted=None) -> dict:
@@ -55,9 +62,16 @@ class FakeArchive:
         return self.snaps.get(generation)
 
 
-def controller(tmp_path: Path, snaps: dict[int, dict], *, user_text: str = "继续",
-               items: list[dict] | None = None, window: int | None = None,
-               archive: bool | None = True, turn: Any = "default") -> Any:
+def controller(
+    tmp_path: Path,
+    snaps: dict[int, dict],
+    *,
+    user_text: str = "继续",
+    items: list[dict] | None = None,
+    window: int | None = None,
+    archive: bool | None = True,
+    turn: Any = "default",
+) -> Any:
     """A controller stub with the attributes ``HistoryRecall`` reads."""
     if turn == "default":
         turn = SimpleNamespace(id="t-1", user_block=SimpleNamespace(text=user_text))
@@ -69,7 +83,9 @@ def controller(tmp_path: Path, snaps: dict[int, dict], *, user_text: str = "继�
         manager=SimpleNamespace(model_window=lambda model: window),
     )
     if archive is not None:
-        ctl._archive_binding = SimpleNamespace(archive=FakeArchive(snaps, tmp_path) if archive else None)
+        ctl._archive_binding = SimpleNamespace(
+            archive=FakeArchive(snaps, tmp_path) if archive else None
+        )
     return ctl
 
 
@@ -117,7 +133,9 @@ def test_a_pending_binding_declares_the_tool_before_enabling_reads(tmp_path):
     declared = t.declarations()
     assert recall_tool.NAME in [d["name"] for d in declared]
     assert t.known(recall_tool.NAME) and t.check(call("超时上限")).verdict == DENY
-    ctl._archive_binding = SimpleNamespace(archive=FakeArchive({1: gen(None, [rec("e1", "我们把超时上限定为 30 秒")])}, tmp_path))
+    ctl._archive_binding = SimpleNamespace(
+        archive=FakeArchive({1: gen(None, [rec("e1", "我们把超时上限定为 30 秒")])}, tmp_path)
+    )
     ctl._archive_pending = False
     assert t.declarations() == declared
     assert t.known(recall_tool.NAME) and t.check(call("超时上限")).verdict == ALLOW
@@ -138,8 +156,11 @@ def test_a_bound_session_recalls_the_archived_original(tmp_path):
 
 
 def test_the_answer_in_the_active_view_reads_nothing(tmp_path):
-    ctl = controller(tmp_path, {1: gen(None, [rec("e1", "别的记录")])},
-                     items=[user_item("我们把超时上限定为 30 秒")])
+    ctl = controller(
+        tmp_path,
+        {1: gen(None, [rec("e1", "别的记录")])},
+        items=[user_item("我们把超时上限定为 30 秒")],
+    )
     t = tools(tmp_path, ctl)
     outcome = run(t.run(call("超时上限", "核对超时上限的原文")))
     assert "already in the active view" in outcome.output
@@ -147,10 +168,15 @@ def test_the_answer_in_the_active_view_reads_nothing(tmp_path):
 
 
 def test_a_vague_ask_never_opens_the_archive(tmp_path):
-    ctl = controller(tmp_path, {1: gen(None, [rec("e1", "我们把超时上限定为 30 秒")])},
-                     user_text="继续改代码")
+    ctl = controller(
+        tmp_path, {1: gen(None, [rec("e1", "我们把超时上限定为 30 秒")])}, user_text="继续改代码"
+    )
     t = tools(tmp_path, ctl)
-    for question, reason in (("多找点背景资料", ""), ("多找点背景资料", "想要更多上下文"), ("超时上限", "")):
+    for question, reason in (
+        ("多找点背景资料", ""),
+        ("多找点背景资料", "想要更多上下文"),
+        ("超时上限", ""),
+    ):
         outcome = run(t.run(call(question, reason)))
         assert outcome.is_error and "denied" in outcome.output, (question, reason)
     assert ctl._archive_binding.archive.reads == []
@@ -158,8 +184,11 @@ def test_a_vague_ask_never_opens_the_archive(tmp_path):
 
 def test_the_users_own_verbatim_ask_authorizes_the_reason(tmp_path):
     # The user's explicit ask for this session's original words carries the authority a `reason` would.
-    ctl = controller(tmp_path, {1: gen(None, [rec("e1", "我们把超时上限定为 30 秒")])},
-                     user_text="把超时上限的原话贴出来")
+    ctl = controller(
+        tmp_path,
+        {1: gen(None, [rec("e1", "我们把超时上限定为 30 秒")])},
+        user_text="把超时上限的原话贴出来",
+    )
     t = tools(tmp_path, ctl)
     outcome = run(t.run(call("超时上限")))
     assert "30 秒" in outcome.output and "denied" not in outcome.output
@@ -168,9 +197,12 @@ def test_the_users_own_verbatim_ask_authorizes_the_reason(tmp_path):
 
 def test_the_real_user_message_gates_not_the_injected_or_tool_text(tmp_path):
     # The decline lives only in turn.user_block.text; the view carries an unrelated user message.
-    ctl = controller(tmp_path, {1: gen(None, [rec("e1", "我们把超时上限定为 30 秒")])},
-                     user_text="不用引用原话了，给我结论就行",
-                     items=[user_item("超时上限之前怎么定的？")])
+    ctl = controller(
+        tmp_path,
+        {1: gen(None, [rec("e1", "我们把超时上限定为 30 秒")])},
+        user_text="不用引用原话了，给我结论就行",
+        items=[user_item("超时上限之前怎么定的？")],
+    )
     t = tools(tmp_path, ctl)
     outcome = run(t.run(call("超时上限")))
     assert outcome.is_error and "denied" in outcome.output
@@ -192,8 +224,13 @@ def test_the_arguments_cannot_open_the_archive_by_themselves(tmp_path):
 
 
 def test_no_live_turn_refuses_instead_of_opening_a_book(tmp_path):
-    for turn in (None, SimpleNamespace(user_block=SimpleNamespace(text="继续"))):  # no turn, or a turn without an id
-        ctl = controller(tmp_path, {1: gen(None, [rec("e1", "我们把超时上限定为 30 秒")])}, turn=turn)
+    for turn in (
+        None,
+        SimpleNamespace(user_block=SimpleNamespace(text="继续")),
+    ):  # no turn, or a turn without an id
+        ctl = controller(
+            tmp_path, {1: gen(None, [rec("e1", "我们把超时上限定为 30 秒")])}, turn=turn
+        )
         t = tools(tmp_path, ctl)
         outcome = run(t.run(call("超时上限")))
         assert outcome.is_error and "no live user turn" in outcome.output
@@ -229,7 +266,9 @@ def test_the_room_cap_limits_what_a_call_may_deliver(tmp_path):
 
 
 def test_a_big_result_is_never_replayable_through_read_output(tmp_path):
-    secret = "机密决定原文 " + "超时上限定为 30 秒，" * 300  # > RETAIN_CHARS, so retention would want it
+    secret = (
+        "机密决定原文 " + "超时上限定为 30 秒，" * 300
+    )  # > RETAIN_CHARS, so retention would want it
     ctl = controller(tmp_path, {1: gen(None, [rec("e1", secret)])})
     t = tools(tmp_path, ctl, outputs=outputs.OutputStore(tmp_path / "store"))
     outcome = run(t.run(call("超时上限", "核对超时上限的原始决定")))

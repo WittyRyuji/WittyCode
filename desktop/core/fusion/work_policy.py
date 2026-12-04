@@ -51,9 +51,13 @@ class RuntimeWorkPolicy:
         """The first seat model this session can request directly: L1, else L2 (Devin and Factory run their own loop)."""
 
         policy = self.runtime.registry.policy
-        model = next((m for m in (policy.main, policy.seat_model("L2")) if not m.startswith(GUARDED)), "")
+        model = next(
+            (m for m in (policy.main, policy.seat_model("L2")) if not m.startswith(GUARDED)), ""
+        )
         if not model:
-            raise DomainError(409, "Neither the L1 nor the L2 model can be requested directly to draft the plan")
+            raise DomainError(
+                409, "Neither the L1 nor the L2 model can be requested directly to draft the plan"
+            )
         return model
 
     async def draft(self, goal: str, constraints: Any) -> str:
@@ -67,14 +71,23 @@ class RuntimeWorkPolicy:
         if constraints not in (None, "", {}, []):
             body += "\n\nConstraints:\n" + json.dumps(constraints, ensure_ascii=False)
         request = build_request(
-            model=model, instructions=PLAN_FORMAT, items=[user_message(body)], tools=[], reasoning=None,
-            shape=Shape(encrypted_reasoning=False, reasoning_summary=None, parallel_tool_calls=False,
-                        cache_developer_instructions=False),
+            model=model,
+            instructions=PLAN_FORMAT,
+            items=[user_message(body)],
+            tools=[],
+            reasoning=None,
+            shape=Shape(
+                encrypted_reasoning=False,
+                reasoning_summary=None,
+                parallel_tool_calls=False,
+                cache_developer_instructions=False,
+            ),
         )
         return await compact.ask(parent.manager.stream, model, None, "", [], request=request)
 
-    def estimate(self, task: Mapping[str, Any], previous: Mapping[str, Any] | None,
-                 used: Mapping[str, int]) -> Mapping[str, int]:
+    def estimate(
+        self, task: Mapping[str, Any], previous: Mapping[str, Any] | None, used: Mapping[str, int]
+    ) -> Mapping[str, int]:
         """What is left of the policy's per-task time and token allowance after the recorded use."""
 
         policy = self.runtime.registry.policy
@@ -91,7 +104,9 @@ class RuntimeWorkPolicy:
         """Time must remain, and tokens too when the policy caps them."""
 
         policy = self.runtime.registry.policy
-        return estimated.get("seconds", 0) > 0 and (not policy.max_tokens or estimated.get("tokens", 0) > 0)
+        return estimated.get("seconds", 0) > 0 and (
+            not policy.max_tokens or estimated.get("tokens", 0) > 0
+        )
 
     def checkpoint_valid(self, result: Mapping[str, Any]) -> bool:
         """Only a result that names a native checkpoint can be resumed."""
@@ -112,31 +127,41 @@ def _packet(task: Mapping[str, Any], previous: Mapping[str, Any] | None) -> str:
     return "\n".join(lines)
 
 
-def _formal(runtime: FusionRuntime, expert: Expert, child: Any, facts: ExecutionFacts,
-            status: Status) -> Mapping[str, Any]:
+def _formal(
+    runtime: FusionRuntime, expert: Expert, child: Any, facts: ExecutionFacts, status: Status
+) -> Mapping[str, Any]:
     """Settle one attempt into the protocol's formal result; nothing is inferred beyond the facts.
 
     The expert's row in the team bar follows the same outcome."""
 
-    code, reason = (status[0], status[1]) if isinstance(status, (list, tuple)) and len(status) > 1 else (status, "")
+    code, reason = (
+        (status[0], status[1])
+        if isinstance(status, (list, tuple)) and len(status) > 1
+        else (status, "")
+    )
     done = code == 0 and facts.committed
     expert.status, expert.finished_at = ("done" if done else "failed"), time.time()
     runtime._checkpoint()
     runtime.parent._changed()
     used = getattr(child, "usage", None)
     steps = facts.end.steps if facts.end is not None else 0
-    return {"outcome": "completed" if done else "failed",
-            "reason": str(reason) or ("The expert attempt finished" if done else "The expert attempt did not finish"),
-            "usage": {"tokens": int(getattr(used, "total", 0) or 0), "steps": int(steps or 0)},
-            "completed": [], "remaining": [] if done else ["Inspect the attempt before retrying"]}
+    return {
+        "outcome": "completed" if done else "failed",
+        "reason": str(reason)
+        or ("The expert attempt finished" if done else "The expert attempt did not finish"),
+        "usage": {"tokens": int(getattr(used, "total", 0) or 0), "steps": int(steps or 0)},
+        "completed": [],
+        "remaining": [] if done else ["Inspect the attempt before retrying"],
+    }
 
 
 WRITING_LEVELS = ("code", "full")
 """Main permission levels that edit without asking; an expert cannot ask the user, so "ask" grants it nothing."""
 
 
-async def prepare_order(runtime: FusionRuntime, task: Mapping[str, Any],
-                        previous: Mapping[str, Any] | None) -> PreparedOrder:
+async def prepare_order(
+    runtime: FusionRuntime, task: Mapping[str, Any], previous: Mapping[str, Any] | None
+) -> PreparedOrder:
     """Open one private worker session for the task.
 
     The plan's paths are not a grant by themselves: the expert may write them only when Main itself
@@ -152,19 +177,40 @@ async def prepare_order(runtime: FusionRuntime, task: Mapping[str, Any],
     # One expert per pushed task, shown in the team bar like any Fusion expert and named by the task goal.
     goal = " ".join(str(task.get("goal", "")).split())
     label = goal if len(goal) <= 80 else goal[:79] + "…"
-    expert = runtime.registry.assign_workstream(label or task["task_id"], tuple(task.get("paths") or ()),
-                                                model, "worker", seat="L2", reuse=False)
-    expert.task, expert.status, expert.started_at = str(task.get("goal", "")), "running", time.time()
+    expert = runtime.registry.assign_workstream(
+        label or task["task_id"],
+        tuple(task.get("paths") or ()),
+        model,
+        "worker",
+        seat="L2",
+        reuse=False,
+    )
+    expert.task, expert.status, expert.started_at = (
+        str(task.get("goal", "")),
+        "running",
+        time.time(),
+    )
     runtime._checkpoint()
     view = runtime.agents.setdefault(expert.id, ExpertView(expert))
-    child = HarnessSession(manager=parent.manager, project=parent.project, session_id=expert.session_id,
-                           requested_model=native_model(model), reasoning=runtime.reasoning_for(model, "worker") or "",
-                           autonomy=parent.autonomy, _fusion_parent=parent)
+    child = HarnessSession(
+        manager=parent.manager,
+        project=parent.project,
+        session_id=expert.session_id,
+        requested_model=native_model(model),
+        reasoning=runtime.reasoning_for(model, "worker") or "",
+        autonomy=parent.autonomy,
+        _fusion_parent=parent,
+    )
     child.saved.origin = {"app": "fusion", "parent": parent.session_id, "expert": expert.id}
     parent.manager.controllers.append(child)
     view.controller = child
     await child.open_new()
     await child._save_durable(required=True)
     parent._changed()
-    return PreparedOrder(expert.id, child, _packet(task, previous), partial(_formal, runtime, expert, child),
-                         write_paths=writes)
+    return PreparedOrder(
+        expert.id,
+        child,
+        _packet(task, previous),
+        partial(_formal, runtime, expert, child),
+        write_paths=writes,
+    )

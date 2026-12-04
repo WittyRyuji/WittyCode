@@ -74,7 +74,9 @@ class AcpClient(JsonRpcClient):
             code = details.get("code")
             future.set_exception(
                 EngineRpcError(
-                    code if isinstance(code, int) and not isinstance(code, bool) else INTERNAL_ERROR,
+                    code
+                    if isinstance(code, int) and not isinstance(code, bool)
+                    else INTERNAL_ERROR,
                     str(details.get("message") or ""),
                     details.get("data"),
                 )

@@ -13,7 +13,11 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from desktop.core.provider.openai.models import SERVICE_TIER_LABELS, speed_model_id, split_speed_model
+from desktop.core.provider.openai.models import (
+    SERVICE_TIER_LABELS,
+    speed_model_id,
+    split_speed_model,
+)
 from desktop.core.fusion.backends import GUARDED, backend_for
 
 
@@ -67,7 +71,10 @@ class Catalog:
     _speed_available: Callable[[str, str, str], bool] | None = None
 
     def cache_items(self) -> list[dict[str, Any]]:
-        return [{key: value for key, value in item.items() if key != "speedChoices"} for item in self.models]
+        return [
+            {key: value for key, value in item.items() if key != "speedChoices"}
+            for item in self.models
+        ]
 
     def prune_speed_choices(self) -> bool:
         stale = {key for key in self._speed_items if not self.target(key).speed}
@@ -96,7 +103,9 @@ class Catalog:
             if not target.model:
                 continue
             if backend := backend_for(item["id"]):
-                item["fusionBackend"] = backend.name  # Older cached rows predate seat capability metadata.
+                item["fusionBackend"] = (
+                    backend.name
+                )  # Older cached rows predate seat capability metadata.
             catalog.models.append(item)
             catalog._targets[item["id"]] = target
             catalog._page_ids[(target.engine, target.model)] = item["id"]
@@ -106,11 +115,17 @@ class Catalog:
         """Ids the list does not know yet (it loads a moment after the start) are translated by their prefix."""
         found = self._targets.get(page_id)
         if found is not None:
-            if found.speed is not None and self._speed_available is not None and not self._speed_available(found.model, *found.speed):
+            if (
+                found.speed is not None
+                and self._speed_available is not None
+                and not self._speed_available(found.model, *found.speed)
+            ):
                 return Target(OWN_ENGINE, "")
             return found
         if split_speed_model(page_id):
-            return Target(OWN_ENGINE, "")  # A saved option is not an entitlement or a native model id.
+            return Target(
+                OWN_ENGINE, ""
+            )  # A saved option is not an entitlement or a native model id.
         for engine, prefix in ENGINE_PREFIXES.items():
             if page_id.startswith(prefix):
                 return Target(engine, page_id[len(prefix) :])
@@ -179,7 +194,14 @@ def build_catalog(
 
     for model in factory_models:
         native = model["id"]
-        item = {"id": "factory:" + native, "label": model.get("displayName") or native, "source": "factory", "efforts": model.get("supportedReasoningEfforts") or [], "defaultEffort": model.get("defaultReasoningEffort") or "", "window": model.get("contextWindow") or 0}
+        item = {
+            "id": "factory:" + native,
+            "label": model.get("displayName") or native,
+            "source": "factory",
+            "efforts": model.get("supportedReasoningEfforts") or [],
+            "defaultEffort": model.get("defaultReasoningEffort") or "",
+            "window": model.get("contextWindow") or 0,
+        }
         if model.get("noImageSupport"):
             item["noImages"] = True
         add(item, Target("factory", native), native)
@@ -216,19 +238,29 @@ def build_catalog(
         if speed_scope and not model.id.startswith((API_PREFIX, *GUARDED)):
             for tier in getattr(model, "service_tiers", ()):
                 label = SERVICE_TIER_LABELS.get(tier)
-                if not label or (speed_available is not None and not speed_available(model.id, speed_scope, tier)):
+                if not label or (
+                    speed_available is not None and not speed_available(model.id, speed_scope, tier)
+                ):
                     continue
                 speed = (speed_scope, tier)
                 key = speed_choice_id(model.id, speed)
                 saved_id = speed_model_id(model.id, tier)
                 if split_speed_model(saved_id) is None:
                     continue
-                item.setdefault("speedChoices", []).append({"id": key, "modelId": saved_id, "label": label})
+                item.setdefault("speedChoices", []).append(
+                    {"id": key, "modelId": saved_id, "label": label}
+                )
                 for option in (key, saved_id):
                     catalog._targets[option] = Target(OWN_ENGINE, model.id, speed)
-                    catalog._speed_items[option] = {**item, "id": option, "label": f"{item['label']} {label}"}
+                    catalog._speed_items[option] = {
+                        **item,
+                        "id": option,
+                        "label": f"{item['label']} {label}",
+                    }
                     del catalog._speed_items[option]["speedChoices"]
-                catalog._speed_items[key].pop("fusionBackend", None)  # Session picks cannot be saved as Fusion seats.
+                catalog._speed_items[key].pop(
+                    "fusionBackend", None
+                )  # Session picks cannot be saved as Fusion seats.
 
     for spec in api_models:
         item = {
@@ -246,7 +278,9 @@ def build_catalog(
     return catalog
 
 
-def settings_for_model(catalog: Catalog, current: Mapping[str, str], page_id: str) -> tuple[dict[str, str], list[str]]:
+def settings_for_model(
+    catalog: Catalog, current: Mapping[str, str], page_id: str
+) -> tuple[dict[str, str], list[str]]:
     """What a session's settings become when its model changes: a reasoning level the new model does not offer is
     replaced by its own default; the permission scale belongs to the engine. Returns (settings, names that changed)."""
     settings = {**current, "model": page_id}

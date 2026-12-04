@@ -47,7 +47,9 @@ def test_migration_preserves_old_authority_on_failure_and_never_dual_writes(tmp_
     new = migrate(tmp_path)
     assert new == active_paths(tmp_path) and new.sessions == old.sessions
     for before, after in zip(old.managed(), new.managed()):
-        assert (after / "nested" / "record").read_bytes() == (before / "nested" / "record").read_bytes()
+        assert (after / "nested" / "record").read_bytes() == (
+            before / "nested" / "record"
+        ).read_bytes()
         (after / "added").write_bytes(b"new release only")
         assert not (before / "added").exists()
     assert migrate(tmp_path) == new
@@ -97,4 +99,3 @@ def test_assembly_injects_the_selected_paths_without_a_core_dependency(tmp_path,
     assert app.chatgpt.professors_dir == selected.professors
     assert app.chatgpt.expert_overrides == selected.professors
     assert app.connections.extensions == selected.extensions
-

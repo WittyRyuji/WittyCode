@@ -99,7 +99,11 @@ class ElectronPlatform:
     def thumbnail(self, attachment: Attachment) -> Thumbnail | None:
         """Make a bounded thumbnail for an admitted image."""
 
-        return pictures.thumbnail(attachment.data) if attachment.kind == "image" and attachment.data else None
+        return (
+            pictures.thumbnail(attachment.data)
+            if attachment.kind == "image" and attachment.data
+            else None
+        )
 
     def full_picture(self, attachment: Attachment) -> str | None:
         """Return image bytes, never a renderer-visible filesystem URL."""

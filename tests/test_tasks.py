@@ -111,7 +111,10 @@ def test_click_requests_and_background_work_both_keep_advancing(count: int) -> N
         while frame := read_frame(output):
             assert frame["ok"]
             replied[frame["id"]] = frame["payload"]
-        assert replied == {1: "background completed", **{index: "click completed" for index in range(2, count + 2)}}
+        assert replied == {
+            1: "background completed",
+            **{index: "click completed" for index in range(2, count + 2)},
+        }
 
     asyncio.run(scenario())
 
@@ -137,7 +140,12 @@ def test_a_failing_call_reports_its_own_error_without_poisoning_the_next_request
 
         await asyncio.wait_for(service.serve_frames(read, invoke, str), 2)
         output.seek(0)
-        assert read_frame(output) == {"kind": "reply", "id": 1, "ok": False, "payload": "synthetic refusal"}
+        assert read_frame(output) == {
+            "kind": "reply",
+            "id": 1,
+            "ok": False,
+            "payload": "synthetic refusal",
+        }
         assert read_frame(output) == {"kind": "reply", "id": 2, "ok": True, "payload": 42}
 
     asyncio.run(scenario())

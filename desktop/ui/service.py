@@ -94,9 +94,15 @@ class Service:
         number = self._host_id
         future = self._host_pending[number] = asyncio.get_running_loop().create_future()
         try:
-            write_frame(self._output, {
-                "kind": "hostCall", "id": number, "method": method, "params": params,
-            })
+            write_frame(
+                self._output,
+                {
+                    "kind": "hostCall",
+                    "id": number,
+                    "method": method,
+                    "params": params,
+                },
+            )
             return await future
         finally:
             self._host_pending.pop(number, None)
@@ -165,7 +171,11 @@ class Service:
                     if frame.get("kind") == "hostReply":
                         self._host_reply(frame)
                         continue
-                    number, method, params = frame.get("id"), frame.get("method"), frame.get("params")
+                    number, method, params = (
+                        frame.get("id"),
+                        frame.get("method"),
+                        frame.get("params"),
+                    )
                     if (
                         frame.keys() != {"kind", "id", "method", "params"}
                         or frame["kind"] != "call"
@@ -178,9 +188,15 @@ class Service:
                         raise ValueError("Invalid or repeated desktop request")
                     last_id = number
                     if len(pending) >= MAX_CALLS:
-                        write_frame(self._output, {
-                            "kind": "reply", "id": number, "ok": False, "payload": "后台请求过多。",
-                        })
+                        write_frame(
+                            self._output,
+                            {
+                                "kind": "reply",
+                                "id": number,
+                                "ok": False,
+                                "payload": "后台请求过多。",
+                            },
+                        )
                         continue
                     task = group.create_task(dispatch(number, method, params))
                     pending.add(task)

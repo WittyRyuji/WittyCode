@@ -59,7 +59,9 @@ def speed_of_turn(turn: Turn) -> Speed | None:
         tokens=tokens,
         seconds=seconds,
         first=first,
-        gen_tps=tokens / generating if generating is not None and generating >= MIN_GENERATING_SECONDS else None,
+        gen_tps=tokens / generating
+        if generating is not None and generating >= MIN_GENERATING_SECONDS
+        else None,
     )
 
 

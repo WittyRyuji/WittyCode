@@ -29,7 +29,9 @@ def install_profile(root: Path) -> DataPaths:
         destination = paths.professors / template.name
         if destination.exists() or destination.is_symlink():
             continue
-        handle = tempfile.NamedTemporaryFile(prefix=".professor-", dir=paths.professors, delete=False)
+        handle = tempfile.NamedTemporaryFile(
+            prefix=".professor-", dir=paths.professors, delete=False
+        )
         temporary = Path(handle.name)
         try:
             with handle:

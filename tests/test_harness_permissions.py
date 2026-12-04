@@ -23,7 +23,12 @@ from desktop.core.harness.shell import SHELL
 from desktop.core.harness.tools import ToolContext, ToolRegistry, ToolSpec
 from desktop.core.prompts import ActionView
 
-READ_FILE, LIST_DIR, GLOB, GREP = fs_tools.READ_FILE, fs_tools.LIST_DIR, fs_tools.GLOB, fs_tools.GREP
+READ_FILE, LIST_DIR, GLOB, GREP = (
+    fs_tools.READ_FILE,
+    fs_tools.LIST_DIR,
+    fs_tools.GLOB,
+    fs_tools.GREP,
+)
 CREATE_FILE, EDIT_FILE = fs_tools.CREATE_FILE, fs_tools.EDIT_FILE
 
 
@@ -59,7 +64,9 @@ def make_dir_link(link: Path, target: Path) -> None:
     except (OSError, NotImplementedError):
         pass
     if sys.platform == "win32":
-        done = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True)
+        done = subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True
+        )
         if done.returncode == 0:
             return
     pytest.skip("cannot create a symlink or junction here")
@@ -81,7 +88,11 @@ def read_cases(outside: Path):
         (GLOB, {"patterns": ["src/*.py"]}, {"patterns": ["../other/*.txt"]}),
         (GLOB, {"patterns": ["*.py"]}, {"patterns": [str(outside / "*.txt")]}),
         (GREP, {"pattern": "alpha"}, {"pattern": "outside", "path": str(outside)}),
-        (GREP, {"pattern": "alpha", "path": "a.txt"}, {"pattern": "outside", "path": "../other/x.txt"}),
+        (
+            GREP,
+            {"pattern": "alpha", "path": "a.txt"},
+            {"pattern": "outside", "path": "../other/x.txt"},
+        ),
     ]
 
 
@@ -103,7 +114,9 @@ def test_reads_inside_are_allowed_everywhere_and_outside_ask_until_full(ctx, out
         (EDIT_FILE, {"file_path": "a.txt", "old_str": "alpha", "new_str": "A"}, "file_path"),
     ],
 )
-def test_writes_inside_ask_at_ask_allow_at_code_and_full(ctx, outside, spec, inside_args, outside_args):
+def test_writes_inside_ask_at_ask_allow_at_code_and_full(
+    ctx, outside, spec, inside_args, outside_args
+):
     assert verdict("ask", spec, inside_args, ctx) == "ask"
     assert verdict("code", spec, inside_args, ctx) == "allow"
     assert verdict("full", spec, inside_args, ctx) == "allow"
@@ -142,7 +155,15 @@ def test_unknown_level_is_treated_as_ask(ctx):
 
 
 def test_malformed_arguments_do_not_raise_and_never_allow_a_write(ctx):
-    for args in (None, "x", [], {}, {"file_path": 5}, {"file_path": ""}, {"file_path": "a\0b", "content": "x"}):
+    for args in (
+        None,
+        "x",
+        [],
+        {},
+        {"file_path": 5},
+        {"file_path": ""},
+        {"file_path": "a\0b", "content": "x"},
+    ):
         assert verdict("code", CREATE_FILE, args, ctx) == "ask"
         assert verdict("ask", READ_FILE, args, ctx) in ("allow", "ask")
         assert verdict("code", SHELL, args, ctx) == "ask"
@@ -154,8 +175,12 @@ def test_malformed_arguments_do_not_raise_and_never_allow_a_write(ctx):
 
 
 def test_a_tool_the_module_does_not_know(ctx, outside):
-    mcp_read = ToolSpec("memory_search", "d", {"type": "object", "properties": {}}, "memory_search", "read")
-    mcp_edit = ToolSpec("memory_write", "d", {"type": "object", "properties": {}}, "memory_write", "edit")
+    mcp_read = ToolSpec(
+        "memory_search", "d", {"type": "object", "properties": {}}, "memory_search", "read"
+    )
+    mcp_edit = ToolSpec(
+        "memory_write", "d", {"type": "object", "properties": {}}, "memory_write", "edit"
+    )
     assert verdict("code", mcp_edit, {"title": "x"}, ctx) == "ask"
     assert verdict("code", mcp_read, {"query": "x"}, ctx) == "ask"
     with_path = ToolSpec("custom_read", "d", {"type": "object", "properties": {}}, "custom", "read")
@@ -215,14 +240,24 @@ def test_protected_paths_are_denied_at_every_level(guarded, level, index):
     assert decision.verdict == "deny", (spec.name, level, args)
     assert "protected" in decision.reason and "not" in decision.reason
     # Not even a remembered approval of the very same kind of call changes that.
-    remembered = {remember_key(spec, args, context), "edit", "read", "exec:get-content", "exec:git", "exec:type"}
+    remembered = {
+        remember_key(spec, args, context),
+        "edit",
+        "read",
+        "exec:get-content",
+        "exec:git",
+        "exec:type",
+    }
     assert decide(level, spec, args, context, remembered=remembered).verdict == "deny"
 
 
 def test_protected_environment_variable_forms_are_denied(guarded, monkeypatch):
     context, secret = guarded
     monkeypatch.setenv("WC_TEST_APP", str(secret.parent))
-    for command in ("type $env:WC_TEST_APP\\chatgpt\\acct.json", "type %WC_TEST_APP%\\chatgpt\\acct.json"):
+    for command in (
+        "type $env:WC_TEST_APP\\chatgpt\\acct.json",
+        "type %WC_TEST_APP%\\chatgpt\\acct.json",
+    ):
         assert verdict("full", SHELL, {"command": command}, context) == "deny"
     assert verdict("full", SHELL, {"command": "type C:\\somewhere\\else.txt"}, context) == "allow"
 
@@ -232,7 +267,10 @@ def test_a_link_into_a_protected_folder_is_denied(guarded, project):
     make_dir_link(project / "sneaky", secret)
     for level in LEVELS:
         assert verdict(level, READ_FILE, {"file_path": "sneaky/acct.json"}, context) == "deny"
-        assert verdict(level, CREATE_FILE, {"file_path": "sneaky/n.json", "content": "x"}, context) == "deny"
+        assert (
+            verdict(level, CREATE_FILE, {"file_path": "sneaky/n.json", "content": "x"}, context)
+            == "deny"
+        )
 
 
 def test_nearby_paths_are_not_protected(guarded, tmp_path):
@@ -256,9 +294,17 @@ def test_protected_check_ignores_case_on_windows(guarded):
 
 def test_remember_key_for_shell(ctx):
     key = lambda command: remember_key(SHELL, {"command": command}, ctx)  # noqa: E731
-    commands = ["git status", "GIT.EXE push origin", "Remove-Item -Recurse x", "git.exe status",
-                "& 'C:\\Program Files\\Git\\bin\\git.exe' status", '"C:\\tools\\Build.CMD" all',
-                "./scripts/run.ps1 -x", "python -m pytest", ""]
+    commands = [
+        "git status",
+        "GIT.EXE push origin",
+        "Remove-Item -Recurse x",
+        "git.exe status",
+        "& 'C:\\Program Files\\Git\\bin\\git.exe' status",
+        '"C:\\tools\\Build.CMD" all',
+        "./scripts/run.ps1 -x",
+        "python -m pytest",
+        "",
+    ]
     assert all(key(command).startswith("exec:") for command in commands)
     assert len({key(command) for command in commands}) == len(commands)
     assert key("  git status  ") == key("git status")
@@ -266,21 +312,42 @@ def test_remember_key_for_shell(ctx):
 
 def test_remember_key_for_writes(ctx, project, outside):
     assert remember_key(CREATE_FILE, {"file_path": "new.txt", "content": "x"}, ctx) == "edit"
-    assert remember_key(EDIT_FILE, {"file_path": "src/a.py", "old_str": "a", "new_str": "b"}, ctx) == "edit"
-    key = remember_key(EDIT_FILE, {"file_path": str(outside / "x.txt"), "old_str": "a", "new_str": "b"}, ctx)
+    assert (
+        remember_key(EDIT_FILE, {"file_path": "src/a.py", "old_str": "a", "new_str": "b"}, ctx)
+        == "edit"
+    )
+    key = remember_key(
+        EDIT_FILE, {"file_path": str(outside / "x.txt"), "old_str": "a", "new_str": "b"}, ctx
+    )
     assert key == "edit:" + str(outside).lower()
-    again = remember_key(CREATE_FILE, {"file_path": str(outside / "other-name.txt"), "content": "x"}, ctx)
+    again = remember_key(
+        CREATE_FILE, {"file_path": str(outside / "other-name.txt"), "content": "x"}, ctx
+    )
     assert again == key
-    deeper = remember_key(CREATE_FILE, {"file_path": str(outside / "sub" / "n.txt"), "content": "x"}, ctx)
+    deeper = remember_key(
+        CREATE_FILE, {"file_path": str(outside / "sub" / "n.txt"), "content": "x"}, ctx
+    )
     assert deeper == "edit:" + str(outside / "sub").lower()
 
 
 def test_remember_key_for_reads(ctx, project, outside):
     assert remember_key(READ_FILE, {"file_path": "a.txt"}, ctx) == "read"
-    assert remember_key(READ_FILE, {"file_path": str(outside / "x.txt")}, ctx) == "read:" + str(outside).lower()
-    assert remember_key(LIST_DIR, {"directory_path": str(outside)}, ctx) == "read:" + str(outside).lower()
-    assert remember_key(GREP, {"pattern": "x", "path": str(outside)}, ctx) == "read:" + str(outside).lower()
-    assert remember_key(GLOB, {"patterns": ["*"], "folder": str(outside)}, ctx) == "read:" + str(outside).lower()
+    assert (
+        remember_key(READ_FILE, {"file_path": str(outside / "x.txt")}, ctx)
+        == "read:" + str(outside).lower()
+    )
+    assert (
+        remember_key(LIST_DIR, {"directory_path": str(outside)}, ctx)
+        == "read:" + str(outside).lower()
+    )
+    assert (
+        remember_key(GREP, {"pattern": "x", "path": str(outside)}, ctx)
+        == "read:" + str(outside).lower()
+    )
+    assert (
+        remember_key(GLOB, {"patterns": ["*"], "folder": str(outside)}, ctx)
+        == "read:" + str(outside).lower()
+    )
 
 
 def test_remembered_keys_turn_an_ask_into_an_allow(ctx, outside):
@@ -293,7 +360,16 @@ def test_remembered_keys_turn_an_ask_into_an_allow(ctx, outside):
     create = {"file_path": "n.txt", "content": "x"}
     assert verdict("ask", CREATE_FILE, create, ctx) == "ask"
     assert verdict("ask", CREATE_FILE, create, ctx, {"edit"}) == "allow"
-    assert verdict("ask", EDIT_FILE, {"file_path": "a.txt", "old_str": "alpha", "new_str": "b"}, ctx, {"edit"}) == "allow"
+    assert (
+        verdict(
+            "ask",
+            EDIT_FILE,
+            {"file_path": "a.txt", "old_str": "alpha", "new_str": "b"},
+            ctx,
+            {"edit"},
+        )
+        == "allow"
+    )
     away = {"file_path": str(outside / "n.txt"), "content": "x"}
     assert verdict("code", CREATE_FILE, away, ctx, {"edit"}) == "ask"
     assert verdict("code", CREATE_FILE, away, ctx, {"edit:" + str(outside).lower()}) == "allow"
@@ -323,7 +399,9 @@ def test_a_remembered_program_does_not_cover_chained_commands(ctx):
 
 def test_a_remembered_key_does_not_widen_full_or_read_only_levels(ctx):
     assert verdict("full", SHELL, {"command": "x"}, ctx, {"exec:other"}) == "allow"
-    assert decide("code", SHELL, {"command": "git status"}, ctx, remembered={"exec:git"}).reason != ""
+    assert (
+        decide("code", SHELL, {"command": "git status"}, ctx, remembered={"exec:git"}).reason != ""
+    )
 
 
 # --------------------------------------------------------------------------- the read-only allowlist
@@ -551,7 +629,12 @@ def test_action_view_for_edit_shows_the_real_diff(ctx, project):
     (project / "src" / "说明.txt").write_text("one\ntwo\nthree\nfour\n", encoding="utf-8")
     args = {"file_path": "src/说明.txt", "old_str": "two\nthree", "new_str": "2\n3\n3.5"}
     view = action_view("t2", EDIT_FILE, args, ctx)
-    assert (view.kind, view.title, view.tool_name, view.tool_use_id) == ("edit", "编辑文件 说明.txt", "Edit", "t2")
+    assert (view.kind, view.title, view.tool_name, view.tool_use_id) == (
+        "edit",
+        "编辑文件 说明.txt",
+        "Edit",
+        "t2",
+    )
     assert view.path == str((project / "src" / "说明.txt").resolve())
     (diff,) = view.diffs
     assert (diff.added, diff.removed) == (3, 2)
@@ -560,16 +643,26 @@ def test_action_view_for_edit_shows_the_real_diff(ctx, project):
 
 
 def test_action_view_for_edit_falls_back_to_the_fragments(ctx, project):
-    broken = action_view("t3", EDIT_FILE, {"file_path": "a.txt", "old_str": "not in the file", "new_str": "x"}, ctx)
+    broken = action_view(
+        "t3", EDIT_FILE, {"file_path": "a.txt", "old_str": "not in the file", "new_str": "x"}, ctx
+    )
     (diff,) = broken.diffs
     assert (diff.added, diff.removed) == (1, 1) and diff.path.endswith("a.txt")
-    assert all(line.old is None and line.new is None for line in diff.lines), "fragments have no line numbers"
-    missing = action_view("t4", EDIT_FILE, {"file_path": "gone.txt", "old_str": "a", "new_str": "b"}, ctx)
-    assert missing.kind == "edit" and missing.title == "编辑文件 gone.txt" and len(missing.diffs) == 1
+    assert all(line.old is None and line.new is None for line in diff.lines), (
+        "fragments have no line numbers"
+    )
+    missing = action_view(
+        "t4", EDIT_FILE, {"file_path": "gone.txt", "old_str": "a", "new_str": "b"}, ctx
+    )
+    assert (
+        missing.kind == "edit" and missing.title == "编辑文件 gone.txt" and len(missing.diffs) == 1
+    )
 
 
 def test_action_view_for_create(ctx, project):
-    new = action_view("t5", CREATE_FILE, {"file_path": "docs/新文件.md", "content": "# 标题\n正文\n"}, ctx)
+    new = action_view(
+        "t5", CREATE_FILE, {"file_path": "docs/新文件.md", "content": "# 标题\n正文\n"}, ctx
+    )
     assert (new.kind, new.title, new.tool_name) == ("create", "创建文件 新文件.md", "Create")
     assert new.diffs[0].is_new_file and new.diffs[0].added == 2
     over = action_view("t6", CREATE_FILE, {"file_path": "a.txt", "content": "alpha\nGAMMA\n"}, ctx)
@@ -582,9 +675,14 @@ def test_action_view_for_reads_is_other(ctx, outside):
     read = action_view("t7", READ_FILE, {"file_path": str(outside / "x.txt")}, ctx)
     assert (read.kind, read.title, read.tool_name) == ("other", "读取文件 x.txt", "Read")
     assert read.path == str((outside / "x.txt").resolve())
-    assert action_view("t8", LIST_DIR, {"directory_path": str(outside)}, ctx).title == "列出文件夹 other"
+    assert (
+        action_view("t8", LIST_DIR, {"directory_path": str(outside)}, ctx).title
+        == "列出文件夹 other"
+    )
     glob = action_view("t9", GLOB, {"patterns": ["*.py", "*.md"], "folder": str(outside)}, ctx)
-    assert glob.kind == "other" and "*.py, *.md" in glob.title and glob.path == str(outside.resolve())
+    assert (
+        glob.kind == "other" and "*.py, *.md" in glob.title and glob.path == str(outside.resolve())
+    )
     grep = action_view("t10", GREP, {"pattern": "TODO", "path": str(outside)}, ctx)
     assert grep.title == "搜索 “TODO”" and grep.tool_name == "Grep"
     unknown = ToolSpec("mystery", "d", {"type": "object", "properties": {}}, "Mystery", "read")
@@ -604,8 +702,16 @@ def test_permission_options():
 
 def test_registry_specs_work_with_the_permission_functions(ctx):
     for spec in ToolRegistry.default().specs():
-        args = {"file_path": "a.txt", "content": "x", "old_str": "alpha", "new_str": "b", "command": "git status", "pattern": "x",
-                "patterns": ["*"], "directory_path": "."}
+        args = {
+            "file_path": "a.txt",
+            "content": "x",
+            "old_str": "alpha",
+            "new_str": "b",
+            "command": "git status",
+            "pattern": "x",
+            "patterns": ["*"],
+            "directory_path": ".",
+        }
         assert decide("code", spec, args, ctx, remembered=set()).verdict in ("allow", "ask")
         assert isinstance(remember_key(spec, args, ctx), str)
         assert action_view("id", spec, args, ctx).tool_use_id == "id"

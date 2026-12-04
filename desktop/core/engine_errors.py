@@ -20,7 +20,9 @@ class EngineRpcError(EngineError):
 class EngineProcessError(EngineError):
     """The process could not be started, has exited, or was closed."""
 
-    def __init__(self, message: str, *, exit_code: int | None = None, stderr: str = "", closed: bool = False) -> None:
+    def __init__(
+        self, message: str, *, exit_code: int | None = None, stderr: str = "", closed: bool = False
+    ) -> None:
         super().__init__(message)
         self.message = message
         self.exit_code = exit_code

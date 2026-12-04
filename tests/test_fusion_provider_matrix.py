@@ -1,4 +1,5 @@
 """Every registered backend can be the Fusion Main or the expert of a V1.2 work order, through real transports to local test doubles."""
+
 from __future__ import annotations
 
 import asyncio
@@ -14,8 +15,15 @@ from tests.test_app_api import says
 
 EVIDENCE = "Matrix evidence from the worktree."
 GOAL = "Confirm the worktree evidence."
-PROPOSAL = {"tasks": [{"id": "matrix", "goal": GOAL, "paths": [], "acceptance": "Report the evidence exactly."}]}
-LOCAL = ("plan", "api")  # Backends this session requests directly; Devin and Factory run their own loop.
+PROPOSAL = {
+    "tasks": [
+        {"id": "matrix", "goal": GOAL, "paths": [], "acceptance": "Report the evidence exactly."}
+    ]
+}
+LOCAL = (
+    "plan",
+    "api",
+)  # Backends this session requests directly; Devin and Factory run their own loop.
 pytestmark = pytest.mark.fusion_gates
 
 
@@ -43,49 +51,93 @@ def test_v12_work_order_across_backends(tmp_path, monkeypatch, main_runner, work
                 backends[runner].script(say(value) if runner == "plan" else says(value))
 
             def tool(runner, name, args, call_id):
-                return (call(name, args, call_id=call_id, item_id=f"fc-{call_id}") if runner == "plan"
-                        else api_call(args, name, call_id))
+                return (
+                    call(name, args, call_id=call_id, item_id=f"fc-{call_id}")
+                    if runner == "plan"
+                    else api_call(args, name, call_id)
+                )
 
-            cid = (await core.call("session.new", {"projectId": str(project), "modelId": models["plan"]}))["id"]
+            cid = (
+                await core.call(
+                    "session.new", {"projectId": str(project), "modelId": models["plan"]}
+                )
+            )["id"]
             main = core._by_cid[cid].controller
             await configure(core, models, main_runner, worker_runner, worker_runner)
-            assert (await core.call("session.choose", {"id": cid, "field": "model", "value": "fusion"}))["ok"]
+            assert (
+                await core.call("session.choose", {"id": cid, "field": "model", "value": "fusion"})
+            )["ok"]
 
-            planner = main_runner if main_runner in LOCAL else worker_runner if worker_runner in LOCAL else ""
+            planner = (
+                main_runner
+                if main_runner in LOCAL
+                else worker_runner
+                if worker_runner in LOCAL
+                else ""
+            )
             if main_runner in LOCAL:
                 backends[main_runner].script(
-                    tool(main_runner, "declare_topic", {"kind": "simple", "intent": "execute", "topic": GOAL}, "declare"),
-                    tool(main_runner, "plan_init", {"goal": GOAL}, "plan"))
+                    tool(
+                        main_runner,
+                        "declare_topic",
+                        {"kind": "simple", "intent": "execute", "topic": GOAL},
+                        "declare",
+                    ),
+                    tool(main_runner, "plan_init", {"goal": GOAL}, "plan"),
+                )
             if planner:
                 text(planner, json.dumps(PROPOSAL))
             if main_runner in LOCAL:
                 backends[main_runner].script(
                     lambda body: tool(main_runner, "task_join", {"task_id": _task(body)}, "join"),
-                    lambda body: tool(main_runner, "task_budget", {"task_id": _task(body), "is_newrun": 1}, "budget"),
-                    lambda body: tool(main_runner, "task_push", {"task_id": _task(body)}, "push"))
+                    lambda body: tool(
+                        main_runner,
+                        "task_budget",
+                        {"task_id": _task(body), "is_newrun": 1},
+                        "budget",
+                    ),
+                    lambda body: tool(main_runner, "task_push", {"task_id": _task(body)}, "push"),
+                )
             if planner and worker_runner in LOCAL:
                 text(worker_runner, EVIDENCE)
             if main_runner in LOCAL:
                 text(main_runner, "Pushed.")
                 backends[main_runner].script(
-                    lambda body: tool(main_runner, "task_get_result", {"task_id": _task(body), "run_turn": 0}, "result"))
+                    lambda body: tool(
+                        main_runner,
+                        "task_get_result",
+                        {"task_id": _task(body), "run_turn": 0},
+                        "result",
+                    )
+                )
                 text(main_runner, "Reviewed the expert result.")
 
             prompt = GOAL if main_runner in LOCAL else "[fusion-v12-matrix] " + GOAL
             assert (await core.call("session.send", {"id": cid, "text": prompt}))["ok"]
             await finish_turn(main, timeout=35)
-            assert [t.status for t in main.saved.turns] == ["done"], [t.error for t in main.saved.turns]
+            assert [t.status for t in main.saved.turns] == ["done"], [
+                t.error for t in main.saved.turns
+            ]
             experts = [c for c in main.manager.controllers if c.saved.origin.get("app") == "fusion"]
-            ledger = main.manager.sessions.outputs(main.session_id).root.parent / "work_orders.sqlite"
+            ledger = (
+                main.manager.sessions.outputs(main.session_id).root.parent / "work_orders.sqlite"
+            )
             if not planner:
                 assert not experts and "409" in str(main.saved.items[-3:])
                 return
             with sqlite3.connect(ledger) as db:
                 assert [row[0] for row in db.execute("SELECT state FROM tasks")] == ["completed"]
             (expert,) = experts
-            assert expert.model in (models[worker_runner], models[worker_runner].removeprefix("chatgpt:"))
+            assert expert.model in (
+                models[worker_runner],
+                models[worker_runner].removeprefix("chatgpt:"),
+            )
             assert EVIDENCE in str(expert.saved.items)
-            drafts = [r for r in (plan.requests if planner == "plan" else [b for _, _, b in api.posts])
-                      if "Answer with one JSON object" in json.dumps(r)]
+            drafts = [
+                r
+                for r in (plan.requests if planner == "plan" else [b for _, _, b in api.posts])
+                if "Answer with one JSON object" in json.dumps(r)
+            ]
             assert len(drafts) == 1
+
     asyncio.run(scenario())

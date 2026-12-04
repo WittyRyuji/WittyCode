@@ -27,8 +27,16 @@ EOF_SERVER = "import sys, time; sys.stdin.read(); time.sleep(0.2)"
 @pytest.mark.parametrize(
     "case",
     [
-        "close_during_start", "cancelled_start", "duplicate_start", "cancelled_close", "close_before_start",
-        "drain_pipes", "inherited_pipes", "blocked_stdin", "handler_close", "failed_start",
+        "close_during_start",
+        "cancelled_start",
+        "duplicate_start",
+        "cancelled_close",
+        "close_before_start",
+        "drain_pipes",
+        "inherited_pipes",
+        "blocked_stdin",
+        "handler_close",
+        "failed_start",
     ],
 )
 def test_subprocess_shutdown_is_owned_and_bounded(loop_kind, case):
@@ -51,16 +59,22 @@ def run_isolated_probe(loop_kind, case):
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "shutdown settled" in result.stdout
-    assert "Traceback" not in result.stderr and "Exception ignored" not in result.stderr, result.stderr
+    assert "Traceback" not in result.stderr and "Exception ignored" not in result.stderr, (
+        result.stderr
+    )
 
 
 def assert_settled(client):
     process = client._process
-    assert process is not None and process.returncode is not None, "the owned child is still running"
+    assert process is not None and process.returncode is not None, (
+        "the owned child is still running"
+    )
     transport = process._transport
     assert transport.is_closing(), "the subprocess transport was left open"
     assert transport._loop is None, "connection_lost has not finished before close returned"
-    assert process._protocol._transport is None, "the stream protocol still owns the subprocess transport"
+    assert process._protocol._transport is None, (
+        "the stream protocol still owns the subprocess transport"
+    )
     assert process._protocol._stdin_closed.done(), "stdin has not disconnected"
     for fd in (0, 1, 2):
         pipe = transport.get_pipe_transport(fd)
@@ -86,13 +100,16 @@ async def probe(case):
         async def wait():
             while not predicate():
                 await asyncio.sleep(0.01)
+
         await asyncio.wait_for(wait(), 30)
 
     async def delayed_spawn(*args, **kwargs):
         transport, protocol = await original(*args, **kwargs)
         transports.append(transport)
         created.set()
-        await release.wait()  # the child exists, but create_subprocess_exec has not handed it to its caller yet
+        await (
+            release.wait()
+        )  # the child exists, but create_subprocess_exec has not handed it to its caller yet
         return transport, protocol
 
     def client(code=EOF_SERVER):
@@ -114,14 +131,18 @@ async def probe(case):
                 release.set()
                 await closing
                 outcome = await asyncio.gather(starting, return_exceptions=True)
-                assert not finished_too_soon, "close returned while a subprocess was still being acquired"
+                assert not finished_too_soon, (
+                    "close returned while a subprocess was still being acquired"
+                )
                 assert isinstance(outcome[0], EngineProcessError) and outcome[0].closed
             elif case == "cancelled_start":
                 starting.cancel()
                 loop.call_later(0.03, release.set)
                 with pytest.raises(asyncio.CancelledError):
                     await starting
-                assert rpc._close_task is not None and rpc._close_task.done(), "cancelled start abandoned its child"
+                assert rpc._close_task is not None and rpc._close_task.done(), (
+                    "cancelled start abandoned its child"
+                )
             else:
                 duplicate = asyncio.create_task(rpc.start())
                 start_tasks.append(duplicate)
@@ -139,10 +160,14 @@ async def probe(case):
             other = asyncio.create_task(rpc.close())
             await asyncio.sleep(0.03)
             closing.cancel()
-            loop.call_later(0.03, closing.cancel)  # repeated cancellation must not abandon shielded cleanup either
+            loop.call_later(
+                0.03, closing.cancel
+            )  # repeated cancellation must not abandon shielded cleanup either
             with pytest.raises(asyncio.CancelledError):
                 await closing
-            assert rpc._close_task is not None and rpc._close_task.done(), "cancelled close returned before cleanup"
+            assert rpc._close_task is not None and rpc._close_task.done(), (
+                "cancelled close returned before cleanup"
+            )
             assert_settled(rpc)
             await other
             await rpc.close()  # another caller still observes the same completed close
@@ -153,33 +178,35 @@ async def probe(case):
                 await rpc.start()
             assert ended.value.closed and rpc.pid is None
         elif case == "drain_pipes":
-            code = textwrap.dedent('''
+            code = textwrap.dedent("""
                 import json, sys
                 sys.stdin.read()
                 for _ in range(64):
                     print(json.dumps({"method": "tail", "params": "x" * 8192}), flush=True)
                     print("e" * 8192, file=sys.stderr, flush=True)
-            ''')
+            """)
             notes = []
             rpc = client(code)
             rpc.on_notification = lambda method, params: notes.append(method)
             await rpc.start()
             await asyncio.wait_for(rpc.close(), 3)
-            assert rpc.exit_code == 0 and len(notes) == 64, "shutdown failed to drain both output pipes"
+            assert rpc.exit_code == 0 and len(notes) == 64, (
+                "shutdown failed to drain both output pipes"
+            )
             assert rpc.stderr_tail
             assert_settled(rpc)
         elif case == "inherited_pipes":
             with tempfile.TemporaryDirectory(prefix="rpc-pipes-") as folder:
                 inherited_release = Path(folder) / "release"
                 inherited_done = Path(folder) / "done"
-                holder = textwrap.dedent(f'''
+                holder = textwrap.dedent(f"""
                     import pathlib, time
                     release = pathlib.Path({str(inherited_release)!r})
                     end = time.monotonic() + 10
                     while not release.exists() and time.monotonic() < end:
                         time.sleep(0.01)
                     pathlib.Path({str(inherited_done)!r}).touch()
-                ''')
+                """)
                 # The direct child exits, but its helper legitimately keeps stdout and stderr open. Closing our
                 # endpoints must not wait for, terminate or kill the helper (or any unrelated process).
                 code = f"import subprocess, sys; subprocess.Popen([sys.executable, '-c', {holder!r}], stdin=subprocess.DEVNULL)"
@@ -294,7 +321,9 @@ def run_probe(loop_kind, case):
         warnings.simplefilter("always", ResourceWarning)
         asyncio.run(probe(case) if loop_kind == "asyncio" else probe_service(case))
         gc.collect()
-        assert not [warning for warning in caught if issubclass(warning.category, ResourceWarning)], caught
+        assert not [
+            warning for warning in caught if issubclass(warning.category, ResourceWarning)
+        ], caught
     print("shutdown settled", flush=True)
 
 

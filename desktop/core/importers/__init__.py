@@ -40,9 +40,25 @@ from desktop.core.importers.factory import FactorySource
 from desktop.core.importers.split import split_markdown, tidy
 
 __all__ = [
-    "APPS", "LABELS", "ClaudeSource", "CodexSource", "DevinSource", "FactorySource", "ImportFailed", "MemoryCandidate",
-    "Message", "Report", "SessionInfo", "Source", "saved_id", "session_key", "sources", "split_markdown", "text_digest",
-    "tidy", "to_saved_session",
+    "APPS",
+    "LABELS",
+    "ClaudeSource",
+    "CodexSource",
+    "DevinSource",
+    "FactorySource",
+    "ImportFailed",
+    "MemoryCandidate",
+    "Message",
+    "Report",
+    "SessionInfo",
+    "Source",
+    "saved_id",
+    "session_key",
+    "sources",
+    "split_markdown",
+    "text_digest",
+    "tidy",
+    "to_saved_session",
 ]
 
 
@@ -60,9 +76,17 @@ def sources(
         home = env.get("USERPROFILE") or env.get("HOME") or str(Path.home())
     home_path = Path(home)
     if appdata is None:
-        appdata = env.get("APPDATA") or (str(home_path / "AppData" / "Roaming") if os.name == "nt" else str(home_path / ".config"))
+        appdata = env.get("APPDATA") or (
+            str(home_path / "AppData" / "Roaming")
+            if os.name == "nt"
+            else str(home_path / ".config")
+        )
     devin = Path(appdata) / "devin"
-    codex = Path(codex_home) if codex_home is not None else Path(env.get("CODEX_HOME", "").strip() or home_path / ".codex")
+    codex = (
+        Path(codex_home)
+        if codex_home is not None
+        else Path(env.get("CODEX_HOME", "").strip() or home_path / ".codex")
+    )
     claude = Path(env.get("CLAUDE_CONFIG_DIR", "").strip() or home_path / ".claude")
     return [
         ClaudeSource(claude, home=home_path),

@@ -1,4 +1,5 @@
 """Video RPC ownership, bounded controls, and lifetime without a multimedia device."""
+
 import asyncio
 
 import pytest
@@ -37,16 +38,27 @@ def test_video_bridge_lease_and_lifetime(tmp_path):
             (project / name).touch()
 
         async def video(action, token="t1", **params):
-            return await core.call("files.video", {"id": cid, "token": token, "action": action, **params})
+            return await core.call(
+                "files.video", {"id": cid, "token": token, "action": action, **params}
+            )
 
         try:
             request = {"id": cid, "path": "sample.mp4"}
             shown = await core.call("files.read", request)
-            assert (shown["kind"], shown["size"], shown["text"], shown["pages"]) == ("video", 0, "", [])
+            assert (shown["kind"], shown["size"], shown["text"], shown["pages"]) == (
+                "video",
+                0,
+                "",
+                [],
+            )
             with pytest.raises(AppError):
                 await core.call("files.page", request)
             opened = await video("open", path="sample.mp4", width=2000)
-            assert opened["duration"] == 21000 and opened["hasAudio"] and opened["frame"].startswith("data:image/jpeg")
+            assert (
+                opened["duration"] == 21000
+                and opened["hasAudio"]
+                and opened["frame"].startswith("data:image/jpeg")
+            )
             assert platform.video_requests == [("sample.mp4", 1280)]
             old_callback = platform.video_publish
             old_callback({"position": 0, "playing": False, "ended": False})
@@ -56,7 +68,12 @@ def test_video_bridge_lease_and_lifetime(tmp_path):
             await video("pause")
             await video("seek", position=532)
             await video("volume", volume=0.4, muted=True)
-            assert [action for action, _ in platform.video_controls] == ["play", "pause", "seek", "volume"]
+            assert [action for action, _ in platform.video_controls] == [
+                "play",
+                "pause",
+                "seek",
+                "volume",
+            ]
             with pytest.raises(AppError, match="位置不合法"):
                 await video("seek", position=-1)
             with pytest.raises(AppError, match="音量不合法"):
@@ -85,6 +102,7 @@ def test_video_bridge_lease_and_lifetime(tmp_path):
         finally:
             await core.shutdown()
         assert platform.video_closes == 5 and platform.video_publish is None
+
     asyncio.run(scenario())
 
 
@@ -106,7 +124,13 @@ def test_closing_an_open_in_flight_cannot_publish(tmp_path, monkeypatch):
 
         monkeypatch.setattr(platform, "video_open", delayed)
         try:
-            command = {"id": cid, "token": "old", "action": "open", "path": "sample.mp4", "width": 800}
+            command = {
+                "id": cid,
+                "token": "old",
+                "action": "open",
+                "path": "sample.mp4",
+                "width": 800,
+            }
             pending = asyncio.create_task(core.call("files.video", command))
             await asyncio.wait_for(started.wait(), 5)
             await core.call("files.video", {**command, "action": "close"})
@@ -118,4 +142,5 @@ def test_closing_an_open_in_flight_cannot_publish(tmp_path, monkeypatch):
             assert events.of("files.video") == [] and platform.video_closes == 1
         finally:
             await core.shutdown()
+
     asyncio.run(scenario())

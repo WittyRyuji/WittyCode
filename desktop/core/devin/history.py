@@ -73,7 +73,11 @@ class Replay:
             self._user_chunk(update)
             return
         self._flush_user()
-        stamp = items.parse_time(update.get("_meta", {}).get(items.TIMESTAMP_META) if isinstance(update.get("_meta"), Mapping) else None)
+        stamp = items.parse_time(
+            update.get("_meta", {}).get(items.TIMESTAMP_META)
+            if isinstance(update.get("_meta"), Mapping)
+            else None
+        )
         if stamp is not None and self._turn is not None:
             self._last = stamp
         if kind == "agent_message_chunk" and _content_text(update):
@@ -90,7 +94,9 @@ class Replay:
             title = _text(update.get("title")).strip()
             if title:
                 self.title = title
-        elif kind == "usage_update" and not (isinstance(update.get("_meta"), Mapping) and items.SUBAGENT_META in update["_meta"]):
+        elif kind == "usage_update" and not (
+            isinstance(update.get("_meta"), Mapping) and items.SUBAGENT_META in update["_meta"]
+        ):
             _, used, size = items.usage_call(update)
             self.context_used = used or self.context_used
             self.context_window = size or self.context_window
@@ -113,7 +119,11 @@ class Replay:
             pending["parts"].append(content)
             return
         self._flush_user()
-        self._pending = {"id": message_id, "parts": [content], "time": items.parse_time(meta.get(items.TIMESTAMP_META))}
+        self._pending = {
+            "id": message_id,
+            "parts": [content],
+            "time": items.parse_time(meta.get(items.TIMESTAMP_META)),
+        }
 
     def _flush_user(self) -> None:
         pending, self._pending = self._pending, None
@@ -122,13 +132,20 @@ class Replay:
         text, attachments, handoff = items.user_text_and_attachments(pending["parts"])
         if self._turn is None or self._answered:
             self._close()
-            turn = self.transcript.new_history_turn(text, message_id=pending["id"] or None, started_at=pending["time"], attachments=attachments)
+            turn = self.transcript.new_history_turn(
+                text,
+                message_id=pending["id"] or None,
+                started_at=pending["time"],
+                attachments=attachments,
+            )
             if handoff is not None and turn.user_block is not None:
                 turn.user_block.handoff = handoff
             self._turn, self._answered = turn, False
             self._first = self._last = pending["time"]
         elif text.strip() or attachments:
-            self.transcript.add_steer(self._turn, text, attachments, pending["id"] or None, pending=False)
+            self.transcript.add_steer(
+                self._turn, text, attachments, pending["id"] or None, pending=False
+            )
         self._block = ""
 
     def _ensure_turn(self) -> Turn:
@@ -161,7 +178,9 @@ class Replay:
             self.transcript.set_tool_diffs(turn, tool, diffs)
         status = items.call_status(update.get("status"))
         if tool.name == "TodoWrite" and status is not None:
-            self.transcript.finish_tool(turn, tool, items.content_text(update.get("content")), status=status, at=self._last)
+            self.transcript.finish_tool(
+                turn, tool, items.content_text(update.get("content")), status=status, at=self._last
+            )
 
     def _tool_update(self, update: Mapping[str, Any]) -> None:
         turn, call_id = self._turn, _text(update.get("toolCallId"))
@@ -170,9 +189,19 @@ class Replay:
             return
         if tool.name == "TodoWrite" and isinstance(update.get("rawInput"), Mapping):
             self.transcript.set_tool_input(
-                turn, tool, {**tool.input, **update["rawInput"]}, final=True, accept_plan=items.call_status(update.get("status")) is not ToolStatus.ERROR
+                turn,
+                tool,
+                {**tool.input, **update["rawInput"]},
+                final=True,
+                accept_plan=items.call_status(update.get("status")) is not ToolStatus.ERROR,
             )
-        text = items.content_text([c for c in update.get("content") or () if not (isinstance(c, Mapping) and c.get("type") == "diff")])
+        text = items.content_text(
+            [
+                c
+                for c in update.get("content") or ()
+                if not (isinstance(c, Mapping) and c.get("type") == "diff")
+            ]
+        )
         if text:
             self._outputs[call_id] = text
         diffs = items.call_diffs(update.get("content"))
@@ -201,7 +230,11 @@ class Replay:
         if turn is None:
             return
         turn.finished_at = self._last or turn.started_at
-        duration = self._last - self._first if self._last is not None and self._first is not None and self._last >= self._first else None
+        duration = (
+            self._last - self._first
+            if self._last is not None and self._first is not None and self._last >= self._first
+            else None
+        )
         self.transcript.finish_turn(turn, TurnStatus.DONE, duration=duration)
         self._turns.append(turn)
         self._answered = False

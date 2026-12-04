@@ -3,6 +3,7 @@
 Reads never fetch. Writes merge with the latest catalog under a cross-process lock; the public
 leaderboard lookup is injected and runs outside that lock.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -53,24 +54,38 @@ def _number(value: Any) -> float | None:
 
 
 def _compact(record: Any) -> Profile:
-    return {key: _number(record.get(key)) if isinstance(record, Mapping) else None for key in _FIELDS}
+    return {
+        key: _number(record.get(key)) if isinstance(record, Mapping) else None for key in _FIELDS
+    }
 
 
 def _read_json(path: Path) -> Any:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except (FileNotFoundError, ValueError):
-        return None  # An I/O error is not an empty catalog and must not cause a writer to replace it.
+        return (
+            None  # An I/O error is not an empty catalog and must not cause a writer to replace it.
+        )
 
 
 def _collapse(model: str, efforts: dict) -> Profile:
     measurements = []
     for effort, record in efforts.items():
-        if not isinstance(record, dict) or record.get("model") != model or record.get("effort") != effort:
+        if (
+            not isinstance(record, dict)
+            or record.get("model") != model
+            or record.get("effort") != effort
+        ):
             continue
         level = effort.casefold()
         if record.get("confidence") == "exact":
-            measurements.append((0 if level == "max" else 2, _number(record.get("score")), _number(record.get("taskCostUSD"))))
+            measurements.append(
+                (
+                    0 if level == "max" else 2,
+                    _number(record.get("score")),
+                    _number(record.get("taskCostUSD")),
+                )
+            )
         elif record.get("confidence") == "max_reference":
             # In the old format the Max-derived score could be paired with a different effort's cost.
             measurements.append((1, _number(record.get("score")), None))
@@ -78,7 +93,11 @@ def _collapse(model: str, efforts: dict) -> Profile:
     if scored:
         rank = min(row[0] for row in scored)
         score = max(row[1] for row in scored if row[0] == rank)
-        costs = {cost for order, points, cost in scored if order == rank and points == score and cost is not None}
+        costs = {
+            cost
+            for order, points, cost in scored
+            if order == rank and points == score and cost is not None
+        }
     else:
         score = None
         costs = {cost for _, _, cost in measurements if cost is not None}
@@ -88,8 +107,12 @@ def _collapse(model: str, efforts: dict) -> Profile:
 def _legacy(folder: Path) -> dict[str, dict]:
     models: dict[str, dict] = {}
     for path in folder.glob("*.json"):
-        if (len(path.stem) != 64 or any(c not in "0123456789abcdef" for c in path.stem)
-                or path.is_symlink() or not path.is_file()):
+        if (
+            len(path.stem) != 64
+            or any(c not in "0123456789abcdef" for c in path.stem)
+            or path.is_symlink()
+            or not path.is_file()
+        ):
             continue
         record = _read_json(path)
         if not isinstance(record, dict):
@@ -101,7 +124,11 @@ def _legacy(folder: Path) -> dict[str, dict]:
             digest = hashlib.sha256(f"{model}\x00{effort}".encode("utf-8")).hexdigest()
         except ValueError:
             continue
-        if digest == path.stem and record.get("confidence") in ("exact", "max_reference", "fallback"):
+        if digest == path.stem and record.get("confidence") in (
+            "exact",
+            "max_reference",
+            "fallback",
+        ):
             models.setdefault(model, {})[effort] = record
     return models
 
@@ -156,15 +183,21 @@ def _request(fetch: Fetch, model: str) -> Profile:
         return _compact(None)
 
 
-def _save(path: Path, updates: Mapping[str, Profile], *, replace: bool = False) -> dict[str, Profile]:
+def _save(
+    path: Path, updates: Mapping[str, Profile], *, replace: bool = False
+) -> dict[str, Profile]:
     with _catalog_lock(path):
         models, changed = _read(path)
         for model, offered in updates.items():
             prior = models.get(model)
             # During startup, a transient miss must not erase a score. An added native model, however,
             # may reuse another model's display-based ID, so the old reference cannot be kept for it.
-            use_offer = (replace or prior is None or offered["score"] is not None
-                         or (prior["score"] is None and offered["cost"] is not None))
+            use_offer = (
+                replace
+                or prior is None
+                or offered["score"] is not None
+                or (prior["score"] is None and offered["cost"] is not None)
+            )
             if use_offer and offered != prior:
                 models[model] = offered
                 changed = True
@@ -173,7 +206,9 @@ def _save(path: Path, updates: Mapping[str, Profile], *, replace: bool = False) 
         return models
 
 
-def refresh(root: Path, selected: Iterable[str], fetch: Fetch, *, include_saved: bool = True) -> None:
+def refresh(
+    root: Path, selected: Iterable[str], fetch: Fetch, *, include_saved: bool = True
+) -> None:
     """Refresh saved and selected models at startup, or just newly added models on a provider save."""
     path = Path(root) / FOLDER / FILE
     models, changed = _read(path) if include_saved else ({}, False)
@@ -201,7 +236,11 @@ def refresh_frontiercode(root: Path, models: Iterable[str]) -> None:
 
 def frontiercode_snapshot(root: Path, seats: Iterable[tuple[str, str, str | None]]) -> str:
     """Advisory evidence for the declared plan, never input to the automatic model selector."""
-    selected = [(seat, model, effort) for seat, model, effort in seats if cognition_benchmark.matches(model) and effort]
+    selected = [
+        (seat, model, effort)
+        for seat, model, effort in seats
+        if cognition_benchmark.matches(model) and effort
+    ]
     if not selected:
         return ""
     try:
@@ -215,12 +254,16 @@ def frontiercode_snapshot(root: Path, seats: Iterable[tuple[str, str, str | None
     for seat, model, effort in selected:
         if effort in rows:
             row = rows[effort]
-            lines.append(f"- {seat}: {model} @ {effort} — {row['new_score']:.1%}, ${row['cost']:.2f} per benchmark run.")
+            lines.append(
+                f"- {seat}: {model} @ {effort} — {row['new_score']:.1%}, ${row['cost']:.2f} per benchmark run."
+            )
     if not lines:
         return ""
-    lead = (f"Cognition {cognition_benchmark.BENCHMARK} (vendor-reported; Devin CLI): planning reference only. "
-            "Not comparable to Artificial Analysis, not used for automatic ranking, and not a billing quote. "
-            "The effort shown is the configured Fusion effort, not the model ID suffix.")
+    lead = (
+        f"Cognition {cognition_benchmark.BENCHMARK} (vendor-reported; Devin CLI): planning reference only. "
+        "Not comparable to Artificial Analysis, not used for automatic ranking, and not a billing quote. "
+        "The effort shown is the configured Fusion effort, not the model ID suffix."
+    )
     return "\n".join([lead, *lines, f"Source: {cognition_benchmark.URL}"])
 
 
@@ -241,7 +284,11 @@ def ensure(root: Path, model: str, fetch: Fetch) -> Profile:
     with _lock_for(Path(os.path.abspath(path)), model):
         models, changed = _read(path)
         record = models.get(model)
-        if not changed and record is not None and all(value is not None for value in record.values()):
+        if (
+            not changed
+            and record is not None
+            and all(value is not None for value in record.values())
+        ):
             return record
         return _save(path, {model: _request(fetch, model)})[model]
 
@@ -252,7 +299,9 @@ def team_snapshot(root: Path, seats: dict[str, tuple[str, str]]) -> str:
         models, _ = _read(Path(root) / FOLDER / FILE)
     except OSError:
         models = {}
-    lines = ["Fusion team model profiles (Artificial Analysis benchmark; not a measurement at the seat's effort or a billing quote):"]
+    lines = [
+        "Fusion team model profiles (Artificial Analysis benchmark; not a measurement at the seat's effort or a billing quote):"
+    ]
     for seat, picked in seats.items():
         if not isinstance(picked, (tuple, list)) or len(picked) != 2:
             raise ValueError("The Fusion team snapshot needs (model, effort) seats.")

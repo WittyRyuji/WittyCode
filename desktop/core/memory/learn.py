@@ -36,7 +36,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from desktop.core.memory.store import KINDS, MAX_TAG, SCOPES, _normal_title, _same_subject, same_project
+from desktop.core.memory.store import (
+    KINDS,
+    MAX_TAG,
+    SCOPES,
+    _normal_title,
+    _same_subject,
+    same_project,
+)
 
 FILE = "learned.json"
 MIN_LABELS = 20
@@ -138,10 +145,18 @@ def sample_of(candidate: Any) -> Sample:
 def terms(text: str) -> set[str]:
     """The words of a text as the learner counts them (``features`` adds kind, scope, engine and tags)."""
     flat = unicodedata.normalize("NFKC", text).casefold()
-    found = {word for word in _WORD.findall(flat) if len(word) >= 2 and not word.isdigit() and word not in STOP_WORDS}
+    found = {
+        word
+        for word in _WORD.findall(flat)
+        if len(word) >= 2 and not word.isdigit() and word not in STOP_WORDS
+    }
     for run in _CJK.findall(flat):
         for part in _BREAK.split(run):
-            found.update(pair for pair in (part[i : i + 2] for i in range(len(part) - 1)) if pair not in STOP_PAIRS)
+            found.update(
+                pair
+                for pair in (part[i : i + 2] for i in range(len(part) - 1))
+                if pair not in STOP_PAIRS
+            )
     return found
 
 
@@ -190,7 +205,9 @@ class _Model:
     """Verdicts learned so far, ever: how long ago a feature was last seen is counted in these."""
     terms: dict[str, list[int]] = field(default_factory=dict)
     """feature -> [kept notes that had it, dropped notes that had it, ``seq`` of the last verdict that had it]"""
-    examples: dict[str, list[dict[str, Any]]] = field(default_factory=lambda: {"kept": [], "dropped": []})
+    examples: dict[str, list[dict[str, Any]]] = field(
+        default_factory=lambda: {"kept": [], "dropped": []}
+    )
     """``kept`` / ``dropped`` -> the newest notes of that verdict, oldest first."""
 
 
@@ -199,12 +216,20 @@ def _whole(value: Any) -> int:
 
 
 def _example(raw: Any) -> dict[str, Any] | None:
-    if not isinstance(raw, Mapping) or not isinstance(raw.get("title"), str) or not isinstance(raw.get("text"), str):
+    if (
+        not isinstance(raw, Mapping)
+        or not isinstance(raw.get("title"), str)
+        or not isinstance(raw.get("text"), str)
+    ):
         return None
     at = raw.get("at")
     return {
-        "title": raw["title"], "text": raw["text"][:EXAMPLE_CHARS], "kind": str(raw.get("kind") or ""), "scope": str(raw.get("scope") or ""),
-        "project": str(raw.get("project") or ""), "at": float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else 0.0,
+        "title": raw["title"],
+        "text": raw["text"][:EXAMPLE_CHARS],
+        "kind": str(raw.get("kind") or ""),
+        "scope": str(raw.get("scope") or ""),
+        "project": str(raw.get("project") or ""),
+        "at": float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else 0.0,
     }
 
 
@@ -213,11 +238,20 @@ def _read_model(raw: Any) -> _Model:
     model = _Model()
     if not isinstance(raw, Mapping):
         return model
-    model.kept, model.dropped, model.seq = _whole(raw.get("kept")), _whole(raw.get("dropped")), _whole(raw.get("seq"))
+    model.kept, model.dropped, model.seq = (
+        _whole(raw.get("kept")),
+        _whole(raw.get("dropped")),
+        _whole(raw.get("seq")),
+    )
     counts = raw.get("terms")
     if isinstance(counts, Mapping):
         for term, value in counts.items():
-            if not isinstance(term, str) or not term or not isinstance(value, list) or len(value) < 2:
+            if (
+                not isinstance(term, str)
+                or not term
+                or not isinstance(value, list)
+                or len(value) < 2
+            ):
                 continue
             kept, dropped = min(_whole(value[0]), model.kept), min(_whole(value[1]), model.dropped)
             if kept or dropped:
@@ -228,7 +262,9 @@ def _read_model(raw: Any) -> _Model:
         for verdict in ("kept", "dropped"):
             shelf = examples.get(verdict)
             if isinstance(shelf, list):
-                model.examples[verdict] = [e for e in map(_example, shelf) if e is not None][-MAX_EXAMPLES:]
+                model.examples[verdict] = [e for e in map(_example, shelf) if e is not None][
+                    -MAX_EXAMPLES:
+                ]
     return model
 
 
@@ -239,7 +275,9 @@ def _weigh(model: _Model, found: Iterable[str]) -> tuple[float, dict[str, float]
     for term in found:
         counts = model.terms.get(term)
         if counts is not None:
-            weights[term] = math.log((counts[0] + 1) / (kept + 2)) - math.log((counts[1] + 1) / (dropped + 2))
+            weights[term] = math.log((counts[0] + 1) / (kept + 2)) - math.log(
+                (counts[1] + 1) / (dropped + 2)
+            )
     evidence = math.fsum(weights.values())
     if len(weights) > EVIDENCE:
         evidence *= EVIDENCE / len(weights)
@@ -249,12 +287,16 @@ def _weigh(model: _Model, found: Iterable[str]) -> tuple[float, dict[str, float]
 def _prune(model: _Model) -> None:
     extra = len(model.terms) - MAX_TERMS
     if extra > 0:
-        for term, _ in sorted(model.terms.items(), key=lambda item: (item[1][0] + item[1][1], item[1][2], item[0]))[:extra]:
+        for term, _ in sorted(
+            model.terms.items(), key=lambda item: (item[1][0] + item[1][1], item[1][2], item[0])
+        )[:extra]:
             del model.terms[term]
 
 
 class Learner:
-    def __init__(self, root: str | os.PathLike[str], *, clock: Callable[[], float] = time.time) -> None:
+    def __init__(
+        self, root: str | os.PathLike[str], *, clock: Callable[[], float] = time.time
+    ) -> None:
         self.path = Path(root) / FILE
         self._clock = clock
         self._lock = file_lock(self.path)
@@ -281,15 +323,26 @@ class Learner:
         return self._cache
 
     def _save(self, model: _Model) -> None:
-        data = {"version": 1, "kept": model.kept, "dropped": model.dropped, "seq": model.seq, "terms": model.terms, "examples": model.examples}
+        data = {
+            "version": 1,
+            "kept": model.kept,
+            "dropped": model.dropped,
+            "seq": model.seq,
+            "terms": model.terms,
+            "examples": model.examples,
+        }
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             temporary = self.path.with_name(self.path.name + ".tmp")
-            temporary.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            temporary.write_text(
+                json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
+            )
             os.replace(temporary, self.path)
             stat = self.path.stat()
         except BaseException:
-            self._cache = self._stamp = None  # (the model in hand was changed and not written: read the file again)
+            self._cache = self._stamp = (
+                None  # (the model in hand was changed and not written: read the file again)
+            )
             raise
         self._cache, self._stamp = model, (stat.st_ino, stat.st_mtime_ns, stat.st_size)
 
@@ -333,11 +386,16 @@ class Learner:
                 return []
             odds, weights = _weigh(model, found)
         side = 1.0 if odds >= 0 else -1.0
-        pushing = sorted(((weight * side, term) for term, weight in weights.items() if weight * side > 0), reverse=True)
+        pushing = sorted(
+            ((weight * side, term) for term, weight in weights.items() if weight * side > 0),
+            reverse=True,
+        )
         pool = {term: push for push, term in pushing[: max(REASONS, top * 4)]}
         phrases: list[tuple[float, str]] = []
         merged: set[str] = set()
-        for run in _CJK.findall(unicodedata.normalize("NFKC", f"{sample.title}\n{sample.text}").casefold()):
+        for run in _CJK.findall(
+            unicodedata.normalize("NFKC", f"{sample.title}\n{sample.text}").casefold()
+        ):
             for part in _BREAK.split(run):
                 start = 0
                 while start < len(part) - 1:
@@ -351,7 +409,9 @@ class Learner:
                     phrases.append((math.fsum(pool[pair] for pair in pairs), part[start : end + 1]))
                     merged |= pairs
                     start = end
-        ranked = phrases + [(push, _label(term)) for term, push in pool.items() if term not in merged]
+        ranked = phrases + [
+            (push, _label(term)) for term, push in pool.items() if term not in merged
+        ]
         out: list[str] = []
         for _, label in sorted(ranked, key=lambda item: -item[0]):
             if label in out or (_CJK.fullmatch(label) and any(label in other for other in out)):
@@ -372,13 +432,21 @@ class Learner:
         for raw in reversed(shelf):
             if len(out) >= limit:
                 break
-            if project is not None and raw["scope"] != "global" and not same_project(raw["project"], project):
+            if (
+                project is not None
+                and raw["scope"] != "global"
+                and not same_project(raw["project"], project)
+            ):
                 continue
             title = _normal_title(raw["title"])
             if any(_same_subject(title, other) for other in titles):
                 continue
             titles.append(title)
-            out.append(Example(raw["title"], raw["text"], raw["kind"], raw["scope"], raw["project"], raw["at"]))
+            out.append(
+                Example(
+                    raw["title"], raw["text"], raw["kind"], raw["scope"], raw["project"], raw["at"]
+                )
+            )
         return out
 
     # ------------------------------------------------------------------ learning
@@ -409,7 +477,14 @@ class Learner:
                         counts[2] = model.seq
                     shelf = model.examples["kept" if kept else "dropped"]
                     shelf.append(
-                        {"title": sample.title, "text": sample.text[:EXAMPLE_CHARS], "kind": sample.kind, "scope": sample.scope, "project": sample.project, "at": stamp}
+                        {
+                            "title": sample.title,
+                            "text": sample.text[:EXAMPLE_CHARS],
+                            "kind": sample.kind,
+                            "scope": sample.scope,
+                            "project": sample.project,
+                            "at": stamp,
+                        }
                     )
                     del shelf[:-MAX_EXAMPLES]
                 _prune(model)
@@ -429,7 +504,14 @@ class Learner:
             model = self._model()
             shelf = model.examples[verdict]
             text = sample.text[:EXAMPLE_CHARS]
-            index = next((i for i in range(len(shelf) - 1, -1, -1) if shelf[i]["title"] == sample.title and shelf[i]["text"] == text), None)
+            index = next(
+                (
+                    i
+                    for i in range(len(shelf) - 1, -1, -1)
+                    if shelf[i]["title"] == sample.title and shelf[i]["text"] == text
+                ),
+                None,
+            )
             if index is None or not (model.kept if kept else model.dropped):
                 return False
             del shelf[index]

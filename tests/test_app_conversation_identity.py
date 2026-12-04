@@ -24,7 +24,9 @@ def test_engine_segments_stay_one_row_after_close_refresh_restart_and_archive(tm
             await talk(core, plan, cid, "检查库存导入流程", "先检查字段映射。")
             first = core._row_of(core._by_cid[cid])
             await core.call("session.rename", {"id": cid, "title": "库存导入检查"})
-            await core.call("session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"})
+            await core.call(
+                "session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"}
+            )
             await idle(core, cid)
             await core.call("session.send", {"id": cid, "text": "继续检查重复数据"})
             await idle(core, cid)
@@ -33,21 +35,29 @@ def test_engine_segments_stay_one_row_after_close_refresh_restart_and_archive(tm
             current = core._row_of(core._by_cid[cid])
             await core.call("session.close", {"id": cid})
             await core.call("project.refresh")
-            assert core.project_rows()[0]["sessionIds"] == [current], "closed engine segments must not become separate conversations"
+            assert core.project_rows()[0]["sessionIds"] == [current], (
+                "closed engine segments must not become separate conversations"
+            )
             assert core._saved_sessions_json()[current]["title"] == "库存导入检查"
             settings = settings_from_dict(settings_to_dict(core.settings))
         finally:
             await core.shutdown()
 
-        again, _, _, _, _ = make_core(tmp_path, settings=settings, devin_engine=make_engine(tmp_path).engine)
+        again, _, _, _, _ = make_core(
+            tmp_path, settings=settings, devin_engine=make_engine(tmp_path).engine
+        )
         try:
             await again.call("app.init")
             await again.call("project.refresh")
             assert again.project_rows()[0]["sessionIds"] == [current]
-            reopened = (await again.call("session.openSaved", {"id": first, "projectId": project}))["id"]
+            reopened = (await again.call("session.openSaved", {"id": first, "projectId": project}))[
+                "id"
+            ]
             await idle(again, reopened)
             conv = again._by_cid[reopened]
-            assert again._row_of(conv) == current, "old links reopen the current segment, not a fork"
+            assert again._row_of(conv) == current, (
+                "old links reopen the current segment, not a fork"
+            )
             users = [t.user_block.text for t in conv.controller.transcript.turns if t.user_block]
             assert users == ["检查库存导入流程", "继续检查重复数据", "汇总修复项"]
             await again.call("session.archive", {"id": reopened})
@@ -69,7 +79,9 @@ def test_switching_back_without_sending_cancels_intent_without_a_handoff_after_r
             cid = await new_session(core, events, tmp_path / "proj")
             await talk(core, plan, cid, "检查库存导入", "需要检查重复行。")
             plan.script(say("检查库存导入：需要检查重复行。"))
-            await core.call("session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"})
+            await core.call(
+                "session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"}
+            )
             await core.call("session.choose", {"id": cid, "field": "model", "value": MODEL})
             head = core._row_of(core._by_cid[cid])
             await core.call("session.close", {"id": cid})
@@ -81,13 +93,26 @@ def test_switching_back_without_sending_cancels_intent_without_a_handoff_after_r
             await again.call("app.init")
             await again.call("project.refresh")
             assert again.project_rows()[0]["sessionIds"] == [head]
-            cid = (await again.call("session.openSaved", {"id": head, "projectId": str(tmp_path / "proj")}))["id"]
+            cid = (
+                await again.call(
+                    "session.openSaved", {"id": head, "projectId": str(tmp_path / "proj")}
+                )
+            )["id"]
             await idle(again, cid)
-            assert again._by_cid[cid].controller.handoff is None and again._by_cid[cid].pending_model is None
+            assert (
+                again._by_cid[cid].controller.handoff is None
+                and again._by_cid[cid].pending_model is None
+            )
             await talk(again, service, cid, "继续检查")
-            assert "重复行" in str(service.requests[-1]["input"]), "the original context remains with the original model"
+            assert "重复行" in str(service.requests[-1]["input"]), (
+                "the original context remains with the original model"
+            )
             assert len(service.requests) == 1
-            assert [t.user_block.text for t in again._by_cid[cid].controller.transcript.turns if t.user_block] == ["检查库存导入", "继续检查"]
+            assert [
+                t.user_block.text
+                for t in again._by_cid[cid].controller.transcript.turns
+                if t.user_block
+            ] == ["检查库存导入", "继续检查"]
         finally:
             await again.shutdown()
 
@@ -103,15 +128,22 @@ def test_history_write_failure_rolls_back_without_hiding_the_source(tmp_path, mo
             conv = core._by_cid[cid]
             old = conv.controller
             before = list(old.transcript.turns)
-            await core.call("session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"})
+            await core.call(
+                "session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"}
+            )
+
             def denied(*args):
                 raise OSError("history disk unavailable")
+
             monkeypatch.setattr(core.history, "save", denied)
             with pytest.raises(AppError, match="没有切换成功"):
                 await core.call("session.send", {"id": cid, "text": "Continue after the switch"})
             assert conv.controller is old and old.transcript.turns == before
             assert old.saved.compaction and conv.pending_model is not None
-            assert all(t.user_block is None or t.user_block.text != "/compact" for t in old.transcript.turns)
+            assert all(
+                t.user_block is None or t.user_block.text != "/compact"
+                for t in old.transcript.turns
+            )
             assert not core.settings.session_links and not conv.hidden
             assert conv.sidebar_key == core._row_of(conv)
         finally:
@@ -136,7 +168,9 @@ def test_failed_candidate_never_owns_the_old_tab_while_another_session_opens(tmp
             before = list(old.transcript.turns)
             conv = core._by_cid[cid]
             attachment = text_attachment("draft.txt", "Draft content")
-            await core.call("session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"})
+            await core.call(
+                "session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"}
+            )
             conv.drafts.append(attachment)
             # The attachment needs no carry decision: it has never been sent.
             open_new = core.devin.open_new
@@ -151,7 +185,9 @@ def test_failed_candidate_never_owns_the_old_tab_while_another_session_opens(tmp
 
             monkeypatch.setattr(core.devin, "open_new", rejected)
             plan.script(say("Summary of the original response."))
-            task = asyncio.create_task(core.call("session.send", {"id": cid, "text": "Keep this unsent"}))
+            task = asyncio.create_task(
+                core.call("session.send", {"id": cid, "text": "Keep this unsent"})
+            )
             await asyncio.wait_for(opened.wait(), 10)
             assert conv.controller is old and old.transcript.turns == before
             assert candidate is not None and candidate.transcript is not old.transcript
@@ -173,7 +209,9 @@ def test_failed_candidate_never_owns_the_old_tab_while_another_session_opens(tmp
 
 
 @pytest.mark.parametrize("fail_old_row", [False, True])
-def test_pending_migration_write_failure_releases_switch_and_does_not_send(tmp_path, monkeypatch, fail_old_row):
+def test_pending_migration_write_failure_releases_switch_and_does_not_send(
+    tmp_path, monkeypatch, fail_old_row
+):
     async def scenario():
         core, plan, events, _, harness = await devin_core(tmp_path)
         try:
@@ -181,12 +219,16 @@ def test_pending_migration_write_failure_releases_switch_and_does_not_send(tmp_p
             await talk(core, plan, cid, "Prepare a handoff")
             conv = core._by_cid[cid]
             old = "pending-switch:" + core._row_of(conv)
-            await core.call("session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"})
+            await core.call(
+                "session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"}
+            )
             save = core.history.save
+
             def denied(row, entry):
                 if row.startswith("pending-switch:") and ((row == old) == fail_old_row):
                     raise OSError("test disk failure")
                 return save(row, entry)
+
             monkeypatch.setattr(core.history, "save", denied)
             with pytest.raises(AppError, match="消息没有发出"):
                 await core.call("session.send", {"id": cid, "text": "Continue exactly once"})
@@ -198,19 +240,24 @@ def test_pending_migration_write_failure_releases_switch_and_does_not_send(tmp_p
             assert len(harness.requests("session/prompt")) == 1
         finally:
             await core.shutdown()
+
     asyncio.run(scenario())
 
 
 def test_failed_engine_change_does_not_move_a_manual_title_or_sidebar_identity(tmp_path):
     async def scenario():
-        core, plan, events, _, _ = await devin_core(tmp_path, wait_models=False, FAKE_DEVIN_OPEN_FAIL="1")
+        core, plan, events, _, _ = await devin_core(
+            tmp_path, wait_models=False, FAKE_DEVIN_OPEN_FAIL="1"
+        )
         try:
             cid = await new_session(core, events, tmp_path / "proj")
             await talk(core, plan, cid, "检查库存接口")
             await core.call("session.rename", {"id": cid, "title": "库存接口"})
             old = core._row_of(core._by_cid[cid])
             try:
-                await core.call("session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"})
+                await core.call(
+                    "session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"}
+                )
             except Exception:
                 pass
             assert core._row_of(core._by_cid[cid]) == old

@@ -19,7 +19,12 @@ from desktop.core.cache import Cache
 from desktop.core.hooks import MANAGED_TEST_HOOK
 from desktop.core.memory.launch import MemoryLaunch
 from desktop.setting.data_layout import DataPaths, active_paths, layout
-from desktop.setting.profile import AppSettings, default_settings_path, load_settings, migrate_legacy_settings
+from desktop.setting.profile import (
+    AppSettings,
+    default_settings_path,
+    load_settings,
+    migrate_legacy_settings,
+)
 from workspace.project import Workspace
 
 
@@ -45,7 +50,10 @@ def _make_devin(settings: AppSettings, root: Path) -> Any:
 
 
 def _make_chatgpt(
-    settings: AppSettings, root: Path, open_url: Callable[[str], None], providers: Any,
+    settings: AppSettings,
+    root: Path,
+    open_url: Callable[[str], None],
+    providers: Any,
     storage: DataPaths,
 ) -> Any:
     """Build the existing own-harness engine with its plan and API-backed models."""
@@ -58,10 +66,17 @@ def _make_chatgpt(
         return None
     subscription = GrokSubscription(root / "grok-subscription.bin", open_browser=open_url)
     api = ApiBackend(providers, grok_subscription=subscription)
-    overrides = storage.professors if storage == layout(root, modern=True) else root / "configs" / "agents"
+    overrides = (
+        storage.professors if storage == layout(root, modern=True) else root / "configs" / "agents"
+    )
     return ChatGPTEngine(
-        settings, root / "chatgpt", profile_root=root, open_browser=open_url, api=api,
-        professors_dir=storage.professors, expert_overrides=overrides,
+        settings,
+        root / "chatgpt",
+        profile_root=root,
+        open_browser=open_url,
+        api=api,
+        professors_dir=storage.professors,
+        expert_overrides=overrides,
     )
 
 

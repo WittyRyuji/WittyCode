@@ -1,7 +1,14 @@
 """Read picture metadata without decoding pixels. The source suffix selects the media type."""
+
 from pathlib import Path
 
-MEDIA_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
+MEDIA_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+}
 MAX_SIDE = 8000
 
 
@@ -22,7 +29,9 @@ def _jpeg_size(data: bytes) -> tuple[int, int]:
         if length < 2 or pos + length > len(data):
             break
         if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC) and length >= 8:
-            return int.from_bytes(data[pos + 5 : pos + 7], "big"), int.from_bytes(data[pos + 3 : pos + 5], "big")
+            return int.from_bytes(data[pos + 5 : pos + 7], "big"), int.from_bytes(
+                data[pos + 3 : pos + 5], "big"
+            )
         pos += length
     return 0, 0
 
@@ -60,7 +69,9 @@ def _webp_size(data: bytes) -> tuple[int, int]:
         bits = int.from_bytes(data[21:25], "little")
         return 1 + (bits & 0x3FFF), 1 + ((bits >> 14) & 0x3FFF)
     if chunk == b"VP8 " and size >= 10 and data[23:26] == b"\x9d\x01\x2a":
-        return int.from_bytes(data[26:28], "little") & 0x3FFF, int.from_bytes(data[28:30], "little") & 0x3FFF
+        return int.from_bytes(data[26:28], "little") & 0x3FFF, int.from_bytes(
+            data[28:30], "little"
+        ) & 0x3FFF
     return 0, 0
 
 
@@ -75,7 +86,9 @@ def picture_info(path: Path, media_type: str, data: bytes) -> tuple[int, int, bo
     else:
         signature = data.startswith(b"RIFF") and data[8:12] == b"WEBP"
     if not signature:
-        raise ValueError(f"{path}: the file signature does not match its picture suffix ({media_type}).")
+        raise ValueError(
+            f"{path}: the file signature does not match its picture suffix ({media_type})."
+        )
 
     width, height = 0, 0
     animated = False
@@ -86,12 +99,19 @@ def picture_info(path: Path, media_type: str, data: bytes) -> tuple[int, int, bo
         width, height = _jpeg_size(data)
     elif media_type == "image/gif":
         if len(data) >= 13:
-            width, height = int.from_bytes(data[6:8], "little"), int.from_bytes(data[8:10], "little")
+            width, height = (
+                int.from_bytes(data[6:8], "little"),
+                int.from_bytes(data[8:10], "little"),
+            )
             animated = _gif_animated(data)
     else:
         width, height = _webp_size(data)
     if not width or not height:
-        raise ValueError(f"{path}: cannot read the picture dimensions; its header is incomplete or invalid.")
+        raise ValueError(
+            f"{path}: cannot read the picture dimensions; its header is incomplete or invalid."
+        )
     if max(width, height) > MAX_SIDE:
-        raise ValueError(f"{path} is {width} x {height} px; resize it to at most {MAX_SIDE} px on the longer side.")
+        raise ValueError(
+            f"{path} is {width} x {height} px; resize it to at most {MAX_SIDE} px on the longer side."
+        )
     return width, height, animated

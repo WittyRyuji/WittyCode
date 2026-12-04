@@ -1,4 +1,5 @@
 """The right-hand Agents Team keeps each Sub-Agent's records and prompts usable."""
+
 from __future__ import annotations
 
 import pytest
@@ -15,7 +16,12 @@ pytestmark = [pytest.mark.ui, pytest.mark.fusion_gates(*UNIT_GATES)]
 
 
 def report(text):
-    return call('submit_report', {'status': 'done', 'summary': text, 'evidence': [text]}, text=text, call_id='report')
+    return call(
+        "submit_report",
+        {"status": "done", "summary": text, "evidence": [text]},
+        text=text,
+        call_id="report",
+    )
 
 
 @pytest.mark.parametrize("size,with_plan", [((1440, 900), True), ((1100, 600), False)])
@@ -23,7 +29,11 @@ def test_team_rail_and_agent_prompts_do_not_depend_on_a_plan(tmp_path, size, wit
     async def scenario():
         rig = await open_rig(tmp_path, size=size)
         try:
-            for key, value in {"fusionMain": "chatgpt:gpt-6.1-sol", "fusionWorkers": ["chatgpt:gpt-6-luna"], "fusionLight": "chatgpt:gpt-6-luna"}.items():
+            for key, value in {
+                "fusionMain": "chatgpt:gpt-6.1-sol",
+                "fusionWorkers": ["chatgpt:gpt-6-luna"],
+                "fusionLight": "chatgpt:gpt-6-luna",
+            }.items():
                 await rig.core.call("settings.set", {"key": key, "value": value})
             await select_fusion(rig)
             await rig.click(".chip-model")
@@ -32,30 +42,56 @@ def test_team_rail_and_agent_prompts_do_not_depend_on_a_plan(tmp_path, size, wit
             await rig.press("Escape")
             await rig.click(".chip-permission")
             await rig.click_text(".menu-item", "询问")
-            rig.plan.script(_declare('simple', 'execute'))
+            rig.plan.script(_declare("simple", "execute"))
             if with_plan:
-                rig.plan.script(call("todo_write", {"todos": [{"content": "检查模块", "status": "in_progress"}, {"content": "验证结果", "status": "pending"}]}))
-            brief = 'Inspect the frontend. ' + ' '.join(
-                f"Sample {i + 1}: " + "Compare the example data to the expected results and record the differences. " * 10
+                rig.plan.script(
+                    call(
+                        "todo_write",
+                        {
+                            "todos": [
+                                {"content": "检查模块", "status": "in_progress"},
+                                {"content": "验证结果", "status": "pending"},
+                            ]
+                        },
+                    )
+                )
+            brief = "Inspect the frontend. " + " ".join(
+                f"Sample {i + 1}: "
+                + "Compare the example data to the expected results and record the differences. "
+                * 10
                 for i in range(2)
             )
             rig.plan.script(
-                call('delegate_task', {'paths': [], 'task': brief, 'acceptance': 'Record and verify differences.'}),
-                call('list_dir', {'directory_path': '.'}, text='Inspecting samples.', used=usage(260, 35, 50)),
-                [('hold', 'coder'), *report('Frontend report.')],
-                call('list_dir', {'directory_path': '.'}, text='Checking the regression.'),
-                [('hold', 'runner'), *report('Tests report.')],
+                call(
+                    "delegate_task",
+                    {"paths": [], "task": brief, "acceptance": "Record and verify differences."},
+                ),
+                call(
+                    "list_dir",
+                    {"directory_path": "."},
+                    text="Inspecting samples.",
+                    used=usage(260, 35, 50),
+                ),
+                [("hold", "coder"), *report("Frontend report.")],
+                call("list_dir", {"directory_path": "."}, text="Checking the regression."),
+                [("hold", "runner"), *report("Tests report.")],
                 say("Team reports checked."),
             )
             await rig.send("Inspect the two modules")
-            await rig.wait_text('.conversation-rail .agent-chip', 'Coder-task')
+            await rig.wait_text(".conversation-rail .agent-chip", "Coder-task")
             assert await rig.text(".agentbar-title") == "Agents Team"
-            assert not await rig.exists(".conversation-column .agentbar"), "the team no longer occupies the composer column"
+            assert not await rig.exists(".conversation-column .agentbar"), (
+                "the team no longer occupies the composer column"
+            )
             assert await rig.exists(".planpanel") == with_plan
             if with_plan:
-                assert await rig.js("document.querySelector('.agentbar').getBoundingClientRect().top > document.querySelector('.planpanel').getBoundingClientRect().bottom"), "the team is below the plan with a separate divider"
+                assert await rig.js(
+                    "document.querySelector('.agentbar').getBoundingClientRect().top > document.querySelector('.planpanel').getBoundingClientRect().bottom"
+                ), "the team is below the plan with a separate divider"
                 await rig.click(".plan-close")
-                assert await rig.exists(".conversation-rail .agentbar"), "dismissing the plan does not dismiss Agents"
+                assert await rig.exists(".conversation-rail .agentbar"), (
+                    "dismissing the plan does not dismiss Agents"
+                )
                 await rig.click(".plan-toggle:not(.agents-toggle)")
             else:
                 await rig.click(".agents-toggle")
@@ -64,11 +100,11 @@ def test_team_rail_and_agent_prompts_do_not_depend_on_a_plan(tmp_path, size, wit
                 await rig.wait_for(".conversation-rail .agentbar")
             assert await rig.js("document.documentElement.scrollWidth <= innerWidth")
             assert not await rig.exists(".agent-flow .react-flow__node-nest")
-            assert await rig.text(".agent-flow button .agent-flow-model") == 'Coder'
+            assert await rig.text(".agent-flow button .agent-flow-model") == "Coder"
             await rig.capture(tmp_path / f"agents-team-{size[0]}.png")
             await rig.click(".agent-chip")
-            await rig.wait_text('.agentpanel-run', 'Inspecting samples.')
-            await rig.wait_text('.agentpanel-tokens', '合计 295 Token')
+            await rig.wait_text(".agentpanel-run", "Inspecting samples.")
+            await rig.wait_text(".agentpanel-tokens", "合计 295 Token")
             await rig.wait_text(".agentpanel .agent-chip.on .agent-chip-tokens", "295 Token")
             await rig.wait_text(".agentpanel .agentbar-tokens", "295 Token")
             assert await rig.js("""(() => {
@@ -88,19 +124,27 @@ def test_team_rail_and_agent_prompts_do_not_depend_on_a_plan(tmp_path, size, wit
                     panel.querySelector('.agentpanel-run').clientHeight > 0;
             })()""")
             await rig.click(".agentpanel-task-toggle")
-            rig.plan.release('coder')
-            await rig.wait_text('.agentpanel .agent-chip', 'Runner-task')
-            assert await rig.js("document.querySelector('.agentpanel .agent-history-toggle').getAttribute('aria-expanded') === 'false'")
+            rig.plan.release("coder")
+            await rig.wait_text(".agentpanel .agent-chip", "Runner-task")
+            assert await rig.js(
+                "document.querySelector('.agentpanel .agent-history-toggle').getAttribute('aria-expanded') === 'false'"
+            )
             assert await rig.texts(".agentpanel .agent-name") == ["Runner-task"]
             await rig.click(".agentpanel .agent-history-toggle")
             await rig.wait_for(".agentpanel .agent-chip", 2)
             assert await rig.texts(".agentpanel .agent-name") == ["Runner-task", "Coder-task"]
-            assert await rig.js("document.querySelector('.agentpanel .agent-list').getBoundingClientRect().bottom <= document.querySelector('.agentpanel .agent-history').getBoundingClientRect().top")
+            assert await rig.js(
+                "document.querySelector('.agentpanel .agent-list').getBoundingClientRect().bottom <= document.querySelector('.agentpanel .agent-history').getBoundingClientRect().top"
+            )
             await rig.click(".agentpanel .agent-chip", 0)
-            await rig.wait_text('.agentpanel-run', 'Checking the regression.')
-            assert await rig.js("document.querySelector('.agentpanel .agent-chip.on .agent-name').textContent === 'Runner-task'")
-            assert await rig.js("document.querySelector('.conversation-column').getBoundingClientRect().width >= 400"), "the narrow inspector overlays rather than crushes the composer"
-            rig.plan.release('runner')
+            await rig.wait_text(".agentpanel-run", "Checking the regression.")
+            assert await rig.js(
+                "document.querySelector('.agentpanel .agent-chip.on .agent-name').textContent === 'Runner-task'"
+            )
+            assert await rig.js(
+                "document.querySelector('.conversation-column').getBoundingClientRect().width >= 400"
+            ), "the narrow inspector overlays rather than crushes the composer"
+            rig.plan.release("runner")
             await rig.wait_text(".agentpanel-run", "Tests report.")
             await until(lambda: rig.core.order[0].controller.state.value == "ready")
             await rig.click_text(".agentpanel .agent-chip", "Coder-task")
@@ -109,7 +153,9 @@ def test_team_rail_and_agent_prompts_do_not_depend_on_a_plan(tmp_path, size, wit
             await rig.click('[aria-label="切回主对话"]')
             await rig.wait_for(".agentpanel", 0)
             await rig.wait_for(".conversation-rail .agent-chip", 0)
-            assert await rig.js("document.querySelector('.conversation-rail .agent-history-toggle').getAttribute('aria-expanded') === 'false'")
+            assert await rig.js(
+                "document.querySelector('.conversation-rail .agent-history-toggle').getAttribute('aria-expanded') === 'false'"
+            )
             await rig.click(".conversation-rail .agent-history-toggle")
             await rig.wait_for(".conversation-rail .agent-chip", 2)
             await rig.press(" ")
@@ -123,13 +169,16 @@ def test_team_rail_and_agent_prompts_do_not_depend_on_a_plan(tmp_path, size, wit
             await rig.wait_text(".agentpanel-run", "Tests report.")
             await rig.press("Escape")
             await rig.wait_for(".agentpanel", 0)
-            assert await rig.js("document.querySelector('.input').value") == "Draft for the main agent"
-            assert not await rig.js("document.querySelector('.agentbar').textContent.includes('子任务')")
+            assert (
+                await rig.js("document.querySelector('.input').value") == "Draft for the main agent"
+            )
+            assert not await rig.js(
+                "document.querySelector('.agentbar').textContent.includes('子任务')"
+            )
             assert await rig.exists(".planpanel") == with_plan
         finally:
-            rig.plan.release('coder')
-            rig.plan.release('runner')
+            rig.plan.release("coder")
+            rig.plan.release("runner")
             await rig.finish()
 
     run(scenario())
-

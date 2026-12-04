@@ -19,7 +19,14 @@ import pytest
 
 from desktop.core.harness.command_call import ALLOW, ASK, Call, Outcome, ToolDispatcher, Verdict
 from desktop.core.harness.runtime import (
-    AgentLoop, BoundTurn, Observer, TurnEnd, TurnEvent, execute_turn, report_event, start_turn,
+    AgentLoop,
+    BoundTurn,
+    Observer,
+    TurnEnd,
+    TurnEvent,
+    execute_turn,
+    report_event,
+    start_turn,
 )
 from desktop.core.provider.inference import Finished, Started, TextDone
 
@@ -28,9 +35,18 @@ def test_harness_does_not_import_specific_providers() -> None:
     """Both absolute and package imports must point toward the neutral inference contract."""
 
     core = Path(__file__).resolve().parents[1] / "desktop" / "core"
-    prefixes = tuple(f"desktop.core.{part}" for part in (
-        "chatgpt", "devin", "factory", "factory_guard", "llm", "providers", "provider.openai",
-    ))
+    prefixes = tuple(
+        f"desktop.core.{part}"
+        for part in (
+            "chatgpt",
+            "devin",
+            "factory",
+            "factory_guard",
+            "llm",
+            "providers",
+            "provider.openai",
+        )
+    )
     for file in [*(core / "harness").glob("*.py"), *(core / "provider").glob("*.py")]:
         for node in ast.walk(ast.parse(file.read_bytes())):
             modules = []
@@ -39,8 +55,11 @@ def test_harness_does_not_import_specific_providers() -> None:
             elif isinstance(node, ast.ImportFrom) and node.module:
                 modules.append(node.module)
                 modules.extend(f"{node.module}.{alias.name}" for alias in node.names)
-            assert not any(name == prefix or name.startswith(prefix + ".")
-                           for name in modules for prefix in prefixes), (file.name, modules)
+            assert not any(
+                name == prefix or name.startswith(prefix + ".")
+                for name in modules
+                for prefix in prefixes
+            ), (file.name, modules)
 
 
 class _Tools:
@@ -108,9 +127,13 @@ def test_one_binding_waits_while_another_finishes_and_cancel_never_dispatches() 
         second = ToolDispatcher(other, Observer())
         history_a: list[dict[str, Any]] = []
         history_b: list[dict[str, Any]] = []
-        a = start_turn(asyncio.create_task, lambda: first.run_calls(history_a, [Call("a", "a", "demo", "{}")]))
+        a = start_turn(
+            asyncio.create_task, lambda: first.run_calls(history_a, [Call("a", "a", "demo", "{}")])
+        )
         await asyncio.wait_for(approval.waiting.wait(), 5)
-        b = start_turn(asyncio.create_task, lambda: second.run_calls(history_b, [Call("b", "b", "demo", "{}")]))
+        b = start_turn(
+            asyncio.create_task, lambda: second.run_calls(history_b, [Call("b", "b", "demo", "{}")])
+        )
         try:
             assert await asyncio.wait_for(b.wait(), 5) == (0, "done")
             assert other.calls == ["b"] and not a.done()
@@ -183,8 +206,14 @@ def test_provider_acceptance_is_distinct_from_scheduling_and_completion(first: o
             yield TextDone("item", "Answer")
             yield Finished(None)
 
-        loop = AgentLoop(stream, _Tools(approval=False), Observer(), model="fixture",
-                         reasoning=None, instructions="Reply")
+        loop = AgentLoop(
+            stream,
+            _Tools(approval=False),
+            Observer(),
+            model="fixture",
+            reasoning=None,
+            instructions="Reply",
+        )
         handle = start_turn(asyncio.create_task, lambda: loop.run([]))
         waiter = asyncio.create_task(handle.wait_for_acceptance())
         try:
@@ -259,7 +288,9 @@ def test_cancelled_waiter_does_not_stop_execution_or_duplicate_terminal() -> Non
         assert not handle.done()
         release.set()
         assert await reader == [
-            TurnEvent("text_delta", "A"), TurnEvent("usage", 4), TurnEvent("terminal", (0, "done")),
+            TurnEvent("text_delta", "A"),
+            TurnEvent("usage", 4),
+            TurnEvent("terminal", (0, "done")),
         ]
         assert await handle.wait() == (0, "done")
         assert not handle.cancel()

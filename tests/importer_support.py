@@ -25,7 +25,10 @@ BEARER = "Authorization: Bearer " + "abcdefghijklmnopqrstuvwxyz0123456789"
 
 
 def iso(seconds: float) -> str:
-    return dt.datetime.fromtimestamp(seconds, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + f"{int(seconds * 1000) % 1000:03d}Z"
+    return (
+        dt.datetime.fromtimestamp(seconds, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.")
+        + f"{int(seconds * 1000) % 1000:03d}Z"
+    )
 
 
 def write_jsonl(path: Path, records: Iterable[Any], *, newline: str = "\n") -> Path:
@@ -55,7 +58,12 @@ def make_repo(folder: Path) -> Path:
 class ClaudeTranscript:
     """Lines of a Claude Code 2.1 transcript."""
 
-    def __init__(self, cwd: str, session: str = "11111111-2222-3333-4444-555555555555", start: float = 1_790_000_000.0) -> None:
+    def __init__(
+        self,
+        cwd: str,
+        session: str = "11111111-2222-3333-4444-555555555555",
+        start: float = 1_790_000_000.0,
+    ) -> None:
         self.cwd = cwd
         self.session = session
         self.clock = start
@@ -66,8 +74,16 @@ class ClaudeTranscript:
         self.clock += 5
         self.number += 1
         line = {
-            "parentUuid": None, "isSidechain": False, "userType": "external", "cwd": self.cwd, "sessionId": self.session,
-            "version": "2.1.290", "gitBranch": "main", "entrypoint": "cli", "type": kind, "uuid": f"u-{self.number}",
+            "parentUuid": None,
+            "isSidechain": False,
+            "userType": "external",
+            "cwd": self.cwd,
+            "sessionId": self.session,
+            "version": "2.1.290",
+            "gitBranch": "main",
+            "entrypoint": "cli",
+            "type": kind,
+            "uuid": f"u-{self.number}",
             "timestamp": iso(self.clock),
         }
         line.update(fields)
@@ -78,25 +94,66 @@ class ClaudeTranscript:
         self.lines += [
             {"type": "mode", "mode": "normal", "sessionId": self.session},
             {"type": "permission-mode", "permissionMode": "auto", "sessionId": self.session},
-            {"type": "file-history-snapshot", "messageId": "m0", "snapshot": {"trackedFileBackups": {}}, "isSnapshotUpdate": False},
+            {
+                "type": "file-history-snapshot",
+                "messageId": "m0",
+                "snapshot": {"trackedFileBackups": {}},
+                "isSnapshotUpdate": False,
+            },
         ]
-        self._base("attachment", attachment={"type": "date", "date": "2026-11-07"}, renderedRole="system")
+        self._base(
+            "attachment", attachment={"type": "date", "date": "2026-11-07"}, renderedRole="system"
+        )
         return self
 
     def user(self, content: Any, **fields: Any) -> ClaudeTranscript:
-        self._base("user", message={"role": "user", "content": content}, promptSource="typed", origin={"kind": "human"}, **fields)
+        self._base(
+            "user",
+            message={"role": "user", "content": content},
+            promptSource="typed",
+            origin={"kind": "human"},
+            **fields,
+        )
         return self
 
-    def assistant(self, blocks: Sequence[dict[str, Any]], message_id: str = "msg_1", model: str = "claude-sonnet-5", **fields: Any) -> ClaudeTranscript:
+    def assistant(
+        self,
+        blocks: Sequence[dict[str, Any]],
+        message_id: str = "msg_1",
+        model: str = "claude-sonnet-5",
+        **fields: Any,
+    ) -> ClaudeTranscript:
         self._base(
             "assistant",
-            message={"id": message_id, "type": "message", "role": "assistant", "model": model, "content": list(blocks), "stop_reason": None, "usage": {"input_tokens": 3}},
+            message={
+                "id": message_id,
+                "type": "message",
+                "role": "assistant",
+                "model": model,
+                "content": list(blocks),
+                "stop_reason": None,
+                "usage": {"input_tokens": 3},
+            },
             **fields,
         )
         return self
 
     def tool_result(self, tool_id: str, text: str) -> ClaudeTranscript:
-        self._base("user", message={"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_id, "content": text, "is_error": False}]}, toolUseResult={"stdout": text})
+        self._base(
+            "user",
+            message={
+                "role": "user",
+                "content": [
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": tool_id,
+                        "content": text,
+                        "is_error": False,
+                    }
+                ],
+            },
+            toolUseResult={"stdout": text},
+        )
         return self
 
     def meta(self, kind: str, **fields: Any) -> ClaudeTranscript:
@@ -130,15 +187,29 @@ def tool_use(name: str, tool_id: str = "toolu_1", **arguments: Any) -> dict[str,
 class Rollout:
     """Lines of a Codex rollout file (``rollout-<time>-<thread id>.jsonl``) in the 0.16x format."""
 
-    def __init__(self, thread: str, cwd: str, start: float = 1_790_000_000.0, source: Any = "vscode", thread_source: str | None = "user") -> None:
+    def __init__(
+        self,
+        thread: str,
+        cwd: str,
+        start: float = 1_790_000_000.0,
+        source: Any = "vscode",
+        thread_source: str | None = "user",
+    ) -> None:
         self.thread = thread
         self.start = start
         self.clock = start
         self.lines: list[Any] = []
         meta: dict[str, Any] = {
-            "id": thread, "timestamp": iso(start), "cwd": cwd, "originator": "Codex Desktop", "cli_version": "0.165.0",
-            "source": source, "model_provider": "openai", "base_instructions": {"text": "You are Codex.", "provenance": "builtin"},
-            "history_mode": "paginated", "git": {"branch": "main"},
+            "id": thread,
+            "timestamp": iso(start),
+            "cwd": cwd,
+            "originator": "Codex Desktop",
+            "cli_version": "0.165.0",
+            "source": source,
+            "model_provider": "openai",
+            "base_instructions": {"text": "You are Codex.", "provenance": "builtin"},
+            "history_mode": "paginated",
+            "git": {"branch": "main"},
         }
         if thread_source is not None:
             meta["thread_source"] = thread_source
@@ -150,7 +221,14 @@ class Rollout:
         return self
 
     def user(self, *parts: str) -> Rollout:
-        return self._item("response_item", {"type": "message", "role": "user", "content": [{"type": "input_text", "text": p} for p in parts]})
+        return self._item(
+            "response_item",
+            {
+                "type": "message",
+                "role": "user",
+                "content": [{"type": "input_text", "text": p} for p in parts],
+            },
+        )
 
     def context(self, cwd: str = "D:\\work") -> Rollout:
         """The two parts Codex puts in front of a thread's first message."""
@@ -160,21 +238,70 @@ class Rollout:
         )
 
     def developer(self, text: str) -> Rollout:
-        return self._item("response_item", {"type": "message", "role": "developer", "content": [{"type": "input_text", "text": text}]})
+        return self._item(
+            "response_item",
+            {
+                "type": "message",
+                "role": "developer",
+                "content": [{"type": "input_text", "text": text}],
+            },
+        )
 
     def assistant(self, text: str, item_id: str = "msg_1", phase: str = "final_answer") -> Rollout:
-        return self._item("response_item", {"type": "message", "role": "assistant", "id": item_id, "phase": phase, "content": [{"type": "output_text", "text": text, "annotations": []}]})
+        return self._item(
+            "response_item",
+            {
+                "type": "message",
+                "role": "assistant",
+                "id": item_id,
+                "phase": phase,
+                "content": [{"type": "output_text", "text": text, "annotations": []}],
+            },
+        )
 
     def reasoning(self) -> Rollout:
-        return self._item("response_item", {"type": "reasoning", "summary": [{"type": "summary_text", "text": "thinking it over"}], "encrypted_content": "gAAAA"})
+        return self._item(
+            "response_item",
+            {
+                "type": "reasoning",
+                "summary": [{"type": "summary_text", "text": "thinking it over"}],
+                "encrypted_content": "gAAAA",
+            },
+        )
 
-    def call(self, name: str, arguments: dict[str, Any], call_id: str = "call_1", output: str = "ok") -> Rollout:
-        self._item("response_item", {"type": "function_call", "name": name, "arguments": json.dumps(arguments), "call_id": call_id})
-        return self._item("response_item", {"type": "function_call_output", "call_id": call_id, "output": output})
+    def call(
+        self, name: str, arguments: dict[str, Any], call_id: str = "call_1", output: str = "ok"
+    ) -> Rollout:
+        self._item(
+            "response_item",
+            {
+                "type": "function_call",
+                "name": name,
+                "arguments": json.dumps(arguments),
+                "call_id": call_id,
+            },
+        )
+        return self._item(
+            "response_item", {"type": "function_call_output", "call_id": call_id, "output": output}
+        )
 
-    def custom(self, name: str, text: str, call_id: str = "call_2", output: str = "done") -> Rollout:
-        self._item("response_item", {"type": "custom_tool_call", "name": name, "input": text, "call_id": call_id, "status": "completed"})
-        return self._item("response_item", {"type": "custom_tool_call_output", "call_id": call_id, "output": output})
+    def custom(
+        self, name: str, text: str, call_id: str = "call_2", output: str = "done"
+    ) -> Rollout:
+        self._item(
+            "response_item",
+            {
+                "type": "custom_tool_call",
+                "name": name,
+                "input": text,
+                "call_id": call_id,
+                "status": "completed",
+            },
+        )
+        return self._item(
+            "response_item",
+            {"type": "custom_tool_call_output", "call_id": call_id, "output": output},
+        )
 
     def event(self, kind: str, **payload: Any) -> Rollout:
         return self._item("event_msg", {"type": kind, **payload})
@@ -188,7 +315,10 @@ class Rollout:
         return f"rollout-{stamp}-{self.thread}.jsonl"
 
     def text(self) -> str:
-        return "".join((line if isinstance(line, str) else json.dumps(line, ensure_ascii=False)) + "\n" for line in self.lines)
+        return "".join(
+            (line if isinstance(line, str) else json.dumps(line, ensure_ascii=False)) + "\n"
+            for line in self.lines
+        )
 
     def write(self, home: Path, folder: str = "sessions/2026/11/07") -> Path:
         return write_jsonl(home / folder / self.name(), self.lines)
@@ -205,7 +335,10 @@ def codex_state(home: Path, rows: Sequence[dict[str, Any]], name: str = "state_5
     )
     for row in rows:
         columns = ", ".join(row)
-        connection.execute(f"insert into threads ({columns}) values ({', '.join('?' * len(row))})", tuple(row.values()))
+        connection.execute(
+            f"insert into threads ({columns}) values ({', '.join('?' * len(row))})",
+            tuple(row.values()),
+        )
     connection.commit()
     connection.close()
     return path
@@ -225,11 +358,28 @@ create table app_state (key text primary key not null, value text not null);
 """
 
 
-def devin_chat(role: str, content: str = "", *, user_input: bool | None = None, tool_calls: Sequence[dict[str, Any]] = (), at: str = "2026-11-07T10:00:00.123456789Z") -> dict[str, Any]:
-    meta: dict[str, Any] = {"created_at": at, "finish_reason": None, "num_tokens": 3, "request_id": "r"}
+def devin_chat(
+    role: str,
+    content: str = "",
+    *,
+    user_input: bool | None = None,
+    tool_calls: Sequence[dict[str, Any]] = (),
+    at: str = "2026-11-07T10:00:00.123456789Z",
+) -> dict[str, Any]:
+    meta: dict[str, Any] = {
+        "created_at": at,
+        "finish_reason": None,
+        "num_tokens": 3,
+        "request_id": "r",
+    }
     if user_input is not None:
         meta["is_user_input"] = user_input
-    chat: dict[str, Any] = {"role": role, "content": content, "message_id": f"m-{random.Random(content + role).randrange(10**9)}", "metadata": meta}
+    chat: dict[str, Any] = {
+        "role": role,
+        "content": content,
+        "message_id": f"m-{random.Random(content + role).randrange(10**9)}",
+        "metadata": meta,
+    }
     if role == "assistant":
         chat["tool_calls"] = list(tool_calls)
         chat["thinking"] = {"thinking": "secret thoughts", "signature": "x", "signature_type": "y"}
@@ -239,7 +389,13 @@ def devin_chat(role: str, content: str = "", *, user_input: bool | None = None, 
 
 
 def devin_call(name: str, **arguments: Any) -> dict[str, Any]:
-    return {"id": f"call-{name}", "index": 0, "kind": "function", "name": name, "arguments": arguments}
+    return {
+        "id": f"call-{name}",
+        "index": 0,
+        "kind": "function",
+        "name": name,
+        "arguments": arguments,
+    }
 
 
 class DevinDb:
@@ -252,7 +408,18 @@ class DevinDb:
         self.connection.execute("pragma journal_mode=wal")
         self.connection.executescript(DEVIN_SCHEMA)
 
-    def session(self, native: str, folder: str, nodes: Sequence[tuple[int, int | None, dict[str, Any], dict[str, Any] | None]], *, head: int, title: str | None = "标题", created: int = 1_790_000_000, active: int = 1_790_000_600, hidden: int = 0) -> DevinDb:
+    def session(
+        self,
+        native: str,
+        folder: str,
+        nodes: Sequence[tuple[int, int | None, dict[str, Any], dict[str, Any] | None]],
+        *,
+        head: int,
+        title: str | None = "标题",
+        created: int = 1_790_000_000,
+        active: int = 1_790_000_600,
+        hidden: int = 0,
+    ) -> DevinDb:
         self.connection.execute(
             "insert into sessions values (?, ?, 'windsurf', 'swe-2', 'bypass', ?, ?, ?, ?, 0, null, '[]', ?, '{\"client_meta\": {}}')",
             (native, folder, created, active, title, head, hidden),
@@ -260,7 +427,14 @@ class DevinDb:
         for node, parent, chat, meta in nodes:
             self.connection.execute(
                 "insert into message_nodes (session_id, node_id, parent_node_id, chat_message, created_at, metadata) values (?, ?, ?, ?, ?, ?)",
-                (native, node, parent, json.dumps(chat, ensure_ascii=False), created + node, None if meta is None else json.dumps(meta)),
+                (
+                    native,
+                    node,
+                    parent,
+                    json.dumps(chat, ensure_ascii=False),
+                    created + node,
+                    None if meta is None else json.dumps(meta),
+                ),
             )
         self.connection.commit()
         return self
@@ -269,7 +443,12 @@ class DevinDb:
         self.connection.close()
 
 
-def chain(start: int, chats: Sequence[dict[str, Any]], parent: int | None = None, metas: dict[int, dict[str, Any]] | None = None) -> list[tuple[int, int | None, dict[str, Any], dict[str, Any] | None]]:
+def chain(
+    start: int,
+    chats: Sequence[dict[str, Any]],
+    parent: int | None = None,
+    metas: dict[int, dict[str, Any]] | None = None,
+) -> list[tuple[int, int | None, dict[str, Any], dict[str, Any] | None]]:
     """Nodes ``start``, ``start + 1``, … each the child of the one before (the first of ``parent``)."""
     out = []
     for offset, chat in enumerate(chats):
@@ -284,20 +463,48 @@ def chain(start: int, chats: Sequence[dict[str, Any]], parent: int | None = None
 class DroidSession:
     """A droid session file: ``session_start`` and then ``message`` lines."""
 
-    def __init__(self, session: str, cwd: str, title: str = "整理测试", start: float = 1_790_000_000.0, calling: str | None = None) -> None:
+    def __init__(
+        self,
+        session: str,
+        cwd: str,
+        title: str = "整理测试",
+        start: float = 1_790_000_000.0,
+        calling: str | None = None,
+    ) -> None:
         self.session = session
         self.clock = start
-        first: dict[str, Any] = {"type": "session_start", "id": session, "title": title, "sessionTitleAutoStage": "first_message", "isSessionTitleManuallySet": False, "owner": "me", "version": 2, "cwd": cwd}
+        first: dict[str, Any] = {
+            "type": "session_start",
+            "id": session,
+            "title": title,
+            "sessionTitleAutoStage": "first_message",
+            "isSessionTitleManuallySet": False,
+            "owner": "me",
+            "version": 2,
+            "cwd": cwd,
+        }
         if calling:
             first["callingSessionId"] = calling
             first["callingToolUseId"] = "toolu_x"
         self.lines: list[Any] = [first]
         self.number = 0
 
-    def message(self, role: str, content: Sequence[dict[str, Any]], message_id: str | None = None, **fields: Any) -> DroidSession:
+    def message(
+        self,
+        role: str,
+        content: Sequence[dict[str, Any]],
+        message_id: str | None = None,
+        **fields: Any,
+    ) -> DroidSession:
         self.clock += 4
         self.number += 1
-        line = {"type": "message", "id": message_id or f"{self.number:08d}-aaaa-bbbb-cccc-dddddddddddd", "timestamp": iso(self.clock), "message": {"role": role, "content": list(content)}, "parentId": None}
+        line = {
+            "type": "message",
+            "id": message_id or f"{self.number:08d}-aaaa-bbbb-cccc-dddddddddddd",
+            "timestamp": iso(self.clock),
+            "message": {"role": role, "content": list(content)},
+            "parentId": None,
+        }
         line.update(fields)
         self.lines.append(line)
         return self
@@ -312,7 +519,10 @@ class DroidSession:
 
     def write(self, factory: Path, folder: str = "-C-work-app") -> Path:
         path = write_jsonl(factory / "sessions" / folder / f"{self.session}.jsonl", self.lines)
-        write(path.with_name(f"{self.session}.settings.json"), json.dumps({"model": "claude-haiku-5-5", "autonomyLevel": "medium"}))
+        write(
+            path.with_name(f"{self.session}.settings.json"),
+            json.dumps({"model": "claude-haiku-5-5", "autonomyLevel": "medium"}),
+        )
         return path
 
 
@@ -321,7 +531,22 @@ class DroidSession:
 
 def _words(seed: int, size: int) -> bytes:
     rng = random.Random(seed)
-    words = ["alpha", "beta", "gamma", "提交信息", "约定", "测试", '{"type":"message"}', '{"role":"user"}', "path/to/file.py", "0123456789", "κλμ", "—", "…", "ZZZ"]
+    words = [
+        "alpha",
+        "beta",
+        "gamma",
+        "提交信息",
+        "约定",
+        "测试",
+        '{"type":"message"}',
+        '{"role":"user"}',
+        "path/to/file.py",
+        "0123456789",
+        "κλμ",
+        "—",
+        "…",
+        "ZZZ",
+    ]
     out: list[str] = []
     size_now = 0
     while size_now < size:
@@ -370,7 +595,10 @@ def zstd_sample(name: str) -> bytes:
         # (three 200-byte segments come back in an order that makes the decoder use its third repeated offset twice in a row)
         rng = random.Random(0)
         segments = [bytes(rng.randrange(256) for _ in range(200)) for _ in range(3)]
-        gaps = [bytes(rng.randrange(256) for _ in range(size)) for size in (300, 1300, 800, 800, 100, 1500, 1300, 500)]
+        gaps = [
+            bytes(rng.randrange(256) for _ in range(size))
+            for size in (300, 1300, 800, 800, 100, 1500, 1300, 500)
+        ]
         a, b, c = segments
         f0, f1, f2, f3, f4, f5, f6, f7 = gaps
         return a + f0 + b + f1 + c + f2 + a + f3 + b + f4 + c + f5 + a + f6 + b + f7
@@ -389,7 +617,18 @@ def regenerate_zstd(folder: Path) -> dict[str, tuple[str, list[str]]]:
     """``ZSTD`` made again with Node (``node`` 22.15+ on the PATH); the caller pastes the result in."""
     import subprocess
 
-    settings = {"words19": (19, 0), "words1": (1, 0), "checksum": (3, 1), "fast": (-5, 0), "rle": (3, 0), "noise": (3, 0), "tiny": (3, 0), "empty": (3, 0), "rollout": (3, 0), "repoff": (19, 0)}
+    settings = {
+        "words19": (19, 0),
+        "words1": (1, 0),
+        "checksum": (3, 1),
+        "fast": (-5, 0),
+        "rle": (3, 0),
+        "noise": (3, 0),
+        "tiny": (3, 0),
+        "empty": (3, 0),
+        "rollout": (3, 0),
+        "repoff": (19, 0),
+    }
     script = (
         "const z=require('zlib'),fs=require('fs');const [src,dst,level,check]=process.argv.slice(1);"
         "const P=z.constants;fs.writeFileSync(dst,z.zstdCompressSync(fs.readFileSync(src),{params:{[P.ZSTD_c_compressionLevel]:+level,[P.ZSTD_c_checksumFlag]:+check}}));"
@@ -399,17 +638,25 @@ def regenerate_zstd(folder: Path) -> dict[str, tuple[str, list[str]]]:
     def squeeze(data: bytes, level: int, check: int) -> bytes:
         source, target = folder / "in.bin", folder / "out.zst"
         source.write_bytes(data)
-        subprocess.run(["node", "-e", script, str(source), str(target), str(level), str(check)], check=True)
+        subprocess.run(
+            ["node", "-e", script, str(source), str(target), str(level), str(check)], check=True
+        )
         return target.read_bytes()
 
     for name, (level, check) in settings.items():
         frame = squeeze(zstd_sample(name), level, check)
         encoded = base64.b64encode(frame).decode("ascii")
-        out[name] = (hashlib.sha1(zstd_sample(name)).hexdigest(), [encoded[i : i + 100] for i in range(0, len(encoded), 100)])
+        out[name] = (
+            hashlib.sha1(zstd_sample(name)).hexdigest(),
+            [encoded[i : i + 100] for i in range(0, len(encoded), 100)],
+        )
     first = squeeze(b"first\n" * 500, 3, 0)
     second = squeeze(_words(5, 20_000), 3, 0)
     encoded = base64.b64encode(first + skippable(b"skip me") + second).decode("ascii")
-    out["multi"] = (hashlib.sha1(zstd_sample("multi")).hexdigest(), [encoded[i : i + 100] for i in range(0, len(encoded), 100)])
+    out["multi"] = (
+        hashlib.sha1(zstd_sample("multi")).hexdigest(),
+        [encoded[i : i + 100] for i in range(0, len(encoded), 100)],
+    )
     return out
 
 

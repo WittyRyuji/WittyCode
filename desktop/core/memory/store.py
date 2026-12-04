@@ -109,18 +109,37 @@ class Entry:
 
     def to_json(self) -> dict[str, Any]:
         return {
-            "id": self.id, "title": self.title, "text": self.text, "scope": self.scope, "project": self.project, "kind": self.kind,
-            "tags": list(self.tags), "created": self.created, "updated": self.updated, "status": self.status, "rev": self.rev,
-            "source": self.source, "editor": self.editor,
+            "id": self.id,
+            "title": self.title,
+            "text": self.text,
+            "scope": self.scope,
+            "project": self.project,
+            "kind": self.kind,
+            "tags": list(self.tags),
+            "created": self.created,
+            "updated": self.updated,
+            "status": self.status,
+            "rev": self.rev,
+            "source": self.source,
+            "editor": self.editor,
         }
 
     @classmethod
     def from_json(cls, raw: Mapping[str, Any]) -> Entry:
         return cls(
-            id=str(raw["id"]), title=str(raw.get("title", "")), text=str(raw.get("text", "")), scope=str(raw.get("scope", "project")),
-            project=str(raw.get("project", "")), kind=str(raw.get("kind", "fact")), tags=tuple(str(t) for t in raw.get("tags") or ()),
-            created=float(raw.get("created", 0)), updated=float(raw.get("updated", 0)), status=str(raw.get("status", ACTIVE)),
-            rev=int(raw.get("rev", 1)), source=raw.get("source"), editor=raw.get("editor"),
+            id=str(raw["id"]),
+            title=str(raw.get("title", "")),
+            text=str(raw.get("text", "")),
+            scope=str(raw.get("scope", "project")),
+            project=str(raw.get("project", "")),
+            kind=str(raw.get("kind", "fact")),
+            tags=tuple(str(t) for t in raw.get("tags") or ()),
+            created=float(raw.get("created", 0)),
+            updated=float(raw.get("updated", 0)),
+            status=str(raw.get("status", ACTIVE)),
+            rev=int(raw.get("rev", 1)),
+            source=raw.get("source"),
+            editor=raw.get("editor"),
         )
 
 
@@ -185,7 +204,11 @@ def project_key(folder: str | os.PathLike[str]) -> str:
 
 
 def same_project(a: str, b: str) -> bool:
-    return bool(a) and bool(b) and os.path.normcase(project_path(a)) == os.path.normcase(project_path(b))
+    return (
+        bool(a)
+        and bool(b)
+        and os.path.normcase(project_path(a)) == os.path.normcase(project_path(b))
+    )
 
 
 # ----------------------------------------------------------------------------- the file format
@@ -193,7 +216,11 @@ def same_project(a: str, b: str) -> bool:
 
 def _dump(entry: Entry) -> str:
     head = {k: v for k, v in entry.to_json().items() if k != "text"}
-    lines = ["---"] + [f"{key}: {json.dumps(value, ensure_ascii=False)}" for key, value in head.items()] + ["---", entry.text]
+    lines = (
+        ["---"]
+        + [f"{key}: {json.dumps(value, ensure_ascii=False)}" for key, value in head.items()]
+        + ["---", entry.text]
+    )
     return "\n".join(lines) + "\n"
 
 
@@ -302,7 +329,10 @@ class MemoryStore:
                     break
                 except OSError:
                     if time.monotonic() > deadline:
-                        raise MemoryRejected("busy", "The memory is being written by something else; try again in a moment.") from None
+                        raise MemoryRejected(
+                            "busy",
+                            "The memory is being written by something else; try again in a moment.",
+                        ) from None
                     time.sleep(0.02)
             try:
                 yield
@@ -358,14 +388,36 @@ class MemoryStore:
 
     @staticmethod
     def _upsert(db: sqlite3.Connection, entry: Entry) -> None:
-        engine = entry.source.get("engine", "") if isinstance(entry.source, Mapping) else APP if entry.source == APP else "user"
+        engine = (
+            entry.source.get("engine", "")
+            if isinstance(entry.source, Mapping)
+            else APP
+            if entry.source == APP
+            else "user"
+        )
         tags = " ".join(entry.tags)
         db.execute("delete from fts where id = ?", (entry.id,))
         db.execute(
             "insert or replace into entries values(?,?,?,?,?,?,?,?,?,?,?,?)",
-            (entry.id, entry.scope, entry.project, project_key(entry.project) if entry.project else '', entry.kind, entry.title, entry.text, tags, entry.status, entry.created, entry.updated, engine),
+            (
+                entry.id,
+                entry.scope,
+                entry.project,
+                project_key(entry.project) if entry.project else "",
+                entry.kind,
+                entry.title,
+                entry.text,
+                tags,
+                entry.status,
+                entry.created,
+                entry.updated,
+                engine,
+            ),
         )
-        db.execute("insert into fts(id, title, text, tags) values(?,?,?,?)", (entry.id, entry.title, entry.text, tags))
+        db.execute(
+            "insert into fts(id, title, text, tags) values(?,?,?,?)",
+            (entry.id, entry.title, entry.text, tags),
+        )
 
     def _next_seq(self) -> int:
         try:
@@ -384,8 +436,13 @@ class MemoryStore:
         change = Change(self._next_seq(), op, (after or before).id, before, after, by, time.time())  # type: ignore[union-attr]
         line = json.dumps(
             {
-                "seq": change.seq, "op": op, "id": change.id, "before": before.to_json() if before else None,
-                "after": after.to_json() if after else None, "by": by, "at": change.at,
+                "seq": change.seq,
+                "op": op,
+                "id": change.id,
+                "before": before.to_json() if before else None,
+                "after": after.to_json() if after else None,
+                "by": by,
+                "at": change.at,
             },
             ensure_ascii=False,
         )
@@ -396,8 +453,13 @@ class MemoryStore:
     @staticmethod
     def _change_of(raw: Mapping[str, Any]) -> Change:
         return Change(
-            int(raw["seq"]), str(raw["op"]), str(raw["id"]), Entry.from_json(raw["before"]) if raw.get("before") else None,
-            Entry.from_json(raw["after"]) if raw.get("after") else None, raw.get("by"), float(raw.get("at", 0)),
+            int(raw["seq"]),
+            str(raw["op"]),
+            str(raw["id"]),
+            Entry.from_json(raw["before"]) if raw.get("before") else None,
+            Entry.from_json(raw["after"]) if raw.get("after") else None,
+            raw.get("by"),
+            float(raw.get("at", 0)),
         )
 
     def journal(self, *, since: int = 0, limit: int | None = None) -> list[Change]:
@@ -427,7 +489,9 @@ class MemoryStore:
         """One note. ``project``: the project of the one asking (it sees the global notes and its own, nothing else)."""
         db = self._index()
         try:
-            row = db.execute("select scope, project from entries where id = ?", (entry_id,)).fetchone()
+            row = db.execute(
+                "select scope, project from entries where id = ?", (entry_id,)
+            ).fetchone()
         finally:
             db.close()
         if row is None:
@@ -442,7 +506,13 @@ class MemoryStore:
         return entry
 
     def search(
-        self, query: str = "", *, project: str | None = None, scope: str = "all", limit: int = 5, status: str | None = ACTIVE
+        self,
+        query: str = "",
+        *,
+        project: str | None = None,
+        scope: str = "all",
+        limit: int = 5,
+        status: str | None = ACTIVE,
     ) -> list[Hit]:
         """Notes matching ``query`` (best first). ``project``: the asker's project (``None``: every project, for the
         application itself); ``scope``: ``all`` | ``global`` | ``project``. No query: the newest notes."""
@@ -467,7 +537,10 @@ class MemoryStore:
             scores: dict[str, float] = {}
             terms = _terms(query)
             if not terms:
-                rows = db.execute(f"select e.id from entries e where {base} order by e.updated desc limit ?", (*args, max(1, limit))).fetchall()
+                rows = db.execute(
+                    f"select e.id from entries e where {base} order by e.updated desc limit ?",
+                    (*args, max(1, limit)),
+                ).fetchall()
                 scores = {row[0]: 0.0 for row in rows}
             for term, weight in terms:
                 if len(term) >= 3:
@@ -486,9 +559,19 @@ class MemoryStore:
             entries = [self._load_row(found) for found in scores]
         finally:
             db.close()
-        hits = [Hit(entry, scores[entry.id], _snippet(entry.text)) for entry in entries if entry is not None]
+        hits = [
+            Hit(entry, scores[entry.id], _snippet(entry.text))
+            for entry in entries
+            if entry is not None
+        ]
         here = project_path(project) if project else ""
-        hits.sort(key=lambda hit: (-hit.score, 0 if hit.entry.project == here and here else 1, -hit.entry.updated))
+        hits.sort(
+            key=lambda hit: (
+                -hit.score,
+                0 if hit.entry.project == here and here else 1,
+                -hit.entry.updated,
+            )
+        )
         return hits[: max(1, limit)]
 
     def _load_row(self, entry_id: str) -> Entry | None:
@@ -498,12 +581,23 @@ class MemoryStore:
             return None
 
     def entries(
-        self, *, scope: str | None = None, project: str | None = None, kind: str | None = None, engine: str | None = None,
-        status: str | None = ACTIVE, limit: int = 1000,
+        self,
+        *,
+        scope: str | None = None,
+        project: str | None = None,
+        kind: str | None = None,
+        engine: str | None = None,
+        status: str | None = ACTIVE,
+        limit: int = 1000,
     ) -> list[Entry]:
         """Notes for the application's list, newest first (no filter: every note of every project)."""
         where, args = [], []
-        for column, value in (("scope", scope), ("kind", kind), ("status", status), ("engine", engine)):
+        for column, value in (
+            ("scope", scope),
+            ("kind", kind),
+            ("status", status),
+            ("engine", engine),
+        ):
             if value:
                 where.append(f"{column} = ?")
                 args.append(value)
@@ -512,7 +606,13 @@ class MemoryStore:
             args.append(project_key(project))
         db = self._index()
         try:
-            ids = [row[0] for row in db.execute(f"select id from entries where {' and '.join(where) or '1'} order by updated desc limit ?", (*args, limit))]
+            ids = [
+                row[0]
+                for row in db.execute(
+                    f"select id from entries where {' and '.join(where) or '1'} order by updated desc limit ?",
+                    (*args, limit),
+                )
+            ]
         finally:
             db.close()
         return [entry for entry in map(self._load_row, ids) if entry is not None]
@@ -526,15 +626,26 @@ class MemoryStore:
             args.append(project_key(project))
         db = self._index()
         try:
-            rows = db.execute(f"select e.id, e.title, e.text, e.kind, e.scope, e.tags, e.updated from entries e where {where}) order by e.updated desc", args).fetchall()
+            rows = db.execute(
+                f"select e.id, e.title, e.text, e.kind, e.scope, e.tags, e.updated from entries e where {where}) order by e.updated desc",
+                args,
+            ).fetchall()
         finally:
             db.close()
-        return [Candidate(i, title, text, kind, scope, tuple((tags or "").split()), updated) for i, title, text, kind, scope, tags, updated in rows]
+        return [
+            Candidate(i, title, text, kind, scope, tuple((tags or "").split()), updated)
+            for i, title, text, kind, scope, tags, updated in rows
+        ]
 
     def counts(self) -> dict[str, int]:
         db = self._index()
         try:
-            return {status: count for status, count in db.execute("select status, count(*) from entries group by status")}
+            return {
+                status: count
+                for status, count in db.execute(
+                    "select status, count(*) from entries group by status"
+                )
+            }
         finally:
             db.close()
 
@@ -546,9 +657,14 @@ class MemoryStore:
         if not text.strip():
             raise MemoryRejected("empty", "A memory needs some text.")
         if len(title) > MAX_TITLE:
-            raise MemoryRejected("title_long", f"The title is {len(title)} characters; keep it under {MAX_TITLE}.")
+            raise MemoryRejected(
+                "title_long", f"The title is {len(title)} characters; keep it under {MAX_TITLE}."
+            )
         if len(text) > MAX_TEXT:
-            raise MemoryRejected("text_long", f"The text is {len(text)} characters; keep it under {MAX_TEXT} (split it, or keep only what matters).")
+            raise MemoryRejected(
+                "text_long",
+                f"The text is {len(text)} characters; keep it under {MAX_TEXT} (split it, or keep only what matters).",
+            )
         if scope not in SCOPES:
             raise MemoryRejected("bad_scope", f"scope must be one of {', '.join(SCOPES)}.")
         if kind not in KINDS:
@@ -557,14 +673,30 @@ class MemoryStore:
             raise MemoryRejected("bad_scope", "A project memory needs a project.")
         secret = find_secret(title, text)
         if secret:
-            raise MemoryRejected("secret", f"This looks like it contains {secret}. Secrets are never stored in the memory; describe where it is kept instead.")
+            raise MemoryRejected(
+                "secret",
+                f"This looks like it contains {secret}. Secrets are never stored in the memory; describe where it is kept instead.",
+            )
 
     def _active_count(self, db: sqlite3.Connection, scope: str, project: str) -> int:
         if scope == "global":
-            return db.execute("select count(*) from entries where scope = 'global' and status = 'active'").fetchone()[0]
-        return db.execute("select count(*) from entries where scope = 'project' and pkey = ? and status = 'active'", (project_key(project),)).fetchone()[0]
+            return db.execute(
+                "select count(*) from entries where scope = 'global' and status = 'active'"
+            ).fetchone()[0]
+        return db.execute(
+            "select count(*) from entries where scope = 'project' and pkey = ? and status = 'active'",
+            (project_key(project),),
+        ).fetchone()[0]
 
-    def _find_similar(self, db: sqlite3.Connection, title: str, text: str, scope: str, project: str, skip: str = "") -> Entry | None:
+    def _find_similar(
+        self,
+        db: sqlite3.Connection,
+        title: str,
+        text: str,
+        scope: str,
+        project: str,
+        skip: str = "",
+    ) -> Entry | None:
         rows = db.execute(
             "select id, title, text from entries where status = 'active' and scope = ? and (scope = 'global' or pkey = ?)",
             (scope, project_key(project) if project else ""),
@@ -573,12 +705,22 @@ class MemoryStore:
         for found, other_title, other_text in rows:
             if found == skip:
                 continue
-            if other_text.strip() == text.strip() or _same_subject(wanted, _normal_title(other_title)):
+            if other_text.strip() == text.strip() or _same_subject(
+                wanted, _normal_title(other_title)
+            ):
                 return self._load_row(found)
         return None
 
     def create(
-        self, *, title: str, text: str, scope: str = "project", project: str = "", kind: str = "fact", tags: Sequence[str] | None = None, by: Any,
+        self,
+        *,
+        title: str,
+        text: str,
+        scope: str = "project",
+        project: str = "",
+        kind: str = "fact",
+        tags: Sequence[str] | None = None,
+        by: Any,
         now: float | None = None,
     ) -> Entry:
         title, text = title.strip(), text.strip()
@@ -590,13 +732,30 @@ class MemoryStore:
                 similar = self._find_similar(db, title, text, scope, project)
                 if similar is not None:
                     raise MemoryRejected(
-                        "duplicate", f"There is already a similar memory, {similar.id} ({similar.title!r}). Update that one instead (memory_update).", similar
+                        "duplicate",
+                        f"There is already a similar memory, {similar.id} ({similar.title!r}). Update that one instead (memory_update).",
+                        similar,
                     )
                 if self._active_count(db, scope, project) >= MAX_ACTIVE:
-                    raise MemoryRejected("limit", f"The {scope} memory is full ({MAX_ACTIVE} notes). Forget or merge some before adding more.")
+                    raise MemoryRejected(
+                        "limit",
+                        f"The {scope} memory is full ({MAX_ACTIVE} notes). Forget or merge some before adding more.",
+                    )
                 stamp = now if now is not None else time.time()
                 entry = Entry(
-                    f"m-{int(stamp)}-{secrets.token_hex(3)}", title, text, scope, project, kind, _clean_tags(tags), stamp, stamp, ACTIVE, 1, by, by
+                    f"m-{int(stamp)}-{secrets.token_hex(3)}",
+                    title,
+                    text,
+                    scope,
+                    project,
+                    kind,
+                    _clean_tags(tags),
+                    stamp,
+                    stamp,
+                    ACTIVE,
+                    1,
+                    by,
+                    by,
                 )
                 _write_file(self._path(entry), _dump(entry))
                 self._upsert(db, entry)
@@ -607,15 +766,31 @@ class MemoryStore:
                 db.close()
 
     def update(
-        self, entry_id: str, *, by: Any, project: str | None = None, title: str | None = None, text: str | None = None,
-        tags: Sequence[str] | None = None, kind: str | None = None, scope: str | None = None, move_to: str | None = None, _op: str = "update",
+        self,
+        entry_id: str,
+        *,
+        by: Any,
+        project: str | None = None,
+        title: str | None = None,
+        text: str | None = None,
+        tags: Sequence[str] | None = None,
+        kind: str | None = None,
+        scope: str | None = None,
+        move_to: str | None = None,
+        _op: str = "update",
     ) -> Entry:
         """Change a note. ``project``: the asker's (an agent sees only its own); ``scope`` / ``move_to``: make it global or
         give it to a project (the user only)."""
         with self._locked():
             before = self.read(entry_id, project=project)
             new_scope = scope or before.scope
-            new_project = project_path(move_to) if new_scope == "project" and move_to else before.project if new_scope == before.scope else ""
+            new_project = (
+                project_path(move_to)
+                if new_scope == "project" and move_to
+                else before.project
+                if new_scope == before.scope
+                else ""
+            )
             if new_scope == "project" and not new_project:
                 raise MemoryRejected("bad_scope", "A project memory needs a project.")
             after = replace(
@@ -634,12 +809,24 @@ class MemoryStore:
                 self._check(after.title, after.text, after.scope, after.kind, after.project)
             db = self._index()
             try:
-                if after.active and (after.scope, after.project) != (before.scope, before.project) and self._active_count(db, after.scope, after.project) >= MAX_ACTIVE:
-                    raise MemoryRejected("limit", f"The {after.scope} memory is full ({MAX_ACTIVE} notes).")
+                if (
+                    after.active
+                    and (after.scope, after.project) != (before.scope, before.project)
+                    and self._active_count(db, after.scope, after.project) >= MAX_ACTIVE
+                ):
+                    raise MemoryRejected(
+                        "limit", f"The {after.scope} memory is full ({MAX_ACTIVE} notes)."
+                    )
                 if after.active and _normal_title(after.title) != _normal_title(before.title):
-                    similar = self._find_similar(db, after.title, after.text, after.scope, after.project, skip=after.id)
+                    similar = self._find_similar(
+                        db, after.title, after.text, after.scope, after.project, skip=after.id
+                    )
                     if similar is not None:
-                        raise MemoryRejected("duplicate", f"There is already a similar memory, {similar.id} ({similar.title!r}).", similar)
+                        raise MemoryRejected(
+                            "duplicate",
+                            f"There is already a similar memory, {similar.id} ({similar.title!r}).",
+                            similar,
+                        )
                 old_path, new_path = self._path(before), self._path(after)
                 _write_file(new_path, _dump(after))
                 if old_path != new_path:
@@ -667,7 +854,9 @@ class MemoryStore:
             db = self._index()
             try:
                 if self._active_count(db, before.scope, before.project) >= MAX_ACTIVE:
-                    raise MemoryRejected("limit", f"The {before.scope} memory is full ({MAX_ACTIVE} notes).")
+                    raise MemoryRejected(
+                        "limit", f"The {before.scope} memory is full ({MAX_ACTIVE} notes)."
+                    )
             finally:
                 db.close()
             return self._set_status(before, ACTIVE, by, "restore")
@@ -698,8 +887,15 @@ class MemoryStore:
         before = change.before
         assert before is not None
         return self.update(
-            change.id, by=by, title=before.title, text=before.text, tags=before.tags, kind=before.kind,
-            scope=before.scope, move_to=before.project or None, _op="update",
+            change.id,
+            by=by,
+            title=before.title,
+            text=before.text,
+            tags=before.tags,
+            kind=before.kind,
+            scope=before.scope,
+            move_to=before.project or None,
+            _op="update",
         )
 
 

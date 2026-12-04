@@ -48,7 +48,12 @@ from desktop.core.context_envelope import wrap as wrap_context
 from desktop.core.handoff import Handoff
 from desktop.core.hooks import PromptContext, PromptEvent
 from desktop.core.memory.launch import new_run
-from desktop.core.session.state import SESSION_STATE_LABELS, LiveSettings, SessionState, SteerOutcome
+from desktop.core.session.state import (
+    SESSION_STATE_LABELS,
+    LiveSettings,
+    SessionState,
+    SteerOutcome,
+)
 from desktop.core.toolinfo import working_label as label_for_working_state
 from desktop.core.harness import rating
 from desktop.core.harness.runtime import RunHandle, start_turn
@@ -207,13 +212,23 @@ class DevinController(DevinEvents, DevinInteraction):
 
     def _idle_ready(self) -> bool:
         # A UI stop timeout can say READY while its original RPC still waits in _background.
-        return (self.state is SessionState.READY and not self._close_requested and not self.manager._closing
-                and not self._background and not self._pending and not self._parked and self._client is not None
-                and self.history_ready and self.manager.can_park)
+        return (
+            self.state is SessionState.READY
+            and not self._close_requested
+            and not self.manager._closing
+            and not self._background
+            and not self._pending
+            and not self._parked
+            and self._client is not None
+            and self.history_ready
+            and self.manager.can_park
+        )
 
     def _arm_idle(self) -> None:
         if self._idle_timer is None and self._idle_ready():
-            self._idle_timer = asyncio.get_running_loop().call_later(ACP_WARM_SECONDS, self._idle_due)
+            self._idle_timer = asyncio.get_running_loop().call_later(
+                ACP_WARM_SECONDS, self._idle_due
+            )
 
     def _idle_due(self) -> None:
         self._idle_timer = None
@@ -228,7 +243,9 @@ class DevinController(DevinEvents, DevinInteraction):
             self._parked = True  # A racing send waits on this gate before reloading.
             try:
                 if client.running and self.session_id:
-                    await client.request("session/close", {"sessionId": self.session_id}, timeout=CLOSE_SECONDS)
+                    await client.request(
+                        "session/close", {"sessionId": self.session_id}, timeout=CLOSE_SECONDS
+                    )
             except DevinError:
                 if client.running:
                     log.warning("Devin did not confirm idle session close; keeping its connection")
@@ -267,8 +284,11 @@ class DevinController(DevinEvents, DevinInteraction):
                         if thought_levels(options)[1] != effort:
                             raise DevinError("Devin 未确认原推理档位，未发送消息。")
                     if current_value(options, "mode") != mode_of(autonomy):
-                        await client.request("session/set_mode", {"sessionId": self.session_id, "modeId": mode_of(autonomy)},
-                                             timeout=CONFIG_SECONDS)
+                        await client.request(
+                            "session/set_mode",
+                            {"sessionId": self.session_id, "modeId": mode_of(autonomy)},
+                            timeout=CONFIG_SECONDS,
+                        )
                     if not client.running or self._close_requested:
                         raise DevinError("Devin 连接未就绪。")
                     self.requested_model, self._model, self.reasoning, self.autonomy = kept
@@ -332,7 +352,8 @@ class DevinController(DevinEvents, DevinInteraction):
     def usage_model_series(self) -> dict[str, tuple[str, Tokens]]:
         return {
             f"turn:{key}": (self._turn_models[key], tokens)
-            for key, tokens in self._turn_usage.items() if self._turn_models.get(key)
+            for key, tokens in self._turn_usage.items()
+            if self._turn_models.get(key)
         }
 
     def usage_pending_models(self) -> dict[str, Tokens]:
@@ -357,7 +378,9 @@ class DevinController(DevinEvents, DevinInteraction):
         """The settings the next turn runs with."""
         if not self.session_id:
             return None
-        return LiveSettings(model=self.model, reasoning=self.reasoning, autonomy=self.autonomy, mode="auto")
+        return LiveSettings(
+            model=self.model, reasoning=self.reasoning, autonomy=self.autonomy, mode="auto"
+        )
 
     # ------------------------------------------------------------------ opening
 
@@ -388,7 +411,9 @@ class DevinController(DevinEvents, DevinInteraction):
             client = await self.manager.connection()
             await self.manager.ensure_signed_in()
             result = await client.request(
-                "session/new", {"cwd": str(self.project), "mcpServers": self.manager.memory_servers(self)}, timeout=NEW_SESSION_SECONDS
+                "session/new",
+                {"cwd": str(self.project), "mcpServers": self.manager.memory_servers(self)},
+                timeout=NEW_SESSION_SECONDS,
             )
             session_id = _text(result.get("sessionId")) if isinstance(result, Mapping) else ""
             if not session_id:
@@ -437,7 +462,9 @@ class DevinController(DevinEvents, DevinInteraction):
         self.state = SessionState.READY
         self._notify("state")
 
-    async def _load(self, client: Any, *, show: bool, strict: bool = False) -> Mapping[str, Any] | None:
+    async def _load(
+        self, client: Any, *, show: bool, strict: bool = False
+    ) -> Mapping[str, Any] | None:
         """``session/load``. ``show``: its replay becomes the transcript's history (otherwise it is only swallowed: the
         transcript has the history already). ``None``: it failed (the session is DEAD, with the reason)."""
         replay = Replay(self.transcript if show else Transcript())
@@ -447,7 +474,11 @@ class DevinController(DevinEvents, DevinInteraction):
         try:
             result = await client.request(
                 "session/load",
-                {"sessionId": self.session_id, "cwd": str(self.project), "mcpServers": self.manager.memory_servers(self)},
+                {
+                    "sessionId": self.session_id,
+                    "cwd": str(self.project),
+                    "mcpServers": self.manager.memory_servers(self),
+                },
                 timeout=LOAD_SECONDS,
             )
         except asyncio.CancelledError:
@@ -489,12 +520,18 @@ class DevinController(DevinEvents, DevinInteraction):
     async def _configure(self, client: Any, options: Any) -> Any:
         """Give a new session the settings asked for (what ``session/new`` answers is the account's defaults)."""
         # (Devin reports every change as it makes it, and what it reports is learned: what was asked for is taken first)
-        wanted_model, wanted_level, wanted_mode = self.requested_model, self.reasoning, mode_of(self.autonomy)
+        wanted_model, wanted_level, wanted_mode = (
+            self.requested_model,
+            self.reasoning,
+            mode_of(self.autonomy),
+        )
         if wanted_model and wanted_model != current_value(options, "model"):
             try:
                 options = await self._set_option(client, "model", wanted_model, options)
             except DevinRpcError as error:
-                self.transcript.add_notice(f"Devin 不接受模型「{wanted_model}」（{error.message.strip() or error.code}），用默认模型。")
+                self.transcript.add_notice(
+                    f"Devin 不接受模型「{wanted_model}」（{error.message.strip() or error.code}），用默认模型。"
+                )
                 self.requested_model = ""
         levels, level = thought_levels(options)
         if wanted_level and wanted_level in levels and wanted_level != level:
@@ -502,16 +539,29 @@ class DevinController(DevinEvents, DevinInteraction):
                 options = await self._set_option(client, "thought_level", wanted_level, options)
         if wanted_mode != current_value(options, "mode"):
             try:
-                await client.request("session/set_mode", {"sessionId": self.session_id, "modeId": wanted_mode}, timeout=CONFIG_SECONDS)
+                await client.request(
+                    "session/set_mode",
+                    {"sessionId": self.session_id, "modeId": wanted_mode},
+                    timeout=CONFIG_SECONDS,
+                )
             except DevinRpcError as error:
-                self.transcript.add_notice(f"Devin 不接受权限档位「{level_of(wanted_mode) or wanted_mode}」（{error.message.strip() or error.code}）。")
+                self.transcript.add_notice(
+                    f"Devin 不接受权限档位「{level_of(wanted_mode) or wanted_mode}」（{error.message.strip() or error.code}）。"
+                )
             else:
-                options = [dict(o, currentValue=wanted_mode) if isinstance(o, Mapping) and o.get("id") == "mode" else o for o in options or ()]
+                options = [
+                    dict(o, currentValue=wanted_mode)
+                    if isinstance(o, Mapping) and o.get("id") == "mode"
+                    else o
+                    for o in options or ()
+                ]
         return options
 
     async def _set_option(self, client: Any, config_id: str, value: str, before: Any) -> Any:
         result = await client.request(
-            "session/set_config_option", {"sessionId": self.session_id, "configId": config_id, "value": value}, timeout=CONFIG_SECONDS
+            "session/set_config_option",
+            {"sessionId": self.session_id, "configId": config_id, "value": value},
+            timeout=CONFIG_SECONDS,
         )
         after = result.get("configOptions") if isinstance(result, Mapping) else None
         return after if after else before
@@ -527,7 +577,9 @@ class DevinController(DevinEvents, DevinInteraction):
             self._model = model
             if adopt:
                 self.requested_model = model
-            self.reasoning = thought_levels(options)[1]  # (choosing a model resets the level to the model's own)
+            self.reasoning = thought_levels(options)[
+                1
+            ]  # (choosing a model resets the level to the model's own)
         mode = level_of(current_value(options, "mode"))
         if mode:
             self.autonomy = mode
@@ -596,7 +648,11 @@ class DevinController(DevinEvents, DevinInteraction):
 
     def _connection_lost(self, error: BaseException) -> None:
         """The ``devin acp`` process is gone: DEAD, with a way back (``reconnect``)."""
-        if self._close_requested or self._parked or self.state in (SessionState.CLOSED, SessionState.DEAD):
+        if (
+            self._close_requested
+            or self._parked
+            or self.state in (SessionState.CLOSED, SessionState.DEAD)
+        ):
             return
         self._client = None
         self._keep_possible_delivery()
@@ -666,7 +722,9 @@ class DevinController(DevinEvents, DevinInteraction):
         try:
             await self._wake()
             async with self._transport_gate:
-                return await self._update_settings(model=model, reasoning=reasoning, autonomy=autonomy)
+                return await self._update_settings(
+                    model=model, reasoning=reasoning, autonomy=autonomy
+                )
         except DevinError as error:
             self.transcript.add_notice(f"设置更新失败：{friendly_failure(error)}")
             self._changed()
@@ -676,16 +734,26 @@ class DevinController(DevinEvents, DevinInteraction):
 
     async def _update_settings(self, *, model: str | None, reasoning: Any, autonomy: Any) -> bool:
         client = self._client
-        if not self.session_id or client is None or self.state not in (SessionState.READY, SessionState.RUNNING):
+        if (
+            not self.session_id
+            or client is None
+            or self.state not in (SessionState.READY, SessionState.RUNNING)
+        ):
             return False
         try:
             if autonomy is not None:
                 level = normalize_level(_enum_value(autonomy))
                 if level is None:
-                    self.transcript.add_notice(f"设置更新失败：Devin 没有「{_enum_value(autonomy)}」这个权限档位。")
+                    self.transcript.add_notice(
+                        f"设置更新失败：Devin 没有「{_enum_value(autonomy)}」这个权限档位。"
+                    )
                     self._changed()
                     return False
-                await client.request("session/set_mode", {"sessionId": self.session_id, "modeId": mode_of(level)}, timeout=CONFIG_SECONDS)
+                await client.request(
+                    "session/set_mode",
+                    {"sessionId": self.session_id, "modeId": mode_of(level)},
+                    timeout=CONFIG_SECONDS,
+                )
                 self.autonomy = level
             if model:
                 options = await self._set_option(client, "model", str(model), None)
@@ -731,8 +799,13 @@ class DevinController(DevinEvents, DevinInteraction):
         attachments = tuple(attachments)
         if attachments and not text:
             text = DEFAULT_PROMPT
-        if (not text or self.state is not SessionState.READY or not self.session_id
-                or (self._client is None and not self._parked) or self._close_requested):
+        if (
+            not text
+            or self.state is not SessionState.READY
+            or not self.session_id
+            or (self._client is None and not self._parked)
+            or self._close_requested
+        ):
             return False
         if self._pending_native:
             # ACP notifications carry the native session ID, not the originating prompt. A late
@@ -749,7 +822,19 @@ class DevinController(DevinEvents, DevinInteraction):
             prior = self.transcript.turns[-1]
             if prior.status is TurnStatus.DONE and prior.plan is not None and prior.plan.steps:
                 self._approved_design = "\n".join(step.text for step in prior.plan.steps)
-        context = PromptContext() if summary else self.manager.hooks.prompt(PromptEvent(self.engine, self.project, text, frozenset(self.recalled), first=bool(self.preface)))
+        context = (
+            PromptContext()
+            if summary
+            else self.manager.hooks.prompt(
+                PromptEvent(
+                    self.engine,
+                    self.project,
+                    text,
+                    frozenset(self.recalled),
+                    first=bool(self.preface),
+                )
+            )
+        )
         sent, carried, outgoing = text, None, attachments
         handoff = self.handoff if self.handoff is not None and not self.handoff.empty else None
         if handoff is not None:
@@ -758,9 +843,13 @@ class DevinController(DevinEvents, DevinInteraction):
             sent = handoff.prefix + text
             carried = (handoff.carried, handoff.truncated) if handoff.carried else None
             outgoing = tuple(handoff.attachments) + attachments
-        sent += wrap_context("" if summary else self.preface, context.text)  # (after the message: see core/context_envelope)
+        sent += wrap_context(
+            "" if summary else self.preface, context.text
+        )  # (after the message: see core/context_envelope)
         self.transcript.output_probe = self._output_so_far
-        turn = self.transcript.start_turn("/compact" if summary else text, attachments, handoff=carried)
+        turn = self.transcript.start_turn(
+            "/compact" if summary else text, attachments, handoff=carried
+        )
         self._usage_model = self.model
         if context.notice:
             self.transcript.add_notice(context.notice)
@@ -775,7 +864,8 @@ class DevinController(DevinEvents, DevinInteraction):
         self.transcript.set_working_state("thinking")
         done = self._turn_done
         self.execution = start_turn(
-            self._spawn, lambda: self._drive_turn(turn, sent, outgoing, done),
+            self._spawn,
+            lambda: self._drive_turn(turn, sent, outgoing, done),
             status=turn.result_status,
             cancel=lambda: self._request_turn_stop(turn),
             discard=lambda: self._discard_unstarted(turn),
@@ -785,7 +875,11 @@ class DevinController(DevinEvents, DevinInteraction):
         return True
 
     async def _drive_turn(
-        self, turn: Turn, sent: str, attachments: Sequence[Attachment], done: asyncio.Event,
+        self,
+        turn: Turn,
+        sent: str,
+        attachments: Sequence[Attachment],
+        done: asyncio.Event,
     ) -> None:
         """Submit the native turn once and wait for all adopted inputs to settle."""
 
@@ -805,7 +899,9 @@ class DevinController(DevinEvents, DevinInteraction):
             self.transcript.abort_turn("本轮未发送，已停止。")
             self._end_turn(turn)
 
-    async def _run_prompt(self, turn: Turn, sent: str, attachments: Sequence[Attachment], steer: UserBlock | None) -> None:
+    async def _run_prompt(
+        self, turn: Turn, sent: str, attachments: Sequence[Attachment], steer: UserBlock | None
+    ) -> None:
         """One ``session/prompt``: it is answered when the turn is over (all prompts sent to a turn are answered together)."""
         if self._parked:
             self._wake_task = asyncio.current_task()
@@ -819,7 +915,9 @@ class DevinController(DevinEvents, DevinInteraction):
                     if isinstance(error, asyncio.CancelledError):
                         self.transcript.abort_turn("已停止恢复，消息没有发出。")
                     else:
-                        self.transcript.fail_turn(f"恢复 Devin 会话失败，消息没有发出：{friendly_failure(error)}")
+                        self.transcript.fail_turn(
+                            f"恢复 Devin 会话失败，消息没有发出：{friendly_failure(error)}"
+                        )
                     self._end_turn(turn)
                 if isinstance(error, asyncio.CancelledError):
                     raise
@@ -844,7 +942,9 @@ class DevinController(DevinEvents, DevinInteraction):
                 first = self._draft_dispatch = True
             self._pending_native[turn] = self._pending_native.get(turn, 0) + 1
             try:
-                result = await client.request("session/prompt", {"sessionId": native, "prompt": prompt}, timeout=None)
+                result = await client.request(
+                    "session/prompt", {"sessionId": native, "prompt": prompt}, timeout=None
+                )
             finally:
                 remaining = self._pending_native[turn] - 1
                 if remaining:
@@ -859,8 +959,13 @@ class DevinController(DevinEvents, DevinInteraction):
             raise
         except Exception as error:  # the session must survive anything
             failure = error
-            if (first and native is not None and not self.history_ready and self._outstanding == 1
-                    and isinstance(error, DevinRpcError)):
+            if (
+                first
+                and native is not None
+                and not self.history_ready
+                and self._outstanding == 1
+                and isinstance(error, DevinRpcError)
+            ):
                 self._draft_dispatch = False
                 try:
                     self.manager._set_new_draft(native, True)
@@ -917,7 +1022,9 @@ class DevinController(DevinEvents, DevinInteraction):
         if note:
             self.transcript.add_notice(note)
         # (a turn that was stopped reports no figures of its own: what its model calls said is all there is)
-        self.transcript.finish_turn(turn, TurnStatus.INTERRUPTED if reason == "cancelled" else TurnStatus.DONE)
+        self.transcript.finish_turn(
+            turn, TurnStatus.INTERRUPTED if reason == "cancelled" else TurnStatus.DONE
+        )
         model, design = self._usage_model, self._approved_design
         self._end_turn(turn)
         self.refresh_context()
@@ -935,8 +1042,9 @@ class DevinController(DevinEvents, DevinInteraction):
             self._turn_usage[key] = usage.tokens()
             self._turn_models[key] = model
 
-        result = await rating.evaluate_stream(self.manager.rating_stream, model=model, delivery=delivery,
-                                              on_usage=account)
+        result = await rating.evaluate_stream(
+            self.manager.rating_stream, model=model, delivery=delivery, on_usage=account
+        )
         if not self._close_requested:
             self.transcript.add_turn_notice(turn, rating.render_note(result))
             self._changed()
@@ -982,7 +1090,13 @@ class DevinController(DevinEvents, DevinInteraction):
         if attachments and not text:
             text = DEFAULT_PROMPT
         turn = self._turn
-        if self.state is not SessionState.RUNNING or turn is None or self._parked or self._client is None or not self.session_id:
+        if (
+            self.state is not SessionState.RUNNING
+            or turn is None
+            or self._parked
+            or self._client is None
+            or not self.session_id
+        ):
             return SteerOutcome(False, over=True)
         if not text:
             return SteerOutcome(False, message="没有内容")
@@ -992,7 +1106,9 @@ class DevinController(DevinEvents, DevinInteraction):
             items.prompt_blocks(text, attachments)
         except ValueError as error:
             return SteerOutcome(False, message=f"附件无法发送：{error}")
-        context = self.manager.hooks.prompt(PromptEvent(self.engine, self.project, text, frozenset(self.recalled)))
+        context = self.manager.hooks.prompt(
+            PromptEvent(self.engine, self.project, text, frozenset(self.recalled))
+        )
         sent = text + wrap_context(context.text)
         block = self.transcript.add_steer(turn, text, attachments, pending=False)
         if context.notice:
@@ -1038,6 +1154,9 @@ class DevinController(DevinEvents, DevinInteraction):
             with contextlib.suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(done.wait(), INTERRUPT_GRACE_SECONDS)
         if self._turn is turn:
-            log.warning("Devin did not end the turn within %.0f s of the stop request", INTERRUPT_GRACE_SECONDS)
+            log.warning(
+                "Devin did not end the turn within %.0f s of the stop request",
+                INTERRUPT_GRACE_SECONDS,
+            )
             self.transcript.abort_turn("停止超时：Devin 没有及时结束这一轮，这里先停止显示。")
             self._end_turn(turn)

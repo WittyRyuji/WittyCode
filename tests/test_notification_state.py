@@ -31,7 +31,10 @@ def test_notifications_follow_the_published_status_dot(tmp_path, ending):
             answer = {
                 "complete": say("The entire task is complete."),
                 "error": fail("bad_request", "Expected demo failure"),
-                "question": call("ask_user", {"questions": [{"question": "Which layout?", "options": ["Compact", "Wide"]}]}),
+                "question": call(
+                    "ask_user",
+                    {"questions": [{"question": "Which layout?", "options": ["Compact", "Wide"]}]},
+                ),
                 "permission": call("create_file", {"file_path": "demo.txt", "content": "Demo"}),
             }[ending]
             if ending == "permission":
@@ -42,10 +45,17 @@ def test_notifications_follow_the_published_status_dot(tmp_path, ending):
             assert snapshots == []
             plan.release("before-notification")
             await until(lambda: snapshots)
-            expected = ("question", "attention") if ending in ("question", "permission") else (ending, "ready")
-            assert snapshots == [expected], "a sound must not precede the corresponding status-dot update"
+            expected = (
+                ("question", "attention")
+                if ending in ("question", "permission")
+                else (ending, "ready")
+            )
+            assert snapshots == [expected], (
+                "a sound must not precede the corresponding status-dot update"
+            )
         finally:
             await core.shutdown()
+
     asyncio.run(scenario())
 
 
@@ -61,7 +71,8 @@ def test_transient_substep_prompts_do_not_ring_while_the_published_dot_keeps_run
             await until(lambda: sessions_of(events)[cid]["mark"] == "running")
             for index in range(8):
                 prompt = controller.transcript.add_question_prompt(
-                    f"substep-{index}", (QuestionView(1, "Layout", "Which layout?", ("Compact", "Wide"), False),),
+                    f"substep-{index}",
+                    (QuestionView(1, "Layout", "Which layout?", ("Compact", "Wide"), False),),
                 )
                 assert prompt is not None
                 controller._changed()
@@ -69,7 +80,9 @@ def test_transient_substep_prompts_do_not_ring_while_the_published_dot_keeps_run
                 controller._changed()
                 core._flush(conv)
                 assert sessions_of(events)[cid]["mark"] == "running"
-                assert platform.played_sounds == [], "unpublished intermediate events are not user-visible waits"
+                assert platform.played_sounds == [], (
+                    "unpublished intermediate events are not user-visible waits"
+                )
             plan.release("final-answer")
             await idle(core, cid)
             await until(lambda: platform.played_sounds)
@@ -77,6 +90,7 @@ def test_transient_substep_prompts_do_not_ring_while_the_published_dot_keeps_run
             assert sessions_of(events)[cid]["mark"] == "ready"
         finally:
             await core.shutdown()
+
     asyncio.run(scenario())
 
 
@@ -88,7 +102,10 @@ def test_a_published_question_and_final_completion_are_each_notified_once_despit
             conv = core._by_cid[cid]
             controller = conv.controller
             plan.script(
-                call("ask_user", {"questions": [{"question": "Which layout?", "options": ["Compact", "Wide"]}]}),
+                call(
+                    "ask_user",
+                    {"questions": [{"question": "Which layout?", "options": ["Compact", "Wide"]}]},
+                ),
                 [("hold", "final-answer"), *say("The whole task is complete.")],
             )
             await core.call("session.send", {"id": cid, "text": "Ask, then finish the demo task."})
@@ -115,11 +132,14 @@ def test_a_published_question_and_final_completion_are_each_notified_once_despit
             assert sessions_of(events)[cid]["mark"] == "ready"
         finally:
             await core.shutdown()
+
     asyncio.run(scenario())
 
 
 @pytest.mark.parametrize("followup", ["continue", "mute"])
-def test_unpublished_completion_cannot_ring_late_after_continuation_or_muting(tmp_path, monkeypatch, followup):
+def test_unpublished_completion_cannot_ring_late_after_continuation_or_muting(
+    tmp_path, monkeypatch, followup
+):
     async def scenario():
         core, plan, events, platform, _ = await ready_core(tmp_path)
         try:
@@ -129,7 +149,10 @@ def test_unpublished_completion_cannot_ring_late_after_continuation_or_muting(tm
             if core._flush_handle is not None:
                 core._flush_handle.cancel()
                 core._flush_handle = None
-            plan.script(say("First part finished."), [("hold", "final-answer"), *say("Everything is complete.")])
+            plan.script(
+                say("First part finished."),
+                [("hold", "final-answer"), *say("Everything is complete.")],
+            )
             await core.call("session.send", {"id": cid, "text": "First part"})
             core._flush(conv)
             assert sessions_of(events)[cid]["mark"] == "running"
@@ -150,8 +173,11 @@ def test_unpublished_completion_cannot_ring_late_after_continuation_or_muting(tm
                 core._flush(conv)
                 await core.call("settings.set", {"key": "soundEnabled", "value": True})
                 core._flush(conv)
-                assert platform.played_sounds == [], "unmuting never replays a result consumed while muted"
+                assert platform.played_sounds == [], (
+                    "unmuting never replays a result consumed while muted"
+                )
             assert sessions_of(events)[cid]["mark"] == "ready"
         finally:
             await core.shutdown()
+
     asyncio.run(scenario())

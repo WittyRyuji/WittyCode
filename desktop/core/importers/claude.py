@@ -61,11 +61,18 @@ CWD_LINES = 200
 """Lines read from the start of a transcript to find the folder it ran in."""
 GIT_LEVELS = 8
 
-MEMORY_TYPES = {"user": "preference", "feedback": "convention", "project": "fact", "reference": "fact"}
+MEMORY_TYPES = {
+    "user": "preference",
+    "feedback": "convention",
+    "project": "fact",
+    "reference": "fact",
+}
 """Auto memory's ``type`` as the shared memory's kind."""
 CONFIG_LIMIT = 32 * 1024 * 1024
 
-_WRAPPER = re.compile(r"^\s*<(local-command-[a-z]+|bash-(?:input|stdout|stderr)|system-reminder|user-prompt-submit-hook|task-notification)\b")
+_WRAPPER = re.compile(
+    r"^\s*<(local-command-[a-z]+|bash-(?:input|stdout|stderr)|system-reminder|user-prompt-submit-hook|task-notification)\b"
+)
 _REMINDER = re.compile(r"<system-reminder>.*?</system-reminder>", re.DOTALL)
 _COMMAND = re.compile(r"<command-name>(.*?)</command-name>", re.DOTALL)
 _ARGS = re.compile(r"<command-args>(.*?)</command-args>", re.DOTALL)
@@ -109,7 +116,11 @@ def _user_text(content: Any) -> str:
     if isinstance(content, str):
         texts = [content]
     elif isinstance(content, list):
-        texts = [as_text(block.get("text")) for block in content if isinstance(block, dict) and block.get("type") == "text"]
+        texts = [
+            as_text(block.get("text"))
+            for block in content
+            if isinstance(block, dict) and block.get("type") == "text"
+        ]
     else:
         return ""
     out = []
@@ -117,7 +128,9 @@ def _user_text(content: Any) -> str:
         command = _COMMAND.search(text)
         if command:
             args = _ARGS.search(text)
-            out.append(f"{command.group(1).strip()} {args.group(1).strip() if args else ''}".strip())
+            out.append(
+                f"{command.group(1).strip()} {args.group(1).strip() if args else ''}".strip()
+            )
             continue
         if _WRAPPER.match(text) or _INTERRUPTED.match(text.strip()):
             continue
@@ -155,7 +168,12 @@ class _Reading:
             self.last = max(self.last, at)
         if not self.cwd and as_text(record.get("cwd")).strip():
             self.cwd = as_text(record.get("cwd")).strip()
-        if record.get("isSidechain") or record.get("isMeta") or record.get("isCompactSummary") or record.get("isVisibleInTranscriptOnly"):
+        if (
+            record.get("isSidechain")
+            or record.get("isMeta")
+            or record.get("isCompactSummary")
+            or record.get("isVisibleInTranscriptOnly")
+        ):
             return
         message = record.get("message")
         if not isinstance(message, dict):
@@ -176,7 +194,9 @@ class _Reading:
                 if block.get("type") == "text":
                     self.builder.assistant(as_text(block.get("text")), at, key)
                 elif block.get("type") == "tool_use":
-                    self.builder.tool(as_text(block.get("name")), subject_of(block.get("input")), at, key)
+                    self.builder.tool(
+                        as_text(block.get("name")), subject_of(block.get("input")), at, key
+                    )
 
     @property
     def title(self) -> str:
@@ -210,7 +230,12 @@ class ClaudeSource:
             try:
                 for entry in folder.iterdir():
                     name = entry.name
-                    if name.endswith(".jsonl") and ".orphaned-" not in name and not name.startswith("agent-") and entry.is_file():
+                    if (
+                        name.endswith(".jsonl")
+                        and ".orphaned-" not in name
+                        and not name.startswith("agent-")
+                        and entry.is_file()
+                    ):
                         out.append(entry)
             except OSError:
                 continue
@@ -232,7 +257,11 @@ class ClaudeSource:
         """The folders Claude Code's own state file lists as projects (``projects`` in ``.claude.json``, which sits next
         to ``~/.claude``, or in the moved config folder; versions after 2.1 no longer keep the list there)."""
         default = self.home is not None and norm_key(self.root) == norm_key(self.home / ".claude")
-        path = self.home / ".claude.json" if default and self.home is not None else self.root / ".claude.json"
+        path = (
+            self.home / ".claude.json"
+            if default and self.home is not None
+            else self.root / ".claude.json"
+        )
         try:
             if path.stat().st_size > CONFIG_LIMIT:
                 return []
@@ -289,7 +318,17 @@ class ClaudeSource:
             done.add(key)
             text = read_text(path, self.report)
             if text is not None:
-                out.extend(split_markdown(text, app=self.app, origin_file=str(path), scope=scope, project=project, base_tags=tags, report=self.report))
+                out.extend(
+                    split_markdown(
+                        text,
+                        app=self.app,
+                        origin_file=str(path),
+                        scope=scope,
+                        project=project,
+                        base_tags=tags,
+                        report=self.report,
+                    )
+                )
 
         add(self.root / "CLAUDE.md", "global", "")
         for path in _markdown_under(self.root / "rules"):
@@ -297,12 +336,18 @@ class ClaudeSource:
         names, projects = self._projects()
         for folder in sorted(projects, key=norm_key):
             base = Path(folder)
-            for path in (base / "CLAUDE.md", base / ".claude" / "CLAUDE.md", base / "CLAUDE.local.md"):
+            for path in (
+                base / "CLAUDE.md",
+                base / ".claude" / "CLAUDE.md",
+                base / "CLAUDE.local.md",
+            ):
                 add(path, "project", folder)
             for path in _markdown_under(base / ".claude" / "rules"):
                 add(path, "project", folder, ("rules",))
         try:
-            memory_folders = sorted(entry for entry in (self.root / "projects").iterdir() if (entry / "memory").is_dir())
+            memory_folders = sorted(
+                entry for entry in (self.root / "projects").iterdir() if (entry / "memory").is_dir()
+            )
         except OSError:
             memory_folders = []
         for entry in memory_folders:
@@ -328,18 +373,39 @@ class ClaudeSource:
                 continue
             if path.name.lower() == "memory.md":
                 text = _without_index_lines(text, siblings)
-                out.extend(split_markdown(text, app=self.app, origin_file=str(path), scope="project", project=folder, base_tags=("auto-memory",), report=self.report))
+                out.extend(
+                    split_markdown(
+                        text,
+                        app=self.app,
+                        origin_file=str(path),
+                        scope="project",
+                        project=folder,
+                        base_tags=("auto-memory",),
+                        report=self.report,
+                    )
+                )
                 continue
             meta, body = front_matter(text)
             description = meta.get("description", "").strip()
             if description and description not in body:
                 body = f"{description}\n\n{body}"
             kind = MEMORY_TYPES.get(meta.get("type", "").strip().lower())
-            tags = ("auto-memory", meta["type"].strip()) if meta.get("type", "").strip() else ("auto-memory",)
+            tags = (
+                ("auto-memory", meta["type"].strip())
+                if meta.get("type", "").strip()
+                else ("auto-memory",)
+            )
             out.extend(
                 split_markdown(
-                    body, app=self.app, origin_file=str(path), scope="project", project=folder, base_tags=tags,
-                    title=meta.get("name", "").strip() or path.stem, kind=kind, report=self.report,
+                    body,
+                    app=self.app,
+                    origin_file=str(path),
+                    scope="project",
+                    project=folder,
+                    base_tags=tags,
+                    title=meta.get("name", "").strip() or path.stem,
+                    kind=kind,
+                    report=self.report,
                 )
             )
         return out
@@ -397,19 +463,25 @@ class ClaudeSource:
         self.report = Report()
         path = Path(info.path)
         if not path.is_file():
-            raise ImportFailed("找不到这个 Claude Code 会话的文件了（可能已被 Claude Code 按保留期清理）。")
+            raise ImportFailed(
+                "找不到这个 Claude Code 会话的文件了（可能已被 Claude Code 按保留期清理）。"
+            )
         reading = _Reading(self.report)
         try:
             for record in records(lines(path), self.report):
                 reading.feed(record)
         except OSError as error:
-            raise ImportFailed(f"读不了这个 Claude Code 会话的文件：{error.strerror or error}") from None
+            raise ImportFailed(
+                f"读不了这个 Claude Code 会话的文件：{error.strerror or error}"
+            ) from None
         return reading.builder.messages
 
 
 def _markdown_under(folder: Path) -> Iterable[Path]:
     try:
-        return sorted((path for path in folder.rglob("*.md") if path.is_file()), key=lambda p: str(p).lower())
+        return sorted(
+            (path for path in folder.rglob("*.md") if path.is_file()), key=lambda p: str(p).lower()
+        )
     except OSError:
         return []
 
@@ -419,7 +491,11 @@ def _without_index_lines(text: str, siblings: set[str]) -> str:
     kept = []
     for line in text.split("\n"):
         targets = _LINK.findall(line)
-        if targets and re.match(r"^\s*(?:[-*+]|\d+[.)])\s", line) and any(Path(target).name.lower() in siblings for target in targets):
+        if (
+            targets
+            and re.match(r"^\s*(?:[-*+]|\d+[.)])\s", line)
+            and any(Path(target).name.lower() in siblings for target in targets)
+        ):
             continue
         kept.append(line)
     return "\n".join(kept)

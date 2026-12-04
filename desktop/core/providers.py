@@ -126,13 +126,17 @@ _ENV_REF = re.compile(r"^\$\{[A-Za-z_][A-Za-z0-9_]*\}$")
 _ENV_ANY = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 _PLACEHOLDER_KEYS = ("YOUR_OPENAI_API_KEY", "YOUR_API_KEY")
 _HEADER_NAME = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
-_SECRET_HEADER = re.compile(r"authorization|api[-_]?key|token|secret|passw|credential|cookie", re.IGNORECASE)
+_SECRET_HEADER = re.compile(
+    r"authorization|api[-_]?key|token|secret|passw|credential|cookie", re.IGNORECASE
+)
 _API_KEY_HEADER = re.compile(r"(?:^|[-_])api[-_]?key$", re.IGNORECASE)
 _AUTH_SCHEME = re.compile(r"^\s*(bearer|basic|token|digest)\s+", re.IGNORECASE)
 _BULLETS = "\u2022" * 8
 
 # JavaScript's \s, which is what the name rule uses; Python's differs at the edges (U+FEFF, U+001C..U+001F, U+0085).
-_JS_SPACE = "\t\n\v\f\r \u00a0\u1680\u2028\u2029\u202f\u205f\u3000\ufeff" + "".join(chr(c) for c in range(0x2000, 0x200B))
+_JS_SPACE = "\t\n\v\f\r \u00a0\u1680\u2028\u2029\u202f\u205f\u3000\ufeff" + "".join(
+    chr(c) for c in range(0x2000, 0x200B)
+)
 _JS_SPACE_RUN = re.compile("[" + re.escape(_JS_SPACE) + "]+")
 
 
@@ -188,9 +192,13 @@ def _usable(entry: Any) -> bool:
     if isinstance(bedrock, dict):
         if provider == "generic-chat-completion-api":
             return False
-        if bedrock.get("authMethod") == "credentials-command" and not _text(bedrock.get("awsCredentialExport")):
+        if bedrock.get("authMethod") == "credentials-command" and not _text(
+            bedrock.get("awsCredentialExport")
+        ):
             return False
-    return not (entry.get("authMode") == "bearer" and (provider != "anthropic" or isinstance(bedrock, dict)))
+    return not (
+        entry.get("authMode") == "bearer" and (provider != "anthropic" or isinstance(bedrock, dict))
+    )
 
 
 def _norm_url(url: str) -> str:
@@ -230,7 +238,12 @@ def _auto_name(key: tuple[str, str], entry: dict) -> str:
 
 
 def _valid_record(record: Any) -> bool:
-    return isinstance(record, dict) and bool(_text(record.get("id"))) and isinstance(record.get("name"), str) and record.get("kind") in KINDS
+    return (
+        isinstance(record, dict)
+        and bool(_text(record.get("id")))
+        and isinstance(record.get("name"), str)
+        and record.get("kind") in KINDS
+    )
 
 
 def _record_key(record: dict) -> tuple[str, str]:
@@ -289,7 +302,13 @@ def _custom_ids(entries: Sequence[Any]) -> list[tuple[int, str, str]]:
         ordinal = seen.get(name, 0)
         seen[name] = ordinal + 1
         explicit = entry.get("id") if isinstance(entry.get("id"), str) else None
-        out.append((index, explicit if explicit is not None else custom_model_id(display, ordinal), custom_model_id(display, position)))
+        out.append(
+            (
+                index,
+                explicit if explicit is not None else custom_model_id(display, ordinal),
+                custom_model_id(display, position),
+            )
+        )
     return out
 
 
@@ -378,7 +397,9 @@ def _bedrock_settings(block: Any) -> BedrockSettings | None:
         base_url=_text(block.get("bedrockBaseUrl")),
         auth_refresh=_text(block.get("awsAuthRefresh")),
         credential_export=_text(block.get("awsCredentialExport")),
-        metadata=tuple((str(k), str(v)) for k, v in tags.items() if isinstance(v, str)) if isinstance(tags, dict) else (),
+        metadata=tuple((str(k), str(v)) for k, v in tags.items() if isinstance(v, str))
+        if isinstance(tags, dict)
+        else (),
     )
 
 
@@ -387,13 +408,24 @@ def _check_metadata(pairs: Sequence[tuple[str, str]]) -> None:
     if len(pairs) > MAX_METADATA:
         raise ProviderError(f"requestMetadata 最多 {MAX_METADATA} 项，现在有 {len(pairs)} 项。")
     for key, value in pairs:
-        if not 1 <= len(key) <= 256 or len(value) > 256 or not _METADATA_TEXT.match(key) or not _METADATA_TEXT.match(value):
-            raise ProviderError(f"requestMetadata 里「{key}」不合 AWS 的限制（键 1–256 个字符、值最多 256 个，只能含字母数字、空白和 : _ @ $ # = / + , . -）。")
+        if (
+            not 1 <= len(key) <= 256
+            or len(value) > 256
+            or not _METADATA_TEXT.match(key)
+            or not _METADATA_TEXT.match(value)
+        ):
+            raise ProviderError(
+                f"requestMetadata 里「{key}」不合 AWS 的限制（键 1–256 个字符、值最多 256 个，只能含字母数字、空白和 : _ @ $ # = / + , . -）。"
+            )
 
 
 def _env_names(hint: str) -> tuple[str, ...]:
     parts = [part.strip() for part in hint.split(",")]
-    return tuple(part[2:-1] for part in parts) if all(_ENV_REF.fullmatch(part) for part in parts) else ()
+    return (
+        tuple(part[2:-1] for part in parts)
+        if all(_ENV_REF.fullmatch(part) for part in parts)
+        else ()
+    )
 
 
 def _entry_key(entry: dict) -> _Key:
@@ -458,7 +490,9 @@ def _headers_view(entry: dict) -> list[dict[str, str]]:
     return out
 
 
-def _resolve_headers(draft_headers: Sequence[tuple[str, str]], existing: Mapping[str, Any]) -> dict[str, str]:
+def _resolve_headers(
+    draft_headers: Sequence[tuple[str, str]], existing: Mapping[str, Any]
+) -> dict[str, str]:
     known = {str(k).lower(): (str(k), v) for k, v in existing.items() if isinstance(v, str)}
     out: dict[str, str] = {}
     for name, value in draft_headers:
@@ -479,7 +513,9 @@ def _reasoning_args(value: Any) -> dict[str, dict[str, Any]]:
         raise ProviderError("思考档位参数要是一个 JSON 对象。")
     for effort, fragment in value.items():
         if effort not in EFFORTS or not isinstance(fragment, dict):
-            raise ProviderError("思考档位参数的键只能是 off/minimal/low/medium/high/xhigh/max，值必须是 JSON 对象；片段内的 null 删除对应顶层字段。")
+            raise ProviderError(
+                "思考档位参数的键只能是 off/minimal/low/medium/high/xhigh/max，值必须是 JSON 对象；片段内的 null 删除对应顶层字段。"
+            )
     try:
         json.dumps(value, allow_nan=False)
     except (TypeError, ValueError):
@@ -493,7 +529,10 @@ def _model_view(entry: dict) -> dict[str, Any]:
     no_images = entry.get("noImageSupport")
     if not isinstance(no_images, bool):
         no_images = entry["provider"] == "generic-chat-completion-api"
-    view: dict[str, Any] = {"id": entry["model"].strip(), "displayName": display if isinstance(display, str) else ""}
+    view: dict[str, Any] = {
+        "id": entry["model"].strip(),
+        "displayName": display if isinstance(display, str) else "",
+    }
     context = _positive_int(entry.get("maxContextLimit"))
     output = _positive_int(entry.get("maxOutputTokens"))
     # Leave the editable value empty when the bundled specification is being used, so it is not saved as a user override.
@@ -539,11 +578,15 @@ def _provider_view(group: _Group, entries: Sequence[dict]) -> dict[str, Any]:
     view["models"] = [_model_view(m) for m in members]
     view["headers"] = _headers_view(first)
     extra = first.get("extraArgs")
-    view["extraArgs"] = json.dumps(extra, ensure_ascii=False) if isinstance(extra, dict) and extra else ""
+    view["extraArgs"] = (
+        json.dumps(extra, ensure_ascii=False) if isinstance(extra, dict) and extra else ""
+    )
     if not is_bedrock:
         mappings = [_reasoning_args(member.get("reasoningArgs", {})) for member in members]
         if any(mapping != mappings[0] for mapping in mappings[1:]):
-            view["reasoningArgsMixed"] = True  # An unrelated edit must not replace distinct per-entry overrides.
+            view["reasoningArgsMixed"] = (
+                True  # An unrelated edit must not replace distinct per-entry overrides.
+            )
         elif mappings[0]:
             view["reasoningArgs"] = json.dumps(mappings[0], ensure_ascii=False)
     return view
@@ -587,7 +630,11 @@ class _Draft:
     key_edits: tuple[_KeyEdit, ...] = field(default=(), repr=False)
 
     def header_conflict(self) -> str:
-        return _protected_header_conflict(name for name, _ in self.headers) if self.key_mode == "protected" else ""
+        return (
+            _protected_header_conflict(name for name, _ in self.headers)
+            if self.key_mode == "protected"
+            else ""
+        )
 
     @property
     def key(self) -> tuple[str, str]:
@@ -675,7 +722,9 @@ def _parse_draft(draft: Any, *, connection_only: bool = False) -> _Draft:
         if key_mode == "env":
             names = _env_names(key_hint)
             if not names:
-                raise ProviderError("环境变量要写成 ${变量名}，多个用逗号分隔，例如 ${KEY1},${KEY2}。")
+                raise ProviderError(
+                    "环境变量要写成 ${变量名}，多个用逗号分隔，例如 ${KEY1},${KEY2}。"
+                )
             key_hint = ",".join("${" + name + "}" for name in names)
     bearer = bool(draft.get("bearer")) and kind == "anthropic" and key_mode != "none"
 
@@ -685,7 +734,11 @@ def _parse_draft(draft: Any, *, connection_only: bool = False) -> _Draft:
         method = raw.get("method") or "aws-credentials"
         if method not in BEDROCK_METHODS:
             raise ProviderError("Bedrock 的凭据来源不对。")
-        bedrock = {"method": method, "region": _text(raw.get("region")), "profile": _text(raw.get("profile"))}
+        bedrock = {
+            "method": method,
+            "region": _text(raw.get("region")),
+            "profile": _text(raw.get("profile")),
+        }
 
     headers: list[tuple[str, str]] = []
     seen_headers: set[str] = set()
@@ -708,7 +761,9 @@ def _parse_draft(draft: Any, *, connection_only: bool = False) -> _Draft:
         headers.append((header, value))
 
     extra_args: dict[str, Any] = {}
-    reasoning_args = None  # Absent in older clients, or mixed entries: preserve their individual mappings.
+    reasoning_args = (
+        None  # Absent in older clients, or mixed entries: preserve their individual mappings.
+    )
     models: list[_Row] = []
     if not connection_only:
         if "reasoningArgs" in draft:
@@ -721,7 +776,9 @@ def _parse_draft(draft: Any, *, connection_only: bool = False) -> _Draft:
                 raise ProviderError("思考档位参数不是合法的 JSON。") from None
             reasoning_args = _reasoning_args(parsed)
             if kind == BEDROCK and reasoning_args:
-                raise ProviderError("思考档位参数只适用于 Chat、Responses 和 Anthropic HTTP 接口，不适用于 Bedrock。")
+                raise ProviderError(
+                    "思考档位参数只适用于 Chat、Responses 和 Anthropic HTTP 接口，不适用于 Bedrock。"
+                )
         text = draft.get("extraArgs")
         if isinstance(text, str) and text.strip():
             try:
@@ -783,7 +840,9 @@ def _set_or_drop(entry: dict, name: str, value: Any) -> None:
         entry[name] = value
 
 
-def _build_entry(existing: dict | None, draft: _Draft, row: _Row, headers: dict[str, str], credential: _Key) -> dict:
+def _build_entry(
+    existing: dict | None, draft: _Draft, row: _Row, headers: dict[str, str], credential: _Key
+) -> dict:
     """One customModels entry for a model row. Fields the editor does not own are kept from ``existing``."""
     entry = copy.deepcopy(existing) if existing is not None else {}
     entry["model"] = row.id
@@ -793,7 +852,13 @@ def _build_entry(existing: dict | None, draft: _Draft, row: _Row, headers: dict[
         entry["displayName"] = row.id
     is_bedrock = draft.kind == BEDROCK
     own = _entry_key(entry) if draft.key_mode == "inline" else _NO_KEY
-    for name in (PROTECTED_KEY_FIELD, PROTECTED_KEYS_FIELD, "apiKeyHelper", "apiKeyHelperTtlMs", "selectedKeyIndex"):
+    for name in (
+        PROTECTED_KEY_FIELD,
+        PROTECTED_KEYS_FIELD,
+        "apiKeyHelper",
+        "apiKeyHelperTtlMs",
+        "selectedKeyIndex",
+    ):
         entry.pop(name, None)
     if is_bedrock:
         entry.pop("baseUrl", None)
@@ -820,7 +885,11 @@ def _build_entry(existing: dict | None, draft: _Draft, row: _Row, headers: dict[
     elif entry.get("authMode") == "bearer":
         del entry["authMode"]
     if is_bedrock:
-        previous = existing.get("provider") if existing is not None and isinstance(existing.get("bedrock"), dict) else None
+        previous = (
+            existing.get("provider")
+            if existing is not None and isinstance(existing.get("bedrock"), dict)
+            else None
+        )
         entry["provider"] = previous if previous in ("anthropic", "openai", BEDROCK) else BEDROCK
     else:
         entry["provider"] = draft.kind
@@ -828,7 +897,9 @@ def _build_entry(existing: dict | None, draft: _Draft, row: _Row, headers: dict[
     _set_or_drop(entry, "maxContextLimit", row.context)
     if row.reasoning:
         entry["reasoningEffort"] = row.reasoning
-    elif not (isinstance(entry.get("reasoningEffort"), str) and entry["reasoningEffort"] not in EFFORTS):
+    elif not (
+        isinstance(entry.get("reasoningEffort"), str) and entry["reasoningEffort"] not in EFFORTS
+    ):
         entry.pop("reasoningEffort", None)
     default_no_images = entry["provider"] == "generic-chat-completion-api"
     if existing is None or "noImageSupport" in entry or (not row.images) != default_no_images:
@@ -839,13 +910,21 @@ def _build_entry(existing: dict | None, draft: _Draft, row: _Row, headers: dict[
         _set_or_drop(entry, "reasoningArgs", copy.deepcopy(draft.reasoning_args) or None)
     if is_bedrock and draft.bedrock is not None:
         block = copy.deepcopy(entry["bedrock"]) if isinstance(entry.get("bedrock"), dict) else {}
-        implied = "authMethod" not in block and entry.get("bedrock") is not None and draft.bedrock["method"] == "aws-credentials"
+        implied = (
+            "authMethod" not in block
+            and entry.get("bedrock") is not None
+            and draft.bedrock["method"] == "aws-credentials"
+        )
         if not implied:
             block["authMethod"] = draft.bedrock["method"]
         _set_or_drop(block, "awsRegion", draft.bedrock["region"] or None)
         _set_or_drop(block, "awsProfile", draft.bedrock["profile"] or None)
-        if block.get("authMethod") == "credentials-command" and not _text(block.get("awsCredentialExport")):
-            raise ProviderError("Bedrock 的「命令导出凭据」还需要 awsCredentialExport 命令：先在 settings.json 里加上它。")
+        if block.get("authMethod") == "credentials-command" and not _text(
+            block.get("awsCredentialExport")
+        ):
+            raise ProviderError(
+                "Bedrock 的「命令导出凭据」还需要 awsCredentialExport 命令：先在 settings.json 里加上它。"
+            )
         entry["bedrock"] = block
     else:
         entry.pop("bedrock", None)
@@ -859,7 +938,9 @@ def _lookup(mapping: Mapping[str, str], name: str) -> str | None:
     value = mapping.get(name)
     if value is None and os.name == "nt":
         folded = name.upper()
-        value = next((v for k, v in mapping.items() if isinstance(k, str) and k.upper() == folded), None)
+        value = next(
+            (v for k, v in mapping.items() if isinstance(k, str) and k.upper() == folded), None
+        )
     return value if isinstance(value, str) and value != "" else None
 
 
@@ -889,7 +970,9 @@ def _registry_environment() -> dict[str, str]:
 def _model_ids(payload: Any) -> list[str] | None:
     rows = None
     if isinstance(payload, dict):
-        rows = next((payload[k] for k in ("data", "models") if isinstance(payload.get(k), list)), None)
+        rows = next(
+            (payload[k] for k in ("data", "models") if isinstance(payload.get(k), list)), None
+        )
     elif isinstance(payload, list):
         rows = payload
     if rows is None:
@@ -909,8 +992,25 @@ def _model_ids(payload: Any) -> list[str] | None:
     return ids
 
 
-_WINDOW_KEYS = ("context_window", "context_length", "max_context_length", "max_input_tokens", "inputTokenLimit", "max_model_len", "contextWindow", "context_size", "max_context_window", "maxContextLimit")
-_OUTPUT_KEYS = ("max_output_tokens", "max_completion_tokens", "outputTokenLimit", "max_tokens", "maxOutputTokens")
+_WINDOW_KEYS = (
+    "context_window",
+    "context_length",
+    "max_context_length",
+    "max_input_tokens",
+    "inputTokenLimit",
+    "max_model_len",
+    "contextWindow",
+    "context_size",
+    "max_context_window",
+    "maxContextLimit",
+)
+_OUTPUT_KEYS = (
+    "max_output_tokens",
+    "max_completion_tokens",
+    "outputTokenLimit",
+    "max_tokens",
+    "maxOutputTokens",
+)
 _FIGURE_SOURCES = (None, "top_provider", "capabilities", "limits")
 """Where a server puts the figures: on the entry (Anthropic, Gemini, Together, Mistral, vLLM, LiteLLM) or in a nested object
 (OpenRouter's ``top_provider``). OpenAI's own ``/v1/models`` has none of them: its entries are ``id``, ``object``, ``created``,
@@ -934,7 +1034,9 @@ def _model_details(payload: Any) -> list[dict[str, Any]]:
     Only models that have at least one figure are listed."""
     rows = None
     if isinstance(payload, dict):
-        rows = next((payload[k] for k in ("data", "models") if isinstance(payload.get(k), list)), None)
+        rows = next(
+            (payload[k] for k in ("data", "models") if isinstance(payload.get(k), list)), None
+        )
     elif isinstance(payload, list):
         rows = payload
     details: list[dict[str, Any]] = []
@@ -1038,12 +1140,16 @@ class ProviderStore:
         self._aws = Resolver(
             self._variable_or_none,
             lambda command: self._run_aws_command(command, AWS_COMMAND_TIMEOUT, "AWS 凭据命令"),
-            lambda command: self._run_aws_command(command, AWS_LOGIN_TIMEOUT, "awsAuthRefresh 命令", need_output=False),
+            lambda command: self._run_aws_command(
+                command, AWS_LOGIN_TIMEOUT, "awsAuthRefresh 命令", need_output=False
+            ),
             home=aws_home,
         )
         self._lock = threading.RLock()
 
-    def _run_aws_command(self, command: str, timeout: float, what: str, *, need_output: bool = True) -> str:
+    def _run_aws_command(
+        self, command: str, timeout: float, what: str, *, need_output: bool = True
+    ) -> str:
         """Run an AWS command and return trimmed stdout."""
         options: dict[str, Any] = {}
         if os.name == "nt":
@@ -1124,7 +1230,11 @@ class ProviderStore:
             if group is None:
                 return []
             members = set(group.indices)
-            return [(cid, state.entries[i]["model"].strip()) for i, cid, _legacy in _custom_ids(state.entries) if i in members]
+            return [
+                (cid, state.entries[i]["model"].strip())
+                for i, cid, _legacy in _custom_ids(state.entries)
+                if i in members
+            ]
 
     @staticmethod
     def _entry_of(state: Any, custom_model_id: str, display_name: str = "") -> int | None:
@@ -1143,7 +1253,9 @@ class ProviderStore:
                 if state.entries[index]["model"].strip() == model:
                     return index
         if display_name:
-            named = [i for i, _current, _legacy in ids if _display_of(state.entries[i]) == display_name]
+            named = [
+                i for i, _current, _legacy in ids if _display_of(state.entries[i]) == display_name
+            ]
             if len(named) == 1:
                 return named[0]
         return None
@@ -1160,7 +1272,9 @@ class ProviderStore:
                 return None
             return {i: g.id for g in state.groups for i in g.indices}.get(index)
 
-    def limits_of(self, custom_model_id: str, display_name: str = "") -> tuple[int | None, int | None]:
+    def limits_of(
+        self, custom_model_id: str, display_name: str = ""
+    ) -> tuple[int | None, int | None]:
         """``(context window, largest answer)`` from the entry; a missing window falls back to an exact documented model id.
         Each is None when neither is known (or the model is not ours)."""
         with self._lock:
@@ -1172,7 +1286,9 @@ class ProviderStore:
             if index is None:
                 return None, None
             entry = state.entries[index]
-            return _positive_int(entry.get("maxContextLimit")) or known_window(entry["model"]), _positive_int(entry.get("maxOutputTokens"))
+            return _positive_int(entry.get("maxContextLimit")) or known_window(
+                entry["model"]
+            ), _positive_int(entry.get("maxOutputTokens"))
 
     def window_of(self, custom_model_id: str, display_name: str = "") -> int | None:
         """The configured window, or the exact model's documented window; None when neither is known (or it is not ours)."""
@@ -1207,19 +1323,31 @@ class ProviderStore:
                         provider_name=group.name,
                         kind=entry["provider"],
                         base_url=_text(entry.get("baseUrl")),
-                        window=_positive_int(entry.get("maxContextLimit")) or known_window(entry["model"]),
+                        window=_positive_int(entry.get("maxContextLimit"))
+                        or known_window(entry["model"]),
                         max_output=_positive_int(entry.get("maxOutputTokens")),
                         reasoning=reasoning if reasoning in EFFORTS else "",
-                        images=not (entry["noImageSupport"] if isinstance(entry.get("noImageSupport"), bool) else entry["provider"] == "generic-chat-completion-api"),
+                        images=not (
+                            entry["noImageSupport"]
+                            if isinstance(entry.get("noImageSupport"), bool)
+                            else entry["provider"] == "generic-chat-completion-api"
+                        ),
                         bearer=entry.get("authMode") == "bearer",
-                        headers=tuple((str(k), str(v)) for k, v in headers.items() if isinstance(v, str)) if isinstance(headers, dict) else (),
+                        headers=tuple(
+                            (str(k), str(v)) for k, v in headers.items() if isinstance(v, str)
+                        )
+                        if isinstance(headers, dict)
+                        else (),
                         extra_args=dict(extra) if isinstance(extra, dict) else {},
-                        reasoning_args=_reasoning_args(entry.get("reasoningArgs", {})) if group.kind != BEDROCK else {},
+                        reasoning_args=_reasoning_args(entry.get("reasoningArgs", {}))
+                        if group.kind != BEDROCK
+                        else {},
                         key=_entry_key(entry),
                         selected_key_index=entry.get("selectedKeyIndex", 0),
                         bedrock=_bedrock_settings(entry.get("bedrock")),
                         thinking=(_positive_int(entry.get("thinkingMaxTokens")) or DEFAULT_THINKING)
-                        if entry.get("enableThinking") is True and entry["provider"] in ("anthropic", BEDROCK)
+                        if entry.get("enableThinking") is True
+                        and entry["provider"] in ("anthropic", BEDROCK)
                         else None,
                     )
                 )
@@ -1246,10 +1374,16 @@ class ProviderStore:
         if key.mode == "protected":
             if conflict := _protected_header_conflict(name for name, _ in spec.headers):
                 raise ProviderError(conflict)
-            blob = key.protected[_key_index(spec.selected_key_index, len(key.protected))][1] if key.protected else None
+            blob = (
+                key.protected[_key_index(spec.selected_key_index, len(key.protected))][1]
+                if key.protected
+                else None
+            )
             return _open_key(blob, spec.kind, spec.base_url)
         if key.mode == "env":
-            return self._variable(key.env_names[_key_index(spec.selected_key_index, len(key.env_names))])
+            return self._variable(
+                key.env_names[_key_index(spec.selected_key_index, len(key.env_names))]
+            )
         if key.mode == "inline":
             return key.secret
         return None
@@ -1286,7 +1420,10 @@ class ProviderStore:
 
     def api_headers(self, spec: ApiModelSpec) -> dict[str, str]:
         """The user's own headers with their ``${VAR}`` references filled in."""
-        return {name: _ENV_ANY.sub(lambda m: self._variable(m.group(1)), value) for name, value in spec.headers}
+        return {
+            name: _ENV_ANY.sub(lambda m: self._variable(m.group(1)), value)
+            for name, value in spec.headers
+        }
 
     def _variable_or_none(self, name: str) -> str | None:
         return _lookup(self._environ, name) or _lookup(self._registry(), name)
@@ -1308,7 +1445,9 @@ class ProviderStore:
             target = next((g for g in state.groups if g.id == spec.id), None)
             for group in state.groups:
                 if group is not target and group.key == spec.key:
-                    raise ProviderError(f"已经有一个 Provider 用了同样的接口类型和地址：「{group.name}」，请直接编辑它。")
+                    raise ProviderError(
+                        f"已经有一个 Provider 用了同样的接口类型和地址：「{group.name}」，请直接编辑它。"
+                    )
             members = [(i, state.entries[i]) for i in target.indices] if target else []
 
             existing_entries = [entry for _, entry in members]
@@ -1317,7 +1456,9 @@ class ProviderStore:
             if spec.key_mode == "inline":
                 credential = self._retained_key(spec, existing_entries)
             elif spec.key_mode == "protected":
-                credential = _Key("protected", "", protected=self._save_keys(spec, existing_entries))
+                credential = _Key(
+                    "protected", "", protected=self._save_keys(spec, existing_entries)
+                )
 
             pool = list(members)
             updated: dict[int, dict] = {}
@@ -1345,7 +1486,12 @@ class ProviderStore:
                     if index == last:
                         entries.extend(added)
 
-            record: dict[str, Any] = {"id": spec.id, "name": spec.name, "kind": spec.kind, "baseUrl": spec.base_url}
+            record: dict[str, Any] = {
+                "id": spec.id,
+                "name": spec.name,
+                "kind": spec.kind,
+                "baseUrl": spec.base_url,
+            }
             if spec.kind == BEDROCK:
                 record["region"] = spec.key[1]
             records: list[dict] = []
@@ -1369,7 +1515,9 @@ class ProviderStore:
                 self._write_sidecar(records)
             saved = next((g for g in _build_groups(entries, records) if g.id == spec.id), None)
             if saved is None:
-                raise ProviderError("保存后在 settings.json 里找不到这个 Provider 的模型，请检查模型 ID 和地址。")
+                raise ProviderError(
+                    "保存后在 settings.json 里找不到这个 Provider 的模型，请检查模型 ID 和地址。"
+                )
             return _provider_view(saved, entries)
 
     def remove(self, provider_id: str) -> None:
@@ -1378,7 +1526,9 @@ class ProviderStore:
             target = next((g for g in state.groups if g.id == provider_id), None)
             if target is not None:
                 gone = set(target.indices)
-                state.doc["customModels"] = [e for i, e in enumerate(state.entries) if i not in gone]
+                state.doc["customModels"] = [
+                    e for i, e in enumerate(state.entries) if i not in gone
+                ]
                 self._write_settings(state.doc)
             records = [r for r in state.records if r["id"] != provider_id]
             if records != state.records:
@@ -1441,7 +1591,9 @@ class ProviderStore:
         if spec.kind == "anthropic":
             headers["anthropic-version"] = "2023-06-01"
             if key:
-                headers["Authorization" if spec.bearer else "x-api-key"] = f"Bearer {key}" if spec.bearer else key
+                headers["Authorization" if spec.bearer else "x-api-key"] = (
+                    f"Bearer {key}" if spec.bearer else key
+                )
         elif key:
             headers["Authorization"] = f"Bearer {key}"
         for name, value in overrides.items():
@@ -1481,13 +1633,20 @@ class ProviderStore:
 
     @staticmethod
     def _same_endpoint(spec: _Draft, members: Sequence[dict]) -> bool:
-        return bool(members) and not isinstance(members[0].get("bedrock"), dict) and (
-            endpoint(spec.kind, spec.base_url) == endpoint(members[0]["provider"], _text(members[0].get("baseUrl")))
+        return (
+            bool(members)
+            and not isinstance(members[0].get("bedrock"), dict)
+            and (
+                endpoint(spec.kind, spec.base_url)
+                == endpoint(members[0]["provider"], _text(members[0].get("baseUrl")))
+            )
         )
 
     def _draft_headers(self, spec: _Draft, members: Sequence[dict]) -> dict[str, str]:
         # Do not carry a masked Config-file credential header to a different HTTP endpoint either.
-        use_stored_headers = (spec.kind == BEDROCK and members) or self._same_endpoint(spec, members)
+        use_stored_headers = (spec.kind == BEDROCK and members) or self._same_endpoint(
+            spec, members
+        )
         raw = members[0].get("extraHeaders") if use_stored_headers else None
         return _resolve_headers(spec.headers, raw if isinstance(raw, dict) else {})
 
@@ -1495,19 +1654,25 @@ class ProviderStore:
         stored = _group_key_info(members)
         if spec.key_mode == "inline":
             if stored.mode != "inline":
-                raise ProviderError("这个 Provider 的配置里没有保存的明文密钥，请选择其他密钥来源。")
+                raise ProviderError(
+                    "这个 Provider 的配置里没有保存的明文密钥，请选择其他密钥来源。"
+                )
             if spec.key_hint not in ("", stored.hint):
                 raise ProviderError("密钥不能直接写进配置：请改用环境变量或选择「直接输入」。")
         elif stored.mode != "protected":
             raise ProviderError("请先输入 API Key。")
         if not self._same_endpoint(spec, members):
-            raise ProviderError("接口类型或 Base URL 已更改。请为新接口重新输入 API Key，或选择其他密钥来源。")
+            raise ProviderError(
+                "接口类型或 Base URL 已更改。请为新接口重新输入 API Key，或选择其他密钥来源。"
+            )
         return stored
 
     def _save_keys(self, spec: _Draft, members: Sequence[dict]) -> tuple[tuple[str, str], ...]:
-        stored = self._retained_key(spec, members).protected if not spec.key_edits or any(
-            edit.stored_index is not None for edit in spec.key_edits
-        ) else ()
+        stored = (
+            self._retained_key(spec, members).protected
+            if not spec.key_edits or any(edit.stored_index is not None for edit in spec.key_edits)
+            else ()
+        )
         if not spec.key_edits:
             for _, blob in stored or (("", ""),):
                 _open_key(blob, spec.kind, spec.base_url)
@@ -1545,7 +1710,9 @@ class ProviderStore:
         if value:
             return value
         if _lookup(self._registry(), name):
-            raise ProviderError(f"环境变量 {name} 是在 WittyCode 启动之后设置的：重启 WittyCode 再试")
+            raise ProviderError(
+                f"环境变量 {name} 是在 WittyCode 启动之后设置的：重启 WittyCode 再试"
+            )
         raise ProviderError(f"环境变量 {name} 没有设置，{consequence}")
 
     def _expand(self, value: str, header: str) -> str:
@@ -1564,7 +1731,9 @@ class ProviderStore:
         raw = doc.get("customModels")
         if raw is not None and not isinstance(raw, list):
             if writing:
-                raise ProviderError("settings.json 里的 customModels 不是数组，WittyCode 没有改动它。")
+                raise ProviderError(
+                    "settings.json 里的 customModels 不是数组，WittyCode 没有改动它。"
+                )
             raw = []
         entries = raw if isinstance(raw, list) else []
         records = self._read_sidecar()
@@ -1572,7 +1741,9 @@ class ProviderStore:
 
     def secret_environment_names(self) -> tuple[str, ...]:
         """Configured variable references must not leak into commands, even when their names look ordinary."""
-        return tuple(sorted(set(_ENV_ANY.findall(json.dumps(self._read_settings(), ensure_ascii=False)))))
+        return tuple(
+            sorted(set(_ENV_ANY.findall(json.dumps(self._read_settings(), ensure_ascii=False))))
+        )
 
     def _read_settings(self) -> dict:
         try:
@@ -1590,7 +1761,9 @@ class ProviderStore:
         try:
             doc = json.loads(text)
         except ValueError:
-            raise ProviderError("settings.json 不是合法的 JSON，WittyCode 没有改动它：请先修好这个文件。") from None
+            raise ProviderError(
+                "settings.json 不是合法的 JSON，WittyCode 没有改动它：请先修好这个文件。"
+            ) from None
         if not isinstance(doc, dict):
             raise ProviderError("settings.json 的最外层不是对象，WittyCode 没有改动它。")
         return doc
@@ -1611,22 +1784,34 @@ class ProviderStore:
                 before = self._read_settings()
                 rows = before.get("customModels", [])
                 if isinstance(rows, list) and any(
-                    isinstance(row, dict) and (PROTECTED_KEY_FIELD in row or PROTECTED_KEYS_FIELD in row) for row in rows
+                    isinstance(row, dict)
+                    and (PROTECTED_KEY_FIELD in row or PROTECTED_KEYS_FIELD in row)
+                    for row in rows
                 ):
                     # Do not give a replaced/deleted protected key a second home in the automatic backup.
                     for row in rows:
                         if isinstance(row, dict):
                             row.pop(PROTECTED_KEY_FIELD, None)
                             row.pop(PROTECTED_KEYS_FIELD, None)
-                    self._atomic_write(backup, json.dumps(before, indent=2, ensure_ascii=False) + "\n", "没法备份 models.json，所以没有改动它。")
+                    self._atomic_write(
+                        backup,
+                        json.dumps(before, indent=2, ensure_ascii=False) + "\n",
+                        "没法备份 models.json，所以没有改动它。",
+                    )
                 else:
                     shutil.copy2(path, backup)
         except OSError:
             raise ProviderError("没法备份 settings.json，所以没有改动它。") from None
-        self._atomic_write(path, json.dumps(doc, indent=2, ensure_ascii=False) + "\n", "写不了 settings.json，可能被别的程序占用了。")
+        self._atomic_write(
+            path,
+            json.dumps(doc, indent=2, ensure_ascii=False) + "\n",
+            "写不了 settings.json，可能被别的程序占用了。",
+        )
 
     def _write_sidecar(self, records: list[dict]) -> None:
-        payload = json.dumps({"version": 1, "providers": records}, indent=2, ensure_ascii=False) + "\n"
+        payload = (
+            json.dumps({"version": 1, "providers": records}, indent=2, ensure_ascii=False) + "\n"
+        )
         try:
             self._atomic_write(self.sidecar, payload, "")
         except ProviderError:

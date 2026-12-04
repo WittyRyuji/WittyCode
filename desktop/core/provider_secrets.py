@@ -40,7 +40,9 @@ def seal(key: str, kind: str, base_url: str) -> str:
     try:
         protected = secret_protection.crypt(key.encode("ascii"), entropy=_entropy(kind, base_url))
     except (secret_protection.ProtectionError, UnicodeError):
-        raise ProviderSecretError("当前 Windows 用户无法加密 API Key。未保存更改，请重试或改用环境变量。") from None
+        raise ProviderSecretError(
+            "当前 Windows 用户无法加密 API Key。未保存更改，请重试或改用环境变量。"
+        ) from None
     return base64.b64encode(protected).decode("ascii")
 
 
@@ -49,10 +51,14 @@ def unseal(value: str | None, kind: str, base_url: str) -> str:
         if not value:
             raise ValueError()
         encrypted = base64.b64decode(value, validate=True)
-        key = secret_protection.crypt(encrypted, decrypt=True, entropy=_entropy(kind, base_url)).decode("ascii")
+        key = secret_protection.crypt(
+            encrypted, decrypt=True, entropy=_entropy(kind, base_url)
+        ).decode("ascii")
         validate_key(key)
     except (ValueError, secret_protection.ProtectionError, ProviderSecretError):
-        raise ProviderSecretError("无法读取已保存的 API Key。请在原 Windows 用户和接口地址下使用，或重新输入密钥。") from None
+        raise ProviderSecretError(
+            "无法读取已保存的 API Key。请在原 Windows 用户和接口地址下使用，或重新输入密钥。"
+        ) from None
     return key
 
 
@@ -67,8 +73,10 @@ def unpack_keys(value: str) -> tuple[tuple[str, str], ...]:
     except ValueError:
         return ()
     if not isinstance(rows, list) or not all(
-        isinstance(row, dict) and isinstance(row.get("name"), str)
-        and isinstance(row.get("data"), str) for row in rows
+        isinstance(row, dict)
+        and isinstance(row.get("name"), str)
+        and isinstance(row.get("data"), str)
+        for row in rows
     ):
         return ()
     return tuple((row["name"], row["data"]) for row in rows)

@@ -53,7 +53,13 @@ def _service_tiers(value: Any) -> tuple[str, ...]:
 
 
 FALLBACK_MODELS: tuple[ChatGPTModel, ...] = (
-    ChatGPTModel("gpt-6.1-sol", "GPT-6.1-Sol", ("low", "medium", "high", "xhigh"), "medium", description="Workhorse."),
+    ChatGPTModel(
+        "gpt-6.1-sol",
+        "GPT-6.1-Sol",
+        ("low", "medium", "high", "xhigh"),
+        "medium",
+        description="Workhorse.",
+    ),
     ChatGPTModel("gpt-6-astra", "GPT-6-Astra", ("low", "medium", "high", "xhigh"), "medium"),
     ChatGPTModel("gpt-6-luna", "GPT-6-Luna", ("low", "medium", "high"), "low", description="Fast."),
 )
@@ -85,17 +91,40 @@ def model_from_entry(entry: Any) -> ChatGPTModel | None:
     model_id = _text(_first(entry, "slug", "id", "model"))
     if not model_id:
         return None
-    levels = _first(entry, "supported_reasoning_levels", "supported_reasoning_efforts", "supportedReasoningEfforts") or ()
-    efforts = tuple(dict.fromkeys(effort for effort in map(_effort, levels) if effort)) if isinstance(levels, (list, tuple)) else ()
+    levels = (
+        _first(
+            entry,
+            "supported_reasoning_levels",
+            "supported_reasoning_efforts",
+            "supportedReasoningEfforts",
+        )
+        or ()
+    )
+    efforts = (
+        tuple(dict.fromkeys(effort for effort in map(_effort, levels) if effort))
+        if isinstance(levels, (list, tuple))
+        else ()
+    )
     modalities = _first(entry, "input_modalities", "inputModalities")
     return ChatGPTModel(
         id=model_id,
         display_name=_text(_first(entry, "display_name", "displayName")) or model_id,
         efforts=efforts,
-        default_effort=_text(_first(entry, "default_reasoning_level", "default_reasoning_effort", "defaultReasoningEffort")),
-        context_window=_tokens(_first(entry, "context_window", "contextWindow", "max_context_window")),
+        default_effort=_text(
+            _first(
+                entry,
+                "default_reasoning_level",
+                "default_reasoning_effort",
+                "defaultReasoningEffort",
+            )
+        ),
+        context_window=_tokens(
+            _first(entry, "context_window", "contextWindow", "max_context_window")
+        ),
         description=_text(entry.get("description")),
-        supports_images=True if not isinstance(modalities, (list, tuple)) else "image" in modalities,
+        supports_images=True
+        if not isinstance(modalities, (list, tuple))
+        else "image" in modalities,
         service_tiers=_service_tiers(entry.get("service_tiers")),
     )
 

@@ -68,11 +68,22 @@ QUIET_TOOLS = frozenset({"sleep", "wait", "wait_agent"})
 
 _ID = re.compile(r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$", re.IGNORECASE)
 _WRAPPED = re.compile(r"^\s*<([A-Za-z][\w-]*)(?:\s[^>]*)?>(.*)</\1>\s*$", re.DOTALL)
-_ADDED_TAGS = frozenset({"heartbeat", "instructions", "user_instructions", "environment_context", "permissions"})
+_ADDED_TAGS = frozenset(
+    {"heartbeat", "instructions", "user_instructions", "environment_context", "permissions"}
+)
 _UNWRAP = frozenset({"send_user_message_question_reply"})
 """Wrappers around what the user did type (an answer to the model's question)."""
 _PATCH_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$", re.MULTILINE)
-_RESPONSE_TYPES = frozenset({"message", "function_call", "custom_tool_call", "local_shell_call", "web_search_call", "image_generation_call"})
+_RESPONSE_TYPES = frozenset(
+    {
+        "message",
+        "function_call",
+        "custom_tool_call",
+        "local_shell_call",
+        "web_search_call",
+        "image_generation_call",
+    }
+)
 
 
 def _added_part(text: str) -> str | None:
@@ -94,7 +105,11 @@ def _user_text(content: Any) -> str:
     if isinstance(content, str):
         parts = [content]
     elif isinstance(content, list):
-        parts = [as_text(part.get("text")) for part in content if isinstance(part, dict) and part.get("type") in ("input_text", "text")]
+        parts = [
+            as_text(part.get("text"))
+            for part in content
+            if isinstance(part, dict) and part.get("type") in ("input_text", "text")
+        ]
     else:
         return ""
     kept = [kept for kept in (_added_part(part) for part in parts) if kept and kept.strip()]
@@ -106,7 +121,11 @@ def _assistant_text(content: Any) -> str:
         return content
     if not isinstance(content, list):
         return ""
-    return "".join(as_text(part.get("text")) for part in content if isinstance(part, dict) and part.get("type") in ("output_text", "text"))
+    return "".join(
+        as_text(part.get("text"))
+        for part in content
+        if isinstance(part, dict) and part.get("type") in ("output_text", "text")
+    )
 
 
 def _subject(name: str, arguments: Any) -> str:
@@ -121,7 +140,12 @@ def _subject(name: str, arguments: Any) -> str:
     if isinstance(parsed, dict):
         command = parsed.get("command")
         if isinstance(command, list) and all(isinstance(part, str) for part in command):
-            return " ".join(command[2:] if command[:2] in (["bash", "-lc"], ["powershell", "-Command"], ["pwsh", "-Command"]) else command)
+            return " ".join(
+                command[2:]
+                if command[:2]
+                in (["bash", "-lc"], ["powershell", "-Command"], ["pwsh", "-Command"])
+                else command
+            )
         patch = parsed.get("input") if isinstance(parsed.get("input"), str) else ""
         if "*** Begin Patch" in patch:
             return ", ".join(_PATCH_FILE.findall(patch))
@@ -146,7 +170,9 @@ class _Reading:
             self.cwd = self.cwd or as_text(payload.get("cwd")).strip()
             self.started = self.started or parse_time(payload.get("timestamp")) or at or 0.0
             source = payload.get("source")
-            if (isinstance(source, dict) and "subagent" in source) or payload.get("thread_source") == "subagent":
+            if (isinstance(source, dict) and "subagent" in source) or payload.get(
+                "thread_source"
+            ) == "subagent":
                 self.subagent = True
             return
         if kind in _RESPONSE_TYPES and payload is None:
@@ -163,17 +189,30 @@ class _Reading:
             if role == "user":
                 self.builder.user(_user_text(payload.get("content")), at)
             elif role == "assistant":
-                self.builder.assistant(_assistant_text(payload.get("content")), at, payload.get("id") or id(payload))
+                self.builder.assistant(
+                    _assistant_text(payload.get("content")), at, payload.get("id") or id(payload)
+                )
         elif item in ("function_call", "custom_tool_call"):
             name = as_text(payload.get("name")) or "?"
             if name not in QUIET_TOOLS:
-                self.builder.tool(name, _subject(name, payload.get("arguments") if item == "function_call" else payload.get("input")), at)
+                self.builder.tool(
+                    name,
+                    _subject(
+                        name,
+                        payload.get("arguments")
+                        if item == "function_call"
+                        else payload.get("input"),
+                    ),
+                    at,
+                )
         elif item == "local_shell_call":
             action = payload.get("action") if isinstance(payload.get("action"), dict) else {}
             self.builder.tool("shell", _subject("shell", {"command": action.get("command")}), at)
         elif item == "web_search_call":
             action = payload.get("action") if isinstance(payload.get("action"), dict) else {}
-            self.builder.tool("web_search", as_text(action.get("query")) or as_text(action.get("url")), at)
+            self.builder.tool(
+                "web_search", as_text(action.get("query")) or as_text(action.get("url")), at
+            )
         elif item == "image_generation_call":
             self.builder.tool("image_generation", "", at)
 
@@ -195,17 +234,33 @@ class CodexSource:
         self.report = Report()
         if not self.available():
             return []
-        files: list[tuple[Path, tuple[str, ...]]] = [(self.root / "AGENTS.md", ("AGENTS.md",)), (self.root / "AGENTS.override.md", ("AGENTS.md",))]
+        files: list[tuple[Path, tuple[str, ...]]] = [
+            (self.root / "AGENTS.md", ("AGENTS.md",)),
+            (self.root / "AGENTS.override.md", ("AGENTS.md",)),
+        ]
         for folder in ("memories", "memories_v2"):
             base = self.root / folder
-            files += [(base / "memory_summary.md", ("memory",)), (base / "MEMORY.md", ("memory",)), (base / "raw_memories.md", ("raw",))]
+            files += [
+                (base / "memory_summary.md", ("memory",)),
+                (base / "MEMORY.md", ("memory",)),
+                (base / "raw_memories.md", ("raw",)),
+            ]
             files += [(path, ("rollout",)) for path in _sorted(base / "rollout_summaries", "*.md")]
             files += [(path, ("note",)) for path in _sorted(base / "extensions", "*/notes/**/*.md")]
         out: list[MemoryCandidate] = []
         for path, tags in files:
             text = read_text(path, self.report)
             if text is not None:
-                out.extend(split_markdown(text, app=self.app, origin_file=str(path), scope="global", base_tags=tags, report=self.report))
+                out.extend(
+                    split_markdown(
+                        text,
+                        app=self.app,
+                        origin_file=str(path),
+                        scope="global",
+                        base_tags=tags,
+                        report=self.report,
+                    )
+                )
         return tidy(out)
 
     # ------------------------------------------------------------------ conversations
@@ -215,11 +270,19 @@ class CodexSource:
         found: dict[str, tuple[int, Path]] = {}
         for rank_folder, folder in enumerate(("sessions", "archived_sessions")):
             try:
-                paths = [p for p in (self.root / folder).rglob("rollout-*.jsonl*") if p.name.endswith((".jsonl", ".jsonl.zst"))]
+                paths = [
+                    p
+                    for p in (self.root / folder).rglob("rollout-*.jsonl*")
+                    if p.name.endswith((".jsonl", ".jsonl.zst"))
+                ]
             except OSError:
                 continue
             for path in paths:
-                stem = path.name[: -len(".jsonl.zst")] if path.name.endswith(".zst") else path.name[: -len(".jsonl")]
+                stem = (
+                    path.name[: -len(".jsonl.zst")]
+                    if path.name.endswith(".zst")
+                    else path.name[: -len(".jsonl")]
+                )
                 match = _ID.search(stem)
                 if not match:
                     continue
@@ -231,7 +294,11 @@ class CodexSource:
 
     def _threads(self) -> dict[str, dict[str, Any]]:
         """What Codex's own thread list says (``{}`` when it cannot be read: it is a cache of the rollouts)."""
-        candidates = sorted(self.root.glob("state_*.sqlite"), key=lambda p: int(re.sub(r"\D", "", p.stem) or 0), reverse=True)
+        candidates = sorted(
+            self.root.glob("state_*.sqlite"),
+            key=lambda p: int(re.sub(r"\D", "", p.stem) or 0),
+            reverse=True,
+        )
         for path in candidates:
             try:
                 connection = sqlite3.connect(sqlite_uri(path), uri=True, timeout=1)
@@ -242,8 +309,26 @@ class CodexSource:
                 columns = {row[1] for row in connection.execute("pragma table_info('threads')")}
                 if "id" not in columns:
                     continue
-                wanted = [c for c in ("id", "title", "name", "cwd", "created_at", "updated_at", "created_at_ms", "updated_at_ms", "source", "thread_source") if c in columns]
-                return {str(row["id"]).lower(): dict(row) for row in connection.execute(f"select {', '.join(wanted)} from threads")}
+                wanted = [
+                    c
+                    for c in (
+                        "id",
+                        "title",
+                        "name",
+                        "cwd",
+                        "created_at",
+                        "updated_at",
+                        "created_at_ms",
+                        "updated_at_ms",
+                        "source",
+                        "thread_source",
+                    )
+                    if c in columns
+                ]
+                return {
+                    str(row["id"]).lower(): dict(row)
+                    for row in connection.execute(f"select {', '.join(wanted)} from threads")
+                }
             except sqlite3.Error:
                 continue
             finally:
@@ -254,7 +339,10 @@ class CodexSource:
         names: dict[str, str] = {}
         try:
             for record in records(lines(self.root / "session_index.jsonl"), None):
-                native, name = as_text(record.get("id")).lower(), as_text(record.get("thread_name")).strip()
+                native, name = (
+                    as_text(record.get("id")).lower(),
+                    as_text(record.get("thread_name")).strip(),
+                )
                 if native and name:
                     names[native] = name
         except OSError:
@@ -305,14 +393,24 @@ class CodexSource:
         if reading.subagent or (exact and not reading.builder.messages):
             return None
         first = next((m for m in reading.builder.messages if m.role == "user"), None)
-        updated = parse_time(row.get("updated_at_ms")) or parse_time(row.get("updated_at")) or (reading.last if not is_compressed(path) else 0.0) or mtime(path)
+        updated = (
+            parse_time(row.get("updated_at_ms"))
+            or parse_time(row.get("updated_at"))
+            or (reading.last if not is_compressed(path) else 0.0)
+            or mtime(path)
+        )
         return SessionInfo(
             key=session_key(self.app, native),
             app=self.app,
             native_id=native,
-            title=first_words(title) if title else (first_words(first.text) if first is not None else "") or "Codex 会话",
+            title=first_words(title)
+            if title
+            else (first_words(first.text) if first is not None else "") or "Codex 会话",
             project=cwd or reading.cwd,
-            started=parse_time(row.get("created_at_ms")) or parse_time(row.get("created_at")) or reading.started or updated,
+            started=parse_time(row.get("created_at_ms"))
+            or parse_time(row.get("created_at"))
+            or reading.started
+            or updated,
             updated=updated,
             messages=len(reading.builder.messages),
             size=size,
@@ -325,13 +423,17 @@ class CodexSource:
         self.report = Report()
         path = Path(info.path)
         if not path.is_file():
-            raise ImportFailed("找不到这个 Codex 会话的文件了（可能已被归档、压缩或删除，请刷新列表）。")
+            raise ImportFailed(
+                "找不到这个 Codex 会话的文件了（可能已被归档、压缩或删除，请刷新列表）。"
+            )
         reading = _Reading(self.report)
         try:
             for record in records(lines(path), self.report):
                 reading.feed(record)
         except zstd.ZstdError:
-            raise ImportFailed("这个 Codex 会话的文件是压缩过的，但解压失败了（文件不完整，或用了不支持的压缩方式）。") from None
+            raise ImportFailed(
+                "这个 Codex 会话的文件是压缩过的，但解压失败了（文件不完整，或用了不支持的压缩方式）。"
+            ) from None
         except OSError as error:
             raise ImportFailed(f"读不了这个 Codex 会话的文件：{error.strerror or error}") from None
         return reading.builder.messages
@@ -339,6 +441,8 @@ class CodexSource:
 
 def _sorted(folder: Path, pattern: str) -> list[Path]:
     try:
-        return sorted((path for path in folder.glob(pattern) if path.is_file()), key=lambda p: norm_key(p))
+        return sorted(
+            (path for path in folder.glob(pattern) if path.is_file()), key=lambda p: norm_key(p)
+        )
     except OSError:
         return []

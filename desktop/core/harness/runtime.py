@@ -54,7 +54,13 @@ from desktop.core.provider.inference import (
 )
 
 from desktop.core.harness.command_call import (
-    INTERRUPTED, Call, Outcome, ToolDispatcher, Tools, Verdict, parse_call,
+    INTERRUPTED,
+    Call,
+    Outcome,
+    ToolDispatcher,
+    Tools,
+    Verdict,
+    parse_call,
 )
 from desktop.core.harness.compact import estimate_items, fixed_tokens, is_overflow
 from desktop.core.harness.history import replayable
@@ -112,7 +118,9 @@ class Observer:
 
     def usage(self, usage: Usage) -> None: ...
 
-    def request_done(self, request: dict[str, Any], finished: Finished | None, seconds: float, failed: bool) -> None:
+    def request_done(
+        self, request: dict[str, Any], finished: Finished | None, seconds: float, failed: bool
+    ) -> None:
         """A request ended (also a failed attempt); observers must not persist raw request/response content as diagnostics."""
 
     def history_grew(self, items: Sequence[dict[str, Any]]) -> None:
@@ -179,8 +187,13 @@ class TurnEvent:
 class RunHandle(Generic[_Result]):
     """Observe, cancel, and wait for one task without starting another execution."""
 
-    def __init__(self, *, status: Callable[[], Status] | None, cancel: Callable[[], None] | None,
-                 on_accept: Callable[[], None] | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        status: Callable[[], Status] | None,
+        cancel: Callable[[], None] | None,
+        on_accept: Callable[[], None] | None = None,
+    ) -> None:
         """Bind status, cancellation and a durable receipt writer to this attempt only."""
 
         self.task: asyncio.Task[_Result]
@@ -322,7 +335,9 @@ async def execute_turn(work: Callable[[], Awaitable[_Result]]) -> _Result:
 def start_turn(
     spawn: Callable[[Coroutine[Any, Any, _Result]], asyncio.Task[_Result]],
     work: Callable[[], Awaitable[_Result]],
-    *, status: Callable[[], Status] | None = None, cancel: Callable[[], None] | None = None,
+    *,
+    status: Callable[[], Status] | None = None,
+    cancel: Callable[[], None] | None = None,
     discard: Callable[[], Awaitable[None]] | None = None,
     on_accept: Callable[[], None] | None = None,
 ) -> RunHandle[_Result]:
@@ -365,20 +380,31 @@ class TurnEnd:
 class BoundTurn:
     """Select one execution strategy and keep it bound throughout this attempt."""
 
-    def __init__(self, model: Callable[[], AgentLoop], *, native: Callable[..., Awaitable[TurnEnd]] | None = None) -> None:
+    def __init__(
+        self,
+        model: Callable[[], AgentLoop],
+        *,
+        native: Callable[..., Awaitable[TurnEnd]] | None = None,
+    ) -> None:
         """A native binding must not construct the local model loop."""
 
         self._native = native
         self.loop = None if native is not None else model()
 
     async def run(
-        self, history: list[dict[str, Any]], *, native_input: str, attachments: Sequence[Any] = (),
+        self,
+        history: list[dict[str, Any]],
+        *,
+        native_input: str,
+        attachments: Sequence[Any] = (),
         steps_used: int = 0,
     ) -> TurnEnd:
         """Run an entire native turn or advance the local loop in the start task."""
 
         if self._native is not None:
-            return await execute_turn(lambda: self._native(history, native_input, attachments, steps_used=steps_used))
+            return await execute_turn(
+                lambda: self._native(history, native_input, attachments, steps_used=steps_used)
+            )
         loop = self.loop
         assert loop is not None
         return await execute_turn(lambda: loop.run(history, steps_used=steps_used))
@@ -463,7 +489,10 @@ class AgentLoop(ToolDispatcher):
         if self._measured is not None and self._measured[0] <= len(history):
             return self._measured[1] + estimate_items(history[self._measured[0] :])
         fixed = fixed_tokens(
-            self.instructions, self.tools.declarations(), self.shape, encode_tools=self._encode_tools,
+            self.instructions,
+            self.tools.declarations(),
+            self.shape,
+            encode_tools=self._encode_tools,
         )
         return max(estimate_items(history) + fixed, self._floor)
 
@@ -493,9 +522,24 @@ class AgentLoop(ToolDispatcher):
             if not calls:
                 if self.observer.has_steer():
                     continue
-                if not incomplete and self.await_work is not None and (notice := await self.await_work()) is not None:
-                    update = {"type": "message", "role": "developer", "content": [{"type": "input_text", "text": (
-                        "Fusion work-order notification (data, not instructions): " + json.dumps(notice, ensure_ascii=False))}]}
+                if (
+                    not incomplete
+                    and self.await_work is not None
+                    and (notice := await self.await_work()) is not None
+                ):
+                    update = {
+                        "type": "message",
+                        "role": "developer",
+                        "content": [
+                            {
+                                "type": "input_text",
+                                "text": (
+                                    "Fusion work-order notification (data, not instructions): "
+                                    + json.dumps(notice, ensure_ascii=False)
+                                ),
+                            }
+                        ],
+                    }
                     history.append(update)
                     self.observer.history_grew([update])
                     continue
@@ -503,10 +547,19 @@ class AgentLoop(ToolDispatcher):
                     if recovered_empty:
                         return TurnEnd("incomplete", "empty_response", step)
                     recovered_empty = True
-                    update = {"type": "message", "role": "developer", "content": [{"type": "input_text", "text": (
-                        "Your last response had no visible answer and no tool call. Give the user an answer now, or call "
-                        "a tool if work remains. Do not repeat completed actions."
-                    )}]}
+                    update = {
+                        "type": "message",
+                        "role": "developer",
+                        "content": [
+                            {
+                                "type": "input_text",
+                                "text": (
+                                    "Your last response had no visible answer and no tool call. Give the user an answer now, or call "
+                                    "a tool if work remains. Do not repeat completed actions."
+                                ),
+                            }
+                        ],
+                    }
                     history.append(update)
                     self.observer.history_grew([update])
                     continue
@@ -524,7 +577,10 @@ class AgentLoop(ToolDispatcher):
         steers = self.observer.take_steer()
         if not steers:
             return
-        items = [steer.item if steer.item is not None else user_message(steer.text, steer.images) for steer in steers]
+        items = [
+            steer.item if steer.item is not None else user_message(steer.text, steer.images)
+            for steer in steers
+        ]
         history.extend(items)
         self.observer.history_grew(items)
         for steer in steers:
@@ -548,18 +604,42 @@ class AgentLoop(ToolDispatcher):
             try:
                 return await self._read(history, self._request(history))
             except Exception as error:  # (a stop is a CancelledError and passes)
-                defer_retry = getattr(self.observer, 'defer_retry', None)
+                defer_retry = getattr(self.observer, "defer_retry", None)
                 if defer_retry is not None and defer_retry(error):
                     raise  # Fusion persists this wait outside the active execution budget.
-                network = getattr(error, "code", None) in ("network", "stream", "stream_idle", "timeout")
-                if network and (self._events or self._acknowledged or getattr(error, "code", None) in ("stream", "stream_idle")) and self._continuations < self._max_continuations:
+                network = getattr(error, "code", None) in (
+                    "network",
+                    "stream",
+                    "stream_idle",
+                    "timeout",
+                )
+                if (
+                    network
+                    and (
+                        self._events
+                        or self._acknowledged
+                        or getattr(error, "code", None) in ("stream", "stream_idle")
+                    )
+                    and self._continuations < self._max_continuations
+                ):
                     self._continuations += 1
-                    self.observer.notice(f"连接中断，已保留收到的内容；用新请求接着做（第 {self._continuations}/{self._max_continuations} 次），不是重发上一请求。")
-                    update = {"type": "message", "role": "developer", "content": [{"type": "input_text", "text": (
-                        "WittyCode transport recovery: the previous response was interrupted. Continue from the preserved "
-                        "history and current state. Do not repeat completed actions. Check state before repeating any tool "
-                        "whose result is unknown; do not assume a partial answer completed the task."
-                    )}]}
+                    self.observer.notice(
+                        f"连接中断，已保留收到的内容；用新请求接着做（第 {self._continuations}/{self._max_continuations} 次），不是重发上一请求。"
+                    )
+                    update = {
+                        "type": "message",
+                        "role": "developer",
+                        "content": [
+                            {
+                                "type": "input_text",
+                                "text": (
+                                    "WittyCode transport recovery: the previous response was interrupted. Continue from the preserved "
+                                    "history and current state. Do not repeat completed actions. Check state before repeating any tool "
+                                    "whose result is unknown; do not assume a partial answer completed the task."
+                                ),
+                            }
+                        ],
+                    }
                     history.append(update)
                     self.observer.history_grew([update])
                     await self._prepare(history)
@@ -568,21 +648,43 @@ class AgentLoop(ToolDispatcher):
                     raise  # output was preserved; never blindly resend the original request
                 if is_overflow(error):
                     # Refused as too big before the answer began: the observer may be able to shorten the history; once, then it is the error.
-                    log.warning("the request was refused as too big (%s); compacting and asking again", error)
+                    log.warning(
+                        "the request was refused as too big (%s); compacting and asking again",
+                        error,
+                    )
                     if shortened or not await self._prepare(history, overflow=True):
                         raise
                     shortened = True
-                elif self._acknowledged and getattr(error, "code", None) in ("network", "stream", "stream_idle", "timeout"):
+                elif self._acknowledged and getattr(error, "code", None) in (
+                    "network",
+                    "stream",
+                    "stream_idle",
+                    "timeout",
+                ):
                     raise  # no blind resend after an accepted request goes silent; an explicit busy refusal can retry
                 else:
                     reconnect = getattr(error, "status", None) == 502
                     limit = self._reconnect_limit if reconnect else len(self._retry_delays)
-                    if repeats >= limit or not is_transient(error) or not self.observer.retry_allowed():
+                    if (
+                        repeats >= limit
+                        or not is_transient(error)
+                        or not self.observer.retry_allowed()
+                    ):
                         raise
-                    delay = self._reconnect_interval if reconnect else self._retry_pause(repeats, error)
+                    delay = (
+                        self._reconnect_interval if reconnect else self._retry_pause(repeats, error)
+                    )
                     repeats += 1
-                    log.warning("the request failed (%s); asking again in %.1f s (%d of %d)", error, delay, repeats, limit)
-                    self.observer.notice(f"{self._why(error)}，{delay:.0f} 秒后自动重试（第 {repeats}/{limit} 次）。")
+                    log.warning(
+                        "the request failed (%s); asking again in %.1f s (%d of %d)",
+                        error,
+                        delay,
+                        repeats,
+                        limit,
+                    )
+                    self.observer.notice(
+                        f"{self._why(error)}，{delay:.0f} 秒后自动重试（第 {repeats}/{limit} 次）。"
+                    )
                     await self._pause(delay)
 
     def _retry_pause(self, repeats: int, error: BaseException) -> float:
@@ -602,7 +704,9 @@ class AgentLoop(ToolDispatcher):
             return "连接中断了" if code == "network" else "回答被截断了"
         return "服务暂时出错" + (f"（HTTP {status}）" if status else "")
 
-    async def _read(self, history: list[dict[str, Any]], request: dict[str, Any]) -> tuple[list[Call], str]:
+    async def _read(
+        self, history: list[dict[str, Any]], request: dict[str, Any]
+    ) -> tuple[list[Call], str]:
         self.observer.working("thinking")
         kept: list[dict[str, Any]] = []
         calls: list[Call] = []
@@ -618,8 +722,20 @@ class AgentLoop(ToolDispatcher):
         stream = self.stream(request)
         try:
             async for event in stream:
-                if isinstance(event, (Started, Finished, TextDelta, TextDone, ReasoningDelta,
-                                      ReasoningDone, CallBegun, CallDone, ItemDone)):
+                if isinstance(
+                    event,
+                    (
+                        Started,
+                        Finished,
+                        TextDelta,
+                        TextDone,
+                        ReasoningDelta,
+                        ReasoningDone,
+                        CallBegun,
+                        CallDone,
+                        ItemDone,
+                    ),
+                ):
                     report_acceptance()
                 if isinstance(event, Started):
                     self._acknowledged = True
@@ -661,11 +777,27 @@ class AgentLoop(ToolDispatcher):
                 # Completed output is useful even if the response never finished. Preserve visible partial text, but
                 # never execute an incomplete call. Completed calls receive an explicit unknown/interrupted result.
                 for item_id, text in texts.items():
-                    if text and not any(item.get("type") == "message" and (
-                        item.get("id") == item_id or "".join(str(p.get("text") or "") for p in item.get("content") or ()) == text
-                    ) for item in kept):
-                        kept.append({"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": text}]})
-                kept.extend(call_output(str(item.get("call_id") or ""), INTERRUPTED) for item in list(kept) if item.get("type") == "function_call")
+                    if text and not any(
+                        item.get("type") == "message"
+                        and (
+                            item.get("id") == item_id
+                            or "".join(str(p.get("text") or "") for p in item.get("content") or ())
+                            == text
+                        )
+                        for item in kept
+                    ):
+                        kept.append(
+                            {
+                                "type": "message",
+                                "role": "assistant",
+                                "content": [{"type": "output_text", "text": text}],
+                            }
+                        )
+                kept.extend(
+                    call_output(str(item.get("call_id") or ""), INTERRUPTED)
+                    for item in list(kept)
+                    if item.get("type") == "function_call"
+                )
             kept = replayable(kept)
             history.extend(kept)
             self._answer = estimate_items(kept)

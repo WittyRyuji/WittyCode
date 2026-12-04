@@ -1,7 +1,13 @@
 // The desktop catalogs, desktop/localization/<locale>.md: the same files the Python side reads. The build discovers
 // every language file, so a new language is a new file and no code. en-US is the base.
 
-const FILES = import.meta.glob("../../../desktop/localization/*.md", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+type Disk = { readdirSync(path: URL): string[]; readFileSync(path: URL, encoding: "utf8"): string };
+// Plain Node (the unit tests) reads the same files from disk; the page build inlines them, and the page has no `process`.
+const disk = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } }).process?.getBuiltinModule?.("node:fs") as Disk | undefined;
+const FOLDER = new URL("../../../desktop/localization/", import.meta.url);
+const FILES: Record<string, string> = disk
+  ? Object.fromEntries(disk.readdirSync(FOLDER).filter((name) => name.endsWith(".md")).map((name) => [name, disk.readFileSync(new URL(name, FOLDER), "utf8")]))
+  : (import.meta.glob("../../../desktop/localization/*.md", { query: "?raw", import: "default", eager: true }) as Record<string, string>);
 const KEY = /^([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*): (.+)$/;
 const ARG = /\{([a-z][a-z0-9_]*)\}/g;
 export const BASE = "en-US";

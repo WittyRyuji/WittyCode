@@ -67,7 +67,9 @@ def level_of(mode: Any) -> str | None:
 
 
 def _rejects(option: Mapping[str, Any]) -> bool:
-    return str(option.get("kind") or "").startswith("reject") or str(option.get("optionId") or "").startswith("reject")
+    return str(option.get("kind") or "").startswith("reject") or str(
+        option.get("optionId") or ""
+    ).startswith("reject")
 
 
 def option_views(options: Any) -> tuple[OptionView, ...]:
@@ -87,7 +89,11 @@ def option_views(options: Any) -> tuple[OptionView, ...]:
                 continue
             views.append(OptionView(value, OPTION_LABELS.get(value, name), name, "danger"))
             continue
-        views.append(OptionView(value, _label(value, name), name, "primary" if value == "allow_once" else "normal"))
+        views.append(
+            OptionView(
+                value, _label(value, name), name, "primary" if value == "allow_once" else "normal"
+            )
+        )
     return tuple(views)
 
 
@@ -112,7 +118,11 @@ def selected(option_id: str) -> dict[str, Any]:
 def reject_option(options: Sequence[Any]) -> str | None:
     """The id that says no (the first option that is a rejection)."""
     for option in options or ():
-        if isinstance(option, Mapping) and _rejects(option) and isinstance(option.get("optionId"), str):
+        if (
+            isinstance(option, Mapping)
+            and _rejects(option)
+            and isinstance(option.get("optionId"), str)
+        ):
             return option["optionId"]
     return None
 

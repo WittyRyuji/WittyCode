@@ -225,7 +225,9 @@ def display_path(path: str, limit: int = 64) -> str:
     return clip("…\\" + tail, limit)
 
 
-_EXIT_CODE = re.compile(r"\[Process exited with code (-?\d+)\]|^Exit code: (-?\d+)[ \t]*$", re.MULTILINE)
+_EXIT_CODE = re.compile(
+    r"\[Process exited with code (-?\d+)\]|^Exit code: (-?\d+)[ \t]*$", re.MULTILINE
+)
 """Some agents' shell results end with the first form; WittyCode's own shell tool (``harness/shell``) with the second."""
 
 
@@ -255,7 +257,11 @@ def parse_todos(value: Any) -> list[TodoEntry]:
         for line in normalize_newlines(value).split("\n"):
             match = _TODO_LINE.match(line)
             if match:
-                entries.append(TodoEntry(match["status"].strip().lower().replace(" ", "_"), match["text"].strip()))
+                entries.append(
+                    TodoEntry(
+                        match["status"].strip().lower().replace(" ", "_"), match["text"].strip()
+                    )
+                )
             elif line.strip() and entries:
                 entries[-1] = TodoEntry(entries[-1].status, f"{entries[-1].text} {line.strip()}")
     elif isinstance(value, (list, tuple)):
@@ -275,12 +281,19 @@ def plan_steps(value: Any) -> tuple[TodoEntry, ...] | None:
             if not isinstance(item, Mapping):
                 return None
             text = item.get("content") or item.get("text") or item.get("title")
-            if not isinstance(text, str) or not text.strip() or not isinstance(item.get("status"), str):
+            if (
+                not isinstance(text, str)
+                or not text.strip()
+                or not isinstance(item.get("status"), str)
+            ):
                 return None
     entries = parse_todos(value)
     if isinstance(value, str) and not entries:
         return None
-    if any(not entry.text.strip() or entry.status not in ("pending", "in_progress", "completed") for entry in entries):
+    if any(
+        not entry.text.strip() or entry.status not in ("pending", "in_progress", "completed")
+        for entry in entries
+    ):
         return None
     return tuple(entries)
 
@@ -325,7 +338,11 @@ def describe_input(name: str, data: Mapping[str, Any]) -> str:
     if memory == "memory_search":
         return "回忆：" + (clip(_string(data, "query"), 80) or "最近的记忆")
     if memory:
-        return {"memory_read": "读取记忆 ", "memory_update": "修改记忆 ", "memory_forget": "忘记记忆 "}[memory] + _string(data, "id")
+        return {
+            "memory_read": "读取记忆 ",
+            "memory_update": "修改记忆 ",
+            "memory_forget": "忘记记忆 ",
+        }[memory] + _string(data, "id")
     if name == "Read":
         text = display_path(_string(data, "file_path", "path"))
         offset, limit = data.get("offset"), data.get("limit")

@@ -1,4 +1,5 @@
 """Restricted media RPCs and opened-file semantics, without a window or a decoder."""
+
 from __future__ import annotations
 
 import asyncio
@@ -21,9 +22,16 @@ from tests.app_support import ready_core
 
 def png(rgb: bytes = b"\xe2\x14\x38", width: int = 3, height: int = 2) -> bytes:
     def chunk(kind: bytes, data: bytes) -> bytes:
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress((b"\0" + rgb * width) * height)) + chunk(b"IEND", b""))
+        return (
+            struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+        )
+
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress((b"\0" + rgb * width) * height))
+        + chunk(b"IEND", b"")
+    )
 
 
 def gif(width: int = 2, height: int = 1) -> bytes:
@@ -46,7 +54,10 @@ def gif(width: int = 2, height: int = 1) -> bytes:
                 count -= 8
         if count:
             packed.append(bits)
-        blocks = b"".join(bytes([len(chunk)]) + chunk for chunk in (packed[i : i + 255] for i in range(0, len(packed), 255)))
+        blocks = b"".join(
+            bytes([len(chunk)]) + chunk
+            for chunk in (packed[i : i + 255] for i in range(0, len(packed), 255))
+        )
         return descriptor + blocks + b"\x00"
 
     return header + loop + frame(0) + frame(1) + b"\x3b"
@@ -59,15 +70,35 @@ def payload(url: str) -> bytes:
     return base64.b64decode(url.split(",", 1)[1])
 
 
-@pytest.mark.parametrize("path", [
-    "/outside.png", r"\outside.png", "D:drive-relative.png", r"D:\absolute.png", r"\\server\share\media.png",
-    "//server/share/media.png", r"\\?\C:\device.png", "file:///C:/image.png", "https://example.invalid/x.png",
-    "../outside.png", "outputs/../image.png", r"..\outside.png", "outputs/%2e%2e/image.png", "././file.png",
-    "image.png:2", "allowed.png:private.png", "outputs. /image.png", "NUL.png", "COM¹.png", "image.png\0.png",
-])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/outside.png",
+        r"\outside.png",
+        "D:drive-relative.png",
+        r"D:\absolute.png",
+        r"\\server\share\media.png",
+        "//server/share/media.png",
+        r"\\?\C:\device.png",
+        "file:///C:/image.png",
+        "https://example.invalid/x.png",
+        "../outside.png",
+        "outputs/../image.png",
+        r"..\outside.png",
+        "outputs/%2e%2e/image.png",
+        "././file.png",
+        "image.png:2",
+        "allowed.png:private.png",
+        "outputs. /image.png",
+        "NUL.png",
+        "COM¹.png",
+        "image.png\0.png",
+    ],
+)
 def test_restricted_paths_rejected_before_open(tmp_path, monkeypatch, path):
     def not_open(*args):
         pytest.fail("unsafe path reached the filesystem")
+
     monkeypatch.setattr(files, "_open_inline_windows", not_open)
     monkeypatch.setattr(files, "_open_inline_posix", not_open)
     with pytest.raises(files.FileProblem, match="普通本地文件"):
@@ -86,8 +117,12 @@ def test_links_and_junctions_are_not_followed(tmp_path):
     jump = root / "linked"
     if os.name == "nt":
         # Junction creation on the test volume doesn't need symlink privileges.
-        subprocess.run([os.environ["COMSPEC"], "/d", "/c", "mklink", "/j", str(jump), str(outside)],
-                       capture_output=True, check=True, timeout=10)
+        subprocess.run(
+            [os.environ["COMSPEC"], "/d", "/c", "mklink", "/j", str(jump), str(outside)],
+            capture_output=True,
+            check=True,
+            timeout=10,
+        )
     else:
         jump.symlink_to(outside, target_is_directory=True)
     try:
@@ -120,14 +155,18 @@ def test_image_size_format_and_original_animated_bytes(tmp_path, monkeypatch):
     (tmp_path / "motion.gif").write_bytes(gif())
     (tmp_path / "wrong.png").write_bytes(gif())
 
-    assert files.inline_image("./图 像.PNG", tmp_path) == {"url": "data:image/png;base64," + base64.b64encode(png()).decode()}
+    assert files.inline_image("./图 像.PNG", tmp_path) == {
+        "url": "data:image/png;base64," + base64.b64encode(png()).decode()
+    }
     motion = files.inline_image("motion.gif", tmp_path, gif_poster=gif_poster_png)
     assert motion["url"].startswith("data:image/png;base64,")
     with Image.open(BytesIO(payload(motion["url"]))) as poster:
         assert poster.size == (2, 1)
         assert poster.convert("RGB").getpixel((0, 0)) == (36, 156, 146)
     assert payload(motion["animation"]) == gif()
-    assert payload(files.image_data_url(tmp_path / "motion.gif")) == gif(), "sidebar still receives the original GIF"
+    assert payload(files.image_data_url(tmp_path / "motion.gif")) == gif(), (
+        "sidebar still receives the original GIF"
+    )
     with pytest.raises(files.FileProblem, match="格式不符"):
         files.inline_image("wrong.png", tmp_path)
     with pytest.raises(files.FileProblem, match="找不到"):
@@ -140,7 +179,9 @@ def test_image_size_format_and_original_animated_bytes(tmp_path, monkeypatch):
         files.inline_image("motion.gif", tmp_path, gif_poster=gif_poster_png)
 
 
-def test_opened_inline_video_is_usable_by_the_electron_transport_without_its_path(tmp_path, monkeypatch):
+def test_opened_inline_video_is_usable_by_the_electron_transport_without_its_path(
+    tmp_path, monkeypatch
+):
     clip = tmp_path / "clip.mp4"
     clip.write_bytes(BMFF)
 
@@ -182,7 +223,9 @@ def test_inline_media_uses_the_named_conversation_and_not_the_file_panel(tmp_pat
             (root / "outputs" / "clip.mp4").write_bytes(BMFF)
             (root / "notes.txt").write_text("line 1\nline 2", encoding="utf-8")
             for cid, project in [(first, root), (second, other)]:
-                reply = await core.call("files.inlineImage", {"id": cid, "path": r"outputs\image.png"})
+                reply = await core.call(
+                    "files.inlineImage", {"id": cid, "path": r"outputs\image.png"}
+                )
                 assert payload(reply["url"]) == (project / "outputs" / "image.png").read_bytes()
             with pytest.raises(AppError, match="会话已经关闭"):
                 await core.call("files.inlineImage", {"id": "stale", "path": "outputs/image.png"})
@@ -196,7 +239,9 @@ def test_inline_media_uses_the_named_conversation_and_not_the_file_panel(tmp_pat
                 return await original(name, width, publish)
 
             monkeypatch.setattr(platform, "video_open", opened)
-            video = dict(action="open", path="outputs/clip.mp4", token="test", width=500, inline=True)
+            video = dict(
+                action="open", path="outputs/clip.mp4", token="test", width=500, inline=True
+            )
             with pytest.raises(AppError, match="找不到"):
                 await core.call("files.video", {**video, "id": second})
             assert platform.video_requests == []
@@ -210,6 +255,7 @@ def test_inline_media_uses_the_named_conversation_and_not_the_file_panel(tmp_pat
             assert core._video_preview is None and platform.video_publish is None
         finally:
             await core.shutdown()
+
     asyncio.run(scenario())
 
 
@@ -238,12 +284,18 @@ def test_video_posters_are_serial_and_do_not_take_the_playback_lease(tmp_path, m
         params = {"id": cid, "width": 1600}
         tasks = []
         try:
-            await core.call("files.video", {**lease, "action": "open", "path": "sidebar.mp4", "width": 640})
+            await core.call(
+                "files.video", {**lease, "action": "open", "path": "sidebar.mp4", "width": 640}
+            )
             await core.call("files.video", {**lease, "action": "play"})
             with pytest.raises(AppError, match="普通本地文件"):
                 await core.call("files.inlineVideoPoster", {**params, "path": "../one.mp4"})
             for name in ("one.mp4", "two.mp4"):
-                tasks.append(asyncio.create_task(core.call("files.inlineVideoPoster", {**params, "path": name})))
+                tasks.append(
+                    asyncio.create_task(
+                        core.call("files.inlineVideoPoster", {**params, "path": name})
+                    )
+                )
             await asyncio.wait_for(entered.wait(), 3)
             assert len(sources) == 1
             await core.call("files.video", {**lease, "action": "seek", "position": 200})
@@ -257,4 +309,5 @@ def test_video_posters_are_serial_and_do_not_take_the_playback_lease(tmp_path, m
             finish.set()
             await asyncio.gather(*tasks, return_exceptions=True)
             await core.shutdown()
+
     asyncio.run(scenario())

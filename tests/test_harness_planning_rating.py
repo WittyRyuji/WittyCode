@@ -38,17 +38,30 @@ def test_rating_cites_only_observed_evidence_and_never_accepts_a_result() -> Non
         """Return one advisory with its evidence in scope."""
 
         assert "not a verdict" in instructions
-        assert json.loads(payload) == {"goal": "verify one constraint", "deliverable": "report",
-                                       "evidence": ["one independent check succeeded"]}
+        assert json.loads(payload) == {
+            "goal": "verify one constraint",
+            "deliverable": "report",
+            "evidence": ["one independent check succeeded"],
+        }
         return '{"goal":8,"evidence":9,"citations":[1],"reason":"One constraint was checked."}'
 
-    actual = asyncio.run(rating.evaluate(infer, goal="verify one constraint", deliverable="report",
-                                         evidence=("one independent check succeeded",)))
+    actual = asyncio.run(
+        rating.evaluate(
+            infer,
+            goal="verify one constraint",
+            deliverable="report",
+            evidence=("one independent check succeeded",),
+        )
+    )
     assert actual == rating.Rating(8, 9, (1,), "One constraint was checked.")
     with pytest.raises(ValueError, match="not provided"):
-        rating.parse('{"goal":8,"evidence":9,"citations":[2],"reason":"unsupported"}', evidence_count=1)
+        rating.parse(
+            '{"goal":8,"evidence":9,"citations":[2],"reason":"unsupported"}', evidence_count=1
+        )
     with pytest.raises(ValueError, match="needs citations"):
-        rating.parse('{"goal":8,"evidence":9,"citations":[],"reason":"unsupported"}', evidence_count=0)
+        rating.parse(
+            '{"goal":8,"evidence":9,"citations":[],"reason":"unsupported"}', evidence_count=0
+        )
     assert not rating.requested("What is a rating?")
     assert rating.requested("Rate this result.")
     assert rating.requested("请给这份报告打分。")

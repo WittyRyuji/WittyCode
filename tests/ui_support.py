@@ -6,7 +6,10 @@ import asyncio
 from collections.abc import Callable
 from typing import Any
 
-async def wait_for(predicate: Callable[[], Any], timeout: float = 30.0, message: str = "condition") -> None:
+
+async def wait_for(
+    predicate: Callable[[], Any], timeout: float = 30.0, message: str = "condition"
+) -> None:
     loop = asyncio.get_running_loop()
     end = loop.time() + timeout
     while True:

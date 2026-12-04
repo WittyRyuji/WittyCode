@@ -54,14 +54,19 @@ class Clipboard:
         })()""")
 
     async def write_text(self, text: str) -> None:
-        await self._rig.js(f"Object.assign(testClipboard, {{text: {json.dumps(text)}, image: null}}); null")
+        await self._rig.js(
+            f"Object.assign(testClipboard, {{text: {json.dumps(text)}, image: null}}); null"
+        )
 
     async def text(self) -> str:
         return await self._rig.js("testClipboard.text")
 
     async def wait_text(self, text: str) -> None:
-        await wait_for(lambda: self._rig.js(f"testClipboard.text === {json.dumps(text)}"), 5,
-                       "the requested clipboard text")
+        await wait_for(
+            lambda: self._rig.js(f"testClipboard.text === {json.dumps(text)}"),
+            5,
+            "the requested clipboard text",
+        )
 
     async def write_image(self, png: bytes) -> None:
         encoded = base64.b64encode(png).decode("ascii")
@@ -72,8 +77,11 @@ class Clipboard:
         }})()""")
 
     async def image(self) -> bytes:
-        await wait_for(lambda: self._rig.js("testClipboard.image instanceof Blob"), 5,
-                       "the requested clipboard PNG")
+        await wait_for(
+            lambda: self._rig.js("testClipboard.image instanceof Blob"),
+            5,
+            "the requested clipboard PNG",
+        )
         encoded = await self._rig.js("""new Promise(resolve => {
             const reader = new FileReader();
             reader.onload = () => resolve(reader.result.split(',')[1]);

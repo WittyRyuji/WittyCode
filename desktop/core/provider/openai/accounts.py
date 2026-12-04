@@ -56,7 +56,9 @@ LOCK_WAIT = 45.0
 """How long a renewal waits for another process's renewal of the same registration (a token request times out in 30 s)."""
 
 _PLAIN_NAME = re.compile(r"[A-Za-z0-9_-]{1,100}")
-_DEVICE_NAMES = frozenset({"con", "prn", "aux", "nul", *(f"com{i}" for i in range(10)), *(f"lpt{i}" for i in range(10))})
+_DEVICE_NAMES = frozenset(
+    {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(10)), *(f"lpt{i}" for i in range(10))}
+)
 _ATTEMPTS = 20
 """Tries of a read, rename or delete that Windows refuses because another handle has the file open for a moment."""
 
@@ -111,7 +113,9 @@ class AccountRecord:
             "access_token": self.access_token,
             "refresh_token": self.refresh_token,
             "token_type": self.token_type,
-            "expires_in": int(self.expires_in) if float(self.expires_in).is_integer() else self.expires_in,
+            "expires_in": int(self.expires_in)
+            if float(self.expires_in).is_integer()
+            else self.expires_in,
             "scopes": list(self.scopes),
             "saved_at": self.saved_at,
         }
@@ -145,7 +149,12 @@ def _seconds(value: Any) -> float:
             value = float(value)
         except ValueError:
             return 0.0
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0:
+    if (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        and value > 0
+    ):
         return float(value)
     return 0.0
 
@@ -344,7 +353,9 @@ class AccountStore:
         if record is None:
             return None
         id_token = record.id_token if keep_id_token else ""
-        cleared = replace(record, access_token="", refresh_token="", expires_in=0.0, id_token=id_token)
+        cleared = replace(
+            record, access_token="", refresh_token="", expires_in=0.0, id_token=id_token
+        )
         self.save(cleared)
         log.info("cleared the ChatGPT tokens of client %s", client_id)
         return cleared
@@ -428,7 +439,9 @@ class TokenProvider:
         self._renewals: dict[str, asyncio.Future[str]] = {}
         self._loop: asyncio.AbstractEventLoop | None = None
 
-    async def access_token(self, client_id: str | None = None, *, rejected: str | None = None) -> str:
+    async def access_token(
+        self, client_id: str | None = None, *, rejected: str | None = None
+    ) -> str:
         """The access token of ``client_id`` (None: the active account). Raises ``PlanNotEnabled`` when the sign-in
         does not allow plan usage, ``AuthError(terminal=True)`` when the account is signed out or its refresh token is
         dead (the tokens are cleared then), and the error of a renewal that failed otherwise (the tokens are kept)."""
@@ -466,7 +479,11 @@ class TokenProvider:
 
     def _usable(self, client_id: str, record: AccountRecord | None) -> AccountRecord:
         if record is None or not record.signed_in:
-            raise AuthError(f"the ChatGPT account of client {client_id} is signed out", terminal=True, code="signed_out")
+            raise AuthError(
+                f"the ChatGPT account of client {client_id} is signed out",
+                terminal=True,
+                code="signed_out",
+            )
         if not record.plan_enabled:
             raise PlanNotEnabled(
                 f"the sign-in of client {client_id} does not allow using the ChatGPT plan ({PLAN_SCOPE} was not granted)",
@@ -488,19 +505,33 @@ class TokenProvider:
                     try:
                         self.store.clear_tokens(client_id)
                     except OSError as failure:
-                        log.warning("could not clear the dead ChatGPT tokens of client %s: %s", client_id, failure)
+                        log.warning(
+                            "could not clear the dead ChatGPT tokens of client %s: %s",
+                            client_id,
+                            failure,
+                        )
             log.warning("renewing the ChatGPT sign-in of client %s failed: %s", client_id, error)
             raise
         except ChatGPTError as error:
-            log.warning("renewing the ChatGPT sign-in of client %s failed (the tokens are kept): %s", client_id, error)
+            log.warning(
+                "renewing the ChatGPT sign-in of client %s failed (the tokens are kept): %s",
+                client_id,
+                error,
+            )
             raise
         current = self.store.get(client_id)
         if current is None or current.refresh_token != record.refresh_token:
             # Replaced while the renewal ran (a new sign-in of this registration, or it was removed): what is stored
             # now wins, and the renewal is not written over it.
             if current is None or not current.signed_in:
-                raise AuthError(f"the ChatGPT account of client {client_id} is signed out", terminal=True, code="signed_out")
-            return self._usable(client_id, current if self._fresh(current) else renewed).access_token
+                raise AuthError(
+                    f"the ChatGPT account of client {client_id} is signed out",
+                    terminal=True,
+                    code="signed_out",
+                )
+            return self._usable(
+                client_id, current if self._fresh(current) else renewed
+            ).access_token
         try:
             self.store.save(renewed)
         except OSError as error:
@@ -536,7 +567,9 @@ async def _process_lock(path: Path, wait: float) -> AsyncIterator[None]:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         handle = open(path, "a+b")
     except OSError as error:
-        log.warning("cannot use the lock file %s (%s); renewing without it", path.name, type(error).__name__)
+        log.warning(
+            "cannot use the lock file %s (%s); renewing without it", path.name, type(error).__name__
+        )
     if handle is None:
         yield
         return
@@ -548,7 +581,9 @@ async def _process_lock(path: Path, wait: float) -> AsyncIterator[None]:
                 break
             except OSError:
                 if time.monotonic() > deadline:
-                    raise ChatGPTError("另一个 WittyCode 窗口正在更新这个 ChatGPT 登录，稍后再试。", code="busy") from None
+                    raise ChatGPTError(
+                        "另一个 WittyCode 窗口正在更新这个 ChatGPT 登录，稍后再试。", code="busy"
+                    ) from None
                 await asyncio.sleep(0.05)
         try:
             yield
@@ -577,5 +612,7 @@ async def sign_out(
     finally:
         store.clear_tokens(client_id, keep_id_token=False)
         outcome = "confirmed" if confirmed else "not confirmed"
-        log.info("signed out of the ChatGPT account of client %s (revocation %s)", client_id, outcome)
+        log.info(
+            "signed out of the ChatGPT account of client %s (revocation %s)", client_id, outcome
+        )
     return confirmed

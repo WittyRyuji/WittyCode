@@ -33,9 +33,20 @@ from desktop.core.provider.openai.accounts import AccountStore, TokenProvider
 from desktop.core.provider.openai.errors import AuthError, ChatGPTError, PlanNotEnabled
 from desktop.core.provider.openai.http import HttpClient, stream_idle_timeout
 from desktop.core.fusion.backends import GUARDED
-from desktop.core.provider.openai.models import FALLBACK_MODELS, ChatGPTModel, models_from_result, split_speed_model
+from desktop.core.provider.openai.models import (
+    FALLBACK_MODELS,
+    ChatGPTModel,
+    models_from_result,
+    split_speed_model,
+)
 from desktop.core.provider.openai.oauth import Endpoints, SignIn
-from desktop.core.provider.openai.responses import BASE_URL, Event, Shape, for_responses, read_events
+from desktop.core.provider.openai.responses import (
+    BASE_URL,
+    Event,
+    Shape,
+    for_responses,
+    read_events,
+)
 from desktop.core.harness.store import SavedRow, SessionStore
 from desktop.core.harness.tools import ToolRegistry
 from desktop.core.handoff import Handoff
@@ -69,7 +80,11 @@ def shape_from_env(env: dict[str, str] | None = None) -> Shape:
         return Shape()
     known = {field.name for field in fields(Shape)}
     if not isinstance(values, dict) or not set(values) <= known:
-        log.warning("%s must be an object with fields of Shape (%s): ignored", SHAPE_ENV, ", ".join(sorted(known)))
+        log.warning(
+            "%s must be an object with fields of Shape (%s): ignored",
+            SHAPE_ENV,
+            ", ".join(sorted(known)),
+        )
         return Shape()
     return Shape(**values)
 
@@ -160,6 +175,7 @@ class ChatGPTEngine:
         """Unowned side requests have a separate durable ledger, never a fake context-window measurement."""
         from desktop.core.harness.store import _write
         from desktop.core.usage import Tokens
+
         path = self.root / "side-usage.json"
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
@@ -218,11 +234,24 @@ class ChatGPTEngine:
         active = next((r for r in records if r.client_id == active_id), None)
         view = signed_out_view()
         view["accounts"] = [
-            {"clientId": r.client_id, "label": r.label, "signedIn": r.signed_in, "planEnabled": r.plan_enabled, "active": r.client_id == active_id}
+            {
+                "clientId": r.client_id,
+                "label": r.label,
+                "signedIn": r.signed_in,
+                "planEnabled": r.plan_enabled,
+                "active": r.client_id == active_id,
+            }
             for r in records
         ]
         if active is not None and active.signed_in:
-            view.update({"auth": "signed-in", "email": active.email, "planEnabled": active.plan_enabled, "clientId": active.client_id})
+            view.update(
+                {
+                    "auth": "signed-in",
+                    "email": active.email,
+                    "planEnabled": active.plan_enabled,
+                    "clientId": active.client_id,
+                }
+            )
         elif active is not None:
             view.update({"email": active.email, "clientId": active.client_id})
         if self._signin is not None:
@@ -245,7 +274,14 @@ class ChatGPTEngine:
         ``force_consent``: ask again for the permission to use the plan (a sign-in that lacked it)."""
         if self._signin is not None:
             raise ChatGPTError("A sign-in is already in progress.", code="busy")
-        current = None if add else next((r for r in self.accounts.accounts() if r.client_id == self.accounts.active_id()), None)
+        current = (
+            None
+            if add
+            else next(
+                (r for r in self.accounts.accounts() if r.client_id == self.accounts.active_id()),
+                None,
+            )
+        )
         flow = SignIn(
             self.http,
             self.endpoints,
@@ -291,21 +327,29 @@ class ChatGPTEngine:
         """Sign an account out: its tokens are revoked at OpenAI (best effort) and always cleared here."""
         target = client_id or self.accounts.active_id()
         if target is not None and self.accounts.get(target) is not None:
-            confirmed = await self.tokens.sign_out(target)  # (after a renewal in progress, which must not be cut short)
+            confirmed = await self.tokens.sign_out(
+                target
+            )  # (after a renewal in progress, which must not be cut short)
             if not confirmed:
-                log.warning("OpenAI did not confirm that the sign-in was revoked; the tokens were cleared here")
+                log.warning(
+                    "OpenAI did not confirm that the sign-in was revoked; the tokens were cleared here"
+                )
         self.invalidate_models()
         self._emit_account()
         return self.cached_account()
 
     # ------------------------------------------------------------------ talking to OpenAI
 
-    async def stream(self, request: dict[str, Any], *, speed: TurnServiceTier | None = None) -> AsyncIterator[Event]:
+    async def stream(
+        self, request: dict[str, Any], *, speed: TurnServiceTier | None = None
+    ) -> AsyncIterator[Event]:
         """Ask the model: a fresh access token, the request, the events of the answer. A model of an API provider is asked at the
         provider, with its own key."""
         model = str(request.get("model") or "")
         if model.startswith(GUARDED) or is_api_model(model) and self.api is None:
-            raise ChatGPTError("所选后端不能通过 Plan 传输运行；未发送请求。", code="fusion_transport")
+            raise ChatGPTError(
+                "所选后端不能通过 Plan 传输运行；未发送请求。", code="fusion_transport"
+            )
         if self.api is not None and is_api_model(model):
             async with contextlib.aclosing(self.api.stream(request)) as events:
                 async for event in events:
@@ -316,15 +360,31 @@ class ChatGPTEngine:
         token = await self.tokens.access_token(client_id)
         info = self.model_info(model)
         session_id = request.get("wc_session")
-        body = {key: value for key, value in request.items() if not key.startswith("wc_") and key != "service_tier"}
+        body = {
+            key: value
+            for key, value in request.items()
+            if not key.startswith("wc_") and key != "service_tier"
+        }
         if speed is not None:
             body["service_tier"] = speed.tier
-        body["input"] = for_responses(request.get("input") or (), supports_images=info is not None and info.supports_images)
+        body["input"] = for_responses(
+            request.get("input") or (), supports_images=info is not None and info.supports_images
+        )
         for attempt in range(2):
-            headers = {"Authorization": f"Bearer {token}", "Accept": "text/event-stream", "originator": APP_NAME.lower()}
+            headers = {
+                "Authorization": f"Bearer {token}",
+                "Accept": "text/event-stream",
+                "originator": APP_NAME.lower(),
+            }
             if isinstance(session_id, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", session_id):
                 headers["session_id"] = session_id
-            lines = self.http.stream_lines("POST", f"{self.base_url}/responses", headers=headers, json_body=body, timeout=stream_idle_timeout(request))
+            lines = self.http.stream_lines(
+                "POST",
+                f"{self.base_url}/responses",
+                headers=headers,
+                json_body=body,
+                timeout=stream_idle_timeout(request),
+            )
             begun = False
             retry = False
             try:
@@ -356,7 +416,14 @@ class ChatGPTEngine:
         return self._models_scope if account and account.signed_in and account.plan_enabled else ""
 
     def supports_service_tier(self, model: str, scope: str, tier: str) -> bool:
-        info = self.model_info(model) if scope and scope == self.service_tier_scope() and not is_api_model(model) and not model.startswith(GUARDED) else None
+        info = (
+            self.model_info(model)
+            if scope
+            and scope == self.service_tier_scope()
+            and not is_api_model(model)
+            and not model.startswith(GUARDED)
+            else None
+        )
         return info is not None and tier in info.service_tiers
 
     async def turn_service_tier(self, model: str, scope: str, tier: str) -> TurnServiceTier | None:
@@ -377,13 +444,19 @@ class ChatGPTEngine:
             scope = self.service_tier_scope()
             if self.supports_service_tier(model, scope, tier) and self._models_for:
                 return TurnServiceTier(model, tier, self._models_for)
-        raise ChatGPTError("当前 ChatGPT 账号不支持所选速度档，请重新选择模型。", code="service_tier_unavailable")
+        raise ChatGPTError(
+            "当前 ChatGPT 账号不支持所选速度档，请重新选择模型。", code="service_tier_unavailable"
+        )
 
     async def list_models(self, *, refresh: bool = False) -> list[ChatGPTModel]:
         """The models the account can run (the documented list; the fallback when it cannot be read)."""
         async with self._models_lock:
             active = self.accounts.active_id()
-            fresh = self._models is not None and self._models_for == active and self._clock() - self._models_at < MODELS_FRESH_SECONDS
+            fresh = (
+                self._models is not None
+                and self._models_for == active
+                and self._clock() - self._models_at < MODELS_FRESH_SECONDS
+            )
             if fresh and not refresh:
                 return list(self._models or ())
             if self._models_for != active:
@@ -392,7 +465,9 @@ class ChatGPTEngine:
             models = await self._read_models(active)
             if scope != self._models_scope or active != self.accounts.active_id():
                 return []  # Account changed while this request was in flight; never publish its capabilities.
-            old_tiers = {(model.id, tier) for model in self._models or () for tier in model.service_tiers}
+            old_tiers = {
+                (model.id, tier) for model in self._models or () for tier in model.service_tiers
+            }
             self._models, self._models_at, self._models_for = models, self._clock(), active
             for model in models:
                 if model.context_window:
@@ -406,12 +481,19 @@ class ChatGPTEngine:
             return list(FALLBACK_MODELS)
         try:
             token = await self.tokens.access_token(client_id)
-            response = await self.http.request("GET", f"{self.base_url}/models", headers={"Authorization": f"Bearer {token}"}, timeout=20.0)
+            response = await self.http.request(
+                "GET",
+                f"{self.base_url}/models",
+                headers={"Authorization": f"Bearer {token}"},
+                timeout=20.0,
+            )
         except ChatGPTError as error:
             log.warning("the ChatGPT model list could not be read: %s", error)
             return list(FALLBACK_MODELS)
         if response.status != 200:
-            log.warning("the ChatGPT model list answered HTTP %s: %.200s", response.status, response.text())
+            log.warning(
+                "the ChatGPT model list answered HTTP %s: %.200s", response.status, response.text()
+            )
             return list(FALLBACK_MODELS)
         try:
             models = models_from_result(response.json())
@@ -421,13 +503,27 @@ class ChatGPTEngine:
 
     def model_info(self, model_id: str) -> ChatGPTModel | None:
         if model_id.startswith("factory:"):
-            raw = self.factory.model_info(model_id[8:]) if self.factory and self.settings.factory_enabled else None
+            raw = (
+                self.factory.model_info(model_id[8:])
+                if self.factory and self.settings.factory_enabled
+                else None
+            )
             if not raw:
                 return None
-            return ChatGPTModel(model_id, raw.get("displayName") or model_id[8:], tuple(raw.get("supportedReasoningEfforts") or ()),
-                                raw.get("defaultReasoningEffort") or "", raw.get("contextWindow"), supports_images=False)
+            return ChatGPTModel(
+                model_id,
+                raw.get("displayName") or model_id[8:],
+                tuple(raw.get("supportedReasoningEfforts") or ()),
+                raw.get("defaultReasoningEffort") or "",
+                raw.get("contextWindow"),
+                supports_images=False,
+            )
         if model_id.startswith("devin:"):
-            return self.devin.model_info(model_id[6:]) if self.devin is not None and self.settings.devin_enabled else None
+            return (
+                self.devin.model_info(model_id[6:])
+                if self.devin is not None and self.settings.devin_enabled
+                else None
+            )
         if self.api is not None and is_api_model(model_id):
             spec = self.api.spec(model_id)
             return None if spec is None else model_of(spec)
@@ -445,7 +541,9 @@ class ChatGPTEngine:
 
     # ------------------------------------------------------------------ conversations
 
-    async def list_sessions(self, project: str | Path, limit: int | None = SESSION_LIST_LIMIT) -> list[SavedRow]:
+    async def list_sessions(
+        self, project: str | Path, limit: int | None = SESSION_LIST_LIMIT
+    ) -> list[SavedRow]:
         # A live, unresolved first dispatch has a recovery checkpoint, but is not a saved row yet. Once its
         # owning process is gone the store still lists it, so an interrupted dispatch can be recovered.
         pending = {c.session_id for c in self.controllers if not c.history_ready}
@@ -454,13 +552,20 @@ class ChatGPTEngine:
         return [row for row in rows if row.id not in pending][:limit]
 
     def find(self, session_id: str) -> HarnessSession | None:
-        return next((c for c in self.controllers if c.session_id == session_id and not c._close_requested), None)
+        return next(
+            (c for c in self.controllers if c.session_id == session_id and not c._close_requested),
+            None,
+        )
 
     def open_controllers(self) -> list[HarnessSession]:
         return [c for c in self.controllers if c.is_open]
 
     def memory_servers(self, controller: HarnessSession) -> list[Any]:
-        command = self.memory.server_for("chatgpt", controller.project, controller.run) if self.memory is not None else None
+        command = (
+            self.memory.server_for("chatgpt", controller.project, controller.run)
+            if self.memory is not None
+            else None
+        )
         commands = [command] if command is not None else []
         connections = getattr(self, "connections", None)
         if connections is not None:
@@ -479,17 +584,30 @@ class ChatGPTEngine:
         handoff: Handoff | None = None,
         speed: tuple[str, str] | str | None = None,
     ) -> HarnessSession:
-        from desktop.core.session.conversation import DEFAULT_LEVEL, PLAN, HarnessSession, normalize_level
+        from desktop.core.session.conversation import (
+            DEFAULT_LEVEL,
+            PLAN,
+            HarnessSession,
+            normalize_level,
+        )
 
         if str(model or "").startswith(GUARDED):
             if self.model_info(str(model)) is None:
                 raise ChatGPTError("受控模型当前不可用；未选择替代模型。", code="fusion_transport")
-        elif not is_api_model(str(model or "")):  # (an API provider's model needs its key, not a ChatGPT sign-in)
+        elif not is_api_model(
+            str(model or "")
+        ):  # (an API provider's model needs its key, not a ChatGPT sign-in)
             await self.ensure_ready()
         if speed is not None:
-            tier = await self.configured_service_tier(speed) if isinstance(speed, str) else await self.turn_service_tier(str(model or ""), *speed)
+            tier = (
+                await self.configured_service_tier(speed)
+                if isinstance(speed, str)
+                else await self.turn_service_tier(str(model or ""), *speed)
+            )
             if tier is None or tier.model != model:
-                raise ChatGPTError("所选速度档当前不可用，请重新选择模型。", code="service_tier_unavailable")
+                raise ChatGPTError(
+                    "所选速度档当前不可用，请重新选择模型。", code="service_tier_unavailable"
+                )
         controller = HarnessSession(
             manager=self,
             project=Path(normalize_folder(project)),
@@ -497,7 +615,9 @@ class ChatGPTEngine:
             requested_model=str(model or ""),
             speed=speed,
             reasoning=str(getattr(reasoning, "value", reasoning) or ""),
-            autonomy=normalize_level(autonomy) or normalize_level(self.settings.chatgpt_autonomy) or DEFAULT_LEVEL,
+            autonomy=normalize_level(autonomy)
+            or normalize_level(self.settings.chatgpt_autonomy)
+            or DEFAULT_LEVEL,
             mode=PLAN if str(getattr(mode, "value", mode) or "") == PLAN else "auto",
             handoff=handoff,
         )
@@ -512,18 +632,28 @@ class ChatGPTEngine:
         return controller
 
     async def open_saved(
-        self, project: str | Path, session_id: str, *, title: str | None = None, modified: float | None = None
+        self,
+        project: str | Path,
+        session_id: str,
+        *,
+        title: str | None = None,
+        modified: float | None = None,
     ) -> HarnessSession:
         from desktop.core.session.conversation import HarnessSession
 
         existing = self.find(session_id)
         if existing is not None:
             return existing
-        leaving = next((c for c in self.controllers if c.session_id == session_id and c._close_requested), None)
+        leaving = next(
+            (c for c in self.controllers if c.session_id == session_id and c._close_requested), None
+        )
         if leaving is not None:
             await leaving.close()
         controller = HarnessSession(
-            manager=self, project=Path(normalize_folder(project)), session_id=session_id, saved_title=title or None
+            manager=self,
+            project=Path(normalize_folder(project)),
+            session_id=session_id,
+            saved_title=title or None,
         )
         if modified is not None:
             controller.active_at = modified
@@ -542,7 +672,10 @@ class ChatGPTEngine:
         controllers = list(self.controllers)
         if controllers:
             with contextlib.suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(asyncio.gather(*(c.close() for c in controllers), return_exceptions=True), timeout)
+                await asyncio.wait_for(
+                    asyncio.gather(*(c.close() for c in controllers), return_exceptions=True),
+                    timeout,
+                )
         self.controllers.clear()
         flow = self._signin
         if flow is not None:

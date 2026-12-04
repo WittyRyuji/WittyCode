@@ -43,7 +43,9 @@ async def _run(root: Path, *, review: bool = False) -> None:
     (project / "notes").mkdir()
     (project / "notes/guide.txt").write_text("synthetic file opened by Electron", encoding="utf-8")
     # Synthetic H.264 color bars and a 440 Hz AAC track; no source media is required.
-    copyfile(Path(__file__).resolve().parents[1] / "fixtures/video-colors.mp4", project / "colors.mp4")
+    copyfile(
+        Path(__file__).resolve().parents[1] / "fixtures/video-colors.mp4", project / "colors.mp4"
+    )
     core.settings.chatgpt_welcomed = True
     core.platform = platform
     save_conversation(engine, project, "history", "分页示例")
@@ -53,16 +55,24 @@ async def _run(root: Path, *, review: bool = False) -> None:
     for index in range(1, 13):
         stored.turns.append(SavedTurn(start=len(stored.items), at=1, finished=2))
         stored.items.append(user_item(f"历史第 {index:02} 轮", ()))
-        stored.items.append({
-            "type": "message", "role": "assistant", "content": [{
-                "type": "output_text",
-                "text": "合成记录用于验证本地历史向上翻页。\n\n" * 12,
-            }],
-        })
+        stored.items.append(
+            {
+                "type": "message",
+                "role": "assistant",
+                "content": [
+                    {
+                        "type": "output_text",
+                        "text": "合成记录用于验证本地历史向上翻页。\n\n" * 12,
+                    }
+                ],
+            }
+        )
     engine.sessions.save(stored)
 
     marker = "window-stream-marker"
-    events = say(marker + " · `notes/guide.txt`\n\n![Synthetic movie](colors.mp4)\n\n`colors.mp4`", chunks=1)
+    events = say(
+        marker + " · `notes/guide.txt`\n\n![Synthetic movie](colors.mp4)\n\n`colors.mp4`", chunks=1
+    )
     if review:
         reply = say(
             "这是本地合成回复，不会联网请求模型。点击 `notes/guide.txt` 可打开侧栏文件，"

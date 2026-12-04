@@ -12,7 +12,10 @@ from tests.test_connections import rig, trust
 def make_skill(root, folder, name=None):
     file = root / folder / "SKILL.md"
     file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(f"---\nname: {name or folder}\ndescription: Review a local change\n---\nInspect the local diff.", encoding="utf-8")
+    file.write_text(
+        f"---\nname: {name or folder}\ndescription: Review a local change\n---\nInspect the local diff.",
+        encoding="utf-8",
+    )
     return file
 
 
@@ -40,7 +43,9 @@ def test_skill_rows_stay_alphabetical_and_keep_their_identity_across_repeated_sw
         current = rows(ConnectionStore(store.file, home=home), selected)
         assert signature(current) == signature(original)
         assert current[1]["enabled"] is enabled
-        assert ("beta" in [item.name for item in skills.discover(project, home, connections=store)]) is enabled
+        assert (
+            "beta" in [item.name for item in skills.discover(project, home, connections=store)]
+        ) is enabled
 
 
 def test_disabling_a_skill_does_not_surface_or_run_a_lower_priority_copy(rig):
@@ -59,7 +64,9 @@ def test_disabling_a_skill_does_not_surface_or_run_a_lower_priority_copy(rig):
     assert all(file.read_bytes() == value for file, value in before.items())
 
 
-def test_an_explicit_old_codex_source_is_one_control_not_a_duplicate_of_the_new_home(rig, monkeypatch):
+def test_an_explicit_old_codex_source_is_one_control_not_a_duplicate_of_the_new_home(
+    rig, monkeypatch
+):
     store, home, project = rig
     (project / ".git").mkdir()
     old = make_skill(home / ".codex/skills", "shared")
@@ -73,7 +80,9 @@ def test_an_explicit_old_codex_source_is_one_control_not_a_duplicate_of_the_new_
     for enabled in (False, True):
         store.update(original[0]["id"], enabled=enabled)
         assert signature(rows(store)) == signature(original)
-        assert [item.path for item in skills.discover(project, home, connections=store)] == ([old] if enabled else [])
+        assert [item.path for item in skills.discover(project, home, connections=store)] == (
+            [old] if enabled else []
+        )
     assert current.is_file(), "discovery and switches never remove another client's copy"
 
 
@@ -91,23 +100,31 @@ def test_existing_alias_records_remain_on_disk_but_only_the_last_choice_is_liste
     for enabled in (False, True, False, True):
         store.update(original[0]["id"], enabled=enabled)
         assert signature(rows(ConnectionStore(store.file, home=home))) == signature(original)
-        assert [item.path for item in skills.discover(project, home, connections=store)] == ([selected] if enabled else [])
+        assert [item.path for item in skills.discover(project, home, connections=store)] == (
+            [selected] if enabled else []
+        )
         assert len(store._load()) == 2, "old imported records are preserved, not silently deleted"
 
 
-def test_project_override_is_independent_of_the_global_control_and_does_not_fall_back_when_disabled(rig):
+def test_project_override_is_independent_of_the_global_control_and_does_not_fall_back_when_disabled(
+    rig,
+):
     store, home, project = rig
     (project / ".git").mkdir()
     global_file = make_skill(home / "imported", "shared")
     project_file = make_skill(project / ".agents/skills", "shared")
     trust(store, global_file)
-    assert [item.path for item in skills.discover(project, home, connections=store)] == [project_file]
+    assert [item.path for item in skills.discover(project, home, connections=store)] == [
+        project_file
+    ]
     entry = next(entry for entry in rows(store, project) if entry["project"])
     store.update(entry["id"], enabled=False, project=str(project))
     assert skills.discover(project, home, connections=store) == []
     assert [item.path for item in skills.discover(home, home, connections=store)] == [global_file]
     store.update(entry["id"], enabled=True, project=str(project))
-    assert [item.path for item in skills.discover(project, home, connections=store)] == [project_file]
+    assert [item.path for item in skills.discover(project, home, connections=store)] == [
+        project_file
+    ]
 
 
 def test_imported_skill_names_match_the_front_matter_not_the_package_folder(rig):

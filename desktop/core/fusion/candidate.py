@@ -99,7 +99,9 @@ class Staging:
         return held
 
 
-def mark_candidates(items: Sequence[Mapping[str, Any]], staging: Staging) -> dict[str, dict[str, Any]]:
+def mark_candidates(
+    items: Sequence[Mapping[str, Any]], staging: Staging
+) -> dict[str, dict[str, Any]]:
     """Flag the still-staged assistant messages of a persisted batch; returns staged id -> the flagged item.
 
     The id match covers Responses items, the text match what an adapter wrote without ids (ACP). A message whose
@@ -115,7 +117,11 @@ def mark_candidates(items: Sequence[Mapping[str, Any]], staging: Staging) -> dic
         if item.get("type") != "message" or item.get("role") != "assistant":
             continue
         item_id = str(item.get("id") or "")
-        match = item_id if item_id in texts else next((iid for iid, text in texts.items() if text == message_text(item)), "")
+        match = (
+            item_id
+            if item_id in texts
+            else next((iid for iid, text in texts.items() if text == message_text(item)), "")
+        )
         if match:
             item[CANDIDATE] = True  # type: ignore[index]  (the batch is the log's own dicts)
             flagged[match] = item  # type: ignore[assignment]

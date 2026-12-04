@@ -1,4 +1,5 @@
 """Decode text from user-attached archives without extracting files to the filesystem."""
+
 from __future__ import annotations
 
 import gzip
@@ -12,7 +13,15 @@ from pathlib import PureWindowsPath
 from typing import BinaryIO
 
 from desktop.core.prompt.attachment import (
-    MAX_TEXT_BYTES, MIB, Attachment, Rejection, decode_text, is_pdf, is_text_name, sniff_image, text_attachment,
+    MAX_TEXT_BYTES,
+    MIB,
+    Attachment,
+    Rejection,
+    decode_text,
+    is_pdf,
+    is_text_name,
+    sniff_image,
+    text_attachment,
 )
 
 MAX_SOURCE = 8 * MIB
@@ -45,9 +54,16 @@ def member_name(raw: str, *, directory: bool) -> str:
     if directory and raw in ("", "."):
         return ""
     parts = raw.split("/")
-    if (len(raw.encode("utf-8", "replace")) > 512 or "\\" in raw or ":" in raw
-            or any(ord(char) < 32 or ord(char) == 127 for char in raw)
-            or any(not part or part.rstrip(". ") != part or PureWindowsPath(part).is_reserved() for part in parts)):
+    if (
+        len(raw.encode("utf-8", "replace")) > 512
+        or "\\" in raw
+        or ":" in raw
+        or any(ord(char) < 32 or ord(char) == 127 for char in raw)
+        or any(
+            not part or part.rstrip(". ") != part or PureWindowsPath(part).is_reserved()
+            for part in parts
+        )
+    ):
         raise ArchiveError("压缩包含不安全的文件名，未添加附件。")
     return raw
 
@@ -63,7 +79,9 @@ class TextBundle:
         self.count += 1
         self.expanded += size
         if self.count > MAX_MEMBERS or size < 0 or self.expanded > MAX_EXPANDED:
-            raise ArchiveError(f"压缩包超出解包限制（最多 {MAX_MEMBERS} 项，展开不超过 {MAX_EXPANDED // MIB} MB）。")
+            raise ArchiveError(
+                f"压缩包超出解包限制（最多 {MAX_MEMBERS} 项，展开不超过 {MAX_EXPANDED // MIB} MB）。"
+            )
         name = member_name(raw, directory=directory)
         if name:
             key = name.casefold()
@@ -89,7 +107,9 @@ class TextBundle:
         section = f"\n\n--- 文件 {quoted} ---\n{decoded[0]}"
         self.text_bytes += len(section.encode("utf-8"))
         if self.text_bytes > MAX_TEXT_BYTES:
-            raise ArchiveError(f"解包后的文本超过 {MAX_TEXT_BYTES // MIB} MB，请拆成几个较小的压缩包。")
+            raise ArchiveError(
+                f"解包后的文本超过 {MAX_TEXT_BYTES // MIB} MB，请拆成几个较小的压缩包。"
+            )
         self.sections.append(section)
 
     def attachment(self, name: str, where: str) -> Attachment:
@@ -102,7 +122,9 @@ class TextBundle:
             text += "\n未附加的二进制文件：" + "、".join(self.skipped)
         text += "".join(self.sections)
         if len(text.encode("utf-8")) > MAX_TEXT_BYTES:
-            raise ArchiveError(f"解包后的文本超过 {MAX_TEXT_BYTES // MIB} MB，请拆成几个较小的压缩包。")
+            raise ArchiveError(
+                f"解包后的文本超过 {MAX_TEXT_BYTES // MIB} MB，请拆成几个较小的压缩包。"
+            )
         return text_attachment(name, text, note=note, path=where)
 
 
@@ -145,5 +167,15 @@ def unpack_text(name: str, where: str, kind: str, data: bytes) -> Attachment | R
         return bundle.attachment(name, where)
     except ArchiveError as error:
         return Rejection(name, str(error), where)
-    except (zipfile.BadZipFile, tarfile.TarError, zlib.error, OSError, EOFError, UnicodeError, NotImplementedError, ValueError, OverflowError):
+    except (
+        zipfile.BadZipFile,
+        tarfile.TarError,
+        zlib.error,
+        OSError,
+        EOFError,
+        UnicodeError,
+        NotImplementedError,
+        ValueError,
+        OverflowError,
+    ):
         return Rejection(name, "压缩包损坏或格式不受支持，未添加附件。", where)

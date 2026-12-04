@@ -132,7 +132,9 @@ def sign(
     amz_date = stamp.strftime("%Y%m%dT%H%M%SZ")
     date = stamp.strftime("%Y%m%d")
     parts = urlsplit(url)
-    signed: dict[str, str] = {name.lower(): " ".join(str(value).split()) for name, value in headers.items()}
+    signed: dict[str, str] = {
+        name.lower(): " ".join(str(value).split()) for name, value in headers.items()
+    }
     signed["host"] = parts.netloc
     signed["x-amz-date"] = amz_date
     if credentials.token:
@@ -141,15 +143,32 @@ def sign(
     canonical_headers = "".join(f"{name}:{signed[name]}\n" for name in names)
     signed_names = ";".join(names)
     payload = hashlib.sha256(body).hexdigest()
-    canonical = "\n".join([method.upper(), quote(parts.path or "/", safe="/~"), _canonical_query(parts.query), canonical_headers, signed_names, payload])
+    canonical = "\n".join(
+        [
+            method.upper(),
+            quote(parts.path or "/", safe="/~"),
+            _canonical_query(parts.query),
+            canonical_headers,
+            signed_names,
+            payload,
+        ]
+    )
     scope = f"{date}/{region}/{service}/aws4_request"
-    to_sign = "\n".join([ALGORITHM, amz_date, scope, hashlib.sha256(canonical.encode("utf-8")).hexdigest()])
-    signature = hmac.new(signing_key(credentials.secret_key, date, region, service), to_sign.encode("utf-8"), hashlib.sha256).hexdigest()
+    to_sign = "\n".join(
+        [ALGORITHM, amz_date, scope, hashlib.sha256(canonical.encode("utf-8")).hexdigest()]
+    )
+    signature = hmac.new(
+        signing_key(credentials.secret_key, date, region, service),
+        to_sign.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
     sent = {name: value for name, value in headers.items()}
     sent["X-Amz-Date"] = amz_date
     if credentials.token:
         sent["X-Amz-Security-Token"] = credentials.token
-    sent["Authorization"] = f"{ALGORITHM} Credential={credentials.access_key}/{scope}, SignedHeaders={signed_names}, Signature={signature}"
+    sent["Authorization"] = (
+        f"{ALGORITHM} Credential={credentials.access_key}/{scope}, SignedHeaders={signed_names}, Signature={signature}"
+    )
     return sent
 
 
@@ -177,12 +196,27 @@ def credentials_from_json(text: str, where: str) -> Credentials:
     try:
         data = json.loads(text)
     except ValueError:
-        raise AwsError(f"{where} 输出的不是 JSON：它要打印带 Credentials 对象的 JSON（AccessKeyId、SecretAccessKey、SessionToken）。") from None
-    inner = data.get("Credentials") if isinstance(data, dict) and isinstance(data.get("Credentials"), dict) else data
-    if not isinstance(inner, dict) or not isinstance(inner.get("AccessKeyId"), str) or not isinstance(inner.get("SecretAccessKey"), str):
+        raise AwsError(
+            f"{where} 输出的不是 JSON：它要打印带 Credentials 对象的 JSON（AccessKeyId、SecretAccessKey、SessionToken）。"
+        ) from None
+    inner = (
+        data.get("Credentials")
+        if isinstance(data, dict) and isinstance(data.get("Credentials"), dict)
+        else data
+    )
+    if (
+        not isinstance(inner, dict)
+        or not isinstance(inner.get("AccessKeyId"), str)
+        or not isinstance(inner.get("SecretAccessKey"), str)
+    ):
         raise AwsError(f"{where} 输出的 JSON 里没有 Credentials.AccessKeyId 和 SecretAccessKey。")
     token = inner.get("SessionToken")
-    return Credentials(inner["AccessKeyId"], inner["SecretAccessKey"], token if isinstance(token, str) else "", _expiry(inner.get("Expiration")))
+    return Credentials(
+        inner["AccessKeyId"],
+        inner["SecretAccessKey"],
+        token if isinstance(token, str) else "",
+        _expiry(inner.get("Expiration")),
+    )
 
 
 def _ini(path: Path) -> configparser.RawConfigParser:
@@ -249,7 +283,9 @@ class Resolver:
             profile = settings.profile or self._lookup("AWS_PROFILE") or "default"
             found = self._profile_section(profile).get("region", "")
         if not found:
-            raise AwsError("没有指定 AWS 区域：在模型的 bedrock.awsRegion 里写，或设置环境变量 AWS_REGION，或在 ~/.aws/config 的 profile 里写 region。")
+            raise AwsError(
+                "没有指定 AWS 区域：在模型的 bedrock.awsRegion 里写，或设置环境变量 AWS_REGION，或在 ~/.aws/config 的 profile 里写 region。"
+            )
         return found
 
     # ------------------------------------------------------------------------------------------ the chain
@@ -278,17 +314,25 @@ class Resolver:
     def _bearer(self, *, required: bool) -> str:
         token = self._lookup(BEARER_VARIABLE) or ""
         if required and not token:
-            raise AwsError(f"环境变量 {BEARER_VARIABLE} 没有设置：把 Bedrock API Key 放进它（不需要重启 WittyCode）。")
+            raise AwsError(
+                f"环境变量 {BEARER_VARIABLE} 没有设置：把 Bedrock API Key 放进它（不需要重启 WittyCode）。"
+            )
         return token
 
     def _missing(self, settings: BedrockSettings) -> str:
         profile = settings.profile
-        where = f"profile「{profile}」" if profile else "环境变量（AWS_ACCESS_KEY_ID …）和默认 profile"
+        where = (
+            f"profile「{profile}」" if profile else "环境变量（AWS_ACCESS_KEY_ID …）和默认 profile"
+        )
         return f"找不到 AWS 凭据（查过 {where}）。设置凭据，或在 bedrock 里加 awsAuthRefresh（例如 aws sso login）/ awsCredentialExport，或改用 Bedrock API Key。"
 
     def _remember(self, key: tuple[str, ...], credentials: Credentials) -> Credentials:
         now = self._clock()
-        until = credentials.expires - RENEW_BEFORE if credentials.expires is not None else now + KEEP_SECONDS
+        until = (
+            credentials.expires - RENEW_BEFORE
+            if credentials.expires is not None
+            else now + KEEP_SECONDS
+        )
         self._cache[key] = (until, credentials)
         return credentials
 
@@ -320,7 +364,9 @@ class Resolver:
 
     def _exported(self, settings: BedrockSettings) -> Credentials:
         if not settings.credential_export:
-            raise AwsError("bedrock.authMethod 是 credentials-command，但没有 awsCredentialExport 命令。")
+            raise AwsError(
+                "bedrock.authMethod 是 credentials-command，但没有 awsCredentialExport 命令。"
+            )
         key = ("export", settings.credential_export)
         cached = self._cached(key)
         if cached is not None:
@@ -334,7 +380,9 @@ class Resolver:
     # ------------------------------------------------------------------------------------------ profiles
 
     def _files(self) -> tuple[Path, Path]:
-        folder = Path(self._lookup("AWS_SHARED_CREDENTIALS_FILE") or self.home / ".aws" / "credentials")
+        folder = Path(
+            self._lookup("AWS_SHARED_CREDENTIALS_FILE") or self.home / ".aws" / "credentials"
+        )
         config = Path(self._lookup("AWS_CONFIG_FILE") or self.home / ".aws" / "config")
         return folder, config
 
@@ -358,17 +406,25 @@ class Resolver:
                 raise AwsError(f"~/.aws 里没有 profile「{profile}」。")
             return None
         if values.get("aws_access_key_id") and values.get("aws_secret_access_key"):
-            return Credentials(values["aws_access_key_id"], values["aws_secret_access_key"], values.get("aws_session_token", ""))
+            return Credentials(
+                values["aws_access_key_id"],
+                values["aws_secret_access_key"],
+                values.get("aws_session_token", ""),
+            )
         if values.get("credential_process"):
             try:
                 output = self._run(values["credential_process"])
             except Exception as error:
-                raise AwsError(f"profile「{profile}」的 credential_process 没有成功：{error}") from None
+                raise AwsError(
+                    f"profile「{profile}」的 credential_process 没有成功：{error}"
+                ) from None
             return credentials_from_json(output, "credential_process")
         if values.get("sso_session") or values.get("sso_start_url"):
             return self._from_sso(profile, values)
         if values.get("role_arn"):
-            raise AwsError(f"profile「{profile}」是靠 role_arn 换角色的，这里还不支持：用 aws configure export-credentials 之类的命令配 credentials-command。")
+            raise AwsError(
+                f"profile「{profile}」是靠 role_arn 换角色的，这里还不支持：用 aws configure export-credentials 之类的命令配 credentials-command。"
+            )
         return None
 
     def _sso_session(self, values: Mapping[str, str]) -> tuple[str, Mapping[str, str]]:
@@ -388,24 +444,44 @@ class Resolver:
         region = session.get("sso_region") or values.get("sso_region", "")
         account, role = values.get("sso_account_id", ""), values.get("sso_role_name", "")
         if not (cache_key and region and account and role):
-            raise AwsError(f"profile「{profile}」的 SSO 设置不完整（需要 sso_session 或 sso_start_url，以及 sso_region、sso_account_id、sso_role_name）。")
+            raise AwsError(
+                f"profile「{profile}」的 SSO 设置不完整（需要 sso_session 或 sso_start_url，以及 sso_region、sso_account_id、sso_role_name）。"
+            )
         login = f"aws sso login --profile {profile}"
-        cache_file = self.home / ".aws" / "sso" / "cache" / (hashlib.sha1(cache_key.encode("utf-8")).hexdigest() + ".json")
+        cache_file = (
+            self.home
+            / ".aws"
+            / "sso"
+            / "cache"
+            / (hashlib.sha1(cache_key.encode("utf-8")).hexdigest() + ".json")
+        )
         try:
             cached = json.loads(cache_file.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             raise AwsError(f"还没有登录 AWS SSO：运行 {login}。") from None
         token = cached.get("accessToken") if isinstance(cached, dict) else None
         expires = _expiry(cached.get("expiresAt")) if isinstance(cached, dict) else None
-        if not isinstance(token, str) or not token or (expires is not None and expires <= self._clock()):
+        if (
+            not isinstance(token, str)
+            or not token
+            or (expires is not None and expires <= self._clock())
+        ):
             raise AwsError(f"AWS SSO 的登录过期了：运行 {login}。")
         url = f"https://portal.sso.{region}.amazonaws.com/federation/credentials?role_name={quote(role, safe='')}&account_id={quote(account, safe='')}"
-        status, answer = self._fetch(url, {"x-amz-sso_bearer_token": token, "Accept": "application/json"})
+        status, answer = self._fetch(
+            url, {"x-amz-sso_bearer_token": token, "Accept": "application/json"}
+        )
         if status in (401, 403):
             raise AwsError(f"AWS SSO 不认这个登录了：运行 {login}。")
         role_credentials = answer.get("roleCredentials") if isinstance(answer, dict) else None
-        if status != 200 or not isinstance(role_credentials, dict) or not role_credentials.get("accessKeyId"):
-            raise AwsError(f"AWS SSO 没有给出角色凭据（HTTP {status}）：检查 profile「{profile}」的账号和角色。")
+        if (
+            status != 200
+            or not isinstance(role_credentials, dict)
+            or not role_credentials.get("accessKeyId")
+        ):
+            raise AwsError(
+                f"AWS SSO 没有给出角色凭据（HTTP {status}）：检查 profile「{profile}」的账号和角色。"
+            )
         return Credentials(
             str(role_credentials["accessKeyId"]),
             str(role_credentials.get("secretAccessKey") or ""),

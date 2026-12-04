@@ -20,11 +20,15 @@ def icon_resources(file: Path) -> tuple[bytes, list[bytes]]:
     group = bytearray(content[:6])
     images = []
     for index in range(count):
-        w, h, colors, reserved, planes, bits, size, offset = struct.unpack_from("<BBBBHHII", content, 6 + 16 * index)
+        w, h, colors, reserved, planes, bits, size, offset = struct.unpack_from(
+            "<BBBBHHII", content, 6 + 16 * index
+        )
         if not size or offset < 6 + 16 * count or offset + size > len(content):
             raise ValueError("An application icon image is missing or truncated")
-        images.append(content[offset:offset + size])
-        group.extend(struct.pack("<BBBBHHIH", w, h, colors, reserved, planes, bits, size, index + 1))
+        images.append(content[offset : offset + size])
+        group.extend(
+            struct.pack("<BBBBHHIH", w, h, colors, reserved, planes, bits, size, index + 1)
+        )
     return bytes(group), images
 
 
@@ -32,14 +36,19 @@ def set_icon(executable: Path, icon: Path, *, api=None) -> None:
     group, images = icon_resources(icon)
     if api is None:
         from PyInstaller.compat import win32api
+
         api = win32api
     module = api.LoadLibraryEx(str(executable), 0, 2)
     try:
-        groups = [
-            (name, language)
-            for name in api.EnumResourceNames(module, 14)
-            for language in api.EnumResourceLanguages(module, 14, name)
-        ] if 14 in api.EnumResourceTypes(module) else []
+        groups = (
+            [
+                (name, language)
+                for name in api.EnumResourceNames(module, 14)
+                for language in api.EnumResourceLanguages(module, 14, name)
+            ]
+            if 14 in api.EnumResourceTypes(module)
+            else []
+        )
     finally:
         api.FreeLibrary(module)
     groups = groups or [(1, 0)]

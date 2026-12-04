@@ -98,23 +98,56 @@ class ReviewItem:
 
     def to_json(self) -> dict[str, Any]:
         return {
-            "title": self.title, "text": self.text, "tags": list(self.tags), "kind": self.kind, "scope": self.scope, "project": self.project,
-            "engine": self.engine, "conversation": self.conversation, "row": self.row, "why": self.why, "score": self.score, "llm": self.llm,
-            "learned": self.learned, "at": self.at, "state": self.state, "by": self.by, "decided_at": self.decided_at, "digest": self.digest,
+            "title": self.title,
+            "text": self.text,
+            "tags": list(self.tags),
+            "kind": self.kind,
+            "scope": self.scope,
+            "project": self.project,
+            "engine": self.engine,
+            "conversation": self.conversation,
+            "row": self.row,
+            "why": self.why,
+            "score": self.score,
+            "llm": self.llm,
+            "learned": self.learned,
+            "at": self.at,
+            "state": self.state,
+            "by": self.by,
+            "decided_at": self.decided_at,
+            "digest": self.digest,
         }
 
     @classmethod
     def from_json(cls, note_id: str, raw: Mapping[str, Any]) -> ReviewItem | None:
         try:
-            title, text, state = str(raw["title"]), str(raw.get("text") or ""), str(raw.get("state") or PENDING)
+            title, text, state = (
+                str(raw["title"]),
+                str(raw.get("text") or ""),
+                str(raw.get("state") or PENDING),
+            )
             if not note_id or not title.strip() or state not in STATES:
                 return None
             return cls(
-                id=note_id, title=title, text=text, tags=tuple(str(t) for t in raw.get("tags") or ()), kind=str(raw.get("kind") or "fact"),
-                scope=str(raw.get("scope") or "project"), project=str(raw.get("project") or ""), engine=str(raw.get("engine") or ""),
-                conversation=str(raw.get("conversation") or ""), row=str(raw.get("row") or ""), why=str(raw.get("why") or ""),
-                score=_share(raw.get("score")), llm=_share(raw.get("llm")), learned=_share(raw.get("learned")), at=_time(raw.get("at")), state=state,
-                by=str(raw.get("by") or ""), decided_at=_time(raw.get("decided_at")), digest=str(raw.get("digest") or digest_of(title, text)),
+                id=note_id,
+                title=title,
+                text=text,
+                tags=tuple(str(t) for t in raw.get("tags") or ()),
+                kind=str(raw.get("kind") or "fact"),
+                scope=str(raw.get("scope") or "project"),
+                project=str(raw.get("project") or ""),
+                engine=str(raw.get("engine") or ""),
+                conversation=str(raw.get("conversation") or ""),
+                row=str(raw.get("row") or ""),
+                why=str(raw.get("why") or ""),
+                score=_share(raw.get("score")),
+                llm=_share(raw.get("llm")),
+                learned=_share(raw.get("learned")),
+                at=_time(raw.get("at")),
+                state=state,
+                by=str(raw.get("by") or ""),
+                decided_at=_time(raw.get("decided_at")),
+                digest=str(raw.get("digest") or digest_of(title, text)),
             )
         except (KeyError, TypeError, ValueError):
             return None
@@ -132,7 +165,14 @@ class ReviewStatus(NamedTuple):
 
 
 def _time(value: Any) -> float:
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0 else 0.0
+    return (
+        float(value)
+        if isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        and value > 0
+        else 0.0
+    )
 
 
 def _share(value: Any) -> float:
@@ -179,7 +219,15 @@ class _State:
 def _sample(item: ReviewItem, entry: Entry | None = None) -> Sample:
     """What the learner learns from: the note as it is now (``entry``), from the conversation the item came from."""
     words = entry if entry is not None else item
-    return Sample(words.title, words.text, tuple(words.tags), words.kind, words.scope, item.engine, words.project)
+    return Sample(
+        words.title,
+        words.text,
+        tuple(words.tags),
+        words.kind,
+        words.scope,
+        item.engine,
+        words.project,
+    )
 
 
 def _in_memory(store: MemoryStore, note_id: str) -> Entry | None:
@@ -189,7 +237,9 @@ def _in_memory(store: MemoryStore, note_id: str) -> Entry | None:
         return None
 
 
-def _edit(store: MemoryStore, entry: Entry, change: Mapping[str, Any], item: ReviewItem, by: Any) -> Entry:
+def _edit(
+    store: MemoryStore, entry: Entry, change: Mapping[str, Any], item: ReviewItem, by: Any
+) -> Entry:
     """A kept note with the user's changes (``title``, ``text``, ``kind``, ``scope``, ``tags``); unchanged, no new revision."""
     wanted: dict[str, Any] = {}
     for key in ("title", "text", "kind", "scope"):
@@ -223,22 +273,42 @@ class ReviewStore:
         items = raw.get("items")
         if isinstance(items, Mapping):
             for note_id, value in items.items():
-                item = ReviewItem.from_json(note_id, value) if isinstance(note_id, str) and isinstance(value, Mapping) else None
+                item = (
+                    ReviewItem.from_json(note_id, value)
+                    if isinstance(note_id, str) and isinstance(value, Mapping)
+                    else None
+                )
                 if item is not None:
                     state.items[note_id] = item
         state.last_review = _time(raw.get("last_review"))
         history = raw.get("history")
-        state.history = [dict(entry) for entry in history if isinstance(entry, Mapping)][-MAX_HISTORY:] if isinstance(history, list) else []
+        state.history = (
+            [dict(entry) for entry in history if isinstance(entry, Mapping)][-MAX_HISTORY:]
+            if isinstance(history, list)
+            else []
+        )
         skipped = raw.get("skipped")
-        state.skipped = skipped if isinstance(skipped, int) and not isinstance(skipped, bool) and skipped > 0 else 0
+        state.skipped = (
+            skipped
+            if isinstance(skipped, int) and not isinstance(skipped, bool) and skipped > 0
+            else 0
+        )
         digests = raw.get("digests")
-        state.digests = [d for d in digests if isinstance(d, str) and d][-MAX_DIGESTS:] if isinstance(digests, list) else []
+        state.digests = (
+            [d for d in digests if isinstance(d, str) and d][-MAX_DIGESTS:]
+            if isinstance(digests, list)
+            else []
+        )
         return state
 
     def _write(self, state: _State, now: float | None = None) -> None:
         if now is not None:
             horizon = now - KEEP_DECIDED_DAYS * DAY
-            state.items = {note_id: item for note_id, item in state.items.items() if item.state == PENDING or item.decided_at >= horizon}
+            state.items = {
+                note_id: item
+                for note_id, item in state.items.items()
+                if item.state == PENDING or item.decided_at >= horizon
+            }
         data = {
             "version": 1,
             "items": {note_id: item.to_json() for note_id, item in state.items.items()},
@@ -255,15 +325,39 @@ class ReviewStore:
     # ------------------------------------------------------------------ what the curator asks
 
     def add(
-        self, entry: Entry, *, engine: str = "", conversation: str = "", row: str = "", why: str = "", project: str | None = None, score: float,
-        llm: float, learned: float, now: float | None = None,
+        self,
+        entry: Entry,
+        *,
+        engine: str = "",
+        conversation: str = "",
+        row: str = "",
+        why: str = "",
+        project: str | None = None,
+        score: float,
+        llm: float,
+        learned: float,
+        now: float | None = None,
     ) -> ReviewItem:
         """Put a note the application has just written up for review (a note that is there already stays as it was).
         ``project``: the conversation's (a global note has none of its own)."""
         stamp = time.time() if now is None else now
         item = ReviewItem(
-            entry.id, entry.title, entry.text, tuple(entry.tags), entry.kind, entry.scope, entry.project or (project or ""), engine, conversation, row,
-            " ".join(why.split())[:120], _share(score), _share(llm), _share(learned), stamp, digest=digest_of(entry.title, entry.text),
+            entry.id,
+            entry.title,
+            entry.text,
+            tuple(entry.tags),
+            entry.kind,
+            entry.scope,
+            entry.project or (project or ""),
+            engine,
+            conversation,
+            row,
+            " ".join(why.split())[:120],
+            _share(score),
+            _share(llm),
+            _share(learned),
+            stamp,
+            digest=digest_of(entry.title, entry.text),
         )
         with self._lock:
             state = self._read()
@@ -304,7 +398,11 @@ class ReviewStore:
     def recent(self, since: float) -> list[ReviewItem]:
         """Notes written from ``since`` on that the memory does not keep as they are (waiting, or dropped)."""
         with self._lock:
-            return [item for item in self._read().items.values() if item.at >= since and item.state != KEPT]
+            return [
+                item
+                for item in self._read().items.values()
+                if item.at >= since and item.state != KEPT
+            ]
 
     # ------------------------------------------------------------------ what the page asks
 
@@ -333,9 +431,13 @@ class ReviewStore:
     def status(self, now: float) -> ReviewStatus:
         with self._lock:
             state = self._read()
-            return ReviewStatus(state.due(now), len(state.waiting()), state.last_review, state.next(), state.skipped)
+            return ReviewStatus(
+                state.due(now), len(state.waiting()), state.last_review, state.next(), state.skipped
+            )
 
-    def _settle_gone(self, state: _State, item: ReviewItem, entry: Entry | None, now: float) -> tuple[Sample, bool] | None:
+    def _settle_gone(
+        self, state: _State, item: ReviewItem, entry: Entry | None, now: float
+    ) -> tuple[Sample, bool] | None:
         """A waiting note that is not in the memory any more: forgotten by the user (their drop, and a lesson: returned), by
         an agent, or not there at all."""
         if entry is None:
@@ -346,7 +448,14 @@ class ReviewStore:
         state.remember(item.digest, digest_of(entry.title, entry.text))
         return (_sample(item, entry), False) if by == "user" else None
 
-    def batch(self, now: float, size: int = REVIEW_SIZE, *, store: MemoryStore | None = None, learner: Learner | None = None) -> list[ReviewItem]:
+    def batch(
+        self,
+        now: float,
+        size: int = REVIEW_SIZE,
+        *,
+        store: MemoryStore | None = None,
+        learner: Learner | None = None,
+    ) -> list[ReviewItem]:
         """The notes for a review: up to ``size`` of the waiting ones, the least sure first (the oldest first among equals).
         With ``store`` each comes in its words as they are now, and one that was forgotten meanwhile is not shown; with
         ``learner`` too that one is settled (forgotten by the user: a drop, and a lesson) and the scores are made again
@@ -357,7 +466,9 @@ class ReviewStore:
             if learner is not None:
                 for item in state.waiting():
                     learned = learner.score(item)
-                    state.items[item.id] = replace(item, learned=learned, score=combined(item.llm, learned, ready))
+                    state.items[item.id] = replace(
+                        item, learned=learned, score=combined(item.llm, learned, ready)
+                    )
             shown: list[ReviewItem] = []
             lessons: list[tuple[Sample, bool]] = []
             for item in sorted(state.waiting(), key=lambda item: (item.score, item.at, item.id)):
@@ -373,7 +484,15 @@ class ReviewStore:
                         if lesson is not None:
                             lessons.append(lesson)
                     continue
-                view = replace(item, title=entry.title, text=entry.text, tags=tuple(entry.tags), kind=entry.kind, scope=entry.scope, project=entry.project)
+                view = replace(
+                    item,
+                    title=entry.title,
+                    text=entry.text,
+                    tags=tuple(entry.tags),
+                    kind=entry.kind,
+                    scope=entry.scope,
+                    project=entry.project,
+                )
                 if learner is not None:
                     learned = learner.score(_sample(item, entry))
                     view = replace(view, learned=learned, score=combined(item.llm, learned, ready))
@@ -386,8 +505,15 @@ class ReviewStore:
         return sorted(shown, key=lambda item: (item.score, item.at, item.id))
 
     def apply(
-        self, keep: Iterable[str], drop: Iterable[str], edits: Mapping[str, Mapping[str, Any]] | None = None, *, store: MemoryStore,
-        learner: Learner, by: Any = "user", now: float | None = None,
+        self,
+        keep: Iterable[str],
+        drop: Iterable[str],
+        edits: Mapping[str, Mapping[str, Any]] | None = None,
+        *,
+        store: MemoryStore,
+        learner: Learner,
+        by: Any = "user",
+        now: float | None = None,
     ) -> dict[str, int]:
         """The user's word on a review. ``keep`` and ``drop`` are note ids, ``edits`` the changes to make to a kept note
         first (``title``, ``text``, ``kind``, ``scope``, ``tags``): what the user kept in the end is what is learned. A
@@ -424,7 +550,9 @@ class ReviewStore:
                 alive[note_id] = entry
             for note_id in keep_ids:
                 if note_id in alive and changes.get(note_id):
-                    alive[note_id] = _edit(store, alive[note_id], changes[note_id], state.items[note_id], by)
+                    alive[note_id] = _edit(
+                        store, alive[note_id], changes[note_id], state.items[note_id], by
+                    )
             for note_id in drop_ids:
                 if note_id in alive:
                     store.forget(note_id, by=by)
@@ -451,12 +579,24 @@ class ReviewStore:
             state = self._read()
             labels = learner.labels
             state.history.append(
-                {"at": stamp, "kept": kept, "dropped": dropped, "auto_kept": tidied["autoKept"], "auto_dropped": tidied["autoDropped"], "labels": labels}
+                {
+                    "at": stamp,
+                    "kept": kept,
+                    "dropped": dropped,
+                    "auto_kept": tidied["autoKept"],
+                    "auto_dropped": tidied["autoDropped"],
+                    "labels": labels,
+                }
             )
             self._write(state, stamp)
             return {
-                "kept": kept, "dropped": dropped, "autoKept": tidied["autoKept"], "autoDropped": tidied["autoDropped"], "labels": labels,
-                "pending": len(state.waiting()), "next": int(state.next()),
+                "kept": kept,
+                "dropped": dropped,
+                "autoKept": tidied["autoKept"],
+                "autoDropped": tidied["autoDropped"],
+                "labels": labels,
+                "pending": len(state.waiting()),
+                "next": int(state.next()),
             }
 
     def tidy(self, store: MemoryStore, learner: Learner, now: float) -> dict[str, int]:
@@ -472,7 +612,9 @@ class ReviewStore:
             for item in state.waiting():
                 learned = learner.score(item)
                 if DROP_BELOW <= learned < KEEP_ABOVE:
-                    state.items[item.id] = replace(item, learned=learned, score=combined(item.llm, learned, True))
+                    state.items[item.id] = replace(
+                        item, learned=learned, score=combined(item.llm, learned, True)
+                    )
                     continue
                 entry = _in_memory(store, item.id)
                 if entry is None or not entry.active:
@@ -486,11 +628,15 @@ class ReviewStore:
                         log.warning("the memory review could not forget a note", exc_info=True)
                         state.items[item.id] = replace(item, learned=learned, score=score)
                         continue
-                    state.items[item.id] = replace(item, learned=learned, score=score, state=DROPPED, by="auto", decided_at=now)
+                    state.items[item.id] = replace(
+                        item, learned=learned, score=score, state=DROPPED, by="auto", decided_at=now
+                    )
                     state.remember(item.digest, digest_of(entry.title, entry.text))
                     done["autoDropped"] += 1
                 elif learned >= KEEP_ABOVE:
-                    state.items[item.id] = replace(item, learned=learned, score=score, state=KEPT, by="auto", decided_at=now)
+                    state.items[item.id] = replace(
+                        item, learned=learned, score=score, state=KEPT, by="auto", decided_at=now
+                    )
                     done["autoKept"] += 1
                 else:
                     state.items[item.id] = replace(item, learned=learned, score=score)
@@ -498,13 +644,33 @@ class ReviewStore:
         return done
 
 
-def remembered(learner: Learner, entry: Entry, engine: str = "", *, now: float | None = None) -> None:
+def remembered(
+    learner: Learner, entry: Entry, engine: str = "", *, now: float | None = None
+) -> None:
     """A note the user asked for in so many words (``core/memory/capture``): the user keeps notes like it. A lesson, and
     nothing to review: the user has said it."""
-    learner.learn(Sample(entry.title, entry.text, tuple(entry.tags), entry.kind, entry.scope, engine, entry.project), True, now=now)
+    learner.learn(
+        Sample(
+            entry.title,
+            entry.text,
+            tuple(entry.tags),
+            entry.kind,
+            entry.scope,
+            engine,
+            entry.project,
+        ),
+        True,
+        now=now,
+    )
 
 
-def migrate_proposals(proposals: ProposalStore, store: MemoryStore, review: ReviewStore, learner: Learner, now: float | None = None) -> int:
+def migrate_proposals(
+    proposals: ProposalStore,
+    store: MemoryStore,
+    review: ReviewStore,
+    learner: Learner,
+    now: float | None = None,
+) -> int:
     """From asking about every suggestion to writing on its own: each suggestion still waiting becomes a note (by the
     application) waiting for the review, and leaves the list without its words being remembered as refused (nobody
     refused it). The words the user did refuse are carried over. Doing it again does nothing. Returns how many moved."""
@@ -515,21 +681,38 @@ def migrate_proposals(proposals: ProposalStore, store: MemoryStore, review: Revi
     for proposal in proposals.pending():
         try:
             entry = store.create(
-                title=proposal.title, text=proposal.text, scope=proposal.scope, project=proposal.project, kind=proposal.kind, tags=proposal.tags,
+                title=proposal.title,
+                text=proposal.text,
+                scope=proposal.scope,
+                project=proposal.project,
+                kind=proposal.kind,
+                tags=proposal.tags,
                 by=APP,
             )
         except MemoryRejected as rejected:
             if rejected.code in ("limit", "busy"):
                 continue  # (it can move another time)
             found = rejected.entry
-            if rejected.code != "duplicate" or found is None or found.source != APP or review.get(found.id) is not None:
+            if (
+                rejected.code != "duplicate"
+                or found is None
+                or found.source != APP
+                or review.get(found.id) is not None
+            ):
                 proposals.discard(proposal.id)
                 continue
             entry = found  # (written by a move that stopped half way)
         learned = learner.score(proposal)
         review.add(
-            entry, engine=proposal.engine, conversation=proposal.conversation, row=proposal.row, why=proposal.why,
-            score=combined(0.5, learned, ready), llm=0.5, learned=learned, now=proposal.at or stamp,
+            entry,
+            engine=proposal.engine,
+            conversation=proposal.conversation,
+            row=proposal.row,
+            why=proposal.why,
+            score=combined(0.5, learned, ready),
+            llm=0.5,
+            learned=learned,
+            now=proposal.at or stamp,
         )
         proposals.discard(proposal.id)
         moved += 1

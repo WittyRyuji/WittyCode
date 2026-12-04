@@ -73,7 +73,9 @@ def test_devin_rating_uses_a_separate_guarded_process_with_no_tools(tmp_path) ->
             assert session.send_prompt("Rate this inventory response.")
             assert await session.execution.wait() == (0, "done")
             turn = session.transcript.turns[-1]
-            await until(lambda: any("参考评分：目标完成 8/10" in note for note in _notes(turn)), timeout=12)
+            await until(
+                lambda: any("参考评分：目标完成 8/10" in note for note in _notes(turn)), timeout=12
+            )
             assert len(rig.requests("session/prompt")) == 1
             assert len(rig.clients) == 2 and not rig.clients[-1].running
             assert text_of(turn).startswith("echo:") and turn.status is TurnStatus.DONE
@@ -86,7 +88,11 @@ def test_devin_rating_uses_a_separate_guarded_process_with_no_tools(tmp_path) ->
 @pytest.mark.parametrize("backend", ["devin", "factory"])
 @pytest.mark.parametrize("approved", [False, True])
 def test_native_rating_runs_after_delivery_without_occupying_the_live_session(
-    tmp_path, monkeypatch, backend: str, *, approved: bool,
+    tmp_path,
+    monkeypatch,
+    backend: str,
+    *,
+    approved: bool,
 ) -> None:
     """Cover explicit scoring and design confirmation on both native backends."""
 
@@ -96,8 +102,11 @@ def test_native_rating_runs_after_delivery_without_occupying_the_live_session(
         entered, release = asyncio.Event(), asyncio.Event()
         payloads: list[str] = []
         expected = "Check inventory before saving the report."
-        result = ('{"goal":8,"evidence":0,"citations":[],"reason":"No recorded check."}'
-                  if approved else "malformed score")
+        result = (
+            '{"goal":8,"evidence":0,"citations":[],"reason":"No recorded check."}'
+            if approved
+            else "malformed score"
+        )
         expected_note = "参考评分：目标完成 8/10" if approved else "参考评分未生成"
         if backend == "devin":
             rig = make_engine(tmp_path)
@@ -126,9 +135,16 @@ def test_native_rating_runs_after_delivery_without_occupying_the_live_session(
                         payloads.append(prompt)
                         entered.set()
                         await release.wait()
-                        on_notification("notification", {"notification": {
-                            "type": "assistant_text_delta", "textDelta": result, "messageId": "score",
-                        }})
+                        on_notification(
+                            "notification",
+                            {
+                                "notification": {
+                                    "type": "assistant_text_delta",
+                                    "textDelta": result,
+                                    "messageId": "score",
+                                }
+                            },
+                        )
                         return {}
 
                 yield Seat()

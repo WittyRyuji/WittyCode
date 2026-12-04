@@ -22,7 +22,9 @@ from desktop.core.jsonrpc import CREATE_NO_WINDOW
 
 VERSION_SECONDS = 15.0
 _VERSION = re.compile(r"\d+(?:\.\d+)+[0-9A-Za-z.+-]*")
-DESKTOP_BIN = Path("Programs") / "devin" / "resources" / "app" / "extensions" / "windsurf" / "devin" / "bin"
+DESKTOP_BIN = (
+    Path("Programs") / "devin" / "resources" / "app" / "extensions" / "windsurf" / "devin" / "bin"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,7 +41,11 @@ class DevinBinary:
         # New CLIs default to a shared daemon. ACP connections owned by this application must also own their process,
         # rather than reuse a daemon with stale authentication or leave it alive after the window has closed.
         numbers = tuple(int(n) for n in re.findall(r"\d+", self.version)[:3])
-        local = ["--process-model", "in-process"] if arguments[:1] == ("acp",) and numbers >= (3000, 13, 4) else []
+        local = (
+            ["--process-model", "in-process"]
+            if arguments[:1] == ("acp",) and numbers >= (3000, 13, 4)
+            else []
+        )
         return [*(self.command or (str(self.path),)), *local, *arguments]
 
 
@@ -74,7 +80,9 @@ def devin_candidates(
     return unique
 
 
-def probe_version(argv: list[str], *, timeout: float = VERSION_SECONDS, run: Runner = subprocess.run) -> str | None:
+def probe_version(
+    argv: list[str], *, timeout: float = VERSION_SECONDS, run: Runner = subprocess.run
+) -> str | None:
     """``devin --version`` -> ``3000.11.238``; ``None`` when it does not run or says nothing usable."""
     options: dict[str, Any] = {}
     if sys.platform == "win32":

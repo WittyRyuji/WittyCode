@@ -61,17 +61,31 @@ class Resources:
     def EndUpdateResource(self, handle, discard):
         self.finished.append(discard)
         if not discard:
-            self.values.update({(kind, name, language): data for kind, name, language, data in self.updates})
+            self.values.update(
+                {(kind, name, language): data for kind, name, language, data in self.updates}
+            )
 
 
 def test_ico_images_become_a_group_with_matching_resource_ids(ico):
     group, images = icon_resources(ico)
     assert struct.unpack_from("<HHH", group) == (0, 1, 2)
     assert images == [b"small-icon-image", b"large-icon-image"]
-    assert [struct.unpack_from("<BBBBHHIH", group, 6 + 14 * index)[-1] for index in range(2)] == [1, 2]
+    assert [struct.unpack_from("<BBBBHHIH", group, 6 + 14 * index)[-1] for index in range(2)] == [
+        1,
+        2,
+    ]
 
 
-@pytest.mark.parametrize("content", [b"", b"not-an-icon", struct.pack("<HHH", 0, 1, 0), struct.pack("<HHH", 0, 1, 2), struct.pack("<HHHBBBBHHII", 0, 1, 1, 16, 16, 0, 0, 1, 32, 100, 22)])
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"",
+        b"not-an-icon",
+        struct.pack("<HHH", 0, 1, 0),
+        struct.pack("<HHH", 0, 1, 2),
+        struct.pack("<HHHBBBBHHII", 0, 1, 1, 16, 16, 0, 0, 1, 32, 100, 22),
+    ],
+)
 def test_invalid_or_truncated_ico_is_rejected_before_updating_an_executable(tmp_path, content):
     file = tmp_path / "broken.ico"
     file.write_bytes(content)
@@ -79,7 +93,9 @@ def test_invalid_or_truncated_ico_is_rejected_before_updating_an_executable(tmp_
         set_icon(tmp_path / "app.exe", file, api=SimpleNamespace())
 
 
-def test_all_existing_icon_groups_and_languages_are_replaced_without_changing_other_resources(ico, tmp_path):
+def test_all_existing_icon_groups_and_languages_are_replaced_without_changing_other_resources(
+    ico, tmp_path
+):
     api = Resources()
     original = dict(api.values)
     group, images = icon_resources(ico)
@@ -142,13 +158,22 @@ def test_release_brands_only_the_copied_electron_executable(tmp_path, monkeypatc
     build_python = root / ".venv-build/Scripts/python.exe"
     monkeypatch.setattr(build_release, "build_venv_python", lambda: build_python)
     calls = []
-    monkeypatch.setattr(build_release.subprocess, "run", lambda argv, **kwargs: calls.append((argv, kwargs)))
+    monkeypatch.setattr(
+        build_release.subprocess, "run", lambda argv, **kwargs: calls.append((argv, kwargs))
+    )
     build_release.copy_electron(target)
     assert (target / "WittyCode.ico").read_bytes() == ico.read_bytes()
     assert (target / "WittyCode.exe").read_bytes() == b"Synthetic executable"
     assert (target / "resources/app/entry.js").is_file()
     assert not (target / "resources/default_app.asar").exists()
-    assert calls == [([
-        str(build_python), str(root / "scripts/set_exe_icon.py"),
-        str(target / "WittyCode.exe"), str(target / "WittyCode.ico"),
-    ], {"check": True})]
+    assert calls == [
+        (
+            [
+                str(build_python),
+                str(root / "scripts/set_exe_icon.py"),
+                str(target / "WittyCode.exe"),
+                str(target / "WittyCode.ico"),
+            ],
+            {"check": True},
+        )
+    ]

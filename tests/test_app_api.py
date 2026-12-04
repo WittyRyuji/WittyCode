@@ -28,20 +28,46 @@ def run(coro):
 
 
 def chunk(delta: dict | None = None, finish: str | None = None, **extra: Any) -> dict:
-    payload = {"id": "chatcmpl-1", "choices": [{"index": 0, "delta": delta or {}, "finish_reason": finish}]}
+    payload = {
+        "id": "chatcmpl-1",
+        "choices": [{"index": 0, "delta": delta or {}, "finish_reason": finish}],
+    }
     payload.update(extra)
     return payload
 
 
 def says(text: str, used: tuple[int, int] = (200, 20)) -> list[Any]:
-    return [chunk({"content": text}, finish="stop"), {"id": "c", "choices": [], "usage": {"prompt_tokens": used[0], "completion_tokens": used[1]}}, "[DONE]"]
+    return [
+        chunk({"content": text}, finish="stop"),
+        {
+            "id": "c",
+            "choices": [],
+            "usage": {"prompt_tokens": used[0], "completion_tokens": used[1]},
+        },
+        "[DONE]",
+    ]
 
 
 def reads(path: str, thought: str = "", call_id: str = "call_1") -> list[Any]:
     first = chunk({"reasoning_content": thought}) if thought else chunk({"content": "Let me look."})
     return [
         first,
-        chunk({"tool_calls": [{"index": 0, "id": call_id, "type": "function", "function": {"name": "read_file", "arguments": json.dumps({"file_path": path})}}]}, finish="tool_calls"),
+        chunk(
+            {
+                "tool_calls": [
+                    {
+                        "index": 0,
+                        "id": call_id,
+                        "type": "function",
+                        "function": {
+                            "name": "read_file",
+                            "arguments": json.dumps({"file_path": path}),
+                        },
+                    }
+                ]
+            },
+            finish="tool_calls",
+        ),
         {"id": "c", "choices": [], "usage": {"prompt_tokens": 300, "completion_tokens": 30}},
         "[DONE]",
     ]
@@ -49,12 +75,26 @@ def reads(path: str, thought: str = "", call_id: str = "call_1") -> list[Any]:
 
 async def api_core(tmp_path: Path, api: FakeApi, *, key: str | None = "sk-test-1", **entry: Any):
     path = tmp_path / "factory.json"
-    base = {"model": "deep-chat", "displayName": "Deep", "baseUrl": api.base_url, "apiKey": "${TEST_API_KEY}", "provider": "generic-chat-completion-api", "maxContextLimit": 64_000}
+    base = {
+        "model": "deep-chat",
+        "displayName": "Deep",
+        "baseUrl": api.base_url,
+        "apiKey": "${TEST_API_KEY}",
+        "provider": "generic-chat-completion-api",
+        "maxContextLimit": 64_000,
+    }
     path.write_text(json.dumps({"customModels": [{**base, **entry}]}), encoding="utf-8")
-    store = ProviderStore(models_file=path, sidecar=tmp_path / "providers.json", environ={"TEST_API_KEY": key} if key else {}, registry_env=lambda: {})
+    store = ProviderStore(
+        models_file=path,
+        sidecar=tmp_path / "providers.json",
+        environ={"TEST_API_KEY": key} if key else {},
+        registry_env=lambda: {},
+    )
     no_proxy = HttpClient(urllib.request.build_opener(urllib.request.ProxyHandler({})))
     engine = make_engine(tmp_path, None, signed_in=False, api=ApiBackend(store, http=no_proxy))
-    core, factory, events, platform, _ = await ready_core(tmp_path, chatgpt_engine=engine, providers=store)
+    core, factory, events, platform, _ = await ready_core(
+        tmp_path, chatgpt_engine=engine, providers=store
+    )
     engine.settings = core.settings
     return core, factory, events, engine, store
 
@@ -82,7 +122,11 @@ def answer_of(events, cid: str) -> str:
 
 
 async def new_session(core, events, tmp_path: Path, model: str, **more: Any) -> str:
-    cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "modelId": model, **more}))["id"]
+    cid = (
+        await core.call(
+            "session.new", {"projectId": str(tmp_path / "proj"), "modelId": model, **more}
+        )
+    )["id"]
     await until(lambda: meta(events, cid).get("mark") == "ready")
     return cid
 
@@ -99,10 +143,22 @@ def test_the_providers_models_are_in_the_list_for_the_own_loop_without_any_sign_
     async def scenario():
         with FakeApi() as api:
             core, factory, events, _, _ = await api_core(tmp_path, api, reasoningEffort="medium")
-            (model,) = [m for m in events.last("models")["models"] if m["source"].startswith("api:")]
-            assert (model["label"], model["engine"], model["window"], model["defaultEffort"]) == ("Deep", "chatgpt", 64_000, "medium")
-            assert core.catalog.target(model["id"]).engine == "chatgpt" and core.catalog.engine_of(model["id"]) == "chatgpt"
-            assert not [m for m in events.last("models")["models"] if m["source"] == "chatgpt"], "no ChatGPT plan models: nobody is signed in"
+            (model,) = [
+                m for m in events.last("models")["models"] if m["source"].startswith("api:")
+            ]
+            assert (model["label"], model["engine"], model["window"], model["defaultEffort"]) == (
+                "Deep",
+                "chatgpt",
+                64_000,
+                "medium",
+            )
+            assert (
+                core.catalog.target(model["id"]).engine == "chatgpt"
+                and core.catalog.engine_of(model["id"]) == "chatgpt"
+            )
+            assert not [m for m in events.last("models")["models"] if m["source"] == "chatgpt"], (
+                "no ChatGPT plan models: nobody is signed in"
+            )
             await core.shutdown()
 
     run(scenario())
@@ -121,15 +177,29 @@ def test_a_conversation_with_an_api_model_is_asked_at_the_provider(tmp_path, num
             cid = await new_session(core, events, tmp_path, api_model_id(events))
             assert meta(events, cid)["engine"] == "chatgpt"
             await core.call("session.send", {"id": cid, "text": "what is 2+2"})
-            await until(lambda: meta(events, cid).get("mark") == "ready" and answer_of(events, cid) == "Four.")
+            await until(
+                lambda: meta(events, cid).get("mark") == "ready"
+                and answer_of(events, cid) == "Four."
+            )
             ((path, headers, body),) = api.posts
-            assert path == "/v1/chat/completions" and headers["authorization"] == "Bearer sk-test-1" and body["model"] == "deep-chat"
+            assert (
+                path == "/v1/chat/completions"
+                and headers["authorization"] == "Bearer sk-test-1"
+                and body["model"] == "deep-chat"
+            )
             assert body["messages"][0]["role"] == "system"
             message = body["messages"][-1]
-            assert message["role"] == "user" and without_numbered_reply(message["content"]) == "what is 2+2"
-            assert ('<skill name="numbered-reply" official="wittycode">' in message["content"]) is numbered_reply
+            assert (
+                message["role"] == "user"
+                and without_numbered_reply(message["content"]) == "what is 2+2"
+            )
+            assert (
+                '<skill name="numbered-reply" official="wittycode">' in message["content"]
+            ) is numbered_reply
             context = meta(events, cid)["context"]
-            assert (context["window"], context["used"]) == (64_000, 220), "the window is the user's and the usage is what the provider counted"
+            assert (context["window"], context["used"]) == (64_000, 220), (
+                "the window is the user's and the usage is what the provider counted"
+            )
             await core.shutdown()
 
     run(scenario())
@@ -138,11 +208,37 @@ def test_a_conversation_with_an_api_model_is_asked_at_the_provider(tmp_path, num
 def test_an_api_question_names_the_api_model_as_its_asker(tmp_path):
     async def scenario():
         with FakeApi() as api:
-            questions = {"questions": [{"header": "配置", "question": "采用哪种方案？", "options": ["先测试", "先实现"]}]}
-            api.script([
-                chunk({"tool_calls": [{"index": 0, "id": "ask1", "type": "function", "function": {"name": "ask_user", "arguments": json.dumps(questions)}}]}, finish="tool_calls"),
-                "[DONE]",
-            ], says("收到。"))
+            questions = {
+                "questions": [
+                    {
+                        "header": "配置",
+                        "question": "采用哪种方案？",
+                        "options": ["先测试", "先实现"],
+                    }
+                ]
+            }
+            api.script(
+                [
+                    chunk(
+                        {
+                            "tool_calls": [
+                                {
+                                    "index": 0,
+                                    "id": "ask1",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "ask_user",
+                                        "arguments": json.dumps(questions),
+                                    },
+                                }
+                            ]
+                        },
+                        finish="tool_calls",
+                    ),
+                    "[DONE]",
+                ],
+                says("收到。"),
+            )
             core, _, events, _, _ = await api_core(tmp_path, api)
             try:
                 cid = await new_session(core, events, tmp_path, api_model_id(events))
@@ -151,8 +247,14 @@ def test_an_api_question_names_the_api_model_as_its_asker(tmp_path):
                 await until(lambda: controller.transcript.pending_prompts())
                 (prompt,) = controller.transcript.pending_prompts()
                 assert prompt.who == "API 模型"
-                assert await core.call("session.answerQuestion", {"id": cid, "promptId": prompt.id, "answers": ["先测试"]}) == {"ok": True}
-                await until(lambda: meta(events, cid).get("mark") == "ready" and answer_of(events, cid) == "收到。")
+                assert await core.call(
+                    "session.answerQuestion",
+                    {"id": cid, "promptId": prompt.id, "answers": ["先测试"]},
+                ) == {"ok": True}
+                await until(
+                    lambda: meta(events, cid).get("mark") == "ready"
+                    and answer_of(events, cid) == "收到。"
+                )
             finally:
                 await core.shutdown()
 
@@ -168,17 +270,29 @@ def test_a_tool_call_runs_in_the_project_and_its_result_goes_back_to_the_model(t
             core, factory, events, _, _ = await api_core(tmp_path, api)
             cid = await new_session(core, events, tmp_path, api_model_id(events), autonomy="full")
             await core.call("session.send", {"id": cid, "text": "read a.txt"})
-            await until(lambda: meta(events, cid).get("mark") == "ready" and answer_of(events, cid).endswith("It says alpha."))
+            await until(
+                lambda: meta(events, cid).get("mark") == "ready"
+                and answer_of(events, cid).endswith("It says alpha.")
+            )
             assert len(api.posts) == 2
             second = api.posts[1][2]["messages"]
-            assert second[-2]["role"] == "assistant" and second[-2]["tool_calls"][0]["function"]["name"] == "read_file"
-            assert second[-1]["role"] == "tool" and second[-1]["tool_call_id"] == "call_1" and "alpha" in second[-1]["content"]
+            assert (
+                second[-2]["role"] == "assistant"
+                and second[-2]["tool_calls"][0]["function"]["name"] == "read_file"
+            )
+            assert (
+                second[-1]["role"] == "tool"
+                and second[-1]["tool_call_id"] == "call_1"
+                and "alpha" in second[-1]["content"]
+            )
             await core.shutdown()
 
     run(scenario())
 
 
-def test_a_models_thoughts_in_a_tool_loop_go_back_to_the_same_provider_in_the_next_request(tmp_path):
+def test_a_models_thoughts_in_a_tool_loop_go_back_to_the_same_provider_in_the_next_request(
+    tmp_path,
+):
     async def scenario():
         with FakeApi() as api:
             (tmp_path / "proj").mkdir(exist_ok=True)
@@ -187,10 +301,15 @@ def test_a_models_thoughts_in_a_tool_loop_go_back_to_the_same_provider_in_the_ne
             core, _, events, _, _ = await api_core(tmp_path, api)
             cid = await new_session(core, events, tmp_path, api_model_id(events), autonomy="full")
             await core.call("session.send", {"id": cid, "text": "read a.txt"})
-            await until(lambda: meta(events, cid).get("mark") == "ready" and answer_of(events, cid) == "Done.")
+            await until(
+                lambda: meta(events, cid).get("mark") == "ready"
+                and answer_of(events, cid) == "Done."
+            )
             second = api.posts[1][2]["messages"]
             assistant = [m for m in second if m["role"] == "assistant"][-1]
-            assert assistant["reasoning_content"] == "I should read the file first.", "DeepSeek refuses the next request of a tool loop without them"
+            assert assistant["reasoning_content"] == "I should read the file first.", (
+                "DeepSeek refuses the next request of a tool loop without them"
+            )
             await core.shutdown()
 
     run(scenario())
@@ -207,8 +326,15 @@ def test_a_second_message_carries_the_conversation_so_far(tmp_path):
             await until(lambda: meta(events, cid).get("mark") == "ready")
             await core.call("session.send", {"id": cid, "text": "second"})
             await until(lambda: answer_of(events, cid) == "Two.")
-            roles = [(m["role"], without_numbered_reply(m["content"]) if m["role"] == "user" else m.get("content"))
-                     for m in api.posts[1][2]["messages"][1:]]
+            roles = [
+                (
+                    m["role"],
+                    without_numbered_reply(m["content"])
+                    if m["role"] == "user"
+                    else m.get("content"),
+                )
+                for m in api.posts[1][2]["messages"][1:]
+            ]
             assert roles == [("user", "first"), ("assistant", "One."), ("user", "second")]
             await core.shutdown()
 
@@ -218,7 +344,9 @@ def test_a_second_message_carries_the_conversation_so_far(tmp_path):
 # ------------------------------------------------------------------------------------------------ failures and the sidebar
 
 
-def test_a_refused_key_is_told_with_the_providers_name_and_a_missing_variable_with_its_own(tmp_path):
+def test_a_refused_key_is_told_with_the_providers_name_and_a_missing_variable_with_its_own(
+    tmp_path,
+):
     async def scenario():
         with FakeApi() as api:
             api.script(http_error(401, {"error": {"message": "Incorrect API key"}}))
@@ -226,7 +354,14 @@ def test_a_refused_key_is_told_with_the_providers_name_and_a_missing_variable_wi
             cid = await new_session(core, events, tmp_path, api_model_id(events))
             await core.call("session.send", {"id": cid, "text": "hi"})
             provider = store.api_models()[0].provider_name
-            await until(lambda: any(b["kind"] == "error" and "没有接受这个密钥" in json.dumps(b, ensure_ascii=False) and provider in json.dumps(b, ensure_ascii=False) for b in blocks(events, cid)))
+            await until(
+                lambda: any(
+                    b["kind"] == "error"
+                    and "没有接受这个密钥" in json.dumps(b, ensure_ascii=False)
+                    and provider in json.dumps(b, ensure_ascii=False)
+                    for b in blocks(events, cid)
+                )
+            )
             await core.shutdown()
         with FakeApi() as api:
             core, _, events, _, _ = await api_core(tmp_path, api, key=None)
@@ -247,15 +382,21 @@ def test_the_conversation_is_in_the_sidebar_even_when_the_chatgpt_plan_is_switch
             core.settings.chatgpt_enabled = False
             cid = await new_session(core, events, tmp_path, api_model_id(events))
             await core.call("session.send", {"id": cid, "text": "hello"})
-            await until(lambda: answer_of(events, cid) == "Hi." and meta(events, cid).get("mark") == "ready")
+            await until(
+                lambda: answer_of(events, cid) == "Hi." and meta(events, cid).get("mark") == "ready"
+            )
             await core.call("session.close", {"id": cid})
             await core._reload_project(str((tmp_path / "proj").resolve()))
             rows = core._saved[str((tmp_path / "proj").resolve())]
-            assert [row.engine for row in rows] == ["chatgpt"], "the saved conversation is listed: it belongs to the own loop, not to the plan"
+            assert [row.engine for row in rows] == ["chatgpt"], (
+                "the saved conversation is listed: it belongs to the own loop, not to the plan"
+            )
             model = api_model_id(events)
             assert rows[0].model == model
             shown = core._saved_json(rows[0], str((tmp_path / "proj").resolve()), pinned=False)
-            assert shown["settings"]["model"] == model, "the row says which model it was on: opening it asks for that model, not for the default"
+            assert shown["settings"]["model"] == model, (
+                "the row says which model it was on: opening it asks for that model, not for the default"
+            )
             await core.shutdown()
 
     run(scenario())
@@ -266,7 +407,9 @@ def test_an_imported_conversation_goes_on_with_a_plan_model_never_with_an_api_on
         with FakeApi() as api:
             core, _, events, _, _ = await api_core(tmp_path, api)
             core.settings.default_model = api_model_id(events)
-            assert core._import_defaults()["model"] == "", "the text of another app is not sent to an API provider that happens to be the default"
+            assert core._import_defaults()["model"] == "", (
+                "the text of another app is not sent to an API provider that happens to be the default"
+            )
             await core.shutdown()
 
     run(scenario())
@@ -281,12 +424,19 @@ def test_what_was_said_to_an_api_model_is_never_offered_to_the_memory_curator(tm
             api.script(says("Hi."))
             core, factory, events, _, _ = await api_core(tmp_path, api)
             offered: list[str] = []
-            core.curator = SimpleNamespace(worth_asking=lambda exchange: offered.append(exchange.engine) or True, consider=lambda exchange: asyncio.sleep(0))
+            core.curator = SimpleNamespace(
+                worth_asking=lambda exchange: offered.append(exchange.engine) or True,
+                consider=lambda exchange: asyncio.sleep(0),
+            )
             cid = await new_session(core, events, tmp_path, api_model_id(events))
             await core.call("session.send", {"id": cid, "text": "my secret plan"})
-            await until(lambda: answer_of(events, cid) == "Hi." and meta(events, cid).get("mark") == "ready")
+            await until(
+                lambda: answer_of(events, cid) == "Hi." and meta(events, cid).get("mark") == "ready"
+            )
             await asyncio.sleep(0.2)
-            assert offered == [], "another company's model must not be asked to sort what was said to this one"
+            assert offered == [], (
+                "another company's model must not be asked to sort what was said to this one"
+            )
             await core.shutdown()
 
     run(scenario())

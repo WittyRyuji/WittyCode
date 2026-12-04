@@ -24,7 +24,9 @@ def decode(data: bytes) -> bytes:
 @pytest.mark.parametrize("name", sorted(ZSTD))
 def test_every_frame_made_by_another_zstd_comes_back_byte_for_byte(name):
     digest, _ = ZSTD[name]
-    assert hashlib.sha1(zstd_sample(name)).hexdigest() == digest, "the sample changed: run importer_support.regenerate_zstd"
+    assert hashlib.sha1(zstd_sample(name)).hexdigest() == digest, (
+        "the sample changed: run importer_support.regenerate_zstd"
+    )
     assert decode(zstd_frame(name)) == zstd_sample(name)
 
 
@@ -92,7 +94,11 @@ def test_a_reserved_bit_or_block_type_is_refused():
     with pytest.raises(zstd.ZstdError):
         decode(struct.pack("<I", 0xFD2FB528) + bytes([0x08, 0x58]) + b"\x01\x00\x00")
     with pytest.raises(zstd.ZstdError):
-        decode(struct.pack("<I", 0xFD2FB528) + bytes([0x00, 0x58]) + (7 | (1 << 3)).to_bytes(3, "little"))
+        decode(
+            struct.pack("<I", 0xFD2FB528)
+            + bytes([0x00, 0x58])
+            + (7 | (1 << 3)).to_bytes(3, "little")
+        )
 
 
 def test_raw_and_rle_blocks_written_by_hand_are_read():
@@ -119,17 +125,25 @@ def hand_frame(literals: bytes, weights: list[int]) -> bytes:
     bits = "".join(f"{codes[symbol][0]:0{codes[symbol][1]}b}" for symbol in literals)
     stream = bytearray(len(bits) // 8 + 1)
     for index, bit in enumerate(bits):
-        at = len(bits) - 1 - index  # (the stream is read from its end: the first symbol's bits sit highest)
+        at = (
+            len(bits) - 1 - index
+        )  # (the stream is read from its end: the first symbol's bits sit highest)
         if bit == "1":
             stream[at // 8] |= 1 << (at % 8)
     stream[len(bits) // 8] |= 1 << (len(bits) % 8)  # (the end mark)
     tree = bytes([127 + len(weights)]) + bytes(
-        (weights[i] << 4) | (weights[i + 1] if i + 1 < len(weights) else 0) for i in range(0, len(weights), 2)
+        (weights[i] << 4) | (weights[i + 1] if i + 1 < len(weights) else 0)
+        for i in range(0, len(weights), 2)
     )
     packed = tree + bytes(stream)
     head = (2 | (len(literals) << 4) | (len(packed) << 14)).to_bytes(3, "little")
     block = head + packed + b"\x00"  # (a sequences section that says: none)
-    return struct.pack("<I", 0xFD2FB528) + bytes([0x20, len(literals)]) + ((len(block) << 3) | (2 << 1) | 1).to_bytes(3, "little") + block
+    return (
+        struct.pack("<I", 0xFD2FB528)
+        + bytes([0x20, len(literals)])
+        + ((len(block) << 3) | (2 << 1) | 1).to_bytes(3, "little")
+        + block
+    )
 
 
 def test_a_direct_tree_description_packs_two_weights_a_byte_high_first():
@@ -141,7 +155,9 @@ def test_a_direct_tree_description_packs_two_weights_a_byte_high_first():
 
 def test_a_huffman_stream_off_by_a_bit_is_damaged_not_wrong():
     framed = bytearray(zstd_frame("words1"))
-    framed[224] ^= 0x80  # (inside the first Huffman literals stream: now its bits no longer add up exactly)
+    framed[224] ^= (
+        0x80  # (inside the first Huffman literals stream: now its bits no longer add up exactly)
+    )
     with pytest.raises(zstd.ZstdError, match="damaged Huffman stream"):
         decode(bytes(framed))
 
@@ -150,7 +166,9 @@ def test_the_history_is_trimmed_to_the_window_only_when_far_past_it():
     frame = zstd._Frame(1024)
     frame.history = bytearray(1024 + zstd.MAX_BLOCK * 8 + 10)
     frame.trim()
-    assert len(frame.history) == 1024, "what is kept is the window: a match may still reach that far back"
+    assert len(frame.history) == 1024, (
+        "what is kept is the window: a match may still reach that far back"
+    )
     frame = zstd._Frame(1024)
     frame.history = bytearray(1024 + zstd.MAX_BLOCK * 8)
     frame.trim()

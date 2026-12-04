@@ -30,45 +30,79 @@ def _unit_delegate(*, call_id="unit", **overrides):
 
 def _verdict(main):
     drive = main._fusion.drive
-    verdict, = [item.record for item in drive.candidates(shared=False, retention=Retention()) if item.record.kind == "verdict"]
+    (verdict,) = [
+        item.record
+        for item in drive.candidates(shared=False, retention=Retention())
+        if item.record.kind == "verdict"
+    ]
     return json.loads("".join(drive.read(pointer) for pointer in verdict.pointers))
 
 
 def _continuations(main):
-    prefixes = ("Fusion verification is incomplete.", "Frozen unit checks are incomplete.", "The original user task is not complete.")
-    return [block["text"] for item in main.saved.items if item.get("role") == "developer" and isinstance(item.get("content"), list)
-            for block in item["content"] if block.get("text", "").startswith(prefixes)]
+    prefixes = (
+        "Fusion verification is incomplete.",
+        "Frozen unit checks are incomplete.",
+        "The original user task is not complete.",
+    )
+    return [
+        block["text"]
+        for item in main.saved.items
+        if item.get("role") == "developer" and isinstance(item.get("content"), list)
+        for block in item["content"]
+        if block.get("text", "").startswith(prefixes)
+    ]
 
 
 def _notices(main):
-    return [block.text for turn in main.transcript.turns for block in turn.blocks
-            if isinstance(block, NoticeBlock) and "本轮工作未验证" in block.text]
+    return [
+        block.text
+        for turn in main.transcript.turns
+        for block in turn.blocks
+        if isinstance(block, NoticeBlock) and "本轮工作未验证" in block.text
+    ]
 
 
 @pytest.mark.parametrize("verify", [True, False])
 def test_missing_runner_continues_once_within_the_same_user_turn(tmp_path, verify):
     async def go():
         async with _fusion(tmp_path, active=(*UNIT_GATES, "drive")) as (main, fake):
-            runner = _report(evidence=["Independent count confirmed."]) if verify else _report("blocked")
+            runner = (
+                _report(evidence=["Independent count confirmed."]) if verify else _report("blocked")
+            )
             first = [say("Initial answer.")] if not verify else []
-            await _turn(main, fake, _declare(), _unit_delegate(), _report(evidence=["Author counted four."]), runner,
-                        *first, say("Final answer."))
+            await _turn(
+                main,
+                fake,
+                _declare(),
+                _unit_delegate(),
+                _report(evidence=["Author counted four."]),
+                runner,
+                *first,
+                say("Final answer."),
+            )
             assert len(main.saved.turns) == 1 and len(fake.requests) == (5 if verify else 6)
 
-            plan, = main._fusion.registry.plans.values()
+            (plan,) = main._fusion.registry.plans.values()
             case = plan["cases"]["task"]
             assert [row["stage"] for row in case["history"]] == ["worker", "runner"]
             if verify:
                 assert case["next"] == "done" and set(case["receipts"]) == {"worker", "runner"}
             else:
-                assert case["next"] == "runner" and set(case["receipts"]) == {"worker"} and case["paused"] == "blocked"
+                assert (
+                    case["next"] == "runner"
+                    and set(case["receipts"]) == {"worker"}
+                    and case["paused"] == "blocked"
+                )
 
             continuations = _continuations(main)
             if verify:
                 assert not continuations
             else:
-                message, = continuations
-                assert message.startswith("The original user task is not complete.") and "task" in message
+                (message,) = continuations
+                assert (
+                    message.startswith("The original user task is not complete.")
+                    and "task" in message
+                )
                 assert "Missing checks: runner" not in message and "self_check" not in message
                 assert message in str(fake.requests[-1]["input"])
 
@@ -85,35 +119,75 @@ def test_missing_runner_continues_once_within_the_same_user_turn(tmp_path, verif
             expected = ["Final answer."] if verify else ["Initial answer.", "Final answer."]
             outcome = "verified" if verify else "unverified"
             assert main.transcript.turns[-1].fusion_outcome == outcome
-            assert [b.text for b in main.transcript.turns[-1].blocks if isinstance(b, TextBlockView)] == expected
+            assert [
+                b.text for b in main.transcript.turns[-1].blocks if isinstance(b, TextBlockView)
+            ] == expected
             await main.close()
             reopened = await main.manager.open_saved(main.project, main.session_id)
             try:
                 rebuilt = reopened.transcript.turns[-1]
-                unverified = [b for b in rebuilt.blocks if isinstance(b, NoticeBlock) and "本轮工作未验证" in b.text]
-                verified = [b for b in rebuilt.blocks if isinstance(b, NoticeBlock) and "本轮工作已验证" in b.text]
-                assert len(unverified) == (0 if verify else 1) and len(verified) == (1 if verify else 0)
+                unverified = [
+                    b
+                    for b in rebuilt.blocks
+                    if isinstance(b, NoticeBlock) and "本轮工作未验证" in b.text
+                ]
+                verified = [
+                    b
+                    for b in rebuilt.blocks
+                    if isinstance(b, NoticeBlock) and "本轮工作已验证" in b.text
+                ]
+                assert len(unverified) == (0 if verify else 1) and len(verified) == (
+                    1 if verify else 0
+                )
                 assert [b.text for b in rebuilt.blocks if isinstance(b, TextBlockView)] == expected
                 assert rebuilt.fusion_outcome == outcome
             finally:
                 await reopened.close()
+
     asyncio.run(go())
 
 
 def _l3_rename_route(verification, call_id, *, paths=("inventory.txt",), extra=()):
-    return call("submit_route", {"destination": "coder", "reason": "Mechanical rename.", "verification": verification,
-                                 "items": [{"id": "rename", "workstream": "Inventory", "role": "worker",
-                                            "score": 0.15, "reason": "Mechanical.", "paths": list(paths)}, *extra]},
-                call_id=call_id)
+    return call(
+        "submit_route",
+        {
+            "destination": "coder",
+            "reason": "Mechanical rename.",
+            "verification": verification,
+            "items": [
+                {
+                    "id": "rename",
+                    "workstream": "Inventory",
+                    "role": "worker",
+                    "score": 0.15,
+                    "reason": "Mechanical.",
+                    "paths": list(paths),
+                },
+                *extra,
+            ],
+        },
+        call_id=call_id,
+    )
 
 
 def _declare_rename():
-    return call("declare_topic", {"kind": "simple", "intent": "execute", "topic": "Rename the inventory fields."})
+    return call(
+        "declare_topic",
+        {"kind": "simple", "intent": "execute", "topic": "Rename the inventory fields."},
+    )
 
 
 def _passed_runner_report():
-    return call("submit_report", {"status": "done", "summary": "Inventory checked.",
-                                  "evidence": ["All inventory checks passed."], "notes": [], "ratings": []})
+    return call(
+        "submit_report",
+        {
+            "status": "done",
+            "summary": "Inventory checked.",
+            "evidence": ["All inventory checks passed."],
+            "notes": [],
+            "ratings": [],
+        },
+    )
 
 
 def _git(project, *arguments):
@@ -122,8 +196,22 @@ def _git(project, *arguments):
         pytest.skip("git is unavailable")
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
-    subprocess.run([executable, "-c", "core.hooksPath=" + os.devnull, "-c", "user.name=Demo", "-c", "user.email=demo@example.com",
-                    *arguments], cwd=project, env=env, check=True, capture_output=True)
+    subprocess.run(
+        [
+            executable,
+            "-c",
+            "core.hooksPath=" + os.devnull,
+            "-c",
+            "user.name=Demo",
+            "-c",
+            "user.email=demo@example.com",
+            *arguments,
+        ],
+        cwd=project,
+        env=env,
+        check=True,
+        capture_output=True,
+    )
 
 
 @pytest.mark.parametrize("git", [False, True])
@@ -143,4 +231,3 @@ def test_caches_left_by_a_test_run_are_not_out_of_scope_changes(tmp_path, git):
     assert start is not None and start.changed(tmp_path) == {"stats.py"}
     if git:
         assert start.changed(tmp_path, for_exemption=True) == {"stats.py"}
-

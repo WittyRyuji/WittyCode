@@ -50,7 +50,9 @@ def test_a_new_conversation_archives_its_log_and_moves_its_output_store(tmp_path
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             fake.script(say("the answer"))
             engine, controller = await opened(tmp_path, fake)
-            assert controller._archive_binding is None and controller._archive_pending, "the archive waits for real history"
+            assert controller._archive_binding is None and controller._archive_pending, (
+                "the archive waits for real history"
+            )
             controller.send_prompt("first question")
             await finish_turn(controller)
 
@@ -61,10 +63,21 @@ def test_a_new_conversation_archives_its_log_and_moves_its_output_store(tmp_path
             assert sid == binding.archive.sid
             manifest = manifest_of(tmp_path, sid)
             (identity,) = manifest["identities"]
-            assert identity["backend"] == "gpt" and identity["connection"] == "gpt" and identity["native"] == controller.session_id
-            events = (archive_root(tmp_path) / sid / "gpt" / identity["iid"] / "events.0001.jsonl").read_text(encoding="utf-8").strip().splitlines()
+            assert (
+                identity["backend"] == "gpt"
+                and identity["connection"] == "gpt"
+                and identity["native"] == controller.session_id
+            )
+            events = (
+                (archive_root(tmp_path) / sid / "gpt" / identity["iid"] / "events.0001.jsonl")
+                .read_text(encoding="utf-8")
+                .strip()
+                .splitlines()
+            )
             assert len(events) == len(controller.saved.items), "the whole durable log is mirrored"
-            assert controller._outputs.root == archive_root(tmp_path) / sid / "output", "the session's output store lives in the archive"
+            assert controller._outputs.root == archive_root(tmp_path) / sid / "output", (
+                "the session's output store lives in the archive"
+            )
             await engine.close_all()
 
     run(go())
@@ -84,10 +97,15 @@ def test_a_reopened_session_rebinds_and_an_old_one_is_never_migrated(tmp_path):
             await engine.close(controller)
 
             reopened = await engine.open_saved(folder, session_id)
-            assert reopened._archive_binding is not None and reopened._archive_binding.archive.sid == sid
+            assert (
+                reopened._archive_binding is not None
+                and reopened._archive_binding.archive.sid == sid
+            )
             assert reopened._outputs.root == archive_root(tmp_path) / sid / "output"
             tools = await reopened._ensure_tools()
-            assert tools.context.outputs is reopened._outputs, "the bound tools write outputs into the archive"
+            assert tools.context.outputs is reopened._outputs, (
+                "the bound tools write outputs into the archive"
+            )
             await engine.close(reopened)
 
             # A saved session without the marker must never be migrated onto an archive.
@@ -109,7 +127,9 @@ def test_a_reopened_session_rebinds_and_an_old_one_is_never_migrated(tmp_path):
 def test_a_verified_compaction_commits_a_snapshot_generation(tmp_path):
     async def go() -> None:
         with FakeResponses(token=ACCESS_TOKEN) as fake:
-            fake.script(say("SUMMARY OF THE EARLIER PART", used=usage(900, 40)), say("Here is the answer."))
+            fake.script(
+                say("SUMMARY OF THE EARLIER PART", used=usage(900, 40)), say("Here is the answer.")
+            )
             engine, controller = await opened(tmp_path, fake)
             fill(controller)
             engine._windows["gpt-6.1-sol"] = await roomy(controller)
@@ -124,10 +144,17 @@ def test_a_verified_compaction_commits_a_snapshot_generation(tmp_path):
             manifest = manifest_of(tmp_path, sid)
             assert manifest["latest"] == 1 and len(manifest["generations"]) == 1
             entry = manifest["generations"][0]
-            assert entry["evicted"], "the records the summary replaced are the generation's evicted set"
+            assert entry["evicted"], (
+                "the records the summary replaced are the generation's evicted set"
+            )
             dump = session_archive.read_generation(archive_root(tmp_path), sid, 1)
-            assert len(dump["records"]) == logged + 1, "the staged pre-compaction view (log plus the new question) is committed whole"
-            assert dump["summary"]["upto"] == record["upto"] and dump["summary"]["summary"] == record["summary"]
+            assert len(dump["records"]) == logged + 1, (
+                "the staged pre-compaction view (log plus the new question) is committed whole"
+            )
+            assert (
+                dump["summary"]["upto"] == record["upto"]
+                and dump["summary"]["summary"] == record["summary"]
+            )
             await engine.close_all()
 
     run(go())
@@ -172,14 +199,20 @@ def test_a_failed_publish_aborts_and_keeps_the_old_state(tmp_path, monkeypatch):
             monkeypatch.setattr(ArchiveBinding, "publish", boom)
             controller.send_prompt("next question")
             await finish_turn(controller)
-            assert len(fake.requests) == 1 and is_summary_request(fake.requests[0]), "the summary ran but its commit failed"
+            assert len(fake.requests) == 1 and is_summary_request(fake.requests[0]), (
+                "the summary ran but its commit failed"
+            )
             turn = controller.transcript.turns[-1]
             assert turn.status is TurnStatus.FAILED and "归档" in failed_error(turn)
             assert controller.saved.compaction == {}, "the compaction record was never swapped in"
             sid = controller.saved.origin[ARCHIVE_ORIGIN]
             manifest = manifest_of(tmp_path, sid)
-            assert manifest["latest"] is None and not manifest["generations"], "a failed publish commits no generation"
-            assert not list((archive_root(tmp_path) / sid / "gpt").glob("*/dumps/*.staging")), "the aborted staging was dropped"
+            assert manifest["latest"] is None and not manifest["generations"], (
+                "a failed publish commits no generation"
+            )
+            assert not list((archive_root(tmp_path) / sid / "gpt").glob("*/dumps/*.staging")), (
+                "the aborted staging was dropped"
+            )
             await engine.close_all()
 
     run(go())
@@ -199,7 +232,9 @@ def test_a_broken_archive_blocks_compaction_but_not_the_conversation(tmp_path, m
             monkeypatch.setattr(ArchiveBinding, "sync", boom)
             controller.send_prompt("next question")
             await finish_turn(controller)
-            assert not fake.requests, "a broken archive must stop the summary request, not compact as usual"
+            assert not fake.requests, (
+                "a broken archive must stop the summary request, not compact as usual"
+            )
             assert controller._archive_broken
             turn = controller.transcript.turns[-1]
             assert turn.status is TurnStatus.FAILED and "归档" in failed_error(turn)
@@ -226,7 +261,9 @@ def test_recall_declaration_does_not_follow_archive_availability(tmp_path):
             await finish_turn(controller)
             assert bound.enabled and tools.declarations() == offered
             controller._archive_binding = None
-            assert not bound.enabled and tools.declarations() == offered, "a lost binding doesn't change the contract"
+            assert not bound.enabled and tools.declarations() == offered, (
+                "a lost binding doesn't change the contract"
+            )
             await engine.close_all()
 
     run(go())
@@ -251,7 +288,9 @@ def test_the_acp_handoff_binds_the_real_native_session_and_moves_the_store(tmp_p
             await until(lambda: any(m["source"] == "devin" for m in core.catalog.models))
             cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj")}))["id"]
             main = core._by_cid[cid].controller
-            main.enable_fusion(Policy("devin:swe-2-high", ("chatgpt:gpt-6-luna",), "chatgpt:gpt-6-luna", 0))
+            main.enable_fusion(
+                Policy("devin:swe-2-high", ("chatgpt:gpt-6-luna",), "chatgpt:gpt-6-luna", 0)
+            )
             assert main.send_prompt("run through the bridge")
             await finish_turn(main, timeout=30)
             assert main.saved.turns[-1].status == "done", main.saved.turns[-1].error
@@ -263,8 +302,9 @@ def test_the_acp_handoff_binds_the_real_native_session_and_moves_the_store(tmp_p
             assert main._outputs.root == binding.archive.dir / "output"
             manifest = manifest_of(tmp_path, binding.archive.sid)
             identity = next(item for item in manifest["identities"] if item["backend"] == "fusion")
-            assert identity["connection"] == "devin" and identity["native"] == native, \
+            assert identity["connection"] == "devin" and identity["native"] == native, (
                 "the archive maps the real ACP session id, not a stand-in"
+            )
         finally:
             await core.shutdown()
 
@@ -278,19 +318,27 @@ def fill_marked(controller: Any, turns: int = 8) -> None:
     """A long conversation whose user messages each carry one unique marker (about 430 tokens a message)."""
     for number in range(turns):
         start = len(controller.saved.items)
-        controller.saved.items += [user_message(f"question {number} zebra{number} {WORDS}"),
-                                   assistant(f"answer {number} {WORDS}")]
-        controller.saved.turns.append(SavedTurn(start, 100.0 + number, 101.0 + number, "done", "", controller.model))
+        controller.saved.items += [
+            user_message(f"question {number} zebra{number} {WORDS}"),
+            assistant(f"answer {number} {WORDS}"),
+        ]
+        controller.saved.turns.append(
+            SavedTurn(start, 100.0 + number, 101.0 + number, "done", "", controller.model)
+        )
 
 
 def test_a_compacted_conversation_recalls_the_evicted_original_text(tmp_path):
     """The production vertical slice: a compaction commits a generation, then a scripted ``recall_history``
     reads the evicted original message from it and the tool result rides the next request to the model."""
+
     async def go() -> None:
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             fake.script(
                 say("SUMMARY OF THE EARLIER PART", used=usage(900, 40)),
-                call("recall_history", {"question": "zebra0", "reason": "the archived original zebra0 message"}),
+                call(
+                    "recall_history",
+                    {"question": "zebra0", "reason": "the archived original zebra0 message"},
+                ),
                 say("the answer"),
             )
             engine, controller = await opened(tmp_path, fake)
@@ -311,10 +359,13 @@ def test_a_compacted_conversation_recalls_the_evicted_original_text(tmp_path):
     run(go())
 
 
-def test_a_failed_compaction_save_rolls_back_the_generation_and_keeps_the_view(tmp_path, monkeypatch):
+def test_a_failed_compaction_save_rolls_back_the_generation_and_keeps_the_view(
+    tmp_path, monkeypatch
+):
     """The companion save runs inside ``publish``'s checkpoint: when it fails, the manifest's ``latest`` on
     disk, the staged file and ``saved.compaction`` all stay as before, and a reopened session shows the
     whole uncompacted log. The save's own error message — not an archive wrapper — reaches the turn."""
+
     async def go() -> None:
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             fake.script(say("SUMMARY OF THE EARLIER PART", used=usage(900, 40)), say("unreached"))
@@ -334,24 +385,32 @@ def test_a_failed_compaction_save_rolls_back_the_generation_and_keeps_the_view(t
             controller.send_prompt("next question")
             await finish_turn(controller)
 
-            assert len(fake.requests) == 1 and is_summary_request(fake.requests[0]), \
+            assert len(fake.requests) == 1 and is_summary_request(fake.requests[0]), (
                 "the summary request ran; the commit failed before the next request"
+            )
             turn = controller.transcript.turns[-1]
             assert turn.status is TurnStatus.FAILED
             assert "保存" in failed_error(turn) and "归档提交失败" not in failed_error(turn)
-            assert controller.saved.compaction == before and controller.saved.context_used == used_before
+            assert (
+                controller.saved.compaction == before
+                and controller.saved.context_used == used_before
+            )
             sid = controller.saved.origin[ARCHIVE_ORIGIN]
             manifest = manifest_of(tmp_path, sid)
             assert manifest["latest"] is None and manifest["generations"] == []
             identity = manifest["identities"][0]
             dumps = archive_root(tmp_path) / sid / "gpt" / identity["iid"] / "dumps"
-            assert not list(dumps.glob("*.jsonl.gz")), "no staged or committed snapshot survives the failed save"
+            assert not list(dumps.glob("*.jsonl.gz")), (
+                "no staged or committed snapshot survives the failed save"
+            )
             await engine.close(controller)
 
             reopened = await engine.open_saved(tmp_path / "project", controller.session_id)
             assert reopened.saved.compaction == {}
             view = compact.view_of(reopened.saved.items, reopened.saved.compaction)
-            assert len(view) == len(reopened.saved.items) and not any(compact.is_summary(item) for item in view)
+            assert len(view) == len(reopened.saved.items) and not any(
+                compact.is_summary(item) for item in view
+            )
             await engine.close_all()
 
     run(go())
@@ -373,7 +432,9 @@ def test_the_archive_segment_uses_only_real_native_ids(tmp_path):
             assert binding is not None
 
             controller.requested_model = "devin:swe-2-high"
-            assert controller._archive_segment() is None, "no handshake: the ACP stretch is not archivable yet"
+            assert controller._archive_segment() is None, (
+                "no handshake: the ACP stretch is not archivable yet"
+            )
             controller._archive_sync()
             manifest = manifest_of(tmp_path, binding.archive.sid)
             assert manifest["identities"] == [], "nothing may be written under a stand-in native id"
@@ -384,7 +445,9 @@ def test_the_archive_segment_uses_only_real_native_ids(tmp_path):
             manifest = manifest_of(tmp_path, binding.archive.sid)
             (identity,) = manifest["identities"]
             assert identity["backend"] == "fusion" and identity["connection"] == "devin"
-            assert identity["native"] == "acp-native-1" and identity["native"] != controller.session_id
+            assert (
+                identity["native"] == "acp-native-1" and identity["native"] != controller.session_id
+            )
 
             controller._acp, controller._fusion = None, object()
             controller.requested_model = "gpt-6.1-sol"
@@ -395,17 +458,21 @@ def test_the_archive_segment_uses_only_real_native_ids(tmp_path):
             assert local["backend"] == "fusion" and local["native"] == controller.session_id
 
             controller._fusion = None
-            assert controller._archive_segment() == ("gpt", "gpt:gpt", controller.session_id), \
+            assert controller._archive_segment() == ("gpt", "gpt:gpt", controller.session_id), (
                 "the plain backend must not reuse the driver key already bound to the Fusion backend"
+            )
             await engine.close_all()
 
     run(go())
 
 
-def test_a_reopened_session_whose_archive_cannot_be_restored_refuses_to_compact(tmp_path, monkeypatch):
+def test_a_reopened_session_whose_archive_cannot_be_restored_refuses_to_compact(
+    tmp_path, monkeypatch
+):
     """The marker exists but ``ArchiveBinding.restore`` fails: the session opens anyway with its old view,
     marked broken — ``_compact`` refuses instead of degrading to a legacy, unarchived compaction, the
     archive output store is never adopted, and the declared ``recall_history`` refuses calls."""
+
     async def go() -> None:
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             fake.script(say("the answer"), say("unreached"))
@@ -429,16 +496,21 @@ def test_a_reopened_session_whose_archive_cannot_be_restored_refuses_to_compact(
             reopened.send_prompt("next question")
             await finish_turn(reopened)
 
-            assert len(fake.requests) == 1, "a broken archive refuses compaction; no request is made"
+            assert len(fake.requests) == 1, (
+                "a broken archive refuses compaction; no request is made"
+            )
             turn = reopened.transcript.turns[-1]
             assert turn.status is TurnStatus.FAILED and "归档" in failed_error(turn)
             assert reopened.saved.compaction == {}, "the old view is untouched"
-            assert "recall_history" in declared(reopened), "a failed restore does not remove the declared tool"
+            assert "recall_history" in declared(reopened), (
+                "a failed restore does not remove the declared tool"
+            )
             recall = Call("i1", "c1", "recall_history", "", {"question": "zebra0"})
             outcome = await reopened._tools.run(recall)
             assert outcome.is_error and recall_tool.UNAVAILABLE in outcome.output
-            assert reopened._outputs.root != archive_root(tmp_path) / sid / "output", \
+            assert reopened._outputs.root != archive_root(tmp_path) / sid / "output", (
                 "the archive's store was never adopted"
+            )
             await engine.close_all()
 
     run(go())

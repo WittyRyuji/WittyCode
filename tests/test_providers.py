@@ -74,7 +74,9 @@ def make_store(tmp_path: Path, *, environ=None, registry=None, opener=None) -> P
 
 def put_settings(store: ProviderStore, doc: object) -> None:
     store.models_file.parent.mkdir(parents=True, exist_ok=True)
-    store.models_file.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    store.models_file.write_text(
+        json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
 
 
 def get_settings(store: ProviderStore) -> dict:
@@ -128,7 +130,13 @@ BEDROCK_DRAFT = draft(
     keyMode="none",
     keyHint="",
     bedrock={"method": "aws-credentials", "region": "us-west-2", "profile": "my-prof"},
-    models=[model("anthropic.claude-sonnet-4-5-20250929-v1:0", displayName="Sonnet 4.5 [Bedrock]", images=True)],
+    models=[
+        model(
+            "anthropic.claude-sonnet-4-5-20250929-v1:0",
+            displayName="Sonnet 4.5 [Bedrock]",
+            images=True,
+        )
+    ],
 )
 
 KIND_CASES = [
@@ -140,7 +148,16 @@ KIND_CASES = [
             baseUrl="https://api.anthropic.com",
             keyHint="${ANTHROPIC_API_KEY}",
             bearer=True,
-            models=[model("claude-sonnet-4-5-20250929", displayName="Sonnet", contextWindow=200000, maxOutput=64000, reasoning="medium", images=True)],
+            models=[
+                model(
+                    "claude-sonnet-4-5-20250929",
+                    displayName="Sonnet",
+                    contextWindow=200000,
+                    maxOutput=64000,
+                    reasoning="medium",
+                    images=True,
+                )
+            ],
         ),
         {
             "model": "claude-sonnet-4-5-20250929",
@@ -199,7 +216,11 @@ KIND_CASES = [
             "displayName": "Sonnet 4.5 [Bedrock]",
             "provider": "bedrock-converse",
             "noImageSupport": False,
-            "bedrock": {"authMethod": "aws-credentials", "awsRegion": "us-west-2", "awsProfile": "my-prof"},
+            "bedrock": {
+                "authMethod": "aws-credentials",
+                "awsRegion": "us-west-2",
+                "awsProfile": "my-prof",
+            },
         },
         id="bedrock",
     ),
@@ -227,7 +248,17 @@ def test_saved_view_matches_the_page_shape(tmp_path):
         draft(
             keyMode="env",
             keyHint="${OPENROUTER_API_KEY}",
-            models=[model("m1", displayName="One", contextWindow=250000, maxOutput=16384, reasoning="high", images=True), model("m2")],
+            models=[
+                model(
+                    "m1",
+                    displayName="One",
+                    contextWindow=250000,
+                    maxOutput=16384,
+                    reasoning="high",
+                    images=True,
+                ),
+                model("m2"),
+            ],
             headers=[{"k": "X-A", "v": "1"}],
             extraArgs='{"top_p": 0.9}',
         )
@@ -240,7 +271,14 @@ def test_saved_view_matches_the_page_shape(tmp_path):
         "keyMode": "env",
         "keyHint": "${OPENROUTER_API_KEY}",
         "models": [
-            {"id": "m1", "displayName": "One", "contextWindow": 250000, "maxOutput": 16384, "reasoning": "high", "images": True},
+            {
+                "id": "m1",
+                "displayName": "One",
+                "contextWindow": 250000,
+                "maxOutput": 16384,
+                "reasoning": "high",
+                "images": True,
+            },
             {"id": "m2", "displayName": "m2", "reasoning": "", "images": False},
         ],
         "headers": [{"k": "X-A", "v": "1"}],
@@ -252,15 +290,31 @@ def test_new_entries_follow_the_documented_field_order(tmp_path):
     store = make_store(tmp_path)
     store.save(draft(models=[model("m", contextWindow=1000, maxOutput=500, reasoning="low")]))
     assert list(entries_of(store)[0]) == [
-        "model", "displayName", "baseUrl", "apiKey", "provider", "maxOutputTokens", "maxContextLimit", "reasoningEffort", "noImageSupport",
+        "model",
+        "displayName",
+        "baseUrl",
+        "apiKey",
+        "provider",
+        "maxOutputTokens",
+        "maxContextLimit",
+        "reasoningEffort",
+        "noImageSupport",
     ]
 
 
 @pytest.mark.parametrize(
     ("d", "present", "absent"),
     [
-        (draft(keyMode="env", keyHint="${GROQ_API_KEY}"), {"apiKey": "${GROQ_API_KEY}"}, ("apiKeyHelper", "apiKeyHelperTtlMs")),
-        (draft(keyMode="none", keyHint="ignored"), {}, ("apiKey", "apiKeyHelper", "apiKeyHelperTtlMs", "selectedKeyIndex")),
+        (
+            draft(keyMode="env", keyHint="${GROQ_API_KEY}"),
+            {"apiKey": "${GROQ_API_KEY}"},
+            ("apiKeyHelper", "apiKeyHelperTtlMs"),
+        ),
+        (
+            draft(keyMode="none", keyHint="ignored"),
+            {},
+            ("apiKey", "apiKeyHelper", "apiKeyHelperTtlMs", "selectedKeyIndex"),
+        ),
     ],
 )
 def test_key_modes_write_only_references(tmp_path, d, present, absent):
@@ -280,7 +334,13 @@ def test_models_select_distinct_environment_keys_without_changing_model_ids(tmp_
     store = make_store(tmp_path, opener=opener, environ={"DEMO_A": "first", "DEMO_B": "second"})
     old = store.save(draft(keyHint="${DEMO_A}", models=[model("a"), model("b")]))
     ids = [spec.id for spec in store.api_models()]
-    saved = store.save({**old, "keyHint": "${DEMO_A}, ${DEMO_B}", "models": [old["models"][0], {**old["models"][1], "selectedKeyIndex": 1}]})
+    saved = store.save(
+        {
+            **old,
+            "keyHint": "${DEMO_A}, ${DEMO_B}",
+            "models": [old["models"][0], {**old["models"][1], "selectedKeyIndex": 1}],
+        }
+    )
     assert saved["availableKeys"] == [{"name": "DEMO_A"}, {"name": "DEMO_B"}]
     assert saved["keyHint"] == "${DEMO_A},${DEMO_B}"
     assert [spec.id for spec in store.api_models()] == ids
@@ -302,7 +362,10 @@ def test_legacy_key_helper_is_never_run_and_is_removed_on_save(tmp_path, monkeyp
     store = make_store(tmp_path, opener=opener)
     saved = store.save(draft(keyMode="none"))
     (row,) = entries_of(store)
-    put_settings(store, {"customModels": [{**row, "apiKeyHelper": "unused-helper", "apiKeyHelperTtlMs": 1000}]})
+    put_settings(
+        store,
+        {"customModels": [{**row, "apiKeyHelper": "unused-helper", "apiKeyHelperTtlMs": 1000}]},
+    )
     assert store.list() == [saved]
     assert store.api_key(store.api_models()[0]) is None
     assert run(store.test(saved))["ok"] and "authorization" not in opener.headers
@@ -314,7 +377,15 @@ def test_legacy_key_helper_is_never_run_and_is_removed_on_save(tmp_path, monkeyp
 
 def test_reasoning_and_images_rows(tmp_path):
     store = make_store(tmp_path)
-    store.save(draft(kind="openai", models=[model("a", reasoning="high", images=True), model("b", reasoning="", images=False)]))
+    store.save(
+        draft(
+            kind="openai",
+            models=[
+                model("a", reasoning="high", images=True),
+                model("b", reasoning="", images=False),
+            ],
+        )
+    )
     first, second = entries_of(store)
     assert first["reasoningEffort"] == "high" and first["noImageSupport"] is False
     assert "reasoningEffort" not in second and second["noImageSupport"] is True
@@ -322,7 +393,9 @@ def test_reasoning_and_images_rows(tmp_path):
 
 def test_missing_flags_read_with_droids_defaults(tmp_path):
     store = make_store(tmp_path)
-    put_settings(store, {"customModels": [entry("https://a/v1", "g"), entry("https://b/v1", "o", "openai")]})
+    put_settings(
+        store, {"customModels": [entry("https://a/v1", "g"), entry("https://b/v1", "o", "openai")]}
+    )
     generic, openai = store.list()
     assert generic["models"][0]["images"] is False
     assert openai["models"][0]["images"] is True
@@ -343,7 +416,11 @@ def test_bedrock_keeps_a_non_converse_provider_and_unmanaged_aws_fields(tmp_path
         "model": "anthropic.claude-sonnet-4-5-20250929-v1:0",
         "displayName": "Sonnet [Bedrock]",
         "provider": "anthropic",
-        "bedrock": {"awsRegion": "eu-west-1", "bedrockBaseUrl": "https://vpce.example", "requestMetadata": {"team": "core"}},
+        "bedrock": {
+            "awsRegion": "eu-west-1",
+            "bedrockBaseUrl": "https://vpce.example",
+            "requestMetadata": {"team": "core"},
+        },
     }
     put_settings(store, {"customModels": [original]})
     (view,) = store.list()
@@ -357,7 +434,10 @@ def test_bedrock_keeps_a_non_converse_provider_and_unmanaged_aws_fields(tmp_path
 
 def test_bedrock_credentials_command_needs_an_export_command(tmp_path):
     store = make_store(tmp_path)
-    bad = {**BEDROCK_DRAFT, "bedrock": {"method": "credentials-command", "region": "us-west-2", "profile": ""}}
+    bad = {
+        **BEDROCK_DRAFT,
+        "bedrock": {"method": "credentials-command", "region": "us-west-2", "profile": ""},
+    }
     with pytest.raises(ProviderError, match="awsCredentialExport"):
         store.save(bad)
     assert not store.models_file.exists()
@@ -442,9 +522,14 @@ def test_switching_away_from_inline_removes_the_plaintext(tmp_path, mode, hint, 
         pytest.param({"keyMode": "env", "keyHint": SECRET}, id="env-with-a-key"),
         pytest.param({"keyMode": "env", "keyHint": "OPENAI_API_KEY"}, id="env-without-braces"),
         pytest.param({"keyMode": "env", "keyHint": "${A B}"}, id="env-bad-name"),
-        pytest.param({"headers": [{"k": "Authorization", "v": f"Bearer {SECRET}"}]}, id="authorization-header"),
+        pytest.param(
+            {"headers": [{"k": "Authorization", "v": f"Bearer {SECRET}"}]},
+            id="authorization-header",
+        ),
         pytest.param({"headers": [{"k": "x-api-key", "v": SECRET}]}, id="api-key-header"),
-        pytest.param({"baseUrl": f"https://user:{SECRET}@api.openai.com/v1"}, id="credentials-in-url"),
+        pytest.param(
+            {"baseUrl": f"https://user:{SECRET}@api.openai.com/v1"}, id="credentials-in-url"
+        ),
     ],
 )
 def test_a_draft_cannot_carry_a_plaintext_key(tmp_path, change):
@@ -469,7 +554,19 @@ def test_secret_looking_headers_are_masked_and_kept(tmp_path):
     store = make_store(tmp_path)
     put_settings(
         store,
-        {"customModels": [entry("https://gw/v1", "m", extraHeaders={"Authorization": f"Bearer {SECRET}", "X-Team": "core", "X-Api-Key": "${GW_KEY}"})]},
+        {
+            "customModels": [
+                entry(
+                    "https://gw/v1",
+                    "m",
+                    extraHeaders={
+                        "Authorization": f"Bearer {SECRET}",
+                        "X-Team": "core",
+                        "X-Api-Key": "${GW_KEY}",
+                    },
+                )
+            ]
+        },
     )
     listing = store.list()
     (view,) = listing
@@ -519,7 +616,9 @@ def test_everything_else_in_the_file_is_kept(tmp_path):
     store.save(draft())
 
     on_disk = get_settings(store)
-    assert {k: v for k, v in on_disk.items() if k != "customModels"} == {k: v for k, v in original.items() if k != "customModels"}
+    assert {k: v for k, v in on_disk.items() if k != "customModels"} == {
+        k: v for k, v in original.items() if k != "customModels"
+    }
     assert on_disk["customModels"][: 1 + len(junk)] == [foreign, *junk]
     assert on_disk["customModels"][-1]["model"] == "openai/gpt-oss-120b"
     text = store.models_file.read_text(encoding="utf-8")
@@ -544,9 +643,22 @@ def test_a_provider_update_keeps_what_the_editor_does_not_own(tmp_path):
     )
     put_settings(store, {"customModels": [original]})
     (view,) = store.list()
-    store.save({**view, "models": [{**view["models"][0], "displayName": "Renamed", "contextWindow": 99000}]})
+    store.save(
+        {
+            **view,
+            "models": [{**view["models"][0], "displayName": "Renamed", "contextWindow": 99000}],
+        }
+    )
     written = entries_of(store)[0]
-    for name in ("id", "index", "enableThinking", "thinkingMaxTokens", "baseModelId", "useInRouter", "future"):
+    for name in (
+        "id",
+        "index",
+        "enableThinking",
+        "thinkingMaxTokens",
+        "baseModelId",
+        "useInRouter",
+        "future",
+    ):
         assert written[name] == original[name]
     assert written["displayName"] == "Renamed" and written["maxContextLimit"] == 99000
 
@@ -563,7 +675,10 @@ def test_the_first_write_makes_one_backup_and_never_replaces_it(tmp_path):
     store.save(draft(id="p2", name="Two", baseUrl="https://two.example/v1"))
     store.remove("p1")
     assert backup.read_bytes() == first_bytes
-    assert sorted(p.name for p in store.models_file.parent.iterdir()) == ["settings.json", "settings.json.wittycode-backup"]
+    assert sorted(p.name for p in store.models_file.parent.iterdir()) == [
+        "settings.json",
+        "settings.json.wittycode-backup",
+    ]
 
 
 def test_no_backup_when_the_file_did_not_exist(tmp_path):
@@ -592,7 +707,13 @@ def test_an_empty_file_counts_as_no_settings(tmp_path):
 
 @pytest.mark.parametrize(
     "content",
-    ['{"customModels": [ // comment\n]}', '{"customModels": [}', "[1, 2]", '"text"', "\ufffd\ufffd{"],
+    [
+        '{"customModels": [ // comment\n]}',
+        '{"customModels": [}',
+        "[1, 2]",
+        '"text"',
+        "\ufffd\ufffd{",
+    ],
     ids=["comment", "broken", "array-root", "string-root", "garbage"],
 )
 def test_an_unreadable_file_is_refused_and_not_touched(tmp_path, content):
@@ -649,9 +770,17 @@ def test_entries_are_grouped_by_kind_and_address(tmp_path):
                 entry("https://API.example.com/v1/", "m2", "openai"),
                 entry("https://api.example.com/v1", "m3"),
                 entry("http://localhost:11434/v1", "q"),
-                {"model": "br", "provider": "bedrock-converse", "bedrock": {"awsRegion": "us-west-2"}},
+                {
+                    "model": "br",
+                    "provider": "bedrock-converse",
+                    "bedrock": {"awsRegion": "us-west-2"},
+                },
                 {"model": "br2", "provider": "anthropic", "bedrock": {"awsRegion": "us-west-2"}},
-                {"model": "br3", "provider": "bedrock-converse", "bedrock": {"awsRegion": "eu-west-1"}},
+                {
+                    "model": "br3",
+                    "provider": "bedrock-converse",
+                    "bedrock": {"awsRegion": "eu-west-1"},
+                },
             ]
         },
     )
@@ -663,33 +792,69 @@ def test_entries_are_grouped_by_kind_and_address(tmp_path):
         ("bedrock-converse", ["br", "br2"]),
         ("bedrock-converse", ["br3"]),
     ]
-    assert [v["name"] for v in views] == ["api.example.com", "api.example.com", "localhost:11434", "AWS Bedrock \u00b7 us-west-2", "AWS Bedrock \u00b7 eu-west-1"]
+    assert [v["name"] for v in views] == [
+        "api.example.com",
+        "api.example.com",
+        "localhost:11434",
+        "AWS Bedrock \u00b7 us-west-2",
+        "AWS Bedrock \u00b7 eu-west-1",
+    ]
     assert len({v["id"] for v in views}) == 5
     assert all(v["id"].startswith("auto-") for v in views)
 
 
 def test_auto_provider_ids_are_stable(tmp_path):
     first = make_store(tmp_path)
-    put_settings(first, {"customModels": [entry("https://a.example/v1", "x"), entry("https://b.example/v1", "y")]})
+    put_settings(
+        first,
+        {"customModels": [entry("https://a.example/v1", "x"), entry("https://b.example/v1", "y")]},
+    )
     ids = {v["name"]: v["id"] for v in first.list()}
 
     reordered = make_store(tmp_path / "other")
-    put_settings(reordered, {"customModels": [entry("https://b.example/v1", "y"), entry("https://a.example/v1", "x"), entry("https://c.example/v1", "z")]})
+    put_settings(
+        reordered,
+        {
+            "customModels": [
+                entry("https://b.example/v1", "y"),
+                entry("https://a.example/v1", "x"),
+                entry("https://c.example/v1", "z"),
+            ]
+        },
+    )
     again = {v["name"]: v["id"] for v in reordered.list()}
     assert again["a.example"] == ids["a.example"] and again["b.example"] == ids["b.example"]
 
 
 def test_the_sidecar_remembers_names_and_ids(tmp_path):
     store = make_store(tmp_path)
-    put_settings(store, {"customModels": [entry("https://a.example/v1", "x", "openai"), entry("https://b.example/v1", "y")]})
+    put_settings(
+        store,
+        {
+            "customModels": [
+                entry("https://a.example/v1", "x", "openai"),
+                entry("https://b.example/v1", "y"),
+            ]
+        },
+    )
     store.sidecar.parent.mkdir(parents=True)
     store.sidecar.write_text(
         json.dumps(
             {
                 "version": 1,
                 "providers": [
-                    {"id": "p-mine", "name": "Mine", "kind": "openai", "baseUrl": "https://a.example/v1/"},
-                    {"id": "p-gone", "name": "Gone", "kind": "openai", "baseUrl": "https://gone.example/v1"},
+                    {
+                        "id": "p-mine",
+                        "name": "Mine",
+                        "kind": "openai",
+                        "baseUrl": "https://a.example/v1/",
+                    },
+                    {
+                        "id": "p-gone",
+                        "name": "Gone",
+                        "kind": "openai",
+                        "baseUrl": "https://gone.example/v1",
+                    },
                     {"id": 5, "name": "bad record"},
                 ],
             }
@@ -704,7 +869,12 @@ def test_the_sidecar_remembers_names_and_ids(tmp_path):
     records = json.loads(store.sidecar.read_text(encoding="utf-8"))
     assert records["version"] == 1
     assert [r["id"] for r in records["providers"]] == ["p-mine", auto["id"]]
-    assert records["providers"][1] == {"id": auto["id"], "name": "Bee", "kind": "generic-chat-completion-api", "baseUrl": "https://b.example/v1"}
+    assert records["providers"][1] == {
+        "id": auto["id"],
+        "name": "Bee",
+        "kind": "generic-chat-completion-api",
+        "baseUrl": "https://b.example/v1",
+    }
     assert [v["name"] for v in store.list()] == ["Mine", "Bee"]
 
 
@@ -748,7 +918,17 @@ def test_saving_replaces_a_providers_entries_in_place(tmp_path):
 def test_models_with_new_ids_take_the_place_of_the_old_ones(tmp_path):
     store = make_store(tmp_path)
     foreign = entry("https://other.example/v1", "f", "openai")
-    put_settings(store, {"customModels": [entry("https://a.example/v1", "old1"), foreign, entry("https://a.example/v1", "old2"), entry("https://z.example/v1", "z")]})
+    put_settings(
+        store,
+        {
+            "customModels": [
+                entry("https://a.example/v1", "old1"),
+                foreign,
+                entry("https://a.example/v1", "old2"),
+                entry("https://z.example/v1", "z"),
+            ]
+        },
+    )
     (a, _, _) = store.list()
     store.save({**a, "keyMode": "none", "models": [model("new1"), model("new2")]})
     assert [e["model"] for e in entries_of(store)] == ["f", "new1", "new2", "z"]
@@ -757,7 +937,10 @@ def test_models_with_new_ids_take_the_place_of_the_old_ones(tmp_path):
 def test_a_byte_order_mark_is_tolerated(tmp_path):
     store = make_store(tmp_path)
     store.models_file.parent.mkdir(parents=True)
-    store.models_file.write_bytes(b"\xef\xbb\xbf" + json.dumps({"keep": 1, "customModels": [entry("https://a.example/v1", "m")]}).encode())
+    store.models_file.write_bytes(
+        b"\xef\xbb\xbf"
+        + json.dumps({"keep": 1, "customModels": [entry("https://a.example/v1", "m")]}).encode()
+    )
     assert [m["id"] for m in store.list()[0]["models"]] == ["m"]
     store.save(draft())
     assert get_settings(store)["keep"] == 1
@@ -809,7 +992,9 @@ def test_removing_a_provider(tmp_path):
     store.remove("p1")
     assert [e["model"] for e in entries_of(store)] == ["x", "t"]
     assert get_settings(store)["keep"] is True
-    assert [r["id"] for r in json.loads(store.sidecar.read_text(encoding="utf-8"))["providers"]] == ["p2"]
+    assert [
+        r["id"] for r in json.loads(store.sidecar.read_text(encoding="utf-8"))["providers"]
+    ] == ["p2"]
     store.remove("p2")
     assert entries_of(store) == [foreign]
 
@@ -864,7 +1049,13 @@ def test_validation_errors_are_chinese_and_write_nothing(tmp_path, change, fragm
 
 def test_what_the_editor_allows_is_accepted(tmp_path):
     store = make_store(tmp_path)
-    store.save(draft(models=[model("a"), model(""), model("b", contextWindow=250000.0, maxOutput="")], headers=[{"k": "", "v": ""}], extraArgs="  "))
+    store.save(
+        draft(
+            models=[model("a"), model(""), model("b", contextWindow=250000.0, maxOutput="")],
+            headers=[{"k": "", "v": ""}],
+            extraArgs="  ",
+        )
+    )
     assert [e["model"] for e in entries_of(store)] == ["a", "b"]
     assert entries_of(store)[1]["maxContextLimit"] == 250000
     assert "extraArgs" not in entries_of(store)[0]
@@ -916,7 +1107,10 @@ def test_distinct_names_all_end_in_zero_and_deleting_one_moves_no_other(tmp_path
         },
     )
     a, b = store.list()
-    assert store.custom_model_ids(a["id"]) == [("custom:Alpha-One-0", "m1"), ("custom:Beta-0", "m2")]
+    assert store.custom_model_ids(a["id"]) == [
+        ("custom:Alpha-One-0", "m1"),
+        ("custom:Beta-0", "m2"),
+    ]
     assert store.custom_model_ids(b["id"]) == [("custom:Gamma-0", "m3")]
 
     store.save({**a, "keyMode": "none", "models": [a["models"][1]]})
@@ -931,7 +1125,13 @@ def test_equal_names_count_up_across_providers_and_skip_entries_droid_ignores(tm
         {
             "customModels": [
                 entry("https://a/v1", "m1", displayName="Same Name"),
-                entry("https://a/v1", "ignored", "openai", displayName="Same Name", apiKey="YOUR_API_KEY"),
+                entry(
+                    "https://a/v1",
+                    "ignored",
+                    "openai",
+                    displayName="Same Name",
+                    apiKey="YOUR_API_KEY",
+                ),
                 entry("https://b/v1", "m2", displayName="Same  Name"),
                 "junk",
                 entry("https://a/v1", "m3"),
@@ -946,7 +1146,15 @@ def test_equal_names_count_up_across_providers_and_skip_entries_droid_ignores(tm
 
 def test_an_explicit_id_in_the_file_wins(tmp_path):
     store = make_store(tmp_path)
-    put_settings(store, {"customModels": [entry("https://a/v1", "m1", id="custom:Chosen-7"), entry("https://a/v1", "m2")]})
+    put_settings(
+        store,
+        {
+            "customModels": [
+                entry("https://a/v1", "m1", id="custom:Chosen-7"),
+                entry("https://a/v1", "m2"),
+            ]
+        },
+    )
     (view,) = store.list()
     assert store.custom_model_ids(view["id"]) == [("custom:Chosen-7", "m1"), ("custom:m2-0", "m2")]
     assert store.provider_of("custom:Chosen-7") == view["id"]
@@ -997,8 +1205,13 @@ def test_window_of_reads_the_context_window_the_user_gave_a_model_by_any_id_droi
     assert store.window_of("custom:Gamma-0") == 128000
     assert store.window_of("custom:Beta-0") is None, "no limit given"
     assert store.window_of("custom:Beta-1") is None, "a limit that is not a positive number is none"
-    assert store.window_of("claude-sonnet-4-5-20250929") is None and store.window_of("custom:Nothing-0") is None
-    assert store.window_of("something-else", "Alpha") == 64000, "a display name that points at exactly one entry"
+    assert (
+        store.window_of("claude-sonnet-4-5-20250929") is None
+        and store.window_of("custom:Nothing-0") is None
+    )
+    assert store.window_of("something-else", "Alpha") == 64000, (
+        "a display name that points at exactly one entry"
+    )
 
 
 def test_window_of_is_none_when_the_file_cannot_be_read(tmp_path):
@@ -1051,7 +1264,12 @@ def test_a_broken_registry_reads_as_unset():
     def boom():
         raise OSError("no registry")
 
-    store = ProviderStore(models_file=Path("unused.json"), sidecar=Path("unused-sidecar.json"), environ={}, registry_env=boom)
+    store = ProviderStore(
+        models_file=Path("unused.json"),
+        sidecar=Path("unused-sidecar.json"),
+        environ={},
+        registry_env=boom,
+    )
     assert store.env_status(["X"]) == {"X": "unset"}
 
 
@@ -1061,25 +1279,40 @@ def test_the_real_registry_reader_returns_a_mapping_of_text():
     assert all(isinstance(k, str) and isinstance(v, str) for k, v in values.items())
 
 
-def test_the_models_file_sits_next_to_the_settings_and_its_location_can_be_overridden(tmp_path, monkeypatch):
+def test_the_models_file_sits_next_to_the_settings_and_its_location_can_be_overridden(
+    tmp_path, monkeypatch
+):
     target = tmp_path / "elsewhere" / "models.json"
-    store = ProviderStore(sidecar=tmp_path / "providers.json", environ={MODELS_FILE_ENV: str(target)})
+    store = ProviderStore(
+        sidecar=tmp_path / "providers.json", environ={MODELS_FILE_ENV: str(target)}
+    )
     assert store.models_file == target
     monkeypatch.setenv("WITTYCODE_SETTINGS", str(tmp_path / "wc" / "settings.json"))
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
-    default = ProviderStore(sidecar=tmp_path / "providers.json", environ={}, profile_root=tmp_path / "wc")
+    default = ProviderStore(
+        sidecar=tmp_path / "providers.json", environ={}, profile_root=tmp_path / "wc"
+    )
     assert default.models_file == tmp_path / "wc" / "models.json"
-    assert not default.models_file.exists(), "nothing to copy from an older install: no file is made"
+    assert not default.models_file.exists(), (
+        "nothing to copy from an older install: no file is made"
+    )
 
 
 def test_another_programs_settings_are_never_read(tmp_path, monkeypatch):
     legacy = tmp_path / "home" / ".factory" / "settings.json"
     legacy.parent.mkdir(parents=True)
-    legacy.write_text(json.dumps({"customModels": [{"model": "m", "baseUrl": "https://example.com/v1"}]}), encoding="utf-8")
+    legacy.write_text(
+        json.dumps({"customModels": [{"model": "m", "baseUrl": "https://example.com/v1"}]}),
+        encoding="utf-8",
+    )
     monkeypatch.setenv("WITTYCODE_SETTINGS", str(tmp_path / "wc" / "settings.json"))
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
-    store = ProviderStore(sidecar=tmp_path / "providers.json", environ={}, profile_root=tmp_path / "wc")
-    assert store.list() == [] and not store.models_file.exists(), "WittyCode's own file only: nothing is copied from elsewhere"
+    store = ProviderStore(
+        sidecar=tmp_path / "providers.json", environ={}, profile_root=tmp_path / "wc"
+    )
+    assert store.list() == [] and not store.models_file.exists(), (
+        "WittyCode's own file only: nothing is copied from elsewhere"
+    )
 
 
 def test_default_sidecar_sits_next_to_the_app_settings(tmp_path, monkeypatch):
@@ -1097,13 +1330,20 @@ def conn(**over) -> dict:
 
 def test_a_successful_test_lists_the_models():
     opener = Opener({"data": [{"id": "gpt-a"}, {"id": "gpt-b"}, {"id": "gpt-a"}, {"object": "x"}]})
-    store = ProviderStore(models_file=Path("u.json"), sidecar=Path("u2.json"), environ={"OPENROUTER_API_KEY": SECRET}, opener=opener)
+    store = ProviderStore(
+        models_file=Path("u.json"),
+        sidecar=Path("u2.json"),
+        environ={"OPENROUTER_API_KEY": SECRET},
+        opener=opener,
+    )
     result = run(store.test(conn(headers=[{"k": "X-Team", "v": "core"}])))
     assert result["ok"] is True and result["models"] == ["gpt-a", "gpt-b"]
     assert isinstance(result["ms"], int)
     assert result["text"] == f"连接成功 · {result['ms']} ms · 2 个模型"
     request = opener.requests[0]
-    assert request.full_url == "https://openrouter.ai/api/v1/models" and request.get_method() == "GET"
+    assert (
+        request.full_url == "https://openrouter.ai/api/v1/models" and request.get_method() == "GET"
+    )
     assert opener.headers["authorization"] == f"Bearer {SECRET}"
     assert opener.headers["x-team"] == "core"
     assert opener.timeouts == [10.0]
@@ -1111,7 +1351,12 @@ def test_a_successful_test_lists_the_models():
 
 
 def test_a_server_without_a_model_list_still_connects():
-    store = ProviderStore(models_file=Path("u.json"), sidecar=Path("u2.json"), environ={"OPENROUTER_API_KEY": "k"}, opener=Opener(b"<html>hello</html>"))
+    store = ProviderStore(
+        models_file=Path("u.json"),
+        sidecar=Path("u2.json"),
+        environ={"OPENROUTER_API_KEY": "k"},
+        opener=Opener(b"<html>hello</html>"),
+    )
     result = run(store.test(conn()))
     assert result["ok"] is True and result["models"] is None
     assert result["text"] == f"连接成功 · {result['ms']} ms"
@@ -1120,20 +1365,40 @@ def test_a_server_without_a_model_list_still_connects():
 def test_other_list_shapes(tmp_path):
     for body, expected in [
         ([{"id": "a"}, {"id": "b"}], ["a", "b"]),
-        ({"models": [{"name": "models/gemini-2.5-pro"}, {"name": "models/g2"}]}, ["gemini-2.5-pro", "g2"]),
+        (
+            {"models": [{"name": "models/gemini-2.5-pro"}, {"name": "models/g2"}]},
+            ["gemini-2.5-pro", "g2"],
+        ),
         ({"data": []}, []),
     ]:
-        store = ProviderStore(models_file=Path("u.json"), sidecar=Path("u2.json"), environ={"OPENROUTER_API_KEY": "k"}, opener=Opener(body))
+        store = ProviderStore(
+            models_file=Path("u.json"),
+            sidecar=Path("u2.json"),
+            environ={"OPENROUTER_API_KEY": "k"},
+            opener=Opener(body),
+        )
         assert run(store.list_models(conn())) == expected
 
 
 def anthropic_draft(**over) -> dict:
-    return conn(**{"kind": "anthropic", "baseUrl": "https://api.anthropic.com", "keyHint": "${ANTHROPIC_API_KEY}", **over})
+    return conn(
+        **{
+            "kind": "anthropic",
+            "baseUrl": "https://api.anthropic.com",
+            "keyHint": "${ANTHROPIC_API_KEY}",
+            **over,
+        }
+    )
 
 
 def test_anthropic_requests():
     opener = Opener({"data": [{"id": "claude-x"}]})
-    store = ProviderStore(models_file=Path("u.json"), sidecar=Path("u2.json"), environ={"ANTHROPIC_API_KEY": SECRET}, opener=opener)
+    store = ProviderStore(
+        models_file=Path("u.json"),
+        sidecar=Path("u2.json"),
+        environ={"ANTHROPIC_API_KEY": SECRET},
+        opener=opener,
+    )
     assert run(store.test(anthropic_draft()))["models"] == ["claude-x"]
     assert opener.requests[-1].full_url == "https://api.anthropic.com/v1/models"
     assert opener.headers["x-api-key"] == SECRET and "authorization" not in opener.headers
@@ -1143,13 +1408,17 @@ def test_anthropic_requests():
     assert opener.requests[-1].full_url == "https://gw.example/anthropic/v1/models"
 
     run(store.test(anthropic_draft(bearer=True)))
-    assert opener.headers["authorization"] == f"Bearer {SECRET}" and "x-api-key" not in opener.headers
+    assert (
+        opener.headers["authorization"] == f"Bearer {SECRET}" and "x-api-key" not in opener.headers
+    )
     assert opener.headers["anthropic-version"] == "2023-06-01"
 
 
 def test_a_keyless_provider_sends_no_credentials():
     opener = Opener({"data": []})
-    store = ProviderStore(models_file=Path("u.json"), sidecar=Path("u2.json"), environ={}, opener=opener)
+    store = ProviderStore(
+        models_file=Path("u.json"), sidecar=Path("u2.json"), environ={}, opener=opener
+    )
     result = run(store.test(conn(baseUrl="http://localhost:11434/v1", keyMode="none", keyHint="")))
     assert result["ok"] is True
     assert "authorization" not in opener.headers and "x-api-key" not in opener.headers
@@ -1160,69 +1429,135 @@ def test_a_keyless_provider_sends_no_credentials():
     ("error", "text"),
     [
         (urllib.error.HTTPError("u", 401, "Unauthorized", {}, None), "401：密钥无效"),
-        (urllib.error.HTTPError("u", 403, "Forbidden", {}, None), "403：没有权限，密钥无效或没有开通这个接口"),
-        (urllib.error.HTTPError("u", 404, "Not Found", {}, None), "404：没有找到 /models 接口，Base URL 可能不对"),
+        (
+            urllib.error.HTTPError("u", 403, "Forbidden", {}, None),
+            "403：没有权限，密钥无效或没有开通这个接口",
+        ),
+        (
+            urllib.error.HTTPError("u", 404, "Not Found", {}, None),
+            "404：没有找到 /models 接口，Base URL 可能不对",
+        ),
         (urllib.error.HTTPError("u", 429, "Too Many", {}, None), "429：请求太频繁，或者额度用完了"),
         (urllib.error.HTTPError("u", 503, "Unavailable", {}, None), "503：服务端出错了"),
         (urllib.error.HTTPError("u", 418, "I'm a teapot", {}, None), "418：I'm a teapot"),
-        (urllib.error.URLError(ConnectionRefusedError(10061, "refused")), "连不上 localhost:11434：服务没有运行？"),
-        (urllib.error.URLError(OSError("network is unreachable")), "连不上 localhost:11434：网络错误（OSError）"),
+        (
+            urllib.error.URLError(ConnectionRefusedError(10061, "refused")),
+            "连不上 localhost:11434：服务没有运行？",
+        ),
+        (
+            urllib.error.URLError(OSError("network is unreachable")),
+            "连不上 localhost:11434：网络错误（OSError）",
+        ),
         (TimeoutError(), "连不上 localhost:11434：10 秒内没有响应"),
-        (urllib.error.URLError(TimeoutError("timed out")), "连不上 localhost:11434：10 秒内没有响应"),
-        (urllib.error.URLError(socket.gaierror(11001, "no such host")), "连不上 localhost:11434：找不到这个域名"),
-        (urllib.error.URLError(__import__("ssl").SSLCertVerificationError("bad cert")), "localhost:11434 的 HTTPS 证书没有通过验证"),
+        (
+            urllib.error.URLError(TimeoutError("timed out")),
+            "连不上 localhost:11434：10 秒内没有响应",
+        ),
+        (
+            urllib.error.URLError(socket.gaierror(11001, "no such host")),
+            "连不上 localhost:11434：找不到这个域名",
+        ),
+        (
+            urllib.error.URLError(__import__("ssl").SSLCertVerificationError("bad cert")),
+            "localhost:11434 的 HTTPS 证书没有通过验证",
+        ),
         (ConnectionResetError("reset"), "连不上 localhost:11434：网络错误（ConnectionResetError）"),
     ],
 )
 def test_failures_are_one_line_chinese_reasons(error, text):
-    store = ProviderStore(models_file=Path("u.json"), sidecar=Path("u2.json"), environ={}, opener=Opener(error=error))
+    store = ProviderStore(
+        models_file=Path("u.json"), sidecar=Path("u2.json"), environ={}, opener=Opener(error=error)
+    )
     result = run(store.test(conn(baseUrl="http://localhost:11434/v1", keyMode="none", keyHint="")))
     assert result == {"ok": False, "text": text, "ms": None, "models": None}
-    assert run(store.list_models(conn(baseUrl="http://localhost:11434/v1", keyMode="none", keyHint=""))) == []
+    assert (
+        run(
+            store.list_models(conn(baseUrl="http://localhost:11434/v1", keyMode="none", keyHint=""))
+        )
+        == []
+    )
 
 
 def test_an_unexpected_error_is_reported_without_its_message():
-    store = ProviderStore(models_file=Path("u.json"), sidecar=Path("u2.json"), environ={"OPENROUTER_API_KEY": SECRET}, opener=Opener(error=RuntimeError(f"boom {SECRET}")))
+    store = ProviderStore(
+        models_file=Path("u.json"),
+        sidecar=Path("u2.json"),
+        environ={"OPENROUTER_API_KEY": SECRET},
+        opener=Opener(error=RuntimeError(f"boom {SECRET}")),
+    )
     result = run(store.test(conn()))
-    assert result["ok"] is False and "RuntimeError" in result["text"] and SECRET not in json.dumps(result)
+    assert (
+        result["ok"] is False
+        and "RuntimeError" in result["text"]
+        and SECRET not in json.dumps(result)
+    )
 
 
 def test_garbage_drafts_never_raise():
-    store = ProviderStore(models_file=Path("u.json"), sidecar=Path("u2.json"), environ={}, opener=Opener({"data": []}))
+    store = ProviderStore(
+        models_file=Path("u.json"), sidecar=Path("u2.json"), environ={}, opener=Opener({"data": []})
+    )
     assert run(store.test("nope"))["ok"] is False
     assert run(store.test({}))["ok"] is False
     assert run(store.list_models({"kind": 5})) == []
-    assert run(store.test(conn(baseUrl="ftp://x")))["text"] == "Base URL 要以 http:// 或 https:// 开头"
+    assert (
+        run(store.test(conn(baseUrl="ftp://x")))["text"] == "Base URL 要以 http:// 或 https:// 开头"
+    )
 
 
 def test_bedrock_cannot_be_tested_here(tmp_path):
     opener = Opener({"data": []})
     store = make_store(tmp_path, opener=opener)
     result = run(store.test(BEDROCK_DRAFT))
-    assert result["ok"] is False and result["text"] == BEDROCK_TEST_NOTE == "Bedrock 暂不支持在这里测试连接，保存后在会话里试一下。"
+    assert (
+        result["ok"] is False
+        and result["text"]
+        == BEDROCK_TEST_NOTE
+        == "Bedrock 暂不支持在这里测试连接，保存后在会话里试一下。"
+    )
     assert run(store.list_models(BEDROCK_DRAFT)) == []
     assert opener.requests == []
 
 
 def test_an_unset_variable_stops_the_test_before_any_request():
     opener = Opener({"data": []})
-    store = ProviderStore(models_file=Path("u.json"), sidecar=Path("u2.json"), environ={}, registry_env=lambda: {}, opener=opener)
+    store = ProviderStore(
+        models_file=Path("u.json"),
+        sidecar=Path("u2.json"),
+        environ={},
+        registry_env=lambda: {},
+        opener=opener,
+    )
     result = run(store.test(conn()))
-    assert result["text"] == "环境变量 OPENROUTER_API_KEY 没有设置，请求没有带密钥" and result["ok"] is False
+    assert (
+        result["text"] == "环境变量 OPENROUTER_API_KEY 没有设置，请求没有带密钥"
+        and result["ok"] is False
+    )
     assert opener.requests == []
 
 
 def test_a_variable_set_after_the_app_started_asks_for_a_restart():
     opener = Opener({"data": []})
-    store = ProviderStore(models_file=Path("u.json"), sidecar=Path("u2.json"), environ={}, registry_env=lambda: {"OPENROUTER_API_KEY": SECRET}, opener=opener)
+    store = ProviderStore(
+        models_file=Path("u.json"),
+        sidecar=Path("u2.json"),
+        environ={},
+        registry_env=lambda: {"OPENROUTER_API_KEY": SECRET},
+        opener=opener,
+    )
     result = run(store.test(conn()))
-    assert result["text"] == "环境变量 OPENROUTER_API_KEY 是在 WittyCode 启动之后设置的：重启 WittyCode 再试"
+    assert (
+        result["text"]
+        == "环境变量 OPENROUTER_API_KEY 是在 WittyCode 启动之后设置的：重启 WittyCode 再试"
+    )
     assert opener.requests == [] and SECRET not in json.dumps(result)
 
 
 def test_header_variables_are_expanded_or_reported():
     opener = Opener({"data": []})
-    store = ProviderStore(models_file=Path("u.json"), sidecar=Path("u2.json"), environ={"TEAM": "core"}, opener=opener)
+    store = ProviderStore(
+        models_file=Path("u.json"), sidecar=Path("u2.json"), environ={"TEAM": "core"}, opener=opener
+    )
     d = conn(keyMode="none", keyHint="", headers=[{"k": "X-Team", "v": "t-${TEAM}"}])
     assert run(store.test(d))["ok"] is True and opener.headers["x-team"] == "t-core"
     result = run(store.test({**d, "headers": [{"k": "X-Team", "v": "${MISSING}"}]}))
@@ -1257,7 +1592,14 @@ def test_a_legacy_inline_key_cannot_follow_an_endpoint_edit(tmp_path):
 def test_a_stored_secret_header_is_used_for_a_test_but_never_returned(tmp_path):
     opener = Opener({"data": []})
     store = make_store(tmp_path, opener=opener)
-    put_settings(store, {"customModels": [entry("https://gw/v1", "m", extraHeaders={"Authorization": f"Bearer {SECRET}"})]})
+    put_settings(
+        store,
+        {
+            "customModels": [
+                entry("https://gw/v1", "m", extraHeaders={"Authorization": f"Bearer {SECRET}"})
+            ]
+        },
+    )
     (view,) = store.list()
     result = run(store.test({**view, "keyMode": "none", "keyHint": ""}))
     assert result["ok"] is True and opener.headers["authorization"] == f"Bearer {SECRET}"
@@ -1298,16 +1640,39 @@ def test_no_returned_value_holds_the_secret(tmp_path):
 
 def test_the_window_and_the_answer_room_the_user_gave_a_model_are_read_back(tmp_path):
     store = make_store(tmp_path)
-    put_settings(store, {"customModels": [entry("https://a.example/v1", "big", maxContextLimit=1_024_000, maxOutputTokens=128_000), entry("https://a.example/v1", "plain")]})
+    put_settings(
+        store,
+        {
+            "customModels": [
+                entry(
+                    "https://a.example/v1",
+                    "big",
+                    maxContextLimit=1_024_000,
+                    maxOutputTokens=128_000,
+                ),
+                entry("https://a.example/v1", "plain"),
+            ]
+        },
+    )
     ids = {native: custom_id for custom_id, native in store.custom_model_ids(store.list()[0]["id"])}
-    assert store.limits_of(ids["big"]) == (1_024_000, 128_000) and store.window_of(ids["big"]) == 1_024_000
+    assert (
+        store.limits_of(ids["big"]) == (1_024_000, 128_000)
+        and store.window_of(ids["big"]) == 1_024_000
+    )
     assert store.limits_of(ids["plain"]) == (None, None) and store.window_of(ids["plain"]) is None
     assert store.limits_of("custom:nobody-0") == (None, None)
 
 
 def test_a_figure_that_is_not_a_positive_whole_number_is_no_figure(tmp_path):
     store = make_store(tmp_path)
-    put_settings(store, {"customModels": [entry("https://a.example/v1", "odd", maxContextLimit="big", maxOutputTokens=-5)]})
+    put_settings(
+        store,
+        {
+            "customModels": [
+                entry("https://a.example/v1", "odd", maxContextLimit="big", maxOutputTokens=-5)
+            ]
+        },
+    )
     ((custom_id, _),) = store.custom_model_ids(store.list()[0]["id"])
     assert store.limits_of(custom_id) == (None, None)
 
@@ -1318,38 +1683,85 @@ def test_a_figure_that_is_not_a_positive_whole_number_is_no_figure(tmp_path):
 def test_the_figures_servers_put_in_their_model_lists_are_found_wherever_they_keep_them():
     from desktop.core.providers import _model_details
 
-    assert _model_details({"data": [
-        {"id": "openrouter/x", "context_length": 131_072, "top_provider": {"max_completion_tokens": 16_384}},  # OpenRouter
-        {"id": "claude-x", "max_input_tokens": 200_000, "max_tokens": 64_000},  # Anthropic
-        {"id": "plain-openai", "object": "model", "owned_by": "openai"},  # OpenAI: ids only
-        {"id": "vllm-x", "max_model_len": 32_768},
-        {"id": "mistral-x", "max_context_length": 262_144},
-    ]}) == [
+    assert _model_details(
+        {
+            "data": [
+                {
+                    "id": "openrouter/x",
+                    "context_length": 131_072,
+                    "top_provider": {"max_completion_tokens": 16_384},
+                },  # OpenRouter
+                {"id": "claude-x", "max_input_tokens": 200_000, "max_tokens": 64_000},  # Anthropic
+                {"id": "plain-openai", "object": "model", "owned_by": "openai"},  # OpenAI: ids only
+                {"id": "vllm-x", "max_model_len": 32_768},
+                {"id": "mistral-x", "max_context_length": 262_144},
+            ]
+        }
+    ) == [
         {"id": "openrouter/x", "contextWindow": 131_072, "maxOutput": 16_384},
         {"id": "claude-x", "contextWindow": 200_000, "maxOutput": 64_000},
         {"id": "vllm-x", "contextWindow": 32_768},
         {"id": "mistral-x", "contextWindow": 262_144},
     ]
-    assert _model_details({"models": [{"name": "models/gemini-x", "inputTokenLimit": 1_048_576, "outputTokenLimit": 65_536}]}) == [
-        {"id": "gemini-x", "contextWindow": 1_048_576, "maxOutput": 65_536}
-    ]
+    assert _model_details(
+        {
+            "models": [
+                {
+                    "name": "models/gemini-x",
+                    "inputTokenLimit": 1_048_576,
+                    "outputTokenLimit": 65_536,
+                }
+            ]
+        }
+    ) == [{"id": "gemini-x", "contextWindow": 1_048_576, "maxOutput": 65_536}]
 
 
 def test_an_answer_limit_that_is_as_big_as_the_window_is_not_an_answer_limit_and_junk_is_ignored():
     from desktop.core.providers import _model_details
 
-    assert _model_details({"data": [{"id": "a", "context_window": 8_000, "max_tokens": 8_000}]}) == [{"id": "a", "contextWindow": 8_000}]
-    assert _model_details({"data": [{"id": "b", "context_window": "lots"}, {"id": "b", "context_window": 5}, {"id": "b", "context_window": 6}, 7, None, {"context_window": 9}]}) == [
-        {"id": "b", "contextWindow": 5}
-    ]
+    assert _model_details(
+        {"data": [{"id": "a", "context_window": 8_000, "max_tokens": 8_000}]}
+    ) == [{"id": "a", "contextWindow": 8_000}]
+    assert _model_details(
+        {
+            "data": [
+                {"id": "b", "context_window": "lots"},
+                {"id": "b", "context_window": 5},
+                {"id": "b", "context_window": 6},
+                7,
+                None,
+                {"context_window": 9},
+            ]
+        }
+    ) == [{"id": "b", "contextWindow": 5}]
     assert _model_details("nope") == [] and _model_details({"data": "nope"}) == []
 
 
 def test_the_page_gets_every_model_the_server_lists_with_the_figures_it_gave_for_some(tmp_path):
-    opener = Opener({"data": [{"id": "with", "context_length": 64_000, "max_completion_tokens": 4_096}, {"id": "without"}]})
-    store = ProviderStore(models_file=tmp_path / "f.json", sidecar=tmp_path / "s.json", environ={"OPENROUTER_API_KEY": "k"}, opener=opener)
-    assert run(store.model_details(draft())) == [{"id": "with", "contextWindow": 64_000, "contextSource": "server", "maxOutput": 4_096}, {"id": "without"}]
-    broken = ProviderStore(models_file=tmp_path / "f.json", sidecar=tmp_path / "s.json", environ={"OPENROUTER_API_KEY": "k"}, opener=Opener(error=ConnectionRefusedError()))
+    opener = Opener(
+        {
+            "data": [
+                {"id": "with", "context_length": 64_000, "max_completion_tokens": 4_096},
+                {"id": "without"},
+            ]
+        }
+    )
+    store = ProviderStore(
+        models_file=tmp_path / "f.json",
+        sidecar=tmp_path / "s.json",
+        environ={"OPENROUTER_API_KEY": "k"},
+        opener=opener,
+    )
+    assert run(store.model_details(draft())) == [
+        {"id": "with", "contextWindow": 64_000, "contextSource": "server", "maxOutput": 4_096},
+        {"id": "without"},
+    ]
+    broken = ProviderStore(
+        models_file=tmp_path / "f.json",
+        sidecar=tmp_path / "s.json",
+        environ={"OPENROUTER_API_KEY": "k"},
+        opener=Opener(error=ConnectionRefusedError()),
+    )
     assert run(broken.model_details(draft())) == []
 
 
@@ -1362,7 +1774,14 @@ def test_concurrent_saves_do_not_lose_updates(tmp_path):
 
     def work(n: int) -> None:
         try:
-            store.save(draft(id=f"p{n}", name=f"P{n}", baseUrl=f"https://h{n}.example/v1", models=[model(f"m{n}")]))
+            store.save(
+                draft(
+                    id=f"p{n}",
+                    name=f"P{n}",
+                    baseUrl=f"https://h{n}.example/v1",
+                    models=[model(f"m{n}")],
+                )
+            )
         except BaseException as error:  # noqa: BLE001 - surfaced below
             errors.append(error)
 

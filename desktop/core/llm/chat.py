@@ -36,7 +36,16 @@ from desktop.core.provider.openai.responses import (
     Usage,
 )
 from desktop.core.harness.history import with_tool_picture_messages
-from desktop.core.llm.wire import Route, apply_reasoning_args, declared_functions, images_of, load_json, sse_data, text_of, usage_of
+from desktop.core.llm.wire import (
+    Route,
+    apply_reasoning_args,
+    declared_functions,
+    images_of,
+    load_json,
+    sse_data,
+    text_of,
+    usage_of,
+)
 
 log = logging.getLogger("desktop.llm")
 
@@ -55,9 +64,17 @@ def _replay_arguments(raw: Any) -> str:
     return raw if isinstance(value, dict) else "{}"
 
 
-def chat_messages(instructions: str, items: Sequence[Mapping[str, Any]], origin: str, *, supports_images: bool = True) -> list[dict[str, Any]]:
+def chat_messages(
+    instructions: str,
+    items: Sequence[Mapping[str, Any]],
+    origin: str,
+    *,
+    supports_images: bool = True,
+) -> list[dict[str, Any]]:
     """The conversation as ``messages``. ``origin`` decides whose thoughts go back (those the same host wrote)."""
-    messages: list[dict[str, Any]] = [{"role": "system", "content": instructions}] if instructions else []
+    messages: list[dict[str, Any]] = (
+        [{"role": "system", "content": instructions}] if instructions else []
+    )
     open_assistant: dict[str, Any] | None = None
     thoughts = ""
 
@@ -82,11 +99,24 @@ def chat_messages(instructions: str, items: Sequence[Mapping[str, Any]], origin:
         elif kind == "function_call":
             message = assistant()
             message.setdefault("tool_calls", []).append(
-                {"id": item.get("call_id", ""), "type": "function", "function": {"name": item.get("name", ""), "arguments": _replay_arguments(item.get("arguments"))}}
+                {
+                    "id": item.get("call_id", ""),
+                    "type": "function",
+                    "function": {
+                        "name": item.get("name", ""),
+                        "arguments": _replay_arguments(item.get("arguments")),
+                    },
+                }
             )
         elif kind == "function_call_output":
             open_assistant = None
-            messages.append({"role": "tool", "tool_call_id": item.get("call_id", ""), "content": str(item.get("output", ""))})
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": item.get("call_id", ""),
+                    "content": str(item.get("output", "")),
+                }
+            )
         elif kind == "message":
             open_assistant = None
             thoughts = ""
@@ -108,14 +138,26 @@ def chat_body(request: Mapping[str, Any], route: Route) -> dict[str, Any]:
     """The JSON body for the route, from the loop's request."""
     body: dict[str, Any] = {
         "model": route.model,
-        "messages": chat_messages(str(request.get("instructions") or ""), request.get("input") or (), route.origin, supports_images=route.supports_images),
+        "messages": chat_messages(
+            str(request.get("instructions") or ""),
+            request.get("input") or (),
+            route.origin,
+            supports_images=route.supports_images,
+        ),
         "stream": True,
         "stream_options": {"include_usage": True},
     }
     functions = declared_functions(request.get("tools") or ())
     if functions:
         body["tools"] = [
-            {"type": "function", "function": {"name": f["name"], "description": f.get("description", ""), "parameters": f.get("parameters") or {"type": "object", "properties": {}}}}
+            {
+                "type": "function",
+                "function": {
+                    "name": f["name"],
+                    "description": f.get("description", ""),
+                    "parameters": f.get("parameters") or {"type": "object", "properties": {}},
+                },
+            }
             for f in functions
         ]
         body["tool_choice"] = "auto"
@@ -124,7 +166,9 @@ def chat_body(request: Mapping[str, Any], route: Route) -> dict[str, Any]:
     if effort:
         body["reasoning_effort"] = effort
     if route.max_output:
-        body["max_completion_tokens" if "api.openai.com" in route.base_url else "max_tokens"] = route.max_output
+        body["max_completion_tokens" if "api.openai.com" in route.base_url else "max_tokens"] = (
+            route.max_output
+        )
     apply_reasoning_args(body, request, route)
     body.update(route.extra_args)
     return body
@@ -166,7 +210,10 @@ class ThinkSplitter:
                     self._state = "answering"
                     continue
                 keep = _tag_prefix(self._buffer, THINK_CLOSE)
-                send, self._buffer = self._buffer[: len(self._buffer) - keep], self._buffer[len(self._buffer) - keep :]
+                send, self._buffer = (
+                    self._buffer[: len(self._buffer) - keep],
+                    self._buffer[len(self._buffer) - keep :],
+                )
                 if send:
                     out.append((True, send))
                 return out
@@ -195,7 +242,11 @@ def _error_of(payload: Mapping[str, Any]) -> ChatGPTError:
     error = payload.get("error")
     if isinstance(error, Mapping):
         code = error.get("code") if isinstance(error.get("code"), (str, int)) else error.get("type")
-        message = error.get("message") if isinstance(error.get("message"), str) else "The response failed."
+        message = (
+            error.get("message")
+            if isinstance(error.get("message"), str)
+            else "The response failed."
+        )
         return ChatGPTError(message, code=None if code is None else str(code), body=dict(error))
     return ChatGPTError(str(error or "The response failed."), body=dict(payload))
 
@@ -208,7 +259,12 @@ def _usage(raw: Any) -> Usage | None:
     if not cached:
         cached = raw.get("prompt_cache_hit_tokens")  # (DeepSeek)
     spent = raw.get("completion_tokens_details")
-    return usage_of(raw.get("prompt_tokens"), raw.get("completion_tokens"), cached, spent.get("reasoning_tokens") if isinstance(spent, Mapping) else 0)
+    return usage_of(
+        raw.get("prompt_tokens"),
+        raw.get("completion_tokens"),
+        cached,
+        spent.get("reasoning_tokens") if isinstance(spent, Mapping) else 0,
+    )
 
 
 class _Call:
@@ -258,7 +314,11 @@ async def read_chat(lines: AsyncIterator[str], origin: str = "") -> AsyncIterato
         if isinstance(payload.get("usage"), Mapping):
             usage = _usage(payload["usage"]) or usage
         choices = payload.get("choices")
-        choice = choices[0] if isinstance(choices, list) and choices and isinstance(choices[0], Mapping) else None
+        choice = (
+            choices[0]
+            if isinstance(choices, list) and choices and isinstance(choices[0], Mapping)
+            else None
+        )
         if choice is None:
             continue
         delta = choice.get("delta") if isinstance(choice.get("delta"), Mapping) else {}
@@ -269,7 +329,11 @@ async def read_chat(lines: AsyncIterator[str], origin: str = "") -> AsyncIterato
                 yield event
         content = delta.get("content")
         if isinstance(content, list):  # (Mistral sends the answer in parts)
-            content = "".join(p.get("text", "") for p in content if isinstance(p, Mapping) and isinstance(p.get("text"), str))
+            content = "".join(
+                p.get("text", "")
+                for p in content
+                if isinstance(p, Mapping) and isinstance(p.get("text"), str)
+            )
         if isinstance(content, str) and content:
             if own_thoughts:
                 pieces = [(False, content)]
@@ -281,7 +345,13 @@ async def read_chat(lines: AsyncIterator[str], origin: str = "") -> AsyncIterato
         for part in delta.get("tool_calls") or ():
             if not isinstance(part, Mapping):
                 continue
-            index = part.get("index") if isinstance(part.get("index"), int) else len(slots) - 1 if slots else 0
+            index = (
+                part.get("index")
+                if isinstance(part.get("index"), int)
+                else len(slots) - 1
+                if slots
+                else 0
+            )
             call = calls.get(index)
             call_id = part.get("id") if isinstance(part.get("id"), str) and part.get("id") else ""
             if call is None or (call_id and call.call_id and call_id != call.call_id):
@@ -301,20 +371,42 @@ async def read_chat(lines: AsyncIterator[str], origin: str = "") -> AsyncIterato
         if choice.get("finish_reason"):
             reason = str(choice["finish_reason"])
     if not ended and not reason:
-        raise ChatGPTError("The stream ended before the response was complete.", code="stream", transient=False)
+        raise ChatGPTError(
+            "The stream ended before the response was complete.", code="stream", transient=False
+        )
     if not own_thoughts:
         for is_thought, piece in thinker.finish():
             for event in thought_events(piece) if is_thought else word_events(piece):
                 yield event
     if thoughts:
         yield ReasoningDone("rs_0", thoughts)
-        yield ItemDone({"type": "reasoning", "summary": [{"type": "summary_text", "text": thoughts}], "wc_reasoning": thoughts, "wc_origin": origin})
+        yield ItemDone(
+            {
+                "type": "reasoning",
+                "summary": [{"type": "summary_text", "text": thoughts}],
+                "wc_reasoning": thoughts,
+                "wc_origin": origin,
+            }
+        )
     if words:
         yield TextDone("msg_0", words)
-        yield ItemDone({"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": words}]})
+        yield ItemDone(
+            {
+                "type": "message",
+                "role": "assistant",
+                "content": [{"type": "output_text", "text": words}],
+            }
+        )
     for call in slots:
         arguments = call.arguments
         yield CallDone(f"fc_{call.slot}", call.call_id, call.name, arguments)
-        yield ItemDone({"type": "function_call", "call_id": call.call_id, "name": call.name, "arguments": arguments})
+        yield ItemDone(
+            {
+                "type": "function_call",
+                "call_id": call.call_id,
+                "name": call.name,
+                "arguments": arguments,
+            }
+        )
     incomplete = {"length": "max_output_tokens", "content_filter": "content_filter"}.get(reason, "")
     yield Finished(usage, response_id, incomplete)

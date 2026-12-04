@@ -98,7 +98,9 @@ class Workspace:
         key = _key_or_none(folder)
         if key is None:
             return None
-        return next((item for item in self._preferences.projects if _key_or_none(item) == key), None)
+        return next(
+            (item for item in self._preferences.projects if _key_or_none(item) == key), None
+        )
 
     def contains(self, folder: object) -> bool:
         """Report whether a folder appears in this workspace."""

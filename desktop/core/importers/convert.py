@@ -18,11 +18,21 @@ from desktop.core.importers.base import LABELS, Message, SessionInfo, saved_id
 
 
 def assistant_item(text: str) -> dict[str, object]:
-    return {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": text, "annotations": []}]}
+    return {
+        "type": "message",
+        "role": "assistant",
+        "content": [{"type": "output_text", "text": text, "annotations": []}],
+    }
 
 
 def to_saved_session(
-    info: SessionInfo, messages: Sequence[Message], *, model: str, reasoning: str, autonomy: str, now: float | None = None
+    info: SessionInfo,
+    messages: Sequence[Message],
+    *,
+    model: str,
+    reasoning: str,
+    autonomy: str,
+    now: float | None = None,
 ) -> SavedSession:
     """``model`` / ``reasoning`` / ``autonomy``: what the conversation goes on with. Each turn's ``model`` is the app it
     came from (the page shows it on the turn), its times those of its messages where known."""
@@ -38,7 +48,9 @@ def to_saved_session(
             continue
         at = message.at or clock
         if message.role == "user" or not turns:
-            turns.append(SavedTurn(start=len(items), at=at, finished=at, status="done", model=origin_label))
+            turns.append(
+                SavedTurn(start=len(items), at=at, finished=at, status="done", model=origin_label)
+            )
         items.append(user_message(text) if message.role == "user" else assistant_item(text))
         clock = max(clock, at)
         turns[-1].finished = max(turns[-1].finished or at, at)

@@ -1,4 +1,5 @@
 """Fusion's model-selection preference is session-scoped, without new-session budget caps."""
+
 from __future__ import annotations
 
 import json
@@ -20,7 +21,9 @@ def test_unlimited_calls_and_preference_round_trip(tmp_path):
         registry.finish(expert.id, status="done", tokens=None)
     restored = FusionRegistry.from_json(tmp_path, json.loads(json.dumps(registry.to_json())))
     assert restored.policy.preference == 75 and restored.calls == 10
-    parent = SimpleNamespace(session_id="fusion-preference", saved=SimpleNamespace(origin={}, plan={}, goal={}))
+    parent = SimpleNamespace(
+        session_id="fusion-preference", saved=SimpleNamespace(origin={}, plan={}, goal={})
+    )
     snapshot = json.loads(FusionRuntime(parent, restored).context_snapshot())
     assert snapshot["max_calls"] is None and snapshot["max_tokens"] is None
     restored.begin(expert.id)  # unknown usage does not impose a hidden budget
@@ -35,4 +38,3 @@ def test_unlimited_calls_and_preference_round_trip(tmp_path):
 def test_invalid_saved_preferences_do_not_become_instructions():
     for value in (-1, 101, True, None, 1.5, "50"):
         assert settings_from_dict({"fusion_preference": value}).fusion_preference == 50
-

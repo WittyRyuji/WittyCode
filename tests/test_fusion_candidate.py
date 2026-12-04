@@ -4,6 +4,7 @@ then one merged answer — A plus the continuation's new information — publish
 Live, after publication and after a reopen the draft never renders as the answer; it stays in the log for the model
 (the ``wc_candidate`` mark is stripped before anything leaves the app) and the continuation asks for the merge.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -32,6 +33,7 @@ def test_without_a_continuation_the_answer_publishes_as_it_always_did(tmp_path):
             await _turn(main, fake, say("Checked."))
             assert _texts(main.transcript.turns[-1]) == ["Checked."] and len(fake.requests) == 1
             assert not any(item.get(CANDIDATE) for item in main.saved.items)
+
     asyncio.run(go())
 
 
@@ -46,6 +48,7 @@ def test_asks_without_a_continuation_release_the_draft(tmp_path):
             await _turn(main, fake, _read(source), cut(draft))
             assert _texts(main.transcript.turns[-1]) == [draft] and len(fake.requests) == 2
             assert not any(item.get(CANDIDATE) for item in main.saved.items)
+
     asyncio.run(go())
 
 
@@ -59,7 +62,9 @@ def test_cancelling_keeps_the_buffered_answer_hidden(tmp_path):
             fake.script([*say(draft)[:-1], ("hold", "stuck"), say(draft)[-1]])
             assert main.send_prompt("Say it.")
             await until(lambda: len(fake.requests) == 1)
-            await asyncio.sleep(0.2)  # the stream is blocked after the last text event: the draft is fully buffered
+            await asyncio.sleep(
+                0.2
+            )  # the stream is blocked after the last text event: the draft is fully buffered
             await main.interrupt()
             turn = main.transcript.turns[-1]
             assert turn.status is TurnStatus.INTERRUPTED
@@ -73,6 +78,7 @@ def test_cancelling_keeps_the_buffered_answer_hidden(tmp_path):
                 assert _texts(reopened.transcript.turns[-1]) == []
             finally:
                 await reopened.close()
+
     asyncio.run(go())
 
 
@@ -85,12 +91,25 @@ def test_the_mark_covers_only_what_is_still_buffered():
     assert [item_id for item_id, _, _ in flushed] == ["m1", "m2"]
     staging.delta("m3", "held")
     items = [
-        {"type": "message", "id": "m1", "role": "assistant", "content": [{"type": "output_text", "text": "first draft"}]},
+        {
+            "type": "message",
+            "id": "m1",
+            "role": "assistant",
+            "content": [{"type": "output_text", "text": "first draft"}],
+        },
         {"type": "reasoning"},
-        {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "held"}]},  # no id: ACP items match by text
+        {
+            "type": "message",
+            "role": "assistant",
+            "content": [{"type": "output_text", "text": "held"}],
+        },  # no id: ACP items match by text
         {"type": "function_call"},
     ]
     flagged = mark_candidates(items, staging)
-    assert items[0].get(CANDIDATE) is None and items[2].get(CANDIDATE) is True and flagged == {"m3": items[2]}
+    assert (
+        items[0].get(CANDIDATE) is None
+        and items[2].get(CANDIDATE) is True
+        and flagged == {"m3": items[2]}
+    )
     assert unflag(flagged, ["m3"]) is True and CANDIDATE not in items[2] and not flagged
     assert unflag(flagged, ["m3"]) is False

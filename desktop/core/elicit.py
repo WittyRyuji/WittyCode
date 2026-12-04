@@ -67,12 +67,18 @@ def _same_text(left: str, right: str) -> bool:
 def _choice(spec: Mapping[str, Any]) -> tuple[tuple[str, ...], tuple[Any, ...]] | None:
     """Labels and values of a single-choice schema (``enum`` with or without ``enumNames``, or ``oneOf`` of ``const``s)."""
     if isinstance(spec.get("oneOf"), list):
-        options = [(_text(o.get("title")) or str(o.get("const")), o.get("const")) for o in spec["oneOf"] if isinstance(o, Mapping) and "const" in o]
+        options = [
+            (_text(o.get("title")) or str(o.get("const")), o.get("const"))
+            for o in spec["oneOf"]
+            if isinstance(o, Mapping) and "const" in o
+        ]
         return (tuple(l for l, _ in options), tuple(v for _, v in options)) if options else None
     if isinstance(spec.get("enum"), list) and spec["enum"]:
         names = spec.get("enumNames") if isinstance(spec.get("enumNames"), list) else []
         values = tuple(spec["enum"])
-        return tuple(str(names[i]) if i < len(names) else str(v) for i, v in enumerate(values)), values
+        return tuple(
+            str(names[i]) if i < len(names) else str(v) for i, v in enumerate(values)
+        ), values
     return None
 
 
@@ -85,7 +91,11 @@ def _field(key: str, spec: Any, required: bool) -> Field | None:
         items = spec.get("items")
         many = _choice(items) if isinstance(items, Mapping) else None
         if many is None and isinstance(items, Mapping) and isinstance(items.get("anyOf"), list):
-            options = [(_text(o.get("title")) or str(o.get("const")), o.get("const")) for o in items["anyOf"] if isinstance(o, Mapping) and "const" in o]
+            options = [
+                (_text(o.get("title")) or str(o.get("const")), o.get("const"))
+                for o in items["anyOf"]
+                if isinstance(o, Mapping) and "const" in o
+            ]
             many = (tuple(l for l, _ in options), tuple(v for _, v in options)) if options else None
         return Field(key, "choices", required, *many) if many else None
     if choice is not None and kind in (None, "string"):
@@ -116,10 +126,16 @@ def plan_of(params: Mapping[str, Any]) -> Plan | None:
     if not properties:
         if schema is not None and not isinstance(schema, Mapping):
             return None
-        return Plan("confirm", server, (QuestionView(0, server, message or f"{server} 请求确认", (ALLOW, DENY), False),))
+        return Plan(
+            "confirm",
+            server,
+            (QuestionView(0, server, message or f"{server} 请求确认", (ALLOW, DENY), False),),
+        )
     if not isinstance(properties, Mapping) or len(properties) > MAX_FIELDS:
         return None
-    required = set(schema.get("required") or ()) if isinstance(schema.get("required"), list) else set()
+    required = (
+        set(schema.get("required") or ()) if isinstance(schema.get("required"), list) else set()
+    )
     fields: list[Field] = []
     views: list[QuestionView] = []
     for index, (key, spec) in enumerate(properties.items()):
@@ -137,7 +153,9 @@ def plan_of(params: Mapping[str, Any]) -> Plan | None:
             elif not _same_text(message, title):
                 question = f"{message}\n{question}"
         topic = "" if _same_text(title, question) else title
-        options = {"boolean": (YES, NO), "choice": field.labels, "choices": field.labels}.get(field.kind, ())
+        options = {"boolean": (YES, NO), "choice": field.labels, "choices": field.labels}.get(
+            field.kind, ()
+        )
         fields.append(field)
         views.append(QuestionView(index, topic, question, tuple(options), field.kind == "choices"))
     return Plan("form", server, tuple(views), tuple(fields))
@@ -151,15 +169,26 @@ def _approval(server: str, message: str, meta: Mapping[str, Any]) -> Plan:
     shown = meta.get("tool_params_display")
     params = meta.get("tool_params")
     if isinstance(shown, list) and shown:
-        detail = "；".join(f"{_text(p.get('display_name')) or _text(p.get('name'))}={p.get('value')}" for p in shown if isinstance(p, Mapping))
+        detail = "；".join(
+            f"{_text(p.get('display_name')) or _text(p.get('name'))}={p.get('value')}"
+            for p in shown
+            if isinstance(p, Mapping)
+        )
     elif isinstance(params, Mapping) and params:
         detail = "；".join(f"{key}={value}" for key, value in params.items())
     else:
         detail = ""
     if detail:
-        lines.append("参数：" + (detail if len(detail) <= DETAIL_CHARS else detail[: DETAIL_CHARS - 1] + "…"))
+        lines.append(
+            "参数：" + (detail if len(detail) <= DETAIL_CHARS else detail[: DETAIL_CHARS - 1] + "…")
+        )
     persist = meta.get("persist") if isinstance(meta.get("persist"), list) else []
-    options = (ALLOW, *([SESSION] if "session" in persist else []), *([ALWAYS] if "always" in persist else []), DENY)
+    options = (
+        ALLOW,
+        *([SESSION] if "session" in persist else []),
+        *([ALWAYS] if "always" in persist else []),
+        DENY,
+    )
     return Plan("approval", server, (QuestionView(0, server, "\n".join(lines), options, False),))
 
 
@@ -167,7 +196,9 @@ def _convert(field: Field, answer: Sequence[str]) -> Any:
     """The value of one field from the answer(s) the user gave; ``None``: left empty. ``ValueError``: not acceptable."""
     texts = [a.strip() for a in answer if a and a.strip()]
     if field.kind == "choices":
-        return [field.values[field.labels.index(t)] if t in field.labels else t for t in texts] or None
+        return [
+            field.values[field.labels.index(t)] if t in field.labels else t for t in texts
+        ] or None
     text = texts[0] if texts else ""
     if not text:
         return None
@@ -196,10 +227,18 @@ def reply_for(plan: Plan, answers: Sequence[Sequence[str]] | None) -> dict[str, 
         if first not in (ALLOW, SESSION, ALWAYS):
             return {"action": "decline", "content": None, "_meta": None}
         persist = {SESSION: "session", ALWAYS: "always"}.get(first)
-        return {"action": "accept", "content": None, "_meta": {"persist": persist} if persist else None}
+        return {
+            "action": "accept",
+            "content": None,
+            "_meta": {"persist": persist} if persist else None,
+        }
     if plan.mode in ("confirm", "url"):
         agreed = first in (ALLOW, OPEN)
-        return {"action": "accept" if agreed else "decline", "content": {} if agreed and plan.mode == "confirm" else None, "_meta": None}
+        return {
+            "action": "accept" if agreed else "decline",
+            "content": {} if agreed and plan.mode == "confirm" else None,
+            "_meta": None,
+        }
     content: dict[str, Any] = {}
     try:
         for field, answer in zip(plan.fields, answers):

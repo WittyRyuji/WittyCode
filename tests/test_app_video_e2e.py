@@ -1,4 +1,5 @@
 """Real Electron window and MP4 decoder with a synthetic clip and fake conversation."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -28,9 +29,16 @@ def test_mp4_draws_and_unloads_when_switching_conversations(tmp_path: Path) -> N
             await rig.send("Show the sample clip")
             await rig.wait_for(".text-block code.pathref", 1)
             await rig.click(".text-block code.pathref")
-            await wait_for(lambda: rig.js("document.querySelector('.fp-video-stage video')?.videoWidth === 192"))
+            await wait_for(
+                lambda: rig.js(
+                    "document.querySelector('.fp-video-stage video')?.videoWidth === 192"
+                )
+            )
             assert await rig.js("document.querySelector('.fp-video-stage video').paused")
-            assert await rig.js("document.querySelector('.fp-video-play').getAttribute('aria-label')") == "播放"
+            assert (
+                await rig.js("document.querySelector('.fp-video-play').getAttribute('aria-label')")
+                == "播放"
+            )
             assert "192 × 96" in await rig.text(".fp-facts")
             first = rig.core._video_preview
             assert first is not None
@@ -41,10 +49,15 @@ def test_mp4_draws_and_unloads_when_switching_conversations(tmp_path: Path) -> N
             await until(lambda: rig.core._video_preview is None)
             assert not await rig.exists(".fp-video-stage")
             await rig.click(".tab", 0)
-            await wait_for(lambda: rig.js("document.querySelector('.fp-video-stage video')?.videoWidth === 192"))
+            await wait_for(
+                lambda: rig.js(
+                    "document.querySelector('.fp-video-stage video')?.videoWidth === 192"
+                )
+            )
             assert rig.core._video_preview is not None and rig.core._video_preview != first
             await rig.click(".filepanel [aria-label='关闭文件面板']")
             await until(lambda: rig.core._video_preview is None)
         finally:
             await rig.finish()
+
     run(scenario())

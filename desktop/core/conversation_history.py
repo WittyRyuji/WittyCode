@@ -22,11 +22,32 @@ from desktop.core.handoff import Handoff
 from desktop.core.prompts import ActionView, OptionView, QuestionView
 from desktop.core.toolinfo import Category, TodoEntry
 
-_TYPES = {cls.__name__: cls for cls in (
-    tr.Turn, tr.UserBlock, tr.TextBlockView, tr.ActivityBlock, tr.ToolItem, tr.ThinkingEntry, tr.QABlock,
-    tr.ErrorBlock, tr.NoticeBlock, tr.SwitchBlock, tr.PermissionPrompt, tr.QuestionPrompt, tr.PlanSnapshot,
-    Attachment, FileDiff, DiffLine, ActionView, OptionView, QuestionView, TodoEntry, Handoff,
-)}
+_TYPES = {
+    cls.__name__: cls
+    for cls in (
+        tr.Turn,
+        tr.UserBlock,
+        tr.TextBlockView,
+        tr.ActivityBlock,
+        tr.ToolItem,
+        tr.ThinkingEntry,
+        tr.QABlock,
+        tr.ErrorBlock,
+        tr.NoticeBlock,
+        tr.SwitchBlock,
+        tr.PermissionPrompt,
+        tr.QuestionPrompt,
+        tr.PlanSnapshot,
+        Attachment,
+        FileDiff,
+        DiffLine,
+        ActionView,
+        OptionView,
+        QuestionView,
+        TodoEntry,
+        Handoff,
+    )
+}
 _ENUMS = {cls.__name__: cls for cls in (tr.TurnStatus, tr.ToolStatus, tr.PromptStatus, Category)}
 _TURN_TRANSIENT = {"usage", "tools", "texts", "thinking", "group_of"}
 
@@ -39,10 +60,14 @@ def _pack(value: Any) -> Any:
     if isinstance(value, bytes):
         return {"bytes": base64.b64encode(value).decode("ascii")}
     if dataclasses.is_dataclass(value) and type(value).__name__ in _TYPES:
-        return {"node": type(value).__name__, "fields": {
-            f.name: _pack(getattr(value, f.name)) for f in dataclasses.fields(value)
-            if not (isinstance(value, tr.Turn) and f.name in _TURN_TRANSIENT)
-        }}
+        return {
+            "node": type(value).__name__,
+            "fields": {
+                f.name: _pack(getattr(value, f.name))
+                for f in dataclasses.fields(value)
+                if not (isinstance(value, tr.Turn) and f.name in _TURN_TRANSIENT)
+            },
+        }
     if isinstance(value, dict):
         return {"map": [[_pack(k), _pack(v)] for k, v in value.items()]}
     if isinstance(value, (list, tuple)):
@@ -65,7 +90,13 @@ def _unpack(value: Any) -> Any:
             raise ValueError("invalid history fields")
         node = cls(**{k: _unpack(v) for k, v in raw.items()})
         if isinstance(node, tr.Turn):
-            node.tools = {e.tool_use_id: e for b in node.blocks if isinstance(b, tr.ActivityBlock) for e in b.entries if isinstance(e, tr.ToolItem)}
+            node.tools = {
+                e.tool_use_id: e
+                for b in node.blocks
+                if isinstance(b, tr.ActivityBlock)
+                for e in b.entries
+                if isinstance(e, tr.ToolItem)
+            }
         return node
     if "map" in value:
         return {_unpack(k): _unpack(v) for k, v in value["map"]}
@@ -84,7 +115,10 @@ class ConversationHistory:
         return self.folder / (hashlib.sha256(row.encode("utf-8")).hexdigest() + ".json")
 
     def save(self, row: str, data: dict[str, Any]) -> None:
-        _write_atomic(self._path(row), json.dumps({"version": 1, "row": row, "data": _pack(data)}, ensure_ascii=False))
+        _write_atomic(
+            self._path(row),
+            json.dumps({"version": 1, "row": row, "data": _pack(data)}, ensure_ascii=False),
+        )
 
     def load(self, row: str) -> dict[str, Any] | None:
         try:
@@ -94,7 +128,11 @@ class ConversationHistory:
         if not isinstance(raw, dict) or raw.get("version") != 1 or raw.get("row") != row:
             raise ValueError("invalid conversation history")
         data = _unpack(raw["data"])
-        if not isinstance(data, dict) or not isinstance(data.get("turns"), list) or not all(isinstance(t, tr.Turn) for t in data["turns"]):
+        if (
+            not isinstance(data, dict)
+            or not isinstance(data.get("turns"), list)
+            or not all(isinstance(t, tr.Turn) for t in data["turns"])
+        ):
             raise ValueError("invalid conversation turns")
         return data
 
@@ -110,7 +148,10 @@ def prepend(transcript: tr.Transcript, turns: list[tr.Turn], namespace: str) -> 
         turn.from_history = True
         for block in turn.blocks:
             if isinstance(block, tr.UserBlock):
-                block.attachments = tuple(dataclasses.replace(a, id=prefix + a.id) if not a.id.startswith(prefix) else a for a in block.attachments)
+                block.attachments = tuple(
+                    dataclasses.replace(a, id=prefix + a.id) if not a.id.startswith(prefix) else a
+                    for a in block.attachments
+                )
                 for attachment in block.attachments:
                     transcript._attachments[attachment.id] = attachment
     transcript.turns[:0] = turns

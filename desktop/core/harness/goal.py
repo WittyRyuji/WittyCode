@@ -49,7 +49,11 @@ class Goal:
 
     @classmethod
     def from_json(cls, raw) -> Goal | None:
-        if not isinstance(raw, dict) or not isinstance(raw.get("text"), str) or not raw["text"].strip():
+        if (
+            not isinstance(raw, dict)
+            or not isinstance(raw.get("text"), str)
+            or not raw["text"].strip()
+        ):
             return None
         counts = [raw.get("rounds", 0), raw.get("idle", 0)]
         if any(isinstance(n, bool) or not isinstance(n, int) or n < 0 for n in counts):
@@ -89,7 +93,11 @@ def step(goal: Goal, answer: str, worked: bool) -> Step:
         return Step(notice="目标先停下了，模型需要你：" + (rest or "见上一条回复。"))
     goal.idle = 0 if worked else goal.idle + 1
     if goal.idle >= IDLE:
-        return Step(notice=f"模型连续 {IDLE} 轮没有动手，也没有说目标完成，目标先停在这里。可以回复它，或重新发 /goal。")
+        return Step(
+            notice=f"模型连续 {IDLE} 轮没有动手，也没有说目标完成，目标先停在这里。可以回复它，或重新发 /goal。"
+        )
     if goal.rounds >= ROUNDS:
-        return Step(notice=f"已经做了 {ROUNDS} 轮，目标还没有完成，先停在这里。看看进展；需要的话再发一次 /goal。")
+        return Step(
+            notice=f"已经做了 {ROUNDS} 轮，目标还没有完成，先停在这里。看看进展；需要的话再发一次 /goal。"
+        )
     return Step(goal.next_message())

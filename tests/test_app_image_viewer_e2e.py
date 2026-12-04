@@ -1,4 +1,5 @@
 """Drive the real Electron window and an isolated clipboard, with generated PNGs and a loopback fake model."""
+
 from __future__ import annotations
 
 import json
@@ -31,21 +32,28 @@ def picture(path: Path, width: int, height: int, color: str) -> Image.Image:
     for row in range(6):
         for col in range(9):
             x, y = 24 + col * 100, 24 + row * 90
-            painter.rectangle((x, y, x + 91, y + 81), fill="#f8cf6b" if (row + col) % 2 else "#3b6593")
+            painter.rectangle(
+                (x, y, x + 91, y + 81), fill="#f8cf6b" if (row + col) % 2 else "#3b6593"
+            )
     image.save(path)
     return image
 
 
 async def natural_width(rig, selector, width=None):
     check = f"=== {width}" if width is not None else "> 0"
-    await wait_for(lambda: rig.js(f"document.querySelector({json.dumps(selector)})?.naturalWidth {check}"),
-                   10, f"{selector} decoded")
+    await wait_for(
+        lambda: rig.js(f"document.querySelector({json.dumps(selector)})?.naturalWidth {check}"),
+        10,
+        f"{selector} decoded",
+    )
 
 
 async def copy_picture(rig, clipboard, selector, expected, *, evidence=None):
     await natural_width(rig, selector)
     await rig.center(selector)
-    await rig.js("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(null))))")
+    await rig.js(
+        "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(null))))"
+    )
     point = None
 
     async def target():
@@ -62,7 +70,9 @@ async def copy_picture(rig, clipboard, selector, expected, *, evidence=None):
     await rig.mouse("mouseMoved", at)
     await rig.mouse("mousePressed", at, button="right", buttons=2, clicks=1)
     await rig.mouse("mouseReleased", at, button="right", clicks=1)
-    await wait_for(lambda: rig.exists(f"{MENU} [role=menuitem]"), 5, f"the image menu for {selector}")
+    await wait_for(
+        lambda: rig.exists(f"{MENU} [role=menuitem]"), 5, f"the image menu for {selector}"
+    )
     assert await rig.texts(".menu-label") == ["复制图片"]
     if evidence:
         await rig.shot(".winframe", evidence)
@@ -78,13 +88,17 @@ async def copy_picture(rig, clipboard, selector, expected, *, evidence=None):
 
 
 async def no_copy_menu(rig, selector):
-    assert await rig.js(f"document.querySelector({json.dumps(selector)}).dispatchEvent("
-                        'new MouseEvent("contextmenu", {bubbles: true, cancelable: true, button: 2}))')
+    assert await rig.js(
+        f"document.querySelector({json.dumps(selector)}).dispatchEvent("
+        'new MouseEvent("contextmenu", {bubbles: true, cancelable: true, button: 2}))'
+    )
     assert not await rig.exists(MENU)
 
 
 async def bounds(rig):
-    return json.loads(await rig.js(f"JSON.stringify(document.querySelector('{VIEWER}').getBoundingClientRect())"))
+    return json.loads(
+        await rig.js(f"JSON.stringify(document.querySelector('{VIEWER}').getBoundingClientRect())")
+    )
 
 
 def test_chat_pictures_copy_and_the_viewer_zooms_pans_and_resets(tmp_path: Path) -> None:
@@ -115,8 +129,13 @@ def test_chat_pictures_copy_and_the_viewer_zooms_pans_and_resets(tmp_path: Path)
             await rig.press("b", modifiers=2)
             await rig.wait_for(".sidebar", 0)
             await natural_width(rig, INLINE, 1040)
-            await copy_picture(rig, clipboard, INLINE, inline,
-                               evidence=evidence / "image-copy-menu.png" if evidence else None)
+            await copy_picture(
+                rig,
+                clipboard,
+                INLINE,
+                inline,
+                evidence=evidence / "image-copy-menu.png" if evidence else None,
+            )
 
             await rig.click(ATTACHMENT)
             await natural_width(rig, VIEWER, 960)
@@ -127,8 +146,13 @@ def test_chat_pictures_copy_and_the_viewer_zooms_pans_and_resets(tmp_path: Path)
             at = x, y
 
             await rig.wheel(at, -120)
-            await wait_for(lambda: rig.js(f"document.querySelector('{VIEWER}').getBoundingClientRect().width > {initial['width'] * 1.1}"),
-                           5, "wheel up enlarges the image")
+            await wait_for(
+                lambda: rig.js(
+                    f"document.querySelector('{VIEWER}').getBoundingClientRect().width > {initial['width'] * 1.1}"
+                ),
+                5,
+                "wheel up enlarges the image",
+            )
             zoomed = await bounds(rig)
             assert (x - zoomed["left"]) / zoomed["width"] == pytest.approx(0.35, abs=0.005)
             assert (y - zoomed["top"]) / zoomed["height"] == pytest.approx(0.35, abs=0.005)
@@ -136,8 +160,13 @@ def test_chat_pictures_copy_and_the_viewer_zooms_pans_and_resets(tmp_path: Path)
                 await rig.shot(".lightbox", evidence / "image-viewer-zoom.png")
 
             await rig.wheel(at, 120)
-            await wait_for(lambda: rig.js(f"document.querySelector('{VIEWER}').getBoundingClientRect().width < {zoomed['width'] * 0.95}"),
-                           5, "wheel down makes it smaller")
+            await wait_for(
+                lambda: rig.js(
+                    f"document.querySelector('{VIEWER}').getBoundingClientRect().width < {zoomed['width'] * 0.95}"
+                ),
+                5,
+                "wheel down makes it smaller",
+            )
             await rig.wheel(at, -120)
             await rig.wait_for(f"{VIEWER}[data-pannable]")
             start, end = (x, y), (x + 65, y + 40)
@@ -146,8 +175,13 @@ def test_chat_pictures_copy_and_the_viewer_zooms_pans_and_resets(tmp_path: Path)
             await rig.mouse("mousePressed", start, button="left", buttons=1, clicks=1)
             await rig.mouse("mouseMoved", end, button="left", buttons=1)
             await rig.mouse("mouseReleased", end, button="left", clicks=1)
-            await wait_for(lambda: rig.js(f"document.querySelector('{VIEWER}').getBoundingClientRect().left > {before_drag['left'] + 50}"),
-                           5, "drag moves the zoomed image")
+            await wait_for(
+                lambda: rig.js(
+                    f"document.querySelector('{VIEWER}').getBoundingClientRect().left > {before_drag['left'] + 50}"
+                ),
+                5,
+                "drag moves the zoomed image",
+            )
             moved = await bounds(rig)
             assert moved["top"] - before_drag["top"] == pytest.approx(40, abs=2)
             assert moved["width"] == pytest.approx(before_drag["width"], abs=1)
@@ -196,26 +230,29 @@ def test_copy_failure_is_visible_in_the_viewer(tmp_path: Path) -> None:
             await rig.wait_for(".sidebar", 0)
             await rig.click(INLINE)
             await natural_width(rig, VIEWER, 960)
-            await rig.js('''
+            await rig.js("""
                 window.clipboardWrites = 0;
                 Object.defineProperty(navigator.clipboard, "write", {value: () => {
                     window.clipboardWrites++;
                     return Promise.reject(new DOMException("Clipboard write denied", "NotAllowedError"));
                 }});
-            ''')
+            """)
             await rig.click(VIEWER, right=True)
             await rig.wait_for(f"{MENU} [role=menuitem]", 1)
             await rig.click_text(f"{MENU} [role=menuitem]", "复制图片")
-            await wait_for(lambda: rig.js(f'''document.querySelector({json.dumps(NOTICE)})
-                ?.checkVisibility({{checkOpacity: true, checkVisibilityCSS: true}}) ?? false'''),
-                5, "the copy failure message is visible")
+            await wait_for(
+                lambda: rig.js(f"""document.querySelector({json.dumps(NOTICE)})
+                ?.checkVisibility({{checkOpacity: true, checkVisibilityCSS: true}}) ?? false"""),
+                5,
+                "the copy failure message is visible",
+            )
             assert await rig.js("window.clipboardWrites") == 1
             assert await rig.texts(NOTICE) == ["没能将图片复制到剪贴板。"]
-            assert await rig.js(f'''(() => {{
+            assert await rig.js(f"""(() => {{
                 const notice = document.querySelector({json.dumps(NOTICE)});
                 const r = notice.getBoundingClientRect();
                 return notice.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
-            }})()'''), "the notice, not the scrim, must receive hits at its center"
+            }})()"""), "the notice, not the scrim, must receive hits at its center"
             if evidence:
                 await rig.shot(".lightbox", evidence / "image-copy-failed-in-viewer.png")
         finally:
@@ -250,7 +287,7 @@ def test_inline_copy_menu_only_opens_over_the_image(tmp_path: Path) -> None:
         rig = await open_rig(tmp_path)
         try:
             await send_inline_picture(rig, 120, 80)
-            assert await rig.js(f'''(() => {{
+            assert await rig.js(f"""(() => {{
                 const img = document.querySelector({json.dumps(INLINE)});
                 const wrapper = img.closest(".inline-picture");
                 const r = img.getBoundingClientRect();
@@ -259,7 +296,7 @@ def test_inline_copy_menu_only_opens_over_the_image(tmp_path: Path) -> None:
                 return hit === wrapper && hit.dispatchEvent(new MouseEvent("contextmenu", {{
                     bubbles: true, cancelable: true, button: 2, clientX, clientY,
                 }}));
-            }})()'''), "the point is blank space in the wrapper and the event is not consumed"
+            }})()"""), "the point is blank space in the wrapper and the event is not consumed"
             assert not await rig.exists(MENU)
 
             await rig.click(INLINE, right=True)

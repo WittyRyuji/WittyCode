@@ -20,7 +20,16 @@ from desktop.core.provider.openai.errors import ChatGPTError, RequestNotSent
 from desktop.core.provider.openai.http import HttpClient, stream_idle_timeout
 from desktop.core.provider.openai.models import ChatGPTModel
 from desktop.core.provider.openai.responses import (
-    CallBegun, CallDone, Event, Finished, ItemDone, ReasoningDelta, ReasoningDone, TextDelta, TextDone, read_events,
+    CallBegun,
+    CallDone,
+    Event,
+    Finished,
+    ItemDone,
+    ReasoningDelta,
+    ReasoningDone,
+    TextDelta,
+    TextDone,
+    read_events,
 )
 from desktop.core.llm import aws, bedrock, grok
 from desktop.core.llm.anthropic import VERSION, anthropic_body, read_anthropic
@@ -52,7 +61,13 @@ def is_api_model(model_id: str) -> bool:
 def model_of(spec: ApiModelSpec) -> ChatGPTModel:
     """The model as the engine lists it."""
     return ChatGPTModel(
-        spec.id, spec.display, spec.efforts, spec.reasoning, spec.window, f"{spec.provider_name} · {spec.native}", spec.images
+        spec.id,
+        spec.display,
+        spec.efforts,
+        spec.reasoning,
+        spec.window,
+        f"{spec.provider_name} · {spec.native}",
+        spec.images,
     )
 
 
@@ -63,15 +78,29 @@ def route_of(spec: ApiModelSpec, key: str | None, headers: Mapping[str, str]) ->
     if kind == ANTHROPIC:
         sent["anthropic-version"] = VERSION
         if key:
-            sent["Authorization" if spec.bearer else "x-api-key"] = f"Bearer {key}" if spec.bearer else key
+            sent["Authorization" if spec.bearer else "x-api-key"] = (
+                f"Bearer {key}" if spec.bearer else key
+            )
     elif key:
         sent["Authorization"] = f"Bearer {key}"
-    for name, value in headers.items():  # (the user's headers replace ours of the same name, whatever the case)
+    for (
+        name,
+        value,
+    ) in headers.items():  # (the user's headers replace ours of the same name, whatever the case)
         for existing in [k for k in sent if k.lower() == name.lower()]:
             del sent[existing]
         sent[name] = value
-    return Route(kind, spec.base_url, spec.native, sent, spec.extra_args, spec.max_output, spec.thinking,
-                 spec.reasoning_args if spec.bedrock is None else {}, supports_images=spec.images)
+    return Route(
+        kind,
+        spec.base_url,
+        spec.native,
+        sent,
+        spec.extra_args,
+        spec.max_output,
+        spec.thinking,
+        spec.reasoning_args if spec.bedrock is None else {},
+        supports_images=spec.images,
+    )
 
 
 def api_failure(error: ChatGPTError, spec: ApiModelSpec) -> ChatGPTError:
@@ -134,7 +163,9 @@ class _KeyEchoGuard:
         try:
             args = json.loads(text)
         except ValueError:
-            return self.literal(text)  # even an invalid argument string can become a tool diagnostic
+            return self.literal(
+                text
+            )  # even an invalid argument string can become a tool diagnostic
         return self._values(args)
 
     def check(self, event: Event) -> Event:
@@ -149,10 +180,14 @@ class _KeyEchoGuard:
                 self.tails.pop(channel, None)
             else:
                 if channel not in self.tails and len(self.tails) >= 128:
-                    raise ChatGPTError("服务端同时打开了太多输出项，已停止接收。", code="api", transient=False)
+                    raise ChatGPTError(
+                        "服务端同时打开了太多输出项，已停止接收。", code="api", transient=False
+                    )
                 self.tails[channel] = text[candidate:]
         elif isinstance(event, (TextDone, ReasoningDone)):
-            self.tails.pop((TextDelta if isinstance(event, TextDone) else ReasoningDelta, event.item_id), None)
+            self.tails.pop(
+                (TextDelta if isinstance(event, TextDone) else ReasoningDelta, event.item_id), None
+            )
             if self.literal(event.text) or event.item_id == self.key:
                 raise _key_echo_error()
         elif isinstance(event, (CallBegun, CallDone)):
@@ -164,13 +199,18 @@ class _KeyEchoGuard:
             raise _key_echo_error()
         elif isinstance(event, Finished):
             # Keep usage and non-reflecting completion details; never put an echo in the request trace.
-            return replace(event, response_id="" if self.literal(event.response_id) else event.response_id,
-                           incomplete="incomplete" if self.literal(event.incomplete) else event.incomplete,
-                           diagnostics={} if self._values(event.diagnostics) else event.diagnostics)
+            return replace(
+                event,
+                response_id="" if self.literal(event.response_id) else event.response_id,
+                incomplete="incomplete" if self.literal(event.incomplete) else event.incomplete,
+                diagnostics={} if self._values(event.diagnostics) else event.diagnostics,
+            )
         return event
 
 
-async def _quiet_sse(lines: AsyncIterator[str], guard: _KeyEchoGuard, kind: str) -> AsyncIterator[str]:
+async def _quiet_sse(
+    lines: AsyncIterator[str], guard: _KeyEchoGuard, kind: str
+) -> AsyncIterator[str]:
     # Wire readers can log malformed packets verbatim. Only an apparent literal in the wire text needs an extra parse;
     # valid JSON is left to the normal reader, regardless of its protocol field names.
     async for data in sse_data(lines):
@@ -191,7 +231,15 @@ async def _quiet_sse(lines: AsyncIterator[str], guard: _KeyEchoGuard, kind: str)
         yield ""
 
 
-_EXPIRED = ("ExpiredToken", "ExpiredTokenException", "UnrecognizedClientException", "InvalidSignatureException", "InvalidClientTokenId", "IncompleteSignature", "MissingAuthenticationToken")
+_EXPIRED = (
+    "ExpiredToken",
+    "ExpiredTokenException",
+    "UnrecognizedClientException",
+    "InvalidSignatureException",
+    "InvalidClientTokenId",
+    "IncompleteSignature",
+    "MissingAuthenticationToken",
+)
 
 
 def bedrock_failure(error: ChatGPTError, spec: ApiModelSpec, detail: str) -> ChatGPTError:
@@ -210,7 +258,11 @@ def bedrock_failure(error: ChatGPTError, spec: ApiModelSpec, detail: str) -> Cha
         message = f"这个模型不能按需直接调用，要用推理配置文件（inference profile）的 ID：在模型 ID 前加地区前缀（us. / eu. / apac.）或 global.，或填配置文件的 ARN。{detail}"
     elif status == 404 or code == "ResourceNotFoundException":
         message = f"Bedrock 找不到模型「{spec.native}」（HTTP {status}）：检查模型 ID 和区域，这个区域有没有它。{detail}"
-    elif status == 429 or code in ("ThrottlingException", "throttlingException", "ServiceQuotaExceededException"):
+    elif status == 429 or code in (
+        "ThrottlingException",
+        "throttlingException",
+        "ServiceQuotaExceededException",
+    ):
         message = f"Bedrock 说请求太频繁或额度用完了（{code or 'HTTP 429'}）。{detail}"
     elif status is not None and status >= 500:
         message = f"Bedrock 暂时出错了（HTTP {status}）。{detail}"
@@ -220,7 +272,13 @@ def bedrock_failure(error: ChatGPTError, spec: ApiModelSpec, detail: str) -> Cha
 
 
 class ApiBackend:
-    def __init__(self, providers: Providers, http: HttpClient | None = None, *, grok_subscription: grok.GrokSubscription | None = None) -> None:
+    def __init__(
+        self,
+        providers: Providers,
+        http: HttpClient | None = None,
+        *,
+        grok_subscription: grok.GrokSubscription | None = None,
+    ) -> None:
         self.providers = providers
         self.http = http or HttpClient()
         self.grok = grok_subscription
@@ -230,7 +288,14 @@ class ApiBackend:
         """The providers' models, read again only when their files changed (the loop asks for a window many times a turn)."""
         stamp = self.providers.api_stamp()
         if self._specs is None or self._specs[0] != stamp:
-            self._specs = (stamp, [spec for spec in self.providers.api_models() if not spec.id.startswith(grok.PREFIX)])
+            self._specs = (
+                stamp,
+                [
+                    spec
+                    for spec in self.providers.api_models()
+                    if not spec.id.startswith(grok.PREFIX)
+                ],
+            )
         return self._specs[1] + self.grok.specs() if self.grok is not None else self._specs[1]
 
     def models(self) -> list[ChatGPTModel]:
@@ -238,8 +303,16 @@ class ApiBackend:
 
     def spec(self, model_id: str) -> ApiModelSpec | None:
         if model_id.startswith(grok.PREFIX):
-            return next((spec for spec in self.grok.specs() if spec.id == model_id), None) if self.grok is not None else None
-        return next((spec for spec in self.specs() if spec.id == model_id), None) if is_api_model(model_id) else None
+            return (
+                next((spec for spec in self.grok.specs() if spec.id == model_id), None)
+                if self.grok is not None
+                else None
+            )
+        return (
+            next((spec for spec in self.specs() if spec.id == model_id), None)
+            if is_api_model(model_id)
+            else None
+        )
 
     async def route(self, spec: ApiModelSpec) -> Route:
         """The route with the key read now (it may need a command or Windows DPAPI)."""
@@ -256,7 +329,9 @@ class ApiBackend:
 
         def build() -> tuple[Route, str | None]:
             key = self.providers.api_key(spec)
-            return route_of(spec, key, self.providers.api_headers(spec)), key if spec.key.mode == "protected" else None
+            return route_of(
+                spec, key, self.providers.api_headers(spec)
+            ), key if spec.key.mode == "protected" else None
 
         try:
             return await asyncio.to_thread(build)
@@ -271,9 +346,15 @@ class ApiBackend:
         if spec is None:
             if subscription:
                 raise grok.GrokError("这个 Grok 订阅模型当前不可用，请检查登录和模型权限。")
-            raise ChatGPTError("这个模型已经不在 API Provider 的设置里了：在设置里把它加回去，或换一个模型。", code="api")
+            raise ChatGPTError(
+                "这个模型已经不在 API Provider 的设置里了：在设置里把它加回去，或换一个模型。",
+                code="api",
+            )
         if spec.window is None:
-            raise ChatGPTError(f"不知道「{spec.native}」的上下文上限：服务端数据和内置规格表都没有提供。请在设置 › 账号与模型中填写这个模型的上下文窗口后再发送。", code="api")
+            raise ChatGPTError(
+                f"不知道「{spec.native}」的上下文上限：服务端数据和内置规格表都没有提供。请在设置 › 账号与模型中填写这个模型的上下文窗口后再发送。",
+                code="api",
+            )
         if spec.bedrock is not None:
             async for event in self._bedrock(spec, request):
                 yield event
@@ -282,12 +363,21 @@ class ApiBackend:
         if route.kind == CHAT:
             body, read = chat_body(request, route), lambda lines: read_chat(lines, route.origin)
         elif route.kind == ANTHROPIC:
-            body, read = anthropic_body(request, route), lambda lines: read_anthropic(lines, route.origin)
+            body, read = (
+                anthropic_body(request, route),
+                lambda lines: read_anthropic(lines, route.origin),
+            )
         else:
             body, read = responses_body(request, route), read_events
             if subscription:
                 grok.prepare_responses(body, request, spec)
-        lines = self.http.stream_lines("POST", route.url, headers=route.headers, json_body=body, timeout=stream_idle_timeout(request))
+        lines = self.http.stream_lines(
+            "POST",
+            route.url,
+            headers=route.headers,
+            json_body=body,
+            timeout=stream_idle_timeout(request),
+        )
         guard = _KeyEchoGuard(key) if key else None
         checked = _quiet_sse(lines, guard, route.kind) if guard is not None else None
         try:
@@ -297,11 +387,19 @@ class ApiBackend:
             if guard is None:
                 raise api_failure(error, spec) from error
             if any(guard.literal(text) for text in (error.message, error.code, error.request_id)):
-                safe = ChatGPTError("服务端错误信息包含 API Key，已隐藏。", status=error.status, transient=False)
+                safe = ChatGPTError(
+                    "服务端错误信息包含 API Key，已隐藏。", status=error.status, transient=False
+                )
             else:
                 # Keep safe error details, never the untrusted raw body (including arbitrary property names).
-                safe = ChatGPTError(error.message, status=error.status, code=error.code, request_id=error.request_id,
-                                    transient=error.transient, retry_after=error.retry_after)
+                safe = ChatGPTError(
+                    error.message,
+                    status=error.status,
+                    code=error.code,
+                    request_id=error.request_id,
+                    transient=error.transient,
+                    retry_after=error.retry_after,
+                )
             if subscription and (failure := grok.inference_failure(safe)) is not None:
                 raise failure from None
             raise api_failure(safe, spec) from None
@@ -324,35 +422,76 @@ class ApiBackend:
             raise RequestNotSent(str(error), code="api") from error
         kind = spec.kind
         mantle = kind == "openai"
-        base = plan.base_url.rstrip("/") if plan.base_url else (f"https://bedrock-mantle.{plan.region}.api.aws/v1" if mantle else bedrock.endpoint(plan.region))
+        base = (
+            plan.base_url.rstrip("/")
+            if plan.base_url
+            else (
+                f"https://bedrock-mantle.{plan.region}.api.aws/v1"
+                if mantle
+                else bedrock.endpoint(plan.region)
+            )
+        )
         wire = {"anthropic": ANTHROPIC, "openai": RESPONSES}.get(kind, "converse")
-        route = Route(wire, base, spec.native, {}, spec.extra_args, spec.max_output, spec.thinking, supports_images=spec.images)
+        route = Route(
+            wire,
+            base,
+            spec.native,
+            {},
+            spec.extra_args,
+            spec.max_output,
+            spec.thinking,
+            supports_images=spec.images,
+        )
         headers: dict[str, str] = {"Content-Type": "application/json", **user_headers}
         if kind == BEDROCK:
-            url, body = bedrock.model_url(base, spec.native, "converse-stream"), bedrock.converse_body(request, route, plan.metadata)
+            url, body = (
+                bedrock.model_url(base, spec.native, "converse-stream"),
+                bedrock.converse_body(request, route, plan.metadata),
+            )
         elif kind == "anthropic":
-            url, body = bedrock.model_url(base, spec.native, "invoke-with-response-stream"), bedrock.invoke_body(request, route)
+            url, body = (
+                bedrock.model_url(base, spec.native, "invoke-with-response-stream"),
+                bedrock.invoke_body(request, route),
+            )
             if plan.metadata:
-                headers["X-Amzn-Bedrock-Request-Metadata"] = json.dumps(plan.metadata, ensure_ascii=False, separators=(",", ":"))
+                headers["X-Amzn-Bedrock-Request-Metadata"] = json.dumps(
+                    plan.metadata, ensure_ascii=False, separators=(",", ":")
+                )
         else:
             url, body = base + "/responses", responses_body(request, route)
             headers["Accept"] = "text/event-stream"
-        data = await asyncio.to_thread(lambda: json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+        data = await asyncio.to_thread(
+            lambda: json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        )
         if plan.access.bearer:
             sent = {**headers, "Authorization": f"Bearer {plan.access.bearer}"}
         elif plan.access.credentials is not None:
-            service = "bedrock-mantle" if mantle and "bedrock-mantle" in urlsplit(url).netloc else "bedrock"
-            sent = aws.sign("POST", url, headers, data, plan.access.credentials, plan.region, service)
+            service = (
+                "bedrock-mantle"
+                if mantle and "bedrock-mantle" in urlsplit(url).netloc
+                else "bedrock"
+            )
+            sent = aws.sign(
+                "POST", url, headers, data, plan.access.credentials, plan.region, service
+            )
         else:
             raise ChatGPTError("没有可用的 AWS 凭据。", code="api")
         origin = urlsplit(base).netloc.lower()
         if kind == "openai":
-            lines = self.http.stream_lines("POST", url, headers=sent, body=data, timeout=stream_idle_timeout(request))
+            lines = self.http.stream_lines(
+                "POST", url, headers=sent, body=data, timeout=stream_idle_timeout(request)
+            )
             events = read_events(lines)
             closer = lines
         else:
-            chunks = self.http.stream_chunks("POST", url, headers=sent, body=data, timeout=stream_idle_timeout(request))
-            events = bedrock.read_converse(chunks, origin) if kind == BEDROCK else read_anthropic(bedrock.invoke_lines(chunks), origin)
+            chunks = self.http.stream_chunks(
+                "POST", url, headers=sent, body=data, timeout=stream_idle_timeout(request)
+            )
+            events = (
+                bedrock.read_converse(chunks, origin)
+                if kind == BEDROCK
+                else read_anthropic(bedrock.invoke_lines(chunks), origin)
+            )
             closer = chunks
         try:
             async for event in events:

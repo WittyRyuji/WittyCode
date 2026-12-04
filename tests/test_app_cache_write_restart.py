@@ -1,4 +1,5 @@
 """Cache Write survives the real AppCore/cache/engine restart path, not just Tokens arithmetic."""
+
 from __future__ import annotations
 
 import asyncio
@@ -35,7 +36,11 @@ def test_cache_write_is_not_double_counted_when_the_app_is_restarted(tmp_path, l
             engine.sessions.save(saved)
         again, next_plan, next_events, _, _ = await ready_core(tmp_path, cache=cache)
         try:
-            reopened = (await again.call("session.openSaved", {"projectId": str(tmp_path / "proj"), "id": "cg:" + native}))["id"]
+            reopened = (
+                await again.call(
+                    "session.openSaved", {"projectId": str(tmp_path / "proj"), "id": "cg:" + native}
+                )
+            )["id"]
             await done(next_events, reopened, 12050)
             assert Tokens.of(meta(next_events, reopened)["usage"]) == expected
             raw = usage(6000, 20, cached=4000)
@@ -46,4 +51,5 @@ def test_cache_write_is_not_double_counted_when_the_app_is_restarted(tmp_path, l
             assert Tokens.of(meta(next_events, reopened)["usage"]) == Tokens(2000, 70, 8000, 8000)
         finally:
             await again.shutdown()
+
     asyncio.run(scenario())

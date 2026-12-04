@@ -21,5 +21,8 @@ def test_deepwiki_badge_is_bundled_but_links_to_the_wiki(readme):
     assert root.attrib["role"] == "img"
     assert root.find(SVG + "title").text == "Ask DeepWiki"
     assert int(root.attrib["width"]) > 0 and int(root.attrib["height"]) > 0
-    assert all(node.tag not in {SVG + "script", SVG + "image", SVG + "foreignObject"} for node in root.iter())
+    assert all(
+        node.tag not in {SVG + "script", SVG + "image", SVG + "foreignObject"}
+        for node in root.iter()
+    )
     assert all("href" not in key for node in root.iter() for key in node.attrib)

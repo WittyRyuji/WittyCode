@@ -14,18 +14,38 @@ from zlib import compress, crc32
 SIDE = 24
 COLOURS = {
     ".": "000000",  # Transparent palette index 0 in both formats.
-    "k": "101018", "w": "FCFCFC",
+    "k": "101018",
+    "w": "FCFCFC",
     # Base colours and horn highlights match the green and purple dragon sprites.
-    "b": "00A844", "d": "007C46", "a": "F8D878",
-    "B": "6844FC", "D": "4930B9", "A": "F8B8F8",
-    "r": "583524", "o": "693E2C", "s": "A05A37", "c": "CF884A", "h": "F3BF72",
+    "b": "00A844",
+    "d": "007C46",
+    "a": "F8D878",
+    "B": "6844FC",
+    "D": "4930B9",
+    "A": "F8B8F8",
+    "r": "583524",
+    "o": "693E2C",
+    "s": "A05A37",
+    "c": "CF884A",
+    "h": "F3BF72",
 }
 GENERIC_PALETTE = bytes.fromhex("".join(COLOURS.values()))
-COLOURS.update({
-    "n": "22283F", "m": "4F678F", "i": "48CCDB", "j": "C0FFEE",
-    "f": "FA8934", "e": "C34B39", "v": "F55370", "u": "9D2C56",
-    "g": "EFD75B", "t": "A87339", "l": "8FCBFE", "p": "E899DD",
-})
+COLOURS.update(
+    {
+        "n": "22283F",
+        "m": "4F678F",
+        "i": "48CCDB",
+        "j": "C0FFEE",
+        "f": "FA8934",
+        "e": "C34B39",
+        "v": "F55370",
+        "u": "9D2C56",
+        "g": "EFD75B",
+        "t": "A87339",
+        "l": "8FCBFE",
+        "p": "E899DD",
+    }
+)
 INDEX = {key: i for i, key in enumerate(COLOURS)}
 PALETTE = bytes.fromhex("".join(COLOURS.values()))
 
@@ -150,11 +170,17 @@ LOOKOUT = (
 # (Front pose, rear pose, hold in ms). The rim never moves; each peek is one dot high.
 TIMELINE = (
     ("rest", "rest", 540),
-    ("open", "rest", 240), ("half", "rest", 60), ("shut", "rest", 100),
-    ("half", "rest", 60), ("open", "rest", 200),
+    ("open", "rest", 240),
+    ("half", "rest", 60),
+    ("shut", "rest", 100),
+    ("half", "rest", 60),
+    ("open", "rest", 200),
     ("rest", "rest", 300),
-    ("rest", "open", 240), ("rest", "half", 60), ("rest", "shut", 110),
-    ("rest", "half", 60), ("rest", "open", 230),
+    ("rest", "open", 240),
+    ("rest", "half", 60),
+    ("rest", "shut", 110),
+    ("rest", "half", 60),
+    ("rest", "open", 230),
 )
 
 
@@ -217,12 +243,18 @@ def write_png(path, rows, palette=PALETTE):
         return pack(">I", len(data)) + kind + data + pack(">I", crc32(kind + data))
 
     size = len(rows)
-    path.write_bytes(b"\x89PNG\r\n\x1a\n" + b"".join((
-        chunk(b"IHDR", pack(">IIBBBBB", size, size, 8, 3, 0, 0, 0)),
-        chunk(b"PLTE", palette), chunk(b"tRNS", b"\x00"),
-        chunk(b"IDAT", compress(b"".join(b"\x00" + row for row in rows))),
-        chunk(b"IEND", b""),
-    )))
+    path.write_bytes(
+        b"\x89PNG\r\n\x1a\n"
+        + b"".join(
+            (
+                chunk(b"IHDR", pack(">IIBBBBB", size, size, 8, 3, 0, 0, 0)),
+                chunk(b"PLTE", palette),
+                chunk(b"tRNS", b"\x00"),
+                chunk(b"IDAT", compress(b"".join(b"\x00" + row for row in rows))),
+                chunk(b"IEND", b""),
+            )
+        )
+    )
 
 
 def gif_lzw(pixels):
@@ -275,7 +307,7 @@ def write_gif(path, frames, scale, palette=PALETTE):
         data += b"\x2c\0\0\0\0" + dimensions + b"\0\x08"
         compressed = gif_lzw(b"".join(scale_frame(rows, scale)))
         for start in range(0, len(compressed), 255):
-            block = compressed[start:start + 255]
+            block = compressed[start : start + 255]
             data.append(len(block))
             data += block
         data.append(0)
@@ -291,12 +323,22 @@ def write_role_sheet(path, assets):
     painter = ImageDraw.Draw(sheet)
 
     def label(at, text, size, colour, *, centered=True):
-        painter.text(at, text, fill=colour, font=ImageFont.load_default(size=size),
-                     anchor="mm" if centered else "lm")
+        painter.text(
+            at,
+            text,
+            fill=colour,
+            font=ImageFont.load_default(size=size),
+            anchor="mm" if centered else "lm",
+        )
 
     label((24, 29), "Agents Team  /  Role nests", 23, "#1d2739", centered=False)
-    label((24, 57), "Opening frames    |    3× detail above    ·    1× right-rail size below",
-          14, "#47566c", centered=False)
+    label(
+        (24, 57),
+        "Opening frames    |    3× detail above    ·    1× right-rail size below",
+        14,
+        "#47566c",
+        centered=False,
+    )
     for index, (slug, identity, caption) in enumerate(ROLES):
         x = 24 + index * 206
         painter.rectangle((x, 83, x + 193, 335), fill="#fbfcfe")
@@ -335,6 +377,8 @@ def generate(root, *, generic=False, sheet=True):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--generic", action="store_true", help="Regenerate only the original generic assets.")
+    parser.add_argument(
+        "--generic", action="store_true", help="Regenerate only the original generic assets."
+    )
     args = parser.parse_args()
     generate(Path(__file__).resolve().parents[2], generic=args.generic)

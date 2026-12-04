@@ -35,10 +35,14 @@ def test_a_fresh_install_starts_quietly_and_the_first_model_is_the_plans(tmp_pat
     async def scenario():
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             core, events = await fresh_core(tmp_path, fake)
-            assert not [text for text in notices(events) if "模型列表" in text], "nothing went wrong"
+            assert not [text for text in notices(events) if "模型列表" in text], (
+                "nothing went wrong"
+            )
             defaults = events.last("models")["defaults"]
             assert defaults["model"] == "chatgpt:gpt-6.1-sol", "the first model there is"
-            assert defaults["autonomy"] in ("ask", "code", "full"), "the own loop's permission scale"
+            assert defaults["autonomy"] in ("ask", "code", "full"), (
+                "the own loop's permission scale"
+            )
             await core.shutdown()
 
     run(scenario())
@@ -78,9 +82,13 @@ def test_a_default_model_of_an_engine_that_is_gone_falls_back_to_what_there_is(t
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             settings = AppSettings(think_chinese=False, default_model="claude-haiku-5-5")
             engine = make_engine(tmp_path, fake, settings=settings)
-            core, _, events, _, _ = await ready_core(tmp_path, chatgpt_engine=engine, settings=settings)
+            core, _, events, _, _ = await ready_core(
+                tmp_path, chatgpt_engine=engine, settings=settings
+            )
             assert events.last("models")["defaults"]["model"] == "chatgpt:gpt-6.1-sol"
-            assert core.settings.default_model == "claude-haiku-5-5", "the setting itself is left as it was"
+            assert core.settings.default_model == "claude-haiku-5-5", (
+                "the setting itself is left as it was"
+            )
             await core.shutdown()
 
     run(scenario())

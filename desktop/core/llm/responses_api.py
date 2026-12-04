@@ -15,7 +15,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from desktop.core.provider.openai.responses import BASE_URL, can_cache_developer_instructions, developer_message, for_responses
+from desktop.core.provider.openai.responses import (
+    BASE_URL,
+    can_cache_developer_instructions,
+    developer_message,
+    for_responses,
+)
 from desktop.core.llm.wire import RESPONSES, Route, apply_reasoning_args, text_of
 
 
@@ -29,7 +34,9 @@ def _override_fields(request: Mapping[str, Any], route: Route) -> set[str]:
     """The body fields the user's ``reasoningArgs`` (for this effort, resolved like ``apply_reasoning_args``) and
     ``extraArgs`` set or remove."""
     reasoning = request.get("reasoning")
-    effort = request.get("wc_reasoning_effort") or (reasoning.get("effort") if isinstance(reasoning, Mapping) else None)
+    effort = request.get("wc_reasoning_effort") or (
+        reasoning.get("effort") if isinstance(reasoning, Mapping) else None
+    )
     return set(route.reasoning_args.get(effort, ())) | set(route.extra_args)
 
 
@@ -38,7 +45,9 @@ def _cacheable_instructions(body: dict[str, Any], request: Mapping[str, Any], ro
     (official endpoint, the GPT-6.2+ model the body finally asks for). An override naming ``instructions`` or ``input``
     keeps the final word, so the body is left alone rather than made to duplicate or resurrect them."""
     model = body.get("model")
-    if not (_official(route) and isinstance(model, str) and can_cache_developer_instructions(model)):
+    if not (
+        _official(route) and isinstance(model, str) and can_cache_developer_instructions(model)
+    ):
         return
     if _override_fields(request, route) & {"input", "instructions"}:
         return
@@ -49,7 +58,11 @@ def _cacheable_instructions(body: dict[str, Any], request: Mapping[str, Any], ro
     if not isinstance(instructions, str) or not instructions:
         return
     first = inputs[0] if inputs else None
-    if not (isinstance(first, Mapping) and first.get("role") == "developer" and text_of(first) == instructions):
+    if not (
+        isinstance(first, Mapping)
+        and first.get("role") == "developer"
+        and text_of(first) == instructions
+    ):
         inputs.insert(0, developer_message(instructions))
 
 

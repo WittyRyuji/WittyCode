@@ -22,7 +22,9 @@ if TYPE_CHECKING:
     from desktop.core.fusion.protocol import FusionProtocol
 
 
-def estimate_stamp(api: FusionProtocol, task: sqlite3.Row, previous: Mapping[str, Any] | None) -> str:
+def estimate_stamp(
+    api: FusionProtocol, task: sqlite3.Row, previous: Mapping[str, Any] | None
+) -> str:
     """Bind an estimate to its facts independently of the current allowance."""
 
     revision = getattr(api.driver, "conditions", None)
@@ -30,8 +32,14 @@ def estimate_stamp(api: FusionProtocol, task: sqlite3.Row, previous: Mapping[str
     return encode([task["specification"], previous, conditions])
 
 
-def estimate_for(db: sqlite3.Connection, api: FusionProtocol, task: sqlite3.Row,
-                 previous: Mapping[str, Any] | None, *, refresh: bool = False) -> dict[str, int]:
+def estimate_for(
+    db: sqlite3.Connection,
+    api: FusionProtocol,
+    task: sqlite3.Row,
+    previous: Mapping[str, Any] | None,
+    *,
+    refresh: bool = False,
+) -> dict[str, int]:
     """Reuse an unchanged estimate unless the user explicitly approved recalculation."""
 
     stamp = estimate_stamp(api, task, previous)
@@ -39,18 +47,28 @@ def estimate_for(db: sqlite3.Connection, api: FusionProtocol, task: sqlite3.Row,
     if not refresh and cached is not None and cached["stamp"] == stamp:
         return cached["estimated"]
     estimate = api.driver.estimate(task_view(task), previous, total_usage(db, task["id"]))
-    if (not isinstance(estimate, Mapping) or not estimate
-            or any(not isinstance(k, str) or type(v) is not int or not 0 <= v < 2**53
-                   for k, v in estimate.items())):
-        raise DomainError(500, "Budget estimator did not return finite nonnegative resource amounts")
+    if (
+        not isinstance(estimate, Mapping)
+        or not estimate
+        or any(
+            not isinstance(k, str) or type(v) is not int or not 0 <= v < 2**53
+            for k, v in estimate.items()
+        )
+    ):
+        raise DomainError(
+            500, "Budget estimator did not return finite nonnegative resource amounts"
+        )
     estimated = dict(estimate)
-    db.execute("UPDATE tasks SET estimate=? WHERE id=?",
-               (encode({"stamp": stamp, "estimated": estimated}), task["id"]))
+    db.execute(
+        "UPDATE tasks SET estimate=? WHERE id=?",
+        (encode({"stamp": stamp, "estimated": estimated}), task["id"]),
+    )
     return estimated
 
 
-def existing_estimate(api: FusionProtocol, task: sqlite3.Row,
-                      previous: Mapping[str, Any] | None) -> dict[str, int]:
+def existing_estimate(
+    api: FusionProtocol, task: sqlite3.Row, previous: Mapping[str, Any] | None
+) -> dict[str, int]:
     """Require a current estimate while leaving authorization to the caller."""
 
     cached = json.loads(task["estimate"]) if task["estimate"] else None
@@ -59,8 +77,12 @@ def existing_estimate(api: FusionProtocol, task: sqlite3.Row,
     return cached["estimated"]
 
 
-def task_budget(api: FusionProtocol, task_id: str, is_newrun: int | bool,
-                last_run_result: Mapping[str, Any] | None = None) -> list[Any]:
+def task_budget(
+    api: FusionProtocol,
+    task_id: str,
+    is_newrun: int | bool,
+    last_run_result: Mapping[str, Any] | None = None,
+) -> list[Any]:
     """Estimate from the complete ledger and reject a result from another task or turn."""
 
     key(task_id, "task_id")
@@ -73,19 +95,25 @@ def task_budget(api: FusionProtocol, task_id: str, is_newrun: int | bool,
         previous = latest_result(db, task_id)
         if is_newrun:
             if task["state"] != "queued" or previous is not None:
-                raise DomainError(409, "Initial estimation requires an enqueued task with no prior turns")
+                raise DomainError(
+                    409, "Initial estimation requires an enqueued task with no prior turns"
+                )
         else:
             if last_run_result is None:
                 raise DomainError(400, "last_run_result is required for a repeat estimate")
             if previous is None or encode(last_run_result) != encode(previous):
-                raise DomainError(409, "last_run_result does not match this task's latest formal result")
+                raise DomainError(
+                    409, "last_run_result does not match this task's latest formal result"
+                )
             if task["state"] not in ("queued", "paused"):
                 raise DomainError(409, "The task cannot be re-estimated in its current state")
         estimated = estimate_for(db, api, task, previous)
     return [0, estimated]
 
 
-def approved_first_estimate(api: FusionProtocol, task_id: str, *, recalculate: bool) -> dict[str, int]:
+def approved_first_estimate(
+    api: FusionProtocol, task_id: str, *, recalculate: bool
+) -> dict[str, int]:
     """Consume an already authenticated first-run user decision without dispatching."""
 
     with api.store.transaction(write=True) as db:

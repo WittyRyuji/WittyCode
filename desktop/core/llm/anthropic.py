@@ -36,14 +36,38 @@ from desktop.core.provider.openai.responses import (
     TextDone,
     Usage,
 )
-from desktop.core.harness.history import bounded_tool_images, replayable, tool_images_of, tool_output_text
-from desktop.core.llm.wire import DEFAULT_MAX_OUTPUT, Route, apply_reasoning_args, count, declared_functions, images_of, load_json, split_data_url, sse_data, text_of, usage_of
+from desktop.core.harness.history import (
+    bounded_tool_images,
+    replayable,
+    tool_images_of,
+    tool_output_text,
+)
+from desktop.core.llm.wire import (
+    DEFAULT_MAX_OUTPUT,
+    Route,
+    apply_reasoning_args,
+    count,
+    declared_functions,
+    images_of,
+    load_json,
+    split_data_url,
+    sse_data,
+    text_of,
+    usage_of,
+)
 
 log = logging.getLogger("desktop.llm")
 
 VERSION = "2023-06-01"
 EPHEMERAL = {"type": "ephemeral"}
-THINKING_BUDGETS = {"minimal": 1024, "low": 2048, "medium": 8192, "high": 24_000, "xhigh": 48_000, "max": 64_000}
+THINKING_BUDGETS = {
+    "minimal": 1024,
+    "low": 2048,
+    "medium": 8192,
+    "high": 24_000,
+    "xhigh": 48_000,
+    "max": 64_000,
+}
 """Tokens of thought each level allows (the API's smallest budget is 1 024)."""
 MIN_BUDGET = 1024
 ANSWER_ROOM = 1024
@@ -56,7 +80,10 @@ ANSWER_ROOM = 1024
 def _image_block(url: str) -> dict[str, Any] | None:
     split = split_data_url(url)
     if split is not None:
-        return {"type": "image", "source": {"type": "base64", "media_type": split[0], "data": split[1]}}
+        return {
+            "type": "image",
+            "source": {"type": "base64", "media_type": split[0], "data": split[1]},
+        }
     if url.startswith(("http://", "https://")):
         return {"type": "image", "source": {"type": "url", "url": url}}
     return None
@@ -70,7 +97,9 @@ def _arguments(text: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def anthropic_messages(items: Sequence[Mapping[str, Any]], origin: str, *, supports_images: bool = True) -> list[dict[str, Any]]:
+def anthropic_messages(
+    items: Sequence[Mapping[str, Any]], origin: str, *, supports_images: bool = True
+) -> list[dict[str, Any]]:
     """The conversation as ``messages``: alternating roles, results before words, the same origin's thinking in front of its answer."""
     messages: list[dict[str, Any]] = []
 
@@ -90,22 +119,60 @@ def anthropic_messages(items: Sequence[Mapping[str, Any]], origin: str, *, suppo
             if item.get("wc_data"):
                 push("assistant", [{"type": "redacted_thinking", "data": item["wc_data"]}])
             elif item.get("wc_signature"):
-                push("assistant", [{"type": "thinking", "thinking": item.get("wc_reasoning", ""), "signature": item["wc_signature"]}])
+                push(
+                    "assistant",
+                    [
+                        {
+                            "type": "thinking",
+                            "thinking": item.get("wc_reasoning", ""),
+                            "signature": item["wc_signature"],
+                        }
+                    ],
+                )
         elif kind == "message" and item.get("role") == "assistant":
             text = text_of(item)
             push("assistant", [{"type": "text", "text": text}] if text.strip() else [])
         elif kind == "function_call":
-            push("assistant", [{"type": "tool_use", "id": item.get("call_id", ""), "name": item.get("name", ""), "input": _arguments(item.get("arguments"))}])
+            push(
+                "assistant",
+                [
+                    {
+                        "type": "tool_use",
+                        "id": item.get("call_id", ""),
+                        "name": item.get("name", ""),
+                        "input": _arguments(item.get("arguments")),
+                    }
+                ],
+            )
         elif kind == "function_call_output":
             text = tool_output_text(item, supports_images)
             pictures = tool_images_of(item) if supports_images else []
             content: str | list[dict[str, Any]] = text
             if pictures:
-                content = [{"type": "text", "text": text}, *(
-                    {"type": "image", "source": {"type": "base64", "media_type": picture["media_type"], "data": picture["data"]}}
-                    for picture in pictures
-                )]
-            push("user", [{"type": "tool_result", "tool_use_id": item.get("call_id", ""), "content": content}])
+                content = [
+                    {"type": "text", "text": text},
+                    *(
+                        {
+                            "type": "image",
+                            "source": {
+                                "type": "base64",
+                                "media_type": picture["media_type"],
+                                "data": picture["data"],
+                            },
+                        }
+                        for picture in pictures
+                    ),
+                ]
+            push(
+                "user",
+                [
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": item.get("call_id", ""),
+                        "content": content,
+                    }
+                ],
+            )
         elif kind == "message":
             blocks: list[dict[str, Any]] = []
             text = text_of(item)
@@ -116,40 +183,60 @@ def anthropic_messages(items: Sequence[Mapping[str, Any]], origin: str, *, suppo
     return messages
 
 
-def thinking_for(effort: str | None, max_tokens: int, budget: int | None = None) -> dict[str, Any] | None:
+def thinking_for(
+    effort: str | None, max_tokens: int, budget: int | None = None
+) -> dict[str, Any] | None:
     """The ``thinking`` setting: the level's budget, or, with no level chosen, the entry's own when it turned thinking on
     (``enableThinking`` / ``thinkingMaxTokens``). ``None`` when there is neither or the answer would be left without room."""
     if not effort and not budget:
         return None
-    room = min(THINKING_BUDGETS.get(effort, THINKING_BUDGETS["medium"]) if effort else budget or 0, max_tokens - ANSWER_ROOM)
+    room = min(
+        THINKING_BUDGETS.get(effort, THINKING_BUDGETS["medium"]) if effort else budget or 0,
+        max_tokens - ANSWER_ROOM,
+    )
     return {"type": "enabled", "budget_tokens": room} if room >= MIN_BUDGET else None
 
 
 def thinking_effort(request: Mapping[str, Any]) -> str | None:
     """Off is internal metadata: the Responses wire format has no such effort enum."""
     reasoning = request.get("reasoning")
-    return request.get("wc_reasoning_effort") or (reasoning.get("effort") if isinstance(reasoning, Mapping) else None)
+    return request.get("wc_reasoning_effort") or (
+        reasoning.get("effort") if isinstance(reasoning, Mapping) else None
+    )
 
 
-def thinking_fields(model: str, effort: str | None, max_tokens: int, budget: int | None = None) -> dict[str, Any]:
+def thinking_fields(
+    model: str, effort: str | None, max_tokens: int, budget: int | None = None
+) -> dict[str, Any]:
     """Claude 4.6+ supports adaptive thinking; 4.7+ rejects manual budgets. Compatible third-party models keep theirs."""
-    version = re.search(r"claude-(?:(opus|sonnet|haiku|fable|mythos)-)?(\d+)(?:[-.](\d+))?", model.lower())
+    version = re.search(
+        r"claude-(?:(opus|sonnet|haiku|fable|mythos)-)?(\d+)(?:[-.](\d+))?", model.lower()
+    )
     number = (int(version[2]), int(version[3] or 0)) if version else (0, 0)
     preview = "claude-mythos-preview" in model.lower()
     adaptive = number >= (4, 6) or preview
     if effort in ("none", "off"):
-        always = preview or (version and (
-            (version[1] in ("fable", "mythos") and number in ((5, 0), (5, 1), (5, 2)))
-            or (version[1] in ("opus", "sonnet") and number == (5, 5))
-        ))
+        always = preview or (
+            version
+            and (
+                (version[1] in ("fable", "mythos") and number in ((5, 0), (5, 1), (5, 2)))
+                or (version[1] in ("opus", "sonnet") and number == (5, 5))
+            )
+        )
         if always:
-            raise ChatGPTError("当前模型不能关闭 thinking；请改用 low 推理强度，或换一个支持关闭思考的模型。", code="api")
+            raise ChatGPTError(
+                "当前模型不能关闭 thinking；请改用 low 推理强度，或换一个支持关闭思考的模型。",
+                code="api",
+            )
         return {"thinking": {"type": "disabled"}}
     if adaptive and (effort or budget):
         fields: dict[str, Any] = {"thinking": {"type": "adaptive"}}
         if effort:
             if effort == "minimal" or (effort == "xhigh" and (number == (4, 6) or preview)):
-                raise ChatGPTError(f"当前模型不支持 {effort} 推理强度；请明确选择它支持的 low、medium、high 或 max，不会自动改档。", code="api")
+                raise ChatGPTError(
+                    f"当前模型不支持 {effort} 推理强度；请明确选择它支持的 low、medium、high 或 max，不会自动改档。",
+                    code="api",
+                )
             fields["output_config"] = {"effort": effort}
         return fields
     thinking = thinking_for(effort, max_tokens, budget)
@@ -159,16 +246,30 @@ def thinking_fields(model: str, effort: str | None, max_tokens: int, budget: int
 def anthropic_body(request: Mapping[str, Any], route: Route) -> dict[str, Any]:
     """The JSON body for the route, from the loop's request."""
     max_tokens = route.max_output or DEFAULT_MAX_OUTPUT
-    messages = anthropic_messages(request.get("input") or (), route.origin, supports_images=route.supports_images)
+    messages = anthropic_messages(
+        request.get("input") or (), route.origin, supports_images=route.supports_images
+    )
     if messages:
         messages[-1]["content"][-1] = {**messages[-1]["content"][-1], "cache_control": EPHEMERAL}
-    body: dict[str, Any] = {"model": route.model, "max_tokens": max_tokens, "messages": messages, "stream": True}
+    body: dict[str, Any] = {
+        "model": route.model,
+        "max_tokens": max_tokens,
+        "messages": messages,
+        "stream": True,
+    }
     instructions = str(request.get("instructions") or "")
     if instructions:
         body["system"] = [{"type": "text", "text": instructions, "cache_control": EPHEMERAL}]
     functions = declared_functions(request.get("tools") or ())
     if functions:
-        body["tools"] = [{"name": f["name"], "description": f.get("description", ""), "input_schema": f.get("parameters") or {"type": "object", "properties": {}}} for f in functions]
+        body["tools"] = [
+            {
+                "name": f["name"],
+                "description": f.get("description", ""),
+                "input_schema": f.get("parameters") or {"type": "object", "properties": {}},
+            }
+            for f in functions
+        ]
         body["tool_choice"] = {"type": "auto"}
     body.update(thinking_fields(route.model, thinking_effort(request), max_tokens, route.thinking))
     apply_reasoning_args(body, request, route)
@@ -179,7 +280,12 @@ def anthropic_body(request: Mapping[str, Any], route: Route) -> dict[str, Any]:
 # ---------------------------------------------------------------------- the stream
 
 
-_STOPS = {"max_tokens": "max_output_tokens", "refusal": "content_filter", "pause_turn": "pause_turn", "model_context_window_exceeded": "context_window"}
+_STOPS = {
+    "max_tokens": "max_output_tokens",
+    "refusal": "content_filter",
+    "pause_turn": "pause_turn",
+    "model_context_window_exceeded": "context_window",
+}
 
 
 def _usage(raw: Mapping[str, Any], earlier: Mapping[str, Any]) -> dict[str, Any]:
@@ -189,13 +295,24 @@ def _usage(raw: Mapping[str, Any], earlier: Mapping[str, Any]) -> dict[str, Any]
 
 
 def _to_usage(raw: Mapping[str, Any]) -> Usage:
-    cached, written = count(raw.get("cache_read_input_tokens")), count(raw.get("cache_creation_input_tokens"))
-    return usage_of(count(raw.get("input_tokens")) + cached + written, raw.get("output_tokens"), cached, 0, written)
+    cached, written = (
+        count(raw.get("cache_read_input_tokens")),
+        count(raw.get("cache_creation_input_tokens")),
+    )
+    return usage_of(
+        count(raw.get("input_tokens")) + cached + written,
+        raw.get("output_tokens"),
+        cached,
+        0,
+        written,
+    )
 
 
 def _error_of(payload: Mapping[str, Any]) -> ChatGPTError:
     error = payload.get("error") if isinstance(payload.get("error"), Mapping) else {}
-    message = error.get("message") if isinstance(error.get("message"), str) else "The response failed."
+    message = (
+        error.get("message") if isinstance(error.get("message"), str) else "The response failed."
+    )
     code = error.get("type") if isinstance(error.get("type"), str) else None
     return ChatGPTError(message, code=code, body=dict(error) or dict(payload))
 
@@ -227,11 +344,22 @@ async def read_anthropic(lines: AsyncIterator[str], origin: str = "") -> AsyncIt
             message = payload.get("message") if isinstance(payload.get("message"), Mapping) else {}
             response_id = str(message.get("id") or "")
             yield Started()
-            usage = _usage(message.get("usage") if isinstance(message.get("usage"), Mapping) else {}, usage)
+            usage = _usage(
+                message.get("usage") if isinstance(message.get("usage"), Mapping) else {}, usage
+            )
         elif kind == "content_block_start":
             index = payload.get("index") if isinstance(payload.get("index"), int) else len(blocks)
-            start = payload.get("content_block") if isinstance(payload.get("content_block"), Mapping) else {}
-            block = _Block(str(start.get("type") or "text"), id=str(start.get("id") or ""), name=str(start.get("name") or ""), data=start.get("data"))
+            start = (
+                payload.get("content_block")
+                if isinstance(payload.get("content_block"), Mapping)
+                else {}
+            )
+            block = _Block(
+                str(start.get("type") or "text"),
+                id=str(start.get("id") or ""),
+                name=str(start.get("name") or ""),
+                data=start.get("data"),
+            )
             blocks[index] = block
             if block.kind == "thinking":
                 block.text = str(start.get("thinking") or "")
@@ -263,23 +391,52 @@ async def read_anthropic(lines: AsyncIterator[str], origin: str = "") -> AsyncIt
                 continue
             if block.kind == "text":
                 yield TextDone(f"msg_{index}", block.text)
-                yield ItemDone({"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": block.text}]})
+                yield ItemDone(
+                    {
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [{"type": "output_text", "text": block.text}],
+                    }
+                )
             elif block.kind == "thinking":
                 yield ReasoningDone(f"rs_{index}", block.text)
-                item: dict[str, Any] = {"type": "reasoning", "summary": [{"type": "summary_text", "text": block.text}], "wc_reasoning": block.text, "wc_origin": origin}
+                item: dict[str, Any] = {
+                    "type": "reasoning",
+                    "summary": [{"type": "summary_text", "text": block.text}],
+                    "wc_reasoning": block.text,
+                    "wc_origin": origin,
+                }
                 if block.signature:
                     item["wc_signature"] = block.signature
                 yield ItemDone(item)
             elif block.kind == "redacted_thinking":
-                yield ItemDone({"type": "reasoning", "summary": [], "wc_data": block.fields.get("data"), "wc_origin": origin})
+                yield ItemDone(
+                    {
+                        "type": "reasoning",
+                        "summary": [],
+                        "wc_data": block.fields.get("data"),
+                        "wc_origin": origin,
+                    }
+                )
             elif block.kind == "tool_use":
                 arguments = block.text or "{}"
-                yield CallDone(f"toolu_{index}", block.fields["id"], block.fields["name"], arguments)
-                yield ItemDone({"type": "function_call", "call_id": block.fields["id"], "name": block.fields["name"], "arguments": arguments})
+                yield CallDone(
+                    f"toolu_{index}", block.fields["id"], block.fields["name"], arguments
+                )
+                yield ItemDone(
+                    {
+                        "type": "function_call",
+                        "call_id": block.fields["id"],
+                        "name": block.fields["name"],
+                        "arguments": arguments,
+                    }
+                )
         elif kind == "message_delta":
             delta = payload.get("delta") if isinstance(payload.get("delta"), Mapping) else {}
             stop = str(delta.get("stop_reason") or stop)
-            usage = _usage(payload.get("usage") if isinstance(payload.get("usage"), Mapping) else {}, usage)
+            usage = _usage(
+                payload.get("usage") if isinstance(payload.get("usage"), Mapping) else {}, usage
+            )
         elif kind == "message_stop":
             stopped = True
             break

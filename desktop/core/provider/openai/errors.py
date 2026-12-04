@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from desktop.core.provider.errors import InferenceError, is_transient
+from desktop.core.provider.errors import InferenceError, is_transient  # noqa: F401 (re-exported)
 
 USAGE_URL = "https://chatgpt.com/settings/usage"
 """Where the user sees and sets the limits of the apps that use their plan."""
@@ -22,7 +22,16 @@ class ChatGPTError(InferenceError):
 
     def reworded(self, message: str, code: str | None = None) -> ChatGPTError:
         """The same failure with a sentence of its own (and, when given, another code): what the user is told, with the facts kept."""
-        return ChatGPTError(message, code=code or self.code, status=self.status, request_id=self.request_id, body=self.body, transient=self.transient, retry_after=self.retry_after)
+        return ChatGPTError(
+            message,
+            code=code or self.code,
+            status=self.status,
+            request_id=self.request_id,
+            body=self.body,
+            transient=self.transient,
+            retry_after=self.retry_after,
+        )
+
 
 class RequestNotSent(ChatGPTError):
     """Local request preparation failed before any inference call could be sent."""
@@ -72,7 +81,11 @@ def error_from_body(status: int, body: bytes, headers: Mapping[str, str]) -> Cha
     Responses request starts, ``{"detail": "..."}`` (diagnostic text only), or something else entirely."""
     import json
 
-    request_id = headers.get("x-request-id") or headers.get("openai-request-id") or headers.get("x-amzn-requestid")
+    request_id = (
+        headers.get("x-request-id")
+        or headers.get("openai-request-id")
+        or headers.get("x-amzn-requestid")
+    )
     text = body.decode("utf-8", "replace").strip()
     parsed: Any = None
     try:
@@ -93,18 +106,35 @@ def error_from_body(status: int, body: bytes, headers: Mapping[str, str]) -> Cha
             code = error
             message = _text(parsed.get("error_description"))
         if not message:
-            message = _text(parsed.get("detail")) or _text(parsed.get("message")) or _text(parsed.get("Message"))  # (AWS capitalises it at times)
-    if code is None and headers.get("x-amzn-errortype"):  # (AWS names the error in a header: "ValidationException:http://...")
+            message = (
+                _text(parsed.get("detail"))
+                or _text(parsed.get("message"))
+                or _text(parsed.get("Message"))
+            )  # (AWS capitalises it at times)
+    if code is None and headers.get(
+        "x-amzn-errortype"
+    ):  # (AWS names the error in a header: "ValidationException:http://...")
         code = headers["x-amzn-errortype"].split(":", 1)[0].strip() or None
     if not message:
         message = text[:300] or f"HTTP {status}"
     wait = headers.get("retry-after-ms")
     seconds: float | None = None
     try:
-        seconds = float(wait) / 1000 if wait else (float(headers["retry-after"]) if headers.get("retry-after") else None)
+        seconds = (
+            float(wait) / 1000
+            if wait
+            else (float(headers["retry-after"]) if headers.get("retry-after") else None)
+        )
     except ValueError:
         seconds = None  # (a date: not worth parsing, the backoff is as good)
-    return ChatGPTError(message, code=code, status=status, request_id=request_id, body=parsed if parsed is not None else text, retry_after=seconds)
+    return ChatGPTError(
+        message,
+        code=code,
+        status=status,
+        request_id=request_id,
+        body=parsed if parsed is not None else text,
+        retry_after=seconds,
+    )
 
 
 def _text(value: Any) -> str:
@@ -140,7 +170,11 @@ def friendly_failure(error: BaseException) -> str:
     if isinstance(error, ChatGPTError) and error.code in _SIGN_IN_TEXTS:
         return _SIGN_IN_TEXTS[error.code]
     if isinstance(error, AuthError):
-        return "ChatGPT 登录已失效，请在设置里重新登录。" if error.terminal else f"ChatGPT 登录出错：{error.message}"
+        return (
+            "ChatGPT 登录已失效，请在设置里重新登录。"
+            if error.terminal
+            else f"ChatGPT 登录出错：{error.message}"
+        )
     if isinstance(error, ChatGPTError):
         text = _TEXTS.get(error.code or "")
         if text:

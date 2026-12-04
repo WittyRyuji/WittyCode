@@ -49,12 +49,24 @@ UNREADABLE = "Devin 的会话数据库读不了：{error}"
 QUIET_TOOLS = frozenset({"get_output", "sleep", "wait"})
 BATCH = 400
 _DUMP = re.compile(r"^=== MESSAGE \d+ - \w+ ===")
-_COLUMNS = ("id", "working_directory", "title", "created_at", "last_activity_at", "main_chain_id", "hidden")
+_COLUMNS = (
+    "id",
+    "working_directory",
+    "title",
+    "created_at",
+    "last_activity_at",
+    "main_chain_id",
+    "hidden",
+)
 
 
 def _problem(error: sqlite3.Error) -> str:
     text = str(error)
-    return LOCKED if "locked" in text.lower() or "busy" in text.lower() else UNREADABLE.format(error=text)
+    return (
+        LOCKED
+        if "locked" in text.lower() or "busy" in text.lower()
+        else UNREADABLE.format(error=text)
+    )
 
 
 def _json(text: Any) -> dict[str, Any]:
@@ -118,10 +130,15 @@ class DevinSource:
         self.report = Report()
         if not self.available():
             return []
-        files: list[tuple[Path, tuple[str, ...]]] = [(self.root / "AGENTS.md", ("rules",)), (self.root / "AGENT.md", ("rules",))]
+        files: list[tuple[Path, tuple[str, ...]]] = [
+            (self.root / "AGENTS.md", ("rules",)),
+            (self.root / "AGENT.md", ("rules",)),
+        ]
         if self.home is not None:
             files.append((self.home / ".devin" / "global_rules.md", ("rules",)))
-            files += [(path, ("rules",)) for path in _sorted(self.home / ".devin" / "rules", "*.md")]
+            files += [
+                (path, ("rules",)) for path in _sorted(self.home / ".devin" / "rules", "*.md")
+            ]
         files += [(path, ("summary",)) for path in _sorted(self.root / "summaries", "*.md")]
         files += [(path, ("summary",)) for path in _sorted(self.root / "cli" / "summaries", "*.md")]
         out: list[MemoryCandidate] = []
@@ -132,7 +149,16 @@ class DevinSource:
             if _DUMP.match(text.lstrip()):
                 self.report.skipped += 1
                 continue
-            out.extend(split_markdown(text, app=self.app, origin_file=str(path), scope="global", base_tags=tags, report=self.report))
+            out.extend(
+                split_markdown(
+                    text,
+                    app=self.app,
+                    origin_file=str(path),
+                    scope="global",
+                    base_tags=tags,
+                    report=self.report,
+                )
+            )
         return tidy(out)
 
     # ------------------------------------------------------------------ the database
@@ -142,21 +168,32 @@ class DevinSource:
         connection.execute("pragma query_only = on")
         return connection
 
-    def _nodes(self, connection: sqlite3.Connection, session: str) -> dict[int, tuple[int | None, Any]]:
+    def _nodes(
+        self, connection: sqlite3.Connection, session: str
+    ) -> dict[int, tuple[int | None, Any]]:
         nodes: dict[int, tuple[int | None, Any]] = {}
-        for node, parent, meta in connection.execute("select node_id, parent_node_id, metadata from message_nodes where session_id = ?", (session,)):
+        for node, parent, meta in connection.execute(
+            "select node_id, parent_node_id, metadata from message_nodes where session_id = ?",
+            (session,),
+        ):
             if isinstance(node, int):
-                nodes[node] = (parent if isinstance(parent, int) else None, _json(meta).get("summarized_from"))
+                nodes[node] = (
+                    parent if isinstance(parent, int) else None,
+                    _json(meta).get("summarized_from"),
+                )
         return nodes
 
-    def _messages(self, connection: sqlite3.Connection, session: str, head: Any, report: Report) -> list[Message]:
+    def _messages(
+        self, connection: sqlite3.Connection, session: str, head: Any, report: Report
+    ) -> list[Message]:
         order = _order(self._nodes(connection, session), head)
         rows: dict[int, tuple[Any, Any]] = {}
         for start in range(0, len(order), BATCH):
             part = order[start : start + BATCH]
             marks = ",".join("?" * len(part))
             for node, raw, created in connection.execute(
-                f"select node_id, chat_message, created_at from message_nodes where session_id = ? and node_id in ({marks})", (session, *part)
+                f"select node_id, chat_message, created_at from message_nodes where session_id = ? and node_id in ({marks})",
+                (session, *part),
             ):
                 rows[node] = (raw, created)
         chats = []
@@ -203,7 +240,9 @@ class DevinSource:
                         key=session_key(self.app, str(native)),
                         app=self.app,
                         native_id=str(native),
-                        title=first_words(as_text(title)) or (first_words(first.text) if first is not None else "") or "Devin 会话",
+                        title=first_words(as_text(title))
+                        or (first_words(first.text) if first is not None else "")
+                        or "Devin 会话",
                         project=as_text(folder),
                         started=started,
                         updated=parse_time(active) or (messages[-1].at or started),
@@ -229,7 +268,9 @@ class DevinSource:
         except sqlite3.Error as error:
             raise ImportFailed(_problem(error)) from None
         try:
-            row = connection.execute("select main_chain_id from sessions where id = ?", (info.native_id,)).fetchone()
+            row = connection.execute(
+                "select main_chain_id from sessions where id = ?", (info.native_id,)
+            ).fetchone()
             if row is None:
                 raise ImportFailed("Devin 里已经没有这个会话了（可能已被删除）。")
             return self._messages(connection, info.native_id, row[0], self.report)
@@ -239,10 +280,16 @@ class DevinSource:
             connection.close()
 
 
-def _conversation(chats: Sequence[tuple[int, dict[str, Any], Any]], report: Report) -> list[Message]:
+def _conversation(
+    chats: Sequence[tuple[int, dict[str, Any], Any]], report: Report
+) -> list[Message]:
     builder = Builder(report)
     # (a summarizer's request is a "user" message too, without the mark a typed one has; the oldest databases mark none)
-    marked = any(isinstance(chat.get("metadata"), dict) and "is_user_input" in chat["metadata"] for _, chat, _ in chats if chat.get("role") == "user")
+    marked = any(
+        isinstance(chat.get("metadata"), dict) and "is_user_input" in chat["metadata"]
+        for _, chat, _ in chats
+        if chat.get("role") == "user"
+    )
     for node, chat, created in chats:
         meta = chat.get("metadata") if isinstance(chat.get("metadata"), dict) else {}
         at = parse_time(meta.get("created_at")) or parse_time(created)
@@ -256,12 +303,16 @@ def _conversation(chats: Sequence[tuple[int, dict[str, Any], Any]], report: Repo
             builder.assistant(as_text(chat.get("content")), at, key)
             for call in chat.get("tool_calls") or ():
                 if isinstance(call, dict) and as_text(call.get("name")) not in QUIET_TOOLS:
-                    builder.tool(as_text(call.get("name")), subject_of(call.get("arguments")), at, key)
+                    builder.tool(
+                        as_text(call.get("name")), subject_of(call.get("arguments")), at, key
+                    )
     return builder.messages
 
 
 def _sorted(folder: Path, pattern: str) -> list[Path]:
     try:
-        return sorted((path for path in folder.glob(pattern) if path.is_file()), key=lambda p: str(p).lower())
+        return sorted(
+            (path for path in folder.glob(pattern) if path.is_file()), key=lambda p: str(p).lower()
+        )
     except OSError:
         return []

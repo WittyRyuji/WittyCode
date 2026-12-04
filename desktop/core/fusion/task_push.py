@@ -18,7 +18,13 @@ from typing import TYPE_CHECKING, Any
 
 from desktop.core.fusion.authorize import verify
 from desktop.core.fusion.job_store import (
-    Binding, DomainError, Ticket, dispatch_of, key, task_of, task_view,
+    Binding,
+    DomainError,
+    Ticket,
+    dispatch_of,
+    key,
+    task_of,
+    task_view,
 )
 from desktop.core.fusion.task_budget import existing_estimate
 from desktop.core.fusion.task_get_result import latest_result, record_result
@@ -55,11 +61,15 @@ def pending_binding(db: sqlite3.Connection, ticket: Ticket) -> Binding | None:
 def _check_binding(task: sqlite3.Row, binding: Binding) -> None:
     """A resumed task may not silently change its expert or native session."""
 
-    if (not isinstance(binding, Binding) or not isinstance(binding.professor_id, str)
-            or not isinstance(binding.session_id, str) or not binding.professor_id.strip()
-            or not binding.session_id.strip()
-            or task["professor"] not in (None, binding.professor_id)
-            or task["session"] not in (None, binding.session_id)):
+    if (
+        not isinstance(binding, Binding)
+        or not isinstance(binding.professor_id, str)
+        or not isinstance(binding.session_id, str)
+        or not binding.professor_id.strip()
+        or not binding.session_id.strip()
+        or task["professor"] not in (None, binding.professor_id)
+        or task["session"] not in (None, binding.session_id)
+    ):
         raise DomainError(409, "The adapter could not confirm the existing expert and session")
 
 
@@ -75,8 +85,10 @@ def _lease_writes(db: sqlite3.Connection, ticket: Ticket, writes: tuple[Path, ..
         active = Path(row[0])
         if any(path.is_relative_to(active) or active.is_relative_to(path) for path in writes):
             raise DomainError(409, "A different delivery still owns an overlapping write path")
-    db.executemany("INSERT INTO delivery_writes(task,generation,path) VALUES(?,?,?)",
-                   ((ticket.task, ticket.generation, str(path)) for path in writes))
+    db.executemany(
+        "INSERT INTO delivery_writes(task,generation,path) VALUES(?,?,?)",
+        ((ticket.task, ticket.generation, str(path)) for path in writes),
+    )
 
 
 class Delivery:
@@ -99,9 +111,12 @@ class Delivery:
         with api.store.transaction() as db:
             task = task_of(db, api.owner, ticket.task)
             record = dispatch_of(db, ticket)
-            if (record is None or record["phase"] != "reserved"
-                    or task["generation"] != ticket.generation
-                    or task["user_turn"] != api.user_turn):
+            if (
+                record is None
+                or record["phase"] != "reserved"
+                or task["generation"] != ticket.generation
+                or task["user_turn"] != api.user_turn
+            ):
                 raise DomainError(409, "The enqueue batch no longer owns this task")
             return latest_result(db, ticket.task)
 
@@ -112,17 +127,23 @@ class Delivery:
         with api.store.transaction(write=True) as db:
             task = task_of(db, api.owner, ticket.task)
             record = dispatch_of(db, ticket)
-            if (record is None or record["phase"] != "reserved"
-                    or task["generation"] != ticket.generation or task["state"] != "queued"):
+            if (
+                record is None
+                or record["phase"] != "reserved"
+                or task["generation"] != ticket.generation
+                or task["state"] != "queued"
+            ):
                 raise DomainError(409, "The reserved enqueue batch is no longer available")
             previous = latest_result(db, ticket.task)
             estimate = existing_estimate(api, task, previous)
             verify(db, api, task, estimate, previous)
             _check_binding(task, binding)
-            occupied = db.execute("""SELECT 1 FROM delivery_bindings b JOIN dispatch d
+            occupied = db.execute(
+                """SELECT 1 FROM delivery_bindings b JOIN dispatch d
                                       ON d.task=b.task AND d.generation=b.generation
                                       WHERE b.session=? AND d.phase IN ('claimed','started')""",
-                                  (binding.session_id,)).fetchone()
+                (binding.session_id,),
+            ).fetchone()
             if occupied is not None:
                 raise DomainError(409, "The native session still owns a different delivery")
             db.execute(
@@ -130,8 +151,10 @@ class Delivery:
                 (ticket.task, ticket.generation, binding.professor_id, binding.session_id),
             )
             _lease_writes(db, ticket, writes)
-            db.execute("UPDATE dispatch SET phase='claimed' WHERE task=? AND generation=?",
-                       (ticket.task, ticket.generation))
+            db.execute(
+                "UPDATE dispatch SET phase='claimed' WHERE task=? AND generation=?",
+                (ticket.task, ticket.generation),
+            )
         return estimate
 
     def accept(self, binding: Binding) -> None:
@@ -162,8 +185,9 @@ class Delivery:
                 db.execute("UPDATE plans SET held=1 WHERE id=?", (task["plan"],))
 
 
-def commit_start(db: sqlite3.Connection, task: sqlite3.Row, ticket: Ticket,
-                 binding: Binding) -> tuple[int, bool, bool]:
+def commit_start(
+    db: sqlite3.Connection, task: sqlite3.Row, ticket: Ticket, binding: Binding
+) -> tuple[int, bool, bool]:
     """Commit native identity and the next task turn in the same transaction."""
 
     record = dispatch_of(db, ticket)
@@ -178,26 +202,40 @@ def commit_start(db: sqlite3.Connection, task: sqlite3.Row, ticket: Ticket,
         return record["run_turn"], False, False
     if task["generation"] != ticket.generation or record["phase"] != "claimed":
         raise DomainError(409, "An inactive enqueue generation cannot acquire a new task turn")
-    run_turn = db.execute("SELECT COALESCE(MAX(run_turn),-1)+1 FROM dispatch WHERE task=?",
-                          (ticket.task,)).fetchone()[0]
-    db.execute("UPDATE dispatch SET phase='started', run_turn=? WHERE task=? AND generation=?",
-               (run_turn, ticket.task, ticket.generation))
-    db.execute("UPDATE tasks SET state='running', professor=?, session=? WHERE id=?",
-               (binding.professor_id, binding.session_id, ticket.task))
-    active = db.execute("UPDATE plans SET state='active' WHERE id=? AND state='planning'",
-                        (task["plan"],)).rowcount == 1
+    run_turn = db.execute(
+        "SELECT COALESCE(MAX(run_turn),-1)+1 FROM dispatch WHERE task=?", (ticket.task,)
+    ).fetchone()[0]
+    db.execute(
+        "UPDATE dispatch SET phase='started', run_turn=? WHERE task=? AND generation=?",
+        (run_turn, ticket.task, ticket.generation),
+    )
+    db.execute(
+        "UPDATE tasks SET state='running', professor=?, session=? WHERE id=?",
+        (binding.professor_id, binding.session_id, ticket.task),
+    )
+    active = (
+        db.execute(
+            "UPDATE plans SET state='active' WHERE id=? AND state='planning'", (task["plan"],)
+        ).rowcount
+        == 1
+    )
     return run_turn, active, True
 
 
 def void_claim(db: sqlite3.Connection, ticket: Ticket) -> None:
     """Retire a provably unsent ticket; retry requires another enqueue generation."""
 
-    changed = db.execute("""UPDATE dispatch SET phase='void' WHERE task=? AND generation=?
+    changed = db.execute(
+        """UPDATE dispatch SET phase='void' WHERE task=? AND generation=?
                            AND phase IN ('reserved','claimed')""",
-                         (ticket.task, ticket.generation)).rowcount
+        (ticket.task, ticket.generation),
+    ).rowcount
     if changed:
         state = "paused" if latest_result(db, ticket.task) is not None else "planned"
-        db.execute("UPDATE tasks SET state=? WHERE id=? AND generation=?", (state, ticket.task, ticket.generation))
+        db.execute(
+            "UPDATE tasks SET state=? WHERE id=? AND generation=?",
+            (state, ticket.task, ticket.generation),
+        )
 
 
 async def task_push(api: FusionProtocol, ticket: Ticket) -> int:
@@ -214,8 +252,10 @@ async def task_push(api: FusionProtocol, ticket: Ticket) -> int:
             raise DomainError(409, "Only queued tasks may be pushed")
         previous = latest_result(db, ticket.task)
         verify(db, api, task, existing_estimate(api, task, previous), previous)
-        db.execute("UPDATE dispatch SET phase='reserved' WHERE task=? AND generation=?",
-                   (ticket.task, ticket.generation))
+        db.execute(
+            "UPDATE dispatch SET phase='reserved' WHERE task=? AND generation=?",
+            (ticket.task, ticket.generation),
+        )
     delivery = Delivery(api, ticket)
     try:
         binding = await api.driver.start(delivery, task_view(task))
@@ -231,7 +271,9 @@ async def task_push(api: FusionProtocol, ticket: Ticket) -> int:
             ):
                 # An uncertain or contradictory receipt needs reconciliation. Cancellation of a
                 # waiter does not invalidate an acknowledgement that has already been committed.
-                db.execute("UPDATE plans SET held=1 WHERE id=(SELECT plan FROM tasks WHERE id=?)",
-                           (ticket.task,))
+                db.execute(
+                    "UPDATE plans SET held=1 WHERE id=(SELECT plan FROM tasks WHERE id=?)",
+                    (ticket.task,),
+                )
         raise
     return 0

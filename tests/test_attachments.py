@@ -85,15 +85,23 @@ def refused(path: Path) -> Rejection:
 
 @pytest.mark.parametrize(
     ("name", "fmt", "media_type"),
-    [("a.png", "PNG", "image/png"), ("b.jpg", "JPEG", "image/jpeg"), ("c.webp", "WEBP", "image/webp")],
+    [
+        ("a.png", "PNG", "image/png"),
+        ("b.jpg", "JPEG", "image/jpeg"),
+        ("c.webp", "WEBP", "image/webp"),
+    ],
 )
-def test_pictures_in_the_formats_models_accept_are_sent_as_they_are(tmp_path, name, fmt, media_type):
+def test_pictures_in_the_formats_models_accept_are_sent_as_they_are(
+    tmp_path, name, fmt, media_type
+):
     path = picture_file(tmp_path, name, fmt)
     item = loaded(path)
     assert (item.kind, item.media_type, item.name, item.note) == (IMAGE, media_type, name, "")
     assert item.data == path.read_bytes() and item.size == len(item.data)
     assert item.path == str(path.absolute())
-    assert core.sniff_image(item.data) == item.media_type  # a picture the models take, as its signature says
+    assert (
+        core.sniff_image(item.data) == item.media_type
+    )  # a picture the models take, as its signature says
 
 
 def test_a_gif_is_sent_as_it_is(tmp_path):
@@ -112,7 +120,10 @@ def test_the_kind_of_picture_comes_from_the_bytes_not_from_the_name(tmp_path):
     wrong.write_bytes(jpeg.read_bytes())
     assert loaded(disguised).media_type == "image/png" and loaded(disguised).kind == IMAGE
     assert loaded(wrong).media_type == "image/jpeg"
-    assert sniff_image(b"RIFF\x00\x00\x00\x00WEBPVP8 ") == "image/webp" and sniff_image(b"plain text") is None
+    assert (
+        sniff_image(b"RIFF\x00\x00\x00\x00WEBPVP8 ") == "image/webp"
+        and sniff_image(b"plain text") is None
+    )
 
 
 def test_image_size_reads_the_header_of_every_format_models_accept(tmp_path):
@@ -130,7 +141,9 @@ def test_other_pictures_are_converted_to_png(tmp_path, name):
     item = loaded(path)
     assert (item.kind, item.media_type, item.note) == (IMAGE, "image/png", "已转为 PNG")
     assert item.data.startswith(PNG_MAGIC) and item.name == name
-    assert core.sniff_image(item.data) == item.media_type  # a picture the models take, as its signature says
+    assert (
+        core.sniff_image(item.data) == item.media_type
+    )  # a picture the models take, as its signature says
 
 
 def test_a_pdf_goes_with_the_text_it_contains(tmp_path):
@@ -139,7 +152,9 @@ def test_a_pdf_goes_with_the_text_it_contains(tmp_path):
     item = loaded(path)
     assert (item.kind, item.media_type, item.size) == (PDF, "application/pdf", path.stat().st_size)
     assert item.data == path.read_bytes()
-    assert SECRET in (item.parsed_text or "") and "Second line (with parens)" in (item.parsed_text or "")
+    assert SECRET in (item.parsed_text or "") and "Second line (with parens)" in (
+        item.parsed_text or ""
+    )
     assert item.badge == "PDF"
 
 
@@ -150,12 +165,18 @@ def test_a_pdf_without_a_text_layer_is_still_attached(tmp_path):
     assert item.kind == PDF and item.parsed_text is None
 
 
-@pytest.mark.parametrize("name", ["tool.py", "notes.md", "data.csv", "Makefile", ".gitignore", "page.svg"])
+@pytest.mark.parametrize(
+    "name", ["tool.py", "notes.md", "data.csv", "Makefile", ".gitignore", "page.svg"]
+)
 def test_text_and_source_files_are_read_as_text(tmp_path, name):
     path = tmp_path / name
     path.write_bytes("第一行\nprint('héllo')\n".encode("utf-8"))
     item = loaded(path)
-    assert (item.kind, item.media_type, item.text) == (TEXT, "text/plain", "第一行\nprint('héllo')\n")
+    assert (item.kind, item.media_type, item.text) == (
+        TEXT,
+        "text/plain",
+        "第一行\nprint('héllo')\n",
+    )
     assert item.size == len(item.text.encode()) and item.note == ""
 
 
@@ -225,7 +246,11 @@ def test_an_oversize_pdf_is_refused_but_its_path_is_kept(tmp_path):
     path = tmp_path / "big.pdf"
     path.write_bytes(make_pdf(["x"]) + b"\x00" * (core.MAX_PDF_BYTES + 1))
     rejection = refused(path)
-    assert "PDF" in rejection.reason and "超过 3 MB" in rejection.reason and rejection.path == str(path.absolute())
+    assert (
+        "PDF" in rejection.reason
+        and "超过 3 MB" in rejection.reason
+        and rejection.path == str(path.absolute())
+    )
 
 
 def test_a_corrupt_picture_is_refused(tmp_path):
@@ -244,7 +269,9 @@ def test_a_picture_with_a_side_beyond_the_model_limit_is_scaled_down(tmp_path):
     item = loaded(path)
     assert max(image_size(item.data)) <= core.MAX_SIDE
     assert item.note == "已压缩" and item.media_type == "image/png"
-    assert core.sniff_image(item.data) == item.media_type  # a picture the models take, as its signature says
+    assert (
+        core.sniff_image(item.data) == item.media_type
+    )  # a picture the models take, as its signature says
 
 
 @pytest.mark.parametrize(
@@ -252,7 +279,9 @@ def test_a_picture_with_a_side_beyond_the_model_limit_is_scaled_down(tmp_path):
     [(150_000, True), (60_000, False)],
     ids=["lower-jpeg-quality", "smaller-picture"],
 )
-def test_a_picture_above_the_size_limit_is_shrunk_until_it_fits(tmp_path, monkeypatch, limit, keeps_its_size):
+def test_a_picture_above_the_size_limit_is_shrunk_until_it_fits(
+    tmp_path, monkeypatch, limit, keeps_its_size
+):
     limit_pictures(monkeypatch, limit)
     path = tmp_path / "grainy.png"
     noise(600, 450).save(path)
@@ -261,7 +290,9 @@ def test_a_picture_above_the_size_limit_is_shrunk_until_it_fits(tmp_path, monkey
     assert item.size <= limit and len(item.data) == item.size
     assert item.note == "已压缩" and item.media_type == "image/jpeg"
     assert (image_size(item.data)[0] == 600) is keeps_its_size
-    assert core.sniff_image(item.data) == item.media_type  # a picture the models take, as its signature says
+    assert (
+        core.sniff_image(item.data) == item.media_type
+    )  # a picture the models take, as its signature says
 
 
 def test_a_picture_that_cannot_be_made_small_enough_is_refused(tmp_path, monkeypatch):
@@ -279,7 +310,9 @@ def test_fit_image_prefers_lossless_and_only_then_jpeg(monkeypatch):
     grainy = noise(300, 300)
     limit_pictures(monkeypatch, 60_000)
     squeezed = core._fit_image(grainy, lossless=True)
-    assert squeezed is not None and len(squeezed[0]) <= 60_000 and squeezed[1:] == ("image/jpeg", True)
+    assert (
+        squeezed is not None and len(squeezed[0]) <= 60_000 and squeezed[1:] == ("image/jpeg", True)
+    )
     photo = core._fit_image(grainy, lossless=False)
     assert photo is not None and photo[1] == "image/jpeg"
     limit_pictures(monkeypatch, 10)
@@ -294,7 +327,12 @@ def _encode_png(image: Image.Image) -> bytes:
 
 def test_a_clipboard_picture_becomes_a_named_png():
     item = core.load_bytes("粘贴的图片.png", _encode_png(sample_picture(width=120, height=80)))
-    assert (item.kind, item.media_type, item.name, item.note) == (IMAGE, "image/png", "粘贴的图片.png", "")
+    assert (item.kind, item.media_type, item.name, item.note) == (
+        IMAGE,
+        "image/png",
+        "粘贴的图片.png",
+        "",
+    )
     assert item.data.startswith(PNG_MAGIC) and item.path == ""
     assert isinstance(core.load_bytes("粘贴的图片.png", b""), Rejection)
 
@@ -303,7 +341,12 @@ def test_a_clipboard_picture_that_is_too_large_is_compressed(monkeypatch):
     limit_pictures(monkeypatch, 150_000)
     item = core.load_bytes("粘贴的图片.png", _encode_png(noise(500, 400)))
     assert isinstance(item, Attachment), item
-    assert item.size <= 150_000 and item.note == "已压缩" and item.name == "粘贴的图片.png" and item.path == ""
+    assert (
+        item.size <= 150_000
+        and item.note == "已压缩"
+        and item.name == "粘贴的图片.png"
+        and item.path == ""
+    )
     assert item.media_type == "image/jpeg"
 
 
@@ -328,7 +371,9 @@ def test_only_the_safety_ceiling_refuses_files():
     existing = [make(f"f{number}.txt", 10) for number in range(HARD_ATTACHMENTS - 1)]
     accepted, rejected = admit(existing, [make("last.txt", 10), make("over.txt", 10)])
     assert [item.name for item in accepted] == ["last.txt"]
-    assert [item.name for item in rejected] == ["over.txt"] and f"最多附加 {HARD_ATTACHMENTS}" in rejected[0].reason
+    assert [item.name for item in rejected] == [
+        "over.txt"
+    ] and f"最多附加 {HARD_ATTACHMENTS}" in rejected[0].reason
     assert HARD_ATTACHMENTS == 5 * SOFT_ATTACHMENTS and HARD_TOTAL_BYTES == 10 * SOFT_TOTAL_BYTES
 
 
@@ -343,20 +388,39 @@ def test_overage_says_by_how_much_a_message_is_over_what_it_usually_holds():
     usual = overage([make(f"f{n}.txt", MIB) for n in range(SOFT_ATTACHMENTS)])
     assert not usual.over and usual.files == 0 and usual.bytes == 0 and usual.describe() == ""
     held = overage([make(f"f{n}.txt", 2 * MIB) for n in range(12)])
-    assert (held.count, held.total, held.files, held.bytes) == (12, 24 * MIB, 2, 4 * MIB) and held.over and not held.beyond_ceiling
-    assert held.describe() == "比一条消息通常带的量多 2 个文件、多 4.0 MB（这条消息有 12 个附件、24.0 MB；通常最多 10 个、20 MB）"
+    assert (
+        (held.count, held.total, held.files, held.bytes) == (12, 24 * MIB, 2, 4 * MIB)
+        and held.over
+        and not held.beyond_ceiling
+    )
+    assert (
+        held.describe()
+        == "比一条消息通常带的量多 2 个文件、多 4.0 MB（这条消息有 12 个附件、24.0 MB；通常最多 10 个、20 MB）"
+    )
     only_files = overage([make(f"f{n}.txt", 10) for n in range(11)])
-    assert only_files.describe() == "比一条消息通常带的量多 1 个文件（这条消息有 11 个附件、110 B；通常最多 10 个、20 MB）"
+    assert (
+        only_files.describe()
+        == "比一条消息通常带的量多 1 个文件（这条消息有 11 个附件、110 B；通常最多 10 个、20 MB）"
+    )
     only_size = overage([make("big.txt", 21 * MIB)])
-    assert only_size.describe() == "比一条消息通常带的量多 1.0 MB（这条消息有 1 个附件、21.0 MB；通常最多 10 个、20 MB）"
+    assert (
+        only_size.describe()
+        == "比一条消息通常带的量多 1.0 MB（这条消息有 1 个附件、21.0 MB；通常最多 10 个、20 MB）"
+    )
 
 
 def test_a_picture_without_a_recorded_size_counts_by_its_bytes_and_past_the_ceiling_it_is_refused_in_words():
     picture = Attachment(kind=IMAGE, name="p.png", data=b"x" * 1000, media_type="image/png")
     assert overage([picture]).total == 1000
     many = Overage(HARD_ATTACHMENTS + 1, 10)
-    assert many.beyond_ceiling and Overage(1, HARD_TOTAL_BYTES + 1).beyond_ceiling and not Overage(HARD_ATTACHMENTS, HARD_TOTAL_BYTES).beyond_ceiling
-    assert f"最多 {HARD_ATTACHMENTS} 个、{HARD_TOTAL_BYTES // MIB} MB" in too_many(many) and f"现在有 {HARD_ATTACHMENTS + 1} 个" in too_many(many)
+    assert (
+        many.beyond_ceiling
+        and Overage(1, HARD_TOTAL_BYTES + 1).beyond_ceiling
+        and not Overage(HARD_ATTACHMENTS, HARD_TOTAL_BYTES).beyond_ceiling
+    )
+    assert f"最多 {HARD_ATTACHMENTS} 个、{HARD_TOTAL_BYTES // MIB} MB" in too_many(
+        many
+    ) and f"现在有 {HARD_ATTACHMENTS + 1} 个" in too_many(many)
 
 
 def test_load_paths_does_not_even_open_files_beyond_the_room(tmp_path):
@@ -380,7 +444,13 @@ def test_names_that_clash_get_a_number():
 
 def test_sizes_read_like_a_file_manager():
     assert [format_size(value) for value in (None, 0, 1023, 1024, 1536, MIB, int(2.5 * MIB))] == [
-        "", "0 B", "1023 B", "1.0 KB", "1.5 KB", "1.0 MB", "2.5 MB",
+        "",
+        "0 B",
+        "1023 B",
+        "1.0 KB",
+        "1.5 KB",
+        "1.0 MB",
+        "2.5 MB",
     ]
 
 
@@ -397,14 +467,18 @@ def test_a_path_with_spaces_is_quoted_when_typed_into_the_prompt():
 
 
 def test_text_decoding_is_strict_unless_the_name_says_it_is_text():
-    assert decode_text(b"\xff\xfe\x00\x01 binary \x00") is None  # a UTF-16 BOM over an odd number of bytes
+    assert (
+        decode_text(b"\xff\xfe\x00\x01 binary \x00") is None
+    )  # a UTF-16 BOM over an odd number of bytes
     assert decode_text("héllo".encode("latin-1")) is None
     assert decode_text(b"abc\x00def") is None
     assert decode_text("héllo".encode("latin-1"), trusted=True) is not None
     assert decode_text("宽字符 text".encode("utf-16")) == ("宽字符 text", "UTF-16")
     cut = "多字节".encode("utf-8")[:-1]
     assert decode_text(cut) is None, "a character cut in half is not valid text for a whole file"
-    assert decode_text(cut, partial=True) == ("多字", "UTF-8"), "but it is for the head of a bigger file"
+    assert decode_text(cut, partial=True) == ("多字", "UTF-8"), (
+        "but it is for the head of a bigger file"
+    )
 
 
 # --------------------------------------------------------------------------- what a message gets
@@ -420,14 +494,20 @@ def test_a_message_with_only_attachments_gets_the_default_prompt():
 def test_renderer_uploads_are_classified_by_bytes_and_do_not_grant_a_path():
     image = core.load_bytes("image.png", _encode_png(sample_picture(width=40, height=30)))
     text = core.load_bytes("a.txt", b"hi")
-    assert isinstance(image, Attachment) and (image.kind, image.name, image.path) == (IMAGE, "image.png", "")
+    assert isinstance(image, Attachment) and (image.kind, image.name, image.path) == (
+        IMAGE,
+        "image.png",
+        "",
+    )
     assert isinstance(text, Attachment) and (text.kind, text.text, text.path) == (TEXT, "hi", "")
 
 
 def test_renderer_upload_of_a_web_link_is_text_not_a_file():
     url = "https://example.invalid/page"
     item = core.load_bytes("link.txt", url.encode())
-    assert isinstance(item, Attachment) and item.kind == TEXT and item.text == url and item.path == ""
+    assert (
+        isinstance(item, Attachment) and item.kind == TEXT and item.text == url and item.path == ""
+    )
     assert isinstance(core.load_bytes("image.png", b""), Rejection)
 
 
@@ -459,8 +539,11 @@ def test_release_copy_includes_both_attachment_parsers(tmp_path: Path) -> None:
     from scripts import build_release
 
     wanted = {"pillow", "pypdf"}
-    dists = [dist for dist in build_release.runtime_distributions()
-             if dist.metadata["Name"].lower() in wanted]
+    dists = [
+        dist
+        for dist in build_release.runtime_distributions()
+        if dist.metadata["Name"].lower() in wanted
+    ]
     assert {dist.metadata["Name"].lower() for dist in dists} == wanted
     build_release.copy_packages(dists, tmp_path)
     assert (tmp_path / "PIL/Image.py").is_file()
@@ -483,7 +566,9 @@ def test_attachment_admission_never_loads_a_window_host(tmp_path: Path) -> None:
     )
     subprocess.run(
         [sys.executable, "-B", "-c", script, str(png), str(pdf)],
-        cwd=Path(__file__).resolve().parents[1], check=True, timeout=20,
+        cwd=Path(__file__).resolve().parents[1],
+        check=True,
+        timeout=20,
     )
 
 

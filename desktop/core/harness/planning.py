@@ -29,7 +29,10 @@ def generation_prompt(format_hint: str) -> str:
 
 
 def parse_plan(
-    value: object, *, validate: Callable[[Any], _Plan], structured: bool = False,
+    value: object,
+    *,
+    validate: Callable[[Any], _Plan],
+    structured: bool = False,
 ) -> _Plan:
     """Decode a bounded plan and apply the caller's format-specific rules."""
 
@@ -38,10 +41,14 @@ def parse_plan(
         if not text:
             raise ValueError("A plan must not be empty.")
         if len(text) > MAX_PLAN_CHARS:
-            raise ValueError("The plan is too long; reduce it without omitting necessary decisions.")
+            raise ValueError(
+                "The plan is too long; reduce it without omitting necessary decisions."
+            )
         return validate(json.loads(text) if structured else text)
     if structured and isinstance(value, dict):
         if len(json.dumps(value, ensure_ascii=False, allow_nan=False)) > MAX_PLAN_CHARS:
-            raise ValueError("The plan is too long; reduce it without omitting necessary decisions.")
+            raise ValueError(
+                "The plan is too long; reduce it without omitting necessary decisions."
+            )
         return validate(value)
     raise ValueError("A plan must be non-empty Markdown or, for structured plans, a JSON object.")

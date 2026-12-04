@@ -31,7 +31,9 @@ def test_stale_queue_item_cannot_take_or_replace_its_edit() -> None:
     edited, tail = tuple(queue)
     assert tail is second and edited is not original
     assert (edited.text, edited.raw_text, edited.attachments) == (
-        "new text", "  new text  ", (attachment,),
+        "new text",
+        "  new text  ",
+        (attachment,),
     )
     with pytest.raises(EmptyMessage):
         queue.edit("second", " ")

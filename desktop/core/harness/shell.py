@@ -47,7 +47,14 @@ from pathlib import Path
 from typing import Any
 
 from desktop.core.harness.fs_tools import is_protected, is_within, resolve_path
-from desktop.core.harness.tools import ToolContext, ToolError, ToolRegistry, ToolResult, ToolSpec, passthrough_input
+from desktop.core.harness.tools import (
+    ToolContext,
+    ToolError,
+    ToolRegistry,
+    ToolResult,
+    ToolSpec,
+    passthrough_input,
+)
 from desktop.core.winproc import CREATE_NO_WINDOW
 
 log = logging.getLogger("desktop.harness.shell")
@@ -125,12 +132,22 @@ def _git_env(env: dict[str, str]) -> None:
 
 def _launch(command: str, blocked: tuple[str, ...] = ()) -> tuple[list[str], dict[str, str]]:
     from desktop.core.child_env import environment
+
     env = environment(blocked=blocked)
     env.update(GIT_PAGER="cat", PAGER="cat", TERM="dumb", NO_COLOR="1", PYTHONIOENCODING="utf-8")
     _git_env(env)
     if IS_WINDOWS:
         env[COMMAND_ENV] = command
-        argv = [_powershell(), "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", _BOOTSTRAP]
+        argv = [
+            _powershell(),
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            _BOOTSTRAP,
+        ]
         return argv, env
     return ["/bin/sh", "-c", command], env
 
@@ -163,6 +180,7 @@ class _Capture:
     def feed(self, chunk: bytes) -> None:
         if self.full is not None:
             from desktop.core.harness.outputs import MAX_OUTPUT_BYTES
+
             room = max(0, MAX_OUTPUT_BYTES - 4096 - len(self.full))
             self.full += chunk[:room]
             self.exceeded |= len(chunk) > room
@@ -180,12 +198,18 @@ class _Capture:
 
     def text(self) -> str:
         if self.full is not None:
-            note = "\n[Output retention limit reached; the command was stopped. This is partial output, not proof of completion.]" if self.exceeded else ""
+            note = (
+                "\n[Output retention limit reached; the command was stopped. This is partial output, not proof of completion.]"
+                if self.exceeded
+                else ""
+            )
             return bytes(self.full).decode("utf-8", "replace") + note
         if not self.dropped:
             return cap_output(_normalise(bytes(self.head + self.tail).decode("utf-8", "replace")))
         # An incomplete character at either cut would decode to U+FFFD: drop it instead.
-        head = codecs.getincrementaldecoder("utf-8")("replace").decode(bytes(self.head), final=False)
+        head = codecs.getincrementaldecoder("utf-8")("replace").decode(
+            bytes(self.head), final=False
+        )
         tail_bytes = bytes(self.tail)
         skip = 0
         while skip < min(4, len(tail_bytes)) and tail_bytes[skip] & 0xC0 == 0x80:
@@ -218,11 +242,16 @@ class ShellWatch:
     partial_output: str = ""
 
     def cleanup_note(self) -> str:
-        return ("Process-tree termination confirmed." if self.tree_stopped
-                else "Process-tree termination could not be confirmed.")
+        return (
+            "Process-tree termination confirmed."
+            if self.tree_stopped
+            else "Process-tree termination could not be confirmed."
+        )
 
 
-async def _pump(stream: asyncio.StreamReader, capture: _Capture, on_output: Callable[[], None]) -> None:
+async def _pump(
+    stream: asyncio.StreamReader, capture: _Capture, on_output: Callable[[], None]
+) -> None:
     while True:
         chunk = await stream.read(65536)
         if not chunk:
@@ -265,7 +294,9 @@ async def _kill_tree(process: asyncio.subprocess.Process) -> bool:
     return killed
 
 
-async def _reap(process: asyncio.subprocess.Process, waiter: asyncio.Future[Any], reader: asyncio.Future[Any]) -> bool:
+async def _reap(
+    process: asyncio.subprocess.Process, waiter: asyncio.Future[Any], reader: asyncio.Future[Any]
+) -> bool:
     with contextlib.suppress(asyncio.TimeoutError, OSError):
         await asyncio.wait_for(asyncio.shield(waiter), KILL_WAIT_SECONDS)
     # A program the shell left running may still hold the pipe open; what it printed so far is all there will be.
@@ -283,13 +314,17 @@ async def run_shell(
     timeout: float | None,
     abort_event: threading.Event | None = None,
     blocked: tuple[str, ...] = (),
-    *, retain: bool = False, watch: ShellWatch | None = None,
+    *,
+    retain: bool = False,
+    watch: ShellWatch | None = None,
 ) -> tuple[str, int, bool, bool]:
     """Run ``command``; returns ``(output, exit_code, timed_out, aborted)``. ``exit_code`` is -1 when there is none."""
     if abort_event is not None and abort_event.is_set():
         return "", -1, False, True
     argv, env = _launch(command, blocked)
-    extra: dict[str, Any] = {"creationflags": CREATE_NO_WINDOW} if IS_WINDOWS else {"start_new_session": True}
+    extra: dict[str, Any] = (
+        {"creationflags": CREATE_NO_WINDOW} if IS_WINDOWS else {"start_new_session": True}
+    )
     process = await asyncio.create_subprocess_exec(
         *argv,
         stdin=asyncio.subprocess.DEVNULL,
@@ -329,14 +364,18 @@ async def run_shell(
             if watch is not None and now >= next_status:
                 next_status = now + HEARTBEAT_SECONDS
                 if process.returncode is None:
-                    status = ShellStatus(now - started, None if last_output is None else now - last_output)
+                    status = ShellStatus(
+                        now - started, None if last_output is None else now - last_output
+                    )
                     try:
                         watch.failure = watch.on_status(status) or ""
                     except Exception:
                         log.exception("Local shell status callback failed")
                     if watch.failure:
                         break
-            done, _ = await asyncio.wait({waiter}, timeout=min(POLL_SECONDS, deadline - now, next_status - now))
+            done, _ = await asyncio.wait(
+                {waiter}, timeout=min(POLL_SECONDS, deadline - now, next_status - now)
+            )
             if done:
                 break
         if timed_out or aborted or capture.exceeded or (watch is not None and watch.failure):
@@ -353,8 +392,12 @@ async def run_shell(
     return capture.text(), code, timed_out, aborted
 
 
-async def _stop_process(process: asyncio.subprocess.Process, waiter: asyncio.Future[Any], reader: asyncio.Future[Any],
-                        watch: ShellWatch | None) -> None:
+async def _stop_process(
+    process: asyncio.subprocess.Process,
+    waiter: asyncio.Future[Any],
+    reader: asyncio.Future[Any],
+    watch: ShellWatch | None,
+) -> None:
     killed = await _kill_tree(process)
     reaped = await _reap(process, waiter, reader)
     if watch is not None:
@@ -363,7 +406,9 @@ async def _stop_process(process: asyncio.subprocess.Process, waiter: asyncio.Fut
 
 # --------------------------------------------------------------------------- protected paths in command text
 
-_ENV_REFERENCE = re.compile(r"%([A-Za-z_][A-Za-z0-9_]*)%|\$\{?env:([A-Za-z_][A-Za-z0-9_]*)\}?", re.IGNORECASE)
+_ENV_REFERENCE = re.compile(
+    r"%([A-Za-z_][A-Za-z0-9_]*)%|\$\{?env:([A-Za-z_][A-Za-z0-9_]*)\}?", re.IGNORECASE
+)
 
 
 def _flat(text: str) -> str:
@@ -371,7 +416,9 @@ def _flat(text: str) -> str:
 
 
 def _expand_environment(text: str) -> str:
-    return _ENV_REFERENCE.sub(lambda match: os.environ.get(match.group(1) or match.group(2), match.group(0)), text)
+    return _ENV_REFERENCE.sub(
+        lambda match: os.environ.get(match.group(1) or match.group(2), match.group(0)), text
+    )
 
 
 def mentioned_protected(command: str, protected: Iterable[Path]) -> Path | None:
@@ -458,7 +505,9 @@ def _fixed_part(value: str) -> str | None:
     return value
 
 
-_FILESYSTEM_PROVIDER = re.compile(r"^(?:Microsoft\.PowerShell\.Core[\\/])?FileSystem::", re.IGNORECASE)
+_FILESYSTEM_PROVIDER = re.compile(
+    r"^(?:Microsoft\.PowerShell\.Core[\\/])?FileSystem::", re.IGNORECASE
+)
 
 
 def _filesystem_argument(value: str) -> str | None:
@@ -488,7 +537,14 @@ def resolved_argument(value: str, cwd: Path) -> Path | None:
 
 
 def _next_wildcard(segments: list[str], start: int) -> int | None:
-    return next((index for index in range(start, len(segments)) if any(char in segments[index] for char in _WILDCARD)), None)
+    return next(
+        (
+            index
+            for index in range(start, len(segments))
+            if any(char in segments[index] for char in _WILDCARD)
+        ),
+        None,
+    )
 
 
 def _resolved(path: Path) -> Path | None:
@@ -566,7 +622,9 @@ def _argument_targets(command: str, cwd: Path, depth: int = 0) -> Iterator[tuple
                 yield from _argument_targets(piece, cwd, depth + 1)
 
 
-def protected_argument(command: str, cwd: Path, protected: Iterable[Path]) -> tuple[str, Path] | None:
+def protected_argument(
+    command: str, cwd: Path, protected: Iterable[Path]
+) -> tuple[str, Path] | None:
     """The first argument that leads into a protected location, as ``(the argument, where it leads)``.
 
     This is what catches a directory junction or symlink inside the project: the text names no protected path, but the
@@ -597,7 +655,9 @@ def _cwd(ctx: ToolContext, raw: str | None) -> Path:
         return ctx.project.resolve()
     path, _ = resolve_path(ctx, raw)
     if ctx.protected and is_protected(ctx, path):
-        raise ToolError(f"Access denied: {path} is a protected location (application settings or credentials).")
+        raise ToolError(
+            f"Access denied: {path} is a protected location (application settings or credentials)."
+        )
     if not path.exists():
         raise ToolError(f"cwd does not exist: {path}")
     if not path.is_dir():
@@ -617,7 +677,9 @@ async def shell(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     cwd = _cwd(ctx, args.get("cwd"))
     hit = mentioned_protected(command, ctx.protected)
     if hit is not None:
-        raise ToolError(f"Access denied: the command mentions {hit}, a protected location (application settings or credentials).")
+        raise ToolError(
+            f"Access denied: the command mentions {hit}, a protected location (application settings or credentials)."
+        )
     leads = protected_argument(command, cwd, ctx.protected)
     if leads is not None:
         raise ToolError(
@@ -628,8 +690,15 @@ async def shell(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     # Only Fusion's bounded Runner installs a watch through the Harness toolset. Its owner cancels the call at deadline.
     timeout = args.get("timeout", DEFAULT_TIMEOUT) if watch is None else None
     try:
-        output, code, timed_out, aborted = await run_shell(command, cwd, timeout, ctx.abort, ctx.secret_env,
-                                                          retain=ctx.outputs is not None, watch=watch)
+        output, code, timed_out, aborted = await run_shell(
+            command,
+            cwd,
+            timeout,
+            ctx.abort,
+            ctx.secret_env,
+            retain=ctx.outputs is not None,
+            watch=watch,
+        )
     except OSError as error:
         raise ToolError(f"Could not start the shell: {error}") from None
     failure = watch.failure if watch is not None else ""
@@ -641,7 +710,9 @@ async def shell(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     if watch is not None and failure:
         lines.append(f"Stopped after a local health check failed: {failure} {watch.cleanup_note()}")
     lines.append(f"Exit code: {code}")
-    return ToolResult("\n".join(lines), is_error=bool(code) or timed_out or aborted or bool(failure))
+    return ToolResult(
+        "\n".join(lines), is_error=bool(code) or timed_out or aborted or bool(failure)
+    )
 
 
 _DIALECT = (
@@ -655,18 +726,28 @@ _DESCRIPTION = (
     "Runs in `cwd` (default: the project folder). stdin is closed, so the command must not wait for input. "
     "Long output is previewed; use read_output for the retained text. Output above 16 MiB stops the command and is marked partial. "
 )
-_GUIDANCE = ("Do not start servers or watchers that never exit. Prefer read_file, list_dir, glob, grep, create_file "
-             "and edit_file to shell equivalents.")
-RUNNER_SHELL_DESCRIPTION = _DESCRIPTION + "The Runner's overall deadline applies to this command. " + _GUIDANCE
+_GUIDANCE = (
+    "Do not start servers or watchers that never exit. Prefer read_file, list_dir, glob, grep, create_file "
+    "and edit_file to shell equivalents."
+)
+RUNNER_SHELL_DESCRIPTION = (
+    _DESCRIPTION + "The Runner's overall deadline applies to this command. " + _GUIDANCE
+)
 
 SHELL = ToolSpec(
     name="shell",
-    description=(_DESCRIPTION + f"After `timeout` seconds (default {DEFAULT_TIMEOUT}, at most {MAX_TIMEOUT}) "
-                 "the command and every process it started are killed. " + _GUIDANCE),
+    description=(
+        _DESCRIPTION
+        + f"After `timeout` seconds (default {DEFAULT_TIMEOUT}, at most {MAX_TIMEOUT}) "
+        "the command and every process it started are killed. " + _GUIDANCE
+    ),
     parameters={
         "type": "object",
         "properties": {
-            "command": {"type": "string", "description": "The command line (or small script) to run."},
+            "command": {
+                "type": "string",
+                "description": "The command line (or small script) to run.",
+            },
             "cwd": {
                 "type": "string",
                 "description": "Existing folder to run in; absolute, or relative to the project folder (default: the project folder).",

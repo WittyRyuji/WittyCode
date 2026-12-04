@@ -64,11 +64,16 @@ _TRIGGERS = re.compile(
     r"原话|原文|原句|逐字|一字不差|原封不动|贴出|贴一下|引用我|"
     r"exact\s+words?|verbatim|word\s+for\s+word|quote[ds]?\s+(?:me|my)|"
     r"what\s+(?:did|was)\s+i\s+(?:say|said|wrote|write)|original\s+(?:text|message|wording)",
-    re.IGNORECASE)
-_QUOTED = re.compile(r"```.*?```|`[^`]*`|「[^」]*」|『[^』]*』|“[^”]*”|‘[^’]*’|\"[^\"\n]*\"|'[^'\n]*'", re.S)
+    re.IGNORECASE,
+)
+_QUOTED = re.compile(
+    r"```.*?```|`[^`]*`|「[^」]*」|『[^』]*』|“[^”]*”|‘[^’]*’|\"[^\"\n]*\"|'[^'\n]*'", re.S
+)
 _NEGATION = re.compile(
     r"不[要用需必会能可敢]?|没[有]?|别|勿|莫|休|无需|不用|不必|不要|"
-    r"\b(?:do\s*not|don't|dont|never|no\s+need|without|needn't|not)\b", re.IGNORECASE)
+    r"\b(?:do\s*not|don't|dont|never|no\s+need|without|needn't|not)\b",
+    re.IGNORECASE,
+)
 _CLAUSE = re.compile(r"[，。；！？、,.;!?\n]+")
 _FILLER = re.compile(
     r"那句话|那句|这句|一句|一段话|当时|那时|之前|以前|刚才|刚刚|刚|曾经|"
@@ -81,10 +86,13 @@ _FILLER = re.compile(
     r"what\s+(?:did|was)\s+i\s+(?:say|said|wrote|write)|original\s+(?:text|message|wording)s?|"
     r"please|the|an?|my|me|you(?:r)?|i|find|show|give|tell|session|conversation|"
     r"this|that|these|those|in|on|at|of|to|for|again|out|back|earlier|before|just|now|did|do|is|are|was|were",
-    re.IGNORECASE)
+    re.IGNORECASE,
+)
 _GENERIC = re.compile(
     r"背景|上下文|资料|信息|内容|东西|更多|多点|一点|一些|任何|全部|所有|"
-    r"background|context|more|information|details?|stuff|earlier|previous", re.IGNORECASE)
+    r"background|context|more|information|details?|stuff|earlier|previous",
+    re.IGNORECASE,
+)
 _TERM = re.compile(r"[a-z0-9_]{2,}|[\u4e00-\u9fff]")
 _STOPCHARS = frozenset("的了着过们和或及与就又再还也最很")
 
@@ -149,8 +157,13 @@ def _record(rec: Any) -> tuple[str, str, str, str, frozenset[str]] | None:
     if not text:
         return None
     kind = str(rec.get("kind") or "record")
-    return (str(rec["id"]), author, text, kind if kind in ("record", "revise", "withdraw") else "record",
-            frozenset(str(t) for t in (rec.get("targets") or ())))
+    return (
+        str(rec["id"]),
+        author,
+        text,
+        kind if kind in ("record", "revise", "withdraw") else "record",
+        frozenset(str(t) for t in (rec.get("targets") or ())),
+    )
 
 
 def _view_text(item: Mapping[str, Any]) -> str:
@@ -189,7 +202,10 @@ def _clip_bytes(text: str, budget: int) -> str:
     out = text.encode("utf-8")[:budget].decode("utf-8", "ignore")
     if len(out) == len(text):
         return out
-    return text.encode("utf-8")[:max(0, budget - len("…".encode("utf-8")))].decode("utf-8", "ignore") + "…"
+    return (
+        text.encode("utf-8")[: max(0, budget - len("…".encode("utf-8")))].decode("utf-8", "ignore")
+        + "…"
+    )
 
 
 # ---------------------------------------------------------------------- the service
@@ -201,8 +217,10 @@ def _subjects(text: str) -> list[tuple[str, frozenset[str]]]:
     return [(clause, terms) for clause in _clauses(text) if (terms := _content_terms(clause))]
 
 
-def _covered(need: list[tuple[str, frozenset[str]]], view: Sequence[Mapping[str, Any]],
-             ) -> tuple[list[str], list[tuple[str, frozenset[str]]]]:
+def _covered(
+    need: list[tuple[str, frozenset[str]]],
+    view: Sequence[Mapping[str, Any]],
+) -> tuple[list[str], list[tuple[str, frozenset[str]]]]:
     """Judgement 2: subjects the active view already answers. A recall ask itself is not evidence."""
     texts = [text for item in view if (text := _view_text(item)) and not _asks_verbatim(text)]
     covered, open_subjects = [], []
@@ -214,8 +232,15 @@ def _covered(need: list[tuple[str, frozenset[str]]], view: Sequence[Mapping[str,
     return covered, open_subjects
 
 
-def _deliver(rec: tuple[str, str, str, str, frozenset[str]], terms: frozenset[str], gen: int,
-             ledger: RecallLedger, room: int | None, out: list[str], gaps: list[str]) -> bool:
+def _deliver(
+    rec: tuple[str, str, str, str, frozenset[str]],
+    terms: frozenset[str],
+    gen: int,
+    ledger: RecallLedger,
+    room: int | None,
+    out: list[str],
+    gaps: list[str],
+) -> bool:
     """Charge first, deliver second; the piece — provenance, excerpt and its line break — is charged as
     the bytes returned, and shrinks to the room left rather than overflowing it. A ``spend`` that answers
     0 means the record was already delivered this turn, possibly by a parallel call that won the race:
@@ -232,9 +257,13 @@ def _deliver(rec: tuple[str, str, str, str, frozenset[str]], terms: frozenset[st
             piece = block
             break
     if not piece:
-        piece = (provenance
-                 + _clip_bytes(_excerpt(text, terms, 0),
-                               ledger.remaining(room) - utf8_bound(provenance + "\n")) + "\n")
+        piece = (
+            provenance
+            + _clip_bytes(
+                _excerpt(text, terms, 0), ledger.remaining(room) - utf8_bound(provenance + "\n")
+            )
+            + "\n"
+        )
     if len(piece) <= len(provenance) + 1:
         gaps.append(f"{rid} does not fit the remaining recall budget")
         return False
@@ -249,11 +278,17 @@ def _deliver(rec: tuple[str, str, str, str, frozenset[str]], terms: frozenset[st
     return True
 
 
-def recall_history(*, query: str, reason: str = "", user_text: str = "",
-                   current_view: Sequence[Mapping[str, Any]] = (),
-                   latest: Callable[[], int | None] | None = None,
-                   generation: Callable[[int], Mapping[str, Any] | None] | None = None,
-                   ledger: RecallLedger | None = None, room: int | None = None) -> str:
+def recall_history(
+    *,
+    query: str,
+    reason: str = "",
+    user_text: str = "",
+    current_view: Sequence[Mapping[str, Any]] = (),
+    latest: Callable[[], int | None] | None = None,
+    generation: Callable[[int], Mapping[str, Any] | None] | None = None,
+    ledger: RecallLedger | None = None,
+    room: int | None = None,
+) -> str:
     """Gate + search + spend, in one call: the model (or the user's own ask) gets the smallest attributed
     excerpts the turn can still afford, and nothing else. Returns the text the caller hands to the model."""
     ledger = ledger if ledger is not None else RecallLedger()
@@ -261,21 +296,32 @@ def recall_history(*, query: str, reason: str = "", user_text: str = "",
         return "[recall] denied: the user declined verbatim recall of this session."
     asked = _asks_verbatim(user_text)
     if not asked and not _content_terms(reason):
-        return ("[recall] denied: give a concrete reason for reading this session's archive; "
-                "without the user's explicit verbatim ask, a vague or missing reason opens nothing.")
+        return (
+            "[recall] denied: give a concrete reason for reading this session's archive; "
+            "without the user's explicit verbatim ask, a vague or missing reason opens nothing."
+        )
     need = _subjects(query) or (_subjects(user_text) if asked else [])
     if not need:
-        return ("[recall] denied: name the concrete object to recall (a decision, quote or value); "
-                "vague requests do not open the archive.")
+        return (
+            "[recall] denied: name the concrete object to recall (a decision, quote or value); "
+            "vague requests do not open the archive."
+        )
     if ledger.remaining(room) <= 0:
         return "[recall] insufficient: the turn's recall budget is spent; answer without it."
     covered, open_subjects = _covered(need, current_view)
     if not open_subjects:
-        return ("[recall] the needed original text is already in the active view; "
-                "answer from it without reading the archive.")
+        return (
+            "[recall] the needed original text is already in the active view; "
+            "answer from it without reading the archive."
+        )
     if latest is None or generation is None or (gid := latest()) is None:
         return "[recall] insufficient: no committed generation to read."
-    out, gaps, blocked, seen = [], [f"already in the active view: {c}" for c in covered], set(), set()
+    out, gaps, blocked, seen = (
+        [],
+        [f"already in the active view: {c}" for c in covered],
+        set(),
+        set(),
+    )
     while gid is not None and open_subjects:
         if gid in seen:
             gaps.append(f"generation {gid} cycles back; stopped")
@@ -293,10 +339,15 @@ def recall_history(*, query: str, reason: str = "", user_text: str = "",
         # The top-level ``evicted`` is what publish() actually moved out of the window; the dump header's
         # ``covers.evicted`` is the wider pre-compaction candidate — fallback for callers that only stage
         # the header shape. A staged record outside the real range still lives in the window: never read.
-        covered = snap.get("evicted") if isinstance(snap.get("evicted"), list) else covers.get("evicted")
+        covered = (
+            snap.get("evicted") if isinstance(snap.get("evicted"), list) else covers.get("evicted")
+        )
         evicted = set(str(x) for x in covered) if isinstance(covered, list) else None
-        records = [r for r in (_record(item) for item in snap.get("records") or ()) if r
-                   and (evicted is None or r[0] in evicted)]
+        records = [
+            r
+            for r in (_record(item) for item in snap.get("records") or ())
+            if r and (evicted is None or r[0] in evicted)
+        ]
         blocked.update(t for r in records if r[3] in ("revise", "withdraw") for t in r[4])
         for subject, terms in list(open_subjects):
             hits = [r for r in records if r[0] not in blocked and _hit(terms, r[2])[0]]
@@ -304,7 +355,7 @@ def recall_history(*, query: str, reason: str = "", user_text: str = "",
                 continue
             open_subjects.remove((subject, terms))
             withdrawn = [r for r in hits if r[3] == "withdraw"]
-            for rec in (withdrawn or [r for r in hits if r[3] != "withdraw"][:MAX_PER_SUBJECT]):
+            for rec in withdrawn or [r for r in hits if r[3] != "withdraw"][:MAX_PER_SUBJECT]:
                 shared = terms & _terms(rec[2])
                 if not _deliver(rec, shared, gid, ledger, room, out, gaps):
                     break

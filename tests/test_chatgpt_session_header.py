@@ -1,4 +1,5 @@
 """Only ChatGPT Plan requests with a conversation use its id for cache routing."""
+
 from __future__ import annotations
 
 import asyncio
@@ -25,16 +26,23 @@ def test_session_routing_is_independent_of_the_optional_prompt_cache_key():
     assert build_request(**args, conversation=SESSION) == {**base, "wc_session": SESSION}
     assert build_request(**args, shape=Shape(session_header=False), conversation=SESSION) == base
     assert build_request(**args, shape=Shape(cache_key=True), conversation=SESSION) == {
-        **base, "prompt_cache_key": SESSION, "wc_session": SESSION,
+        **base,
+        "prompt_cache_key": SESSION,
+        "wc_session": SESSION,
     }
-    assert build_request(**args, shape=Shape(cache_key=True, session_header=False), conversation=SESSION) == {
-        **base, "prompt_cache_key": SESSION,
+    assert build_request(
+        **args, shape=Shape(cache_key=True, session_header=False), conversation=SESSION
+    ) == {
+        **base,
+        "prompt_cache_key": SESSION,
     }
     assert build_request(**args, shape=Shape(cache_key=True), conversation="") == base
 
 
 @pytest.mark.parametrize("enabled", [True, False])
-def test_two_controller_turns_send_the_same_session_header_unless_disabled(tmp_path, monkeypatch, enabled):
+def test_two_controller_turns_send_the_same_session_header_unless_disabled(
+    tmp_path, monkeypatch, enabled
+):
     if enabled:
         monkeypatch.delenv(SHAPE_ENV, raising=False)
     else:
@@ -54,7 +62,9 @@ def test_two_controller_turns_send_the_same_session_header_unless_disabled(tmp_p
                     await finish_turn(ctl)
                 assert len(fake.requests) == 2
                 if enabled:
-                    assert [headers["session_id"] for headers in fake.headers] == [ctl.session_id] * 2
+                    assert [headers["session_id"] for headers in fake.headers] == [
+                        ctl.session_id
+                    ] * 2
                 else:
                     assert all("session_id" not in headers for headers in fake.headers)
                 assert all(not key.startswith("wc_") for body in fake.requests for key in body)
@@ -71,21 +81,26 @@ def test_two_controller_turns_send_the_same_session_header_unless_disabled(tmp_p
     asyncio.run(go())
 
 
-@pytest.mark.parametrize("candidate, valid", [
-    pytest.param("session\n", False, id="newline"),
-    pytest.param("session-\u00e9", False, id="non-ascii"),
-    pytest.param("session title", False, id="space"),
-    pytest.param("a" * 129, False, id="too-long"),
-    pytest.param(123, False, id="non-string"),
-    pytest.param(uuid.uuid4().hex, True, id="new-session"),
-    pytest.param(saved_id("codex:demo"), True, id="imported-session"),
-])
+@pytest.mark.parametrize(
+    "candidate, valid",
+    [
+        pytest.param("session\n", False, id="newline"),
+        pytest.param("session-\u00e9", False, id="non-ascii"),
+        pytest.param("session title", False, id="space"),
+        pytest.param("a" * 129, False, id="too-long"),
+        pytest.param(123, False, id="non-string"),
+        pytest.param(uuid.uuid4().hex, True, id="new-session"),
+        pytest.param(saved_id("codex:demo"), True, id="imported-session"),
+    ],
+)
 def test_the_plan_sends_only_valid_session_header_values(tmp_path, candidate, valid):
     async def go():
         with FakeResponses() as fake:
             fake.script(say("done"))
             engine = make_engine(tmp_path, fake, shape=Shape())
-            request = build_request(model="gpt-6.1-sol", instructions="", items=[], tools=[], reasoning=None)
+            request = build_request(
+                model="gpt-6.1-sol", instructions="", items=[], tools=[], reasoning=None
+            )
             request["wc_session"] = candidate
             events = [event async for event in engine.stream(request)]
             assert isinstance(events[-1], Finished)
@@ -111,12 +126,22 @@ def test_the_plan_401_retry_keeps_the_session_header(tmp_path, monkeypatch):
                 return "renewed-demo-token"
 
             monkeypatch.setattr(engine.tokens, "_renew", refresh)
-            request = build_request(model="gpt-6.1-sol", instructions="", items=[], tools=[], reasoning=None,
-                                    shape=engine.shape, conversation=SESSION)
+            request = build_request(
+                model="gpt-6.1-sol",
+                instructions="",
+                items=[],
+                tools=[],
+                reasoning=None,
+                shape=engine.shape,
+                conversation=SESSION,
+            )
             events = [event async for event in engine.stream(request)]
             assert isinstance(events[-1], Finished)
             assert [headers["session_id"] for headers in fake.headers] == [SESSION, SESSION]
-            assert [headers["authorization"] for headers in fake.headers] == [f"Bearer {ACCESS_TOKEN}", "Bearer renewed-demo-token"]
+            assert [headers["authorization"] for headers in fake.headers] == [
+                f"Bearer {ACCESS_TOKEN}",
+                "Bearer renewed-demo-token",
+            ]
             assert all(not key.startswith("wc_") for body in fake.requests for key in body)
 
     asyncio.run(go())
@@ -128,8 +153,15 @@ def test_a_prefix_summary_keeps_the_session_header_but_a_side_request_has_none(t
             fake.script(say("summary"), say("side answer"))
             engine = make_engine(tmp_path, fake, shape=Shape())
             model = "gpt-6.1-sol"
-            base = build_request(model=model, instructions="Be brief.", items=[], tools=[], reasoning=None,
-                                 shape=engine.shape, conversation=SESSION)
+            base = build_request(
+                model=model,
+                instructions="Be brief.",
+                items=[],
+                tools=[],
+                reasoning=None,
+                shape=engine.shape,
+                conversation=SESSION,
+            )
             summary = prefix_summary_request(base, [user_message("one")], 20000)
             assert summary is not None
             events = [event async for event in engine.stream(summary)]

@@ -15,6 +15,7 @@ There is no native resume; the caller owns history, attachments, budgets and usa
 a blocking PreToolUse hook rejects it and every other non-bridge invocation before use.
 See docs.factory.com/harness/{mcp,hooks} and /enterprise/hierarchical-settings-and-org-control.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -32,7 +33,9 @@ import sys
 import tempfile
 import uuid
 
-if __name__ == "__main__":  # The pinned, isolated Python interpreter executes only this application hook.
+if (
+    __name__ == "__main__"
+):  # The pinned, isolated Python interpreter executes only this application hook.
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from desktop.core.fusion import acp_server
@@ -58,12 +61,18 @@ def _check_launch_environment(env):
     # Do not resolve a different path or contact a URL. Only forward the very pathname we checked.
     local = env.get("FACTORY_ORG_MANAGED_SETTINGS_LOCAL_PATH")
     if env.get("FACTORY_ORG_MANAGED_SETTINGS_URL") or (local and local != str(_SYSTEM_POLICY)):
-        raise FactoryGuardUnavailable("Factory 组织策略来源与已验证的机器策略不一致；不允许启动或继续席位。")
+        raise FactoryGuardUnavailable(
+            "Factory 组织策略来源与已验证的机器策略不一致；不允许启动或继续席位。"
+        )
     root = env.get("SYSTEMROOT")
     if not root or not Path(root).is_absolute():
-        raise FactoryGuardUnavailable("Factory 执行前钩子缺少有效的 SYSTEMROOT；不允许启动或继续席位。")
+        raise FactoryGuardUnavailable(
+            "Factory 执行前钩子缺少有效的 SYSTEMROOT；不允许启动或继续席位。"
+        )
     if Path(env.get("COMSPEC", "")) != Path(root) / "System32/cmd.exe":
-        raise FactoryGuardUnavailable("Factory 执行前钩子需要系统命令处理器；不允许启动或继续席位。")
+        raise FactoryGuardUnavailable(
+            "Factory 执行前钩子需要系统命令处理器；不允许启动或继续席位。"
+        )
 
 
 def _check_site():
@@ -74,21 +83,27 @@ def _check_site():
         if sys.platform != "win32" or _SYSTEM_POLICY.resolve(strict=True) != _SYSTEM_POLICY:
             raise ValueError
         site = json.loads(_SYSTEM_POLICY.read_text(encoding="utf-8-sig"))
-        if (not isinstance(site, dict) or set(site) != {"mcpPolicy", "strictEnabledPlugins", "strictKnownMarketplaces"}
-                or site["strictEnabledPlugins"] is not True or site["strictKnownMarketplaces"] != []
-                or site["mcpPolicy"] != {"enabled": True, "allowlist": [_MATCHER]}
-                or site["mcpPolicy"]["enabled"] is not True):
+        if (
+            not isinstance(site, dict)
+            or set(site) != {"mcpPolicy", "strictEnabledPlugins", "strictKnownMarketplaces"}
+            or site["strictEnabledPlugins"] is not True
+            or site["strictKnownMarketplaces"] != []
+            or site["mcpPolicy"] != {"enabled": True, "allowlist": [_MATCHER]}
+            or site["mcpPolicy"]["enabled"] is not True
+        ):
             raise ValueError
     except (OSError, ValueError, RuntimeError):
-        raise FactoryGuardUnavailable("无法确认机器托管策略仅允许 Fusion 工具桥且无启动钩子；不允许启动或继续 Factory 席位。") from None
+        raise FactoryGuardUnavailable(
+            "无法确认机器托管策略仅允许 Fusion 工具桥且无启动钩子；不允许启动或继续 Factory 席位。"
+        ) from None
     _check_launch_environment(os.environ)
 
 
 def _target(name):
     if isinstance(name, str):
         for prefix in (_SERVER + "___", acp_server.PREFIX):
-            if name.startswith(prefix) and re.fullmatch(r"[a-zA-Z0-9_-]+", name[len(prefix):]):
-                return acp_server.PREFIX + name[len(prefix):]
+            if name.startswith(prefix) and re.fullmatch(r"[a-zA-Z0-9_-]+", name[len(prefix) :]):
+                return acp_server.PREFIX + name[len(prefix) :]
     return ""
 
 
@@ -100,29 +115,71 @@ def _hook(payload):
     target = _target(payload.get("tool_name"))
     if event == "PreToolUse" and target:
         _check_site()  # A previously eligible seat cannot keep using tools after a machine-policy change.
-        if acp_server.request("guard", {"event": event, "name": target, "input": payload.get("tool_input")}).get("allowed") is True:
+        if (
+            acp_server.request(
+                "guard", {"event": event, "name": target, "input": payload.get("tool_input")}
+            ).get("allowed")
+            is True
+        ):
             return 0
     return 2
 
 
 def _environment(home):
     # Do not strip a configured enterprise/airgap endpoint to make a seat work. Reject unsupported modes.
-    if any(k.upper().startswith(("DROID_", "FACTORY_")) and k.upper() not in {
-            "FACTORY_API_KEY", "FACTORY_ORG_MANAGED_SETTINGS_URL", "FACTORY_ORG_MANAGED_SETTINGS_LOCAL_PATH"}
-           for k in os.environ):
+    if any(
+        k.upper().startswith(("DROID_", "FACTORY_"))
+        and k.upper()
+        not in {
+            "FACTORY_API_KEY",
+            "FACTORY_ORG_MANAGED_SETTINGS_URL",
+            "FACTORY_ORG_MANAGED_SETTINGS_LOCAL_PATH",
+        }
+        for k in os.environ
+    ):
         raise FactoryGuardUnavailable("Factory 环境带有未验证的配置；未启动 CLI。")
-    keep = ("SYSTEMROOT", "WINDIR", "COMSPEC", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "PROGRAMDATA",
-            "ALLUSERSPROFILE", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "ALL_PROXY", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE",
-            "FACTORY_API_KEY", "FACTORY_ORG_MANAGED_SETTINGS_URL", "FACTORY_ORG_MANAGED_SETTINGS_LOCAL_PATH")
+    keep = (
+        "SYSTEMROOT",
+        "WINDIR",
+        "COMSPEC",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "PROGRAMW6432",
+        "PROGRAMDATA",
+        "ALLUSERSPROFILE",
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "NO_PROXY",
+        "ALL_PROXY",
+        "NODE_EXTRA_CA_CERTS",
+        "SSL_CERT_FILE",
+        "FACTORY_API_KEY",
+        "FACTORY_ORG_MANAGED_SETTINGS_URL",
+        "FACTORY_ORG_MANAGED_SETTINGS_LOCAL_PATH",
+    )
     env = {k: os.environ[k] for k in keep if k in os.environ}
-    _check_launch_environment(env)  # Validate the child snapshot as well as the earlier seat preflight.
-    env["FACTORY_DROID_AUTO_UPDATE_ENABLED"] = "false"  # Use the inspected version for this process.
+    _check_launch_environment(
+        env
+    )  # Validate the child snapshot as well as the earlier seat preflight.
+    env["FACTORY_DROID_AUTO_UPDATE_ENABLED"] = (
+        "false"  # Use the inspected version for this process.
+    )
     tmp, roaming, local = home / "tmp", home / "AppData/Roaming", home / "AppData/Local"
     for path in (tmp, roaming, local):
         path.mkdir(parents=True)
-    env.update(HOME=str(home), FACTORY_HOME_OVERRIDE=str(home), USERPROFILE=str(home), APPDATA=str(roaming),
-               LOCALAPPDATA=str(local), XDG_CONFIG_HOME=str(home / "config"), TMP=str(tmp), TEMP=str(tmp),
-               PATH=str(Path(env["SYSTEMROOT"]) / "System32"), PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+    env.update(
+        HOME=str(home),
+        FACTORY_HOME_OVERRIDE=str(home),
+        USERPROFILE=str(home),
+        APPDATA=str(roaming),
+        LOCALAPPDATA=str(local),
+        XDG_CONFIG_HOME=str(home / "config"),
+        TMP=str(tmp),
+        TEMP=str(tmp),
+        PATH=str(Path(env["SYSTEMROOT"]) / "System32"),
+        PYTHONIOENCODING="utf-8",
+        PYTHONUTF8="1",
+    )
     return env
 
 
@@ -131,14 +188,30 @@ def _scratch_ancestors(base: Path) -> tuple[Path, ...]:
 
 
 def _check_scratch(base, project):
-    if (not base.is_absolute() or base.drive.startswith("\\\\") or base.resolve(strict=True) != base or base.is_relative_to(project)
-            or any((p / name).exists() for p in _scratch_ancestors(base) for name in (".git", ".factory", ".agents", ".claude"))):
-        raise FactoryGuardUnavailable("Factory 私有工作区不能位于工程或带有代理配置的上级目录内；未启动 CLI。")
+    if (
+        not base.is_absolute()
+        or base.drive.startswith("\\\\")
+        or base.resolve(strict=True) != base
+        or base.is_relative_to(project)
+        or any(
+            (p / name).exists()
+            for p in _scratch_ancestors(base)
+            for name in (".git", ".factory", ".agents", ".claude")
+        )
+    ):
+        raise FactoryGuardUnavailable(
+            "Factory 私有工作区不能位于工程或带有代理配置的上级目录内；未启动 CLI。"
+        )
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     volume, flags = ctypes.create_unicode_buffer(32768), wintypes.DWORD()
-    if (not kernel.GetVolumePathNameW(str(base), volume, len(volume)) or kernel.GetDriveTypeW(volume) != 3
-            or not kernel.GetVolumeInformationW(volume, None, 0, None, None, ctypes.byref(flags), None, 0)
-            or not flags.value & 0x8):  # FILE_PERSISTENT_ACLS: CreateDirectory must actually enforce its DACL.
+    if (
+        not kernel.GetVolumePathNameW(str(base), volume, len(volume))
+        or kernel.GetDriveTypeW(volume) != 3
+        or not kernel.GetVolumeInformationW(
+            volume, None, 0, None, None, ctypes.byref(flags), None, 0
+        )
+        or not flags.value & 0x8
+    ):  # FILE_PERSISTENT_ACLS: CreateDirectory must actually enforce its DACL.
         raise FactoryGuardUnavailable("Factory 私有工作区需要支持访问控制的本地磁盘；未启动 CLI。")
 
 
@@ -147,12 +220,20 @@ def _private_root(base):
     # Python 3.11.9 ignores mkdir(0700) on Windows. Set an owner/SYSTEM/admin-only inheritable DACL
     # in CreateDirectory itself, not by adjusting a possibly shared directory after the fact.
     class Attributes(ctypes.Structure):
-        _fields_ = [("length", wintypes.DWORD), ("descriptor", ctypes.c_void_p), ("inherit", wintypes.BOOL)]
+        _fields_ = [
+            ("length", wintypes.DWORD),
+            ("descriptor", ctypes.c_void_p),
+            ("inherit", wintypes.BOOL),
+        ]
 
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    convert = ctypes.WinDLL("advapi32", use_last_error=True).ConvertStringSecurityDescriptorToSecurityDescriptorW
+    convert = ctypes.WinDLL(
+        "advapi32", use_last_error=True
+    ).ConvertStringSecurityDescriptorToSecurityDescriptorW
     descriptor = ctypes.c_void_p()
-    if not convert("D:P(A;OICI;FA;;;OW)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)", 1, ctypes.byref(descriptor), None):
+    if not convert(
+        "D:P(A;OICI;FA;;;OW)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)", 1, ctypes.byref(descriptor), None
+    ):
         raise ctypes.WinError(ctypes.get_last_error())
     root = base / ("fusion-factory-" + uuid.uuid4().hex)
     try:
@@ -166,8 +247,12 @@ def _private_root(base):
         yield root
     finally:
         now = root.lstat()
-        if (not owned.st_ino or not os.path.samestat(owned, now) or now.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
-                or root.resolve(strict=True) != root):
+        if (
+            not owned.st_ino
+            or not os.path.samestat(owned, now)
+            or now.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            or root.resolve(strict=True) != root
+        ):
             raise OSError("Factory scratch ownership changed; refusing cleanup")
         shutil.rmtree(root)
 
@@ -195,15 +280,29 @@ def factory_bridge(host, tools, watcher, history, instructions, *, steps_used=0,
     return bridge
 
 
-def guarded_factory_client(engine, project, *, model="", reasoning="", bridge=None, on_notification=None, scratch_base=None):
+def guarded_factory_client(
+    engine, project, *, model="", reasoning="", bridge=None, on_notification=None, scratch_base=None
+):
     _check_site()
     if not os.environ.get("FACTORY_API_KEY"):
-        raise FactoryGuardUnavailable("Factory 隔离席位需要通过 FACTORY_API_KEY 鉴权；不复制桌面登录凭据，未启动 CLI。")
+        raise FactoryGuardUnavailable(
+            "Factory 隔离席位需要通过 FACTORY_API_KEY 鉴权；不复制桌面登录凭据，未启动 CLI。"
+        )
     from desktop.core.fusion.acp import AcpRun
+
     if not engine.settings.factory_enabled or not model or not isinstance(bridge, AcpRun):
-        raise FactoryGuardUnavailable("需要已启用的 Factory、明确的模型和 Fusion 工具桥；未启动 CLI。")
-    return _Seat(engine, Path(project).resolve(), model, reasoning, bridge, on_notification,
-                 Path(scratch_base) if scratch_base else Path(tempfile.gettempdir()))
+        raise FactoryGuardUnavailable(
+            "需要已启用的 Factory、明确的模型和 Fusion 工具桥；未启动 CLI。"
+        )
+    return _Seat(
+        engine,
+        Path(project).resolve(),
+        model,
+        reasoning,
+        bridge,
+        on_notification,
+        Path(scratch_base) if scratch_base else Path(tempfile.gettempdir()),
+    )
 
 
 class _Seat:
@@ -237,18 +336,31 @@ class _Seat:
         from desktop.core.memory.launch import console_python
 
         _check_site()
-        if self.bridge.active or self.bridge.server or self.bridge.client or getattr(self.bridge, "_factory_bound", False):
+        if (
+            self.bridge.active
+            or self.bridge.server
+            or self.bridge.client
+            or getattr(self.bridge, "_factory_bound", False)
+        ):
             raise FactoryGuardUnavailable("Factory 需要独占的新工具桥。")
         self.owns_bridge = self.bridge._factory_bound = True
         _check_scratch(self.base, self.project)
         path = await asyncio.to_thread(self.engine.binary)
-        if not path or Path(path).suffix.lower() != ".exe" or Path(path).resolve().is_relative_to(self.project):
+        if (
+            not path
+            or Path(path).suffix.lower() != ".exe"
+            or Path(path).resolve().is_relative_to(self.project)
+        ):
             raise FactoryGuardUnavailable("未找到工程外受支持的 Factory 可执行文件。")
         path = str(Path(path).resolve(strict=True))
         if self.bridge.tool_free:
-            self.bridge.tools = _EmptyManifest()  # The host tools/call boundary must also reject every invocation.
+            self.bridge.tools = (
+                _EmptyManifest()
+            )  # The host tools/call boundary must also reject every invocation.
         self.names = tuple(t["name"] for t in self.bridge.tools.declarations())
-        if len(set(self.names)) != len(self.names) or any(not re.fullmatch(r"[A-Za-z0-9_-]+", n) for n in self.names):
+        if len(set(self.names)) != len(self.names) or any(
+            not re.fullmatch(r"[A-Za-z0-9_-]+", n) for n in self.names
+        ):
             raise FactoryGuardUnavailable("工具清单无法无歧义地映射到 Factory。")
         scratch = _private_root(self.base)
         root = scratch.__enter__()
@@ -256,56 +368,118 @@ class _Seat:
         home, cwd = root / "home", root / "workspace"
         cwd.mkdir()
         env = _environment(home)
-        version_task = asyncio.create_task(asyncio.to_thread(subprocess.run, [path, "--version"], cwd=cwd, env=env,
-                stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW))
+        version_task = asyncio.create_task(
+            asyncio.to_thread(
+                subprocess.run,
+                [path, "--version"],
+                cwd=cwd,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                check=True,
+                timeout=10,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+        )
         try:
             version = await asyncio.shield(version_task)
         except asyncio.CancelledError:
-            await asyncio.gather(version_task, return_exceptions=True)  # The version process still owns its scratch cwd.
+            await asyncio.gather(
+                version_task, return_exceptions=True
+            )  # The version process still owns its scratch cwd.
             raise
         if version.stdout.strip() != _VERSION.encode("ascii"):
             raise FactoryGuardUnavailable("此 Factory 版本尚未验证执行前保护；未发送请求。")
         python = console_python()
         hook = str(Path(__file__).resolve())
-        if any(Path(p).resolve().is_relative_to(self.project) for p in (python, hook, acp_server.__file__)):
+        if any(
+            Path(p).resolve().is_relative_to(self.project)
+            for p in (python, hook, acp_server.__file__)
+        ):
             raise FactoryGuardUnavailable("不能从任务可修改的工程加载权限钩子或工具桥。")
         if any(re.search(r'[\r\n%&|<>^!()"]', part) for part in (python, hook)):
             raise FactoryGuardUnavailable("Factory 执行前钩子路径不能安全传给 Windows 命令处理器。")
         config = home / ".factory"
         config.mkdir()
         if self.names:
-            peer = {"type": "stdio", "command": python, "args": ["-I", str(Path(acp_server.__file__).resolve())]}
-            (config / "mcp.json").write_text(json.dumps({"mcpServers": {_SERVER: peer}}), encoding="utf-8")
+            peer = {
+                "type": "stdio",
+                "command": python,
+                "args": ["-I", str(Path(acp_server.__file__).resolve())],
+            }
+            (config / "mcp.json").write_text(
+                json.dumps({"mcpServers": {_SERVER: peer}}), encoding="utf-8"
+            )
         command = subprocess.list2cmdline([python, "-I", hook])
-        group = [{"hooks": [{"type": "command", "command": command, "onFailure": "block", "timeout": 8}]}]
+        group = [
+            {"hooks": [{"type": "command", "command": command, "onFailure": "block", "timeout": 8}]}
+        ]
         runtime = root / "runtime.json"
-        runtime.write_text(json.dumps({"hooks": {k: group for k in ("SessionStart", "PreToolUse")}}), encoding="utf-8")
+        runtime.write_text(
+            json.dumps({"hooks": {k: group for k in ("SessionStart", "PreToolUse")}}),
+            encoding="utf-8",
+        )
         self.bridge.guard_seen.clear()
         self.bridge.bridge_seen.clear()
         self.server = await asyncio.start_server(self.bridge._http, "127.0.0.1", 0, limit=16_384)
         port = self.server.sockets[0].getsockname()[1]
-        env.update({acp_server.AUTH: self.bridge.credential, acp_server.ADDRESS: f"http://127.0.0.1:{port}/"})
-        self._client = FactoryClient([path, *EXEC_ARGS, "--settings", str(runtime)], env=env, cwd=cwd,
-                                    name="Fusion Factory", on_request=self._request, on_notification=self._notify, on_exit=self._lost)
+        env.update(
+            {
+                acp_server.AUTH: self.bridge.credential,
+                acp_server.ADDRESS: f"http://127.0.0.1:{port}/",
+            }
+        )
+        self._client = FactoryClient(
+            [path, *EXEC_ARGS, "--settings", str(runtime)],
+            env=env,
+            cwd=cwd,
+            name="Fusion Factory",
+            on_request=self._request,
+            on_notification=self._notify,
+            on_exit=self._lost,
+        )
         _check_site()
         try:
             await self._client.start()
         finally:
             for key in (acp_server.AUTH, "FACTORY_API_KEY"):
-                self._client.env.pop(key, None)  # One-shot process; the parent transport need not retain a launch credential.
+                self._client.env.pop(
+                    key, None
+                )  # One-shot process; the parent transport need not retain a launch credential.
         # An empty restrictToolIds means *defaults*, not no tools. Intersect a singleton with its own denial instead.
         only = [f"MCP:{_SERVER}/{n}" for n in self.names] or ["Read"]
         denied = ["ToolSearch", "Script", "WaitForScript"] + ([] if self.names else ["Read"])
-        params = {"cwd": str(cwd), "machineId": "fusion", "interactionMode": "auto", "autonomyLevel": "off",
-                  "disableBuiltinSkills": True, "toolExecutionMode": "direct_only", "restrictToolIds": only,
-                  "disabledToolIds": denied, "modelId": self.model}
+        params = {
+            "cwd": str(cwd),
+            "machineId": "fusion",
+            "interactionMode": "auto",
+            "autonomyLevel": "off",
+            "disableBuiltinSkills": True,
+            "toolExecutionMode": "direct_only",
+            "restrictToolIds": only,
+            "disabledToolIds": denied,
+            "modelId": self.model,
+        }
         if self.reasoning:
             params["reasoningEffort"] = self.reasoning
         result = await self._client.request("droid.initialize_session", params, timeout=40)
         settings = result["settings"]
-        if (not result.get("sessionId") or any(settings.get(k) != params[k] for k in (
-                "toolExecutionMode", "modelId", "restrictToolIds", "disabledToolIds", "autonomyLevel", "interactionMode"))
-                or self.reasoning and settings.get("reasoningEffort") != self.reasoning):
+        if (
+            not result.get("sessionId")
+            or any(
+                settings.get(k) != params[k]
+                for k in (
+                    "toolExecutionMode",
+                    "modelId",
+                    "restrictToolIds",
+                    "disabledToolIds",
+                    "autonomyLevel",
+                    "interactionMode",
+                )
+            )
+            or self.reasoning
+            and settings.get("reasoningEffort") != self.reasoning
+        ):
             raise FactoryGuardUnavailable("Factory 未确认所选模型或受控设置；未发送请求。")
         self.session = result["sessionId"]
         try:
@@ -316,12 +490,21 @@ class _Seat:
                 while not await self._manifest_ready():
                     await asyncio.sleep(0.1)
         except TimeoutError:
-            raise FactoryGuardUnavailable("未确认执行前钩子、私有工具桥或实际工具清单；未发送请求。") from None
-        self.bridge.client, self.bridge.session = self, self.session  # AcpRun._stop sends one session/cancel.
+            raise FactoryGuardUnavailable(
+                "未确认执行前钩子、私有工具桥或实际工具清单；未发送请求。"
+            ) from None
+        self.bridge.client, self.bridge.session = (
+            self,
+            self.session,
+        )  # AcpRun._stop sends one session/cancel.
         self.ready = True
 
     async def notify(self, method, params):
-        if method != "session/cancel" or params != {"sessionId": self.session} or not (self.bridge.boundary or self.bridge.violation):
+        if (
+            method != "session/cancel"
+            or params != {"sessionId": self.session}
+            or not (self.bridge.boundary or self.bridge.violation)
+        ):
             raise RuntimeError("Unsupported Fusion bridge operation")
         try:
             await self._client.request("droid.interrupt_session", {}, timeout=5)
@@ -332,8 +515,13 @@ class _Seat:
     async def _manifest_ready(self):
         servers = (await self._client.request("droid.list_mcp_servers", {}, timeout=5))["servers"]
         for server in servers:
-            if (not self.names or server["name"] != _SERVER or server.get("source") != "user" or server.get("blockedByPolicy")
-                    or server.get("status") not in ("connected", "connecting")):
+            if (
+                not self.names
+                or server["name"] != _SERVER
+                or server.get("source") != "user"
+                or server.get("blockedByPolicy")
+                or server.get("status") not in ("connected", "connecting")
+            ):
                 raise FactoryGuardUnavailable("Factory 注册了其他 MCP 或托管策略未放行工具桥。")
         tools = (await self._client.request("droid.list_tools", {}, timeout=5))["tools"]
         if not tools or any(type(t.get("currentlyAllowed")) is not bool for t in tools):
@@ -342,17 +530,32 @@ class _Seat:
         expected = {("mcp_" + _SERVER + "_" + n, _SERVER + "___" + n) for n in self.names}
         if allowed - expected - ({("tool-search-cli", "ToolSearch")} if expected else set()):
             raise FactoryGuardUnavailable("Factory 仍开放原生或其他工具。")
-        return expected <= allowed and (not expected or len(servers) == 1 and servers[0].get("status") == "connected")
+        return expected <= allowed and (
+            not expected or len(servers) == 1 and servers[0].get("status") == "connected"
+        )
 
     async def _request(self, method, params, request_id):
         if method == "droid.request_permission":
             uses = params.get("toolUses") or []
-            options = [o.get("value") if isinstance(o, dict) else o for o in params.get("options", [])]
+            options = [
+                o.get("value") if isinstance(o, dict) else o for o in params.get("options", [])
+            ]
             targets = {acp_server.PREFIX + n for n in self.names}
-            ok = (self.bridge.active and not self.bridge.violation and not self.bridge.boundary
-                  and params.get("sessionId", self.session) == self.session and isinstance(uses, list) and uses
-                  and "proceed_once" in options and all(isinstance(u, dict) and isinstance(u.get("toolUse"), dict)
-                      and _target(u["toolUse"].get("name")) in targets for u in uses))
+            ok = (
+                self.bridge.active
+                and not self.bridge.violation
+                and not self.bridge.boundary
+                and params.get("sessionId", self.session) == self.session
+                and isinstance(uses, list)
+                and uses
+                and "proceed_once" in options
+                and all(
+                    isinstance(u, dict)
+                    and isinstance(u.get("toolUse"), dict)
+                    and _target(u["toolUse"].get("name")) in targets
+                    for u in uses
+                )
+            )
             return {"selectedOption": "proceed_once" if ok else "cancel"}
         if method == "droid.ask_user":
             return {"cancelled": True, "answers": []}
@@ -364,7 +567,11 @@ class _Seat:
             self.end.set_result({"type": "disconnected"})
 
     def _notify(self, method, params):
-        if method != "droid.session_notification" or params.get("sessionId") != self.session or not self.bridge.active:
+        if (
+            method != "droid.session_notification"
+            or params.get("sessionId") != self.session
+            or not self.bridge.active
+        ):
             return
         event = params.get("notification", {})
         if event.get("type") in ("error", "agent_turn_completed") and not self.end.done():
@@ -383,8 +590,11 @@ class _Seat:
             _check_site()
             if not await self._manifest_ready() or self.closed:
                 raise FactoryGuardUnavailable("Factory 工具清单或席位状态已改变；未发送请求。")
-            if self.names and (self.bridge.dispatcher is None or self.bridge.watcher is None
-                               or not self.bridge.watcher.current):
+            if self.names and (
+                self.bridge.dispatcher is None
+                or self.bridge.watcher is None
+                or not self.bridge.watcher.current
+            ):
                 raise FactoryGuardUnavailable("Fusion 席位的工具权限与证据观察器未就绪。")
             if self.bridge.watcher:
                 self.bridge.watcher.begin_step()
@@ -393,7 +603,8 @@ class _Seat:
                 before_send()  # Durable host checkpoint, after all local guard checks.
             self.bridge.active = True
             await self._client.request(
-                "droid.add_user_message", {"messageId": str(uuid.uuid4()), "text": "Fusion request:\n" + text},
+                "droid.add_user_message",
+                {"messageId": str(uuid.uuid4()), "text": "Fusion request:\n" + text},
                 timeout=30,
             )
             if on_accept is not None:
@@ -401,8 +612,14 @@ class _Seat:
             result = await asyncio.shield(self.end)
             if result.get("type") == "disconnected" and not self.bridge.violation:
                 raise FactoryTurnDisconnected("Factory 连接在回合完成前关闭。")
-            finished = result.get("reason") == "completed" or (self.bridge.boundary and result.get("reason") in ("interrupted", "cancelled"))
-            if result.get("type") != "agent_turn_completed" or not finished or self.bridge.violation:
+            finished = result.get("reason") == "completed" or (
+                self.bridge.boundary and result.get("reason") in ("interrupted", "cancelled")
+            )
+            if (
+                result.get("type") != "agent_turn_completed"
+                or not finished
+                or self.bridge.violation
+            ):
                 raise RuntimeError("Factory 回合未正常完成。")
             return result
         except asyncio.CancelledError:

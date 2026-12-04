@@ -17,7 +17,12 @@ from pathlib import Path
 import pytest
 
 from desktop.core.harness import fs_tools, shell
-from desktop.core.harness.permissions import decide, git_runs_own_programs, is_readonly_command, remember_key
+from desktop.core.harness.permissions import (
+    decide,
+    git_runs_own_programs,
+    is_readonly_command,
+    remember_key,
+)
 from desktop.core.harness.shell import SHELL
 from desktop.core.harness.tools import ToolContext, ToolRegistry
 
@@ -29,7 +34,9 @@ needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="no Git on PA
 def project(tmp_path: Path) -> Path:
     folder = tmp_path / "proj"
     (folder / ".git").mkdir(parents=True)
-    (folder / ".git" / "config").write_text("[core]\n\trepositoryformatversion = 0\n", encoding="utf-8")
+    (folder / ".git" / "config").write_text(
+        "[core]\n\trepositoryformatversion = 0\n", encoding="utf-8"
+    )
     (folder / "a.txt").write_text("alpha\n", encoding="utf-8")
     return folder
 
@@ -95,13 +102,21 @@ RUNS_A_PROGRAM = [
 def test_a_setting_that_makes_git_run_a_program_is_found(project, ctx, text, key):
     configure(project, text)
     assert git_runs_own_programs(project) == key
-    assert is_readonly_command("git status --short", project, project), "the command text is still read-only"
+    assert is_readonly_command("git status --short", project, project), (
+        "the command text is still read-only"
+    )
     decision = decide("code", SHELL, {"command": "git status --short"}, ctx, remembered=set())
     assert decision.verdict == "ask" and key in decision.reason
     assert verdict("code", {"command": "git status", "cwd": "."}, ctx) == "ask"
-    assert verdict("code", {"command": "cat a.txt | git status"}, ctx) == "ask", "Git as the second command counts too"
-    assert verdict("full", {"command": "git status --short"}, ctx) == "allow", "full access still allows it"
-    assert verdict("code", {"command": "cat a.txt"}, ctx) == "allow", "only Git reads that configuration"
+    assert verdict("code", {"command": "cat a.txt | git status"}, ctx) == "ask", (
+        "Git as the second command counts too"
+    )
+    assert verdict("full", {"command": "git status --short"}, ctx) == "allow", (
+        "full access still allows it"
+    )
+    assert verdict("code", {"command": "cat a.txt"}, ctx) == "allow", (
+        "only Git reads that configuration"
+    )
 
 
 HARMLESS = [
@@ -128,7 +143,9 @@ def test_ordinary_settings_keep_a_read_only_git_command_allowed(project, ctx, te
     assert verdict("code", {"command": "git status --short"}, ctx) == "allow", text
 
 
-def test_a_hooks_folder_is_asked_about_only_when_it_holds_a_hook_a_read_only_command_runs(project, ctx):
+def test_a_hooks_folder_is_asked_about_only_when_it_holds_a_hook_a_read_only_command_runs(
+    project, ctx
+):
     configure(project, "[core]\n\thooksPath = .husky\n")
     (project / ".husky").mkdir()
     (project / ".husky" / "pre-commit").write_text("#!/bin/sh\n", encoding="utf-8")
@@ -167,7 +184,9 @@ def test_a_working_tree_whose_git_is_a_file_is_read_through(tmp_path, project, c
 
 
 def test_a_per_worktree_configuration_counts(project):
-    (project / ".git" / "config.worktree").write_text('[diff]\n\texternal = "x"\n', encoding="utf-8")
+    (project / ".git" / "config.worktree").write_text(
+        '[diff]\n\texternal = "x"\n', encoding="utf-8"
+    )
     assert git_runs_own_programs(project) == "diff.external"
 
 
@@ -191,10 +210,17 @@ def test_a_folder_in_no_repository_asks_about_nothing(tmp_path):
 def test_the_shell_starts_git_with_the_dangerous_settings_neutralised():
     _, env = shell._launch("git status")
     count = int(env["GIT_CONFIG_COUNT"])
-    pairs = {env[f"GIT_CONFIG_KEY_{index}"]: env[f"GIT_CONFIG_VALUE_{index}"] for index in range(count)}
+    pairs = {
+        env[f"GIT_CONFIG_KEY_{index}"]: env[f"GIT_CONFIG_VALUE_{index}"] for index in range(count)
+    }
     assert pairs["core.fsmonitor"] == "false"
     assert pairs["core.pager"] == "cat"
-    for key in ("core.askPass", "core.gitProxy", "core.alternateRefsCommand", "uploadpack.packObjectsHook"):
+    for key in (
+        "core.askPass",
+        "core.gitProxy",
+        "core.alternateRefsCommand",
+        "uploadpack.packObjectsHook",
+    ):
         assert pairs[key] == ""
     assert "diff.external" not in pairs, "emptying it makes every git diff fail"
     assert "core.hooksPath" not in pairs, "it would move the hooks Git runs into the project"
@@ -223,15 +249,24 @@ def test_a_broken_count_in_the_environment_does_not_break_the_hardening(monkeypa
 
 
 def test_writing_into_a_git_folder_is_asked_about(project, ctx):
-    for raw in (".git/config", ".git/hooks/pre-commit", ".git/config.worktree", str(project / ".git" / "info" / "attributes")):
+    for raw in (
+        ".git/config",
+        ".git/hooks/pre-commit",
+        ".git/config.worktree",
+        str(project / ".git" / "info" / "attributes"),
+    ):
         args = {"file_path": raw, "content": "x"}
         decision = decide("code", fs_tools.CREATE_FILE, args, ctx, remembered=set())
         assert decision.verdict == "ask", raw
         assert ".git" in decision.reason
-        assert decide("code", fs_tools.CREATE_FILE, args, ctx, remembered={"edit"}).verdict == "ask", raw
+        assert (
+            decide("code", fs_tools.CREATE_FILE, args, ctx, remembered={"edit"}).verdict == "ask"
+        ), raw
         key = remember_key(fs_tools.CREATE_FILE, args, ctx)
         assert key != "edit"
-        assert decide("code", fs_tools.CREATE_FILE, args, ctx, remembered={key}).verdict == "allow", raw
+        assert (
+            decide("code", fs_tools.CREATE_FILE, args, ctx, remembered={key}).verdict == "allow"
+        ), raw
     edit = {"file_path": ".git/config", "old_str": "a", "new_str": "b"}
     assert decide("code", fs_tools.EDIT_FILE, edit, ctx, remembered=set()).verdict == "ask"
 
@@ -244,7 +279,9 @@ def test_a_git_folder_written_in_other_letters_is_the_same_folder(tmp_path):
     ctx = ToolContext(project=fresh)
     for raw in (".GIT/config", ".Git/hooks/post-index-change"):
         args = {"file_path": raw, "content": "x"}
-        assert decide("code", fs_tools.CREATE_FILE, args, ctx, remembered={"edit"}).verdict == "ask", raw
+        assert (
+            decide("code", fs_tools.CREATE_FILE, args, ctx, remembered={"edit"}).verdict == "ask"
+        ), raw
 
 
 def test_approving_one_git_folder_does_not_approve_another(project, ctx):
@@ -256,13 +293,25 @@ def test_approving_one_git_folder_does_not_approve_another(project, ctx):
 
 
 def test_ordinary_writes_in_the_project_are_still_allowed(project, ctx):
-    for raw in ("a.txt", "src/new.py", "digit.gitignore", ".gitignore", "notgit/x.txt", "git/x.txt"):
+    for raw in (
+        "a.txt",
+        "src/new.py",
+        "digit.gitignore",
+        ".gitignore",
+        "notgit/x.txt",
+        "git/x.txt",
+    ):
         args = {"file_path": raw, "content": "x"}
-        assert decide("code", fs_tools.CREATE_FILE, args, ctx, remembered=set()).verdict == "allow", raw
+        assert (
+            decide("code", fs_tools.CREATE_FILE, args, ctx, remembered=set()).verdict == "allow"
+        ), raw
         assert remember_key(fs_tools.CREATE_FILE, args, ctx) == "edit", raw
-    assert decide("code", fs_tools.READ_FILE, {"file_path": ".git/config"}, ctx, remembered=set()).verdict == "allow", (
-        "reading is not what decides what Git runs"
-    )
+    assert (
+        decide(
+            "code", fs_tools.READ_FILE, {"file_path": ".git/config"}, ctx, remembered=set()
+        ).verdict
+        == "allow"
+    ), "reading is not what decides what Git runs"
 
 
 # --------------------------------------------------------------------------- with a real Git
@@ -277,10 +326,19 @@ def test_a_configured_fsmonitor_does_not_run_through_the_shell_tool(tmp_path):
     (repo / "a.txt").write_text("alpha\n", encoding="utf-8")
     marker = tmp_path / "fsmonitor-ran.txt"
     config = repo / ".git" / "config"
-    config.write_text(config.read_text(encoding="utf-8") + f'\n[core]\n\tfsmonitor = "cmd /c echo ran > {marker.as_posix()}"\n', encoding="utf-8")
+    config.write_text(
+        config.read_text(encoding="utf-8")
+        + f'\n[core]\n\tfsmonitor = "cmd /c echo ran > {marker.as_posix()}"\n',
+        encoding="utf-8",
+    )
     ctx = ToolContext(project=repo)
-    assert decide("code", SHELL, {"command": "git status --short"}, ctx, remembered=set()).verdict == "ask"
-    result = asyncio.run(ToolRegistry.default().run("shell", {"command": "git status --short", "timeout": 60}, ctx))
+    assert (
+        decide("code", SHELL, {"command": "git status --short"}, ctx, remembered=set()).verdict
+        == "ask"
+    )
+    result = asyncio.run(
+        ToolRegistry.default().run("shell", {"command": "git status --short", "timeout": 60}, ctx)
+    )
     assert not result.is_error, result.output
     assert "a.txt" in result.output
     assert not marker.exists(), "Git ran the command the repository configured"
@@ -294,13 +352,26 @@ def test_an_ordinary_git_command_still_works_with_the_neutralised_settings(tmp_p
     assert subprocess.run(["git", "init", "-q"], cwd=repo, capture_output=True).returncode == 0
     (repo / "a.txt").write_text("alpha\n", encoding="utf-8")
     subprocess.run(["git", "add", "-A"], cwd=repo, capture_output=True)
-    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@e.invalid", "commit", "-qm", "one"], cwd=repo, capture_output=True)
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@e.invalid", "commit", "-qm", "one"],
+        cwd=repo,
+        capture_output=True,
+    )
     (repo / "a.txt").write_text("beta\n", encoding="utf-8")
     ctx = ToolContext(project=repo)
     registry = ToolRegistry.default()
-    for command, wanted in (("git status --short", "a.txt"), ("git log --oneline", "one"), ("git diff", "beta")):
-        for level in ("code", "full"):  # the ``ask`` level asks about every command, configuration or not
-            assert decide(level, SHELL, {"command": command}, ctx, remembered=set()).verdict == "allow", (command, level)
+    for command, wanted in (
+        ("git status --short", "a.txt"),
+        ("git log --oneline", "one"),
+        ("git diff", "beta"),
+    ):
+        for level in (
+            "code",
+            "full",
+        ):  # the ``ask`` level asks about every command, configuration or not
+            assert (
+                decide(level, SHELL, {"command": command}, ctx, remembered=set()).verdict == "allow"
+            ), (command, level)
         result = asyncio.run(registry.run("shell", {"command": command, "timeout": 60}, ctx))
         assert not result.is_error, (command, result.output)
         assert wanted in result.output, (command, result.output)

@@ -19,7 +19,9 @@ def test_first_question_is_summarized_once_without_polluting_the_turn_history(tm
         try:
             plan.fake.title_answer = "库存导入校验与去重"
             cid = await new_session(core, events, tmp_path / "proj")
-            question = "我今天发现了一个问题。\n批量导入库存时重复行会被计算两次，请检查校验和去重。"
+            question = (
+                "我今天发现了一个问题。\n批量导入库存时重复行会被计算两次，请检查校验和去重。"
+            )
             await talk(core, plan, cid, question, "先检查导入逻辑。")
             await until(lambda: bool(core.settings.session_auto_titles))
             conv = core._by_cid[cid]
@@ -28,7 +30,11 @@ def test_first_question_is_summarized_once_without_polluting_the_turn_history(tm
             await talk(core, plan, cid, "再看事务边界")
             assert len(plan.fake.title_requests) == 1
             request = plan.fake.title_requests[0]
-            assert request["model"] == "gpt-6.1-sol" and not request.get("tools") and request["store"] is False
+            assert (
+                request["model"] == "gpt-6.1-sol"
+                and not request.get("tools")
+                and request["store"] is False
+            )
             assert "重复行" in str(request["input"]) and "再看事务边界" not in str(request["input"])
             assert len(conv.controller.transcript.turns) == 2
         finally:
@@ -47,7 +53,9 @@ def test_slow_title_blocks_the_first_turn_and_manual_rename_cannot_bypass_it(tmp
             plan.script(say("检查接口。"))
             cid = await new_session(core, events, tmp_path / "proj")
             conv = core._by_cid[cid]
-            send = asyncio.create_task(core.call("session.send", {"id": cid, "text": "检查库存接口"}))
+            send = asyncio.create_task(
+                core.call("session.send", {"id": cid, "text": "检查库存接口"})
+            )
             await until(lambda: bool(plan.fake.title_requests))
             assert not send.done() and not plan.requests and not conv.controller.transcript.turns
             assert core._title_of(conv) == "新会话" and not conv.in_history
@@ -81,8 +89,12 @@ def test_exhausted_title_retries_do_not_dispatch_and_preserve_the_draft(tmp_path
                 await core.call("session.send", message)
             assert len(plan.fake.title_requests) == 3
             assert events.last("restore")["text"] == message["text"] and len(conv.drafts) == 1
-            assert not conv.in_history and not conv.controller.transcript.turns and not plan.requests
-            assert not core.settings.session_auto_titles and not core.chatgpt.sessions.load(conv.controller.session_id)
+            assert (
+                not conv.in_history and not conv.controller.transcript.turns and not plan.requests
+            )
+            assert not core.settings.session_auto_titles and not core.chatgpt.sessions.load(
+                conv.controller.session_id
+            )
             with pytest.raises(AppError, match="发出第一条消息之后"):
                 await core.call("session.rename", {"id": cid, "title": "手动命名"})
             plan.fake.title_answer = "库存校验"
@@ -106,7 +118,11 @@ def test_first_title_uses_raw_text_and_retries_invalid_answers_without_sending_m
         try:
             raw = "  检查库存导入\n并核对事务边界  "
             name = "库存数据导入事务检查"
-            plan.fake.title_turns = [say("超长" * 6), say("新会话"), [("hold", "last-title"), *say(name)]]
+            plan.fake.title_turns = [
+                say("超长" * 6),
+                say("新会话"),
+                [("hold", "last-title"), *say(name)],
+            ]
             plan.script(say("已检查。"))
             cid = await new_session(core, events, tmp_path / "proj")
             send = asyncio.create_task(core.call("session.send", {"id": cid, "text": raw}))
@@ -134,14 +150,18 @@ def test_stopping_first_title_does_not_start_the_turn(tmp_path):
         try:
             plan.fake.title_turn = [("hold", "title"), *say("库存接口")]
             cid = await new_session(core, events, tmp_path / "proj")
-            send = asyncio.create_task(core.call("session.send", {"id": cid, "text": "核对库存接口"}))
+            send = asyncio.create_task(
+                core.call("session.send", {"id": cid, "text": "核对库存接口"})
+            )
             await until(lambda: bool(plan.fake.title_requests))
             await core.call("session.stop", {"id": cid})
             with pytest.raises(AppError, match="已放回输入框"):
                 await send
             conv = core._by_cid[cid]
             assert events.last("restore")["text"] == "核对库存接口"
-            assert not plan.requests and not conv.in_history and not conv.controller.transcript.turns
+            assert (
+                not plan.requests and not conv.in_history and not conv.controller.transcript.turns
+            )
             assert conv.preparing is None and conv.switch_task is None
         finally:
             plan.release("title")

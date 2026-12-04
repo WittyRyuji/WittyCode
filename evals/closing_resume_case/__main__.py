@@ -14,11 +14,15 @@ from . import case
 def main(argv: list[str] | None = None) -> int:
     root = argparse.ArgumentParser(prog="python -m evals.closing_resume_case", description=__doc__)
     commands = root.add_subparsers(dest="command", required=True)
-    check = commands.add_parser("check", help="check <dir>/workspace against the fixed inputs and oracle")
+    check = commands.add_parser(
+        "check", help="check <dir>/workspace against the fixed inputs and oracle"
+    )
     check.add_argument("--dir", required=True, type=Path)
     selfcheck = commands.add_parser("selfcheck", help="run the scripted stand-ins, without a model")
     selfcheck.add_argument("--work", help="scratch root (default: WITTYCODE_TEST_WORK)")
-    selfcheck.add_argument("--evidence", help="evidence directory (default: WITTYCODE_TEST_EVIDENCE)")
+    selfcheck.add_argument(
+        "--evidence", help="evidence directory (default: WITTYCODE_TEST_EVIDENCE)"
+    )
     args = root.parse_args(argv)
     if args.command == "check":
         result = case.check(args.dir)

@@ -30,13 +30,17 @@ def test_inline_reads_the_verified_descriptor_not_its_display_path(tmp_path: Pat
             opened.file.close()
             key = result["source"].rsplit("/", 1)[1]
             assert await store.call("media.describe", {"key": key}) == {
-                "size": len(body), "mime": "video/mp4",
+                "size": len(body),
+                "mime": "video/mp4",
             }
             assert await store.call("media.read", {"key": key, "start": 12, "length": 8}) == {
                 "data": base64.b64encode(b"admitted").decode("ascii"),
             }
             for start, length in ((-1, 1), (0, 0), (1, len(body)), (0, 256 * 1024 + 1), (0, True)):
-                assert await store.call("media.read", {"key": key, "start": start, "length": length}) is None
+                assert (
+                    await store.call("media.read", {"key": key, "start": start, "length": length})
+                    is None
+                )
             store.close_player()
             assert await store.call("media.describe", {"key": key}) is None
         finally:
@@ -46,7 +50,9 @@ def test_inline_reads_the_verified_descriptor_not_its_display_path(tmp_path: Pat
     asyncio.run(scenario())
 
 
-def test_poster_expiry_and_replacement_do_not_steal_the_live_player(tmp_path: Path, monkeypatch) -> None:
+def test_poster_expiry_and_replacement_do_not_steal_the_live_player(
+    tmp_path: Path, monkeypatch
+) -> None:
     monkeypatch.setattr(video_files, "_POSTER_SECONDS", 0)
 
     async def scenario() -> None:

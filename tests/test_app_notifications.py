@@ -22,14 +22,20 @@ def project_sessions(core, folder):
     return next(p["sessionIds"] for p in core.project_rows() if p["id"] == str(folder))
 
 
-def test_three_concurrent_streams_stay_put_but_each_final_result_promotes_within_its_project(tmp_path):
+def test_three_concurrent_streams_stay_put_but_each_final_result_promotes_within_its_project(
+    tmp_path,
+):
     async def scenario():
         core, plan, events, platform, _ = await ready_core(tmp_path, projects=False)
         try:
             project, _ = await three_saved(core, events, tmp_path)
             ids = []
             for native in ("old", "mid", "new"):
-                cid = (await core.call("session.openSaved", {"id": "cg:" + native, "projectId": str(project)}))["id"]
+                cid = (
+                    await core.call(
+                        "session.openSaved", {"id": "cg:" + native, "projectId": str(project)}
+                    )
+                )["id"]
                 await idle(core, cid)
                 ids.append(cid)
                 plan.script([("hold", native), *say("Final " + native)])
@@ -40,9 +46,13 @@ def test_three_concurrent_streams_stay_put_but_each_final_result_promotes_within
             expected = list(reversed(ids))
             other = tmp_path / "other"
             other.mkdir()
-            other_row = save_conversation(core.chatgpt, other, "other", "Other history", minutes_ago=5)
+            other_row = save_conversation(
+                core.chatgpt, other, "other", "Other history", minutes_ago=5
+            )
             await core.call("project.add", {"path": str(other)})
-            other_cid = (await core.call("session.openSaved", {"id": other_row, "projectId": str(other)}))["id"]
+            other_cid = (
+                await core.call("session.openSaved", {"id": other_row, "projectId": str(other)})
+            )["id"]
             await idle(core, other_cid)
             for _ in range(3):
                 for cid in ids:
@@ -66,7 +76,9 @@ def test_three_concurrent_streams_stay_put_but_each_final_result_promotes_within
             order = list(core.settings.session_order)
             await core.call("app.init")
             assert core.settings.session_order == order
-            assert len(platform.played_sounds) == 3, "page reload does not replay completed notifications"
+            assert len(platform.played_sounds) == 3, (
+                "page reload does not replay completed notifications"
+            )
         finally:
             await core.shutdown()
 
@@ -79,7 +91,13 @@ def test_new_question_and_permission_each_sound_once_and_final_failure_is_not_co
         try:
             cid = await new_session(core, events, tmp_path / "proj")
             controller = core._by_cid[cid].controller
-            plan.script(call("ask_user", {"questions": [{"question": "Which storage?", "options": ["Files", "SQLite"]}]}), say("Done"))
+            plan.script(
+                call(
+                    "ask_user",
+                    {"questions": [{"question": "Which storage?", "options": ["Files", "SQLite"]}]},
+                ),
+                say("Done"),
+            )
             await core.call("session.send", {"id": cid, "text": "Ask first"})
             await until(lambda: controller.transcript.pending_prompts())
             prompt = controller.transcript.pending_prompts()[0]
@@ -92,7 +110,9 @@ def test_new_question_and_permission_each_sound_once_and_final_failure_is_not_co
             await idle(core, cid)
             await until(lambda: len(platform.played_sounds) == 2)
             assert [Path(p).stem for p in platform.played_sounds] == ["question", "complete"]
-            plan.script(call("create_file", {"file_path": "demo.txt", "content": "demo"}), say("Saved"))
+            plan.script(
+                call("create_file", {"file_path": "demo.txt", "content": "demo"}), say("Saved")
+            )
             controller.autonomy = "ask"
             await core.call("session.send", {"id": cid, "text": "Create file"})
             await until(lambda: controller.transcript.pending_prompts())
@@ -108,7 +128,13 @@ def test_new_question_and_permission_each_sound_once_and_final_failure_is_not_co
             await idle(core, cid)
             await until(lambda: len(platform.played_sounds) == 5)
             controller._changed()
-            assert [Path(p).stem for p in platform.played_sounds] == ["question", "complete", "question", "complete", "error"]
+            assert [Path(p).stem for p in platform.played_sounds] == [
+                "question",
+                "complete",
+                "question",
+                "complete",
+                "error",
+            ]
         finally:
             await core.shutdown()
 
@@ -130,19 +156,33 @@ def test_sound_settings_resolve_defaults_pick_reset_validate_and_round_trip(tmp_
             shutil.copyfile(sounds.sound_path("complete"), custom)
             platform.sound = str(custom)
             picked = await core.call("sounds.pick", {"kind": "question"})
-            assert picked["soundQuestion"] == str(custom) and core.settings.sound_question == str(custom)
+            assert picked["soundQuestion"] == str(custom) and core.settings.sound_question == str(
+                custom
+            )
             assert settings_from_dict(settings_to_dict(core.settings)) == core.settings
             platform.sound = None
-            assert (await core.call("sounds.pick", {"kind": "question"}))["soundQuestion"] == str(custom), "cancel preserves selection"
+            assert (await core.call("sounds.pick", {"kind": "question"}))["soundQuestion"] == str(
+                custom
+            ), "cancel preserves selection"
             reset = await core.call("settings.set", {"key": "soundQuestion", "value": ""})
-            assert reset["soundQuestion"] == sounds.sound_path("question") and core.settings.sound_question == ""
+            assert (
+                reset["soundQuestion"] == sounds.sound_path("question")
+                and core.settings.sound_question == ""
+            )
             await core.call("settings.set", {"key": "soundEnabled", "value": False})
             assert platform.sound_stops == 1, "the master switch also stops a sound already playing"
             for kind in sounds.KINDS:
                 core._play_notification(kind)
                 assert await core.call("sounds.preview", {"kind": kind}) == {"ok": False}
             assert len(platform.played_sounds) == 3
-            for value in (False, [], "relative.wav", str(tmp_path / "missing.wav"), r"\\server\share\chime.wav", "https://example.com/chime.wav"):
+            for value in (
+                False,
+                [],
+                "relative.wav",
+                str(tmp_path / "missing.wav"),
+                r"\\server\share\chime.wav",
+                "https://example.com/chime.wav",
+            ):
                 with pytest.raises(AppError):
                     await core.call("settings.set", {"key": "soundComplete", "value": value})
             for method in ("sounds.pick", "sounds.preview"):
@@ -160,7 +200,9 @@ def test_stopping_and_reading_history_are_silent_and_removed_custom_file_never_f
         core, plan, events, platform, _ = await ready_core(tmp_path, projects=False)
         try:
             project, _ = await three_saved(core, events, tmp_path)
-            cid = (await core.call("session.openSaved", {"id": "cg:old", "projectId": str(project)}))["id"]
+            cid = (
+                await core.call("session.openSaved", {"id": "cg:old", "projectId": str(project)})
+            )["id"]
             await idle(core, cid)
             assert platform.played_sounds == []
             plan.script([("hold", "stopped"), *say("Unused")])
@@ -172,7 +214,9 @@ def test_stopping_and_reading_history_are_silent_and_removed_custom_file_never_f
             assert platform.played_sounds == []
             core.settings.sound_complete = str(tmp_path / "deleted.wav")
             core._play_notification("complete")
-            assert platform.played_sounds == [] and "提示音无法播放" in events.last("notice")["text"]
+            assert (
+                platform.played_sounds == [] and "提示音无法播放" in events.last("notice")["text"]
+            )
         finally:
             await core.shutdown()
 

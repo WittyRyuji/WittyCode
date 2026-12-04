@@ -35,7 +35,12 @@ from typing import Any
 
 from desktop.core.harness import compact
 from desktop.core.session.recall_budget import FILENAME, RecallLedger
-from desktop.core.session.recall import _asks_verbatim, _content_terms, _declines_verbatim, recall_history
+from desktop.core.session.recall import (
+    _asks_verbatim,
+    _content_terms,
+    _declines_verbatim,
+    recall_history,
+)
 from desktop.core.harness.tools import ToolContext, ToolError, ToolResult
 
 NAME = "recall_history"
@@ -54,8 +59,14 @@ DECLARATION: dict[str, Any] = {
     "parameters": {
         "type": "object",
         "properties": {
-            "question": {"type": "string", "description": "The concrete object to recall: the terms the original text must contain."},
-            "reason": {"type": "string", "description": "The concrete gap this must fill — required unless the user explicitly asked for the session's original words."},
+            "question": {
+                "type": "string",
+                "description": "The concrete object to recall: the terms the original text must contain.",
+            },
+            "reason": {
+                "type": "string",
+                "description": "The concrete gap this must fill — required unless the user explicitly asked for the session's original words.",
+            },
         },
         "required": ["question"],
     },
@@ -68,7 +79,11 @@ def parse(args: Mapping[str, Any]) -> tuple[str, str, str]:
         return "", "", "The arguments must be a JSON object."
     question = args.get("question")
     if not isinstance(question, str) or not question.strip():
-        return "", "", "Provide a non-empty `question`: the concrete object to recall (a decision, quote or value)."
+        return (
+            "",
+            "",
+            "Provide a non-empty `question`: the concrete object to recall (a decision, quote or value).",
+        )
     reason = args.get("reason")
     return question.strip(), reason.strip() if isinstance(reason, str) else "", ""
 
@@ -93,8 +108,13 @@ class HistoryRecall:
 
     def __init__(self, controller: Any) -> None:
         self.controller = controller
-        self.declared = (bool(getattr(controller, "_archive_pending", False) or getattr(controller, "_archive_broken", False))
-                         or getattr(controller, "_archive_binding", None) is not None)
+        self.declared = (
+            bool(
+                getattr(controller, "_archive_pending", False)
+                or getattr(controller, "_archive_broken", False)
+            )
+            or getattr(controller, "_archive_binding", None) is not None
+        )
 
     # ---- the runtime authorization ----------------------------------------
 
@@ -141,17 +161,24 @@ class HistoryRecall:
         """The context margin the next request still has; ``None`` leaves the ledger's own ceiling in charge."""
         try:
             manager = getattr(self.controller, "manager", None)
-            window = manager.model_window(self.controller.running_model) if manager is not None else None
+            window = (
+                manager.model_window(self.controller.running_model) if manager is not None else None
+            )
             if not window:
                 return None
             saved = getattr(self.controller, "saved", None)
             prompt = getattr(saved, "prompt", None)
-            instructions = str(prompt.get("instructions") or "") if isinstance(prompt, Mapping) else ""
+            instructions = (
+                str(prompt.get("instructions") or "") if isinstance(prompt, Mapping) else ""
+            )
             tools = getattr(self.controller, "_tools", None)
             declared = tools.declarations() if tools is not None else ()
             shape = getattr(manager, "shape", None)
-            fixed = (compact.fixed_tokens(instructions, declared, shape) if shape is not None
-                     else compact.fixed_tokens(instructions, declared))
+            fixed = (
+                compact.fixed_tokens(instructions, declared, shape)
+                if shape is not None
+                else compact.fixed_tokens(instructions, declared)
+            )
             return max(0, compact.budget(int(window)) - compact.estimate_items(view) - fixed)
         except Exception:
             return None
@@ -201,7 +228,9 @@ class HistoryRecall:
             return "free"  # no archive store: the plain read stays as it was
         provenance = self.output_provenance()
         if provenance is None:
-            raise ToolError("read_output cannot prove which turn this output belongs to; it is refused rather than guessed.")
+            raise ToolError(
+                "read_output cannot prove which turn this output belongs to; it is refused rather than guessed."
+            )
         this_turn, older, _ = provenance
         if reference in this_turn:
             return "free"
@@ -209,25 +238,37 @@ class HistoryRecall:
         if text and _declines_verbatim(text):
             raise ToolError("[recall] denied: the user declined verbatim recall of this session.")
         if reference not in older:
-            raise ToolError("[recall] denied: this reference is not a tool result the runtime recorded for this "
-                            "session; a listed or pasted hash is not authorization to read it.")
+            raise ToolError(
+                "[recall] denied: this reference is not a tool result the runtime recorded for this "
+                "session; a listed or pasted hash is not authorization to read it."
+            )
         if not _asks_verbatim(text) and not _content_terms(reason):
-            raise ToolError("[recall] denied: give a concrete reason for reading an earlier turn's retained output; "
-                            "without the user's explicit verbatim ask, a vague or missing reason opens nothing.")
+            raise ToolError(
+                "[recall] denied: give a concrete reason for reading an earlier turn's retained output; "
+                "without the user's explicit verbatim ask, a vague or missing reason opens nothing."
+            )
         return "gated"
 
-    def charge_output_read(self, reference: str, offset: int, end: int, page_text: str) -> ToolResult:
+    def charge_output_read(
+        self, reference: str, offset: int, end: int, page_text: str
+    ) -> ToolResult:
         """Charges the final page — frame included — to the turn's shared recall ledger before it is handed
         over. A range once delivered is never sent or billed again; a page the budget cannot fit is reported,
         not delivered."""
         ledger = self._ledger(self._archive(), self._turn_id())
-        charged = ledger.spend(f"#out:{reference}:{offset}-{end}", page_text, room=self._room(self._view()))
+        charged = ledger.spend(
+            f"#out:{reference}:{offset}-{end}", page_text, room=self._room(self._view())
+        )
         if charged is None:
-            return ToolResult("[recall] insufficient: the turn's recall budget cannot fit this page; "
-                              "narrow the range or answer without it.")
+            return ToolResult(
+                "[recall] insufficient: the turn's recall budget cannot fit this page; "
+                "narrow the range or answer without it."
+            )
         if not charged:
-            return ToolResult(f"{reference} — characters {offset}-{end}: already delivered this turn; "
-                              "answer from the earlier page without reading again.")
+            return ToolResult(
+                f"{reference} — characters {offset}-{end}: already delivered this turn; "
+                "answer from the earlier page without reading again."
+            )
         return ToolResult(page_text)
 
     # ---- the call -----------------------------------------------------------
@@ -244,10 +285,15 @@ class HistoryRecall:
         latest = _latest_of(archive) if callable(getattr(archive, "latest", None)) else None
         try:
             return recall_history(
-                query=question, reason=reason,
-                user_text=self._user_text(), current_view=view,
-                latest=latest, generation=generation if callable(generation) else None,
-                ledger=self._ledger(archive, turn_id), room=self._room(view))
+                query=question,
+                reason=reason,
+                user_text=self._user_text(),
+                current_view=view,
+                latest=latest,
+                generation=generation if callable(generation) else None,
+                ledger=self._ledger(archive, turn_id),
+                room=self._room(view),
+            )
         except Exception as error:
             return f"[recall] insufficient: the archive could not be read ({type(error).__name__})."
 

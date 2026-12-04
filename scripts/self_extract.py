@@ -38,7 +38,11 @@ def own_payload(exe: Path) -> tuple[int, int, str]:
     with exe.open("rb") as handle:
         handle.seek(-FOOTER_SIZE, os.SEEK_END)
         footer = handle.read(FOOTER_SIZE)
-    size, version, magic = struct.unpack("<Q", footer[:8])[0], footer[8:40].rstrip(b"\0").decode("utf-8"), footer[40:]
+    size, version, magic = (
+        struct.unpack("<Q", footer[:8])[0],
+        footer[8:40].rstrip(b"\0").decode("utf-8"),
+        footer[40:],
+    )
     if magic != MAGIC or not version:
         raise SystemExit(say("这个文件不完整或不是 WittyCode 的单文件包。") or 1)
     end = exe.stat().st_size - FOOTER_SIZE
@@ -50,13 +54,19 @@ def own_payload(exe: Path) -> tuple[int, int, str]:
 def console() -> None:
     """A console for first-run progress only; later runs never see one (the stub is a GUI program)."""
     if ctypes.windll.kernel32.AllocConsole():
-        sys.stdout = sys.stderr = open("CONOUT$", "w", encoding="utf-8", errors="replace", buffering=1)
+        sys.stdout = sys.stderr = open(
+            "CONOUT$", "w", encoding="utf-8", errors="replace", buffering=1
+        )
         ctypes.windll.kernel32.SetConsoleTitleW("WittyCode")
 
 
 def extract(exe: Path, version: str) -> Path:
-    target = (Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local")))
-              / "WittyCode" / "electron" / f"app-{version}")
+    target = (
+        Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local")))
+        / "WittyCode"
+        / "electron"
+        / f"app-{version}"
+    )
     if (target / ".complete").is_file():
         return target
     console()
@@ -89,7 +99,10 @@ def extract(exe: Path, version: str) -> Path:
         return target
     except Exception as error:
         shutil.rmtree(work, ignore_errors=True)
-        raise SystemExit(say(f"释放文件失败：{error}\n\n可以改用压缩包版本，解压后运行其中的 WittyCode.exe。") or 1)
+        raise SystemExit(
+            say(f"释放文件失败：{error}\n\n可以改用压缩包版本，解压后运行其中的 WittyCode.exe。")
+            or 1
+        )
 
 
 def selftest(report: Path) -> int:
@@ -103,7 +116,10 @@ def selftest(report: Path) -> int:
             launcher = any(name.endswith("/WittyCode.exe") for name in names)
             bad = archive.testzip()
         ok = launcher and bad is None
-        report.write_text(f"{'OK' if ok else 'FAIL'} version={version} files={len(names)} launcher={launcher} corrupt={bad}\n", encoding="utf-8")
+        report.write_text(
+            f"{'OK' if ok else 'FAIL'} version={version} files={len(names)} launcher={launcher} corrupt={bad}\n",
+            encoding="utf-8",
+        )
         return 0 if ok else 1
     except Exception as error:
         report.write_text(f"FAIL {error}\n", encoding="utf-8")
@@ -120,18 +136,28 @@ def main() -> int:
     except SystemExit:
         raise
     except Exception as error:
-        return say(f"释放文件失败：{error}\n\n可以改用压缩包版本，解压后运行其中的 WittyCode.exe。") or 1
+        return (
+            say(f"释放文件失败：{error}\n\n可以改用压缩包版本，解压后运行其中的 WittyCode.exe。")
+            or 1
+        )
     launcher = target / "WittyCode.exe"
     if not launcher.is_file():
         return say(f"找不到 {launcher}：释放的文件不完整，请删除 {target} 后重试。") or 1
-    settings = next((value for flag, value in zip(sys.argv[1:], sys.argv[2:])
-                     if flag == "--settings"), None)
+    settings = next(
+        (value for flag, value in zip(sys.argv[1:], sys.argv[2:]) if flag == "--settings"), None
+    )
     env = os.environ.copy()
     if settings:
         env["WITTYCODE_SETTINGS"] = str(Path(settings).resolve())
     try:
-        subprocess.run([str(target / "python" / "python.exe"), "-B", "-m", "desktop.setting.install"],
-                       cwd=str(target), env=env, check=True, timeout=120, creationflags=subprocess.CREATE_NO_WINDOW)
+        subprocess.run(
+            [str(target / "python" / "python.exe"), "-B", "-m", "desktop.setting.install"],
+            cwd=str(target),
+            env=env,
+            check=True,
+            timeout=120,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
         if sys.argv[1:] != ["--install-only"]:
             subprocess.Popen([str(launcher), *sys.argv[1:]], cwd=str(target), env=env)
     except (OSError, subprocess.SubprocessError) as error:

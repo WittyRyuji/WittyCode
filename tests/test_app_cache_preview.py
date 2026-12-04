@@ -19,20 +19,43 @@ from tests.test_app_cache import answer, sessions_of
 
 def local_snapshot(project):
     return {
-        "engine": "devin", "native": "cached-session", "project": str(project), "title": "A cached conversation", "activeAt": time.time() - 3600,
-        "turns": [{"id": "cached-turn", "status": "done", "prompts": [], "blocks": [
-            {"id": "cached-user", "kind": "user", "text": "A question from last time"},
-            {"id": "cached-answer", "kind": "text", "markdown": "An answer available offline", "streaming": False},
-        ]}],
+        "engine": "devin",
+        "native": "cached-session",
+        "project": str(project),
+        "title": "A cached conversation",
+        "activeAt": time.time() - 3600,
+        "turns": [
+            {
+                "id": "cached-turn",
+                "status": "done",
+                "prompts": [],
+                "blocks": [
+                    {"id": "cached-user", "kind": "user", "text": "A question from last time"},
+                    {
+                        "id": "cached-answer",
+                        "kind": "text",
+                        "markdown": "An answer available offline",
+                        "streaming": False,
+                    },
+                ],
+            }
+        ],
         "meta": {
-            "settings": {"model": "devin:swe-2-high", "reasoning": "high", "autonomy": "code", "mode": "auto"},
+            "settings": {
+                "model": "devin:swe-2-high",
+                "reasoning": "high",
+                "autonomy": "code",
+                "mode": "auto",
+            },
             "usage": {"input": 1200, "output": 200, "cacheRead": 100, "cacheWrite": None},
             "context": {"used": 1400, "window": 262144, "model": "swe-2-high", "compacted": False},
         },
     }
 
 
-def test_stale_local_history_and_settings_survive_connection_failure_without_overwriting_cache(tmp_path):
+def test_stale_local_history_and_settings_survive_connection_failure_without_overwriting_cache(
+    tmp_path,
+):
     async def scenario():
         cache = Cache(tmp_path / "cache")
         harness = make_devin(tmp_path, FAKE_DEVIN_OPEN_DELAY="0.5", FAKE_DEVIN_OPEN_FAIL="1")
@@ -41,10 +64,26 @@ def test_stale_local_history_and_settings_survive_connection_failure_without_ove
         proj = (tmp_path / "proj").resolve()
         original = local_snapshot(proj)
         cache.save_session("dv:cached-session", original)
-        core._saved[str(proj)] = [SavedRow("dv:cached-session", "cached-session", "devin", original["title"], datetime.now(timezone.utc))]
-        opening = asyncio.create_task(core.call("session.openSaved", {"id": "dv:cached-session", "projectId": str(proj), "title": original["title"]}))
+        core._saved[str(proj)] = [
+            SavedRow(
+                "dv:cached-session",
+                "cached-session",
+                "devin",
+                original["title"],
+                datetime.now(timezone.utc),
+            )
+        ]
+        opening = asyncio.create_task(
+            core.call(
+                "session.openSaved",
+                {"id": "dv:cached-session", "projectId": str(proj), "title": original["title"]},
+            )
+        )
         try:
-            await until(lambda: core.order and answer(events, core.order[0].cid) == "An answer available offline")
+            await until(
+                lambda: core.order
+                and answer(events, core.order[0].cid) == "An answer available offline"
+            )
             conv = core.order[0]
             assert conv.controller.state is SessionState.OPENING
             assert sessions_of(events)[conv.cid]["settings"] == original["meta"]["settings"]
@@ -66,13 +105,17 @@ def test_stale_local_history_and_settings_survive_connection_failure_without_ove
     asyncio.run(scenario())
 
 
-def test_the_own_loop_announces_cached_history_before_reading_the_archive_and_then_replaces_it(tmp_path, monkeypatch):
+def test_the_own_loop_announces_cached_history_before_reading_the_archive_and_then_replaces_it(
+    tmp_path, monkeypatch
+):
     async def scenario():
         cache = Cache(tmp_path / "cache")
         core, _, events, _, engine = await ready_core(tmp_path, cache=cache)
         proj = (tmp_path / "proj").resolve()
         save_conversation(engine, proj, "local", "The real history")
-        cache.save_session("cg:local", {**local_snapshot(proj), "engine": "chatgpt", "native": "local"})
+        cache.save_session(
+            "cg:local", {**local_snapshot(proj), "engine": "chatgpt", "native": "local"}
+        )
         await core.call("project.refresh")
         load = engine.sessions.load
         release = threading.Event()
@@ -84,16 +127,24 @@ def test_the_own_loop_announces_cached_history_before_reading_the_archive_and_th
             return load(key)
 
         monkeypatch.setattr(engine.sessions, "load", slow_load)
-        opening = asyncio.create_task(core.call("session.openSaved", {"id": "cg:local", "projectId": str(proj)}))
+        opening = asyncio.create_task(
+            core.call("session.openSaved", {"id": "cg:local", "projectId": str(proj)})
+        )
         try:
-            await until(lambda: entered.is_set() and core.order and answer(events, core.order[0].cid) == "An answer available offline")
+            await until(
+                lambda: entered.is_set()
+                and core.order
+                and answer(events, core.order[0].cid) == "An answer available offline"
+            )
             conv = core.order[0]
             assert conv.controller.state is SessionState.OPENING
             release.set()
             await opening
             core._flush(conv)
             assert not conv.preview and answer(events, conv.cid) == "The real history: done."
-            assert events.last("turns")["all"] is True, "real turns replace the cached ones rather than duplicate them"
+            assert events.last("turns")["all"] is True, (
+                "real turns replace the cached ones rather than duplicate them"
+            )
         finally:
             release.set()
             await opening
@@ -106,21 +157,29 @@ def test_a_running_turn_is_cached_before_it_finishes(tmp_path):
     async def scenario():
         cache = Cache(tmp_path / "cache")
         core, plan, events, _, _ = await ready_core(tmp_path, cache=cache)
-        cid = (await core.call("session.new", {"projectId": str((tmp_path / "proj").resolve())}))["id"]
+        cid = (await core.call("session.new", {"projectId": str((tmp_path / "proj").resolve())}))[
+            "id"
+        ]
         conv = core._by_cid[cid]
         reply = say("The eventual answer", chunks=1)
-        plan.script([reply[0], ("hold", "first-output"), *reply[1:-1], ("hold", "answer"), reply[-1]])
+        plan.script(
+            [reply[0], ("hold", "first-output"), *reply[1:-1], ("hold", "answer"), reply[-1]]
+        )
         await core.call("session.send", {"id": cid, "text": "Keep this even during a long turn"})
         try:
             native = conv.controller.session_id
             key = "cg:" + native
             await until(lambda: len(plan.requests) == 1)
-            assert core.chatgpt.sessions.load(native).turns[0].status == "running", "crash recovery precedes transport"
-            assert cache.load_session(key) is None and not conv.in_history, "a response envelope alone may still be refused"
+            assert core.chatgpt.sessions.load(native).turns[0].status == "running", (
+                "crash recovery precedes transport"
+            )
+            assert cache.load_session(key) is None and not conv.in_history, (
+                "a response envelope alone may still be refused"
+            )
             plan.release("first-output")
             await until(lambda: cache.load_session(key) is not None, timeout=6)
             assert conv.controller.state is SessionState.RUNNING
-            turn, = cache.load_session(key)["turns"]
+            (turn,) = cache.load_session(key)["turns"]
             assert turn["blocks"][0]["text"] == "Keep this even during a long turn"
             assert any(block.get("markdown") == "The eventual answer" for block in turn["blocks"])
         finally:

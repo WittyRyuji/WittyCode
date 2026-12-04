@@ -22,7 +22,15 @@ from collections import deque
 from collections.abc import Callable, Mapping
 from typing import Any, TextIO
 
-from desktop.core.memory.store import KINDS, SCOPES, Entry, MemoryRejected, MemoryStore, agent, project_path
+from desktop.core.memory.store import (
+    KINDS,
+    SCOPES,
+    Entry,
+    MemoryRejected,
+    MemoryStore,
+    agent,
+    project_path,
+)
 
 SERVER_NAME = "wittycode-memory"
 SERVER_VERSION = "1.0.0"
@@ -54,19 +62,41 @@ TOOLS: tuple[dict[str, Any], ...] = (
         "inputSchema": {
             "type": "object",
             "properties": {
-                "query": {"type": "string", "description": "Words to look for (any language). Empty: the newest notes."},
-                "scope": {"type": "string", "enum": ["all", "project", "global"], "description": "all (default): this project's notes and the global ones."},
-                "limit": {"type": "integer", "minimum": 1, "maximum": 20, "description": "How many notes (default 5)."},
+                "query": {
+                    "type": "string",
+                    "description": "Words to look for (any language). Empty: the newest notes.",
+                },
+                "scope": {
+                    "type": "string",
+                    "enum": ["all", "project", "global"],
+                    "description": "all (default): this project's notes and the global ones.",
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20,
+                    "description": "How many notes (default 5).",
+                },
             },
         },
-        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+        "annotations": {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
     },
     {
         "name": "memory_read",
         "title": "Read a memory",
         "description": "Read one note in full, with who wrote it and when.",
         "inputSchema": {"type": "object", "properties": {"id": _ID}, "required": ["id"]},
-        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+        "annotations": {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
     },
     {
         "name": "memory_write",
@@ -80,10 +110,18 @@ TOOLS: tuple[dict[str, Any], ...] = (
         "inputSchema": {
             "type": "object",
             "properties": {
-                "title": {"type": "string", "description": f"A few words, at most 80 characters."},
+                "title": {"type": "string", "description": "A few words, at most 80 characters."},
                 "text": {"type": "string", "description": "The note, at most 2000 characters."},
-                "scope": {"type": "string", "enum": list(SCOPES), "description": "project (default) or global."},
-                "kind": {"type": "string", "enum": list(KINDS), "description": "preference | convention | pitfall | fact (default fact)."},
+                "scope": {
+                    "type": "string",
+                    "enum": list(SCOPES),
+                    "description": "project (default) or global.",
+                },
+                "kind": {
+                    "type": "string",
+                    "enum": list(KINDS),
+                    "description": "preference | convention | pitfall | fact (default fact).",
+                },
                 "tags": {
                     "type": "array",
                     "items": {"type": "string"},
@@ -92,7 +130,12 @@ TOOLS: tuple[dict[str, Any], ...] = (
             },
             "required": ["title", "text"],
         },
-        "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False},
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
     },
     {
         "name": "memory_update",
@@ -109,7 +152,12 @@ TOOLS: tuple[dict[str, Any], ...] = (
             },
             "required": ["id"],
         },
-        "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
     },
     {
         "name": "memory_forget",
@@ -117,12 +165,20 @@ TOOLS: tuple[dict[str, Any], ...] = (
         "description": "Mark a note as no longer true or useful. It is not deleted: the user can see it and restore it. Say why.",
         "inputSchema": {
             "type": "object",
-            "properties": {"id": _ID, "reason": {"type": "string", "description": "Why it should be forgotten."}},
+            "properties": {
+                "id": _ID,
+                "reason": {"type": "string", "description": "Why it should be forgotten."},
+            },
             "required": ["id", "reason"],
         },
         # (not destructive: nothing is deleted, the user can restore it; and a client that asks before running a
         # destructive tool would ask here every time)
-        "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
     },
 )
 
@@ -139,7 +195,10 @@ def who(source: Any) -> str:
 
 def describe(entry: Entry, *, full: bool = False) -> str:
     place = "global" if entry.scope == "global" else "this project"
-    lines = [f"{entry.id}  [{entry.kind}, {place}]  {entry.title}", f"  written by {who(entry.source)}, {when(entry.created)}; last changed by {who(entry.editor)}, {when(entry.updated)}"]
+    lines = [
+        f"{entry.id}  [{entry.kind}, {place}]  {entry.title}",
+        f"  written by {who(entry.source)}, {when(entry.created)}; last changed by {who(entry.editor)}, {when(entry.updated)}",
+    ]
     if not entry.active:
         lines.append("  (forgotten: not in use)")
     if full:
@@ -150,7 +209,15 @@ def describe(entry: Entry, *, full: bool = False) -> str:
 
 
 class MemoryServer:
-    def __init__(self, store: MemoryStore, *, engine: str, project: str, run: str = "", log: TextIO | None = None) -> None:
+    def __init__(
+        self,
+        store: MemoryStore,
+        *,
+        engine: str,
+        project: str,
+        run: str = "",
+        log: TextIO | None = None,
+    ) -> None:
         self.store = store
         self.engine = engine
         self.project = project_path(project) if project else ""
@@ -192,7 +259,11 @@ class MemoryServer:
         return {
             "protocolVersion": wanted if wanted in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0],
             "capabilities": {"tools": {"listChanged": False}},
-            "serverInfo": {"name": SERVER_NAME, "title": "WittyCode shared memory", "version": SERVER_VERSION},
+            "serverInfo": {
+                "name": SERVER_NAME,
+                "title": "WittyCode shared memory",
+                "version": SERVER_VERSION,
+            },
             "instructions": INSTRUCTIONS,
         }
 
@@ -225,7 +296,10 @@ class MemoryServer:
         while self._writes and now - self._writes[0] > 3600:
             self._writes.popleft()
         if len(self._writes) >= WRITES_PER_HOUR:
-            raise MemoryRejected("rate", f"Too many memory changes in this conversation ({WRITES_PER_HOUR} an hour). Keep what you have and tell the user what else is worth remembering.")
+            raise MemoryRejected(
+                "rate",
+                f"Too many memory changes in this conversation ({WRITES_PER_HOUR} an hour). Keep what you have and tell the user what else is worth remembering.",
+            )
         self._writes.append(now)
 
     def _search(self, arguments: Mapping[str, Any]) -> str:
@@ -236,7 +310,9 @@ class MemoryServer:
         if isinstance(limit, bool) or not isinstance(limit, int):
             raise ValueError("limit must be a whole number")
         query = str(arguments.get("query") or "")
-        hits = self.store.search(query, project=self._project(), scope=scope, limit=min(max(limit, 1), 20))
+        hits = self.store.search(
+            query, project=self._project(), scope=scope, limit=min(max(limit, 1), 20)
+        )
         if not hits:
             return "No matching memories." if query.strip() else "The memory is empty."
         lines = [BRIEF_NOTE, ""]
@@ -251,14 +327,21 @@ class MemoryServer:
     def _write(self, arguments: Mapping[str, Any]) -> str:
         scope = str(arguments.get("scope") or "project")
         if scope == "project" and not self.project:
-            raise MemoryRejected("bad_scope", "This conversation has no project; write to scope 'global'.")
+            raise MemoryRejected(
+                "bad_scope", "This conversation has no project; write to scope 'global'."
+            )
         tags = arguments.get("tags")
         if tags is not None and not isinstance(tags, list):
             raise ValueError("tags must be a list of strings")
         self._limit_writes()
         entry = self.store.create(
-            title=str(arguments.get("title") or ""), text=str(arguments.get("text") or ""), scope=scope, project=self.project,
-            kind=str(arguments.get("kind") or "fact"), tags=tags, by=self._by(),
+            title=str(arguments.get("title") or ""),
+            text=str(arguments.get("text") or ""),
+            scope=scope,
+            project=self.project,
+            kind=str(arguments.get("kind") or "fact"),
+            tags=tags,
+            by=self._by(),
         )
         return f"Saved as {entry.id} ({entry.scope}). The user can see it, edit it and undo it."
 
@@ -266,18 +349,30 @@ class MemoryServer:
         tags = arguments.get("tags")
         if tags is not None and not isinstance(tags, list):
             raise ValueError("tags must be a list of strings")
-        changes = {key: arguments[key] for key in ("title", "text", "kind") if arguments.get(key) is not None}
+        changes = {
+            key: arguments[key]
+            for key in ("title", "text", "kind")
+            if arguments.get(key) is not None
+        }
         if not changes and tags is None:
             raise ValueError("nothing to change: give title, text, kind or tags")
         self._limit_writes()
-        entry = self.store.update(str(arguments.get("id") or ""), by=self._by(), project=self._project(), tags=tags, **{k: str(v) for k, v in changes.items()})
+        entry = self.store.update(
+            str(arguments.get("id") or ""),
+            by=self._by(),
+            project=self._project(),
+            tags=tags,
+            **{k: str(v) for k, v in changes.items()},
+        )
         return f"Updated {entry.id} (revision {entry.rev})."
 
     def _forget(self, arguments: Mapping[str, Any]) -> str:
         if not str(arguments.get("reason") or "").strip():
             raise ValueError("say why it should be forgotten (reason)")
         self._limit_writes()
-        entry = self.store.forget(str(arguments.get("id") or ""), by=self._by(), project=self._project())
+        entry = self.store.forget(
+            str(arguments.get("id") or ""), by=self._by(), project=self._project()
+        )
         return f"Forgot {entry.id}. The user can restore it."
 
 
@@ -313,7 +408,9 @@ def serve(server: MemoryServer, stdin: TextIO, stdout: TextIO) -> None:
                 answer = server.handle(message)
             except Exception as failure:  # a bug here must not end the conversation's memory
                 identifier = message.get("id") if isinstance(message, Mapping) else None
-                answer = _error(identifier, -32603, f"Internal error: {type(failure).__name__}: {failure}")
+                answer = _error(
+                    identifier, -32603, f"Internal error: {type(failure).__name__}: {failure}"
+                )
         if answer is not None:
             text = json.dumps(answer, ensure_ascii=False)
             if server.log is not None:
@@ -324,7 +421,9 @@ def serve(server: MemoryServer, stdin: TextIO, stdout: TextIO) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m desktop.core.memory", description="WittyCode shared memory (MCP over stdio)")
+    parser = argparse.ArgumentParser(
+        prog="python -m desktop.core.memory", description="WittyCode shared memory (MCP over stdio)"
+    )
     parser.add_argument("--store", required=True, help="the memory folder")
     parser.add_argument("--engine", default="unknown", help="droid | codex | devin")
     parser.add_argument("--project", default="", help="the project folder of the conversation")
@@ -337,6 +436,12 @@ def main(argv: list[str] | None = None) -> int:
     log_path = os.environ.get("WITTYCODE_MEMORY_LOG")
     if log_path:
         log = open(log_path, "a", encoding="utf-8")
-    server = MemoryServer(MemoryStore(options.store), engine=options.engine, project=options.project, run=options.run, log=log)
+    server = MemoryServer(
+        MemoryStore(options.store),
+        engine=options.engine,
+        project=options.project,
+        run=options.run,
+        log=log,
+    )
     serve(server, sys.stdin, sys.stdout)
     return 0

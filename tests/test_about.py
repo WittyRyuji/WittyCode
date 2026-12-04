@@ -19,37 +19,54 @@ GITHUB = "https://github.com/WittyRyuji/WittyCode"
 CONTACT_ENV = "VITE_WITTYCODE_CONTACT_EMAIL"
 pytestmark = [
     pytest.mark.ui,
-    pytest.mark.skipif(os.getenv("WITTYCODE_ABOUT_E2E") != "1", reason="set WITTYCODE_ABOUT_E2E=1 for the isolated Electron build check"),
+    pytest.mark.skipif(
+        os.getenv("WITTYCODE_ABOUT_E2E") != "1",
+        reason="set WITTYCODE_ABOUT_E2E=1 for the isolated Electron build check",
+    ),
 ]
 
 
 def build_page(tmp_path, email):
     node = shutil.which("node")
-    assert node and (FRONTEND / "node_modules" / "vite").is_dir(), "install the pinned Node and frontend dependencies first"
+    assert node and (FRONTEND / "node_modules" / "vite").is_dir(), (
+        "install the pinned Node and frontend dependencies first"
+    )
     env_dir, out_dir = tmp_path / "env", tmp_path / "page"
     env_dir.mkdir()
     env = {key: value for key, value in os.environ.items() if key.upper() != CONTACT_ENV}
     if email is not None:
         env[CONTACT_ENV] = email
     subprocess.run(
-        [node, "--input-type=module", "-e", """
+        [
+            node,
+            "--input-type=module",
+            "-e",
+            """
           import { build } from 'vite';
           await build({configLoader: 'runner', envDir: process.argv[1], build: {outDir: process.argv[2], emptyOutDir: false}});
-        """, str(env_dir), str(out_dir)],
-        cwd=FRONTEND, env=env, check=True, timeout=90,
+        """,
+            str(env_dir),
+            str(out_dir),
+        ],
+        cwd=FRONTEND,
+        env=env,
+        check=True,
+        timeout=90,
     )
     return out_dir / "index.html"
 
 
 async def select_link(rig, index):
-    coords = json.loads(await rig.js(f"""(() => {{
+    coords = json.loads(
+        await rig.js(f"""(() => {{
       const text = document.querySelectorAll('.about-link-text')[{index}];
       text.scrollIntoView({{block: 'nearest'}});
       const range = document.createRange();
       range.selectNodeContents(text);
       const lines = range.getClientRects(), first = lines[0], last = lines[lines.length - 1];
       return JSON.stringify([first.left + 1, first.top + first.height / 2, last.right - 1, last.top + last.height / 2]);
-    }})()"""))
+    }})()""")
+    )
     x1, y1, x2, y2 = coords
     await rig.mouse("mouseMoved", (x1, y1))
     await rig.mouse("mousePressed", (x1, y1), button="left", buttons=1, clicks=1)
@@ -71,21 +88,41 @@ def test_about_page(tmp_path, email):
             await rig.press(",", modifiers=2)
             await rig.click_text(".snav", "关于")
             assert await rig.text(".settings-body h2") == "关于"
-            assert await rig.texts(".about .kvs > div > span") == ["版本", "联系方式", "项目 GitHub", "日志"]
+            assert await rig.texts(".about .kvs > div > span") == [
+                "版本",
+                "联系方式",
+                "项目 GitHub",
+                "日志",
+            ]
             version = json.loads((FRONTEND / "package.json").read_text(encoding="utf-8"))["version"]
             assert await rig.text(".about .kvs b") == version
-            links = [(email, f"mailto:{email}") if email else ("通过 GitHub Issues 联系", f"{GITHUB}/issues"), (GITHUB, GITHUB)]
+            links = [
+                (email, f"mailto:{email}")
+                if email
+                else ("通过 GitHub Issues 联系", f"{GITHUB}/issues"),
+                (GITHUB, GITHUB),
+            ]
             assert await rig.texts(".about-link-text") == [text for text, _ in links]
-            assert await rig.js("(() => { const s = document.querySelector('.settings-scroll'); return s.scrollWidth <= s.clientWidth; })()")
+            assert await rig.js(
+                "(() => { const s = document.querySelector('.settings-scroll'); return s.scrollWidth <= s.clientWidth; })()"
+            )
             for index, (text, href) in enumerate(links):
                 await select_link(rig, index)
-                await wait_for(lambda: rig.js(f"getSelection().toString() === {json.dumps(text)}"), message="mouse-select the entire contact/link")
-                assert len(opened) == index, "dragging to select must not launch an external application"
+                await wait_for(
+                    lambda: rig.js(f"getSelection().toString() === {json.dumps(text)}"),
+                    message="mouse-select the entire contact/link",
+                )
+                assert len(opened) == index, (
+                    "dragging to select must not launch an external application"
+                )
                 await rig.press("c", modifiers=2)
                 await clipboard.wait_text(text)
                 await rig.js("getSelection().removeAllRanges()")
                 await rig.click(".about .kvs a", index)
-                await wait_for(lambda: len(opened) == index + 1, message="forward the link to the desktop shell")
+                await wait_for(
+                    lambda: len(opened) == index + 1,
+                    message="forward the link to the desktop shell",
+                )
                 assert opened[-1] == href
             assert await rig.text(".settings-body h2") == "关于", "the web view must not navigate"
             evidence = os.getenv("WITTYCODE_TEST_EVIDENCE")

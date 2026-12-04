@@ -20,8 +20,16 @@ ACCESS_TOKEN = "access-token-1"
 CLIENT_ID = "oaiapp_test0001"
 
 
-def record(*, plan: bool = True, signed_in: bool = True, email: str = "me@example.com", client_id: str = CLIENT_ID) -> AccountRecord:
-    scopes = ("openid", "profile", "email", "offline_access", "resource.invoke") + ((PLAN_SCOPE,) if plan else ())
+def record(
+    *,
+    plan: bool = True,
+    signed_in: bool = True,
+    email: str = "me@example.com",
+    client_id: str = CLIENT_ID,
+) -> AccountRecord:
+    scopes = ("openid", "profile", "email", "offline_access", "resource.invoke") + (
+        (PLAN_SCOPE,) if plan else ()
+    )
     return AccountRecord(
         email=email,
         issuer="https://auth.openai.com",
@@ -47,7 +55,15 @@ def sign_in(root: Path, **kwargs: Any) -> AccountStore:
     return store
 
 
-def make_engine(root: Path, fake: FakeResponses | None, *, signed_in: bool = True, plan: bool = True, settings: AppSettings | None = None, **kwargs: Any) -> ChatGPTEngine:
+def make_engine(
+    root: Path,
+    fake: FakeResponses | None,
+    *,
+    signed_in: bool = True,
+    plan: bool = True,
+    settings: AppSettings | None = None,
+    **kwargs: Any,
+) -> ChatGPTEngine:
     folder = root / "chatgpt"
     if signed_in:
         sign_in(folder, plan=plan)
@@ -57,7 +73,9 @@ def make_engine(root: Path, fake: FakeResponses | None, *, signed_in: bool = Tru
     # where signing out would send a made-up refresh token.
     kwargs.setdefault("endpoints", Endpoints.for_issuer(base_url.removesuffix("/v1")))
     kwargs.setdefault("profile_root", default_settings_path().parent)
-    engine = ChatGPTEngine(settings or AppSettings(), folder, http=http, base_url=base_url, **kwargs)
+    engine = ChatGPTEngine(
+        settings or AppSettings(), folder, http=http, base_url=base_url, **kwargs
+    )
     return engine
 
 
@@ -71,4 +89,8 @@ async def until(predicate: Any, *, timeout: float = 30.0, message: str = "the co
 
 async def finish_turn(controller: Any, *, timeout: float = 30.0) -> None:
     """Wait until the running turn is over (the controller is READY again)."""
-    await until(lambda: controller.state is SessionState.READY and controller._turn is None, timeout=timeout, message="the turn to end")
+    await until(
+        lambda: controller.state is SessionState.READY and controller._turn is None,
+        timeout=timeout,
+        message="the turn to end",
+    )

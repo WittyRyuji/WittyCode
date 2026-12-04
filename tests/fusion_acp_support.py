@@ -1,4 +1,5 @@
 """A Devin account whose guarded Fusion processes use a local scripted ACP + real MCP bridge."""
+
 from __future__ import annotations
 
 import sys
@@ -21,7 +22,14 @@ def make_guarded_engine(tmp_path, *, main_release=None, **options):
         if main_release is not None:
             env["FAKE_FUSION_MAIN_RELEASE"] = str(main_release)
         config = binary.command[binary.command.index("--config") + 1]
-        argv = [sys.executable, "-m", "tests.fake_fusion_acp", "--config", config, *handlers.pop("acp_args", ())]
+        argv = [
+            sys.executable,
+            "-m",
+            "tests.fake_fusion_acp",
+            "--config",
+            config,
+            *handlers.pop("acp_args", ()),
+        ]
         client = AcpClient(argv, env=env, cwd=cwd, **handlers)
         harness.clients.append(client)
         return client

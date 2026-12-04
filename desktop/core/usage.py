@@ -19,7 +19,11 @@ from typing import Any
 def _count(value: Any) -> int | None:
     if isinstance(value, float) and not math.isfinite(value):
         return None
-    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0 else None
+    return (
+        int(value)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
+        else None
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,7 +48,9 @@ class Tokens:
             return usage
         if isinstance(usage, Mapping):
             get = usage.get
-            pick = lambda *names: next((_count(get(n)) for n in names if _count(get(n)) is not None), None)  # noqa: E731
+            pick = lambda *names: next(
+                (_count(get(n)) for n in names if _count(get(n)) is not None), None
+            )  # noqa: E731
             fields = (
                 pick("input", "inputTokens", "input_tokens"),
                 pick("output", "outputTokens", "output_tokens"),
@@ -52,7 +58,15 @@ class Tokens:
                 pick("cacheRead", "cacheReadTokens", "cache_read_tokens"),
             )
         else:
-            fields = tuple(_count(getattr(usage, name, None)) for name in ("input_tokens", "output_tokens", "cache_creation_tokens", "cache_read_tokens"))
+            fields = tuple(
+                _count(getattr(usage, name, None))
+                for name in (
+                    "input_tokens",
+                    "output_tokens",
+                    "cache_creation_tokens",
+                    "cache_read_tokens",
+                )
+            )
         if all(value is None for value in fields):
             return None
         i, o, w, r = fields
@@ -60,13 +74,22 @@ class Tokens:
 
     @property
     def total(self) -> int:
-        return self.input_tokens + self.output_tokens + (self.cache_creation_tokens or 0) + self.cache_read_tokens
+        return (
+            self.input_tokens
+            + self.output_tokens
+            + (self.cache_creation_tokens or 0)
+            + self.cache_read_tokens
+        )
 
     def peak(self, other: Tokens | None) -> Tokens:
         """Field by field the larger: one session's counters only grow, so the larger is the newer."""
         if other is None:
             return self
-        write = None if self.cache_creation_tokens is None and other.cache_creation_tokens is None else max(self.cache_creation_tokens or 0, other.cache_creation_tokens or 0)
+        write = (
+            None
+            if self.cache_creation_tokens is None and other.cache_creation_tokens is None
+            else max(self.cache_creation_tokens or 0, other.cache_creation_tokens or 0)
+        )
         return Tokens(
             max(self.input_tokens, other.input_tokens),
             max(self.output_tokens, other.output_tokens),
@@ -75,7 +98,11 @@ class Tokens:
         )
 
     def plus(self, other: Tokens) -> Tokens:
-        write = None if self.cache_creation_tokens is None and other.cache_creation_tokens is None else (self.cache_creation_tokens or 0) + (other.cache_creation_tokens or 0)
+        write = (
+            None
+            if self.cache_creation_tokens is None and other.cache_creation_tokens is None
+            else (self.cache_creation_tokens or 0) + (other.cache_creation_tokens or 0)
+        )
         return Tokens(
             self.input_tokens + other.input_tokens,
             self.output_tokens + other.output_tokens,
@@ -85,7 +112,11 @@ class Tokens:
 
     def since(self, earlier: Tokens) -> Tokens | None:
         """What was added after ``earlier``; ``None`` when a counter is lower than it was (the series started over)."""
-        write = None if self.cache_creation_tokens is None and earlier.cache_creation_tokens is None else (self.cache_creation_tokens or 0) - (earlier.cache_creation_tokens or 0)
+        write = (
+            None
+            if self.cache_creation_tokens is None and earlier.cache_creation_tokens is None
+            else (self.cache_creation_tokens or 0) - (earlier.cache_creation_tokens or 0)
+        )
         parts = (
             self.input_tokens - earlier.input_tokens,
             self.output_tokens - earlier.output_tokens,

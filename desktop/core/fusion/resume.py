@@ -65,9 +65,12 @@ async def _resume_plan(api: FusionProtocol, plan_id: str) -> int:
         db.execute("UPDATE plans SET held=1 WHERE id=?", (plan_id,))
         # Reserving a batch does not let it cross the transport boundary. Fence reservations in
         # this same transaction so their preparing senders cannot act after an absence check.
-        reserved = db.execute("""SELECT d.task, d.generation FROM dispatch d
+        reserved = db.execute(
+            """SELECT d.task, d.generation FROM dispatch d
                                  JOIN tasks t ON t.id=d.task AND t.generation=d.generation
-                                 WHERE t.plan=? AND d.phase='reserved'""", (plan_id,)).fetchall()
+                                 WHERE t.plan=? AND d.phase='reserved'""",
+            (plan_id,),
+        ).fetchall()
         for row in reserved:
             void_claim(db, Ticket(*row))
         active = _in_flight(db, plan_id)
@@ -76,8 +79,14 @@ async def _resume_plan(api: FusionProtocol, plan_id: str) -> int:
         ticket = Ticket(row["task"], row["generation"])
         binding = Binding(row["professor"], row["session"]) if row["professor"] else None
         observed = await api.driver.observe(ticket, binding)
-        if not isinstance(observed, Observation) or observed.state not in ("absent", "running", "ended"):
-            raise DomainError(409, "An in-flight expert is unconfirmed; new dispatch remains paused")
+        if not isinstance(observed, Observation) or observed.state not in (
+            "absent",
+            "running",
+            "ended",
+        ):
+            raise DomainError(
+                409, "An in-flight expert is unconfirmed; new dispatch remains paused"
+            )
         seen[ticket] = observed
     notices: list[tuple[str, str, str, int]] = []
     activated = False
@@ -130,12 +139,14 @@ async def _resume_plan(api: FusionProtocol, plan_id: str) -> int:
 def _in_flight(db: sqlite3.Connection, plan_id: str) -> list[sqlite3.Row]:
     """List the claimed and started batches whose delivery must be verified."""
 
-    return db.execute("""SELECT d.*, COALESCE(b.professor,t.professor) AS professor,
+    return db.execute(
+        """SELECT d.*, COALESCE(b.professor,t.professor) AS professor,
                                COALESCE(b.session,t.session) AS session FROM dispatch d
                         JOIN tasks t ON t.id=d.task AND t.generation=d.generation
                         LEFT JOIN delivery_bindings b ON b.task=d.task AND b.generation=d.generation
                         WHERE t.plan=? AND d.phase IN ('claimed','started') ORDER BY d.task""",
-                      (plan_id,)).fetchall()
+        (plan_id,),
+    ).fetchall()
 
 
 def _transfer(db: sqlite3.Connection, source: sqlite3.Row, user_turn: str) -> str:
@@ -143,8 +154,17 @@ def _transfer(db: sqlite3.Connection, source: sqlite3.Row, user_turn: str) -> st
 
     destination = identifier()
     original = source["id"]
-    db.execute("INSERT INTO plans(id,owner,user_turn,goal,constraints_json,state) VALUES(?,?,?,?,?,?)",
-               (destination, source["owner"], user_turn, source["goal"], source["constraints_json"], source["state"]))
+    db.execute(
+        "INSERT INTO plans(id,owner,user_turn,goal,constraints_json,state) VALUES(?,?,?,?,?,?)",
+        (
+            destination,
+            source["owner"],
+            user_turn,
+            source["goal"],
+            source["constraints_json"],
+            source["state"],
+        ),
+    )
     for task in db.execute("SELECT * FROM tasks WHERE plan=?", (original,)).fetchall():
         plan_join(db, original, task["id"])
         if task["state"] == "cancelled":
@@ -154,11 +174,19 @@ def _transfer(db: sqlite3.Connection, source: sqlite3.Row, user_turn: str) -> st
         ticket = Ticket(task["id"], task["generation"])
         record = dispatch_of(db, ticket)
         if task["state"] == "queued" and record is not None and record["phase"] == "queued":
-            db.execute("UPDATE dispatch SET phase='void' WHERE task=? AND generation=?",
-                       (ticket.task, ticket.generation))
-            db.execute("UPDATE tasks SET generation=? WHERE id=?", (ticket.generation + 1, ticket.task))
-            db.execute("INSERT INTO dispatch(task,generation,phase) VALUES(?,?,'queued')",
-                       (ticket.task, ticket.generation + 1))
-    db.execute("UPDATE plans SET state='superseded', successor=?, held=0 WHERE id=?",
-               (destination, original))
+            db.execute(
+                "UPDATE dispatch SET phase='void' WHERE task=? AND generation=?",
+                (ticket.task, ticket.generation),
+            )
+            db.execute(
+                "UPDATE tasks SET generation=? WHERE id=?", (ticket.generation + 1, ticket.task)
+            )
+            db.execute(
+                "INSERT INTO dispatch(task,generation,phase) VALUES(?,?,'queued')",
+                (ticket.task, ticket.generation + 1),
+            )
+    db.execute(
+        "UPDATE plans SET state='superseded', successor=?, held=0 WHERE id=?",
+        (destination, original),
+    )
     return destination
