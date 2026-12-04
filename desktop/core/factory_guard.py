@@ -340,7 +340,7 @@ class _Seat:
         await self.close()
 
     async def _open(self):
-        from desktop.core.factory import EXEC_ARGS, FactoryClient
+        from core.provider.factory import EXEC_ARGS, FactoryClient
         from core.memory.launch import console_python
 
         _check_site()

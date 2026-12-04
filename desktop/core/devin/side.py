@@ -40,7 +40,7 @@ from desktop.core.devin.policy import mode_of, outcome_for
 
 if TYPE_CHECKING:
     from desktop.core.devin.engine import DevinEngine
-    from desktop.core.devin.rpc import AcpClient
+    from core.provider.ordered_rpc import OrderedRpcClient
 
 log = logging.getLogger("desktop.devin.side")
 
@@ -84,7 +84,7 @@ class _Question:
     """The side session, in the engine's session table where a controller would be: ``DevinEngine._route_notification``
     and ``_route_request`` hand it what comes for its ``sessionId`` on ``_client``."""
 
-    def __init__(self, engine: DevinEngine, client: AcpClient) -> None:
+    def __init__(self, engine: DevinEngine, client: OrderedRpcClient) -> None:
         self.engine = engine
         self._client = client
         self.session_id: str | None = None

@@ -5816,7 +5816,7 @@ def error_text(error: BaseException) -> str:
         return str(error)
     if isinstance(error, ChatGPTError):
         return chatgpt_error_text(error)
-    from desktop.core.engine_errors import EngineError
+    from core.provider.process_errors import EngineError
 
     if isinstance(error, EngineError):
         return devin_error_text(error)

@@ -13,7 +13,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from desktop.core.devin.rpc import AcpClient
+from core.provider.ordered_rpc import OrderedRpcClient
 from tests.devin_support import make_engine
 
 
@@ -38,7 +38,7 @@ def make_guarded_engine(tmp_path, *, main_release=None, **options):
             config,
             *handlers.pop("acp_args", ()),
         ]
-        client = AcpClient(argv, env=env, cwd=cwd, **handlers)
+        client = OrderedRpcClient(argv, env=env, cwd=cwd, **handlers)
         harness.clients.append(client)
         return client
 

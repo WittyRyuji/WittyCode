@@ -24,8 +24,8 @@ from io import BytesIO
 
 import pytest
 
-from desktop.core.engine_errors import EngineProcessError
-from desktop.core.jsonrpc import JsonRpcClient
+from core.provider.process_errors import EngineProcessError
+from core.provider.jsonrpc import JsonRpcClient
 from desktop.ui.service import Service, read_frame
 
 EOF_SERVER = "import sys, time; sys.stdin.read(); time.sleep(0.2)"

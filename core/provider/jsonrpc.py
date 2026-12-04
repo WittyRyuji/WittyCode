@@ -33,7 +33,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from desktop.core.engine_errors import (
+from core.provider.process_errors import (
     EngineError,
     EngineProcessError,
     EngineRpcError,
@@ -42,7 +42,7 @@ from desktop.core.engine_errors import (
 
 __all__ = ["CREATE_NO_WINDOW", "INTERNAL_ERROR", "METHOD_NOT_FOUND", "JsonRpcClient"]
 
-log = logging.getLogger("desktop.jsonrpc")
+log = logging.getLogger("core.provider.jsonrpc")
 
 CREATE_NO_WINDOW = 0x08000000
 READ_CHUNK = 1 << 16

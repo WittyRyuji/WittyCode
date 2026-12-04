@@ -19,7 +19,8 @@ from types import SimpleNamespace
 import pytest
 
 from core.prompt.attachment import Attachment
-from desktop.core.factory import EXEC_ARGS, FactoryClient, FactoryEngine
+from core.provider.factory import EXEC_ARGS, FactoryClient
+from desktop.core.factory import FactoryEngine
 from core.prompt.handoff import Handoff
 from core.memory.launch import McpCommand
 from core.session.state import SessionState

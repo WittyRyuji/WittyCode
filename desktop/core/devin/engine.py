@@ -43,7 +43,7 @@ from types import SimpleNamespace
 from typing import Any, Protocol
 
 from desktop.core.version import __version__
-from desktop.core.jsonrpc import CREATE_NO_WINDOW
+from core.provider.jsonrpc import CREATE_NO_WINDOW
 from desktop.core.devin import items
 from desktop.core.devin.account import DevinStatus, account_json, parse_status
 from desktop.core.devin.controller import DevinController
@@ -64,7 +64,7 @@ from desktop.core.devin.models import (
     thought_levels,
 )
 from desktop.core.devin.policy import CANCELLED, DEFAULT_LEVEL, normalize_level
-from desktop.core.devin.rpc import AcpClient
+from core.provider.ordered_rpc import OrderedRpcClient
 from core.prompt.handoff import Handoff
 from core.extension.hooks import Hooks
 from core.memory.launch import MemoryLaunch
@@ -86,14 +86,14 @@ SIGNED_IN_CACHE_SECONDS = 300.0
 """A sign-in seen this recently is not asked about again before a session is opened (the check takes about three seconds)."""
 
 Locate = Callable[[str | None], DevinBinary | None]
-ClientFactory = Callable[..., AcpClient]
+ClientFactory = Callable[..., OrderedRpcClient]
 
 
 def default_client_factory(
     binary: DevinBinary, *, acp_args: tuple[str, ...] = (), **handlers: Any
-) -> AcpClient:
+) -> OrderedRpcClient:
     """``devin acp`` over stdio, with the given ``on_*`` handlers."""
-    return AcpClient(binary.argv("acp", *acp_args), **handlers)
+    return OrderedRpcClient(binary.argv("acp", *acp_args), **handlers)
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,7 +156,7 @@ class _Route:
 
     def __init__(self, engine: DevinEngine) -> None:
         self.engine = engine
-        self.client: AcpClient | None = None
+        self.client: OrderedRpcClient | None = None
 
     def notification(self, method: str, params: Any) -> None:
         self.engine._route_notification(self.client, method, params)
@@ -208,8 +208,8 @@ class DevinEngine:
         self._listeners: list[Callable[[DevinController, str], None]] = []
         self._account_listeners: list[Callable[[dict[str, Any]], None]] = []
         self._sessions: dict[str, DevinController] = {}
-        self._client: AcpClient | None = None
-        self._retired: list[AcpClient] = []
+        self._client: OrderedRpcClient | None = None
+        self._retired: list[OrderedRpcClient] = []
         """Processes that were let go (the path changed, they died): ``close_all`` sees to it that each is really gone."""
         self._client_lock = asyncio.Lock()
         self._connection_users = 0
@@ -307,7 +307,7 @@ class DevinEngine:
         binding = SimpleNamespace(devin=self, root=self._draft_root.parent)
         return AcpSummary(binding, advisory=True).stream(request)
 
-    async def connection(self) -> AcpClient:
+    async def connection(self) -> OrderedRpcClient:
         """``devin acp``, started and initialized on first use (and again after it died)."""
         async with self._client_lock:
             if self._closing:
@@ -370,7 +370,7 @@ class DevinEngine:
             await self.release_idle()
 
     @asynccontextmanager
-    async def _metadata_connection(self) -> AsyncIterator[AcpClient]:
+    async def _metadata_connection(self) -> AsyncIterator[OrderedRpcClient]:
         async with self.keep_connection():
             yield await self.connection()
 
@@ -389,7 +389,7 @@ class DevinEngine:
                 await client.close()
                 self._retired.remove(client)
 
-    def _lost(self, client: AcpClient | None, error: Any) -> None:
+    def _lost(self, client: OrderedRpcClient | None, error: Any) -> None:
         log.warning("devin acp exited: %s %s", error, getattr(error, "stderr", "")[-500:])
         if self._client is client:
             self._client = None
@@ -400,14 +400,16 @@ class DevinEngine:
             self._retired.append(client)
             self._spawn(client.close())  # releases the dead process's pipes and tasks
 
-    def _route_notification(self, client: AcpClient | None, method: str, params: Any) -> None:
+    def _route_notification(
+        self, client: OrderedRpcClient | None, method: str, params: Any
+    ) -> None:
         params = params if isinstance(params, Mapping) else {}
         controller = self._sessions.get(str(params.get("sessionId") or ""))
         if controller is not None and controller._client is client:
             controller._on_notification(method, params)
 
     async def _route_request(
-        self, client: AcpClient | None, method: str, params: Any, request_id: Any
+        self, client: OrderedRpcClient | None, method: str, params: Any, request_id: Any
     ) -> Any:
         params = params if isinstance(params, Mapping) else {}
         controller = self._sessions.get(str(params.get("sessionId") or ""))

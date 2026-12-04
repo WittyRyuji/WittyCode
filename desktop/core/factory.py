@@ -21,19 +21,15 @@ from types import SimpleNamespace
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import json
-import os
 from pathlib import Path
-import re
-import shutil
-import sys
 import time
 from typing import Any
 import uuid
 
 from desktop.core.context import ContextState
 from core.prompt.context_envelope import strip, wrap
-from desktop.core.devin.rpc import AcpClient
-from desktop.core.engine_errors import EngineRpcError
+from core.provider.factory import EXEC_ARGS, FactoryClient, FactoryDirectory
+from core.provider.process_errors import EngineRpcError
 from desktop.core.engine_items import split_handoff
 from desktop.core.factory_guard import guarded_factory_client
 from desktop.core.harness import rating
@@ -54,77 +50,6 @@ from core.session.turn import Turn, TurnStatus
 from core.session.tokens import Tokens
 
 FACTORY_PERMISSIONS = ("off", "low", "medium", "high")
-EXEC_ARGS = ("exec", "--input-format", "stream-jsonrpc", "--output-format", "stream-jsonrpc")
-
-
-def _registered_path_dirs():
-    """Read just the two persistent PATH values; never change the current process environment."""
-    import winreg
-
-    for hive, name in (
-        (winreg.HKEY_CURRENT_USER, r"Environment"),
-        (
-            winreg.HKEY_LOCAL_MACHINE,
-            r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
-        ),
-    ):
-        try:
-            with winreg.OpenKey(hive, name) as key:
-                value, kind = winreg.QueryValueEx(key, "Path")
-            if kind in (winreg.REG_SZ, winreg.REG_EXPAND_SZ):
-                for entry in winreg.ExpandEnvironmentStrings(value).split(";"):
-                    directory = Path(entry.strip().strip('"'))
-                    if directory.is_absolute():
-                        yield directory
-        except OSError:
-            continue
-
-
-def _find_factory_cli(name):
-    """Prefer the process PATH; then try known installs, never recurse through the user's disk."""
-    if path := shutil.which(name):
-        return path
-    if sys.platform != "win32":
-        binary = Path.home() / ".local" / "bin" / name
-        return str(binary) if binary.is_file() and os.access(binary, os.X_OK) else None
-    for directory in _registered_path_dirs():
-        binary = directory / "droid.exe"
-        if binary.is_file():
-            return str(binary)
-    standalone = Path.home() / "bin" / "droid.exe"  # Official standalone Windows installer.
-    if standalone.is_file():
-        return str(standalone)
-    local = os.environ.get("LOCALAPPDATA")
-    if local and Path(local).is_absolute():
-        bundles = []
-        for folder in (Path(local) / "Factory").glob("app-*"):
-            match = re.fullmatch(r"app-(\d+(?:\.\d+)*)(?:-([0-9A-Za-z.-]+))?", folder.name)
-            if match:
-                version = tuple(map(int, match[1].split(".")))
-                bundles.append((version, not match[2], match[2] or "", folder))
-        for *_, folder in sorted(bundles, reverse=True):
-            binary = folder / "resources" / "bin" / "droid.exe"
-            if binary.is_file():
-                return str(binary)
-    return None
-
-
-class FactoryClient(AcpClient):
-    """Ordered JSONL replies/notifications, with Factory's versioned JSON-RPC envelope."""
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._ids = iter(lambda: str(uuid.uuid4()), None)
-
-    async def _write(self, message):
-        await super()._write(
-            {
-                "factoryApiVersion": "1.0.0",
-                "factoryProtocolVersion": "1.221.0",
-                "type": "request" if "method" in message else "response",
-                **message,
-            }
-        )
 
 
 def _mapping(value):
@@ -139,13 +64,12 @@ class FactoryEngine:
     def __init__(self, settings, root: Path, *, client_factory=None, locate=None):
         self.settings, self.root = settings, Path(root)
         self._client_factory = client_factory
-        self._locate = locate or _find_factory_cli
+        self.directory = FactoryDirectory(locate)
         self.controllers = []
         self._listeners, self._account_listeners = [], []
         self.memory = None
         self.connections = None
         self.hooks = Hooks()
-        self._models = []
         self._index = self._read_index()
 
     def _read_index(self):
@@ -178,19 +102,12 @@ class FactoryEngine:
         temporary.replace(target)
 
     def binary(self):
-        path = self.settings.factory_path.strip()
-        if path:
-            binary = Path(path)
-            return str(binary.resolve()) if binary.is_file() else None
-        return self._locate("droid")
+        return self.directory.binary(self.settings.factory_path)
 
     async def account(self):
-        path = await asyncio.to_thread(self.binary)
-        return {
-            "cli": "found" if path else "missing",
-            "cliPath": path or "",
-            "enabled": self.settings.factory_enabled,
-        }
+        return await self.directory.account(
+            self.settings.factory_path, self.settings.factory_enabled
+        )
 
     def add_listener(self, callback):
         self._listeners.append(callback)
@@ -234,22 +151,10 @@ class FactoryEngine:
         return FactoryClient([binary, *EXEC_ARGS], cwd=project, name="Factory CLI", **handlers)
 
     async def list_models(self, **_):
-        self.root.mkdir(parents=True, exist_ok=True)
-        client = self.client(str(self.root))
-        try:
-            await client.start()
-            raw = await client.request("droid.list_models", {"includeDisabled": False}, timeout=30)
-            self._models = [
-                dict(m)
-                for m in _mapping(raw).get("models", [])
-                if isinstance(m, Mapping) and m.get("id") and not m.get("disabled")
-            ]
-            return list(self._models)
-        finally:
-            await client.close()
+        return await self.directory.refresh(self.root, self.client)
 
     def model_info(self, model):
-        return next((item for item in self._models if item["id"] == model), {})
+        return self.directory.model_info(model)
 
     def model_window(self, model):
         return self.model_info(model).get("contextWindow") or 0
@@ -304,7 +209,7 @@ class FactoryEngine:
         await asyncio.gather(*(c.close() for c in list(self.controllers)))
 
     async def path_changed(self):
-        self._models = []
+        self.directory.invalidate()
         return not any(c.is_open for c in self.controllers)
 
 

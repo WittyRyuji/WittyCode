@@ -17,7 +17,8 @@ import sys
 import pytest
 
 from desktop.assembly import assemble_desktop
-from desktop.core.factory import EXEC_ARGS, FactoryClient, FactoryEngine
+from core.provider.factory import EXEC_ARGS, FactoryClient
+from desktop.core.factory import FactoryEngine
 from core.session.state import SessionState
 from desktop.setting.profile import AppSettings, settings_from_dict
 from core.session.turn import TextBlockView, TurnStatus
@@ -92,7 +93,7 @@ def test_explicit_binary_never_falls_through(tmp_path, exists, monkeypatch):
 
 
 def test_windows_binary_discovery_order_without_changing_path(tmp_path, monkeypatch):
-    from desktop.core import factory
+    from core.provider import factory
 
     monkeypatch.setattr(factory.sys, "platform", "win32")
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
@@ -132,6 +133,36 @@ def test_windows_binary_discovery_order_without_changing_path(tmp_path, monkeypa
         path.unlink()
     assert engine.binary() is None
     assert os.environ.get("PATH") == original
+
+
+def test_directory_ignores_late_model_reply_after_path_change(tmp_path):
+    from core.provider.factory import FactoryDirectory
+
+    async def scenario():
+        directory = FactoryDirectory()
+        started, release = asyncio.Event(), asyncio.Event()
+        closed = []
+
+        class Peer:
+            async def start(self):
+                started.set()
+
+            async def request(self, method, params, *, timeout):
+                assert method == "droid.list_models" and params == {"includeDisabled": False}
+                await release.wait()
+                return {"models": [{"id": "previous"}]}
+
+            async def close(self):
+                closed.append(True)
+
+        pending = asyncio.create_task(directory.refresh(tmp_path, lambda _: Peer()))
+        await started.wait()
+        directory.invalidate()
+        release.set()
+        assert await pending == [] and directory.model_info("previous") == {}
+        assert closed == [True]
+
+    asyncio.run(scenario())
 
 
 @pytest.mark.parametrize("enabled", [False, True])

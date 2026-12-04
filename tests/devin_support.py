@@ -21,7 +21,7 @@ from typing import Any
 
 from desktop.core.devin.engine import DevinEngine
 from desktop.core.devin.locate import DevinBinary
-from desktop.core.devin.rpc import AcpClient
+from core.provider.ordered_rpc import OrderedRpcClient
 from desktop.setting.profile import AppSettings, default_settings_path
 
 FAKE = Path(__file__).with_name("fake_devin.py")
@@ -60,7 +60,7 @@ def fake_binary() -> DevinBinary:
 class Harness:
     engine: DevinEngine
     home: Path
-    clients: list[AcpClient] = field(default_factory=list)
+    clients: list[OrderedRpcClient] = field(default_factory=list)
     accounts: list[dict[str, Any]] = field(default_factory=list)
     opened: list[str] = field(default_factory=list)
     """The pages the engine opened in the browser (``open_external``)."""
@@ -104,8 +104,8 @@ def make_engine(
     environment = fake_env(home, FAKE_DEVIN_ACCOUNT=account, **env)
     harness = Harness(engine=None, home=home)  # type: ignore[arg-type]
 
-    def factory(binary: DevinBinary, **handlers: Any) -> AcpClient:
-        client = AcpClient([*binary.command, "acp"], env=environment, **handlers)
+    def factory(binary: DevinBinary, **handlers: Any) -> OrderedRpcClient:
+        client = OrderedRpcClient([*binary.command, "acp"], env=environment, **handlers)
         harness.clients.append(client)
         return client
 

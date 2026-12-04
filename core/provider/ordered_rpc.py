@@ -1,23 +1,15 @@
 # --------------------------------------------------------------------------
-# Info      :   JSON-RPC over the stdio of ``devin acp`` (the Agent Client Protocol): one message…
+# Info      :   Deliver native JSON-RPC replies in order with replay and progress notifications.
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-11-11
 # Guide     :   See the module docstring for its contract and its callers.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""JSON-RPC over the stdio of ``devin acp`` (the Agent Client Protocol): one message per line, in both directions.
+"""Ordered JSON-RPC 2.0 over native stdio, shared by ACP and Factory.
 
-The framing is the Codex app-server's (newline-delimited JSON, requests in both directions), so the client is the same
-one with two differences that matter for ACP:
-
-- Every message carries ``"jsonrpc": "2.0"`` (the Rust ACP library behind ``devin acp`` expects it; Codex's server
-  neither sends nor wants it).
-- **Answers are delivered in order with the notifications.** A prompt's answer comes straight after the last
-  ``session/update`` and ``_cognition.ai/turn_stats`` it follows, and ``session/load`` answers after the whole replay of
-  the saved session: the answer must not overtake the updates before it, or the turn would be closed before its last
-  figures and words arrived (the Codex client resolves answers at once, which is fine there, where turns end with a
-  notification of their own).
+A reply follows earlier notifications, including replay, token use and the last text delta.
+Requests from the peer can wait for approval without blocking that ordered stream.
 """
 
 from __future__ import annotations
@@ -30,14 +22,14 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from desktop.core.engine_errors import EngineRpcError
-from desktop.core.jsonrpc import INTERNAL_ERROR, JsonRpcClient
+from core.provider.process_errors import EngineRpcError
+from core.provider.jsonrpc import INTERNAL_ERROR, JsonRpcClient
 
-log = logging.getLogger("desktop.devin.rpc")
+log = logging.getLogger("core.provider.ordered_rpc")
 
 
-class AcpClient(JsonRpcClient):
-    """One ``devin acp`` process and the conversation with it."""
+class OrderedRpcClient(JsonRpcClient):
+    """One native process. Each concrete backend supplies its command and envelope."""
 
     def __init__(
         self,
@@ -45,7 +37,7 @@ class AcpClient(JsonRpcClient):
         *,
         env: Mapping[str, str] | None = None,
         cwd: str | Path | None = None,
-        name: str = "devin acp",
+        name: str = "native RPC",
         **handlers: Any,
     ) -> None:
         super().__init__(argv, env=env, cwd=cwd, name=name, **handlers)
@@ -61,7 +53,7 @@ class AcpClient(JsonRpcClient):
         try:
             message = json.loads(text)
         except ValueError:
-            log.warning("%s sent a line that is not JSON: %.200s", self.name, text)
+            log.warning("%s sent a line that is not JSON", self.name)
             return
         if not isinstance(message, dict) or self._inbox is None:
             return
@@ -128,4 +120,4 @@ class AcpClient(JsonRpcClient):
                     JsonRpcClient._fail_pending(self, self._ended or self._gone())
 
 
-__all__ = ["AcpClient"]
+__all__ = ["OrderedRpcClient"]

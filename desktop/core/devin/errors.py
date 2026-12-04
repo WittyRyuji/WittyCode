@@ -8,16 +8,16 @@
 # --------------------------------------------------------------------------
 """Errors of the Devin engine, and how they are put into words for the user.
 
-The JSON-RPC client is ``desktop.core.jsonrpc``, so what it raises are the ``EngineError`` family
-(``desktop.core.engine_errors``); ``friendly_failure`` here words them with Devin's name.
+The JSON-RPC client is ``core.provider.jsonrpc``, so what it raises are the ``EngineError`` family
+(``core.provider.process_errors``); ``friendly_failure`` here words them with Devin's name.
 """
 
 from __future__ import annotations
 
-from desktop.core.engine_errors import EngineError as DevinError
-from desktop.core.engine_errors import EngineProcessError as DevinProcessError
-from desktop.core.engine_errors import EngineRpcError as DevinRpcError
-from desktop.core.engine_errors import EngineTimeoutError as DevinTimeoutError
+from core.provider.process_errors import EngineError as DevinError
+from core.provider.process_errors import EngineProcessError as DevinProcessError
+from core.provider.process_errors import EngineRpcError as DevinRpcError
+from core.provider.process_errors import EngineTimeoutError as DevinTimeoutError
 
 
 class DevinNotFoundError(DevinError):

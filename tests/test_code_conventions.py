@@ -34,7 +34,6 @@ PENDING_SPLIT = {
     "desktop/core/fusion/verification_case.py": 1154,
     "desktop/core/connections.py": 1121,
     "desktop/core/session/turn_flow.py": 1115,
-    "desktop/core/factory.py": 1061,
     "desktop/core/fusion/expert_catalog.py": 1005,
 }
 
@@ -43,7 +42,7 @@ CORE_FORBIDDEN = re.compile(
 )
 NEW_CORE_FORBIDDEN = re.compile(r"(desktop|PySide6|PyQt6|qasync|pytest|tests)(\.|$)")
 HARNESS_FORBIDDEN = re.compile(
-    r"(?:desktop\.)?core\.(provider\.(openai|api|acp)|llm|devin|factory|chatgpt)(\.|$)"
+    r"(?:desktop\.)?core\.(provider\.(openai|api|acp|factory)|llm|devin|factory|chatgpt)(\.|$)"
 )
 
 

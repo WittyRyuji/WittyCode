@@ -74,11 +74,11 @@ from desktop.core.devin.errors import (
 from desktop.core.devin.locate import DevinBinary, locate_devin
 from desktop.core.devin.models import DevinModel
 from desktop.core.devin.policy import MODE_OF_LEVEL, mode_of
-from desktop.core.devin.rpc import AcpClient
+from core.provider.ordered_rpc import OrderedRpcClient
 
 __all__ = [
     "MODE_OF_LEVEL",
-    "AcpClient",
+    "OrderedRpcClient",
     "DevinBinary",
     "DevinController",
     "DevinEngine",
