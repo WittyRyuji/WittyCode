@@ -1,13 +1,51 @@
 """A page's live transcript window; the engine/archive still owns the complete history."""
 from __future__ import annotations
 
+import asyncio
+import itertools
+import json
+import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Generic, TypeVar
+from typing import Any, BinaryIO, Generic, TypeVar
 
 from desktop.core.turn_delta import changed_blocks
 
+log = logging.getLogger("wittycode.turn_reads")
+
+
+def read_body(stream: BinaryIO, size: int, *, phase: str) -> bytes:
+    """Single instrumentable I/O boundary. Never log a session id or user content."""
+    if type(size) is not int or size < 0:
+        raise ValueError('Invalid history read length')
+    start = stream.tell()
+    data = stream.read(size)
+    log.debug("%s: read %d bytes at %d", phase, len(data), start)
+    return data
+
+
+@dataclass(frozen=True)
+class TurnCursor:
+    key: str
+    stamp: str
+    end: int
+
+
+@dataclass
+class TurnPage:
+    turns: list[dict[str, Any]]
+    cursor: TurnCursor
+    meta: dict[str, Any]
+    attachments: dict[str, Any] = field(default_factory=dict)
+
+
+def read_array(stream: BinaryIO, lo: int, hi: int) -> list:
+    stream.seek(lo)
+    return json.loads(b"[" + read_body(stream, hi - lo, phase="browse").rstrip(b",") + b"]")
+
+
 PAGE_SIZE = 5
+_GENERATIONS = itertools.count(1)
 T = TypeVar("T")
 View = dict[str, Any]
 
@@ -25,7 +63,7 @@ class TurnWindow(Generic[T]):
     sent: dict[str, tuple[int, View]] = field(default_factory=dict)
 
     def reset(self) -> None:
-        self.generation += 1
+        self.generation = next(_GENERATIONS)
         self.source = None
         self.expanded = False
         self.ids.clear()
@@ -99,6 +137,37 @@ class TurnWindow(Generic[T]):
         self.earlier_on_disk -= len(page)
         self.expanded = True
         return {"turns": turns, "all": False, "prepend": True, "history": self._history()}
+
+
+@dataclass
+class DiskView:
+    """A tab or inspector owns this cursor; in-flight reads cannot mutate a replacement view."""
+    page: TurnPage
+    read: Callable[[str, TurnCursor], TurnPage | None]
+
+    def sync(self, window: TurnWindow) -> View | None:
+        payload = window.sync(self.page.turns, lambda turn: turn, earlier_on_disk=self.page.cursor.end)
+        if payload and payload['all']:
+            payload['history']['olderPlan'] = self.page.meta.get('olderPlan')
+        return payload
+
+    async def older(self, window: TurnWindow, generation: int, before: str, current: Callable[[], bool]):
+        source, cursor = self.page.turns, self.page.cursor
+        if not window.accepts(source, generation, before):
+            return None
+        memory = window.older(source, lambda turn: turn, generation=generation, before=before)
+        if memory or not cursor.end:
+            return memory
+        page = await asyncio.to_thread(self.read, cursor.key, cursor)
+        expected = TurnCursor(cursor.key, cursor.stamp, max(0, cursor.end - PAGE_SIZE))
+        if (page is None or page.cursor != expected or not current() or self.page.cursor != cursor
+                or not window.accepts(source, generation, before)):
+            return None
+        payload = window.prepend_disk(source, page.turns, lambda turn: turn)
+        if payload:
+            self.page.cursor = page.cursor
+            self.page.attachments.update(page.attachments)
+        return payload
 
 
 def view_window() -> TurnWindow[Any]:

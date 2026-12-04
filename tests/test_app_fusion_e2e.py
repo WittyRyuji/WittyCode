@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from desktop.app_core import BrowseSession
 from desktop.core.cache import Cache
 from desktop.core.session.state import SessionState
 from tests.electron_support import open_rig, run
@@ -458,19 +459,25 @@ def test_devin_fusion_main_and_plan_through_the_real_page(tmp_path, monkeypatch,
 
             monkeypatch.setattr(rig.engine.sessions, "load", slow_load)
             await rig.click(saved_row)
+            # Opening history only browses it: no archive read and no connection until the user sends.
+            await until(lambda: len(rig.core.order) == 1)
+            (browsed,) = rig.core.order
+            await until(lambda: isinstance(browsed.controller, BrowseSession)
+                        and browsed.controller.state is SessionState.READY)
+            assert not entered.is_set()
+            await rig.send("Continue the approved plan")
             await until(entered.is_set)
             (reopened,) = rig.core.order
-            assert reopened.controller.state is SessionState.OPENING and reopened.preview is preview
+            # While the archive read is blocked the page keeps the browsed history; nothing replaced it yet.
+            assert reopened is browsed and isinstance(reopened.controller, BrowseSession)
             row = f'.srow.open[data-session-id="{reopened.cid}"]'
-            opening_row = f"{row}.m-opening"
-            await rig.wait_for(opening_row)
-            label = await rig.text(f"{opening_row} .ssub")
-            assert label.startswith("连接中 · ") and label.endswith(" · WittyFusion") and "Devin" not in label, label
-            # The DOM is already correct; let Qt paint it while the archive read is still blocked.
-            await asyncio.sleep(0.2)
+            label = await rig.text(f"{row} .ssub")
+            assert label.endswith(" · WittyFusion") and "Devin" not in label, label
             # Keep only the synthetic row as evidence, not the parent project's local path.
-            await rig.shot(row, tmp_path / "fusion-sidebar-connecting.png")
+            await rig.shot(row, tmp_path / "fusion-sidebar-resuming.png")
             release.set()
+            await until(lambda: not isinstance(reopened.controller, BrowseSession)
+                        and reopened.controller.state is SessionState.READY, timeout=30)
             await rig.wait_text(f"{row}.m-ready .ssub", "已打开")
             ready_label = await rig.text(f"{row} .ssub")
             assert ready_label.endswith(" · WittyFusion") and "Devin" not in ready_label, ready_label

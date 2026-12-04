@@ -357,7 +357,13 @@ export function Transcript({ session, positions }: { session: Session; positions
       }} onPointerDown={() => { jumpTarget.current = null; }}>
         <div ref={inner} className="transcript">
           {older.canLoad && <OlderTurns loading={older.loading} onLoad={loadOlder} />}
-          {empty ? (
+          {empty && session.historyNeedsPreparation ? (
+            <div className="welcome">
+              <div className="welcome-title">历史记录尚未分页</div>
+              <p>可先建立本地索引。没有本地副本时，需要连接原引擎读取记录；不会发送消息。</p>
+              <button className="btn" type="button" onClick={() => useStore.getState().reconnect(session.id)}>准备历史记录</button>
+            </div>
+          ) : empty ? (
             <div className="welcome">
               <div className="welcome-title">会话已就绪</div>
               <p>在下方输入消息，按 Enter 发送，Shift+Enter 换行。可以粘贴图片，或把文件拖进来。</p>

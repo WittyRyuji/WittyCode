@@ -5,7 +5,7 @@ Lives in ``<settings folder>\\cache\\`` (``%APPDATA%\\WittyCode\\cache``):
 * ``index.json``: the saved-session rows of every project, the model list, the Codex account (plan, limits) and the
   Droid version, as they were last seen;
 * ``sessions\\<id>.json``: one session's conversation as the page shows it (the view model's turns), plus metadata.
-* ``session-pages\\<id>.json``: a small preview and byte offsets into the matching session JSON; older pages are read on demand.
+* ``turn-index\\<id>.json``: snapshot metadata and byte offsets, never a duplicate of the five most recent turns.
 
 Nothing here is the truth: the engines are. The page is shown the cached state first, and the real state replaces it
 as soon as it arrives (a moment later, in the background). A file that is missing, unreadable, from another version or
@@ -23,7 +23,10 @@ import uuid
 from pathlib import Path
 from typing import Any, BinaryIO
 
-from desktop.core.turn_window import PAGE_SIZE
+from threading import RLock
+
+from desktop.core import turn_window
+from desktop.core.turn_window import PAGE_SIZE, TurnCursor, TurnPage
 
 log = logging.getLogger("wittycode.cache")
 
@@ -53,6 +56,7 @@ class Cache:
 
     def __init__(self, folder: Path | None) -> None:
         self.folder = folder
+        self._writes = RLock()
 
     @property
     def enabled(self) -> bool:
@@ -83,7 +87,8 @@ class Cache:
 
     @staticmethod
     def _page_index(path: Path) -> Path:
-        return path.parent.parent / "session-pages" / path.name
+        # v1 manifests embedded the tail bodies. Never even open one on a browse read.
+        return path.parent.parent / "turn-index" / path.name
 
     @staticmethod
     def _same_snapshot(stream: BinaryIO, index: dict[str, Any]) -> bool:
@@ -94,43 +99,71 @@ class Cache:
         return stream.read(len(prefix)) == prefix and stream.seek(0, os.SEEK_END) == index.get("size")
 
     def load_session_preview(self, key: str) -> dict[str, Any] | None:
-        path = self.session_path(key)
-        if path is None:
-            return None
-        index = self._read(self._page_index(path))
-        if index is not None and index.get("key") == key:
-            try:
-                with path.open("rb") as stream:
-                    if self._same_snapshot(stream, index):
-                        return index
-            except OSError:
-                pass
-        # Older versions and an interrupted two-file update still have the original valid JSON snapshot.
-        return self.load_session(key)
+        # Compatibility entry point for callers explicitly asking for a legacy snapshot.
+        page = self.read_page(key)
+        return {**page.meta, "turns": page.turns, "pageStart": page.cursor.end} if page else self.load_session(key)
 
-    def load_session_page(self, key: str, stamp: str, end: int) -> list[dict[str, Any]] | None:
+    def read_page(self, key: str, cursor: TurnCursor | None = None, *, project: str | None = None) -> TurnPage | None:
         path = self.session_path(key)
         index = self._read(self._page_index(path)) if path is not None else None
-        if path is None or index is None or index.get("key") != key or index.get("stamp") != stamp:
+        if path is None or index is None or index.get("key") != key:
+            return None
+        from workspace.project import same_folder
+        if project is not None and (not index.get('project') or not same_folder(index['project'], project)):
+            return None
+        stamp = index.get("stamp")
+        if cursor and (key != cursor.key or stamp != cursor.stamp):
             return None
         offsets = index.get("offsets")
-        if not isinstance(offsets, list) or not 0 < end < len(offsets):
+        if not isinstance(offsets, list) or not offsets:
             return None
-        lo, hi = offsets[max(0, end - PAGE_SIZE)], offsets[end]
-        if not (type(lo) is type(hi) is int and 0 < lo < hi <= MAX_SESSION_BYTES):
+        end = cursor.end if cursor else len(offsets) - 1
+        if type(end) is not int or not 0 <= end < len(offsets):
+            return None
+        start = max(0, end - PAGE_SIZE)
+        lo, hi = offsets[start], offsets[end]
+        if not (type(lo) is type(hi) is int and 0 < lo <= hi <= MAX_SESSION_BYTES):
             return None
         try:
-            with path.open("rb") as stream:
+            with path.open("rb", buffering=0) as stream:
                 if not self._same_snapshot(stream, index):
                     return None
-                stream.seek(lo)
-                page = json.loads(b"[" + stream.read(hi - lo).rstrip(b",") + b"]")
-                return page if all(isinstance(turn, dict) and isinstance(turn.get("id"), str) for turn in page) else None
+                turns = turn_window.read_array(stream, lo, hi)
+            if len(turns) != end - start or not all(isinstance(t, dict) and isinstance(t.get("id"), str) for t in turns):
+                return None
+            return TurnPage(turns, TurnCursor(key, stamp, start), index)
         except (OSError, ValueError):
             return None
 
+    def load_session_page(self, key: str, stamp: str, end: int) -> list[dict[str, Any]] | None:
+        page = self.read_page(key, TurnCursor(key, stamp, end))
+        return page.turns if page else None
+
+    def prepare_session(self, key: str) -> bool:
+        """Explicit migration only. A browse miss must never invoke this full read."""
+        path = self.session_path(key)
+        if path is None:
+            return False
+        with self._writes:
+            try:
+                with path.open("rb", buffering=0) as stream:
+                    size = os.fstat(stream.fileno()).st_size
+                    if size > MAX_SESSION_BYTES:
+                        return False
+                    snapshot = json.loads(turn_window.read_body(stream, size, phase="prepare"))
+                if snapshot.get("v") != CACHE_VERSION or snapshot.get("key") != key or not isinstance(snapshot.get("turns"), list):
+                    return False
+                snapshot.pop("stamp", None)
+                return self.save_session(key, snapshot)
+            except (OSError, ValueError, AttributeError):
+                return False
+
     def save_session(self, key: str, data: dict[str, Any]) -> bool:
         """Normal JSON for compatibility, with a separate index that can read just the requested UTF-8 range."""
+        with self._writes:
+            return self._save_session(key, data)
+
+    def _save_session(self, key: str, data: dict[str, Any]) -> bool:
         path = self.session_path(key)
         if path is None:
             return False
@@ -161,9 +194,8 @@ class Cache:
             start = max(0, len(turns) - PAGE_SIZE)
             plans = (turn.get("plan") for turn in reversed(turns[:start]) if isinstance(turn, dict))
             plan = next((value for value in plans if value is not None), None)
-            self._write(index_path, {**meta, "stamp": stamp, "size": len(blob), "offsets": offsets,
-                                     "pageStart": start, "turns": turns[start:], "olderPlan": plan})
-            return True
+            return self._write(index_path, {**meta, "stamp": stamp, "size": len(blob), "offsets": offsets,
+                                            "pageStart": start, "olderPlan": plan})
         except (OSError, TypeError, ValueError) as error:
             log.warning("could not write cache file %s: %s", path.name, error)
             return False
@@ -173,6 +205,7 @@ class Cache:
         if path is not None:
             self.forget_stale(path)
             self.forget_stale(self._page_index(path))
+            self.forget_stale(path.parent.parent / 'session-pages' / path.name)
 
     # ------------------------------------------------------------------ files
 

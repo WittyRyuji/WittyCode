@@ -352,9 +352,17 @@ function liveActions(): Partial<Store> {
     showPathMenu: (ref, x, y) => set({ pathMenu: { ref, x, y } }),
     hidePathMenu: () => set({ pathMenu: null }),
     openAgent: async (sessionId, agentId) => {
-      set({ agentPanel: { sessionId, agentId }, agentTurns: [], agentHistory: undefined, filePanel: null });
+      const panel = { sessionId, agentId };
+      set({ agentPanel: panel, agentTurns: [], agentHistory: undefined, filePanel: null });
       const r = await attempt(liveCall("agents.watch", { id: sessionId, agentId }));
+      if (get().agentPanel !== panel) return;
       if (r === FAILED) set({ agentPanel: null, agentTurns: [], agentHistory: undefined });
+      else if (r.needsPreparation) get().openDialog({
+        title: "为专家记录建立索引？", body: "将读取一次本地存档，以后每次只读取五轮。不会恢复专家执行。",
+        confirmLabel: "建立索引", onConfirm: () => {
+          if (get().agentPanel === panel) get().reconnect(`${sessionId}::${agentId}`);
+        },
+      });
     },
     closeAgent: () => {
       const panel = get().agentPanel;

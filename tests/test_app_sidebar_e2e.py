@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from desktop.app_core import BrowseSession
 from desktop.core.cache import Cache
 from desktop.core.session.state import SessionState
 from tests.app_support import save_conversation
@@ -59,12 +60,16 @@ def test_concurrent_thinking_does_not_move_real_rows_but_each_final_answer_does(
             await rig.wait_for(".srow", 3)
             conversations = []
             for native, title in (("old", "Oldest"), ("mid", "Middle"), ("new", "Newest")):
+                live_before = len(rig.engine.controllers)
                 cid = (await rig.core.call("session.openSaved", {"id": "cg:" + native, "projectId": str(rig.project)}))["id"]
-                controller = rig.core._by_cid[cid].controller
-                await wait_for(lambda: controller.state is SessionState.READY)
+                conv = rig.core._by_cid[cid]
+                assert isinstance(conv.controller, BrowseSession) and conv.controller.state is SessionState.READY
+                assert len(rig.engine.controllers) == live_before
                 rig.plan.script([("hold", native), *say("Final " + title)])
                 requests = len(rig.plan.requests)
                 await rig.core.call("session.send", {"id": cid, "text": "Continue"})
+                controller = conv.controller
+                assert not isinstance(controller, BrowseSession) and len(rig.engine.controllers) == live_before + 1
                 await wait_for(lambda: len(rig.plan.requests) > requests)
                 await rig.wait_text(".srow:first-child .stitle", title)
                 conversations.append((native, title, controller))
@@ -88,10 +93,30 @@ def test_concurrent_thinking_does_not_move_real_rows_but_each_final_answer_does(
 
 def test_local_messages_settings_and_usage_are_visible_before_devin_connects_and_after_failure(tmp_path, monkeypatch):
     async def scenario():
-        harness = make_devin(tmp_path, FAKE_DEVIN_OPEN_DELAY="2", FAKE_DEVIN_OPEN_FAIL="1")
+        harness = make_devin(tmp_path, FAKE_DEVIN_OPEN_DELAY="0.5", FAKE_DEVIN_OPEN_FAIL="1")
         cache = Cache(tmp_path / "cache")
         project = (tmp_path / "proj").resolve()
         snapshot = local_snapshot(project)
+        harness.home.mkdir(parents=True, exist_ok=True)
+        (harness.home / "state.json").write_text(json.dumps({
+            "account": "signed-in",
+            "counter": 1,
+            "sessions": {
+                "cached-session": {
+                    "cwd": str(project),
+                    "title": snapshot["title"],
+                    "createdAt": snapshot["activeAt"] - 100,
+                    "updatedAt": snapshot["activeAt"] + 1800,
+                    "used": True,
+                    "log": [],
+                    "model": "swe-2-high",
+                    "mode": "accept-edits",
+                    "thought_level": "high",
+                    "speed": "standard",
+                    "messages": 1,
+                },
+            },
+        }), encoding="utf-8")
         cache.save_session("dv:cached-session", snapshot)
         cache.save_index({"rows": {str(project): [{"id": "dv:cached-session", "native": "cached-session", "engine": "devin", "title": snapshot["title"], "modified": snapshot["activeAt"] + 1800, "created": snapshot["activeAt"] - 100}]}})
         rig = await open_rig(tmp_path, cache=cache, devin_engine=harness.engine)
@@ -101,14 +126,42 @@ def test_local_messages_settings_and_usage_are_visible_before_devin_connects_and
             await rig.wait_text(".block.user", "A question from last time")
             await rig.wait_text(".text-block", "An answer available offline")
             conv = rig.core.order[0]
-            assert conv.controller.state is SessionState.OPENING
-            await rig.wait_text(".statusbar .st-left", "本地缓存")
+            assert isinstance(conv.controller, BrowseSession)
+            assert conv.controller.state is SessionState.READY
+            await rig.wait_text(".statusbar .st-left", "本地历史")
+            assert rig.core._shown_settings(conv) == snapshot["meta"]["settings"]
+            assert "swe-2-high" in await rig.text(".chip-model .chip-v") or "SWE-2" in await rig.text(".chip-model .chip-v")
+            assert await rig.text(".chip-reasoning .chip-v") == "High"
+            assert await rig.text(".chip-permission .chip-v") == "写代码"
+            assert await rig.text(".chip-mode .chip-v") == "Auto"
             assert "1K/262K" in await rig.text(".ctxmeter") and "1.5K" in await rig.text(".usage")
-            await wait_for(lambda: conv.controller.state is SessionState.DEAD, 15, "the failed connection")
-            await rig.wait_text(".statusbar .st-left", "本地缓存")
+            await asyncio.sleep(2.2)
+            assert isinstance(conv.controller, BrowseSession)
+            assert not harness.engine.controllers and harness.engine._client is None
+            assert not harness.requests("session/load") and not harness.requests("session/prompt")
+
+            await rig.send("Resume and continue")
+            await wait_for(lambda: len(harness.requests("session/load")) == 1, 15, "one native resume attempt")
+            await rig.wait_for(".statusbar .st-left .notice-text", timeout=15)
+            error_notice = (await rig.text(".statusbar .st-left .notice-text")).strip()
+            assert error_notice, "the failed native resume must surface an error in the window"
+            await wait_for(lambda: not harness.engine.controllers, 15, "failed native controller cleanup")
+            assert isinstance(conv.controller, BrowseSession)
+            assert len(harness.requests("session/load")) == 1 and not harness.requests("session/prompt")
             assert await rig.text(".block.user .body") == "A question from last time"
             assert "An answer available offline" in await rig.text(".text-block")
             assert await rig.count(".welcome") == 0
+            assert rig.core._shown_settings(conv) == snapshot["meta"]["settings"]
+            assert "swe-2-high" in await rig.text(".chip-model .chip-v") or "SWE-2" in await rig.text(".chip-model .chip-v")
+            assert await rig.text(".chip-reasoning .chip-v") == "High"
+            assert await rig.text(".chip-permission .chip-v") == "写代码"
+            assert await rig.text(".chip-mode .chip-v") == "Auto"
+            assert "1K/262K" in await rig.text(".ctxmeter") and "1.5K" in await rig.text(".usage")
+            assert await rig.js("document.querySelector('.input').value") == "Resume and continue"
+            assert cache.load_session("dv:cached-session")["turns"] == snapshot["turns"]
+            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                await rig.shot(".main", Path(evidence) / "sidebar-devin-resume-failure.png")
+
             initialize = rig.core._m_app_init
 
             async def init_with_early_history(params):
@@ -121,6 +174,9 @@ def test_local_messages_settings_and_usage_are_visible_before_devin_connects_and
             await rig.reload()
             await rig.wait_text(".text-block", "An answer available offline")
             assert await rig.text(".block.user .body") == "A question from last time", "reloading the page while offline keeps the preview too"
+            assert "1K/262K" in await rig.text(".ctxmeter") and "1.5K" in await rig.text(".usage")
+            assert await rig.text(".chip-reasoning .chip-v") == "High" and await rig.text(".chip-permission .chip-v") == "写代码"
+            assert len(harness.requests("session/load")) == 1 and not harness.engine.controllers
         finally:
             await rig.finish()
 

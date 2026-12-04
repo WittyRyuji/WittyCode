@@ -207,6 +207,7 @@ export interface ConversationMeta {
   title: string;
   mark: SessionMark;
   workingLabel: string;
+  historyNeedsPreparation?: boolean;
   modified: string;
   modifiedAt: number;
   engine: Engine;
@@ -480,8 +481,8 @@ export interface Calls {
   "files.open": { params: { id: string; path: string; how: "default" | "choose" | "reveal" }; result: { ok: boolean; shown?: boolean; message?: string } };
   /** where the path is, as an absolute path (to copy it) */
   "files.resolve": { params: { id: string; path: string }; result: { path: string; isDir: boolean; line: number | null } };
-  /** open a sub-agent's run: its whole run comes as an `agentTurns` event, then its changes, until `agents.unwatch` */
-  "agents.watch": { params: { id: string; agentId: string }; result: { ok: boolean } };
+  /** Subscribe to a live agent or read the newest page of its local archive; never resume it. */
+  "agents.watch": { params: { id: string; agentId: string }; result: { ok: boolean; needsPreparation?: boolean } };
   "agents.unwatch": { params: { id: string }; result: { ok: boolean } };
   /** no id: the defaults for new sessions. An existing conversation saves its selected model until the next send;
    *  an empty conversation may change engines immediately (`switched`).

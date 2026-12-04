@@ -325,6 +325,7 @@ export interface Session {
   nativeId?: string;
   turns: Turn[];
   turnHistory?: TurnHistory;
+  historyNeedsPreparation?: boolean;
   usage: Usage | null;
   /** Token totals attributed to configured model ids; the remainder of usage is unknown legacy usage. */
   usageModels?: Record<string, number>;

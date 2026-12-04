@@ -802,4 +802,6 @@ class FactoryController:
         if self._client is not None:
             await self._client.close()
         self.state = SessionState.CLOSED
+        if self in self.manager.controllers:
+            self.manager.controllers.remove(self)
         self._changed("state")
