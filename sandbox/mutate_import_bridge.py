@@ -1,4 +1,4 @@
-"""Mutation checks for the import wizard's application side: ``core/import_bridge.py`` and AppCore's ``import.*``.
+"""Mutation checks for the import wizard's application side: the importer, its destinations and the desktop panel.
 
     python sandbox/mutate_import_bridge.py            run every mutant
     python sandbox/mutate_import_bridge.py --check    only check that every pattern is found exactly once
@@ -15,24 +15,20 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PY = str(ROOT / ".venv" / "Scripts" / "python.exe")
-BRIDGE = ROOT / "desktop" / "core" / "import_bridge.py"
-APP = ROOT / "desktop" / "core" / "app_core.py"
-TESTS = ["tests/test_import_bridge.py", "tests/test_app_import.py", "tests/test_app_memory_curate.py"]
+BRIDGE = ROOT / "core/importer/workflow.py"
+PANEL = ROOT / "desktop/import_panel.py"
+NOTES = ROOT / "core/memory/import_target.py"
+HISTORY = ROOT / "core/session/import_target.py"
+ASSEMBLY = ROOT / "desktop/assembly.py"
+TESTS = ["tests/test_import_bridge.py", "tests/test_app_import.py", "tests/test_app_memory_curate.py", "tests/test_import_destinations.py"]
 
 M = [
-    ("notes: the same text the memory holds is shown once per file", BRIDGE,
-     "                if candidate.digest not in seen:  # (the memory holds this text once, however many files say it)\n"
-     "                    seen.add(candidate.digest)\n"
-     "                    items.append(self._memory_json(candidate, True))\n                continue\n", ""),
-    ("notes: the memory's own text is offered again", BRIDGE,
-     "            if candidate.digest in have:\n                if candidate.digest not in seen:", "            if False:\n                if candidate.digest not in seen:"),
-    ("notes: the names are not made unique", BRIDGE,
-     "        planned = {candidate.key: candidate for candidate in tidy(fresh, [(entry.scope, entry.project, entry.title) for entry in existing])}",
-     "        planned = {candidate.key: candidate for candidate in fresh}"),
-    ("notes: a confirmed note keeps the name the memory would refuse", BRIDGE,
-     "                    title=kept.title, text=kept.text,", "                    title=candidate.title, text=kept.text,"),
-    ("notes: a confirmed note says it was written by the user", BRIDGE, "                    by=agent(kept.app),", '                    by="user",'),
-    ("notes: undo forgets nothing", BRIDGE, "                self.store.forget(note_id, by=\"user\")", "                pass"),
+    ("notes: the same text the memory holds is shown once per file", BRIDGE, "candidate.digest not in seen", "True"),
+    ("notes: the memory's own text is offered again", BRIDGE, "if candidate.digest in have:\n                if (", "if False:\n                if ("),
+    ("notes: names collide with the current memory", BRIDGE, "fresh, [(entry.scope, entry.project, entry.title) for entry in existing]", "fresh, []"),
+    ("notes: a confirmed note keeps the name the memory would refuse", BRIDGE, "self.notes.add(kept)", "self.notes.add(candidate)"),
+    ("notes: a confirmed note says it was written by the user", NOTES, "by=agent(candidate.app)", 'by="user"'),
+    ("notes: undo forgets nothing", BRIDGE, "forgotten += self.notes.undo(note_id)", "pass"),
     ("preview: every app is read, ticked or not", BRIDGE,
      "    chosen = tuple(name for name in value if name in APPS)\n    return chosen or APPS", "    return APPS"),
     ("scan: no count of what an app brings", BRIDGE,
@@ -41,22 +37,13 @@ M = [
      "            problem = next(iter(source.report.problems), \"\")\n            if problem:", "            problem = \"\"\n            if problem:"),
     ("sessions: a conversation with no project is saved out of sight", BRIDGE, "            if not info.project:", "            if False:"),
     ("sessions: an imported conversation is not marked as imported", BRIDGE,
-     '            "imported": self.sessions is not None and self.sessions.load(saved_id(info.key)) is not None,', '            "imported": False,'),
-    ("sessions: the conversation's own settings are not given", BRIDGE,
-     "            conversation = to_saved_session(info, messages, **settings)",
-     '            conversation = to_saved_session(info, messages, model="", reasoning="", autonomy="")'),
-    # ---- AppCore
-    ("app: the wizard is never there", APP,
-     "        if self.memory is not None:\n            self.imports = ImportBridge(", "        if False:\n            self.imports = ImportBridge("),
-    ("app: the imported conversation's project is not added to the sidebar", APP,
-     "            added = self.settings.add_project(folder) or added", "            added = added"),
-    ("app: the memory state is not returned with the import", APP,
-     "        for folder in projects:\n            self._schedule_sidebar(folder, reload=True)  # (the new conversation is in the store: read the folder again)\n        return {**result, **self._no_memory().state()}",
-     "        for folder in projects:\n            self._schedule_sidebar(folder, reload=True)  # (the new conversation is in the store: read the folder again)\n        return result"),
-    ("app: the sidebar is not read again after an import", APP,
-     "            self._schedule_sidebar(folder, reload=True)", "            self._schedule_sidebar(folder)"),
-    ("app: an engine that cannot be asked takes the allowance", APP,
-     "                    and self._can_ask(engine)\n", "                    and True\n"),
+     'self.histories is not None and self.histories.contains(info.key)', 'False'),
+    ("sessions: the conversation's own settings are not given", HISTORY, 'settings = self._defaults()', 'settings = {}'),
+    ("app: the wizard is never there", ASSEMBLY, 'core.import_panel.workflow = ImportWorkflow(', 'ignored = ImportWorkflow('),
+    ("app: the imported project is not added to the sidebar", PANEL, 'added = self.workspace.register(folder) is not None or added', 'added = False'),
+    ("app: the memory state is not returned with the import", PANEL, 'receipt["row"] = CHATGPT_ROW_PREFIX + receipt["id"]\n        return {**result, **await asyncio.to_thread(self._memory_state)}', 'receipt["row"] = CHATGPT_ROW_PREFIX + receipt["id"]\n        return result'),
+    ("app: the sidebar is not read again after an import", PANEL, 'self._reload(folder)', 'pass'),
+    ("app: an engine that cannot be asked takes the allowance", ASSEMBLY, 'and extraction.supports(engine)', 'and True'),
 ]
 
 args = sys.argv[1:]

@@ -15,7 +15,8 @@ from copy import deepcopy
 
 import pytest
 
-from desktop.core.provider.openai.responses import build_request, user_message
+from desktop.core.provider.openai.responses import build_request
+from core.prompt.items import user_message
 from desktop.core.harness import compact
 from desktop.core.harness.prompt import context_refresh, context_update
 from tests.fake_responses import say

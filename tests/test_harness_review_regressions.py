@@ -18,10 +18,11 @@ import pytest
 
 from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.session import turn_flow as controller_module
-from desktop.core.provider.openai.responses import Usage, user_message
+from desktop.core.provider.openai.responses import Usage
+from core.prompt.items import user_message
 from desktop.core.harness import compact
 from desktop.core.harness.permissions import decide
-from desktop.core.harness.store import SavedTurn
+from core.session.record import SavedTurn
 from core.tool.registry import ToolContext
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import FakeResponses, say

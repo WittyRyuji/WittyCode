@@ -39,8 +39,8 @@ from pathlib import Path
 from typing import Any
 
 from core.prompt.context_envelope import strip as strip_context
-from desktop.core.importers import zstd
-from desktop.core.importers.base import (
+from core.importer import zstd
+from core.importer.base import (
     LABELS,
     Builder,
     ImportFailed,
@@ -64,7 +64,7 @@ from desktop.core.importers.base import (
     subject_of,
     tail_lines,
 )
-from desktop.core.importers.split import split_markdown, tidy
+from core.importer.split import split_markdown, tidy
 
 FULL_SCAN = 8 * 1024 * 1024
 HEAD = 1024 * 1024

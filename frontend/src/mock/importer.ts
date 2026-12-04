@@ -65,7 +65,7 @@ export const mockImporter: Bridge["importer"] = {
     for (const s of sessions) if (picked.includes(s.key)) s.imported = true;
     return { notes, sessions: made, skipped, latest: 0, unseen: 0, seen: 0, pending: 0 };
   },
-  async undo() {
-    return { latest: 0, unseen: 0, seen: 0, pending: 0 };
+  async undo(ids) {
+    return { forgotten: ids.length, latest: 0, unseen: 0, seen: 0, pending: 0 };
   },
 };

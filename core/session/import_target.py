@@ -10,27 +10,30 @@
 
 Only the conversation is carried: each user message is a turn, the assistant's answers follow it as message items (its
 tool calls are already lines in that text, ``base.Builder``), the items are the Responses API's own message items (what
-``chatgpt.responses.user_message`` builds and what ``responses.history_item`` keeps of an answer). There is no
+``core.prompt.items.user_message`` builds and what ``responses.history_item`` keeps of an answer). There is no
 ``function_call`` in it, so it is a history the next request can send as it is. The id comes from the source's key, so
-importing the same conversation again gives the same id (the caller decides whether to replace or keep the first).
+a second import finds the existing local conversation instead of replacing it.
 """
 
 from __future__ import annotations
 
+import hashlib
+import re
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
+from typing import Protocol
 
-from desktop.core.provider.openai.responses import user_message
-from desktop.core.harness.store import SavedSession, SavedTurn
-from desktop.core.importers.base import LABELS, Message, SessionInfo, saved_id
+from core.importer.base import LABELS, Message, SessionInfo
+from core.importer.ports import Receipt
+from core.prompt.items import assistant_item, user_message
+from core.session.record import SavedSession, SavedTurn
 
 
-def assistant_item(text: str) -> dict[str, object]:
-    return {
-        "type": "message",
-        "role": "assistant",
-        "content": [{"type": "output_text", "text": text, "annotations": []}],
-    }
+def saved_id(key: str) -> str:
+    """The id of the imported conversation in the harness store (``harness.store`` ids are ``[A-Za-z0-9_-]{1,64}``):
+    the same key always gives the same id, so a second import of a conversation finds the first."""
+    app = re.sub(r"[^a-z]", "", key.partition(":")[0].lower())[:12] or "app"
+    return f"im-{app}-{hashlib.sha1(key.encode('utf-8')).hexdigest()[:28]}"
 
 
 def to_saved_session(
@@ -75,3 +78,30 @@ def to_saved_session(
         turns=turns,
         origin={"app": info.app, "native": info.native_id, "at": imported},
     )
+
+
+class Destination(Protocol):
+    def contains(self, session_id: str) -> bool: ...
+    def save_import(self, session: SavedSession) -> bool: ...
+
+
+class ImportedHistory:
+    """Convert confirmed messages and publish at most once under the stable source key."""
+
+    def __init__(self, store: Destination, defaults: Callable[[], Mapping[str, str]]):
+        self._store = store
+        self._defaults = defaults
+
+    def contains(self, key: str) -> bool:
+        return self._store.contains(saved_id(key))
+
+    def add(self, info: SessionInfo, messages: Sequence[Message]) -> Receipt | None:
+        settings = self._defaults()
+        conversation = to_saved_session(
+            info,
+            messages,
+            **{key: str(settings.get(key) or "") for key in ("model", "reasoning", "autonomy")},
+        )
+        if not self._store.save_import(conversation):
+            return None
+        return Receipt(conversation.id, conversation.title)

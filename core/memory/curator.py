@@ -43,6 +43,7 @@ from core.memory.learn import Learner, Sample, terms
 from core.memory.proposals import Proposal, ProposalStore, digest_of, make
 from core.memory.review import DAY, MAX_PENDING, ReviewStore, combined
 from core.memory.safety import find_secret
+from core.memory.note_policy import normalize_title, same_subject
 from core.memory.store import (
     APP,
     KINDS,
@@ -54,8 +55,6 @@ from core.memory.store import (
     Entry,
     MemoryRejected,
     MemoryStore,
-    _normal_title,
-    _same_subject,
     project_path,
 )
 
@@ -379,9 +378,9 @@ class Curator:
             scope = scope if scope in SCOPES else "project"
             if scope == "project" and not exchange.project:
                 scope = "global"
-            wanted = _normal_title(title)
+            wanted = normalize_title(title)
             if any(
-                c.text.strip() == text or _same_subject(wanted, _normal_title(c.title))
+                c.text.strip() == text or same_subject(wanted, normalize_title(c.title))
                 for c in existing
             ):
                 continue

@@ -17,7 +17,8 @@ from typing import Any
 import pytest
 
 from desktop.core.provider.openai.errors import ChatGPTError
-from desktop.core.provider.openai.responses import call_output, user_message
+from desktop.core.provider.openai.responses import call_output
+from core.prompt.items import user_message
 from desktop.core.harness import compact
 from desktop.core.harness.runtime import AgentLoop, Observer
 from tests.fake_responses import call, fail, say, usage

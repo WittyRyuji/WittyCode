@@ -20,7 +20,8 @@ from copy import deepcopy
 from dataclasses import dataclass
 from core.session.archive_binding import ArchiveBinding
 from desktop.core.provider.openai.errors import ChatGPTError
-from desktop.core.harness.store import FIRST_PROMPT, SavedSession, paired
+from desktop.core.harness.store import FIRST_PROMPT, paired
+from core.session.record import SavedSession
 from core.session.state import SessionState
 from core.session.archive_binding import ARCHIVE_ORIGIN
 from core.session.state import PLAN

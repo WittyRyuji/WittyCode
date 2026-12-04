@@ -47,7 +47,6 @@ from desktop.core.provider.inference import (
     call_output,  # noqa: F401 (re-exported)
     developer_message,  # noqa: F401 (re-exported)
     history_item,  # noqa: F401 (re-exported)
-    user_message,  # noqa: F401 (re-exported)
 )
 from desktop.core.provider.inference import build_request as inference_request
 

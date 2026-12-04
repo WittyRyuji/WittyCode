@@ -30,7 +30,7 @@ from typing import Any
 
 from core.prompt.attachment import is_system_reminder
 from core.prompt.context_envelope import strip as strip_context
-from desktop.core.importers.base import (
+from core.importer.base import (
     LABELS,
     Builder,
     ImportFailed,
@@ -51,7 +51,7 @@ from desktop.core.importers.base import (
     subject_of,
     tail_lines,
 )
-from desktop.core.importers.split import split_markdown, tidy
+from core.importer.split import split_markdown, tidy
 from core.session.turn import is_hidden_message
 
 FULL_SCAN = 8 * 1024 * 1024

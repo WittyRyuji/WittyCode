@@ -23,15 +23,16 @@ from desktop.core.provider.openai.responses import (
     Finished,
     ItemDone,
     Started,
-    user_message,
     for_responses,
 )
+from core.prompt.items import user_message
 from desktop.core.harness import compact
 from desktop.core.harness.command_call import Call
 from desktop.core.harness.runtime import AgentLoop, Observer
 from desktop.core.harness.mcp import McpTool
 from desktop.core.harness.permissions import decide, remember_key
-from desktop.core.harness.store import SavedSession, SavedTurn, recover
+from core.session.record import SavedSession, SavedTurn
+from desktop.core.harness.store import recover
 from core.tool.registry import ToolContext
 from desktop.core.harness.toolset import HarnessTools, mcp_name
 from desktop.core.llm.anthropic import anthropic_messages

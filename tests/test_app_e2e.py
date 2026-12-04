@@ -1436,7 +1436,8 @@ def test_the_weekly_review_lists_what_the_application_wrote_and_one_confirmation
 def test_importing_from_another_application_previews_what_it_has_before_writing_anything(tmp_path):
     import sys
 
-    from desktop.core.import_bridge import ImportBridge
+    from core.importer.workflow import ImportWorkflow
+    from core.memory.import_target import ImportedNotes
     from core.memory.launch import MemoryLaunch
     from core.memory.store import MemoryStore
     from tests.test_import_bridge import FakeSource, candidate
@@ -1454,8 +1455,8 @@ def test_importing_from_another_application_previews_what_it_has_before_writing_
                 candidate("b", "提交前跑测试", "提交之前必须跑完整的测试。", app="claude"),
             ],
         )
-        rig.core.imports = ImportBridge(
-            MemoryStore(launch.root), None, make_sources=lambda: [source]
+        rig.core.import_panel.workflow = ImportWorkflow(
+            ImportedNotes(MemoryStore(launch.root)), None, make_sources=lambda: [source]
         )
         changes_ready = asyncio.Event()
         call = rig.core.call
@@ -1503,6 +1504,13 @@ def test_importing_from_another_application_previews_what_it_has_before_writing_
         assert "Claude Code 写入" in await rig.text(".mem-note.open .mem-note-body"), (
             "the note says where it came from"
         )
+        store = MemoryStore(launch.root)
+        store.update(entries[0].id, by="user", text="本地编辑的测试笔记。")
+        await rig.click_text(".imp-done .btn", "撤销这次导入的笔记")
+        await rig.wait_text(".notice-text", "已撤销这次导入的 1 条笔记，另有 1 条未撤销")
+        assert [entry.id for entry in store.entries(status="active")] == [entries[0].id]
+        if evidence:
+            await rig.shot(".notice-text", Path(evidence) / "import-undo-result.png")
         await rig.finish()
 
     run(scenario())

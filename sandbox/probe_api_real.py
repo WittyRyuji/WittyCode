@@ -16,8 +16,8 @@ from desktop.core.provider.openai.responses import (  # noqa: E402
     ReasoningDone,
     TextDone,
     build_request,
-    user_message,
 )
+from core.prompt.items import user_message
 from desktop.core.llm.backend import ApiBackend  # noqa: E402
 from desktop.core.providers import ProviderStore  # noqa: E402
 

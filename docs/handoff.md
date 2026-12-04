@@ -6,6 +6,11 @@ Fusion 固定路由的分支交接见 [handoff-fusion-dev.md](handoff-fusion-dev
 
 ## 当前状态
 
+- 2026-12-04（`newgate`，**当前仍在第一阶段：架构和 Electron。下面旧记录中「下一步重跑 live」已失效**）：只按「架构和 Electron → 模块公开入口 → 关闭 Fusion 的单模型 Harness → 固定跨后端 L1–L3 → 算法和 Adaptive」顺序验收。第四阶段前不跑真实派工；先保证请求前的累计预算及单次启动。
+  - 已接上项目和侧栏、无 Qt 源码启动、归档分页、后端切换、页面归约和部分文件工具；`80b964d` 分开记忆代码、安静通道和桌面订阅。F1.12 的四种外部来源现在由 `core/importer/` 只读解析，Session 和 Memory 分别负责写会话、写笔记；重导保留本地续聊，撤销不动无关或已编辑的笔记。真窗复核了部分撤销的数量。
+  - 本切片托管验证：非整机 5152 过、14 跳；前端类型检查、构建及单元 183 过；无 Qt 的 Electron 36 个模块 183 过。整机首轮曾在图片右键命中处超时；用例现在按当前布局滚到目标并在绘制后确认实际命中，再发鼠标事件，失败会保留布局详情。没有新增真实服务调用。
+  - 下一步仍是第一阶段：对照 F1.01–F1.14 继续拆 `desktop/app_core.py`（5976 行）、Provider、Fusion 等尚未独立的职责；`tests/test_code_conventions.py` 还列有 11 个超长实现。不要把本切片的回归通过算作整体架构验收，也不安排安装包/G9。
+
 - 2026-12-04（`newgate@ab075d3`，**S5 完成；S6 进行中：G5 删除旧委派做了一半，整体目录迁移与 G3 拆分未开始，真实模型验证进行中**）：
   - **已完成**：Fusion Main 只走 V1.2 六个工单操作（`desktop/core/fusion/work_policy.py`：计划由第一个能直接请求的席位模型草拟 L1→L2；Main 为 code/full 时专家才可写本任务计划路径；专家以任务目标为名进团队栏；正式结果带专家答复、已成功的写入和被拒的动作）；Main 等 `turn_ended` 通知再继续（本地循环 `AgentLoop.await_work`、原生 Main 走 `continue_turn`）；Main 指令 `work_order_tools.MAIN_GUIDE`。中英词表 `desktop/localization/zh-CN.md`、`en-US.md`（Python `messages.py` 与页面 `frontend/src/lib/locale.ts` 共用）。ruff（行宽 100）进 `check_ci.py --part python` 与 `.githooks/pre-push`（需每个克隆 `git config core.hooksPath .githooks`），全仓已格式化；全部 Python 文件有文件头；`tests/test_code_conventions.py` 查文件头、单文件 1000 行（`PENDING_SPLIT` 设上限）、导入方向。G5 第一步：Fusion 会话不再接旧委派工具，Main 按自身权限改文件；约 220 个旧委派测试函数已退役。
   - **验证**：非整机 5128 过、14 跳、0 败；ruff 两项通过；真窗上次全量 187 过（G5 第一步后受影响的 4 个文件 22 过，未重跑全量）；前端单元 183 过。

@@ -20,8 +20,8 @@ import struct
 
 import pytest
 
-from desktop.core.importers import zstd
-from desktop.core.importers.base import lines
+from core.importer import zstd
+from core.importer.base import lines
 from tests.importer_support import ZSTD, skippable, zstd_frame, zstd_sample
 
 

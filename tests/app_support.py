@@ -260,7 +260,7 @@ def save_conversation(
     sidebar row id."""
     import time
 
-    from desktop.core.harness.store import SavedSession, SavedTurn
+    from core.session.record import SavedSession, SavedTurn
 
     stamp = time.time() - minutes_ago * 60
     items = [

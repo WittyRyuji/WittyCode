@@ -22,7 +22,7 @@ from desktop.core.provider.openai.errors import ChatGPTError
 from desktop.core.fusion import recovery as fusion_recovery, verification_case
 from desktop.core.fusion.backends import GUARDED
 from desktop.core.harness.command_call import Outcome
-from desktop.core.harness.store import SavedTurn
+from core.session.record import SavedTurn
 from core.session.state import SessionState
 from core.session.turn import Turn
 from core.session.state import PLAN

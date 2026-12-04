@@ -19,8 +19,11 @@ import pytest
 
 from desktop.app_core import AppError
 from desktop.core.harness.store import SessionStore
-from desktop.core.import_bridge import ImportBridge
-from desktop.core.importers import Message, SessionInfo, saved_id
+from core.importer.workflow import ImportWorkflow
+from core.session.import_target import ImportedHistory
+from core.memory.import_target import ImportedNotes
+from core.importer import Message, SessionInfo
+from core.session.import_target import saved_id
 from core.memory.launch import MemoryLaunch
 from core.memory.store import MemoryStore
 from tests.app_support import make_core
@@ -56,14 +59,15 @@ def core_with(tmp_path: Path, source: FakeSource):
     core, factory, events, platform, _ = make_core(
         tmp_path, projects=False, chatgpt_engine=QuietEngine(tmp_path / "chatgpt"), memory=memory
     )
-    made = ImportBridge(
-        MemoryStore(tmp_path / "memory"),
-        core.chatgpt.sessions,
+    made = ImportWorkflow(
+        ImportedNotes(MemoryStore(tmp_path / "memory")),
+        ImportedHistory(
+            core.chatgpt.sessions,
+            lambda: {"model": "chatgpt:gpt-6.1-sol", "reasoning": "", "autonomy": "code"},
+        ),
         make_sources=lambda: [source],
-        row=lambda native: "cg:" + native,
-        defaults=lambda: {"model": "chatgpt:gpt-6.1-sol", "reasoning": "", "autonomy": "code"},
     )
-    core.imports = made
+    core.import_panel.workflow = made
     return core, events, made
 
 
@@ -72,14 +76,14 @@ def test_the_wizard_is_created_with_the_shared_memory(tmp_path):
     core, _, _, _, _ = make_core(
         tmp_path, memory=memory, chatgpt_engine=QuietEngine(tmp_path / "chatgpt")
     )
-    assert isinstance(core.imports, ImportBridge)
+    assert isinstance(core.import_panel.workflow, ImportWorkflow)
     engine = QuietEngine(tmp_path / "chatgpt")
     supplied = engine.sessions
     core, _, _, _, _ = make_core(tmp_path, chatgpt_engine=engine)
     assert engine.sessions is supplied, (
         "assembly must not replace a supplied engine's history store"
     )
-    assert core.imports is None, "no shared memory, no notes to import"
+    assert core.import_panel.workflow is None, "no shared memory, no notes to import"
 
 
 def test_without_the_shared_memory_the_wizard_is_not_there(tmp_path):

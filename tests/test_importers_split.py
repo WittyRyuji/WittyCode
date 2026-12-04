@@ -14,8 +14,8 @@ import re
 
 import pytest
 
-from desktop.core.importers.base import Report, text_digest
-from desktop.core.importers.split import (
+from core.importer.base import Report, text_digest
+from core.importer.split import (
     MERGE_LIMIT,
     cut,
     front_matter,

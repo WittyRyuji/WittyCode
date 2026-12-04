@@ -22,10 +22,11 @@ import string
 from typing import Any
 
 from desktop.core.provider.openai.models import ChatGPTModel
-from desktop.core.provider.openai.responses import Usage, user_message
+from desktop.core.provider.openai.responses import Usage
+from core.prompt.items import user_message
 from desktop.core.harness import compact
 from desktop.core.harness.runtime import AgentLoop
-from desktop.core.harness.store import SavedTurn
+from core.session.record import SavedTurn
 from tests.chatgpt_support import finish_turn, make_engine, until
 from tests.fake_responses import call, say, usage
 from tests.test_chatgpt_controller import opened

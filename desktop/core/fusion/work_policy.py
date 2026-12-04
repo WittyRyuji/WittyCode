@@ -22,7 +22,8 @@ from desktop.core.fusion.job_store import DomainError
 from desktop.core.fusion.session_driver import PreparedOrder
 from desktop.core.harness import compact
 from desktop.core.harness.planning import generation_prompt
-from desktop.core.provider.inference import Shape, build_request, user_message
+from desktop.core.provider.inference import Shape, build_request
+from core.prompt.items import user_message
 
 if TYPE_CHECKING:
     from desktop.core.fusion.registry import Expert

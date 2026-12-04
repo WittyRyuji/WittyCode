@@ -24,8 +24,8 @@ from desktop.core.provider.openai.responses import (
     TextDone,
     Usage,
     build_request,
-    user_message,
 )
+from core.prompt.items import user_message
 
 if TYPE_CHECKING:
     from desktop.core.provider.openai.engine import ChatGPTEngine

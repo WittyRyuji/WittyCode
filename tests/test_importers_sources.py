@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.importers import (
+from core.importer import (
     LABELS,
     ClaudeSource,
     CodexSource,
@@ -27,7 +27,7 @@ from desktop.core.importers import (
     FactorySource,
     sources,
 )
-from desktop.core.importers.base import parse_time, records
+from core.importer.base import parse_time, records
 from tests.importer_support import (
     ClaudeTranscript,
     DevinDb,

@@ -22,8 +22,8 @@ from desktop.core.provider.openai.responses import (
     build_request,
     can_cache_developer_instructions,
     developer_message,
-    user_message,
 )
+from core.prompt.items import user_message
 from desktop.core.harness import compact
 from desktop.core.harness.diagnostics import RequestTrace, fingerprint
 from desktop.core.llm.responses_api import responses_body

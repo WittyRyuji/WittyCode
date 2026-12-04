@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import Any
 
 from core.prompt.context_envelope import strip as strip_context
-from desktop.core.importers.base import (
+from core.importer.base import (
     LABELS,
     Builder,
     ImportFailed,
@@ -59,7 +59,7 @@ from desktop.core.importers.base import (
     subject_of,
     tail_lines,
 )
-from desktop.core.importers.split import front_matter, split_markdown, tidy
+from core.importer.split import front_matter, split_markdown, tidy
 
 FULL_SCAN = 8 * 1024 * 1024
 """A transcript up to this size is read whole for the list (its count is exact); a bigger one at its start and end."""

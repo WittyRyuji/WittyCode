@@ -22,8 +22,6 @@ from desktop.core.harness.store import (
     CUT_OFF,
     CUT_OFF_UNKNOWN,
     LOST,
-    SavedSession,
-    SavedTurn,
     SessionStore,
     diff_from_json,
     diff_to_json,
@@ -32,6 +30,7 @@ from desktop.core.harness.store import (
     paired,
     recover,
 )
+from core.session.record import SavedSession, SavedTurn
 
 
 def session(

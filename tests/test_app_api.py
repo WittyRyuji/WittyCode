@@ -419,7 +419,9 @@ def test_an_imported_conversation_goes_on_with_a_plan_model_never_with_an_api_on
         with FakeApi() as api:
             core, _, events, _, _ = await api_core(tmp_path, api)
             core.settings.default_model = api_model_id(events)
-            assert core._import_defaults()["model"] == "", (
+            from desktop.import_panel import import_defaults
+
+            assert import_defaults(core.catalog, core.settings)["model"] == "", (
                 "the text of another app is not sent to an API provider that happens to be the default"
             )
             await core.shutdown()

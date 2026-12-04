@@ -3,7 +3,8 @@ OPENAI_API_KEY (read from the environment, never printed): a sentence and a tool
 import asyncio, json, sys, tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from desktop.core.provider.openai.responses import CallDone, Finished, ReasoningDone, TextDone, build_request, user_message
+from desktop.core.provider.openai.responses import CallDone, Finished, ReasoningDone, TextDone, build_request
+from core.prompt.items import user_message
 from desktop.core.llm.backend import ApiBackend
 from desktop.core.providers import ProviderStore
 

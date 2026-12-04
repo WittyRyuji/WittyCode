@@ -21,10 +21,10 @@ from typing import Any
 from core.session import archive_manifest
 from core.session.archive_binding import ArchiveBinding
 from core.session.archive_binding import ARCHIVE_ORIGIN
-from desktop.core.provider.openai.responses import user_message
+from core.prompt.items import user_message
 from desktop.core.harness import compact, recall_tool
 from desktop.core.harness.command_call import Call
-from desktop.core.harness.store import SavedTurn
+from core.session.record import SavedTurn
 from core.session.archive_manifest import ArchiveError
 from core.session.turn import Turn, TurnStatus
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine

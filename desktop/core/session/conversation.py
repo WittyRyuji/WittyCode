@@ -37,9 +37,9 @@ from desktop.core.harness.mcp import McpClient, McpError, McpTool, parse_tools
 from desktop.core.harness.diagnostics import RequestTrace
 from desktop.core.harness.store import (
     FIRST_PROMPT,
-    SavedSession,
     recover,
 )
+from core.session.record import SavedSession
 from core.tool.shell_watch import ShellStatus
 from core.tool.registry import ToolContext
 from desktop.core.harness.toolset import HarnessTools

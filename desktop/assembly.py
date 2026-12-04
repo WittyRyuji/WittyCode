@@ -25,7 +25,10 @@ from desktop.core.conversation_history import ConversationHistory
 from desktop.core.harness import official_skill, skills
 from core.extension.hooks import Hooks
 from desktop.managed_test_hook import MANAGED_TEST_HOOK
-from desktop.core.import_bridge import ImportBridge
+from core.importer.workflow import ImportWorkflow
+from core.memory.import_target import ImportedNotes
+from core.session.import_target import ImportedHistory
+from desktop.import_panel import import_defaults
 from desktop.memory_view import MemoryBridge, explain
 from core.memory.curator import Curator
 from core.memory.turn_capture import ExtractionChannels
@@ -34,7 +37,7 @@ from desktop.core.provider.openai import side as chatgpt_side
 from desktop.core.session.page_store import DesktopSessionStore
 from desktop.core.skill_marketplace import SkillMarketplace
 from desktop.setting.storage import StorageSettings
-from desktop.sidebar import CHATGPT_ROW_PREFIX, row_id
+from desktop.sidebar import row_id
 from core.memory.launch import MemoryLaunch
 from desktop.setting.data_layout import DataPaths, active_paths, layout
 from desktop.setting.profile import (
@@ -206,12 +209,12 @@ def assemble_desktop(
             and extraction.supports(engine),
             changed=core.memory_panel.changed,
         )
-        core.imports = ImportBridge(
-            bridge.store,
-            getattr(chatgpt, "sessions", None),
-            rejection_text=explain,
-            row=lambda native: CHATGPT_ROW_PREFIX + native,
-            defaults=core._import_defaults,
+        history_store = getattr(chatgpt, "sessions", None)
+        core.import_panel.workflow = ImportWorkflow(
+            ImportedNotes(bridge.store, rejection_text=explain),
+            ImportedHistory(history_store, lambda: import_defaults(core.catalog, settings))
+            if history_store is not None
+            else None,
         )
     return core
 

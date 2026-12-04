@@ -91,7 +91,7 @@ from desktop.core.harness import goal as goals
 from desktop.core import customization, session_title
 from desktop.ui import sounds
 from desktop.core.harness import skills
-from desktop.core.import_bridge import ImportBridge
+from desktop.import_panel import ImportPanel
 from desktop.core.devin import side as devin_side
 from desktop.memory_panel import MemoryPanel
 from desktop.memory_view import MemoryBridge
@@ -382,7 +382,6 @@ class AppCore:
         self._opening_saved_row: str | None = None
         self.hooks = hooks
         self.curator: Curator | None = None
-        self.imports: ImportBridge | None = None
         self.providers = providers
         self.persist = persist
         self.offline = offline
@@ -434,6 +433,17 @@ class AppCore:
             emit=lambda name, data: self.emit(name, data),
             save=self._save,
             reload=lambda folder: self._spawn(self._reload_project(folder), quiet=True),
+        )
+
+        def publish_projects() -> None:
+            self._save()
+            self.emit("settings", {"settings": self.settings_view()})
+
+        self.import_panel = ImportPanel(
+            self.workspace,
+            projects_changed=publish_projects,
+            reload=partial(self.sidebar.schedule, reload=True),
+            memory_state=lambda: self.memory_panel.require_view().state(),
         )
         # row id -> when a session closed during this run last had a message. An engine may stamp a saved session with
         # the start of its turn, sometimes the end, so a row that has just closed would otherwise move from the time shown
@@ -495,11 +505,15 @@ class AppCore:
         return FilePanel(self.platform, self._preview_scope, self.emit)
 
     async def call(self, method: str, params: Mapping[str, Any] | None = None) -> Any:
+        panels = {
+            "files": self.file_panel,
+            "memory": self.memory_panel,
+            "import": self.import_panel,
+        }
+        panel = panels.get(method.partition(".")[0])
         handler = (
-            self.file_panel.commands.get(method)
-            if method.startswith("files.")
-            else self.memory_panel.commands.get(method)
-            if method.startswith("memory.")
+            panel.commands.get(method)
+            if panel is not None
             else self.sidebar.commands.get(method)
             or getattr(self, "_m_" + method.replace(".", "_"), None)
         )
@@ -5035,65 +5049,6 @@ class AppCore:
         return {"ok": True, "switched": True}
 
     # ------------------------------------------------------------------ the shared memory
-
-    def _no_imports(self) -> ImportBridge:
-        if self.imports is None:
-            raise AppError("这个版本不能从别的应用导入。")
-        return self.imports
-
-    def _import_defaults(self) -> dict[str, str]:
-        """What an imported conversation goes on with: a ChatGPT Plan model, and the permission new ones get."""
-        settings = self.settings
-        model = settings.default_model
-        chatgpt_model = ""
-        if self.catalog is not None:
-            if model and self.catalog.source_of(model) == "chatgpt":
-                speed = split_speed_model(model)
-                chatgpt_model = self.catalog.page_id(OWN_ENGINE, speed[0]) if speed else model
-            else:
-                chatgpt_model = next(
-                    (
-                        item["id"]
-                        for item in self.catalog.models
-                        if item["source"] == "chatgpt" and not item.get("disabled")
-                    ),
-                    "",
-                )
-        return {"model": chatgpt_model, "reasoning": "", "autonomy": settings.chatgpt_autonomy}
-
-    async def _import_call(self, work: Any, params: dict[str, Any]) -> dict[str, Any]:
-        bridge = self._no_imports()
-        return await asyncio.to_thread(getattr(bridge, work), params)
-
-    async def _m_import_scan(self, params: dict[str, Any]) -> dict[str, Any]:
-        return await self._import_call("scan", params)
-
-    async def _m_import_memories(self, params: dict[str, Any]) -> dict[str, Any]:
-        return await self._import_call("memories", params)
-
-    async def _m_import_sessions(self, params: dict[str, Any]) -> dict[str, Any]:
-        return await self._import_call("sessions_list", params)
-
-    async def _m_import_commit(self, params: dict[str, Any]) -> dict[str, Any]:
-        result = await self._import_call("commit", params)
-        projects = result.pop("projects", [])
-        added = False
-        for folder in reversed(
-            projects
-        ):  # new projects lead the list: keep the import's own order there
-            added = self.workspace.register(folder) is not None or added
-        if added:
-            self._save()
-            self.emit("settings", {"settings": self.settings_view()})
-        for folder in projects:
-            self.sidebar.schedule(
-                folder, reload=True
-            )  # (the new conversation is in the store: read the folder again)
-        return {**result, **self.memory_panel.require_view().state()}
-
-    async def _m_import_undo(self, params: dict[str, Any]) -> dict[str, Any]:
-        result = await self._import_call("undo", params)
-        return {**result, **self.memory_panel.require_view().state()}
 
     # ------------------------------------------------------------------ what a turn leaves for the memory
 

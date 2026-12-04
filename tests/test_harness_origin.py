@@ -13,7 +13,8 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 
-from desktop.core.harness.store import SavedSession, SavedTurn, SessionStore
+from core.session.record import SavedSession, SavedTurn
+from desktop.core.harness.store import SessionStore
 
 
 def conversation(**fields) -> SavedSession:

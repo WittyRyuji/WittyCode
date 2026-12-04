@@ -26,9 +26,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
-from desktop.core.importers import zstd
+from core.importer import zstd
 from core.memory.safety import find_secret
-from core.memory.store import MAX_TAG, MAX_TAGS, MAX_TEXT, MAX_TITLE  # noqa: F401 (re-exported)
+from core.memory.note_policy import MAX_TITLE
 
 APPS = ("claude", "codex", "devin", "factory")
 LABELS = {"claude": "Claude Code", "codex": "Codex", "devin": "Devin", "factory": "Factory Droid"}
@@ -50,7 +50,6 @@ __all__ = [
     "SessionInfo",
     "Source",
     "session_key",
-    "saved_id",
     "text_digest",
 ]
 
@@ -147,13 +146,6 @@ class Source(Protocol):
 
 def session_key(app: str, native_id: str) -> str:
     return f"{app}:{native_id}"
-
-
-def saved_id(key: str) -> str:
-    """The id of the imported conversation in the harness store (``harness.store`` ids are ``[A-Za-z0-9_-]{1,64}``):
-    the same key always gives the same id, so a second import of a conversation finds the first."""
-    app = re.sub(r"[^a-z]", "", key.partition(":")[0].lower())[:12] or "app"
-    return f"im-{app}-{hashlib.sha1(key.encode('utf-8')).hexdigest()[:28]}"
 
 
 def text_digest(text: str) -> str:

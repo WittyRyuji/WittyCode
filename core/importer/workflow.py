@@ -6,14 +6,14 @@
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""What the memory page's import wizard asks of the other coding agents (``core/importers``).
+"""Preview read-only sources and coordinate confirmed writes through destination ports.
 
 The page only ever sees a preview: the notes an app's memory files would become (split by heading, de-clashed against the
 memory and against each other) and its conversations. Nothing is written until the user ticks and confirms; then the
 files are read again, so the page sends keys and never the text itself, and what lands in the memory is what the files
-say now. Conversations land in the ChatGPT Plan engine's store (``harness.store``) and appear in the sidebar as its own.
+say now. Conversations land in the configured Session destination and appear in the sidebar as its own.
 
-Everything here is synchronous and called from a worker thread by ``AppCore``; a source is not for two threads at once,
+Everything here is synchronous and called from a worker thread by the desktop import panel; a source is not for two threads at once,
 so every call makes its own (``make_sources``).
 """
 
@@ -24,31 +24,25 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from desktop.core.harness.store import SessionStore
-from desktop.core.importers import (
+from core.importer.ports import ExistingNote, HistoryTarget, NoteTarget
+from core.importer import (
     APPS,
     ImportFailed,
     MemoryCandidate,
     SessionInfo,
     Source,
-    saved_id,
     sources,
     text_digest,
     tidy,
-    to_saved_session,
 )
-from core.memory.store import MemoryRejected, MemoryStore, agent
 
 log = logging.getLogger(__name__)
-
-ALL_NOTES = 100_000
-"""The import wizard compares the candidates with every note there is; the memory holds a few hundred."""
 
 
 def _keys(value: Any) -> list[str]:
     if not isinstance(value, list):
         return []
-    return [str(item) for item in value if isinstance(item, str) and item]
+    return list(dict.fromkeys(item for item in value if isinstance(item, str) and item))
 
 
 def _ms(seconds: float) -> int:
@@ -63,28 +57,17 @@ def _apps(value: Any) -> tuple[str, ...]:
     return chosen or APPS
 
 
-class ImportBridge:
+class ImportWorkflow:
     def __init__(
         self,
-        store: MemoryStore,
-        sessions: SessionStore | None,
+        notes: NoteTarget,
+        histories: HistoryTarget | None,
         *,
-        rejection_text: Callable[[MemoryRejected], str] = str,
         make_sources: Callable[[], Sequence[Source]] = sources,
-        row: Callable[[str], str] = lambda native: native,
-        defaults: Callable[[], Mapping[str, str]] = lambda: {
-            "model": "",
-            "reasoning": "",
-            "autonomy": "",
-        },
     ) -> None:
-        self.store = store
-        self.sessions = sessions
-        """The ChatGPT Plan engine's saved conversations; ``None``: this build has no such engine to keep them in."""
-        self.rejection_text = rejection_text
+        self.notes = notes
+        self.histories = histories
         self.make_sources = make_sources
-        self.row = row
-        self.defaults = defaults
 
     # ------------------------------------------------------------------ the preview
 
@@ -107,9 +90,6 @@ class ImportBridge:
         except Exception:
             log.warning("could not look for %s", source.app, exc_info=True)
             return False
-
-    def _existing(self) -> list[Any]:
-        return self.store.entries(status="active", limit=ALL_NOTES)
 
     def scan(self, params: Mapping[str, Any]) -> dict[str, Any]:
         out = []
@@ -139,7 +119,7 @@ class ImportBridge:
         return found
 
     def _planned(
-        self, candidates: Sequence[MemoryCandidate], existing: Sequence[Any]
+        self, candidates: Sequence[MemoryCandidate], existing: Sequence[ExistingNote]
     ) -> tuple[dict[str, MemoryCandidate], set[str]]:
         """The candidates as the memory will take them: the names ``tidy`` gives (one text once, no title the memory would
         refuse), and the digests of those it already holds."""
@@ -155,7 +135,7 @@ class ImportBridge:
 
     def memories(self, params: Mapping[str, Any]) -> dict[str, Any]:
         candidates = self._candidates(_apps(params.get("apps")))
-        planned, have = self._planned(candidates, self._existing())
+        planned, have = self._planned(candidates, self.notes.existing())
         items: list[dict[str, Any]] = []
         seen: set[str] = set()
         for candidate in candidates:
@@ -209,8 +189,7 @@ class ImportBridge:
             "started": _ms(info.started),
             "updated": _ms(info.updated),
             "messages": info.messages,
-            "imported": self.sessions is not None
-            and self.sessions.load(saved_id(info.key)) is not None,
+            "imported": self.histories is not None and self.histories.contains(info.key),
         }
 
     # ------------------------------------------------------------------ the import itself
@@ -231,7 +210,7 @@ class ImportBridge:
     def _import_memories(
         self, wanted: Sequence[str], notes: list[dict[str, Any]], skipped: list[dict[str, str]]
     ) -> None:
-        existing = self._existing()
+        existing = self.notes.existing()
         found: dict[str, MemoryCandidate] = {}
         for source in self.make_sources():
             if not self._available(source):
@@ -260,19 +239,9 @@ class ImportBridge:
                 )
                 continue
             try:
-                entry = self.store.create(
-                    title=kept.title,
-                    text=kept.text,
-                    scope=kept.scope,
-                    project=kept.project,
-                    kind=kept.kind,
-                    tags=kept.tags,
-                    by=agent(kept.app),
-                )
-            except MemoryRejected as rejected:
-                skipped.append(
-                    {"key": key, "title": candidate.title, "reason": self.rejection_text(rejected)}
-                )
+                entry = self.notes.add(kept)
+            except ImportFailed as rejected:
+                skipped.append({"key": key, "title": candidate.title, "reason": rejected.message})
                 continue
             except OSError:
                 log.warning("could not write an imported note", exc_info=True)
@@ -294,7 +263,7 @@ class ImportBridge:
         skipped: list[dict[str, str]],
         projects: list[str],
     ) -> None:
-        if self.sessions is None:
+        if self.histories is None:
             for key in wanted:
                 skipped.append(
                     {
@@ -310,9 +279,6 @@ class ImportBridge:
                 continue
             for info in self._read(lambda s: s.sessions(), source):
                 found.setdefault(info.key, (source, info))
-        settings = {
-            key: str(self.defaults().get(key) or "") for key in ("model", "reasoning", "autonomy")
-        }
         for key in wanted:
             pair = found.get(key)
             if pair is None:
@@ -331,13 +297,15 @@ class ImportBridge:
                 )
                 continue
             try:
-                messages = source.read(info)
+                # No need to reopen external message bodies for a conversation already imported.
+                conversation = (
+                    None
+                    if self.histories.contains(key)
+                    else self.histories.add(info, source.read(info))
+                )
             except ImportFailed as failed:
                 skipped.append({"key": key, "title": info.title, "reason": failed.message})
                 continue
-            conversation = to_saved_session(info, messages, **settings)
-            try:
-                self.sessions.save(conversation)
             except (OSError, ValueError):
                 log.warning("could not save an imported conversation", exc_info=True)
                 skipped.append(
@@ -348,27 +316,32 @@ class ImportBridge:
                     }
                 )
                 continue
+            if conversation is None:
+                skipped.append(
+                    {
+                        "key": key,
+                        "title": info.title,
+                        "reason": "已经导入过这个会话，保留现有记录。",
+                    }
+                )
+                continue
             saved.append(
                 {
                     "key": key,
                     "id": conversation.id,
                     "title": conversation.title,
-                    "row": self.row(conversation.id),
                 }
             )
-            if conversation.project not in projects:
-                projects.append(conversation.project)
+            if info.project not in projects:
+                projects.append(info.project)
 
     def undo(self, params: Mapping[str, Any]) -> dict[str, Any]:
         """Forget the notes an import made (they stay in the journal, so 显示已忘记 can bring them back)."""
         forgotten = 0
         for note_id in _keys(params.get("ids")):
             try:
-                self.store.forget(note_id, by="user")
-            except MemoryRejected:
-                continue
+                forgotten += self.notes.undo(note_id)
             except OSError:
                 log.warning("could not forget an imported note", exc_info=True)
                 continue
-            forgotten += 1
         return {"forgotten": forgotten}

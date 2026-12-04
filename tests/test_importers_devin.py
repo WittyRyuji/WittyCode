@@ -16,8 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.importers import ImportFailed, sources
-from desktop.core.importers.devin import LOCKED, DevinSource
+from core.importer import ImportFailed, sources
+from core.importer.devin import LOCKED, DevinSource
 from tests.importer_support import DevinDb, chain, devin_call, devin_chat, write
 
 
@@ -251,7 +251,7 @@ def test_a_locked_database_gives_no_sessions_and_says_why(places):
 
 
 def _info(native: str, devin: Path):
-    from desktop.core.importers.base import SessionInfo
+    from core.importer.base import SessionInfo
 
     return SessionInfo(
         f"devin:{native}", "devin", native, "t", "", 0, 0, 0, 0, str(devin / "cli" / "sessions.db")

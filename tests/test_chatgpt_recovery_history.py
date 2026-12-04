@@ -14,7 +14,8 @@ from __future__ import annotations
 from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.session.history import build_turns
 from desktop.core.harness.command_call import INTERRUPTED
-from desktop.core.harness.store import LOST, SavedSession, SavedTurn
+from desktop.core.harness.store import LOST
+from core.session.record import SavedSession, SavedTurn
 from core.session.turn import ToolStatus, TurnStatus
 from core.session.transcript import Transcript
 

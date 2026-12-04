@@ -22,11 +22,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from desktop.core.provider.openai.errors import ChatGPTError
-from desktop.core.provider.openai.responses import call_output, user_message
+from desktop.core.provider.openai.responses import call_output
+from core.prompt.items import user_message
 from desktop.core.harness import compact
 from desktop.core.harness.permissions import decide, git_runs_own_programs
 from desktop.core.harness.shell import SHELL
-from desktop.core.harness.store import SavedTurn
+from core.session.record import SavedTurn
 from desktop.core.harness.tools import ToolContext, ToolRegistry
 from tests.chatgpt_support import finish_turn, until
 from tests.fake_responses import FakeResponses, call, calls, say, usage

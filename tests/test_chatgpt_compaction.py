@@ -16,12 +16,12 @@ from typing import Any
 
 from desktop.core.session import turn_flow
 from desktop.core.session.observe import TurnObserver
-from desktop.core.provider.openai.responses import user_message
+from core.prompt.items import user_message
 from desktop.core.context import format_tokens
 from desktop.core.harness import compact
 from desktop.core.harness.command_call import INTERRUPTED
 from desktop.core.harness.prompt import build_instructions
-from desktop.core.harness.store import SavedTurn
+from core.session.record import SavedTurn
 from desktop.core.harness.toolset import HarnessTools
 from core.session.state import SessionState
 from core.session.turn import TurnStatus

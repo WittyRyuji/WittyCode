@@ -39,13 +39,13 @@ from desktop.core.provider.openai.responses import (
     call_output,
     history_item,
     read_events,
-    user_message,
 )
+from core.prompt.items import user_message
 from desktop.core.harness import compact
 from desktop.core.harness.command_call import Outcome
 from desktop.core.harness.runtime import AgentLoop
 from desktop.core.harness.prompt import build_instructions
-from desktop.core.harness.store import SavedSession, SavedTurn
+from core.session.record import SavedSession, SavedTurn
 from core.session.turn import TurnStatus
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import calls, say, usage

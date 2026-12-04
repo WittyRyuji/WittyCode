@@ -58,8 +58,8 @@ from desktop.core.provider.inference import (
     call_output,
     declare_tools,
     history_item,
-    user_message,
 )
+from core.prompt.items import user_message
 
 from desktop.core.harness.command_call import (
     INTERRUPTED,

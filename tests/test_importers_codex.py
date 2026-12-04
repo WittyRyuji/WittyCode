@@ -15,9 +15,9 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.importers import ImportFailed, sources
-from desktop.core.importers import codex as codex_module
-from desktop.core.importers.codex import CodexSource
+from core.importer import ImportFailed, sources
+from core.importer import codex as codex_module
+from core.importer.codex import CodexSource
 from tests.importer_support import (
     BEARER,
     Rollout,

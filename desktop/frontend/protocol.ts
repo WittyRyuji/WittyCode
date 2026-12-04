@@ -532,7 +532,7 @@ export interface Calls {
   /** make notes and conversations of the ticked ones (by key: the words come from the files again, not from the page) */
   "import.commit": { params: { memories: string[]; sessions: string[] }; result: ImportResult & MemoryState };
   /** take an import back: the notes it made are forgotten (they can be restored) */
-  "import.undo": { params: { ids: string[] }; result: MemoryState };
+  "import.undo": { params: { ids: string[] }; result: { forgotten: number } & MemoryState };
   /** the notes the application wrote by itself since the last review (they are in the memory already), the least sure first */
   "memory.review": { params: None; result: MemoryReview };
   /** the user's word on a review: `keep` and `drop` are note ids (dropping forgets a note, which can be restored); `edits`

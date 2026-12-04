@@ -27,8 +27,8 @@ from desktop.core.provider.openai.responses import (
     TextDelta,
     TextDone,
     call_output,
-    user_message,
 )
+from core.prompt.items import user_message
 from desktop.core.provider.openai.responses import build_request as _build_request
 from desktop.core.llm import bedrock
 from desktop.core.llm.anthropic import read_anthropic

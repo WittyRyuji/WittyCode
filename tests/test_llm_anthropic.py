@@ -22,8 +22,8 @@ from desktop.core.provider.openai.responses import (
     TextDone,
     build_request,
     call_output,
-    user_message,
 )
+from core.prompt.items import user_message
 from desktop.core.llm.anthropic import (
     anthropic_body,
     anthropic_messages,

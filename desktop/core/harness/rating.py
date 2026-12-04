@@ -28,8 +28,8 @@ from desktop.core.provider.inference import (
     TextDone,
     Usage,
     build_request,
-    user_message,
 )
+from core.prompt.items import user_message
 from core.session.turn import TextBlockView, Turn, TurnStatus
 
 _LOG = logging.getLogger(__name__)

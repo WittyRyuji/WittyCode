@@ -28,12 +28,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import PureWindowsPath
 
-from desktop.core.importers.base import (
+from core.importer.base import (
     KINDS,
-    MAX_TAG,
-    MAX_TAGS,
-    MAX_TEXT,
-    MAX_TITLE,
     MemoryCandidate,
     Report,
     norm_key,
@@ -42,7 +38,14 @@ from desktop.core.importers.base import (
 )
 
 # (the memory's own rule for "the same title", so that what is offered is what it will take)
-from core.memory.store import _normal_title, _same_subject
+from core.memory.note_policy import (
+    MAX_TAG,
+    MAX_TAGS,
+    MAX_TEXT,
+    MAX_TITLE,
+    normalize_title,
+    same_subject,
+)
 
 MERGE_LIMIT = 1200
 """Characters up to which a section with its subsections, or a run of small neighbours, is one note."""
@@ -455,7 +458,7 @@ def tidy(
     taken: dict[tuple[str, str], list[str]] = {}
     for scope, project, title in existing:
         taken.setdefault((scope, norm_key(project) if project else ""), []).append(
-            _normal_title(title)
+            normalize_title(title)
         )
     seen: set[str] = set()
     out: list[MemoryCandidate] = []
@@ -471,7 +474,11 @@ def tidy(
             places = candidate.origin.split(" › ")
             above = (
                 next(
-                    (p for p in reversed(places[1:-1]) if _normal_title(p) != _normal_title(title)),
+                    (
+                        p
+                        for p in reversed(places[1:-1])
+                        if normalize_title(p) != normalize_title(title)
+                    ),
                     "",
                 )
                 or PureWindowsPath(places[0]).stem
@@ -481,14 +488,14 @@ def tidy(
             while _clashes(title, names):
                 title = _fit_title(f"{above} › {candidate.title}", f" ({number})")
                 number += 1
-        names.append(_normal_title(title))
+        names.append(normalize_title(title))
         out.append(candidate if title == candidate.title else replace(candidate, title=title))
     return out
 
 
 def _clashes(title: str, names: Sequence[str]) -> bool:
-    normal = _normal_title(title)
-    return any(_same_subject(normal, other) for other in names)
+    normal = normalize_title(title)
+    return any(same_subject(normal, other) for other in names)
 
 
 def split_markdown(

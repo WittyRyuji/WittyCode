@@ -15,9 +15,9 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.importers import ImportFailed
-from desktop.core.importers import factory as factory_module
-from desktop.core.importers.factory import FactorySource
+from core.importer import ImportFailed
+from core.importer import factory as factory_module
+from core.importer.factory import FactorySource
 from tests.importer_support import FAKE_KEY, DroidSession, text_block, tool_use, write
 
 

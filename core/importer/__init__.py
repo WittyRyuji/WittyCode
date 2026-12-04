@@ -13,8 +13,8 @@
 - ``memories()``: its memory and instruction files split into candidate notes (``split.split_markdown``) for the shared
   memory, which the user picks from;
 - ``sessions()``: its conversations, newest first, cheap to list; ``read(info)``: one conversation's messages (the user's,
-  the assistant's, and a line per tool call; no tool output, no thinking, no pictures), which ``to_saved_session`` turns
-  into a ChatGPT Plan conversation.
+  the assistant's, and a line per tool call; no tool output, no thinking, no pictures), which the caller may
+  submit to a Session destination.
 
 Nothing raises on a line or file in a shape it does not know; what was left out is counted in ``source.report`` (reset by
 each call: a source is not for two threads at once). ``read`` raises ``ImportFailed`` when a conversation cannot be read at
@@ -27,7 +27,7 @@ import os
 from collections.abc import Mapping
 from pathlib import Path
 
-from desktop.core.importers.base import (
+from core.importer.base import (
     APPS,
     LABELS,
     ImportFailed,
@@ -36,16 +36,14 @@ from desktop.core.importers.base import (
     Report,
     SessionInfo,
     Source,
-    saved_id,
     session_key,
     text_digest,
 )
-from desktop.core.importers.claude import ClaudeSource
-from desktop.core.importers.codex import CodexSource
-from desktop.core.importers.convert import to_saved_session
-from desktop.core.importers.devin import DevinSource
-from desktop.core.importers.factory import FactorySource
-from desktop.core.importers.split import split_markdown, tidy
+from core.importer.claude import ClaudeSource
+from core.importer.codex import CodexSource
+from core.importer.devin import DevinSource
+from core.importer.factory import FactorySource
+from core.importer.split import split_markdown, tidy
 
 __all__ = [
     "APPS",
@@ -60,13 +58,11 @@ __all__ = [
     "Report",
     "SessionInfo",
     "Source",
-    "saved_id",
     "session_key",
     "sources",
     "split_markdown",
     "text_digest",
     "tidy",
-    "to_saved_session",
 ]
 
 

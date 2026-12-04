@@ -36,8 +36,8 @@ from desktop.core.provider.openai.responses import (
     TextDelta,
     TextDone,
     build_request,
-    user_message,
 )
+from core.prompt.items import user_message
 from desktop.core.fusion.allocation import SEAT_ROLE
 from desktop.core.fusion.debate import STATUS_CONCLUDED, DebateError, DebateResult, run_debate
 from desktop.core.fusion.registry import FusionError

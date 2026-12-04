@@ -19,7 +19,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from desktop.core.importers import ImportFailed, sources, to_saved_session  # noqa: E402
+from core.importer import ImportFailed, sources
+from core.session.import_target import to_saved_session
 from desktop.core.harness.store import pair_calls  # noqa: E402
 
 

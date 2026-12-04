@@ -34,8 +34,8 @@ from desktop.core.provider.openai.responses import (  # noqa: E402
     TextDone,
     build_request,
     call_output,
-    user_message,
 )
+from core.prompt.items import user_message
 from desktop.setting.profile import AppSettings  # noqa: E402
 
 OUT = ROOT / "sandbox" / "chatgpt_probe"

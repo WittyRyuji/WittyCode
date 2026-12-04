@@ -120,7 +120,7 @@ def with_tool_picture_messages(
     items: Sequence[Mapping[str, Any]], supports_images: bool
 ) -> Iterator[Mapping[str, Any]]:
     """At the wire only: place tool pictures after all the contiguous outputs of their batch."""
-    from desktop.core.provider.inference import user_message
+    from core.prompt.items import user_message
 
     labels: list[str] = []
     urls: list[str] = []

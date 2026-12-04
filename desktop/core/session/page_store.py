@@ -18,13 +18,11 @@ from desktop.core.cache import _write_atomic
 from desktop.core.harness.store import (
     INDEX,
     SESSIONS,
-    SavedRow,
-    SavedSession,
-    SavedTurn,
     SessionStore,
     _session_json,
     _turn_from,
 )
+from core.session.record import SavedRow, SavedSession, SavedTurn
 from desktop.core.session import history as saved_history
 from core.session.transcript import Transcript
 from desktop.core.viewmodel import turn_json

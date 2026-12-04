@@ -886,9 +886,9 @@ def test_an_imported_title_survives_the_first_turn(tmp_path):
             engine = make_engine(tmp_path, fake)
             folder = project(tmp_path)
             started = 1_790_000_000.0
-            from desktop.core.provider.openai.responses import user_message
-            from desktop.core.harness.store import SavedSession, SavedTurn
-            from desktop.core.importers.convert import assistant_item
+            from core.prompt.items import user_message
+            from core.session.record import SavedSession, SavedTurn
+            from core.prompt.items import assistant_item
 
             saved = SavedSession(
                 id="abcdefabcdefabcdefabcdefabcdefab",

@@ -14,16 +14,17 @@ from pathlib import Path
 from typing import Any
 
 from desktop.core.harness.store import SessionStore
-from desktop.core.import_bridge import ImportBridge
-from desktop.core.importers import (
+from core.importer.workflow import ImportWorkflow
+from core.importer import (
     MemoryCandidate,
     Message,
     Report,
     SessionInfo,
-    saved_id,
     session_key,
     text_digest,
 )
+from core.session.import_target import ImportedHistory, saved_id
+from core.memory.import_target import ImportedNotes
 from core.memory.store import MemoryStore
 
 
@@ -102,16 +103,13 @@ def conversation(
     )
 
 
-def bridge(
-    tmp_path: Path, source: FakeSource, **options: Any
-) -> tuple[ImportBridge, MemoryStore, SessionStore]:
+def bridge(tmp_path: Path, source: FakeSource) -> tuple[ImportWorkflow, MemoryStore, SessionStore]:
     store = MemoryStore(tmp_path / "memory")
     conversations = SessionStore(tmp_path / "chatgpt")
-    options.setdefault(
-        "defaults", lambda: {"model": "chatgpt:gpt-6.1-sol", "reasoning": "", "autonomy": "code"}
+    histories = ImportedHistory(
+        conversations, lambda: {"model": "chatgpt:gpt-6.1-sol", "reasoning": "", "autonomy": "code"}
     )
-    options.setdefault("row", lambda native: "cg:" + native)
-    made = ImportBridge(store, conversations, make_sources=lambda: [source], **options)
+    made = ImportWorkflow(ImportedNotes(store), histories, make_sources=lambda: [source])
     return made, store, conversations
 
 
@@ -126,8 +124,10 @@ def test_scan_says_what_each_app_has_and_why_it_cannot_be_read(tmp_path):
     )
     locked = FakeSource("devin", available=True, problem="Devin 的会话库正被另一个程序占用。")
     missing = FakeSource("codex", available=False)
-    made = ImportBridge(
-        MemoryStore(tmp_path / "memory"), None, make_sources=lambda: [source, locked, missing]
+    made = ImportWorkflow(
+        ImportedNotes(MemoryStore(tmp_path / "memory")),
+        None,
+        make_sources=lambda: [source, locked, missing],
     )
 
     sources = {item["app"]: item for item in made.scan({})["sources"]}
@@ -151,8 +151,10 @@ def test_a_source_that_fails_on_one_app_does_not_take_the_others_with_it(tmp_pat
             raise OSError("gone")
 
     good = FakeSource("claude", memories=[candidate("a", "命令", "用 make 构建。")])
-    made = ImportBridge(
-        MemoryStore(tmp_path / "memory"), None, make_sources=lambda: [Broken("codex"), good]
+    made = ImportWorkflow(
+        ImportedNotes(MemoryStore(tmp_path / "memory")),
+        None,
+        make_sources=lambda: [Broken("codex"), good],
     )
     assert [item["key"] for item in made.memories({})["items"]] == ["a"]
 
@@ -224,8 +226,8 @@ def test_the_preview_only_reads_the_apps_that_were_ticked(tmp_path):
     codex = FakeSource(
         "codex", memories=[candidate("b", "发布", "发布用 make ship。", app="codex")]
     )
-    made = ImportBridge(
-        MemoryStore(tmp_path / "memory"), None, make_sources=lambda: [claude, codex]
+    made = ImportWorkflow(
+        ImportedNotes(MemoryStore(tmp_path / "memory")), None, make_sources=lambda: [claude, codex]
     )
     assert [item["key"] for item in made.memories({"apps": ["codex"]})["items"]] == ["b"]
 
@@ -293,7 +295,6 @@ def test_a_confirmed_conversation_is_saved_as_a_chatgpt_plan_one(tmp_path):
             "key": "claude:n1",
             "id": saved_id("claude:n1"),
             "title": "修缓存",
-            "row": "cg:" + saved_id("claude:n1"),
         }
     ]
     assert result["projects"] == [str(project)]
@@ -328,7 +329,9 @@ def test_a_conversation_with_no_project_is_skipped_rather_than_saved_out_of_sigh
 def test_without_a_chatgpt_plan_engine_conversations_are_skipped_with_a_sentence(tmp_path):
     info = conversation("claude:n1", tmp_path)
     source = FakeSource("claude", sessions=[info], messages={info.key: [Message("user", "你好")]})
-    made = ImportBridge(MemoryStore(tmp_path / "memory"), None, make_sources=lambda: [source])
+    made = ImportWorkflow(
+        ImportedNotes(MemoryStore(tmp_path / "memory")), None, make_sources=lambda: [source]
+    )
     result = made.commit({"sessions": ["claude:n1"]})
     assert result["sessions"] == [] and "没有 ChatGPT Plan 引擎" in result["skipped"][0]["reason"]
 

@@ -127,7 +127,8 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
     try {
       const r = await bridge.importer.undo(done.notes.map((n) => n.id));
       useStore.getState().setMemoryState(r);
-      say(`已撤销这次导入的 ${done.notes.length} 条笔记（在「显示已忘记」里可以恢复）。`);
+      const kept = done.notes.length - r.forgotten;
+      say(`已撤销这次导入的 ${r.forgotten} 条笔记${kept ? `，另有 ${kept} 条未撤销` : ""}（在「显示已忘记」里可以恢复已撤销的笔记）。`);
       setDone({ ...done, notes: [] });
       setMemories((await bridge.importer.memories(apps)).items);
     } catch (error) {

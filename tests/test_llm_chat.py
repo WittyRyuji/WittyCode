@@ -24,8 +24,8 @@ from desktop.core.provider.openai.responses import (
     TextDone,
     build_request,
     call_output,
-    user_message,
 )
+from core.prompt.items import user_message
 from desktop.core.llm.chat import ThinkSplitter, chat_body, chat_messages, read_chat
 from desktop.core.llm.wire import CHAT, Route
 from tests.llm_support import collect, kinds, lines_of

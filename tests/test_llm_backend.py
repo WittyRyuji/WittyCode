@@ -25,8 +25,8 @@ from desktop.core.provider.openai.responses import (
     ItemDone,
     TextDone,
     build_request,
-    user_message,
 )
+from core.prompt.items import user_message
 from desktop.core.llm.backend import ApiBackend, api_failure, is_api_model, route_of
 from desktop.core.llm.wire import ANTHROPIC, CHAT, RESPONSES
 from desktop.core.providers import ApiModelSpec, ProviderError, ProviderStore, _Key

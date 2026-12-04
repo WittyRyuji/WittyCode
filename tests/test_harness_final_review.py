@@ -23,7 +23,7 @@ import pytest
 from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.provider.openai.errors import ChatGPTError
 from desktop.core.provider.openai.http import HttpClient, _StreamHTTPSHandler
-from desktop.core.provider.openai.responses import user_message
+from core.prompt.items import user_message
 from desktop.core.harness.diagnostics import fingerprint
 from desktop.core.harness.mcp import McpClient, McpError
 from desktop.core.harness.toolset import mcp_name

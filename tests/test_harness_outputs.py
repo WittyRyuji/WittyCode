@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.provider.openai.responses import user_message
+from core.prompt.items import user_message
 from desktop.core.harness import compact
 from core.session import output_store as outputs
 from core.session.output_store import OutputStore
@@ -437,7 +437,8 @@ def test_cancel_during_retention_keeps_the_completed_reference(tmp_path, monkeyp
 @pytest.mark.parametrize("legacy_preview", [False, True])
 def test_output_preview_is_stable_across_repeated_save_and_load(tmp_path, legacy_preview):
     from desktop.core.harness.command_call import clip_output
-    from desktop.core.harness.store import SessionStore, SavedSession
+    from desktop.core.harness.store import SessionStore
+    from core.session.record import SavedSession
 
     store = SessionStore(tmp_path)
     session = SavedSession(id="a" * 32, project="demo")
@@ -468,7 +469,8 @@ def test_output_preview_is_stable_across_repeated_save_and_load(tmp_path, legacy
 
 
 def test_deleting_a_session_removes_only_its_retained_outputs(tmp_path):
-    from desktop.core.harness.store import SessionStore, SavedSession
+    from desktop.core.harness.store import SessionStore
+    from core.session.record import SavedSession
 
     store = SessionStore(tmp_path)
     session = SavedSession(id="a" * 32, project=str(tmp_path))

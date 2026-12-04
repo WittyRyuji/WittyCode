@@ -32,13 +32,13 @@ import logging
 import os
 import re
 import tempfile
-import time
 from collections.abc import Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from pathlib import Path
 from threading import RLock
 from typing import Any
 
+from core.session.record import SavedRow, SavedSession, SavedTurn
 from core.tool.diffs import DiffLine, FileDiff
 from desktop.core.harness.compact import mend_boundary
 from desktop.core.harness.history import bounded_tool_images, prune_tool_images
@@ -61,90 +61,6 @@ LOST = (
 """The output of a call whose result never reached the disk."""
 CUT_OFF = "WittyCode 在这一轮进行中被关闭或崩溃了，这一轮没有做完；可以回复「继续」。"
 CUT_OFF_UNKNOWN = "WittyCode 在这一轮进行中被关闭或崩溃了，这一轮没有做完：当时没有结果的 {count} 个工具调用可能执行过，也可能没有，不会自动重做；可以回复「继续」。"
-
-
-@dataclass(slots=True)
-class SavedTurn:
-    start: int
-    """Index in ``items`` of the turn's first item (its user message)."""
-    at: float
-    finished: float | None = None
-    status: str = "done"
-    """``running`` (saved before the turn ended: in a file only when the application did not live to end it) | ``done`` |
-    ``limit`` (stopped at the loop's step limit) | ``incomplete`` (the answer was cut short) | ``interrupted`` |
-    ``failed``. Any other value reads as ``done``."""
-    error: str = ""
-    model: str = ""
-    note: str = ""
-    """What the page said about how the turn ended (``limit``, ``incomplete``, a turn ``recover`` found cut off)."""
-    opening: str = ""
-    dispatches: list[str] = field(default_factory=list)
-    """Fusion display only: opening line and the labels of experts actually sent work this turn."""
-    fusion_plan: str = ""
-    fusion_outcome: str = ""
-    fusion_recovery: bool = False
-    fusion_resumed: bool = False
-    fusion_task: str = ""
-    fusion_kind: str = ""
-    fusion_resume_source: str = ""
-
-
-@dataclass(slots=True)
-class SavedSession:
-    id: str
-    project: str
-    title: str = ""
-    model: str = ""
-    reasoning: str = ""
-    autonomy: str = ""
-    mode: str = ""
-    """``spec`` (Plan) or empty (Auto): the mode the conversation was last in."""
-    created_at: float = field(default_factory=time.time)
-    modified_at: float = field(default_factory=time.time)
-    items: list[dict[str, Any]] = field(default_factory=list)
-    turns: list[SavedTurn] = field(default_factory=list)
-    tools: dict[str, dict[str, Any]] = field(default_factory=dict)
-    """Per ``call_id``: ``{"status": "done" | "error" | "cancelled", "diffs": [...]}``."""
-    usage: dict[str, Any] = field(default_factory=dict)
-    """Tokens of the whole conversation: ``input``, ``output``, optional ``cacheWrite``, ``cacheRead``."""
-    prompt: dict[str, Any] = field(default_factory=dict)
-    """The original instructions and their latest rendered state; updates are appended to ``items``."""
-    goal: dict[str, Any] = field(default_factory=dict)
-    """An unfinished goal checkpoint; reopening never auto-executes it (explicit /goal resume)."""
-    plan: dict[str, Any] = field(default_factory=dict)
-    """A submitted plan and its approval state; reopening never executes it automatically."""
-    fusion: dict[str, Any] = field(default_factory=dict)
-    """The session's fixed Fusion policy, expert ownership, and execution checkpoints."""
-    requests: list[dict[str, Any]] = field(default_factory=list)
-    """The most recent content-free request diagnostics (``harness.diagnostics``)."""
-    context_used: int = 0
-    recalled: list[str] = field(default_factory=list)
-    usage_models: dict[str, dict[str, Any]] = field(default_factory=dict)
-    """Known cumulative usage per configured model; absent in older files (do not infer it from the latest model)."""
-    origin: dict[str, Any] = field(default_factory=dict)
-    """Where a conversation imported from another app came from: ``{"app", "native", "at"}`` (``core/importers``); empty
-    for one made here. Written to the file only when set, so files without it read as before."""
-    compaction: dict[str, Any] = field(default_factory=dict)
-    """The summary the model reads in place of the start of ``items`` (``harness.compact``): ``{"upto", "summary", "at",
-    "before", "after", "model", "mechanical"}``, ``upto`` being the index in ``items`` where the unsummarised part begins.
-    Empty: the model reads all of ``items``. ``items`` itself is never shortened, the page is rebuilt from all of it."""
-
-    @property
-    def messages(self) -> int:
-        return len(self.turns)
-
-
-@dataclass(frozen=True, slots=True)
-class SavedRow:
-    id: str
-    project: str
-    title: str
-    modified_at: float
-    messages: int
-    model: str = ""
-    """The model the conversation was last on (empty in an index written before it was kept)."""
-    created_at: float = 0.0
-    fusion: bool = False
 
 
 def diff_to_json(diff: FileDiff) -> dict[str, Any]:
@@ -650,6 +566,24 @@ class SessionStore:
             _unlock(handle)
         finally:
             handle.close()
+
+    def contains(self, session_id: str) -> bool:
+        """Preview existence without parsing or recovering a transcript."""
+        return self._path(session_id).is_file()
+
+    def save_import(self, session: SavedSession) -> bool:
+        """Never replace a local continuation, including one that is open in another process."""
+        if self.contains(session.id):
+            return False
+        handle = self.claim(session.id)
+        try:
+            with self._index_lock:
+                if self.contains(session.id):
+                    return False
+                self.save(session)
+                return True
+        finally:
+            self.release(handle)
 
     def save(self, session: SavedSession) -> None:
         with self._index_lock:

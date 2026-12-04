@@ -19,12 +19,13 @@ import pytest
 
 from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.provider.openai.errors import ChatGPTError
-from desktop.core.provider.openai.responses import user_message
+from core.prompt.items import user_message
 from desktop.core.harness import compact, goal as goals
 from desktop.core.harness.command_call import ALLOW, ASK, DENY, Call
 from desktop.core.harness.mcp import McpResult, McpTool
 from desktop.core.harness.prompt import PLAN_RULES, build_instructions
-from desktop.core.harness.store import SavedSession, SavedTurn, SessionStore
+from core.session.record import SavedSession, SavedTurn
+from desktop.core.harness.store import SessionStore
 from core.tool.registry import ToolContext
 from desktop.core.harness.toolset import PLAN_REFUSAL, HarnessTools
 from core.session.state import SessionState

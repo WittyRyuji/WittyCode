@@ -15,7 +15,7 @@ import asyncio
 import pytest
 
 from desktop.core.provider.openai.errors import ChatGPTError
-from desktop.core.provider.openai.responses import user_message
+from core.prompt.items import user_message
 from desktop.core.harness.runtime import AgentLoop, Observer
 from desktop.core.llm.bedrock import read_converse
 from desktop.core.llm.chat import read_chat

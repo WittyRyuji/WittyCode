@@ -44,12 +44,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from core.memory.note_policy import normalize_title, same_subject
 from core.memory.store import (
     KINDS,
     MAX_TAG,
     SCOPES,
-    _normal_title,
-    _same_subject,
     same_project,
 )
 
@@ -446,8 +445,8 @@ class Learner:
                 and not same_project(raw["project"], project)
             ):
                 continue
-            title = _normal_title(raw["title"])
-            if any(_same_subject(title, other) for other in titles):
+            title = normalize_title(raw["title"])
+            if any(same_subject(title, other) for other in titles):
                 continue
             titles.append(title)
             out.append(

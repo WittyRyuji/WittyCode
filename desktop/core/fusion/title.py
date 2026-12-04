@@ -28,8 +28,8 @@ from desktop.core.provider.openai.responses import (
     TextDelta,
     TextDone,
     build_request,
-    user_message,
 )
+from core.prompt.items import user_message
 from desktop.core.fusion.backends import GUARDED
 from desktop.core.fusion.summary import seat_stream
 from desktop.core.fusion.registry import FusionError

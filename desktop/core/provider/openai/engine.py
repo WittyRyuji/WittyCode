@@ -56,7 +56,8 @@ from desktop.core.provider.openai.responses import (
     for_responses,
     read_events,
 )
-from desktop.core.harness.store import SavedRow, SessionStore
+from core.session.record import SavedRow
+from desktop.core.harness.store import SessionStore
 from core.prompt.handoff import Handoff
 from core.extension.hooks import Hooks
 from desktop.core.llm.backend import ApiBackend, is_api_model, model_of

@@ -116,7 +116,8 @@ def test_changed_scope_link_does_not_silently_reassign_a_module(tmp_path, monkey
 
 
 def test_malformed_fusion_archive_never_opens_as_an_ordinary_session(tmp_path):
-    from desktop.core.harness.store import SavedSession, SessionStore
+    from core.session.record import SavedSession
+    from desktop.core.harness.store import SessionStore
 
     policy = Policy(
         main="chatgpt:main", workers=("chatgpt:worker",), light="chatgpt:small", max_calls=3

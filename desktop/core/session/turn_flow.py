@@ -48,11 +48,11 @@ from desktop.core.harness.prompt import (
     context_refresh,
     context_update,
 )
-from desktop.core.harness.store import FIRST_PROMPT, SavedTurn, pair_in_place
+from desktop.core.harness.store import FIRST_PROMPT, pair_in_place
+from core.session.record import SavedTurn
 from core.extension.hooks import PromptContext, PromptEvent
-from core.session.state import SessionState, SteerOutcome
+from core.session.state import PLAN, SessionState, SteerOutcome
 from core.session.turn import Turn, TurnStatus
-from core.session.state import PLAN
 from desktop.core.session.observe import TurnObserver
 from desktop.core.provider.openai.input import user_item
 from typing import TYPE_CHECKING

@@ -13,7 +13,8 @@ import json
 
 import pytest
 
-from desktop.core.provider.openai.responses import call_output, for_responses, user_message
+from desktop.core.provider.openai.responses import call_output, for_responses
+from core.prompt.items import user_message
 from desktop.core.harness.history import NO_TOOL_IMAGES
 from desktop.core.llm.anthropic import anthropic_body
 from desktop.core.llm.bedrock import converse_body

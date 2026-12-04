@@ -19,7 +19,8 @@ from typing import Any
 import pytest
 
 from desktop.core.provider.openai.errors import ChatGPTError, friendly_failure
-from desktop.core.provider.openai.responses import Finished, TextDone, build_request, user_message
+from desktop.core.provider.openai.responses import Finished, TextDone, build_request
+from core.prompt.items import user_message
 from desktop.core.llm.backend import ApiBackend
 from desktop.core.providers import ProviderError, ProviderStore
 from tests.llm_support import FakeApi, event_frame, event_stream, http_error

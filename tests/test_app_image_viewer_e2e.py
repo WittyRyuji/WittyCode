@@ -58,22 +58,32 @@ async def natural_width(rig, selector, width=None):
 
 async def copy_picture(rig, clipboard, selector, expected, *, evidence=None):
     await natural_width(rig, selector)
-    await rig.center(selector)
-    await rig.js(
-        "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(null))))"
-    )
     point = None
 
     async def target():
         nonlocal point
-        point = await rig.js(f"""(() => {{
+        # A decoded inline image can still resize the transcript. Reposition on the current layout,
+        # not just once before polling; only use coordinates that still hit the image after paint.
+        point = await rig.js(f"""(async () => {{
             const image = document.querySelector({json.dumps(selector)});
+            image.scrollIntoView({{block: 'center', behavior: 'instant'}});
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
             const r = image.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
             return image === document.elementFromPoint(x, y) ? [x, y] : null;
         }})()""")
         return point is not None
 
-    await wait_for(target, 5, f"the requested copy target {selector} receives hits")
+    try:
+        await wait_for(target, 5, f"the requested copy target {selector} receives hits")
+    except AssertionError as error:
+        layout = await rig.js(f"""(() => {{
+            const r = document.querySelector({json.dumps(selector)}).getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            const scroller = document.querySelector('.scroller');
+            return {{image: r.toJSON(), hit: hit?.className, top: scroller?.scrollTop,
+                    viewport: scroller?.getBoundingClientRect().toJSON()}};
+        }})()""")
+        raise AssertionError(f"{error}; layout: {layout}") from error
     at = tuple(point)
     await rig.mouse("mouseMoved", at)
     await rig.mouse("mousePressed", at, button="right", buttons=2, clicks=1)

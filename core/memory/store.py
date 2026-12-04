@@ -32,7 +32,6 @@ that share parts of it.
 from __future__ import annotations
 
 import contextlib
-import difflib
 import hashlib
 import json
 import os
@@ -45,6 +44,14 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from core.memory.note_policy import (
+    MAX_TITLE,
+    MAX_TEXT,
+    MAX_TAG,
+    MAX_TAGS,
+    normalize_title,
+    same_subject,
+)
 from core.memory.safety import find_secret
 
 try:  # Windows; the other branch is for running the tests elsewhere
@@ -71,13 +78,8 @@ except ImportError:  # pragma: no cover
 SCOPES = ("global", "project")
 KINDS = ("preference", "convention", "pitfall", "fact")
 ACTIVE, FORGOTTEN = "active", "forgotten"
-MAX_TITLE = 80
-MAX_TEXT = 2000
-MAX_TAGS = 8
-MAX_TAG = 24
 MAX_ACTIVE = 500
 """Active notes per scope (the global ones, and each project's)."""
-SIMILAR_TITLE = 0.9
 LOCK_SECONDS = 15.0
 SNIPPET = 160
 INDEX_VERSION = "1"
@@ -266,17 +268,6 @@ def _clean_tags(tags: Sequence[str] | None) -> tuple[str, ...]:
         if tag and tag not in out:
             out.append(tag)
     return tuple(out[:MAX_TAGS])
-
-
-def _normal_title(title: str) -> str:
-    return re.sub(r"[\W_]+", "", title).lower()
-
-
-def _same_subject(a: str, b: str) -> bool:
-    """Whether two normalized titles are the same title, give or take a typo or a plural ("Step 1" and "Step 2" are not)."""
-    if re.findall(r"\d+", a) != re.findall(r"\d+", b):
-        return False
-    return a == b or difflib.SequenceMatcher(None, a, b).ratio() >= SIMILAR_TITLE
 
 
 def _terms(query: str) -> list[tuple[str, int]]:
@@ -709,12 +700,12 @@ class MemoryStore:
             "select id, title, text from entries where status = 'active' and scope = ? and (scope = 'global' or pkey = ?)",
             (scope, project_key(project) if project else ""),
         ).fetchall()
-        wanted = _normal_title(title)
+        wanted = normalize_title(title)
         for found, other_title, other_text in rows:
             if found == skip:
                 continue
-            if other_text.strip() == text.strip() or _same_subject(
-                wanted, _normal_title(other_title)
+            if other_text.strip() == text.strip() or same_subject(
+                wanted, normalize_title(other_title)
             ):
                 return self._load_row(found)
         return None
@@ -825,7 +816,7 @@ class MemoryStore:
                     raise MemoryRejected(
                         "limit", f"The {after.scope} memory is full ({MAX_ACTIVE} notes)."
                     )
-                if after.active and _normal_title(after.title) != _normal_title(before.title):
+                if after.active and normalize_title(after.title) != normalize_title(before.title):
                     similar = self._find_similar(
                         db, after.title, after.text, after.scope, after.project, skip=after.id
                     )
@@ -847,9 +838,18 @@ class MemoryStore:
             finally:
                 db.close()
 
-    def forget(self, entry_id: str, *, by: Any, project: str | None = None) -> Entry:
+    def forget(
+        self,
+        entry_id: str,
+        *,
+        by: Any,
+        project: str | None = None,
+        expected_revision: int | None = None,
+    ) -> Entry:
         with self._locked():
             before = self.read(entry_id, project=project)
+            if expected_revision is not None and before.rev != expected_revision:
+                raise MemoryRejected("changed", "This note has changed since it was imported.")
             if not before.active:
                 return before
             return self._set_status(before, FORGOTTEN, by, "forget")

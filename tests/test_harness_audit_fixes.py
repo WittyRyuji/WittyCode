@@ -25,8 +25,8 @@ from desktop.core.provider.openai.responses import (
     ItemDone,
     Started,
     TextDelta,
-    user_message,
 )
+from core.prompt.items import user_message
 from desktop.core.harness import compact
 from desktop.core.harness.command_call import Outcome
 from desktop.core.harness.runtime import AgentLoop, Observer

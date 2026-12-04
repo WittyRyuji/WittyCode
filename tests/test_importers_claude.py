@@ -15,9 +15,9 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.importers import ImportFailed, sources
-from desktop.core.importers import claude as claude_module
-from desktop.core.importers.claude import ClaudeSource, encode
+from core.importer import ImportFailed, sources
+from core.importer import claude as claude_module
+from core.importer.claude import ClaudeSource, encode
 from tests.importer_support import (
     FAKE_KEY,
     ClaudeTranscript,

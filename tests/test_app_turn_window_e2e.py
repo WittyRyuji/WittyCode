@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from desktop.core.provider.openai.input import user_item
-from desktop.core.harness.store import SavedTurn
+from core.session.record import SavedTurn
 from core.session.state import SessionState
 from tests.electron_support import open_rig, run
 from tests.ui_support import wait_for

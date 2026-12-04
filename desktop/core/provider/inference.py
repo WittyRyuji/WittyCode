@@ -270,13 +270,6 @@ def history_item(item: Mapping[str, Any]) -> dict[str, Any] | None:
     return copy.deepcopy(dict(item)) if item.get("type") else None
 
 
-def user_message(text: str, images: Sequence[str] = ()) -> dict[str, Any]:
-    """A user turn; ``images`` are data URLs."""
-    content: list[dict[str, Any]] = [{"type": "input_text", "text": text}]
-    content += [{"type": "input_image", "image_url": url} for url in images]
-    return {"type": "message", "role": "user", "content": content}
-
-
 def call_output(call_id: str, output: str) -> dict[str, Any]:
     """Pair a model call with its retained textual result."""
 

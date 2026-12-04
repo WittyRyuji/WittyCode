@@ -57,8 +57,8 @@ from desktop.core.provider.inference import (
     ToolEncoder,
     build_request,
     declare_tools,
-    user_message,
 )
+from core.prompt.items import user_message
 from desktop.core.harness.history import tool_images_of
 from desktop.core.harness.prompt import context_refresh, context_update
 
