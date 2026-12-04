@@ -1,0 +1,132 @@
+# --------------------------------------------------------------------------
+# Info      :   Supply the production work policy and expert preparation for V1.2 work orders.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-04
+# Guide     :   Built by the Fusion Main session; planning reuses the Harness plan guidance, and
+#               preparation opens one private expert session per accepted task.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""Planning, estimates, authorization and expert preparation behind the six work-order operations."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from collections.abc import Mapping
+from functools import partial
+from typing import TYPE_CHECKING, Any
+
+from desktop.core.fusion.session_driver import PreparedOrder
+from desktop.core.harness import compact
+from desktop.core.harness.planning import generation_prompt
+from desktop.core.provider.inference import Shape, build_request, user_message
+
+if TYPE_CHECKING:
+    from desktop.core.fusion.runtime import FusionRuntime
+    from desktop.core.harness.runtime import Status
+    from desktop.core.session.turn_flow import ExecutionFacts
+
+PLAN_FORMAT = generation_prompt(
+    'Answer with one JSON object and nothing else: {"tasks":[{"id":"a","goal":"one deliverable",'
+    '"paths":["src"],"acceptance":"how it is checked","deps":[]}]}. Use short local ids, list the '
+    "project paths each task may touch, and give dependencies by local id. Do not choose models, "
+    "budgets or experts."
+)
+DEFAULT_STEPS = 24
+
+
+class RuntimeWorkPolicy:
+    """Answer the protocol's planning and resource questions from the Main session's Fusion policy."""
+
+    def __init__(self, runtime: FusionRuntime) -> None:
+        """Keep the runtime; its policy is read at each decision, never copied."""
+
+        self.runtime = runtime
+
+    async def draft(self, goal: str, constraints: Any) -> str:
+        """Ask the Main model for a structured proposal; plan_init validates and stores it."""
+
+        from desktop.core.fusion.runtime import native_model
+
+        parent = self.runtime.parent
+        model = native_model(self.runtime.registry.policy.main)
+        body = "Goal:\n" + goal
+        if constraints not in (None, "", {}, []):
+            body += "\n\nConstraints:\n" + json.dumps(constraints, ensure_ascii=False)
+        request = build_request(
+            model=model, instructions=PLAN_FORMAT, items=[user_message(body)], tools=[], reasoning=None,
+            shape=Shape(encrypted_reasoning=False, reasoning_summary=None, parallel_tool_calls=False,
+                        cache_developer_instructions=False),
+        )
+        return await compact.ask(parent.manager.stream, model, None, "", [], request=request)
+
+    def estimate(self, task: Mapping[str, Any], previous: Mapping[str, Any] | None,
+                 used: Mapping[str, int]) -> Mapping[str, int]:
+        """What is left of the policy's per-task time and token allowance after the recorded use."""
+
+        policy = self.runtime.registry.policy
+        seconds = max(policy.max_seconds - int(used.get("seconds", 0)), 0)
+        tokens = max(policy.max_tokens - int(used.get("tokens", 0)), 0) if policy.max_tokens else 0
+        return {"seconds": seconds, "tokens": tokens, "steps": DEFAULT_STEPS}
+
+    def conditions(self, task: Mapping[str, Any]) -> str:
+        """A policy change invalidates estimates made under the previous one."""
+
+        return json.dumps(self.runtime.registry.policy.to_json(), sort_keys=True)
+
+    def authorize(self, task: Mapping[str, Any], estimated: Mapping[str, int]) -> bool:
+        """Time must remain, and tokens too when the policy caps them."""
+
+        policy = self.runtime.registry.policy
+        return estimated.get("seconds", 0) > 0 and (not policy.max_tokens or estimated.get("tokens", 0) > 0)
+
+    def checkpoint_valid(self, result: Mapping[str, Any]) -> bool:
+        """Only a result that names a native checkpoint can be resumed."""
+
+        return bool(result.get("checkpoint"))
+
+
+def _packet(task: Mapping[str, Any], previous: Mapping[str, Any] | None) -> str:
+    """The expert's first message: the task facts only, with the earlier formal result when resuming."""
+
+    lines = ["Work order task.", "Goal: " + str(task.get("goal", ""))]
+    if task.get("acceptance"):
+        lines.append("Acceptance: " + str(task["acceptance"]))
+    if task.get("paths"):
+        lines.append("Paths: " + ", ".join(task["paths"]))
+    if previous:
+        lines.append("Previous formal result: " + json.dumps(previous, ensure_ascii=False))
+    return "\n".join(lines)
+
+
+def _formal(child: Any, facts: ExecutionFacts, status: Status) -> Mapping[str, Any]:
+    """Settle one attempt into the protocol's formal result; nothing is inferred beyond the facts."""
+
+    code, reason = (status[0], status[1]) if isinstance(status, (list, tuple)) and len(status) > 1 else (status, "")
+    done = code == 0 and facts.committed
+    used = getattr(child, "usage", None)
+    steps = facts.end.steps if facts.end is not None else 0
+    return {"outcome": "completed" if done else "failed",
+            "reason": str(reason) or ("The expert attempt finished" if done else "The expert attempt did not finish"),
+            "usage": {"tokens": int(getattr(used, "total", 0) or 0), "steps": int(steps or 0)},
+            "completed": [], "remaining": [] if done else ["Inspect the attempt before retrying"]}
+
+
+async def prepare_order(runtime: FusionRuntime, task: Mapping[str, Any],
+                        previous: Mapping[str, Any] | None) -> PreparedOrder:
+    """Open one private worker session for the task; it may read the project but is granted no writes."""
+
+    from desktop.core.fusion.runtime import native_model
+    from desktop.core.session.conversation import HarnessSession
+
+    parent = runtime.parent
+    professor = uuid.uuid4().hex
+    child = HarnessSession(manager=parent.manager, project=parent.project,
+                           requested_model=native_model(runtime.registry.policy.seat_model("L2")),
+                           autonomy=parent.autonomy, _fusion_parent=parent)
+    child.saved.origin = {"app": "fusion", "parent": parent.session_id, "expert": professor}
+    parent.manager.controllers.append(child)
+    await child.open_new()
+    await child._save_durable(required=True)
+    return PreparedOrder(professor, child, _packet(task, previous), partial(_formal, child))

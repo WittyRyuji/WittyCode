@@ -202,6 +202,8 @@ class FakeResponses:
                         fake.requests.append(body)
                         fake.headers.append({key.lower(): value for key, value in self.headers.items()})
                         turn = fake._turns.pop(0) if fake._turns else say("(nothing was scripted)")
+                        if callable(turn):  # A turn computed from the request, e.g. from an earlier tool output.
+                            turn = turn(body)
                 if isinstance(turn, http_error):
                     self._reply(turn.status, json.dumps(turn.body).encode(), extra=turn.headers)
                     return

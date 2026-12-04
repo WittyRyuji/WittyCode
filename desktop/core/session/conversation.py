@@ -618,6 +618,49 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
         await asyncio.gather(*(start(client, key) for client, key in launches))
 
 
+    def _work_order_api(self) -> Any:
+        """The V1.2 work-order protocol of a Fusion Main, bound to the current user turn.
+
+        One ledger per Main session lives beside its retained outputs; the driver, which holds live
+        expert handles, is kept for as long as the Fusion runtime is, so later turns can observe them."""
+        from desktop.core.fusion.job_store import JobStore
+        from desktop.core.fusion.protocol import FusionProtocol
+        from desktop.core.fusion.session_driver import SessionDriver
+        from desktop.core.fusion.work_policy import RuntimeWorkPolicy, prepare_order
+
+        runtime = self._fusion
+        turn = self._turn.id if getattr(self, "_turn", None) is not None else "idle"
+        cached = getattr(self, "_work_orders", None)
+        if cached is not None and cached[0] is runtime and cached[1] == turn:
+            return cached[3]
+        driver = cached[2] if cached is not None and cached[0] is runtime else SessionDriver(
+            RuntimeWorkPolicy(runtime), prepare=partial(prepare_order, runtime))
+        root = self.manager.sessions.outputs(self.session_id).root.parent
+        root.mkdir(parents=True, exist_ok=True)
+        api = FusionProtocol(JobStore(root / "work_orders.sqlite"), driver, owner=self.session_id, user_turn=turn,
+                             notify=self._work_order_notice)
+        self._work_orders = (runtime, turn, driver, api)
+        return api
+
+    def _work_order_notice(self, value: dict[str, Any]) -> None:
+        """Keep the end of a task turn for the Main turn that waits for it; other events are in the receipts."""
+        if value.get("event") == "turn_ended":
+            self._work_order_queue().put_nowait(value)
+
+    def _work_order_queue(self) -> asyncio.Queue[dict[str, Any]]:
+        queue = getattr(self, "_work_order_notices", None)
+        if queue is None:
+            queue = self._work_order_notices = asyncio.Queue()
+        return queue
+
+    async def _await_work_orders(self) -> dict[str, Any] | None:
+        """The next ended task turn; None at once when nothing was pushed that is still running."""
+        queue = self._work_order_queue()
+        cached = getattr(self, "_work_orders", None)
+        if queue.empty() and (cached is None or not cached[2]._live):
+            return None
+        return await queue.get()
+
     async def _ensure_tools(self) -> HarnessTools:
         if self._mcp_task is not None and not self._mcp_task.done():
             with contextlib.suppress(asyncio.TimeoutError):
@@ -688,6 +731,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
         routing = self._fusion if self._fusion is not None and self._fusion.gate("route") else None
         self._tools.route_submitter = routing.submit_route if routing is not None else None
         self._tools.unit_runner = routing.delegate_unit if routing is not None and routing.unit_tools_available else None
+        self._tools.work_orders = self._work_order_api() if self._fusion is not None and self._fusion_parent is None else None
         self._tools.route_guard = self._fusion.route_guard if self._fusion is not None else None
         self._tools.route_edit = routing.note_edit if routing is not None else None
         mapping = self._fusion if self._fusion is not None and self._fusion.map_available else None

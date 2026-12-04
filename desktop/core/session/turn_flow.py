@@ -344,13 +344,15 @@ class SessionTurns:
             def local_loop() -> AgentLoop:
                 """Configure the selected model stream without instantiating it for native turns."""
 
-                return AgentLoop(
+                loop = AgentLoop(
                     stream, tools, watch, model=model, reasoning=reasoning, instructions=instructions,
                     shape=self.manager.shape, conversation=self.session_id, max_steps=self.turn_step_limit,
                     reconnect_interval=self.manager.settings.reconnect_interval,
                     reconnect_limit=self.manager.settings.reconnect_limit, max_continuations=2,
                     prepare_request=build_request, encode_tools=declare_tools, **self._carried_measure(model),
                 )
+                loop.await_work = self._await_work_orders if getattr(tools, "work_orders", None) is not None else None
+                return loop
 
             native = None if native_run is None else partial(
                 native_run, tools, watch, instructions=snapshot.get("current", instructions),
