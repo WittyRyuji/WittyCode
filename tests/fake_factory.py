@@ -87,7 +87,10 @@ def finish(*, reason="completed", text="Factory local answer."):
 sys.stdin.reconfigure(
     encoding="utf-8"
 )  # the client writes UTF-8 lines; a pipe would otherwise decode them in the ANSI code page
-for line in sys.stdin:
+receipts = ROOT / "receipts"
+receipts.mkdir(exist_ok=True)
+peer_id = uuid.uuid4().hex
+for sequence, line in enumerate(sys.stdin):
     message = json.loads(line)
     assert message.get("jsonrpc") == "2.0"
     assert message.get("factoryApiVersion") == "1.0.0"
@@ -152,8 +155,11 @@ for line in sys.stdin:
     assert message.get("type") == "request"
     assert isinstance(message["id"], str)
     uuid.UUID(message["id"])
-    with (ROOT / "calls.jsonl").open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps({"method": method, "params": params}) + "\n")
+    # The model-list and resume processes can write at the same time. Each received call owns a file.
+    receipt = receipts / f"{peer_id}-{sequence:08}.json"
+    pending_receipt = receipt.with_suffix(".tmp")
+    pending_receipt.write_text(json.dumps({"method": method, "params": params}), encoding="utf-8")
+    pending_receipt.replace(receipt)
     result = {}
     if method == "droid.list_models":
         result = {

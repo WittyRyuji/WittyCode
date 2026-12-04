@@ -28,7 +28,7 @@ import uuid
 from dataclasses import replace
 from typing import Any
 
-from desktop.core.provider.openai.errors import ChatGPTError
+from core.provider.openai.errors import ChatGPTError
 from desktop.core.devin.items import call_status, native_name
 from desktop.core.devin.models import current_value
 from desktop.core.devin.policy import CANCELLED

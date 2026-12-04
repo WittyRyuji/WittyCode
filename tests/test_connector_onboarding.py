@@ -18,7 +18,7 @@ import urllib.parse
 
 import pytest
 
-from desktop.core.provider.openai.http import HttpResponse
+from core.provider.openai.http import HttpResponse
 from desktop.core import connector_auth, connector_clients
 from desktop.core.connector_auth import ConnectorStore
 from desktop.core.plugin_http import PluginError

@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from desktop.core.provider.openai.errors import ChatGPTError, friendly_failure
+from core.provider.openai.errors import ChatGPTError, friendly_failure
 from desktop.core.provider.openai.responses import (
     Finished,
     ItemDone,

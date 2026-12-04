@@ -15,8 +15,8 @@ import threading
 
 import pytest
 
-from desktop.core.provider.openai import http
-from desktop.core.provider.openai.errors import ChatGPTError
+from core.provider.openai import http
+from core.provider.openai.errors import ChatGPTError
 from tests.test_chatgpt_http import server, client, _Handler
 
 

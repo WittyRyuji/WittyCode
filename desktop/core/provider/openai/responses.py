@@ -30,7 +30,7 @@ import re
 from collections.abc import AsyncIterator, Mapping, Sequence
 from typing import Any
 
-from desktop.core.provider.openai.errors import ChatGPTError
+from core.provider.openai.errors import ChatGPTError
 from desktop.core.provider.inference import (
     CallBegun,
     CallDone,

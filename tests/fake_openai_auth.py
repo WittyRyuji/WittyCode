@@ -44,9 +44,9 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from desktop.core.provider.openai.accounts import AccountRecord
-from desktop.core.provider.openai.http import HttpClient
-from desktop.core.provider.openai.oauth import (
+from core.provider.openai.accounts import AccountRecord
+from core.provider.openai.http import HttpClient
+from core.provider.openai.oauth import (
     CALLBACK_HOST,
     CALLBACK_PATH,
     REGISTRATION_CLIENT_ID,

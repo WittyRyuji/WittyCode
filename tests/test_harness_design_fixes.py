@@ -18,7 +18,7 @@ from types import SimpleNamespace
 import pytest
 
 from desktop.core.harness.builtin_tools import builtin_registry
-from desktop.core.provider.openai.errors import ChatGPTError
+from core.provider.openai.errors import ChatGPTError
 from desktop.core.provider.openai.responses import (
     Finished,
     ItemDone,

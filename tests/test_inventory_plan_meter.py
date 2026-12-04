@@ -423,7 +423,7 @@ def test_make_engine_wiring(tmp_path: Path) -> None:
 
 
 def test_expired_token_fails_closed(tmp_path: Path) -> None:
-    from desktop.core.provider.openai.errors import AuthError
+    from core.provider.openai.errors import AuthError
 
     account = _fake_account(tmp_path, expired=True)
     engine = make_engine(

@@ -23,8 +23,8 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from core.provider import protection as secret_protection
-from desktop.core.provider.openai.errors import ChatGPTError, RequestNotSent
-from desktop.core.provider.openai.http import HttpClient
+from core.provider.openai.errors import ChatGPTError, RequestNotSent
+from core.provider.openai.http import HttpClient
 from core.provider.api.entries import ApiModelSpec, _NO_KEY
 from core.session.archive_io import atomic_write
 

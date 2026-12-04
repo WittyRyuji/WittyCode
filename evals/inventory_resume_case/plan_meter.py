@@ -418,10 +418,10 @@ def make_engine(account: Path, root: Path, budget: Path, *, model: str, reasonin
       rewriting the account;
     - ``model`` and ``reasoning`` are frozen into the transport guard: a request carrying anything
       else never reaches the wire."""
-    from desktop.core.provider.openai.accounts import AccountStore, TokenProvider
+    from core.provider.openai.accounts import AccountStore, TokenProvider
     from desktop.core.provider.openai.engine import ChatGPTEngine
-    from desktop.core.provider.openai.errors import AuthError
-    from desktop.core.provider.openai.http import HttpClient
+    from core.provider.openai.errors import AuthError
+    from core.provider.openai.http import HttpClient
     from desktop.core.harness.store import SessionStore
     from desktop.setting.profile import AppSettings
 

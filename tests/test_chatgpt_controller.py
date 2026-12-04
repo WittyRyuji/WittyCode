@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 
 from desktop.core.session.conversation import PLAN
-from desktop.core.provider.openai.errors import AuthError, PlanNotEnabled
+from core.provider.openai.errors import AuthError, PlanNotEnabled
 from core.memory.launch import MemoryLaunch
 from core.memory.store import MemoryStore
 from core.session.state import SessionState
@@ -130,7 +130,7 @@ def test_nobody_signed_in_means_no_conversation(tmp_path):
         with pytest.raises(AuthError) as caught:
             await engine.open_new(project(tmp_path))
         assert caught.value.terminal
-        assert engine.cached_account()["auth"] == "signed-out"
+        assert engine.subscription.snapshot()["auth"] == "signed-out"
         assert engine.controllers == []
 
     run(go())
@@ -139,7 +139,7 @@ def test_nobody_signed_in_means_no_conversation(tmp_path):
 def test_a_sign_in_without_the_permission_to_use_the_plan_opens_nothing(tmp_path):
     async def go() -> None:
         engine = make_engine(tmp_path, None, plan=False)
-        view = engine.cached_account()
+        view = engine.subscription.snapshot()
         assert (view["auth"], view["planEnabled"]) == ("signed-in", False)
         with pytest.raises(PlanNotEnabled):
             await engine.open_new(project(tmp_path))
@@ -149,7 +149,7 @@ def test_a_sign_in_without_the_permission_to_use_the_plan_opens_nothing(tmp_path
 
 def test_the_account_view_names_the_account_and_marks_the_active_one(tmp_path):
     engine = make_engine(tmp_path, None)
-    view = engine.cached_account()
+    view = engine.subscription.snapshot()
     assert (view["auth"], view["email"], view["planEnabled"]) == (
         "signed-in",
         "me@example.com",
@@ -861,7 +861,7 @@ def test_a_sign_in_that_is_gone_is_told_to_the_page_when_a_message_meets_it(tmp_
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             engine, controller = await opened(tmp_path, fake)
             seen: list[dict[str, Any]] = []
-            engine.add_account_listener(seen.append)
+            engine.subscription.subscribe(seen.append)
             engine.accounts.clear_tokens(
                 engine.accounts.active_id(), keep_id_token=False
             )  # (signed out in another window)

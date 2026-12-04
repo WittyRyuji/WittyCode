@@ -57,7 +57,7 @@ def show(controller, since: int = 0) -> None:
 async def main() -> None:
     engine = ChatGPTEngine(AppSettings(), default_settings_path().parent / "chatgpt")
     engine.sessions = SessionStore(WORK / "sessions")
-    await engine.ensure_ready()
+    await engine.subscription.require_ready()
     listed = await engine.list_models()
     models = [(m.id, m.display_name, m.efforts, engine.model_window(m.id)) for m in listed]
     print("models:", models)

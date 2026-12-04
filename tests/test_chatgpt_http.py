@@ -19,8 +19,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from desktop.core.provider.openai.errors import ChatGPTError, error_from_body, friendly_failure
-from desktop.core.provider.openai.http import HttpClient
+from core.provider.openai.errors import ChatGPTError, error_from_body, friendly_failure
+from core.provider.openai.http import HttpClient
 
 
 class _Handler(BaseHTTPRequestHandler):

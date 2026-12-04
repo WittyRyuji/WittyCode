@@ -16,7 +16,7 @@ import json
 
 import pytest
 
-from desktop.core.provider.openai.errors import ChatGPTError
+from core.provider.openai.errors import ChatGPTError
 from desktop.core.provider.openai.responses import (
     CallBegun,
     CallDone,

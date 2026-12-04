@@ -19,7 +19,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from desktop.core.provider.errors import InferenceError, is_transient  # noqa: F401 (re-exported)
+from core.provider.errors import InferenceError, is_transient  # noqa: F401 (re-exported)
 
 USAGE_URL = "https://chatgpt.com/settings/usage"
 """Where the user sees and sets the limits of the apps that use their plan."""
@@ -165,6 +165,9 @@ _SIGN_IN_TEXTS = {
     "listen": "本机的登录回调端口被占用，登录没有开始。关掉占用的程序后再试。",
     "storage": "登录成功了，但保存凭据失败（磁盘或权限问题）。",
     "signed_out": "ChatGPT 已退出登录，请重新登录。",
+    "account_changed": "登录记录在更新期间已改变，未使用旧账号的凭据。请核对当前账号。",
+    "unknown_account": "所选账号已不在登录列表中。请重新选择账号。",
+    "lock_unavailable": "不能锁定登录记录；未更新或撤销凭据。请检查文件权限。",
     "busy": "已经有一次登录在进行了：先在浏览器里完成或取消它。",
 }
 

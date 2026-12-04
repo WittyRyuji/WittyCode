@@ -366,7 +366,7 @@ def test_native_send_resumes_once_after_local_only_browsing(
     from datetime import datetime, timezone
     from desktop.sidebar import SavedRow
     from tests.devin_support import make_engine
-    from tests.test_factory import engine_for
+    from tests.test_factory import engine_for, peer_requests
 
     async def scenario():
         project = tmp_path / "proj"
@@ -435,16 +435,7 @@ def test_native_send_resumes_once_after_local_only_browsing(
             )
 
             def resumes():
-                calls = folder / "calls.jsonl"
-                return (
-                    [
-                        line
-                        for line in calls.read_text(encoding="utf-8").splitlines()
-                        if "droid.load_session" in line
-                    ]
-                    if calls.exists()
-                    else []
-                )
+                return [r for r in peer_requests(folder) if r["method"] == "droid.load_session"]
 
         core, _, events, _, _ = make_core(tmp_path, cache=cache, **{backend + "_engine": engine})
         engine.settings = core.settings

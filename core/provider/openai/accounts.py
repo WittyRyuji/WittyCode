@@ -51,10 +51,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from desktop.core.provider.openai.errors import AuthError, ChatGPTError, PlanNotEnabled
-from desktop.core.provider.openai.http import HttpClient
-from desktop.core.provider.openai.oauth import PLAN_SCOPE, Endpoints, refresh, revoke
-from desktop.core.file_lock import try_lock as _try_lock, unlock as _unlock
+from core.provider.openai.errors import AuthError, ChatGPTError, PlanNotEnabled
+from core.provider.openai.http import HttpClient
+from core.provider.openai.oauth import PLAN_SCOPE, Endpoints, refresh, revoke
+from core.file_lock import try_lock as _try_lock, unlock as _unlock
 
 log = logging.getLogger("desktop.chatgpt")
 
@@ -537,9 +537,13 @@ class TokenProvider:
                     terminal=True,
                     code="signed_out",
                 )
-            return self._usable(
-                client_id, current if self._fresh(current) else renewed
-            ).access_token
+            current = self._usable(client_id, current)
+            if not self._fresh(current):
+                raise AuthError(
+                    "The registration changed during renewal; check the current sign-in.",
+                    code="account_changed",
+                )
+            return current.access_token
         try:
             self.store.save(renewed)
         except OSError as error:
@@ -568,19 +572,14 @@ def _retrieved(task: asyncio.Future[Any]) -> None:
 
 @contextlib.asynccontextmanager
 async def _process_lock(path: Path, wait: float) -> AsyncIterator[None]:
-    """Hold ``path``'s byte-range lock (the system drops it if the holder dies). A lock file that cannot be opened at
-    all only costs the protection across processes, so it is logged and the work goes on."""
-    handle = None
+    """Do not rotate credentials without the byte-range lock, even if the folder is read-only."""
     try:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         handle = open(path, "a+b")
     except OSError as error:
-        log.warning(
-            "cannot use the lock file %s (%s); renewing without it", path.name, type(error).__name__
-        )
-    if handle is None:
-        yield
-        return
+        raise ChatGPTError(
+            "无法锁定登录记录，未发起令牌更新或注销。", code="lock_unavailable"
+        ) from error
     with handle:
         deadline = time.monotonic() + wait
         while True:

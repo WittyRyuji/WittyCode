@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from desktop.core.provider.openai.engine import ChatGPTEngine  # noqa: E402
-from desktop.core.provider.openai.errors import ChatGPTError  # noqa: E402
+from core.provider.openai.errors import ChatGPTError  # noqa: E402
 from desktop.core.provider.openai.responses import (  # noqa: E402
     CallDone,
     Finished,
@@ -83,7 +83,7 @@ async def main() -> int:
 
     options = {"base_url": args.base_url} if args.base_url else {}
     engine = ChatGPTEngine(AppSettings(), args.root, shape=Shape(), **options)
-    view = engine.cached_account()
+    view = engine.subscription.snapshot()
     print(f"account: auth={view['auth']} plan_enabled={view['planEnabled']} email={view['email'] or '-'}")
     if view["auth"] != "signed-in" or not view["planEnabled"]:
         print("Sign in with 'Continue with ChatGPT' in WittyCode first (and allow the plan).")

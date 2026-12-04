@@ -27,7 +27,7 @@ import logging
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from desktop.core.provider.openai.errors import RequestNotSent
+from core.provider.openai.errors import RequestNotSent
 from desktop.core.provider.openai.responses import (
     CallBegun,
     CallDone,

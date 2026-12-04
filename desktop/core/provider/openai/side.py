@@ -58,7 +58,7 @@ async def ask(
     if fusion_host is not None and not model_id:
         return None  # Never pick the ordinary Plan side model for an unconfigured Fusion seat.
     if not api and fusion_host is None:
-        account = engine.cached_account()
+        account = engine.subscription.snapshot()
         if account.get("auth") != "signed-in" or not account.get("planEnabled"):
             return None
     try:

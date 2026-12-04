@@ -16,7 +16,7 @@ import pytest
 
 from desktop.core.provider.openai.input import user_item
 from desktop.core.session.conversation import HarnessSession
-from desktop.core.provider.openai.errors import ChatGPTError
+from core.provider.openai.errors import ChatGPTError
 from core.session.record import SavedTurn
 from desktop.core.harness.store import SessionStore
 from core.session.state import SessionState

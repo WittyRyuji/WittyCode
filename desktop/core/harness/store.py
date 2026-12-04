@@ -543,7 +543,7 @@ class SessionStore:
 
     def claim(self, session_id: str) -> Any:
         """One writer for an open conversation, across processes. The OS releases the lock after a crash."""
-        from desktop.core.file_lock import try_lock as _try_lock
+        from core.file_lock import try_lock as _try_lock
 
         self._path(session_id)  # validate before making any path
         folder = self.root / "locks"
@@ -560,7 +560,7 @@ class SessionStore:
 
     @staticmethod
     def release(handle: Any) -> None:
-        from desktop.core.file_lock import unlock as _unlock
+        from core.file_lock import unlock as _unlock
 
         try:
             _unlock(handle)

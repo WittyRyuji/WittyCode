@@ -27,6 +27,13 @@ from tests.test_app_core import png_upload
 from workspace.project import Workspace
 
 
+def peer_requests(folder):
+    """Published receipts in send order within each synthetic peer process."""
+    return [
+        json.loads(path.read_text("utf-8")) for path in sorted((folder / "receipts").glob("*.json"))
+    ]
+
+
 def engine_for(tmp_path):
     settings = AppSettings(
         factory_enabled=True,
@@ -272,8 +279,10 @@ def test_factory_first_failure_remains_retryable_but_never_indexes_the_draft(
                 and controller.transcript.turns[-1].status is TurnStatus.FAILED
             )
             assert not controller.history_ready and not await engine.list_sessions(project)
-            rpc_log = (tmp_path / "peer" / "calls.jsonl").read_text(encoding="utf-8").splitlines()
-            count = sum(json.loads(line)["method"] == "droid.add_user_message" for line in rpc_log)
+            count = sum(
+                row["method"] == "droid.add_user_message"
+                for row in peer_requests(tmp_path / "peer")
+            )
             assert count == (failure == "rpc")
             await core.call("session.close", {"id": cid})
             await core.call("project.refresh", {"id": str(project)})
@@ -348,10 +357,7 @@ def test_the_application_catalog_can_start_a_factory_session_without_an_own_loop
             assert core._session_meta(core.sessions[cid])["usageModels"] == {
                 "factory:demo-model": 130
             }
-            calls = [
-                json.loads(line)
-                for line in (tmp_path / "peer" / "calls.jsonl").read_text().splitlines()
-            ]
+            calls = peer_requests(tmp_path / "peer")
             assert any(c["method"] == "droid.initialize_session" for c in calls)
             assert not any(c["method"].startswith("session/") for c in calls)
         finally:

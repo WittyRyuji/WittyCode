@@ -21,8 +21,8 @@ from types import SimpleNamespace
 import pytest
 
 from desktop.core.harness.builtin_tools import builtin_registry
-from desktop.core.provider.openai.errors import ChatGPTError
-from desktop.core.provider.openai.http import HttpClient, _StreamHTTPSHandler
+from core.provider.openai.errors import ChatGPTError
+from core.provider.openai.http import HttpClient, _StreamHTTPSHandler
 from core.prompt.items import user_message
 from desktop.core.harness.diagnostics import fingerprint
 from desktop.core.harness.mcp import McpClient, McpError

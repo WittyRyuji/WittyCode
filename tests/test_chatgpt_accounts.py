@@ -23,15 +23,15 @@ from datetime import datetime, timezone
 
 import pytest
 
-from desktop.core.provider.openai import accounts as accounts_module
-from desktop.core.provider.openai.accounts import (
+from core.provider.openai import accounts as accounts_module
+from core.provider.openai.accounts import (
     AccountRecord,
     AccountStore,
     TokenProvider,
     sign_out,
 )
-from desktop.core.provider.openai.errors import AuthError, ChatGPTError, PlanNotEnabled
-from desktop.core.provider.openai.oauth import SCOPES
+from core.provider.openai.errors import AuthError, ChatGPTError, PlanNotEnabled
+from core.provider.openai.oauth import SCOPES
 from tests.fake_openai_auth import HOST_ID, FakeOpenAIAuth, no_proxy_client, signed_in
 
 
@@ -501,6 +501,27 @@ def test_a_sign_in_saved_while_a_renewal_runs_is_not_overwritten(auth, tmp_path)
     auth.on_refresh = lambda: store.save(newer)
     assert asyncio.run(provider(store, auth, clock).access_token()) == "from-a-new-sign-in"
     assert store.get(account.client_id) == newer
+
+
+def test_cannot_rotate_a_registration_without_the_cross_process_lock(auth, tmp_path):
+    store = AccountStore(tmp_path)
+    account = signed_in(auth, store)
+    store.lock_path(account.client_id).mkdir()  # Cannot open a directory as a byte-range lock file.
+    before = list(auth.requests)
+    with pytest.raises(ChatGPTError) as caught:
+        asyncio.run(provider(store, auth, Clock(account.expires_at - 1)).access_token())
+    assert caught.value.code == "lock_unavailable" and auth.requests == before
+    assert store.get(account.client_id) == account
+
+
+def test_an_old_renewal_cannot_satisfy_a_request_from_a_replacement_registration(auth, tmp_path):
+    store = AccountStore(tmp_path)
+    old = signed_in(auth, store)
+    newer = replace(old, refresh_token="replacement", expires_in=0)
+    auth.on_refresh = lambda: store.save(newer)
+    with pytest.raises(AuthError) as caught:
+        asyncio.run(provider(store, auth, Clock(old.expires_at - 1)).access_token())
+    assert caught.value.code == "account_changed" and store.get(old.client_id) == newer
 
 
 def test_signing_out_revokes_and_clears_but_keeps_the_registration(auth, tmp_path):

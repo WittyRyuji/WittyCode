@@ -34,7 +34,7 @@ from typing import Any
 
 import pytest
 
-from desktop.core.provider.openai.errors import ChatGPTError
+from core.provider.openai.errors import ChatGPTError
 from desktop.core.provider.openai.responses import (
     call_output,
     history_item,

@@ -15,7 +15,7 @@ import sys
 
 import pytest
 
-from desktop.core.provider.openai.http import HttpResponse
+from core.provider.openai.http import HttpResponse
 from desktop.core.connector_auth import ConnectorStore
 from desktop.core.connector_tools import ConnectorTools, TOOLS
 from desktop.core.plugin_http import PluginError

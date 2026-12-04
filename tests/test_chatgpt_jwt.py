@@ -15,8 +15,8 @@ import time
 
 import pytest
 
-from desktop.core.provider.openai import jwt
-from desktop.core.provider.openai.errors import AuthError
+from core.provider.openai import jwt
+from core.provider.openai.errors import AuthError
 from tests.fake_openai_auth import (
     RsaKey,
     b64url,

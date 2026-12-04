@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from desktop.core.provider.openai.errors import AuthError, ChatGPTError
+from core.provider.openai.errors import AuthError, ChatGPTError
 from desktop.core.provider.openai.models import FALLBACK_MODELS
 from desktop.core.provider.openai.responses import Finished, TextDone, build_request
 from core.prompt.items import user_message
@@ -49,9 +49,9 @@ async def until(predicate: Any, timeout: float = 30.0) -> None:
 def test_signing_in_saves_the_account_and_makes_it_the_one_in_use(tmp_path, auth):
     async def go() -> None:
         engine = make_engine(tmp_path, None, signed_in=False, endpoints=auth.endpoints)
-        engine._open_browser = FakeBrowser(auth, host_id=engine.accounts.host_id())
-        assert engine.cached_account()["auth"] == "signed-out"
-        view = await engine.login()
+        engine.subscription.open_browser = FakeBrowser(auth, host_id=engine.accounts.host_id())
+        assert engine.subscription.snapshot()["auth"] == "signed-out"
+        view = await engine.subscription.login()
         assert (view["auth"], view["email"], view["planEnabled"]) == (
             "signed-in",
             "dev@example.com",
@@ -71,8 +71,8 @@ def test_an_account_added_while_another_is_in_use_becomes_the_one_in_use(tmp_pat
             tmp_path, None, endpoints=auth.endpoints
         )  # (signed in as "me@example.com" already)
         assert engine.accounts.active_id() == CLIENT_ID
-        engine._open_browser = FakeBrowser(auth, host_id=engine.accounts.host_id())
-        view = await engine.login(add=True)
+        engine.subscription.open_browser = FakeBrowser(auth, host_id=engine.accounts.host_id())
+        view = await engine.subscription.login(add=True)
         assert (
             engine.accounts.active_id() == auth.issued_client_id
             and view["email"] == "dev@example.com"
@@ -88,18 +88,18 @@ def test_signing_in_again_asks_for_the_registration_it_already_has(tmp_path, aut
     async def go() -> None:
         engine = make_engine(tmp_path, None, signed_in=False, endpoints=auth.endpoints)
         host = engine.accounts.host_id()
-        engine._open_browser = FakeBrowser(auth, host_id=host)
-        await engine.login()
+        engine.subscription.open_browser = FakeBrowser(auth, host_id=host)
+        await engine.subscription.login()
         record = engine.accounts.get(auth.issued_client_id)
         # (the fake browser checks the request: the issued client, the hints, no second name for the app)
-        engine._open_browser = FakeBrowser(
+        engine.subscription.open_browser = FakeBrowser(
             auth,
             host_id=host,
             client_id=record.client_id,
             id_token_hint=record.id_token,
             login_hint=record.email,
         )
-        view = await engine.login()
+        view = await engine.subscription.login()
         assert view["auth"] == "signed-in" and len(view["accounts"]) == 1
 
     run(go())
@@ -111,21 +111,21 @@ def test_a_second_sign_in_while_one_is_open_is_refused_and_the_open_one_is_shown
     async def go() -> None:
         engine = make_engine(tmp_path, None, signed_in=False, endpoints=auth.endpoints)
         seen: list[dict[str, Any]] = []
-        engine.add_account_listener(seen.append)
-        engine._open_browser = lambda url: None  # (the user is still at the browser)
-        first = asyncio.ensure_future(engine.login())
-        await until(lambda: engine._signin is not None)
-        assert engine.cached_account()["signingIn"] is True
+        engine.subscription.subscribe(seen.append)
+        engine.subscription.open_browser = lambda url: None  # (the user is still at the browser)
+        first = asyncio.ensure_future(engine.subscription.login())
+        await until(lambda: engine.subscription.snapshot().get("signingIn"))
+        assert engine.subscription.snapshot()["signingIn"] is True
         assert any(view.get("signingIn") for view in seen), (
             "the page is told that a sign-in is open"
         )
         with pytest.raises(ChatGPTError) as caught:
-            await engine.login()
+            await engine.subscription.login()
         assert caught.value.code == "busy"
-        await engine.cancel_login()
+        await engine.subscription.cancel_login()
         with pytest.raises(AuthError):
             await first
-        assert "signingIn" not in engine.cached_account() and engine._signin is None
+        assert "signingIn" not in engine.subscription.snapshot()
 
     run(go())
 
@@ -134,12 +134,12 @@ def test_only_a_saved_account_can_be_made_the_one_in_use(tmp_path):
     async def go() -> None:
         engine = make_engine(tmp_path, None)
         with pytest.raises(ChatGPTError) as caught:
-            await engine.use_account("oaiapp_unknown")
+            await engine.subscription.use_account("oaiapp_unknown")
         assert caught.value.code == "unknown_account"
         assert engine.accounts.active_id() == CLIENT_ID
         sign_in(tmp_path / "chatgpt", client_id="oaiapp_test0002", email="second@example.com")
         assert engine.accounts.active_id() == "oaiapp_test0002"
-        view = await engine.use_account(CLIENT_ID)
+        view = await engine.subscription.use_account(CLIENT_ID)
         assert engine.accounts.active_id() == CLIENT_ID and view["email"] == "me@example.com"
 
     run(go())

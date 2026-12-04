@@ -38,9 +38,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from desktop.core.harness.builtin_tools import builtin_registry
-from desktop.core.provider.openai.accounts import AccountStore, TokenProvider
-from desktop.core.provider.openai.errors import AuthError, ChatGPTError, PlanNotEnabled
-from desktop.core.provider.openai.http import HttpClient, stream_idle_timeout
+from core.provider.openai.accounts import AccountStore, TokenProvider
+from core.provider.openai.errors import ChatGPTError
+from core.provider.openai.http import HttpClient, stream_idle_timeout
 from desktop.core.fusion.backends import GUARDED
 from desktop.core.provider.openai.models import (
     FALLBACK_MODELS,
@@ -48,7 +48,8 @@ from desktop.core.provider.openai.models import (
     models_from_result,
     split_speed_model,
 )
-from desktop.core.provider.openai.oauth import Endpoints, SignIn
+from core.provider.openai.oauth import Endpoints
+from core.provider.openai.subscription import PlanSubscription
 from desktop.core.provider.openai.responses import (
     BASE_URL,
     Event,
@@ -96,10 +97,6 @@ def shape_from_env(env: dict[str, str] | None = None) -> Shape:
         )
         return Shape()
     return Shape(**values)
-
-
-def signed_out_view() -> dict[str, Any]:
-    return {"auth": "signed-out", "email": "", "planEnabled": False, "accounts": [], "clientId": ""}
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,10 +155,8 @@ class ChatGPTEngine:
         self.http = http or HttpClient()
         self.endpoints = endpoints or Endpoints.default()
         self.base_url = base_url.rstrip("/")
-        self._open_browser = open_browser or webbrowser.open
         self.shape = shape or shape_from_env()
         self._clock = clock
-        self.login_timeout = login_timeout
         self.accounts = AccountStore(self.root)
         self.tokens = TokenProvider(self.accounts, self.http, self.endpoints, clock=clock)
         self.sessions = sessions if sessions is not None else SessionStore(self.root)
@@ -171,14 +166,22 @@ class ChatGPTEngine:
         """The shared memory, when there is one: every conversation is given its MCP server."""
         self.hooks = Hooks()
         self._listeners: list[Callable[[HarnessSession, str], None]] = []
-        self._account_listeners: list[Callable[[dict[str, Any]], None]] = []
         self._models: list[ChatGPTModel] | None = None
         self._models_at = 0.0
         self._models_for: str | None = None
         self._models_scope = uuid.uuid4().hex
         self._models_lock = asyncio.Lock()
         self._windows: dict[str, int] = {}
-        self._signin: SignIn | None = None
+        self.subscription = PlanSubscription(
+            self.accounts,
+            self.tokens,
+            self.http,
+            self.endpoints,
+            app_name=APP_NAME,
+            open_browser=open_browser or webbrowser.open,
+            timeout=login_timeout,
+            changed=self.invalidate_models,
+        )
         self._tasks: set[asyncio.Task[Any]] = set()
 
     def record_side_usage(self, usage: Any, model: str) -> None:
@@ -214,139 +217,11 @@ class ChatGPTEngine:
             except Exception:
                 log.exception("chatgpt listener failed")
 
-    def add_account_listener(self, callback: Callable[[dict[str, Any]], None]) -> None:
-        self._account_listeners.append(callback)
-
-    def remove_account_listener(self, callback: Callable[[dict[str, Any]], None]) -> None:
-        if callback in self._account_listeners:
-            self._account_listeners.remove(callback)
-
-    def _emit_account(self) -> None:
-        view = self.cached_account()
-        for callback in list(self._account_listeners):
-            try:
-                callback(dict(view))
-            except Exception:
-                log.exception("chatgpt account listener failed")
-
     def _spawn(self, coroutine: Any) -> asyncio.Task[Any]:
         task = asyncio.ensure_future(coroutine)
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
         return task
-
-    # ------------------------------------------------------------------ the account
-
-    def cached_account(self) -> dict[str, Any]:
-        """The account for the page. Reads the credential files only (no network)."""
-        records = self.accounts.accounts()
-        active_id = self.accounts.active_id()
-        active = next((r for r in records if r.client_id == active_id), None)
-        view = signed_out_view()
-        view["accounts"] = [
-            {
-                "clientId": r.client_id,
-                "label": r.label,
-                "signedIn": r.signed_in,
-                "planEnabled": r.plan_enabled,
-                "active": r.client_id == active_id,
-            }
-            for r in records
-        ]
-        if active is not None and active.signed_in:
-            view.update(
-                {
-                    "auth": "signed-in",
-                    "email": active.email,
-                    "planEnabled": active.plan_enabled,
-                    "clientId": active.client_id,
-                }
-            )
-        elif active is not None:
-            view.update({"email": active.email, "clientId": active.client_id})
-        if self._signin is not None:
-            view["signingIn"] = True
-        return view
-
-    async def account(self) -> dict[str, Any]:
-        return await asyncio.to_thread(self.cached_account)
-
-    async def ensure_ready(self) -> None:
-        """Refuse to open a conversation that could only fail: nobody signed in, or the plan not allowed."""
-        view = await self.account()
-        if view["auth"] != "signed-in":
-            raise AuthError("not signed in to ChatGPT", terminal=True)
-        if not view["planEnabled"]:
-            raise PlanNotEnabled("the ChatGPT plan is not allowed for this app", terminal=False)
-
-    async def login(self, *, add: bool = False, force_consent: bool = False) -> dict[str, Any]:
-        """Sign in with the browser. ``add``: a new account instead of signing the current one in again.
-        ``force_consent``: ask again for the permission to use the plan (a sign-in that lacked it)."""
-        if self._signin is not None:
-            raise ChatGPTError("A sign-in is already in progress.", code="busy")
-        current = (
-            None
-            if add
-            else next(
-                (r for r in self.accounts.accounts() if r.client_id == self.accounts.active_id()),
-                None,
-            )
-        )
-        flow = SignIn(
-            self.http,
-            self.endpoints,
-            host_id=await asyncio.to_thread(self.accounts.host_id),
-            app_name=APP_NAME,
-            client_id=current.client_id if current is not None else None,
-            id_token_hint=(current.id_token or None) if current is not None else None,
-            login_hint=(current.email or None) if current is not None else None,
-            open_browser=self._open_browser,
-            force_consent=force_consent,
-        )
-        self._signin = flow
-        self._emit_account()
-        try:
-            record = await flow.run(self.login_timeout)
-        finally:
-            self._signin = None
-        await asyncio.to_thread(self._keep, record)
-        self.invalidate_models()
-        self._emit_account()
-        return self.cached_account()
-
-    def _keep(self, record: Any) -> None:
-        self.accounts.save(record)
-        self.accounts.set_active(record.client_id)
-
-    async def cancel_login(self) -> dict[str, Any]:
-        flow = self._signin
-        if flow is not None:
-            flow.cancel()
-        return self.cached_account()
-
-    async def use_account(self, client_id: str) -> dict[str, Any]:
-        """Make a saved account the one conversations are paid by."""
-        if self.accounts.get(client_id) is None:
-            raise ChatGPTError("That account is not saved.", code="unknown_account")
-        await asyncio.to_thread(self.accounts.set_active, client_id)
-        self.invalidate_models()
-        self._emit_account()
-        return self.cached_account()
-
-    async def logout(self, client_id: str | None = None) -> dict[str, Any]:
-        """Sign an account out: its tokens are revoked at OpenAI (best effort) and always cleared here."""
-        target = client_id or self.accounts.active_id()
-        if target is not None and self.accounts.get(target) is not None:
-            confirmed = await self.tokens.sign_out(
-                target
-            )  # (after a renewal in progress, which must not be cut short)
-            if not confirmed:
-                log.warning(
-                    "OpenAI did not confirm that the sign-in was revoked; the tokens were cleared here"
-                )
-        self.invalidate_models()
-        self._emit_account()
-        return self.cached_account()
 
     # ------------------------------------------------------------------ talking to OpenAI
 
@@ -483,7 +358,7 @@ class ChatGPTEngine:
                 if model.context_window:
                     self._windows[model.id] = model.context_window
             if old_tiers - {(model.id, tier) for model in models for tier in model.service_tiers}:
-                self._emit_account()  # Retire choices shown by the previous directory immediately.
+                self.subscription.publish()  # Retire choices shown by the previous directory immediately.
             return list(models)
 
     async def _read_models(self, client_id: str | None) -> list[ChatGPTModel]:
@@ -607,7 +482,7 @@ class ChatGPTEngine:
         elif not is_api_model(
             str(model or "")
         ):  # (an API provider's model needs its key, not a ChatGPT sign-in)
-            await self.ensure_ready()
+            await self.subscription.require_ready()
         if speed is not None:
             tier = (
                 await self.configured_service_tier(speed)
@@ -687,9 +562,7 @@ class ChatGPTEngine:
                     timeout,
                 )
         self.controllers.clear()
-        flow = self._signin
-        if flow is not None:
-            flow.cancel()
+        self.subscription.cancel()
         for task in list(self._tasks):
             task.cancel()
         if self._tasks:

@@ -14,7 +14,7 @@ import asyncio
 import json
 from pathlib import Path
 
-from desktop.core.provider.openai.errors import ChatGPTError
+from core.provider.openai.errors import ChatGPTError
 from core.prompt.context_envelope import wrap
 from core.prompt.handoff import (
     Handoff,

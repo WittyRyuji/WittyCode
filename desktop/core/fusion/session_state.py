@@ -18,7 +18,7 @@ import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
-from desktop.core.provider.openai.errors import ChatGPTError
+from core.provider.openai.errors import ChatGPTError
 from desktop.core.fusion import recovery as fusion_recovery, verification_case
 from desktop.core.fusion.backends import GUARDED
 from desktop.core.harness.command_call import Outcome

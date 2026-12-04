@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 
 from desktop.core.harness.builtin_tools import builtin_registry
-from desktop.core.provider.openai.errors import ChatGPTError
+from core.provider.openai.errors import ChatGPTError
 from core.prompt.items import user_message
 from desktop.core.harness import compact, goal as goals
 from desktop.core.harness.command_call import ALLOW, ASK, DENY, Call

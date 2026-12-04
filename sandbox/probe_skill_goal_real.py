@@ -75,7 +75,7 @@ async def main() -> None:
         engine = ChatGPTEngine(AppSettings(), WORK / "chatgpt", api=ApiBackend(providers))
     else:
         engine = ChatGPTEngine(AppSettings(), default_settings_path().parent / "chatgpt")
-        await engine.ensure_ready()
+        await engine.subscription.require_ready()
     engine.sessions = SessionStore(WORK / "sessions")
     core, _factory, events, _platform, _ = make_core(WORK, chatgpt_engine=engine, providers=providers)
     await core.call("app.init")

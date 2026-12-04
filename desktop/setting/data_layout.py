@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO, Iterator
 
-from desktop.core.file_lock import try_lock, unlock
+from core.file_lock import try_lock, unlock
 from desktop.localization.messages import message
 
 _MARKER = "data-layout.json"

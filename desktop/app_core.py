@@ -70,7 +70,7 @@ from desktop.core.catalog import (
     settings_for_model,
     speed_choice_id,
 )
-from desktop.core.provider.openai.errors import ChatGPTError
+from core.provider.openai.errors import ChatGPTError
 from desktop.core.provider.openai.models import split_speed_model
 from core.extension.hooks import Hooks
 from desktop.core.limits import MAX_STEPS_RANGE, RECONNECT_INTERVAL_RANGE, RECONNECT_LIMIT_RANGE
@@ -94,6 +94,8 @@ from desktop.ui import sounds
 from desktop.core.harness import skills
 from core.provider.api.entries import ProviderError
 from desktop.setting.provider_panel import ProviderPanel
+from desktop.setting.plan_panel import PlanPanel
+from core.provider.openai.subscription import PlanSubscription
 from desktop.import_panel import ImportPanel
 from desktop.core.devin import side as devin_side
 from desktop.memory_panel import MemoryPanel
@@ -356,6 +358,7 @@ class AppCore:
         emit: Callable[[str, dict[str, Any]], None] | None = None,
         offline: bool = False,
         workspace: Workspace,
+        plan: PlanSubscription | None,
         settings_path: Path,
         cache: Cache,
         native_pages: Cache,
@@ -474,6 +477,20 @@ class AppCore:
         self._models_loaded = False
         self._shutting_down = False
 
+        def reload_projects() -> None:
+            for folder in self.workspace.projects:
+                self._spawn(self._reload_project(folder), quiet=True)
+
+        self.plan_panel = PlanPanel(
+            plan,
+            settings,
+            emit=lambda view: self.emit("accounts", {"chatgpt": view}),
+            save=self._save,
+            catalog=self._schedule_models,
+            invalidate=chatgpt.invalidate_models if plan is not None else lambda: None,
+            prune=self._prune_chatgpt_speeds,
+            reload_projects=reload_projects,
+        )
         if factory is not None:
             factory.add_listener(self._on_event)
         if devin is not None:
@@ -481,7 +498,6 @@ class AppCore:
             devin.add_account_listener(self._on_devin_account)
         if chatgpt is not None:
             chatgpt.add_listener(self._on_event)
-            chatgpt.add_account_listener(self._on_chatgpt_account)
         if self.grok is not None:
             self.grok.on_models_changed = self._schedule_models
 
@@ -523,6 +539,7 @@ class AppCore:
             "memory": self.memory_panel,
             "import": self.import_panel,
             "providers": self.provider_panel,
+            "chatgpt": self.plan_panel,
         }
         panel = panels.get(method.partition(".")[0])
         handler = (
@@ -857,7 +874,7 @@ class AppCore:
             if self.chatgpt is None or not self.settings.chatgpt_enabled:
                 return [], ""
             with contextlib.suppress(Exception):
-                account = await self.chatgpt.account()
+                account = await self.plan_panel.account({})
                 if account.get("auth") == "signed-in" and account.get("planEnabled"):
                     models = await self.chatgpt.list_models()
                     scope = getattr(self.chatgpt, "service_tier_scope", None)
@@ -938,13 +955,6 @@ class AppCore:
         data["enabled"] = self.settings.devin_enabled
         return data
 
-    def _on_chatgpt_account(self, account: Mapping[str, Any]) -> None:
-        """The engine noticed a change of the account (a sign-in finished or failed, a sign-out, a refresh that was refused)."""
-        if self._shutting_down:
-            return
-        self._prune_chatgpt_speeds()
-        self.emit("accounts", {"chatgpt": self._chatgpt_view(account)})
-
     def _prune_chatgpt_speeds(self) -> None:
         if self.catalog.prune_speed_choices():
             self.emit("models", {"models": self.catalog.models, "defaults": self.defaults()})
@@ -952,50 +962,12 @@ class AppCore:
                 conv.dirty = True
             self._schedule_flush()
 
-    def _chatgpt_view(self, account: Mapping[str, Any]) -> dict[str, Any]:
-        return {
-            **account,
-            "enabled": self.settings.chatgpt_enabled,
-            "welcomed": self.settings.chatgpt_welcomed,
-        }
-
-    def _chatgpt_data(self) -> dict[str, Any]:
-        """What the engine knows of the account, from the credential files (no network)."""
-        try:
-            return dict(self.chatgpt.cached_account())
-        except Exception as error:
-            log.warning("chatgpt account failed: %s", error)
-            return {"auth": "signed-out", "email": "", "planEnabled": False, "accounts": []}
-
-    def _chatgpt_now(self) -> dict[str, Any]:
-        """The ChatGPT account for the page (the page has it with ``app.init``, before anything is connected)."""
-        if self.chatgpt is None:
-            return {
-                "auth": "signed-out",
-                "email": "",
-                "planEnabled": False,
-                "accounts": [],
-                "available": False,
-                "enabled": False,
-                "welcomed": True,
-            }
-        return {**self._chatgpt_view(self._chatgpt_data()), "available": True}
-
-    async def _chatgpt_account(self) -> dict[str, Any]:
-        if self.chatgpt is None:
-            return self._chatgpt_now()
-        data = await asyncio.to_thread(self._chatgpt_data)
-        return {
-            **self._chatgpt_view(data),
-            "available": True,
-        }  # (the settings are read here, after the wait)
-
     async def _refresh_accounts(self) -> dict[str, Any]:
         """Publish the accounts once the page is up and return the Devin status for model discovery."""
         devin = await self._devin_account()
         # Read when it is sent, not while the slow one was awaited: the user may have dismissed the one-time note or
         # signed in meanwhile, and a late event with the old values would bring it all back.
-        self.emit("accounts", {"devin": devin, "chatgpt": self._chatgpt_now()})
+        self.emit("accounts", {"devin": devin, "chatgpt": self.plan_panel.snapshot()})
         return devin
 
     # ------------------------------------------------------------------ the cache
@@ -1322,7 +1294,7 @@ class AppCore:
             "defaults": self.defaults(),
             "settings": self.settings_view(),
             "devin": devin,
-            "chatgpt": self._chatgpt_now(),
+            "chatgpt": self.plan_panel.snapshot(),
             "providers": self.provider_panel.rows(),
             "maximized": False,  # Electron supplies its native state in the app.init reply.
             "offline": self.offline,
@@ -4361,7 +4333,7 @@ class AppCore:
         """The old model owns the summary. No destination settings are committed before it succeeds."""
         if not conv.in_history:
             return ""  # no prompt was delivered to the source, so there is nothing to summarize
-        from desktop.core.provider.openai.errors import ChatGPTError
+        from core.provider.openai.errors import ChatGPTError
         from desktop.core.model_switch import compact_native, recall_for_switch
 
         old = conv.controller
@@ -5718,62 +5690,6 @@ class AppCore:
             self._spawn(self._reload_project(folder), quiet=True)
         return account
 
-    async def _m_chatgpt_account(self, params: dict[str, Any]) -> dict[str, Any]:
-        return await self._chatgpt_account()
-
-    async def _chatgpt_call(self, name: str, *args: Any, **kwargs: Any) -> dict[str, Any]:
-        if self.chatgpt is None:
-            raise AppError("ChatGPT Plan 在这个版本里不可用。")
-        try:
-            await getattr(self.chatgpt, name)(*args, **kwargs)
-        except ChatGPTError as error:
-            self.emit("accounts", {"chatgpt": await self._chatgpt_account()})
-            raise AppError(chatgpt_error_text(error)) from error
-        account = await self._chatgpt_account()
-        self.emit("accounts", {"chatgpt": account})
-        self._schedule_models()
-        return account
-
-    async def _m_chatgpt_login(self, params: dict[str, Any]) -> dict[str, Any]:
-        """Open the browser for "Continue with ChatGPT"; answers when the user has finished there (or it failed or timed out)."""
-        return await self._chatgpt_call(
-            "login", add=bool(params.get("add")), force_consent=bool(params.get("forceConsent"))
-        )
-
-    async def _m_chatgpt_cancelLogin(self, params: dict[str, Any]) -> dict[str, Any]:
-        return await self._chatgpt_call("cancel_login")
-
-    async def _m_chatgpt_logout(self, params: dict[str, Any]) -> dict[str, Any]:
-        client_id = params.get("clientId")
-        return await self._chatgpt_call("logout", str(client_id) if client_id else None)
-
-    async def _m_chatgpt_use(self, params: dict[str, Any]) -> dict[str, Any]:
-        return await self._chatgpt_call("use_account", str(params["clientId"]))
-
-    async def _m_chatgpt_setEnabled(self, params: dict[str, Any]) -> dict[str, Any]:
-        enabled = bool(params["on"])
-        if self.settings.chatgpt_enabled != enabled:
-            self.settings.chatgpt_enabled = enabled
-            invalidate = getattr(self.chatgpt, "invalidate_models", None)
-            if invalidate is not None:
-                invalidate()
-            self._prune_chatgpt_speeds()
-        self._save()
-        account = await self._chatgpt_account()
-        self.emit("accounts", {"chatgpt": account})
-        self._schedule_models()
-        for folder in self.workspace.projects:
-            self._spawn(self._reload_project(folder), quiet=True)
-        return account
-
-    async def _m_chatgpt_welcomed(self, params: dict[str, Any]) -> dict[str, Any]:
-        """The user has seen "You're using your ChatGPT plan": it is not shown again."""
-        self.settings.chatgpt_welcomed = True
-        self._save()
-        account = await self._chatgpt_account()
-        self.emit("accounts", {"chatgpt": account})
-        return account
-
     def _grok_subscription(self) -> GrokSubscription:
         if self.grok is None:
             raise AppError("Grok 订阅登录在这个版本里不可用。")
@@ -5820,6 +5736,7 @@ class AppCore:
     async def shutdown(self) -> None:
         """Close every session (consumers are cancelled first) and stop talking to the page."""
         self._shutting_down = True
+        self.plan_panel.close()
         self.sidebar.close()
         self.memory_panel.close()
         stop_devin = getattr(self.devin, "stop_starting", None)
@@ -5874,7 +5791,7 @@ _MISSING = object()
 
 def chatgpt_error_text(error: BaseException) -> str:
     """Like ``error_text``, for what the ChatGPT Plan engine raised."""
-    from desktop.core.provider.openai.errors import friendly_failure as chatgpt_failure
+    from core.provider.openai.errors import friendly_failure as chatgpt_failure
 
     return chatgpt_failure(error)
 

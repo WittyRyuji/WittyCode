@@ -216,7 +216,7 @@ def test_api_titles_use_the_selected_provider_and_a_30_second_deadline(tmp_path,
             api.script(says("检查事务边界。"))
             core, _, events, engine, _ = await api_core(tmp_path, api)
             try:
-                assert engine.cached_account()["auth"] == "signed-out"
+                assert engine.subscription.snapshot()["auth"] == "signed-out"
                 cid = await api_session(core, events, tmp_path, api_model_id(events))
                 await core.call("session.send", {"id": cid, "text": "检查导入库存的事务和重复行"})
                 await until(lambda: bool(core.settings.session_auto_titles))

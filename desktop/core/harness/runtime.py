@@ -40,7 +40,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Generic, TypeVar
 
-from desktop.core.provider.errors import is_transient
+from core.provider.errors import is_transient
 from desktop.core.provider.inference import (
     CallBegun,
     CallDone,

@@ -10,7 +10,7 @@
 
 from contextlib import aclosing
 
-from desktop.core.provider.openai.errors import ChatGPTError, RequestNotSent
+from core.provider.openai.errors import ChatGPTError, RequestNotSent
 from desktop.core.provider.openai.responses import Finished, Started, TextDone, Usage
 from desktop.core.factory_guard import (
     FactoryGuardUnavailable,

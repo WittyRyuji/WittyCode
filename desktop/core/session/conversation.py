@@ -25,7 +25,7 @@ from typing import Any, ClassVar
 from core.prompt.attachment import IMAGE, PDF, Attachment
 from desktop.core.session import history as saved_history
 from core.session.archive_binding import ARCHIVE_ORIGIN, ArchiveBinding
-from desktop.core.provider.openai.errors import ChatGPTError, friendly_failure
+from core.provider.openai.errors import ChatGPTError, friendly_failure
 from desktop.core.connections import ConnectionError as ExtensionError
 from desktop.core.context import ContextState
 from desktop.core.fusion import recovery as fusion_recovery

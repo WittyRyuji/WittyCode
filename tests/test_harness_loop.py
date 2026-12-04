@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 
-from desktop.core.provider.openai.errors import ChatGPTError
+from core.provider.openai.errors import ChatGPTError
 from desktop.core.provider.openai.responses import read_events
 from desktop.core.harness.command_call import (
     ALLOW,
@@ -690,7 +690,7 @@ def test_a_history_that_is_refused_as_too_big_is_shortened_once_and_then_it_is_t
 
 
 def test_an_error_is_transient_when_asking_again_may_help():
-    from desktop.core.provider.openai.errors import is_transient
+    from core.provider.openai.errors import is_transient
 
     assert all(
         is_transient(ChatGPTError("x", status=status))

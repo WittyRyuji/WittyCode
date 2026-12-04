@@ -16,10 +16,10 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from desktop.core.provider.openai.accounts import AccountRecord, AccountStore
+from core.provider.openai.accounts import AccountRecord, AccountStore
 from desktop.core.provider.openai.engine import ChatGPTEngine
-from desktop.core.provider.openai.http import HttpClient
-from desktop.core.provider.openai.oauth import PLAN_SCOPE, Endpoints
+from core.provider.openai.http import HttpClient
+from core.provider.openai.oauth import PLAN_SCOPE, Endpoints
 from core.session.state import SessionState
 from desktop.setting.profile import AppSettings, default_settings_path
 from tests.fake_responses import FakeResponses
@@ -77,8 +77,13 @@ def make_engine(
         sign_in(folder, plan=plan)
     http = HttpClient(urllib.request.build_opener(urllib.request.ProxyHandler({})))
     base_url = fake.base_url if fake is not None else "http://127.0.0.1:9/v1"
+
     # The sign-in endpoints too stay on this machine (the fake answers 404 to them): a test never reaches auth.openai.com,
     # where signing out would send a made-up refresh token.
+    def no_browser(url: str) -> None:
+        raise AssertionError("A synthetic sign-in must supply a synthetic browser")
+
+    kwargs.setdefault("open_browser", no_browser)
     kwargs.setdefault("endpoints", Endpoints.for_issuer(base_url.removesuffix("/v1")))
     kwargs.setdefault("profile_root", default_settings_path().parent)
     engine = ChatGPTEngine(

@@ -19,7 +19,7 @@ import pytest
 
 from desktop.ui.platform import AppError
 from core.session.archive_binding import archive_sid_of
-from desktop.core.provider.openai.errors import ChatGPTError
+from core.provider.openai.errors import ChatGPTError
 from desktop.core.fusion.registry import Policy
 from core.session.archive_io import INDEX_NAME
 from core.session.archive import SessionArchive

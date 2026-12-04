@@ -23,9 +23,9 @@ import time
 from pathlib import Path
 
 from desktop.core.fusion.registry import Policy
-from desktop.core.provider.openai.accounts import AccountStore, TokenProvider
+from core.provider.openai.accounts import AccountStore, TokenProvider
 from desktop.core.provider.openai.engine import ChatGPTEngine
-from desktop.core.provider.openai.http import HttpClient
+from core.provider.openai.http import HttpClient
 from desktop.core.provider.openai.models import models_from_result
 from desktop.setting.profile import AppSettings
 

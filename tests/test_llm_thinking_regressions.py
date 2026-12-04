@@ -56,7 +56,7 @@ def test_modern_claude_uses_adaptive_thinking_in_every_adapter(model):
 @pytest.mark.parametrize("model", ["claude-opus-4-6", "claude-sonnet-4-6", "claude-mythos-preview"])
 @pytest.mark.parametrize("effort", ["minimal", "xhigh"])
 def test_unsupported_adaptive_effort_is_refused_instead_of_silently_changed(model, effort):
-    from desktop.core.provider.openai.errors import ChatGPTError
+    from core.provider.openai.errors import ChatGPTError
 
     request = {"input": [], "reasoning": {"effort": effort}}
     with pytest.raises(ChatGPTError, match=effort):
@@ -91,7 +91,7 @@ def test_off_survives_the_internal_request_but_is_not_sent_as_an_openai_paramete
     "model", ["claude-fable-5-2", "claude-mythos-preview", "claude-opus-5-5", "claude-sonnet-5-5"]
 )
 def test_off_is_refused_locally_when_a_model_cannot_disable_thinking(model):
-    from desktop.core.provider.openai.errors import ChatGPTError
+    from core.provider.openai.errors import ChatGPTError
 
     request = {"input": [], "reasoning": {"effort": "off"}}
     with pytest.raises(ChatGPTError, match="low"):

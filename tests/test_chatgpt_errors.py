@@ -12,8 +12,8 @@ from __future__ import annotations
 
 import pytest
 
-from desktop.core.provider.openai import errors
-from desktop.core.provider.openai.errors import (
+from core.provider.openai import errors
+from core.provider.openai.errors import (
     AuthError,
     ChatGPTError,
     PlanNotEnabled,
@@ -33,8 +33,9 @@ def test_the_codes_the_oauth_module_raises_are_all_worded():
     from pathlib import Path
 
     folder = Path(errors.__file__).parent
-    source = (folder / "oauth.py").read_text(encoding="utf-8") + (folder / "accounts.py").read_text(
-        encoding="utf-8"
+    source = "\n".join(
+        (folder / name).read_text(encoding="utf-8")
+        for name in ("oauth.py", "accounts.py", "subscription.py")
     )
     raised = set(re.findall(r'code="([a-z_]+)"', source))
     # (codes of OpenAI's own answers and of the network are worded elsewhere)
@@ -88,7 +89,7 @@ def test_the_message_for_the_log_carries_the_facts_openai_asks_for():
 
 
 def test_the_wait_the_server_asks_for_is_kept_in_seconds_whatever_unit_it_names():
-    from desktop.core.provider.openai.errors import error_from_body
+    from core.provider.openai.errors import error_from_body
 
     assert error_from_body(429, b"{}", {"retry-after-ms": "1500"}).retry_after == 1.5
     assert error_from_body(429, b"{}", {"retry-after": "3"}).retry_after == 3.0
@@ -100,7 +101,7 @@ def test_the_wait_the_server_asks_for_is_kept_in_seconds_whatever_unit_it_names(
 
 
 def test_a_message_that_aws_capitalises_is_read_too():
-    from desktop.core.provider.openai.errors import error_from_body
+    from core.provider.openai.errors import error_from_body
 
     assert (
         error_from_body(403, b'{"Message": "Invalid API Key format"}', {}).message
@@ -109,7 +110,7 @@ def test_a_message_that_aws_capitalises_is_read_too():
 
 
 def test_aws_names_its_error_and_its_request_in_headers():
-    from desktop.core.provider.openai.errors import error_from_body
+    from core.provider.openai.errors import error_from_body
 
     error = error_from_body(
         400,

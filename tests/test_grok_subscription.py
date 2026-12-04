@@ -18,8 +18,8 @@ from pathlib import Path
 import pytest
 
 from desktop.core.catalog import build_catalog
-from desktop.core.provider.openai.errors import ChatGPTError, friendly_failure
-from desktop.core.provider.openai.http import HttpClient, HttpResponse
+from core.provider.openai.errors import ChatGPTError, friendly_failure
+from core.provider.openai.http import HttpClient, HttpResponse
 from desktop.core.provider.openai.responses import Shape, TextDone, build_request
 from desktop.core.llm import grok
 from desktop.core.llm.backend import ApiBackend

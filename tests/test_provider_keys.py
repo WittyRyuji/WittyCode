@@ -18,7 +18,7 @@ from urllib.error import HTTPError
 import pytest
 
 from core.provider import protection as secret_protection
-from desktop.core.provider.openai.errors import ChatGPTError, RequestNotSent
+from core.provider.openai.errors import ChatGPTError, RequestNotSent
 from desktop.core.provider.openai.responses import Finished, TextDelta, TextDone
 from desktop.core.llm.backend import ApiBackend
 from core.provider.api.keys import PROTECTED_KEY_FIELD, PROTECTED_KEYS_FIELD, seal

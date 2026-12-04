@@ -26,7 +26,7 @@ from core.session.state import SessionState
 from core.session.turn import TurnStatus
 from tests.fakes import until
 from tests.support import tiny_png
-from tests.test_factory import engine_for
+from tests.test_factory import engine_for, peer_requests
 
 
 @pytest.mark.skipif(
@@ -270,10 +270,7 @@ def test_native_mcp_and_attachments_use_wire_aliases_and_handover_is_once(tmp_pa
             assert controller.handoff is None
             assert controller.send_prompt("second")
             await until(lambda: controller.state is SessionState.READY)
-            rows = [
-                json.loads(line)
-                for line in (tmp_path / "peer/calls.jsonl").read_text().splitlines()
-            ]
+            rows = peer_requests(tmp_path / "peer")
             start = next(
                 row["params"] for row in rows if row["method"] == "droid.initialize_session"
             )

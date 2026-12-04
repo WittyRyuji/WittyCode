@@ -18,7 +18,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from desktop.core.provider.openai.http import HttpResponse
+from core.provider.openai.http import HttpResponse
 
 
 class PluginError(ValueError):

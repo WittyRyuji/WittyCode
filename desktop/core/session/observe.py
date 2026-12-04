@@ -14,7 +14,7 @@ import asyncio
 import contextlib
 from collections.abc import Sequence
 from typing import Any
-from desktop.core.provider.openai.errors import ChatGPTError
+from core.provider.openai.errors import ChatGPTError
 from desktop.core.provider.inference import Finished, Usage
 from desktop.core.customization import global_instructions
 from desktop.core.fusion.candidate import Staging, mark_candidates, unflag

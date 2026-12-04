@@ -23,7 +23,7 @@ from functools import partial
 from typing import Any
 from core.prompt.attachment import DEFAULT_PROMPT, Attachment
 from desktop.core.session import history as saved_history
-from desktop.core.provider.openai.errors import (
+from core.provider.openai.errors import (
     AuthError,
     ChatGPTError,
     RequestNotSent,
@@ -907,7 +907,7 @@ class SessionTurns:
             message = friendly_failure(error)
             log.warning("a ChatGPT turn failed: %s", error)
             if isinstance(error, AuthError) and error.terminal:
-                self.manager._emit_account()
+                self.manager.subscription.publish()
         elif isinstance(error, ExtensionError):
             message = f"扩展连接未完成：{error}"
         elif isinstance(error, ValueError):

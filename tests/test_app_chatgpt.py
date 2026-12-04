@@ -411,11 +411,11 @@ def test_a_sign_in_that_fails_is_a_sentence_for_the_user_not_a_crash(tmp_path):
             core, _, events, engine = await chatgpt_core(tmp_path, fake)
 
             async def refused(**kwargs):
-                from desktop.core.provider.openai.errors import AuthError
+                from core.provider.openai.errors import AuthError
 
                 raise AuthError("the user said no", code="access_denied")
 
-            engine.login = refused
+            engine.subscription.login = refused
             try:
                 await core.call("chatgpt.login", {})
             except Exception as error:

@@ -48,7 +48,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequenc
 from dataclasses import dataclass
 from typing import Any
 
-from desktop.core.provider.errors import is_transient
+from core.provider.errors import is_transient
 from desktop.core.provider.inference import (
     Finished,
     Shape,

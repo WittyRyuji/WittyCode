@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 
-from desktop.core.provider.openai.errors import ChatGPTError, friendly_failure
+from core.provider.openai.errors import ChatGPTError, friendly_failure
 from desktop.core.provider.openai.responses import Finished, TextDone, build_request
 from core.prompt.items import user_message
 from desktop.core.llm.backend import ApiBackend
@@ -561,7 +561,7 @@ def test_the_openai_wire_without_an_endpoint_goes_to_mantle_and_is_signed_for_it
 def test_a_busy_server_and_a_dead_connection_stay_hiccups_when_the_sentence_is_ours(tmp_path):
     import socket
 
-    from desktop.core.provider.openai.errors import is_transient
+    from core.provider.openai.errors import is_transient
 
     busy = failing(
         tmp_path,

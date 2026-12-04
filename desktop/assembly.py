@@ -172,6 +172,7 @@ def assemble_desktop(
         settings,
         platform,
         workspace=Workspace(settings),
+        plan=getattr(chatgpt, "subscription", None),
         settings_path=path,
         factory=factory,
         devin=devin,

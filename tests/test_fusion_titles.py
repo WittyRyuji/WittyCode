@@ -381,7 +381,7 @@ def test_api_fusion_main_uses_its_provider_without_a_plan_account(tmp_path):
                     yield f"data: {data}\n\n".encode()
 
             try:
-                assert engine.cached_account()["auth"] == "signed-out"
+                assert engine.subscription.snapshot()["auth"] == "signed-out"
                 model = api_model_id(events)
                 configure(core, model, model)
                 main = event_stream()

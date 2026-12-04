@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.provider.openai import http
+from core.provider.openai import http
 from desktop.core.provider.openai.responses import Finished, read_events
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn, make_engine, until

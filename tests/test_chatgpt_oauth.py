@@ -22,15 +22,15 @@ from dataclasses import replace
 
 import pytest
 
-from desktop.core.provider.openai.accounts import AccountRecord, AccountStore, TokenProvider
-from desktop.core.provider.openai.errors import (
+from core.provider.openai.accounts import AccountRecord, AccountStore, TokenProvider
+from core.provider.openai.errors import (
     REFRESH_TERMINAL_CODES,
     AuthError,
     ChatGPTError,
     PlanNotEnabled,
     friendly_failure,
 )
-from desktop.core.provider.openai.oauth import (
+from core.provider.openai.oauth import (
     PLAN_SCOPE,
     SCOPES,
     Endpoints,

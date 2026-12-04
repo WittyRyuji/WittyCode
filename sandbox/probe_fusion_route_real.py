@@ -127,7 +127,7 @@ def blocks(controller, kind: str) -> list[str]:
 
 async def main() -> None:
     engine = ChatGPTEngine(AppSettings(), default_settings_path().parent / "chatgpt")
-    await engine.ensure_ready()
+    await engine.subscription.require_ready()
     engine.sessions = SessionStore(WORK / "sessions")
     settings = AppSettings(max_open_sessions=8, think_chinese=False, fusion_max_seconds=900)
     if "--off" in ARGS:  # (the comparison: the same tasks with every gate off, i.e. Fusion as it was before the fixed route)

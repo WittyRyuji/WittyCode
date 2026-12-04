@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from weakref import WeakValueDictionary
 
-from desktop.core.provider.openai.errors import ChatGPTError
+from core.provider.openai.errors import ChatGPTError
 from desktop.core.provider.openai.models import split_speed_model
 from desktop.core.fusion import (
     allocation,
@@ -744,7 +744,7 @@ class FusionRuntime:
             return model_selection.actual_model_id(model, spec.native)
         backend, native = model.split(":", 1)
         if backend == "chatgpt":
-            account = manager.cached_account()
+            account = manager.subscription.snapshot()
             speed = split_speed_model(model)
             if (
                 not manager.settings.chatgpt_enabled

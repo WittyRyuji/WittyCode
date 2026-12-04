@@ -355,7 +355,7 @@ def real_engine(
 
 async def preflight(engine: Any, model: str, reasoning: str = "") -> str:
     """Why a run with this model cannot start (``""``: it can), found without asking a model anything."""
-    from desktop.core.provider.openai.errors import ChatGPTError
+    from core.provider.openai.errors import ChatGPTError
     from desktop.core.llm.backend import is_api_model
 
     if is_api_model(model):
@@ -366,7 +366,7 @@ async def preflight(engine: Any, model: str, reasoning: str = "") -> str:
             return f"{model} is not in the models file (it has: {known})"
         return _effort_problem(engine, model, reasoning)
     try:
-        await engine.ensure_ready()
+        await engine.subscription.require_ready()
     except ChatGPTError as error:
         return f"no usable ChatGPT sign-in in {engine.root} ({error})"
     known = [item.id for item in await engine.list_models()]

@@ -24,8 +24,8 @@ from dataclasses import replace
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
-from desktop.core.provider.openai.errors import ChatGPTError, RequestNotSent
-from desktop.core.provider.openai.http import HttpClient, stream_idle_timeout
+from core.provider.openai.errors import ChatGPTError, RequestNotSent
+from core.provider.openai.http import HttpClient, stream_idle_timeout
 from desktop.core.provider.openai.models import ChatGPTModel
 from desktop.core.provider.openai.responses import (
     CallBegun,
