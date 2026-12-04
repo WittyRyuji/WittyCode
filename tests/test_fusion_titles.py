@@ -90,7 +90,8 @@ def test_main_title_precedes_main_and_uses_the_fusion_budget(tmp_path):
             await core.call("session.close", {"id": cid})
             await until(lambda: ctl.state.value == "closed")
             await until(
-                lambda: (core._saved_sessions_json().get(row) or {}).get("title") == "库存导入去重"
+                lambda: (core.sidebar.snapshot()["sessions"].get(row) or {}).get("title")
+                == "库存导入去重"
             )
             cid = (await core.call("session.openSaved", {"id": row, "projectId": str(project)}))[
                 "id"

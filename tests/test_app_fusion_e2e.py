@@ -646,8 +646,8 @@ def test_devin_fusion_main_through_the_real_page(tmp_path, monkeypatch, preview)
             assert (await rig.text(open_sidebar)).split(" · ")[-1] == "WittyFusion"
             await rig.core.call("session.close", {"id": rig.core.order[0].cid})
             row_id = f"cg:{main.session_id}"
-            await until(lambda: row_id in rig.core._saved_sessions_json())
-            saved = rig.core._saved_sessions_json()[row_id]
+            await until(lambda: row_id in rig.core.sidebar.snapshot()["sessions"])
+            saved = rig.core.sidebar.snapshot()["sessions"][row_id]
             assert saved["fusion"] is True and saved["settings"]["model"] == "devin:swe-2-high"
             saved_row = f'.srow:not(.open)[data-session-id="{row_id}"]'
             await rig.wait_text(f"{saved_row} .ssub", "WittyFusion")

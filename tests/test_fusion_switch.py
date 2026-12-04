@@ -271,7 +271,10 @@ def test_empty_draft_can_enter_and_leave_fusion_without_saving(tmp_path, monkeyp
                     main.model == model.removeprefix("chatgpt:")
                     and (main._fusion is not None) is active
                 )
-                assert store.load(native) is None and core.project_rows()[0]["sessionIds"] == []
+                assert (
+                    store.load(native) is None
+                    and core.sidebar.snapshot()["projects"][0]["sessionIds"] == []
+                )
             await core.call("session.close", {"id": cid})
         finally:
             await core.shutdown()

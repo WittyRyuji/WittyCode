@@ -15,7 +15,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from desktop.app_core import SavedRow
+from desktop.sidebar import SavedRow
 from desktop.core.cache import Cache
 from desktop.core.session.state import SessionState
 from tests.app_support import ready_core, save_conversation
@@ -72,15 +72,18 @@ def test_stale_local_history_and_settings_survive_connection_failure_without_ove
         proj = (tmp_path / "proj").resolve()
         original = local_snapshot(proj)
         cache.save_session("dv:cached-session", original)
-        core._saved[str(proj)] = [
-            SavedRow(
-                "dv:cached-session",
-                "cached-session",
-                "devin",
-                original["title"],
-                datetime.now(timezone.utc),
-            )
-        ]
+        core.sidebar.replace_saved(
+            proj,
+            [
+                SavedRow(
+                    "dv:cached-session",
+                    "cached-session",
+                    "devin",
+                    original["title"],
+                    datetime.now(timezone.utc),
+                )
+            ],
+        )
         opening = asyncio.create_task(
             core.call(
                 "session.openSaved",

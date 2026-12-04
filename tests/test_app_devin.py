@@ -291,7 +291,7 @@ def test_a_devin_startup_failure_after_allocation_leaves_no_project_row(tmp_path
                 )
             assert events.last("tabs")["tabs"] == [] and not core.settings.session_created
             await core.call("project.refresh", {"id": project})
-            assert core.project_rows()[0]["sessionIds"] == []
+            assert core.sidebar.snapshot()["projects"][0]["sessionIds"] == []
             assert not await harness.engine.list_sessions(project)
             assert not harness.engine.open_controllers() and not harness.engine._sessions
             (native,) = allocated
@@ -309,21 +309,21 @@ def test_a_rejected_devin_prompt_keeps_a_draft_until_retry_succeeds(tmp_path):
         try:
             cid = await new_devin(core, events, tmp_path)
             native = core._by_cid[cid].controller.session_id
-            assert core.project_rows()[0]["sessionIds"] == []
+            assert core.sidebar.snapshot()["projects"][0]["sessionIds"] == []
             await core.call("session.send", {"id": cid, "text": "[fail]"})
             await until(lambda: events.of("restore"))
             assert events.last("restore")["text"] == "[fail]"
             await core.call("project.refresh", {"id": project})
             assert (
                 not await harness.engine.list_sessions(project)
-                and core.project_rows()[0]["sessionIds"] == []
+                and core.sidebar.snapshot()["projects"][0]["sessionIds"] == []
             )
             await core.call("session.send", {"id": cid, "text": "successful retry"})
             await until(lambda: answer_of(events, cid).startswith("echo: successful retry"))
-            assert core.project_rows()[0]["sessionIds"] == [cid]
+            assert core.sidebar.snapshot()["projects"][0]["sessionIds"] == [cid]
             await core.call("session.close", {"id": cid})
             await core.call("project.refresh", {"id": project})
-            assert core.project_rows()[0]["sessionIds"] == ["dv:" + native]
+            assert core.sidebar.snapshot()["projects"][0]["sessionIds"] == ["dv:" + native]
         finally:
             await core.shutdown()
 
@@ -360,13 +360,13 @@ def test_old_devin_keeps_only_confirmed_new_rows_after_close_and_restart(tmp_pat
             await core.call("session.close", {"id": good})
             await core.call("project.refresh", {"id": project})
             expected = {"dv:" + unknown, "dv:" + sent_native}
-            assert set(core.project_rows()[0]["sessionIds"]) == expected
+            assert set(core.sidebar.snapshot()["projects"][0]["sessionIds"]) == expected
         finally:
             await core.shutdown()
         again, _, _, old_harness = await devin_core(tmp_path, **options)
         try:
             await again.call("project.refresh", {"id": project})
-            assert set(again.project_rows()[0]["sessionIds"]) == expected
+            assert set(again.sidebar.snapshot()["projects"][0]["sessionIds"]) == expected
             assert not old_harness.requests("session/load"), "refresh never opens native histories"
             native_rows = old_harness.state()["sessions"]
             assert {unknown, blank_native, rejected_native, sent_native} <= set(native_rows), (

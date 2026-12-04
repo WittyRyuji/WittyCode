@@ -373,7 +373,7 @@ def test_the_sidebar_lists_saved_sessions_and_shows_an_open_one_once(tmp_path):
             )
         )["id"]
         await until(lambda: sessions_of(events).get(cid, {}).get("mark") == "ready")
-        core._emit_sidebar()
+        core.sidebar.publish()
         assert listed(events) == [cid, "cg:old"], "the open one replaces its saved row"
         again = await core.call("session.openSaved", {"id": "cg:new", "projectId": str(proj)})
         assert again["id"] == cid and len(core.order) == 1
@@ -407,7 +407,7 @@ def test_a_session_is_archived_listed_apart_and_brought_back(tmp_path, monkeypat
             "the one archived last first"
         )
         await core._reload_project(str(proj.resolve()))
-        core._emit_sidebar()
+        core.sidebar.publish()
         assert listed(events) == ["cg:new"], (
             "a fresh listing from the engine does not bring archived ones back"
         )
@@ -458,9 +458,7 @@ def test_a_conversation_just_started_can_be_archived_before_the_list_has_heard_o
         cid = await new_session(core, events, tmp_path / "proj")
         await talk(core, plan, cid, "go", "好")
         native = core._by_cid[cid].controller.session_id
-        assert not any(item.native == native for rows in core._saved.values() for item in rows), (
-            "the engine's list does not have it yet"
-        )
+        assert not core.sidebar.has_saved(f"cg:{native}"), "the engine's list does not have it yet"
         assert await core.call("session.archive", {"id": cid}) == {"ok": True}
         assert f"cg:{native}" in core.settings.archived_sessions and cid not in core._by_cid
         await core.shutdown()
@@ -593,7 +591,7 @@ def test_opening_a_saved_session_keeps_its_place_and_its_time_in_the_sidebar(tmp
             )
         )["id"]
         await until(lambda: sessions_of(events).get(cid, {}).get("mark") == "ready")
-        core._emit_sidebar()
+        core.sidebar.publish()
         assert listed(events) == ["cg:new", "cg:mid", cid], (
             "clicking an old session does not float it to the top"
         )
@@ -606,7 +604,7 @@ def test_opening_a_saved_session_keeps_its_place_and_its_time_in_the_sidebar(tmp
         mid = (await core.call("session.openSaved", {"id": "cg:mid", "projectId": str(proj)}))["id"]
         await until(lambda: sessions_of(events).get(mid, {}).get("mark") == "ready")
         await core.call("session.openSaved", {"id": "cg:old", "projectId": str(proj)})
-        core._emit_sidebar()
+        core.sidebar.publish()
         assert listed(events) == ["cg:new", mid, cid]
         await core.shutdown()
 
@@ -617,7 +615,9 @@ def test_a_session_whose_row_is_not_in_the_list_still_opens_and_counts_from_now(
     async def scenario():
         core, _, events, _, _ = await ready_core(tmp_path, projects=False)
         proj, _ = await three_saved(core, events, tmp_path)
-        core._saved.clear()  # nothing known of it: what the page shows always comes from this list, so only a row that vanished gets here
+        core.sidebar.forget(
+            proj
+        )  # nothing known of it: what the page shows always comes from this list, so only a row that vanished gets here
         cid = (await core.call("session.openSaved", {"id": "cg:old", "projectId": str(proj)}))["id"]
         await until(lambda: sessions_of(events).get(cid, {}).get("mark") == "ready")
         assert core._by_cid[cid].controller.active_at > time.time() - 60
@@ -636,7 +636,7 @@ def test_messages_and_answers_promote_the_session_and_update_its_time(tmp_path):
         plan.script([("hold", "t"), *say("Hi")])
         await core.call("session.send", {"id": cid, "text": "hello"})
         await until(lambda: plan.requests)
-        core._emit_sidebar()
+        core.sidebar.publish()
         assert listed(events) == [cid, "cg:new", "cg:mid"], (
             "sending a message promotes its conversation"
         )
@@ -647,7 +647,7 @@ def test_messages_and_answers_promote_the_session_and_update_its_time(tmp_path):
         plan.release("t")
         await idle(core, cid)
         assert controller.active_at > 1.0
-        core._emit_sidebar()
+        core.sidebar.publish()
         assert listed(events) == [cid, "cg:new", "cg:mid"]
         await core.shutdown()
 
@@ -698,7 +698,11 @@ def test_changing_engine_in_a_draft_preserves_the_tab_without_creating_history(t
             assert core.settings.session_created == created and not core.settings.session_links
             await core.call("session.close", {"id": cid})
             await core.call("project.refresh", {"id": str(proj)})
-            assert core.project_rows()[0]["sessionIds"] == ["cg:new", "cg:mid", "cg:old"]
+            assert core.sidebar.snapshot()["projects"][0]["sessionIds"] == [
+                "cg:new",
+                "cg:mid",
+                "cg:old",
+            ]
         finally:
             await core.shutdown()
 

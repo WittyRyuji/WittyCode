@@ -23,7 +23,7 @@ from tests.test_app_global_pins import pin_ids
 
 
 def project_names(core):
-    return [p["name"] for p in core.project_rows()]
+    return [p["name"] for p in core.sidebar.snapshot()["projects"]]
 
 
 def test_new_projects_lead_the_list_and_readding_moves_nothing(tmp_path):

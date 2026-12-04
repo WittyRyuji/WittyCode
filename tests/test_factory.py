@@ -275,7 +275,7 @@ def test_factory_first_failure_remains_retryable_but_never_indexes_the_draft(
             assert count == (failure == "rpc")
             await core.call("session.close", {"id": cid})
             await core.call("project.refresh", {"id": str(project)})
-            assert core.project_rows()[0]["sessionIds"] == []
+            assert core.sidebar.snapshot()["projects"][0]["sessionIds"] == []
         finally:
             await core.shutdown()
         restarted, _, _ = engine_for(tmp_path)
@@ -299,7 +299,7 @@ def test_factory_acknowledged_first_prompt_survives_stop_and_restart_without_rea
             await core.call("session.send", {"id": cid, "text": text})
             await until(lambda: controller.history_ready)
             assert controller.state is SessionState.RUNNING
-            assert core.project_rows()[0]["sessionIds"] == [cid]
+            assert core.sidebar.snapshot()["projects"][0]["sessionIds"] == [cid]
             assert [item.id for item in await engine.list_sessions(project)] == [native], (
                 "persist at ACK, before output"
             )

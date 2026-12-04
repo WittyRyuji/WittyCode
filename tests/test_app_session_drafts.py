@@ -23,7 +23,7 @@ from tests.test_app_core import idle, new_session, png_upload
 
 
 def project_ids(core):
-    return core.project_rows()[0]["sessionIds"]
+    return core.sidebar.snapshot()["projects"][0]["sessionIds"]
 
 
 @pytest.mark.parametrize("fusion", [False, True])

@@ -395,13 +395,15 @@ def test_the_conversation_is_in_the_sidebar_even_when_the_chatgpt_plan_is_switch
             )
             await core.call("session.close", {"id": cid})
             await core._reload_project(str((tmp_path / "proj").resolve()))
-            rows = core._saved[str((tmp_path / "proj").resolve())]
+            rows = core.sidebar.saved_for(tmp_path / "proj")
             assert [row.engine for row in rows] == ["chatgpt"], (
                 "the saved conversation is listed: it belongs to the own loop, not to the plan"
             )
             model = api_model_id(events)
             assert rows[0].model == model
-            shown = core._saved_json(rows[0], str((tmp_path / "proj").resolve()), pinned=False)
+            shown = core.sidebar.saved_json(
+                rows[0], str((tmp_path / "proj").resolve()), pinned=False
+            )
             assert shown["settings"]["model"] == model, (
                 "the row says which model it was on: opening it asks for that model, not for the default"
             )

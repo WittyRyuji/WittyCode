@@ -14,7 +14,7 @@ import asyncio
 
 import pytest
 
-from desktop import app_core
+from desktop import sidebar
 from desktop.app_core import AppError
 from tests.app_support import ready_core
 from tests.fake_responses import http_error, say
@@ -23,7 +23,7 @@ from tests.test_app_core import idle, listed, new_session
 
 
 def row_keys(core, conv) -> list[str]:
-    return [row["key"] for row in core._rows_for(conv.project)]
+    return [row["key"] for row in core.sidebar.rows_for(conv.project)]
 
 
 def test_titled_draft_is_one_sidebar_row_before_the_first_output(tmp_path):
@@ -47,12 +47,12 @@ def test_titled_draft_is_one_sidebar_row_before_the_first_output(tmp_path):
             )  # dispatched and held before the first output event
             assert (await send)["ok"]
             assert not conv.in_history and conv.draft_title == "库存导入校验"
-            (row,) = core._rows_for(conv.project)
+            (row,) = core.sidebar.rows_for(conv.project)
             assert row["id"] == cid and row["key"] == f"cg:{conv.controller.session_id}"
             plan.release("main")
             await idle(core, cid)
             assert conv.in_history and not conv.draft_title
-            (stayed,) = core._rows_for(conv.project)
+            (stayed,) = core.sidebar.rows_for(conv.project)
             assert (
                 stayed == row
             )  # the same single row, promoted in place: nothing added or duplicated
@@ -65,7 +65,7 @@ def test_titled_draft_is_one_sidebar_row_before_the_first_output(tmp_path):
 
 
 def test_the_titled_row_is_emitted_without_waiting_for_the_sidebar_timer(tmp_path, monkeypatch):
-    monkeypatch.setattr(app_core, "SIDEBAR_SECONDS", 3600)
+    monkeypatch.setattr(sidebar, "SIDEBAR_SECONDS", 3600)
 
     async def scenario():
         core, plan, events, _, _ = await ready_core(tmp_path)

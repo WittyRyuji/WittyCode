@@ -27,7 +27,9 @@ from tests.test_app_core import idle, new_session, three_saved
 
 def project_sessions(core, folder):
     """One project's ``sessionIds`` found by its id, not its position: a newly added project opens the list."""
-    return next(p["sessionIds"] for p in core.project_rows() if p["id"] == str(folder))
+    return next(
+        p["sessionIds"] for p in core.sidebar.snapshot()["projects"] if p["id"] == str(folder)
+    )
 
 
 def test_three_concurrent_streams_stay_put_but_each_final_result_promotes_within_its_project(
@@ -70,7 +72,7 @@ def test_three_concurrent_streams_stay_put_but_each_final_result_promotes_within
                     controller.transcript.append_thinking(turn, "thought", 0, "Thinking")
                     controller.transcript.append_text(turn, "progress", 0, "Working")
                     controller._changed()
-                    core._emit_sidebar()
+                    core.sidebar.publish()
                     assert project_sessions(core, project) == expected
                     assert project_sessions(core, other) == [other_cid]
             for native, cid in zip(("old", "mid", "new"), ids):

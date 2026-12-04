@@ -363,7 +363,7 @@ def test_native_send_resumes_once_after_local_only_browsing(
     tmp_path, backend, import_first, monkeypatch
 ):
     from datetime import datetime, timezone
-    from desktop.app_core import SavedRow
+    from desktop.sidebar import SavedRow
     from tests.devin_support import make_engine
     from tests.test_factory import engine_for
 
@@ -450,9 +450,9 @@ def test_native_send_resumes_once_after_local_only_browsing(
         try:
             await core.call("app.init", {"turnWindow": True})
             if import_first:
-                core._saved[str(project)] = [
-                    SavedRow(row, sid, backend, "History", datetime.now(timezone.utc))
-                ]
+                core.sidebar.replace_saved(
+                    project, [SavedRow(row, sid, backend, "History", datetime.now(timezone.utc))]
+                )
             else:
                 cache.save_session(
                     row,

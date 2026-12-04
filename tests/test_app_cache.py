@@ -140,7 +140,7 @@ def test_saved_fusion_flag_is_used_only_until_the_archive_is_restored(
                 ).to_json()
                 engine.sessions.save(saved)
             await core.call("project.refresh")
-            assert core._saved_sessions_json()[row]["fusion"] is indexed_fusion
+            assert core.sidebar.snapshot()["sessions"][row]["fusion"] is indexed_fusion
             if mode == "stale-index":
                 # Another window paused Fusion after this window listed the session.
                 saved.fusion["enabled"] = False

@@ -45,7 +45,7 @@ async def two_projects(core, events, engine, tmp_path):
     save_conversation(engine, other, "x2", "X2", minutes_ago=10)
     await core.call("project.add", {"path": str(other)})
     await core.call("project.refresh")
-    core._emit_sidebar()
+    core.sidebar.publish()
     return proj, other
 
 
@@ -65,7 +65,7 @@ def test_pins_form_one_zone_across_projects_and_keep_their_order_over_restart(
                 assert await core.call(
                     "session.pin", {"projectId": str(project), "id": row, "pinned": True}
                 ) == {"ok": True}
-            core._emit_sidebar()
+            core.sidebar.publish()
             assert pin_ids(events) == ["cg:old", "cg:x1", "cg:mid"], (
                 "newest pin leads one zone across projects"
             )
@@ -94,7 +94,7 @@ def test_pins_form_one_zone_across_projects_and_keep_their_order_over_restart(
         try:
             await again.call("app.init")
             await again.call("project.refresh")
-            again._emit_sidebar()
+            again.sidebar.publish()
             assert pin_ids(events2) == ["cg:old", "cg:mid", "cg:x1"], (
                 "a restart keeps the zone's order"
             )
@@ -116,7 +116,7 @@ def test_archive_and_project_removal_hide_the_row_without_losing_its_pin(tmp_pat
             assert pin_ids(events) == ["cg:x1", "cg:mid"]
 
             await core.call("session.archive", {"id": "cg:mid"})
-            core._emit_sidebar()
+            core.sidebar.publish()
             assert pin_ids(events) == ["cg:x1"]
             assert "cg:mid" not in project_rows(events, proj)
             assert core.settings.pinned_sessions == ["cg:x1", "cg:mid"], (
@@ -126,12 +126,12 @@ def test_archive_and_project_removal_hide_the_row_without_losing_its_pin(tmp_pat
             assert pin_ids(events) == ["cg:x1", "cg:mid"]
 
             await core.call("project.remove", {"id": str(other)})
-            core._emit_sidebar()
+            core.sidebar.publish()
             assert pin_ids(events) == ["cg:mid"]
             assert core.settings.pinned_sessions == ["cg:x1", "cg:mid"]
             await core.call("project.add", {"path": str(other)})
             await core.call("project.refresh")
-            core._emit_sidebar()
+            core.sidebar.publish()
             assert pin_ids(events) == ["cg:x1", "cg:mid"], (
                 "a re-added project brings its pins back in place"
             )
@@ -140,7 +140,7 @@ def test_archive_and_project_removal_hide_the_row_without_losing_its_pin(tmp_pat
             await core.call(
                 "session.pin", {"projectId": str(proj), "id": "cg:mid", "pinned": False}
             )
-            core._emit_sidebar()
+            core.sidebar.publish()
             assert pin_ids(events) == ["cg:x1"]
             assert project_rows(events, proj) == ["cg:mid", "cg:new", "cg:old"]
             assert core.settings.pinned_sessions == ["cg:x1"]
@@ -216,7 +216,7 @@ def test_legacy_project_pins_merge_into_the_zone(tmp_path):
             save_conversation(engine, b, "b2", "B2")
             await core.call("app.init")
             await core.call("project.refresh")
-            core._emit_sidebar()
+            core.sidebar.publish()
             assert pin_ids(events) == ["cg:b1", "cg:a1", "cg:a2"], (
                 "the orphan's pin stays in the list but off the screen"
             )
@@ -246,7 +246,7 @@ def test_an_open_pinned_row_shows_its_cid_until_it_closes(tmp_path):
             assert events.of("session")[-1]["patch"] == {"pinned": True}
             await core.call("session.close", {"id": cid})
             await core.call("project.refresh")
-            core._emit_sidebar()
+            core.sidebar.publish()
             assert pin_ids(events) == ["cg:mid"], "closed again, the native key is the public row"
         finally:
             await core.shutdown()

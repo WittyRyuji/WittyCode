@@ -100,7 +100,7 @@ def test_concurrent_thinking_does_not_move_real_rows_but_each_final_answer_does(
                 controller.active_at = 1
                 controller.transcript.append_thinking(turn, "thought", 0, "Thinking")
                 controller._changed()
-                rig.core._emit_sidebar()
+                rig.core.sidebar.publish()
                 await rig.wait_text(".srow:first-child .stitle", "Newest")
                 assert await rig.texts(".srow .stitle") == ["Newest", "Middle", "Oldest"]
             for native, title, controller in conversations:

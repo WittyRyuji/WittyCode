@@ -113,7 +113,6 @@ from desktop.setting.profile import (
     LANGUAGES,
     COMPACT_AT_RANGE,
     MAX_OPEN_SESSIONS_RANGE,
-    MAX_REMEMBERED_SESSIONS,
     MAX_SESSION_TITLE,
     MEMORY_ENGINES,
     STEP_BUDGET_RANGE,
@@ -125,9 +124,8 @@ from desktop.setting.profile import (
     default_settings_path,
     save_settings,
 )
-from workspace.project import ProjectError, Workspace, folder_key, normalize_folder, same_folder
+from workspace.project import ProjectError, Workspace, normalize_folder, same_folder
 from desktop.core.timefmt import format_relative
-from desktop.core.sidebar_order import move_relative, pin_mirror
 from desktop.core.transcript import Transcript, Turn, TurnStatus
 from desktop.core.speed import speed_of
 from desktop.core.session.usage import UsageLedger
@@ -136,12 +134,21 @@ from desktop.core.viewmodel import attachment_json, context_json, turn_json, usa
 from desktop.core.turn_delta import changed_blocks
 from desktop.core.turn_window import DiskView, TurnWindow, view_window
 from desktop.core.context import ContextState
-from desktop.sidebar import SessionRow, order_sessions, project_rows as sidebar_project_rows
+from desktop.sidebar import (
+    CHATGPT_ROW_PREFIX,
+    DEVIN_ROW_PREFIX,
+    ROW_PREFIXES,
+    LiveRow,
+    SavedRow,
+    Sidebar,
+    row_from_cache,
+    row_id,
+    row_to_cache,
+)
 
 log = logging.getLogger("desktop.app")
 
 FLUSH_SECONDS = 0.04
-SIDEBAR_SECONDS = 0.4
 INDEX_SECONDS = 1.0
 """The cache's index (rows, models, accounts) is written this long after the last change."""
 SNAPSHOT_SECONDS = 2.0
@@ -157,11 +164,6 @@ RETRY_NOTICE = "这条消息没有发送成功：附件已放回输入框，可�
 RETRY_OVER_NOTICE = "这条消息没有发送成功：附件已放回输入框。"
 SESSION_LIST_LIMIT = None
 """List all sessions: an activity-based cutoff would still make manually ordered rows appear and disappear."""
-DEVIN_ROW_PREFIX = "dv:"
-"""Row ids of saved Devin sessions in the sidebar."""
-CHATGPT_ROW_PREFIX = "cg:"
-"""Row ids of saved conversations of WittyCode's own loop (ChatGPT Plan and the API providers) in the sidebar."""
-ROW_PREFIXES = {"devin": DEVIN_ROW_PREFIX, "chatgpt": CHATGPT_ROW_PREFIX, "factory": "fy:"}
 ENGINE_NAMES = {"devin": "Devin", "chatgpt": "ChatGPT Plan", "factory": "Factory"}
 OWN_ENGINE = "chatgpt"
 """WittyCode's own agent loop: ChatGPT Plan's models and the API providers' (``core/chatgpt``, ``core/harness``)."""
@@ -172,11 +174,6 @@ def engine_label(engine: str, model: Mapping[str, Any] | None) -> str:
     it is "API" (the word on the model chip)."""
     source = str((model or {}).get("source") or "")
     return "API" if source.startswith(API_PREFIX) else ENGINE_NAMES.get(engine, engine)
-
-
-def row_id(engine: str, native: str) -> str:
-    """The sidebar row id of a saved session: the engine's own id behind the engine's prefix."""
-    return ROW_PREFIXES.get(engine, "") + native
 
 
 def fusion_policy_of(settings: AppSettings) -> Any:
@@ -313,20 +310,6 @@ class Conversation:
         return getattr(self.controller, "engine", OWN_ENGINE)
 
 
-@dataclass(frozen=True, slots=True)
-class SavedRow:
-    id: str
-    native: str
-    engine: str
-    title: str
-    modified: datetime
-    count: int = 0
-    model: str = ""
-    """The page's id of the model, where the engine's list of conversations says which one it was on (the own loop's does)."""
-    created: datetime | None = None
-    fusion: bool = False
-
-
 def _aware(stamp: datetime | None) -> datetime:
     if stamp is None:
         return datetime.fromtimestamp(0, timezone.utc)
@@ -336,39 +319,6 @@ def _aware(stamp: datetime | None) -> datetime:
 def json_copy(value: Any) -> Any:
     """A copy that a thread can write out while the event loop goes on changing the original."""
     return copy.deepcopy(value)
-
-
-def _row_to_cache(row: SavedRow) -> dict[str, Any]:
-    return {
-        "id": row.id,
-        "native": row.native,
-        "engine": row.engine,
-        "title": row.title,
-        "modified": row.modified.timestamp(),
-        "count": row.count,
-        "model": row.model,
-        "created": row.created.timestamp() if row.created else None,
-        "fusion": row.fusion,
-    }
-
-
-def _row_from_cache(raw: Any) -> SavedRow | None:
-    try:
-        return SavedRow(
-            str(raw["id"]),
-            str(raw["native"]),
-            str(raw["engine"]),
-            str(raw["title"]),
-            datetime.fromtimestamp(float(raw["modified"]), timezone.utc),
-            int(raw.get("count") or 0),
-            str(raw.get("model") or ""),
-            datetime.fromtimestamp(float(raw["created"]), timezone.utc)
-            if raw.get("created")
-            else None,
-            fusion=raw.get("fusion") is True,
-        )
-    except (KeyError, TypeError, ValueError, OSError, OverflowError, AttributeError):
-        return None
 
 
 def _is_fresh(snapshot: Mapping[str, Any], modified: float | None) -> bool:
@@ -555,7 +505,15 @@ class AppCore:
         self._binding_drafts: dict[Transcript, BindingSwitch[Any]] = {}
         self._select_next = False
         self._opening_meta: dict[str, str] | None = None
-        self._saved: dict[str, list[SavedRow]] = {}
+        self.sidebar = Sidebar(
+            self.workspace,
+            settings,
+            open_rows=self._sidebar_open_rows,
+            head=self._resolve_row,
+            emit=lambda name, data: self.emit(name, data),
+            save=self._save,
+            reload=lambda folder: self._spawn(self._reload_project(folder), quiet=True),
+        )
         # row id -> when a session closed during this run last had a message. An engine may stamp a saved session with
         # the start of its turn, sometimes the end, so a row that has just closed would otherwise move from the time shown
         # while it was open.
@@ -564,8 +522,6 @@ class AppCore:
         self._profiles_source: Any = None  # Optional test source for a leaderboard batch.
         self._provider_save_lock = asyncio.Lock()
         self._flush_handle: asyncio.TimerHandle | None = None
-        self._sidebar_handle: asyncio.TimerHandle | None = None
-        self._sidebar_reload: set[str] = set()
         # per attachment object, not per id: every transcript numbers its attachments from the same start, so two
         # conversations have an "a3" each; and an entry goes when its attachment does (a removed draft, a closed tab)
         self._thumbs: weakref.WeakKeyDictionary[Attachment, Thumbnail | None] = (
@@ -621,7 +577,8 @@ class AppCore:
         handler = (
             self.file_panel.commands.get(method)
             if method.startswith("files.")
-            else getattr(self, "_m_" + method.replace(".", "_"), None)
+            else self.sidebar.commands.get(method)
+            or getattr(self, "_m_" + method.replace(".", "_"), None)
         )
         if handler is None:
             raise AppError(f"没有这个操作：{method}")
@@ -844,15 +801,20 @@ class AppCore:
             self._storage_policy(), self._storage_usage(), category, incoming
         )
 
-    def project_rows(self) -> list[dict[str, object]]:
-        """Expose the workspace and current visible session IDs to the sidebar projection."""
-
-        return sidebar_project_rows(
-            self.workspace.projects,
-            session_ids=lambda folder: (row["id"] for row in self._rows_for(folder)),
-        )
-
-    # ------------------------------------------------------------------ sidebar
+    def _sidebar_open_rows(self, folder: str) -> list[LiveRow]:
+        return [
+            LiveRow(
+                conv.cid,
+                conv.sidebar_key,
+                getattr(conv.controller, "session_id", "") or "",
+                self._row_of(conv),
+                frozenset(conv.hidden),
+                bool(conv.in_history or conv.draft_title),
+                conv.sidebar_active_at,
+            )
+            for conv in self.order
+            if same_folder(conv.project, folder)
+        ]
 
     def _resolve_row(self, row: str) -> str:
         seen = set()
@@ -860,65 +822,6 @@ class AppCore:
             seen.add(row)
             row = self.settings.session_links[row]
         return row
-
-    def _visible_saved(self, folder: str) -> list[SavedRow]:
-        return [
-            row
-            for row in self._saved.get(normalize_folder(folder), [])
-            if self._resolve_row(row.id) == row.id
-        ]
-
-    def _mirror_pins(self, folder: str, *, add: str = "", drop: str = "") -> None:
-        """Keep this project's legacy ``session_pins`` a mirror of the global pin list, in its order."""
-        key = folder_key(folder)
-        known = {row["key"] for row in self._rows_for(folder) if row["pinned"]} | set(
-            self.settings.session_pins.get(key, ())
-        )
-        if add:
-            known.add(add)
-        known.discard(drop)
-        mirror = pin_mirror(self.settings.pinned_sessions, known)
-        if mirror:
-            self.settings.session_pins[key] = mirror
-        else:
-            self.settings.session_pins.pop(key, None)
-
-    def _rows_for(self, folder: str) -> list[SessionRow]:
-        """Collect each native or live conversation once before projecting its visible order."""
-
-        open_here = [c for c in self.order if same_folder(c.project, folder)]
-        taken: set[str] = set()
-        for conv in open_here:
-            taken |= conv.hidden
-            taken.add(conv.sidebar_key)
-            native = getattr(conv.controller, "session_id", None)
-            if native:
-                taken.add(native)
-                taken.update(prefix + native for prefix in ROW_PREFIXES.values())
-        rows: list[tuple[str, float, str]] = []
-        for saved in self._visible_saved(folder):
-            if (
-                saved.native in taken
-                or saved.id in taken
-                or saved.id in self.settings.archived_sessions
-            ):
-                continue
-            rows.append((saved.id, saved.modified.timestamp(), saved.id))
-        for conv in open_here:
-            # A titled first draft already has its row: the first dispatch decides whether it stays or goes again.
-            if (
-                conv.in_history or conv.draft_title
-            ) and conv.sidebar_key not in self.settings.archived_sessions:
-                rows.append(
-                    (
-                        conv.sidebar_key or self._row_of(conv) or conv.cid,
-                        conv.sidebar_active_at,
-                        conv.cid,
-                    )
-                )
-        return order_sessions(
-            rows, pinned=self.settings.pinned_sessions, remembered=self.settings.session_order
-        )
 
     def _sync_sidebar_key(self, conv: Conversation) -> None:
         if conv.switching or not conv.in_history:
@@ -928,25 +831,7 @@ class AppCore:
             return
         previous = conv.sidebar_key
         conv.sidebar_key = key
-        if previous in self.settings.session_order:
-            self.settings.session_order = list(
-                dict.fromkeys(
-                    key if item == previous else item for item in self.settings.session_order
-                )
-            )
-        if previous in self.settings.pinned_sessions:
-            self.settings.pinned_sessions = list(
-                dict.fromkeys(
-                    key if item == previous else item for item in self.settings.pinned_sessions
-                )
-            )
-        for mirror in self.settings.session_pins.values():
-            if previous in mirror:
-                mirror[:] = dict.fromkeys(key if item == previous else item for item in mirror)
-        if previous:
-            self.settings.session_created.pop(previous, None)
-        self.settings.session_created[key] = conv.created_at
-        self._save()
+        self.sidebar.replace_key(previous, key, conv.created_at)
 
     def _admit_history(self, conv: Conversation) -> None:
         if conv.in_history or conv.switching:
@@ -957,188 +842,12 @@ class AppCore:
             self._remember_auto_title(conv, conv.sidebar_key, conv.draft_title)
             conv.draft_title = ""
         self._promote_session(conv)
-        self._schedule_sidebar(conv.project, reload=True)
-
-    def _remember_session_order(self, keys: list[str]) -> None:
-        known = set(keys)
-        self.settings.session_order = keys + [
-            item for item in self.settings.session_order if item not in known
-        ]
+        self.sidebar.schedule(conv.project, reload=True)
 
     def _promote_session(self, conv: Conversation) -> None:
         """Move to the front of ordinary rows after significant activity; pinned order only changes by user action."""
         conv.sidebar_active_at = conv.controller.active_at
-        keys = [row["key"] for row in self._rows_for(conv.project) if not row["pinned"]]
-        if conv.sidebar_key not in keys:
-            return
-        keys.remove(conv.sidebar_key)
-        self._remember_session_order([conv.sidebar_key, *keys])
-        self._save()
-        self._schedule_sidebar(conv.project)
-
-    def _sidebar_project(self, folder: Any) -> str:
-        """Require a registered project for sidebar actions."""
-
-        match = self.workspace.find(folder)
-        if match is None:
-            raise AppError("找不到这个项目。")
-        return match
-
-    async def _m_session_pin(self, params: dict[str, Any]) -> dict[str, Any]:
-        folder = self._sidebar_project(params.get("projectId"))
-        ident, pinned = params.get("id"), params.get("pinned")
-        if not isinstance(ident, str) or not isinstance(pinned, bool):
-            raise AppError("置顶参数不合法。")
-        rows = self._rows_for(folder)
-        row = next((item for item in rows if item["id"] == ident), None)
-        if row is None or not row["key"].startswith(tuple(ROW_PREFIXES.values())):
-            raise AppError("只能置顶本项目列表中已保存的会话。")
-        if row["pinned"] == pinned:
-            return {"ok": True}
-        key, pins = row["key"], self.settings.pinned_sessions
-        if pinned:
-            if len(pins) >= MAX_REMEMBERED_SESSIONS:
-                raise AppError("置顶会话已达到上限。")
-            pins.insert(0, key)  # the newest pin leads the zone
-            self._mirror_pins(folder, add=key)
-        else:
-            pins.remove(key)
-            self._mirror_pins(folder, drop=key)
-            self._remember_session_order(
-                [key, *(item["key"] for item in rows if not item["pinned"])]
-            )
-        self._save()
-        if ident in self._by_cid:
-            self.emit("session", {"id": ident, "patch": {"pinned": pinned}})
-        self._emit_sidebar()
-        return {"ok": True}
-
-    async def _m_session_reorder(self, params: dict[str, Any]) -> dict[str, Any]:
-        folder = self._sidebar_project(params.get("projectId"))
-        ident, target, after = params.get("id"), params.get("targetId"), params.get("after", False)
-        if not isinstance(ident, str) or not isinstance(target, str) or not isinstance(after, bool):
-            raise AppError("会话顺序不合法。")
-        rows = self._rows_for(folder)
-        by_id = {row["id"]: row for row in rows}
-        source = by_id.get(ident)
-        if source is None:
-            raise AppError("只能拖动仍在列表中的会话。")
-        if ident == target:
-            return {"ok": True}
-        if source["pinned"]:
-            found = next(
-                (
-                    (other, row)
-                    for other in self.workspace.projects
-                    for row in self._rows_for(other)
-                    if row["id"] == target
-                ),
-                None,
-            )
-            if found is None or not found[1]["pinned"]:
-                raise AppError("只能在同一置顶分区内拖动会话。")
-            move_relative(self.settings.pinned_sessions, source["key"], found[1]["key"], after)
-            self._mirror_pins(folder)
-            if not same_folder(found[0], folder):
-                self._mirror_pins(found[0])
-        else:
-            target_row = by_id.get(target)
-            if target_row is None or target_row["pinned"]:
-                raise AppError("只能在同一个项目内拖动仍在列表中的会话。")
-            keys = [row["key"] for row in rows if not row["pinned"]]
-            move_relative(keys, source["key"], target_row["key"], after)
-            self._remember_session_order(keys)
-        self._save()
-        self._emit_sidebar()
-        return {"ok": True}
-
-    def _saved_json(self, saved: SavedRow, folder: str, *, pinned: bool) -> dict[str, Any]:
-        return {
-            "id": saved.id,
-            "projectId": folder,
-            "title": self.settings.session_titles.get(saved.id)
-            or self.settings.session_auto_titles.get(saved.id)
-            or saved.title
-            or "（无标题）",
-            "modified": format_relative(saved.modified),
-            "modifiedAt": int(saved.modified.timestamp() * 1000),
-            "engine": saved.engine,
-            "fusion": saved.fusion,
-            "pinned": pinned,
-            "settings": {"model": saved.model, "reasoning": "", "autonomy": "", "mode": "auto"},
-            "usage": None,
-            "context": {"used": None, "window": 0, "model": "", "compacted": False},
-            "workingLabel": "",
-        }
-
-    def _saved_sessions_json(self) -> dict[str, Any]:
-        sessions = {}
-        pins = set(self.settings.pinned_sessions)
-        for folder in self.workspace.projects:
-            for saved in self._visible_saved(folder):
-                if saved.id not in self.settings.archived_sessions:
-                    sessions[saved.id] = self._saved_json(saved, folder, pinned=saved.id in pins)
-        return sessions
-
-    def _archived_json(self) -> list[dict[str, Any]]:
-        """The archived conversations the engines still list, the one archived last first."""
-        found: list[tuple[int, dict[str, Any]]] = []
-        pins = set(self.settings.pinned_sessions)
-        for folder in self.workspace.projects:
-            for saved in self._visible_saved(folder):
-                stamp = self.settings.archived_sessions.get(saved.id)
-                if stamp is not None:
-                    found.append((stamp, self._saved_json(saved, folder, pinned=saved.id in pins)))
-        found.sort(key=lambda pair: pair[0], reverse=True)
-        return [row for _, row in found]
-
-    def _pinned_ids(self) -> list[str]:
-        """The pinned rows' public ids (an open conversation's cid), in the zone's order; hidden ones stay out."""
-        if not self.settings.pinned_sessions:
-            return []
-        rank = {key: i for i, key in enumerate(self.settings.pinned_sessions)}
-        rows = [
-            row
-            for folder in self.workspace.projects
-            for row in self._rows_for(folder)
-            if row["key"] in rank
-        ]
-        rows.sort(key=lambda row: rank[row["key"]])
-        return [row["id"] for row in rows]
-
-    def _emit_sidebar(self) -> None:
-        self.emit(
-            "sidebar",
-            {
-                "projects": self.project_rows(),
-                "pinnedSessionIds": self._pinned_ids(),
-                "sessions": self._saved_sessions_json(),
-                "archived": self._archived_json(),
-            },
-        )
-
-    def _schedule_sidebar(self, folder: str | Path, *, reload: bool = False) -> None:
-        if not self.workspace.contains(folder):
-            return
-        if reload:
-            self._sidebar_reload.add(normalize_folder(folder))
-        if self._sidebar_handle is None and not self._shutting_down:
-            self._sidebar_handle = asyncio.get_running_loop().call_later(
-                SIDEBAR_SECONDS, self._flush_sidebar
-            )
-
-    def _flush_sidebar(self) -> None:
-        self._sidebar_handle = None
-        if self._shutting_down:
-            return
-        reload, self._sidebar_reload = self._sidebar_reload, set()
-        for key in reload:
-            folder = next(
-                (item for item in self.workspace.projects if normalize_folder(item) == key), None
-            )
-            if folder is not None:
-                self._spawn(self._reload_project(folder), quiet=True)
-        self._emit_sidebar()
+        self.sidebar.promote(conv.project, conv.sidebar_key)
 
     async def _reload_project(self, folder: str) -> None:
         rows: list[SavedRow] = []
@@ -1219,7 +928,7 @@ class AppCore:
             try:
                 if self._paged_turns:
                     cached = next(
-                        (r for r in self._saved.get(normalize_folder(folder), []) if r.id == head),
+                        (r for r in self.sidebar.saved_for(folder) if r.id == head),
                         None,
                     )
                     if cached:
@@ -1255,9 +964,9 @@ class AppCore:
                             fusion=False,
                         )
                     )
-        self._saved[normalize_folder(folder)] = rows
+        self.sidebar.replace_saved(folder, rows)
         self._remember_rows(folder, rows)
-        self._schedule_sidebar(folder)
+        self.sidebar.schedule(folder)
 
     # ------------------------------------------------------------------ models and accounts
 
@@ -1453,9 +1162,14 @@ class AppCore:
         for folder, items in rows.items() if isinstance(rows, dict) else ():
             if not self.workspace.contains(folder):
                 continue
-            self._saved[normalize_folder(folder)] = [
-                row for row in map(_row_from_cache, items if isinstance(items, list) else ()) if row
-            ]
+            self.sidebar.replace_saved(
+                folder,
+                (
+                    row
+                    for row in map(row_from_cache, items if isinstance(items, list) else ())
+                    if row
+                ),
+            )
         models = self._index.get("models")
         if isinstance(models, list) and not self.catalog.models:
             grok_ids = {spec.id for spec in self.grok.specs()} if self.grok is not None else set()
@@ -1502,7 +1216,7 @@ class AppCore:
 
     def _remember_rows(self, folder: str, rows: Sequence[SavedRow]) -> None:
         self._index.setdefault("rows", {})[normalize_folder(folder)] = [
-            _row_to_cache(row) for row in rows
+            row_to_cache(row) for row in rows
         ]
         self._schedule_index()
 
@@ -1762,10 +1476,7 @@ class AppCore:
         return {
             "version": 1,
             "memory": memory,
-            "projects": self.project_rows(),
-            "pinnedSessionIds": self._pinned_ids(),
-            "sessions": self._saved_sessions_json(),
-            "archived": self._archived_json(),
+            **self.sidebar.snapshot(),
             "tabs": [c.cid for c in self.order],
             "models": self.catalog.models,
             "defaults": self.defaults(),
@@ -1852,7 +1563,7 @@ class AppCore:
         if kind == "fusion_title":
             self._remember_auto_title(conv, self._row_of(conv), controller.title)
         elif kind == "state":
-            self._schedule_sidebar(conv.project, reload=controller.state is SessionState.READY)
+            self.sidebar.schedule(conv.project, reload=controller.state is SessionState.READY)
             if conv.preview and controller.state is SessionState.DEAD:
                 self.say(f"{controller.last_error}；仍显示本地缓存，可以重新连接。")
         elif (
@@ -1861,7 +1572,7 @@ class AppCore:
         ):
             # A long turn is conversation too: keep its displayed activity age current without changing its position.
             controller.active_at = time.time()
-            self._schedule_sidebar(conv.project)
+            self.sidebar.schedule(conv.project)
         if kind == "steer":
             self._return_steers(conv)
         if controller.state is SessionState.RUNNING:
@@ -1979,7 +1690,7 @@ class AppCore:
         if conv.history and self._ledger_seed is None:
             conv.ledger = UsageLedger.from_json(conv.history["ledger"])
         key = self._row_of(conv)
-        saved = next((row for row in self._saved.get(conv.project, []) if row.id == key), None)
+        saved = next((row for row in self.sidebar.saved_for(conv.project) if row.id == key), None)
         conv.in_history = bool(key and (key == self._opening_saved_row or saved is not None))
         if controller.state is SessionState.OPENING:
             conv.opening_row = saved
@@ -2002,7 +1713,7 @@ class AppCore:
             },
         )
         self._select_next = False
-        self._emit_sidebar()
+        self.sidebar.publish()
         if self._preview is not None:
             snapshot, self._preview = self._preview, None
             self._show_preview(conv, snapshot)
@@ -2021,7 +1732,7 @@ class AppCore:
                 )
             conv.queue.clear()
         self._remove(conv)
-        self._schedule_sidebar(conv.project, reload=True)
+        self.sidebar.schedule(conv.project, reload=True)
 
     def _latest(self, row_id: str, listed: datetime | None) -> datetime:
         """The later of the time the engine lists for a saved session and when it last had a message here."""
@@ -2059,7 +1770,7 @@ class AppCore:
         self._by_controller.pop(conv.controller, None)
         self._by_cid.pop(conv.cid, None)
         self.emit("tabs", {"tabs": [c.cid for c in self.order], "select": None})
-        self._emit_sidebar()
+        self.sidebar.publish()
 
     # ------------------------------------------------------------------ conversations: what the page is told
 
@@ -2611,7 +2322,7 @@ class AppCore:
             raise AppError("这个文件夹已经在项目列表里了。")
         self._save()
         self._spawn(self._reload_project(added), quiet=True)
-        self._emit_sidebar()
+        self.sidebar.publish()
         return {"added": True, "id": added}
 
     async def _m_project_remove(self, params: dict[str, Any]) -> None:
@@ -2619,9 +2330,9 @@ class AppCore:
         for conv in [c for c in self.order if same_folder(c.project, folder)]:
             await self._close_conversation(conv)
         self.workspace.remove(folder)
-        self._saved.pop(normalize_folder(folder), None)
+        self.sidebar.forget(folder)
         self._save()
-        self._emit_sidebar()
+        self.sidebar.publish()
 
     async def _m_project_refresh(self, params: dict[str, Any]) -> None:
         folders = [params["id"]] if params.get("id") else list(self.workspace.projects)
@@ -2631,7 +2342,7 @@ class AppCore:
         ident, target, after = params.get("id"), params.get("targetId"), params.get("after", False)
         if self.workspace.reorder(ident, target, after=after):
             self._save()
-            self._emit_sidebar()
+            self.sidebar.publish()
         return {"ok": True}
 
     async def _m_project_reveal(self, params: dict[str, Any]) -> None:
@@ -2897,7 +2608,7 @@ class AppCore:
             ):
                 return {"id": conv.cid}
         # Opening is not a message: the session keeps the time of its last one, so it stays where it was in the list.
-        saved = next((item for item in self._saved.get(folder, []) if item.id == row_id), None)
+        saved = next((item for item in self.sidebar.saved_for(folder) if item.id == row_id), None)
         modified = saved.modified.timestamp() if saved is not None else None
         seed, preview = await self._cached_conversation(row_id, modified)
         history = None
@@ -3028,7 +2739,7 @@ class AppCore:
         engine = next((k for k, prefix in ROW_PREFIXES.items() if row.startswith(prefix)), None)
         if not engine:
             raise AppError("无法识别此会话的引擎。")
-        saved = next((r for r in self._saved.get(folder, []) if r.id == row), None)
+        saved = next((r for r in self.sidebar.saved_for(folder) if r.id == row), None)
         disk = await self._browse_disk(row, folder)
         if disk is None and saved is None:
             raise AppError("当前项目中没有可读取的会话。")
@@ -3066,7 +2777,7 @@ class AppCore:
         self.order.append(conv)
         self._by_cid[conv.cid] = self._by_controller[view] = conv
         self.emit("tabs", {"tabs": [c.cid for c in self.order], "select": conv.cid})
-        self._emit_sidebar()
+        self.sidebar.publish()
         self._flush(conv)
         return {"id": conv.cid}
 
@@ -3253,7 +2964,7 @@ class AppCore:
             conv.queue.clear()
         self._retired.add(controller)
         self._remove(conv)
-        self._schedule_sidebar(conv.project, reload=True)
+        self.sidebar.schedule(conv.project, reload=True)
         self._spawn(controller.close(), quiet=True)
 
     async def _m_session_close(self, params: dict[str, Any]) -> None:
@@ -3270,7 +2981,7 @@ class AppCore:
         conv = next((c for c in self.order if self._row_of(c) == ident), None)
         if conv is not None:
             return ident, conv
-        known = any(item.id == ident for rows in self._saved.values() for item in rows)
+        known = self.sidebar.has_saved(ident)
         if not known and ident not in self.settings.archived_sessions:
             raise AppError("找不到这个会话。")
         return ident, None
@@ -3292,7 +3003,7 @@ class AppCore:
             row = conv.sidebar_key or row  # closing may cancel a tentative engine replacement
         self.settings.archived_sessions[row] = int(time.time() * 1000)
         self._save()
-        self._emit_sidebar()
+        self.sidebar.publish()
         return {"ok": True}
 
     async def _m_session_unarchive(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -3300,7 +3011,7 @@ class AppCore:
         if self.settings.archived_sessions.pop(row, None) is None:
             return {"ok": False}
         self._save()
-        self._emit_sidebar()
+        self.sidebar.publish()
         return {"ok": True}
 
     async def _m_session_rename(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -3319,7 +3030,7 @@ class AppCore:
         if conv is not None:
             conv.dirty = True
             self._schedule_flush()
-        self._emit_sidebar()
+        self.sidebar.publish()
         return {"ok": True, "title": name}
 
     async def _m_session_stop(self, params: dict[str, Any]) -> None:
@@ -3592,7 +3303,7 @@ class AppCore:
             if conv.engine == OWN_ENGINE and conv.controller.saved.title == conv.draft_title:
                 conv.controller.saved.title = ""
             conv.draft_title = ""
-            self._schedule_sidebar(
+            self.sidebar.schedule(
                 conv.project
             )  # its row leaves again with the title it only borrowed
 
@@ -3657,7 +3368,7 @@ class AppCore:
                     if own:
                         controller.saved.title = title  # Carry it in the first dispatch checkpoint, not in a draft archive.
                     self._flush(conv)  # Publish the title before dispatching the first main prompt.
-                    self._emit_sidebar()  # The named draft is a sidebar row at once, not after the reply.
+                    self.sidebar.publish()  # The named draft is a sidebar row at once, not after the reply.
                     return
                 if attempt == session_title.FIRST_MAX_ATTEMPTS:
                     raise AppError(
@@ -3675,7 +3386,7 @@ class AppCore:
             conv.dirty = True
             self._mark_cache_dirty(conv)
             self._schedule_flush()
-        self._schedule_sidebar(conv.project, reload=True)
+        self.sidebar.schedule(conv.project, reload=True)
 
     async def _m_session_send(self, params: dict[str, Any]) -> dict[str, Any]:
         conv = self._conversation(params["id"])
@@ -5542,7 +5253,7 @@ class AppCore:
             self._sync_sidebar_key(conv)
             self._save()
         self._spawn(old.close(), quiet=True)
-        self._emit_sidebar()
+        self.sidebar.publish()
         conv.meta = {}
         conv.dirty = True
         self._flush(conv)
@@ -5625,7 +5336,7 @@ class AppCore:
             self._save()
             self.emit("settings", {"settings": self.settings_view()})
         for folder in projects:
-            self._schedule_sidebar(
+            self.sidebar.schedule(
                 folder, reload=True
             )  # (the new conversation is in the store: read the folder again)
         return {**result, **self._no_memory().state()}
@@ -6631,6 +6342,7 @@ class AppCore:
     async def shutdown(self) -> None:
         """Close every session (consumers are cancelled first) and stop talking to the page."""
         self._shutting_down = True
+        self.sidebar.close()
         stop_devin = getattr(self.devin, "stop_starting", None)
         if stop_devin is not None:
             stop_devin()
@@ -6656,7 +6368,6 @@ class AppCore:
             self.memory.flush_runs()
         for handle in (
             self._flush_handle,
-            self._sidebar_handle,
             self._memory_handle,
             self._runs_handle,
         ):

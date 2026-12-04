@@ -168,7 +168,6 @@ def test_working_factory_debate_seat_uses_its_own_tool_free_connection(tmp_path,
 
 def test_factory_disconnect_is_not_a_local_refusal_or_replay(tmp_path, monkeypatch):
     from desktop.core.catalog import Catalog
-    from workspace.project import normalize_folder
 
     async def scenario():
         async with peers(tmp_path, monkeypatch) as (core, models, plan, api):
@@ -204,7 +203,7 @@ def test_factory_disconnect_is_not_a_local_refusal_or_replay(tmp_path, monkeypat
                 [r for r in core.catalog.models if r["source"] == "factory"]
             )
             await core._reload_project(folder)
-            assert any(r.id == row and r.fusion for r in core._saved[normalize_folder(folder)])
+            assert any(r.id == row and r.fusion for r in core.sidebar.saved_for(folder))
             cid = (await core.call("session.openSaved", {"projectId": folder, "id": row}))["id"]
             reopened = core._by_cid[cid].controller
             assert reopened.model == models["factory"] and [

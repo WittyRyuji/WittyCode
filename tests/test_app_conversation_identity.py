@@ -43,10 +43,10 @@ def test_engine_segments_stay_one_row_after_close_refresh_restart_and_archive(tm
             current = core._row_of(core._by_cid[cid])
             await core.call("session.close", {"id": cid})
             await core.call("project.refresh")
-            assert core.project_rows()[0]["sessionIds"] == [current], (
+            assert core.sidebar.snapshot()["projects"][0]["sessionIds"] == [current], (
                 "closed engine segments must not become separate conversations"
             )
-            assert core._saved_sessions_json()[current]["title"] == "库存导入检查"
+            assert core.sidebar.snapshot()["sessions"][current]["title"] == "库存导入检查"
             settings = settings_from_dict(settings_to_dict(core.settings))
         finally:
             await core.shutdown()
@@ -57,7 +57,7 @@ def test_engine_segments_stay_one_row_after_close_refresh_restart_and_archive(tm
         try:
             await again.call("app.init")
             await again.call("project.refresh")
-            assert again.project_rows()[0]["sessionIds"] == [current]
+            assert again.sidebar.snapshot()["projects"][0]["sessionIds"] == [current]
             reopened = (await again.call("session.openSaved", {"id": first, "projectId": project}))[
                 "id"
             ]
@@ -70,10 +70,10 @@ def test_engine_segments_stay_one_row_after_close_refresh_restart_and_archive(tm
             assert users == ["检查库存导入流程", "继续检查重复数据", "汇总修复项"]
             await again.call("session.archive", {"id": reopened})
             await again.call("project.refresh")
-            assert again.project_rows()[0]["sessionIds"] == []
-            assert len(again._archived_json()) == 1
+            assert again.sidebar.snapshot()["projects"][0]["sessionIds"] == []
+            assert len(again.sidebar.snapshot()["archived"]) == 1
             await again.call("session.unarchive", {"id": current})
-            assert again.project_rows()[0]["sessionIds"] == [current]
+            assert again.sidebar.snapshot()["projects"][0]["sessionIds"] == [current]
         finally:
             await again.shutdown()
 
@@ -100,7 +100,7 @@ def test_switching_back_without_sending_cancels_intent_without_a_handoff_after_r
         try:
             await again.call("app.init")
             await again.call("project.refresh")
-            assert again.project_rows()[0]["sessionIds"] == [head]
+            assert again.sidebar.snapshot()["projects"][0]["sessionIds"] == [head]
             cid = (
                 await again.call(
                     "session.openSaved", {"id": head, "projectId": str(tmp_path / "proj")}
