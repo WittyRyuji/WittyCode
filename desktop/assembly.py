@@ -42,6 +42,7 @@ from desktop.core.session.page_store import DesktopSessionStore
 from desktop.core.skill_marketplace import SkillMarketplace
 from desktop.setting.preferences import Preferences
 from desktop.ui.audio import DesktopAudio
+from desktop.ui.display_cache import DisplayCache
 from desktop.setting.storage import StorageSettings
 from desktop.sidebar import row_id
 from core.memory.launch import MemoryLaunch
@@ -218,8 +219,11 @@ def assemble_desktop(
             hooks,
         ),
         history=ConversationHistory(history_dir),
-        cache=cache,
-        native_pages=cache if cache.enabled else Cache(history_dir / "pages"),
+        display=DisplayCache(
+            cache,
+            cache if cache.enabled else Cache(history_dir / "pages"),
+            linked=lambda row: row in settings.session_links.values(),
+        ),
         memory=bridge,
         offline=offline,
         emit=emit,

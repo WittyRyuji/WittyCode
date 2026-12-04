@@ -24,7 +24,6 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
-import copy
 import dataclasses
 import itertools
 import logging
@@ -53,7 +52,7 @@ from core.prompt.attachment import (
     too_many,
 )
 from desktop.setting.extension_panel import ExtensionPanel
-from desktop.core.cache import Cache
+from desktop.ui.display_cache import DisplayCache
 from desktop.setting.preferences import Preferences
 from desktop.core.conversation_history import ConversationHistory, prepend as prepend_history
 from core.fusion.backends import GUARDED, PREFIXES
@@ -132,19 +131,12 @@ from desktop.sidebar import (
     LiveRow,
     SavedRow,
     Sidebar,
-    row_from_cache,
     row_id,
-    row_to_cache,
 )
 
 log = logging.getLogger("desktop.app")
 
 FLUSH_SECONDS = 0.04
-INDEX_SECONDS = 1.0
-"""The cache's index (rows, models, accounts) is written this long after the last change."""
-SNAPSHOT_SECONDS = 2.0
-"""A session is written to the cache this long after it last changed (and when it closes)."""
-"""How often the application looks whether the shared memory was written (by an agent, through its own memory server)."""
 QUEUE_SECONDS = 180.0
 """How long a message typed while a session connects waits for it."""
 ACTIVITY_STEP = 10.0
@@ -260,8 +252,6 @@ class Conversation:
     disk: DiskView | None = None
     cached_meta: dict[str, Any] = field(default_factory=dict)
     """Settings, token use and context size as they were when the session was last cached: shown until the live ones are known."""
-    cache_dirty: bool = False
-    cache_handle: asyncio.TimerHandle | None = None
     queue: MessageQueue = field(init=False)
     """Messages typed while the session was connecting or a turn was running: each goes out as a turn of its own, in
     order, once the one before it is over."""
@@ -288,33 +278,6 @@ def _aware(stamp: datetime | None) -> datetime:
     return stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)
 
 
-def json_copy(value: Any) -> Any:
-    """A copy that a thread can write out while the event loop goes on changing the original."""
-    return copy.deepcopy(value)
-
-
-def _is_fresh(snapshot: Mapping[str, Any], modified: float | None) -> bool:
-    """The cached copy is as new as the session itself (one used elsewhere since would be a different conversation)."""
-    try:
-        return modified is None or float(snapshot.get("activeAt") or 0) >= modified - 5
-    except (TypeError, ValueError):
-        return False
-
-
-def _is_complete(snapshot: Mapping[str, Any]) -> bool:
-    """What a session shows from the cache: its conversation, its four settings, its token total and its context."""
-    meta = snapshot.get("meta")
-    if not snapshot.get("turns") or not isinstance(meta, Mapping):
-        return False
-    context = meta.get("context")
-    return (
-        bool(meta.get("settings"))
-        and bool(meta.get("usage"))
-        and isinstance(context, Mapping)
-        and context.get("used") is not None
-    )
-
-
 class AppCore:
     def __init__(
         self,
@@ -331,8 +294,7 @@ class AppCore:
         plan: PlanSubscription | None,
         grok: GrokSubscription | None,
         experts: CatalogSource,
-        cache: Cache,
-        native_pages: Cache,
+        display: DisplayCache,
         history: ConversationHistory,
         extensions: ExtensionPanel,
         memory: MemoryBridge | None,
@@ -353,21 +315,13 @@ class AppCore:
         self.curator: Curator | None = None
         self.providers = providers
         self.offline = offline
-        self.cache = cache
-        self._native_pages = native_pages
-        self._snapshot_jobs: dict[str, asyncio.Future] = {}
+        self.display = display
         self.expert_panel = ExpertPanel(experts)
-        self._index: dict[str, Any] = {}
-        self._index_handle: asyncio.TimerHandle | None = None
-        self._hydrated = False
-        self._windows: dict[str, int] = {}
-        """Context window of each model (page model id) as a live session last reported it: kept in the cache so that
-        a session shown from the cache, or read without being opened, has its ``Context 38K/872K`` at once."""
         page = emit or (lambda event, payload: None)
 
         def emit_and_remember(event: str, payload: dict[str, Any]) -> None:
             if event == "accounts":
-                self._remember_accounts(payload)
+                self.display.index.remember_accounts(payload)
             page(event, payload)
 
         self.emit: Callable[[str, dict[str, Any]], None] = emit_and_remember
@@ -732,7 +686,7 @@ class AppCore:
                         )
                     )
         self.sidebar.replace_saved(folder, rows)
-        self._remember_rows(folder, rows)
+        self.display.index.remember_rows(folder, rows)
         self.sidebar.schedule(folder)
 
     # ------------------------------------------------------------------ models and accounts
@@ -809,7 +763,7 @@ class AppCore:
             window_of=window_of,
         )
         self._models_loaded = True
-        self._remember_models()
+        self.display.index.remember_models(self.catalog)
         self.emit("models", {"models": self.catalog.models, "defaults": self.defaults()})
         for conv in self.order:
             conv.dirty = True
@@ -844,130 +798,6 @@ class AppCore:
 
     # ------------------------------------------------------------------ the cache
 
-    def _hydrate(self) -> None:
-        """What was last known (rows, models, accounts), before anything is connected. A missing cache is nothing."""
-        if self._hydrated:
-            return
-        self._hydrated = True
-        self._index = {key: value for key, value in self.cache.load_index().items() if key != "v"}
-        rows = self._index.get("rows")
-        for folder, items in rows.items() if isinstance(rows, dict) else ():
-            if not self.workspace.contains(folder):
-                continue
-            self.sidebar.replace_saved(
-                folder,
-                (
-                    row
-                    for row in map(row_from_cache, items if isinstance(items, list) else ())
-                    if row
-                ),
-            )
-        models = self._index.get("models")
-        if isinstance(models, list) and not self.catalog.models:
-            grok_ids = {spec.id for spec in self.grok.specs()} if self.grok is not None else set()
-            items = [
-                m
-                for m in models
-                if isinstance(m, dict)
-                and isinstance(mid := m.get("id"), str)
-                and (not mid.startswith(GROK_PREFIX) or mid in grok_ids)
-            ]
-            if items:
-                self.catalog = Catalog.from_items(items)
-        windows = self._index.get("windows")
-        if isinstance(windows, dict):
-            self._windows = {
-                str(k): int(v)
-                for k, v in windows.items()
-                if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0
-            }
-
-    def _schedule_index(self) -> None:
-        if not self.cache.enabled or self._index_handle is not None or self._shutting_down:
-            return
-        try:
-            self._index_handle = asyncio.get_running_loop().call_later(
-                INDEX_SECONDS, self._write_index
-            )
-        except RuntimeError:  # no loop running (a synchronous caller): nothing to write later
-            return
-
-    def _write_index(self) -> None:
-        self._index_handle = None
-        if self._shutting_down:
-            return
-        self._spawn(asyncio.to_thread(self.cache.save_index, json_copy(self._index)), quiet=True)
-
-    def _remember_accounts(self, payload: Mapping[str, Any]) -> None:
-        devin = payload.get("devin")
-        if isinstance(devin, Mapping) and devin.get("auth") in ("signed-in", "signed-out"):
-            self._index["devin"] = {
-                key: devin[key] for key in ("cli", "auth", "email", "plan") if key in devin
-            }
-        self._schedule_index()
-
-    def _remember_rows(self, folder: str, rows: Sequence[SavedRow]) -> None:
-        self._index.setdefault("rows", {})[normalize_folder(folder)] = [
-            row_to_cache(row) for row in rows
-        ]
-        self._schedule_index()
-
-    def _remember_models(self) -> None:
-        if self.catalog.models:  # a failed load must not wipe the list that was good
-            self._index["models"] = self.catalog.cache_items()
-            self._schedule_index()
-
-    def _learn_window(self, conv: Conversation, model_id: str) -> None:
-        """Note the context window a connected session reports for its model (a different model served in its place
-        says nothing about this one)."""
-        context = conv.controller.context
-        window = getattr(context, "window", None)
-        if not model_id or not window or window <= 0 or self._windows.get(model_id) == window:
-            return
-        served = getattr(context, "model", "")
-        if served and self.catalog.page_id(conv.engine, served) != model_id:
-            return
-        self._windows[model_id] = int(window)
-        self._index["windows"] = self._windows
-        self._schedule_index()
-
-    def _learn_window_from(self, snapshot: Mapping[str, Any]) -> None:
-        """A window a cached session was last seen with, for a model no live session has reported on in this cache yet."""
-        meta = snapshot.get("meta")
-        meta = meta if isinstance(meta, Mapping) else {}
-        context, settings = meta.get("context"), meta.get("settings")
-        if not isinstance(context, Mapping) or not isinstance(settings, Mapping):
-            return
-        window, model_id = context.get("window"), settings.get("model")
-        if (
-            not model_id
-            or model_id in self._windows
-            or isinstance(window, bool)
-            or not isinstance(window, (int, float))
-            or window <= 0
-        ):
-            return
-        served = context.get("model")
-        if (
-            served
-            and self.catalog.page_id(str(snapshot.get("engine") or OWN_ENGINE), str(served))
-            != model_id
-        ):
-            return
-        self._windows[str(model_id)] = int(window)
-        self._index["windows"] = self._windows
-        self._schedule_index()
-
-    def _cached_devin(self) -> dict[str, Any] | None:
-        cached = self._index.get("devin")
-        if (
-            self.devin is None
-            or not isinstance(cached, dict)
-            or cached.get("auth") not in ("signed-in", "signed-out")
-        ):
-            return None
-        return {**cached, "cli": "found", "enabled": self.settings.devin_enabled}
-
     def _snapshot(self, conv: Conversation) -> tuple[str, dict[str, Any]] | None:
         """One conversation as the page shows it, for the cache (``None``: nothing worth keeping)."""
         controller = conv.controller
@@ -990,110 +820,43 @@ class AppCore:
                 if conv.pending_model is not None
                 else self._page_settings(conv)
             )
-        return self._snapshot_data(
-            conv.engine,
-            native,
-            conv.project,
-            self._title_of(conv),
-            controller.active_at,
-            listed,
-            {name: meta[name] for name in ("settings", "usage", "usageModels", "speed", "context")},
-            conv.ledger,
-        )
-
-    @staticmethod
-    def _snapshot_data(
-        engine: str,
-        native: str,
-        project: str,
-        title: str,
-        active_at: float,
-        turns: list[dict[str, Any]],
-        meta: dict[str, Any],
-        ledger: UsageLedger,
-    ) -> tuple[str, dict[str, Any]]:
-        return row_id(engine, native), {
-            "engine": engine,
+        return row_id(conv.engine, native), {
+            "engine": conv.engine,
             "native": native,
-            "project": project,
-            "title": title,
-            "activeAt": active_at,
-            "turns": turns,
-            "meta": meta,
-            "ledger": ledger.to_json(),
+            "project": conv.project,
+            "title": self._title_of(conv),
+            "activeAt": controller.active_at,
+            "turns": listed,
+            "meta": {
+                name: meta[name]
+                for name in ("settings", "usage", "usageModels", "speed", "context")
+            },
+            "ledger": conv.ledger.to_json(),
         }
 
-    def _view_store(self, row: str) -> Cache:
-        if row.startswith(("dv:", "fy:")) or row in self.settings.session_links.values():
-            return self._native_pages
-        return self.cache
-
-    def _save_view_soon(self, key: str, data: dict) -> None:
-        # Finish the previous version before publishing this one. An immediate reopen must not
-        # race the close-time write (and must never use a remote load as a substitute).
-        previous = self._snapshot_jobs.get(key)
-        store = self._view_store(key)
-
-        async def write():
-            try:
-                if previous is not None:
-                    await previous
-                await asyncio.to_thread(store.save_session, key, data)
-            finally:
-                if self._snapshot_jobs.get(key) is asyncio.current_task():
-                    del self._snapshot_jobs[key]
-
-        self._snapshot_jobs[key] = self._spawn(write(), quiet=True)
-
     def _mark_cache_dirty(self, conv: Conversation) -> None:
-        if (
-            isinstance(conv.controller, BrowseSession)
-            or not self._view_store(self._row_of(conv)).enabled
-        ):
-            return
-        conv.cache_dirty = True
-        if (
-            conv.cache_handle is None
-            and not self._shutting_down
-            and conv.controller.state
-            in (SessionState.READY, SessionState.RUNNING, SessionState.DEAD)
-        ):
-            conv.cache_handle = asyncio.get_running_loop().call_later(
-                SNAPSHOT_SECONDS, self._write_snapshot, conv
+        if not isinstance(conv.controller, BrowseSession) and not self._shutting_down:
+            self.display.mark(
+                conv.cid,
+                self._row_of(conv),
+                partial(self._snapshot, conv),
+                ready=conv.controller.state
+                in (SessionState.READY, SessionState.RUNNING, SessionState.DEAD),
             )
-
-    def _write_snapshot(self, conv: Conversation) -> None:
-        conv.cache_handle = None
-        if not conv.cache_dirty or self._shutting_down:
-            return
-        built = self._snapshot(conv)
-        conv.cache_dirty = False
-        if built is not None:
-            self._save_view_soon(*built)
-
-    def _write_snapshots_now(self) -> None:
-        """At the end: whatever has not been written yet, written here and now."""
-        for conv in self.order:
-            if conv.cache_handle is not None:
-                conv.cache_handle.cancel()
-                conv.cache_handle = None
-            if conv.cache_dirty:
-                built = self._snapshot(conv)
-                conv.cache_dirty = False
-                if built is not None:
-                    self._view_store(built[0]).save_session(*built)
-        if self._index_handle is not None:
-            self._index_handle.cancel()
-            self._index_handle = None
-        if self.cache.enabled and self._index:
-            self.cache.save_index(json_copy(self._index))
 
     # ------------------------------------------------------------------ init
 
     async def _m_app_init(self, params: dict[str, Any]) -> dict[str, Any]:
         self.file_panel.close()  # reloading the page may skip the old player's React cleanup
-        first_init = not self._hydrated
-        self._hydrate()
+        index = self.display.index
+        first_init = index.load(self.display.primary)
+        if first_init:
+            index.restore_rows(self.workspace.contains, self.sidebar.replace_saved)
+            if not self.catalog.models:
+                grok_ids = (
+                    {spec.id for spec in self.grok.specs()} if self.grok is not None else set()
+                )
+                self.catalog = index.cached_models(grok_ids) or self.catalog
         for conv in (
             self.order
         ):  # a page that has just (re)started knows nothing of the open conversations yet
@@ -1104,7 +867,9 @@ class AppCore:
         for folder in list(self.workspace.projects):
             self._spawn(self._reload_project(folder), quiet=True)
         self._schedule_models(startup=True, refresh_profiles=first_init and not self.offline)
-        devin = self._cached_devin() or {
+        devin = (
+            index.cached_devin(self.settings.devin_enabled) if self.devin is not None else None
+        ) or {
             "cli": "found" if self.devin is not None else "missing",
             "auth": "checking" if self.devin is not None else "signed-out",
             "enabled": self.settings.devin_enabled,
@@ -1367,19 +1132,11 @@ class AppCore:
         self.switcher.forget(conv.controller)
         self.file_panel.close_session(conv.cid)
         self._remember(conv)
-        if conv.cache_handle is not None:
-            conv.cache_handle.cancel()
-            conv.cache_handle = None
         conv.queue.stop_waiting()
-        if (
-            conv.cache_dirty
-            and conv.controller.state is not SessionState.RUNNING
-            and not self._shutting_down
-        ):
-            built = self._snapshot(conv)
-            conv.cache_dirty = False
-            if built is not None:
-                self._save_view_soon(*built)
+        self.display.release(
+            conv.cid,
+            save=conv.controller.state is not SessionState.RUNNING and not self._shutting_down,
+        )
         if conv in self.order:
             self.order.remove(conv)
         self.sessions.release(conv)
@@ -1563,10 +1320,17 @@ class AppCore:
             usage_models = cached.get("usageModels") or {}
         found = speed_of(controller.transcript.turns)
         speed = found.to_json() if found is not None else cached.get("speed")
-        self._learn_window(conv, model_id)
+        observed = conv.controller.context
+        self.display.index.learn_window(
+            self.catalog,
+            conv.engine,
+            model_id,
+            getattr(observed, "model", ""),
+            getattr(observed, "window", None),
+        )
         context = context_json(
             controller.context,
-            window_hint=(model or {}).get("window") or self._windows.get(model_id),
+            window_hint=(model or {}).get("window") or self.display.index.windows.get(model_id),
         )
         if (
             context.get("used") is None
@@ -1646,13 +1410,14 @@ class AppCore:
     def _flush(self, conv: Conversation) -> None:
         conv.dirty = False
         controller = conv.controller
+        capture = self.display.dirty(conv.cid)
         if conv.disk is not None:
             if payload := conv.disk.sync(conv.projection.window):
                 self.emit("turns", {"id": conv.cid, **payload})
         elif conv.switch_task is None:
             if payload := conv.projection.sync(controller.transcript.turns, self._encode_turn):
                 self.emit("turns", {"id": conv.cid, **payload})
-                self._mark_cache_dirty(conv)
+                capture = True
         meta = self._session_meta(conv)
         if run := getattr(controller, "run", ""):
             self.memory_panel.note_run(
@@ -1662,14 +1427,10 @@ class AppCore:
         if patch:
             conv.meta.update(patch)
             self.emit("session", {"id": conv.cid, "patch": {"id": conv.cid, **patch}})
-            if "usage" in patch or "context" in patch or "speed" in patch:
-                conv.cache_dirty = (
-                    not isinstance(controller, BrowseSession)
-                    and self._view_store(self._row_of(conv)).enabled
-                )
+            capture |= bool(patch.keys() & {"usage", "context", "speed"})
         self._notify_session(conv, meta["mark"])
-        if conv.cache_dirty:
-            self._mark_cache_dirty(conv)  # (it only schedules the write once the session is idle)
+        if capture:
+            self._mark_cache_dirty(conv)
         self._flush_agent(conv)
         self._settle_inflight(conv)
 
@@ -2076,18 +1837,7 @@ class AppCore:
         )
 
     async def _browse_disk(self, row, folder):
-        if pending := self._snapshot_jobs.get(row):
-            await asyncio.shield(pending)
-        if row.startswith(CHATGPT_ROW_PREFIX) and row not in self.settings.session_links.values():
-            reader = self._browse_reader(folder)
-            if reader and (page := await asyncio.to_thread(reader, row[3:])) is not None:
-                if self.cache.enabled:
-                    measured = await asyncio.to_thread(self.cache.display_meta, row, folder)
-                    page.meta["speed"] = measured.get("speed")
-                return DiskView(page, reader)
-        reader = partial(self._view_store(row).read_page, project=folder)
-        page = await asyncio.to_thread(reader, row)
-        return DiskView(page, reader) if page is not None else None
+        return await self.display.read(row, folder, partial(self._browse_reader, folder))
 
     def _set_browse_disk(self, conv, disk):
         conv.disk = disk
@@ -2095,7 +1845,7 @@ class AppCore:
             return
         meta = disk.page.meta
         if "meta" in meta:  # desktop snapshot (also carries the cross-engine usage ledger)
-            self._learn_window_from(meta)
+            self.display.index.learn_snapshot(meta, self.catalog)
             conv.cached_meta = dict(meta["meta"])
             conv.ledger = self._ledger_of(meta)
         elif "model" in meta:
@@ -2226,7 +1976,7 @@ class AppCore:
             if not native or not await asyncio.to_thread(
                 store.prepare_pages, view.session_id, conv.project
             ):
-                await asyncio.to_thread(self._view_store(row).prepare_session, row)
+                await asyncio.to_thread(self.display.store(row).prepare_session, row)
             disk = await self._browse_disk(row, conv.project)
             if not self.sessions.owns(conv):
                 return {"ok": False}
@@ -2305,7 +2055,7 @@ class AppCore:
                 "meta": conv.cached_meta,
                 "ledger": prefix["ledger"] if prefix else {},
             }
-            await asyncio.to_thread(self._view_store(row).save_session, row, data)
+            await self.display.put(row, data)
 
     @staticmethod
     def _ledger_of(snapshot: Mapping[str, Any]) -> UsageLedger:
@@ -4605,9 +4355,7 @@ class AppCore:
 
     async def _stop_consumers(self) -> None:
         try:
-            if self._snapshot_jobs:
-                await asyncio.gather(*self._snapshot_jobs.values(), return_exceptions=True)
-            self._write_snapshots_now()
+            await self.display.flush(close=True)
         except Exception:
             log.exception("could not save session snapshots during shutdown")
         self.file_panel.close()

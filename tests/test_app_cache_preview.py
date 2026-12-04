@@ -111,7 +111,7 @@ def test_stale_local_history_and_settings_survive_connection_failure_without_ove
             assert sessions_of(events)[conv.cid]["context"]["used"] == 1400
             assert sessions_of(events)[conv.cid]["usage"]["output"] == 200
             assert "本地历史" in sessions_of(events)[conv.cid]["workingLabel"]
-            core._write_snapshots_now()
+            await core.display.flush()
             assert cache.load_session("dv:cached-session")["turns"] == original["turns"]
         finally:
             await opening
