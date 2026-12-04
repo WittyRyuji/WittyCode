@@ -165,6 +165,10 @@ def test_interrupted_approval_start_requires_a_new_explicit_decision(tmp_path):
                 )
             )["id"]
             await until(lambda: core.sessions[reopened].controller.state is SessionState.READY)
+            assert not core.chatgpt.controllers
+            assert not (
+                await core.call("session.approvePlan", {"id": reopened, "planId": original["id"]})
+            )["ok"]
             restored = core.sessions[reopened].controller
             assert restored.mode == "spec" and restored.saved.plan["status"] == "pending"
             assert (
@@ -172,9 +176,6 @@ def test_interrupted_approval_start_requires_a_new_explicit_decision(tmp_path):
                 and restored.saved.plan["id"] != original["id"]
             )
             assert "副作用" in core._session_meta(core.sessions[reopened])["pendingPlan"]["warning"]
-            assert not (
-                await core.call("session.approvePlan", {"id": reopened, "planId": original["id"]})
-            )["ok"]
             assert len(model.requests) == 1
         finally:
             await core.shutdown()
@@ -341,8 +342,11 @@ def test_plan_revision_invalidates_the_old_approval_and_survives_reopening(tmp_p
                 )
             )["id"]
             await until(lambda: core.sessions[reopened].controller.state is SessionState.READY)
-            resumed = core.sessions[reopened].controller
-            assert resumed.mode == "spec" and resumed.saved.plan == {
+            session = core.sessions[reopened]
+            assert not core.chatgpt.controllers
+            assert core._session_meta(session)["settings"][
+                "mode"
+            ] == "spec" and session.disk.page.meta["plan"] == {
                 "id": second,
                 "text": "Revised plan",
                 "status": "pending",

@@ -121,7 +121,7 @@ def test_stale_local_history_and_settings_survive_connection_failure_without_ove
     asyncio.run(scenario())
 
 
-def test_the_own_loop_announces_cached_history_before_reading_the_archive_and_then_replaces_it(
+def test_the_own_loop_reads_current_indexed_turns_without_restoring_the_archive(
     tmp_path, monkeypatch
 ):
     async def scenario():
@@ -133,37 +133,16 @@ def test_the_own_loop_announces_cached_history_before_reading_the_archive_and_th
             "cg:local", {**local_snapshot(proj), "engine": "chatgpt", "native": "local"}
         )
         await core.call("project.refresh")
-        load = engine.sessions.load
-        release = threading.Event()
-        entered = threading.Event()
-
-        def slow_load(key):
-            entered.set()
-            assert release.wait(10)
-            return load(key)
-
-        monkeypatch.setattr(engine.sessions, "load", slow_load)
-        opening = asyncio.create_task(
-            core.call("session.openSaved", {"id": "cg:local", "projectId": str(proj)})
+        monkeypatch.setattr(
+            engine.sessions, "load", lambda *_: pytest.fail("no execution restore while reading")
         )
         try:
-            await until(
-                lambda: entered.is_set()
-                and core.order
-                and answer(events, core.order[0].cid) == "An answer available offline"
+            opened = await core.call(
+                "session.openSaved", {"id": "cg:local", "projectId": str(proj)}
             )
-            conv = core.order[0]
-            assert conv.controller.state is SessionState.OPENING
-            release.set()
-            await opening
-            core._flush(conv)
-            assert not conv.preview and answer(events, conv.cid) == "The real history: done."
-            assert events.last("turns")["all"] is True, (
-                "real turns replace the cached ones rather than duplicate them"
-            )
+            assert answer(events, opened["id"]) == "The real history: done."
+            assert events.last("turns")["all"] is True and not engine.controllers
         finally:
-            release.set()
-            await opening
             await core.shutdown()
 
     asyncio.run(scenario())

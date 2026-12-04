@@ -230,10 +230,14 @@ def test_legacy_untitled_fusion_is_only_named_when_a_user_sends_again(tmp_path, 
             )["id"]
             await idle(core, cid)
             assert not plan.fake.title_requests
-            ctl = core.sessions[cid].controller
-            assert ctl.transcript.turns[0].user_block.text == first
+            assert [
+                b["text"]
+                for b in core.sessions[cid].disk.page.turns[0]["blocks"]
+                if b["kind"] == "user"
+            ] == [first]
             current = "核对导入事务边界"
             await talk(core, plan, cid, current)
+            ctl = core.sessions[cid].controller
             await until(lambda: ctl.saved.title == plan.fake.title_answer)
             (request,) = plan.fake.title_requests
             assert request["input"][0]["content"][0]["text"] == title_prompt(current)

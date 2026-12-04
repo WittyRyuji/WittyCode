@@ -11,10 +11,29 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from core.session.tokens import Tokens, _count
+
+
+def checkpoint_usage(usage: Mapping, models: Mapping) -> tuple[Tokens | None, dict[str, Tokens]]:
+    """Read the same accounting snapshot for execution restore and local history inspection."""
+    total = Tokens.of(usage) if usage else None
+    by_model = {
+        model: tokens for model, raw in models.items() if (tokens := Tokens.of(raw)) is not None
+    }
+    if total is not None and "cacheWrite" not in usage and by_model:
+        attributed = Tokens()
+        for tokens in by_model.values():
+            attributed = attributed.plus(tokens)
+        if (attributed.input_tokens, attributed.output_tokens, attributed.cache_read_tokens) == (
+            total.input_tokens,
+            total.output_tokens,
+            total.cache_read_tokens,
+        ):
+            total = replace(total, cache_creation_tokens=attributed.cache_creation_tokens)
+    return total, by_model
 
 
 @dataclass(slots=True)

@@ -546,8 +546,9 @@ def test_saved_chatgpt_sessions_are_in_the_sidebar_and_open_from_there(tmp_path)
                 meta(events, again)["engine"] == "chatgpt"
                 and meta(events, again)["nativeId"] == session_id
             )
+            page = next(p for p in reversed(events.of("turns")) if p["id"] == again)
             assert [
-                t.user_block.text for t in core.sessions[again].controller.transcript.turns
+                b["text"] for t in page["turns"] for b in t["blocks"] if b["kind"] == "user"
             ] == ["first question"]
             await core.call("project.refresh", {"id": str(tmp_path / "proj")})
             await asyncio.sleep(0.5)
@@ -637,10 +638,7 @@ def test_the_speed_of_the_last_turn_is_in_the_session_and_comes_back_from_the_ca
                 )
             )["id"]
             await until(lambda: meta(events2, cid2).get("mark") == "ready")
-            reopened = again.sessions[cid2]
-            await until(
-                lambda: not reopened.preview and not reopened.dirty
-            )  # (the real history has replaced the cached one)
+            assert again.sessions[cid2].disk is not None and not again.chatgpt.controllers
             assert meta(events2, cid2)["speed"] == speed, (
                 "the last measurement stays until the next turn makes one"
             )

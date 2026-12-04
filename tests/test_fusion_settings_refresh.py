@@ -226,11 +226,11 @@ def test_changed_settings_survive_reopen_without_starting_work(tmp_path):
                     "session.openSaved", {"projectId": str(tmp_path / "proj"), "id": "cg:" + native}
                 )
             )["id"]
-            main = core.sessions[cid].controller
-            await until(lambda: main.state.value == "ready")
-            assert len(fake.requests) == 1 and main.model == "gpt-6.1-sol"
+            assert len(fake.requests) == 1 and not core.chatgpt.controllers
+            assert core.sessions[cid].disk.page.meta["model"] == "gpt-6.1-sol"
             fake.script(say("Before summary."), say("After."))
             await core.call("session.send", {"id": cid, "text": "Next"})
+            main = core.sessions[cid].controller
             await finish_turn(main)
             assert main.model == "gpt-6-luna" and len(fake.requests) == 3
         finally:

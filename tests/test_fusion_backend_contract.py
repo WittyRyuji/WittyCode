@@ -61,12 +61,13 @@ def test_single_backend_lifecycle(tmp_path, monkeypatch, runner):
             await core.call("session.close", {"id": cid})
             await until(lambda: main.state.value == "closed")
             cid = (await core.call("session.openSaved", {"projectId": project, "id": row}))["id"]
-            reopened = core.sessions[cid].controller
-            assert reopened is not main and reopened._fusion.registry.policy.main == models[runner]
-            assert reopened.title == titles[runner]
+            assert not core.chatgpt.controllers
             assert (
                 await core.call("session.send", {"id": cid, "text": "Inspect the second sample"})
             )["ok"]
+            reopened = core.sessions[cid].controller
+            assert reopened is not main and reopened._fusion.registry.policy.main == models[runner]
+            assert reopened.title == titles[runner]
             await finish_turn(reopened)
             assert [turn.status for turn in reopened.saved.turns] == ["done", "done"]
             summary = await reopened.compact_for_switch(64000)
@@ -205,6 +206,10 @@ def test_factory_disconnect_is_not_a_local_refusal_or_replay(tmp_path, monkeypat
             await core._reload_project(folder)
             assert any(r.id == row and r.fusion for r in core.sidebar.saved_for(folder))
             cid = (await core.call("session.openSaved", {"projectId": folder, "id": row}))["id"]
+            assert not core.chatgpt.controllers
+            await core._activate_browse(
+                core.sessions[cid]
+            )  # explicit execution restore; reading did not do this
             reopened = core.sessions[cid].controller
             assert reopened.model == models["factory"] and [
                 t.status for t in reopened.saved.turns

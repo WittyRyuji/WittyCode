@@ -50,6 +50,7 @@ from desktop.core.toolinfo import working_label as label_for_working_state
 from core.session.turn import PromptStatus, QuestionPrompt, Turn, TurnStatus
 from core.session.transcript import Transcript
 from core.session.tokens import Tokens
+from core.session.usage import checkpoint_usage
 from desktop.core.session.turn_flow import SessionTurns, INTERRUPT_GRACE_SECONDS
 from desktop.core.session.window import SessionWindow
 from desktop.core.session.checkpoint import SessionCheckpoints, _Checkpoint
@@ -379,29 +380,9 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
             return saved_history.build_turns(builder, registry, replace(saved, items=shown_items))
 
         self.transcript.adopt_history(builder, await asyncio.to_thread(replay))
-        usage = saved.usage
-        if usage:
-            self._usage_total = Tokens.of(usage)
-        self._usage_models = {
-            model: tokens
-            for model, raw in saved.usage_models.items()
-            if (tokens := Tokens.of(raw)) is not None
-        }
-        if self._usage_total is not None and "cacheWrite" not in usage and self._usage_models:
-            attributed = Tokens()
-            for tokens in self._usage_models.values():
-                attributed = attributed.plus(tokens)
-            total = self._usage_total
-            if (
-                attributed.input_tokens,
-                attributed.output_tokens,
-                attributed.cache_read_tokens,
-            ) == (total.input_tokens, total.output_tokens, total.cache_read_tokens):
-                # Older archives omitted Cache Write from the total, but their complete per-model counters may know it.
-                self._usage_total = replace(
-                    total, cache_creation_tokens=attributed.cache_creation_tokens
-                )
-                saved.usage = self._usage_total.to_json()
+        self._usage_total, self._usage_models = checkpoint_usage(saved.usage, saved.usage_models)
+        if self._usage_total is not None and "cacheWrite" not in saved.usage:
+            saved.usage = self._usage_total.to_json()
         self.context = ContextState(
             used=saved.context_used or None,
             window=self.manager.model_window(self.model),

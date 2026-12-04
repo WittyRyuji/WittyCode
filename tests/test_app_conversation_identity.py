@@ -66,7 +66,9 @@ def test_engine_segments_stay_one_row_after_close_refresh_restart_and_archive(tm
             assert again._row_of(conv) == current, (
                 "old links reopen the current segment, not a fork"
             )
-            users = [t.user_block.text for t in conv.controller.transcript.turns if t.user_block]
+            users = [
+                b["text"] for t in conv.disk.page.turns for b in t["blocks"] if b["kind"] == "user"
+            ]
             assert users == ["检查库存导入流程", "继续检查重复数据", "汇总修复项"]
             await again.call("session.archive", {"id": reopened})
             await again.call("project.refresh")
@@ -107,11 +109,9 @@ def test_switching_back_without_sending_cancels_intent_without_a_handoff_after_r
                 )
             )["id"]
             await idle(again, cid)
-            assert (
-                again.sessions[cid].controller.handoff is None
-                and again.sessions[cid].pending_model is None
-            )
+            assert again.sessions[cid].pending_model is None and not again.chatgpt.controllers
             await talk(again, service, cid, "继续检查")
+            assert again.sessions[cid].controller.handoff is None
             assert "重复行" in str(service.requests[-1]["input"]), (
                 "the original context remains with the original model"
             )

@@ -120,14 +120,12 @@ def test_a_cache_that_is_not_there_changes_nothing(tmp_path):
         ("stale-index", True),
     ],
 )
-def test_saved_fusion_flag_is_used_only_until_the_archive_is_restored(
+def test_read_only_archive_mode_wins_over_stale_sidebar_and_cached_preview(
     tmp_path, monkeypatch, mode, preview
 ):
     async def scenario():
         cache = Cache(tmp_path / "cache") if preview else None
         core, _, events, _, engine = await ready_core(tmp_path, cache=cache)
-        entered, release = threading.Event(), threading.Event()
-        opening = None
         try:
             project = (tmp_path / "proj").resolve()
             native = "stored"
@@ -162,50 +160,20 @@ def test_saved_fusion_flag_is_used_only_until_the_archive_is_restored(
                     },
                 )
 
-            load = engine.sessions.load
-
-            def slow_load(key):
-                if key == native:
-                    entered.set()
-                    assert release.wait(15), "the test did not release the archive read"
-                return load(key)
-
-            monkeypatch.setattr(engine.sessions, "load", slow_load)
-            opening = asyncio.create_task(
-                core.call("session.openSaved", {"id": row, "projectId": str(project)})
+            monkeypatch.setattr(
+                engine.sessions, "load", lambda *_: pytest.fail("inspection restored the archive")
             )
-            await until(entered.is_set)
-            (conv,) = core.order
-            assert conv.controller.state is SessionState.OPENING
-            assert conv.preview is preview
-            core._flush(conv)
-            assert sessions_of(events)[conv.cid]["settings"]["model"] == MODEL
-            await core.call(
-                "app.init"
-            )  # resends complete metadata to a page that reloaded mid-connection
-            core._flush(conv)
-            patches = [event["patch"] for event in events.of("session") if event["id"] == conv.cid]
-            assert len(patches) >= (3 if preview else 2)
-            assert all(
-                (patch["mark"], patch["fusion"], patch["settings"]["model"])
-                == ("opening", indexed_fusion, MODEL)
-                for patch in patches
-                if "mark" in patch
-            )
-
-            release.set()
-            assert await opening == {"id": conv.cid}
-            core._flush(conv)
-            current = sessions_of(events)[conv.cid]
-            assert current["mark"] == "ready" and current["fusion"] is (mode == "active")
-            assert current["settings"]["model"] == MODEL
+            opened = await core.call("session.openSaved", {"id": row, "projectId": str(project)})
+            conv = core.sessions[opened["id"]]
+            for _ in range(2):
+                core._flush(conv)
+                current = sessions_of(events)[conv.cid]
+                assert current["mark"] == "ready" and current["fusion"] is (mode == "active")
+                assert current["settings"]["model"] == MODEL
+                assert not engine.controllers
+                await core.call("app.init")
         finally:
-            release.set()
-            try:
-                if opening is not None:
-                    await opening
-            finally:
-                await core.shutdown()
+            await core.shutdown()
 
     run(scenario())
 

@@ -66,6 +66,7 @@ def build_index(sid: str, raw: dict, stamp: str) -> dict | None:
             "reasoning",
             "autonomy",
             "usage",
+            "usage_models",
             "plan",
             "context_used",
             "created_at",

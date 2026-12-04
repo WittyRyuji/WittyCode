@@ -273,14 +273,14 @@ def test_explicit_main_model_change_preserves_session_and_never_falls_back(tmp_p
                     "session.openSaved", {"projectId": str(tmp_path / "proj"), "id": "cg:" + native}
                 )
             )["id"]
+            assert not core.chatgpt.controllers
+            model.script(say("Continued on the chosen model."))
+            await core.call("session.send", {"id": cid, "text": "Continue"})
             main = core.sessions[cid].controller
-            await until(lambda: main.state.value == "ready")
             assert (
                 main.model == "gpt-6-luna"
                 and main._fusion.registry.policy.main == "chatgpt:gpt-6-luna"
             )
-            model.script(say("Continued on the chosen model."))
-            await core.call("session.send", {"id": cid, "text": "Continue"})
             await finish_turn(main)
             assert model.requests[-1]["model"] == "gpt-6-luna"
             save = main.manager.sessions.save
@@ -351,6 +351,8 @@ def test_budget_extension_requires_explicit_acknowledgement_of_unknown_usage(tmp
                 )
             )["id"]
             await until(lambda: core.sessions[cid].controller.state.value == "ready")
+            assert not core.chatgpt.controllers
+            await core._activate_browse(core.sessions[cid])
             restored = core.sessions[cid].controller
             assert restored._fusion.registry.had_unknown and not restored._fusion.registry.unmetered
             assert restored._fusion.registry.policy.max_calls == 3

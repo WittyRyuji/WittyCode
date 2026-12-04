@@ -112,6 +112,26 @@ class Cache:
             "size"
         )
 
+    def display_meta(self, key: str, project: str) -> dict:
+        """Optional measurements only. Check identity and stamp without reading any turn body."""
+        from workspace.project import same_folder
+
+        path = self.session_path(key)
+        index = self._read(self._page_index(path)) if path is not None else None
+        if (
+            not index
+            or index.get("key") != key
+            or not index.get("project")
+            or not same_folder(index["project"], project)
+        ):
+            return {}
+        try:
+            with path.open("rb", buffering=0) as stream:
+                meta = index.get("meta")
+                return meta if isinstance(meta, dict) and self._same_snapshot(stream, index) else {}
+        except OSError:
+            return {}
+
     def load_session_preview(self, key: str) -> dict[str, Any] | None:
         # Compatibility entry point for callers explicitly asking for a legacy snapshot.
         page = self.read_page(key)

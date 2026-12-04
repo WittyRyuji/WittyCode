@@ -132,7 +132,7 @@ from desktop.core.timefmt import format_relative
 from core.session.transcript import Transcript
 from core.session.turn import Turn, TurnStatus
 from desktop.core.speed import speed_of
-from core.session.usage import UsageLedger
+from core.session.usage import UsageLedger, checkpoint_usage
 from core.session.tokens import Tokens
 from desktop.core.viewmodel import attachment_json, context_json, turn_json, usage_json
 from desktop.core.turn_delta import changed_blocks
@@ -273,13 +273,7 @@ class Conversation:
     """A settled result waiting for the same publication that updates the session's status dot."""
     opening_row: SavedRow | None = None
     """Indexed display metadata until a saved conversation finishes opening; never used to configure the engine."""
-    preview: bool = False
-    """The page shows the cached conversation while the real history is still being loaded."""
-    cached_turns: list[dict[str, Any]] = field(default_factory=list)
     disk: DiskView | None = None
-    cached_prefix: int = 0
-    cached_cursor: tuple[str, str] | None = None
-    cached_older_plan: dict[str, Any] | None = None
     cached_meta: dict[str, Any] = field(default_factory=dict)
     """Settings, token use and context size as they were when the session was last cached: shown until the live ones are known."""
     json_cache: dict[str, tuple[int, dict[str, Any]]] = field(default_factory=dict)
@@ -378,8 +372,6 @@ class AppCore:
         self.connectors = connectors
         self.skill_marketplace = skill_marketplace
         self.history = history
-        self._opening_history: dict[str, Any] | None = None
-        self._opening_saved_row: str | None = None
         self.hooks = hooks
         self.curator: Curator | None = None
         self.providers = providers
@@ -396,7 +388,6 @@ class AppCore:
         self._paged_turns = (
             False  # opt-in at app.init so a previously built desktop page still works
         )
-        self._preview: dict[str, Any] | None = None
         self._windows: dict[str, int] = {}
         """Context window of each model (page model id) as a live session last reported it: kept in the cache so that
         a session shown from the cache, or read without being opened, has its ``Context 38K/872K`` at once."""
@@ -422,7 +413,6 @@ class AppCore:
             bound=lambda handle: self.sessions.for_handle(handle) is not None,
         )
         self._draft_ids = itertools.count(1)
-        self._ledger_seed: dict[str, Any] | None = None
         self._select_next = False
         self._opening_meta: dict[str, str] | None = None
         self.sidebar = Sidebar(
@@ -796,31 +786,9 @@ class AppCore:
         for head in set(self.settings.session_links.values()):
             if self._resolve_row(head) != head or any(row.id == head for row in rows):
                 continue
-            try:
-                if self._paged_turns:
-                    cached = next(
-                        (r for r in self.sidebar.saved_for(folder) if r.id == head),
-                        None,
-                    )
-                    if cached:
-                        rows.append(cached)
-                    saved = None  # sidebar refresh is not permission to unpack a linked transcript
-                else:
-                    saved = await asyncio.to_thread(self.history.load, head)
-                if saved and same_folder(saved["project"], folder):
-                    engine, native = head.split(":", 1)
-                    rows.append(
-                        SavedRow(
-                            head,
-                            native,
-                            {"cg": "chatgpt", "dv": "devin", "fy": "factory"}[engine],
-                            saved["title"],
-                            datetime.fromtimestamp(saved["activeAt"], timezone.utc),
-                            created=datetime.fromtimestamp(saved["created"], timezone.utc),
-                        )
-                    )
-            except (OSError, ValueError, KeyError, TypeError):
-                log.warning("a conversation segment could not be listed")
+            cached = next((r for r in self.sidebar.saved_for(folder) if r.id == head), None)
+            if cached:
+                rows.append(cached)
             if not any(row.id == head for row in rows):
                 earlier = next((row for row in rows if self._resolve_row(row.id) == head), None)
                 if earlier is not None:
@@ -1099,7 +1067,6 @@ class AppCore:
             not conv.in_history
             or not native
             or not turns
-            or conv.preview
             or not getattr(controller, "_history_loaded", True)
         ):
             return (
@@ -1217,43 +1184,6 @@ class AppCore:
         if self.cache.enabled and self._index:
             self.cache.save_index(json_copy(self._index))
 
-    def _show_preview(self, conv: Conversation, snapshot: Mapping[str, Any]) -> None:
-        """The conversation as it was last time, at once; the real history replaces it when the engine has loaded it."""
-        conv.preview = True
-        conv.cached_turns = list(snapshot["turns"])
-        conv.cached_cursor = None
-        conv.cached_prefix = 0
-        conv.cached_older_plan = None
-        if (
-            isinstance(snapshot.get("offsets"), list)
-            and isinstance(snapshot.get("stamp"), str)
-            and isinstance(snapshot.get("key"), str)
-        ):
-            conv.cached_cursor = snapshot["key"], snapshot["stamp"]
-            offset = snapshot.get("pageStart")
-            conv.cached_prefix = offset if type(offset) is int and offset > 0 else 0
-            conv.cached_older_plan = snapshot.get("olderPlan")
-        conv.cached_meta = dict(snapshot.get("meta") or {})
-        conv.sent_ids = [
-            "preview"
-        ]  # whatever is sent next replaces the list instead of adding to it
-        patch = {
-            "id": conv.cid,
-            "projectId": conv.project,
-            "mark": self._mark(conv),
-            "engine": conv.engine,
-            "title": snapshot.get("title") or "",
-            **conv.cached_meta,
-            "settings": self._shown_settings(conv),
-            "fusion": self._shown_fusion(conv),
-            "pinned": conv.sidebar_key in self.settings.pinned_sessions,
-        }
-        self.emit("session", {"id": conv.cid, "patch": patch})
-        if self._paged_turns:
-            self._flush_window(conv, cached=True)
-        else:
-            self.emit("turns", {"id": conv.cid, "turns": conv.cached_turns, "all": True})
-
     # ------------------------------------------------------------------ init
 
     async def _m_app_init(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -1366,8 +1296,6 @@ class AppCore:
             self._remember_auto_title(conv, self._row_of(conv), controller.title)
         elif kind == "state":
             self.sidebar.schedule(conv.project, reload=controller.state is SessionState.READY)
-            if conv.preview and controller.state is SessionState.DEAD:
-                self.say(f"{controller.last_error}；仍显示本地缓存，可以重新连接。")
         elif (
             controller.state is SessionState.RUNNING
             and time.time() - controller.active_at >= ACTIVITY_STEP
@@ -1486,14 +1414,11 @@ class AppCore:
             controller=controller,
             project=normalize_folder(controller.project),
             requested=dict(self._opening_meta or {}),
-            history=self._opening_history,
             sidebar_active_at=controller.active_at,
         )
-        if conv.history and self._ledger_seed is None:
-            conv.ledger = UsageLedger.from_json(conv.history["ledger"])
         key = self._row_of(conv)
         saved = next((row for row in self.sidebar.saved_for(conv.project) if row.id == key), None)
-        conv.in_history = bool(key and (key == self._opening_saved_row or saved is not None))
+        conv.in_history = saved is not None
         if controller.state is SessionState.OPENING:
             conv.opening_row = saved
         conv.created_at = self.settings.session_created.get(key) or (
@@ -1502,8 +1427,6 @@ class AppCore:
             else conv.created_at
         )
         self._sync_sidebar_key(conv)
-        if self._ledger_seed is not None:
-            conv.ledger = self._ledger_of(self._ledger_seed)
         self.sessions.register(conv)
         self.order.append(conv)
         self.emit(
@@ -1515,9 +1438,6 @@ class AppCore:
         )
         self._select_next = False
         self.sidebar.publish()
-        if self._preview is not None:
-            snapshot, self._preview = self._preview, None
-            self._show_preview(conv, snapshot)
         return conv
 
     def _drop(self, conv: Conversation, controller: Any) -> None:
@@ -1640,7 +1560,12 @@ class AppCore:
             if saved is not None
             else dict(conv.cached_meta.get("settings") or {})
         )
-        if saved is None and conv.opening_row is not None and conv.opening_row.model:
+        if (
+            saved is None
+            and not left.get("model")
+            and conv.opening_row is not None
+            and conv.opening_row.model
+        ):
             left["model"] = conv.opening_row.model
         return {**left, **conv.requested}
 
@@ -1652,7 +1577,9 @@ class AppCore:
             return True
         if isinstance(conv.controller, BrowseSession):
             return bool(
-                conv.cached_meta.get("fusion") or conv.opening_row and conv.opening_row.fusion
+                conv.cached_meta.get("fusion")
+                if "fusion" in conv.cached_meta
+                else conv.opening_row and conv.opening_row.fusion
             )
         return (
             conv.controller.state is SessionState.OPENING
@@ -1765,7 +1692,7 @@ class AppCore:
                 "正在生成会话名称…" if conv.first_title.running else "正在压缩并切换模型…"
             )
             if conv.switch_task is not None
-            else ("本地缓存 · " if conv.preview else "") + controller.working_label,
+            else controller.working_label,
             "modified": format_relative(active),
             "modifiedAt": int(controller.active_at * 1000),
             "engine": conv.engine,
@@ -1829,28 +1756,12 @@ class AppCore:
         controller = conv.controller
         transcript = controller.transcript
         turns = transcript.turns
-        # Keep the local history through connection failures as well as loading. An error turn is not loaded history.
-        hold = conv.preview and (
-            controller.state is SessionState.OPENING
-            or not getattr(controller, "_history_loaded", True)
-        )
-        promoting_preview = conv.preview and not hold
-        if promoting_preview:
-            conv.preview = False
-            conv.cached_turns = []
-            conv.cached_cursor = None
-            conv.cached_prefix = 0
-            conv.cached_older_plan = None
         if getattr(conv, "disk", None) is not None:
             if payload := conv.disk.sync(conv.turn_window):
                 self.emit("turns", {"id": conv.cid, **payload})
         elif getattr(self, "_paged_turns", False):
-            if hold or conv.switch_task is None:
-                self._flush_window(conv, cached=hold, preserve_expansion=promoting_preview)
-        elif hold:
-            if not conv.sent_ids:  # a reloaded legacy page also needs the preview again
-                self.emit("turns", {"id": conv.cid, "turns": conv.cached_turns, "all": True})
-                conv.sent_ids = ["preview"]
+            if conv.switch_task is None:
+                self._flush_window(conv)
         elif conv.switch_task is None:
             ids = [turn.id for turn in turns]
             replace = ids[: len(conv.sent_ids)] != conv.sent_ids
@@ -1907,29 +1818,19 @@ class AppCore:
             conv.json_cache[turn.id] = entry
         return entry[1]
 
-    def _flush_window(
-        self, conv: Conversation, *, cached: bool, preserve_expansion: bool = False
-    ) -> None:
-        source = conv.cached_turns if cached else conv.controller.transcript.turns
+    def _flush_window(self, conv: Conversation) -> None:
+        source = conv.controller.transcript.turns
         window = conv.turn_window
-        # A different source can reuse the same ids and versions (preview, history restore, engine handoff).
-        if not cached and window.source is not source:
+        if window.source is not source:
             conv.json_cache.clear()
-        payload = window.sync(
-            source,
-            lambda turn: self._window_turn(conv, turn),
-            earlier_on_disk=conv.cached_prefix if cached else 0,
-            preserve_expansion=preserve_expansion,
-        )
+        payload = window.sync(source, lambda turn: self._window_turn(conv, turn))
         if payload is None:
             return
         if payload["all"] or payload.get("trim"):
             plan = None
             for i in range(window.start - 1, -1, -1):
                 turn = source[i]
-                if cached:
-                    plan = turn.get("plan")
-                elif turn.plan is not None:
+                if turn.plan is not None:
                     plan = {
                         "id": turn.plan.id,
                         "steps": [
@@ -1938,12 +1839,9 @@ class AppCore:
                     }
                 if plan is not None:
                     break
-            payload["history"]["olderPlan"] = (
-                conv.cached_older_plan if cached and plan is None else plan
-            )
+            payload["history"]["olderPlan"] = plan
         self.emit("turns", {"id": conv.cid, **payload})
-        if not cached:
-            self._mark_cache_dirty(conv)
+        self._mark_cache_dirty(conv)
 
     async def _m_session_olderTurns(self, params: dict[str, Any]) -> dict[str, bool]:
         conv = self._conversation(params["id"])
@@ -1971,37 +1869,15 @@ class AppCore:
                 before,
                 lambda: self.sessions.owns(conv) and conv.disk is disk,
             )
-            if payload:
-                self.emit("turns", {"id": conv.cid, **payload})
-            return {"loaded": payload is not None}
         else:
-            source = conv.cached_turns if conv.preview else conv.controller.transcript.turns
-            window = conv.turn_window
-            generation, before = params.get("generation"), params.get("before")
-            render = lambda turn: self._window_turn(conv, turn)
-            payload = window.older(source, render, generation=generation, before=before)
-            if (
-                payload is None
-                and conv.preview
-                and conv.cached_cursor is not None
-                and conv.cached_prefix > 0
-                and window.accepts(source, generation, before)
-            ):
-                offset = conv.cached_prefix
-                page = await asyncio.to_thread(
-                    self.cache.load_session_page, *conv.cached_cursor, offset
-                )
-                if (
-                    page is not None
-                    and conv.preview
-                    and self.sessions.owns(conv)
-                    and conv.cached_prefix == offset
-                    and window.accepts(source, generation, before)
-                ):
-                    payload = window.prepend_disk(source, page, render)
-                    conv.cached_prefix = window.earlier_on_disk
-            if payload is not None:
-                self.emit("turns", {"id": conv.cid, **payload})
+            payload = conv.turn_window.older(
+                conv.controller.transcript.turns,
+                lambda turn: self._window_turn(conv, turn),
+                generation=generation,
+                before=before,
+            )
+        if payload:
+            self.emit("turns", {"id": conv.cid, **payload})
         return {"loaded": payload is not None}
 
     @staticmethod
@@ -2351,78 +2227,8 @@ class AppCore:
     async def _m_session_openSaved(self, params: dict[str, Any]) -> dict[str, Any]:
         row_id: str = self._resolve_row(params["id"])
         folder = normalize_folder(params["projectId"])
-        if self._paged_turns or row_id.startswith(("dv:", "fy:")):
-            async with self._browse_open:
-                return await self._open_browse(row_id, folder, params.get("title"))
-        for conv in self.order:
-            native = getattr(conv.controller, "session_id", None)
-            if (
-                row_id
-                in (
-                    conv.cid,
-                    native,
-                    *(prefix + (native or "") for prefix in ROW_PREFIXES.values()),
-                )
-                or row_id in conv.hidden
-            ):
-                return {"id": conv.cid}
-        # Opening is not a message: the session keeps the time of its last one, so it stays where it was in the list.
-        saved = next((item for item in self.sidebar.saved_for(folder) if item.id == row_id), None)
-        modified = saved.modified.timestamp() if saved is not None else None
-        seed, preview = await self._cached_conversation(row_id, modified)
-        history = None
-        if row_id in self.settings.session_links.values():
-            try:
-                history = await asyncio.to_thread(self.history.load, row_id)
-                if not history or not same_folder(history["project"], folder):
-                    raise ValueError("missing history")
-            except (OSError, ValueError, KeyError, TypeError) as error:
-                raise AppError(
-                    "这个会话的跨引擎交接记录无法读取，暂不打开，避免丢失之前的对话。"
-                ) from error
-        await self._make_room()
-        self._select_next = True
-        self._opening_meta = {}
-        self._preview = preview
-        self._ledger_seed = seed
-        self._opening_history = history
-        self._opening_saved_row = row_id
-        try:
-            if row_id.startswith(CHATGPT_ROW_PREFIX):
-                if self.chatgpt is None:
-                    raise AppError("ChatGPT Plan 在这个版本里不可用。")
-                try:
-                    controller = await self.chatgpt.open_saved(
-                        folder,
-                        row_id[len(CHATGPT_ROW_PREFIX) :],
-                        title=params.get("title") or None,
-                        modified=modified,
-                    )
-                except ChatGPTError as error:
-                    raise AppError(chatgpt_error_text(error)) from error
-            else:
-                raise AppError("这个会话属于一个 WittyCode 已不再支持的引擎，打不开了。")
-        finally:
-            self._opening_meta = None
-            self._select_next = False
-            self._preview = None
-            self._ledger_seed = None
-            self._opening_history = None
-            self._opening_saved_row = None
-        conv = self._conv_of(controller)
-        if conv is not None:
-            pending = await asyncio.to_thread(self.history.load, "pending-switch:" + row_id)
-            if pending is not None and same_folder(pending.get("project", ""), folder):
-                target = pending.get("target")
-                if (
-                    isinstance(target, dict)
-                    and isinstance(target.get("model"), str)
-                    and isinstance(target.get("settings"), dict)
-                ):
-                    conv.pending_model = target
-                    conv.dirty = True
-                    self._schedule_flush()
-        return {"id": conv.cid if conv else None}
+        async with self._browse_open:
+            return await self._open_browse(row_id, folder, params.get("title"))
 
     def _browse_reader(self, project, *, binding=None):
         store = getattr(self.chatgpt, "sessions", None)
@@ -2437,12 +2243,15 @@ class AppCore:
         )
 
     async def _browse_disk(self, row, folder):
+        if pending := self._snapshot_jobs.get(row):
+            await asyncio.shield(pending)
         if row.startswith(CHATGPT_ROW_PREFIX) and row not in self.settings.session_links.values():
             reader = self._browse_reader(folder)
             if reader and (page := await asyncio.to_thread(reader, row[3:])) is not None:
+                if self.cache.enabled:
+                    measured = await asyncio.to_thread(self.cache.display_meta, row, folder)
+                    page.meta["speed"] = measured.get("speed")
                 return DiskView(page, reader)
-        if pending := self._snapshot_jobs.get(row):
-            await asyncio.shield(pending)
         reader = partial(self._view_store(row).read_page, project=folder)
         page = await asyncio.to_thread(reader, row)
         return DiskView(page, reader) if page is not None else None
@@ -2453,9 +2262,13 @@ class AppCore:
             return
         meta = disk.page.meta
         if "meta" in meta:  # desktop snapshot (also carries the cross-engine usage ledger)
+            self._learn_window_from(meta)
             conv.cached_meta = dict(meta["meta"])
             conv.ledger = self._ledger_of(meta)
         elif "model" in meta:
+            total, models = checkpoint_usage(
+                meta.get("usage") or {}, meta.get("usage_models") or {}
+            )
             conv.cached_meta = {
                 "settings": {
                     "model": self.catalog.page_id(OWN_ENGINE, meta["model"]),
@@ -2463,14 +2276,18 @@ class AppCore:
                     "autonomy": meta["autonomy"],
                     "reasoning": meta["reasoning"],
                 },
-                "usage": meta["usage"],
+                "usage": usage_json(total),
+                "usageModels": {
+                    self.catalog.page_id(OWN_ENGINE, k): v.total for k, v in models.items()
+                },
+                "speed": meta.get("speed"),
                 "fusion": meta["fusion"],
                 "pendingPlan": meta.get("plan"),
             }
             conv.controller.context = ContextState(
                 used=meta["context_used"] or None, model=meta["model"]
             )
-        conv.controller.title = meta.get("title") or conv.controller.title
+        conv.controller.title = meta.get("title") or conv.controller.title or "新会话"
 
     async def _open_browse(self, row, folder, title):
         for conv in self.order:
@@ -2656,23 +2473,6 @@ class AppCore:
                 "ledger": prefix["ledger"] if prefix else {},
             }
             await asyncio.to_thread(self._view_store(row).save_session, row, data)
-
-    async def _cached_conversation(
-        self, row_id: str, modified: float | None
-    ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
-        """The cached copy of a saved session: ``(the copy, the copy if it is also fit to be shown)``.
-
-        Even an older copy is useful while offline; the status label says it is local, and loaded history replaces it.
-        Its token ledger is used whatever its age: only the part after the ledger's last figure is added."""
-        if not self.cache.enabled:
-            return None, None
-        snapshot = await asyncio.to_thread(self.cache.load_session, row_id)
-        if not snapshot:
-            return None, None
-        if not snapshot.get("turns"):
-            return snapshot, None
-        self._learn_window_from(snapshot)
-        return snapshot, snapshot
 
     @staticmethod
     def _ledger_of(snapshot: Mapping[str, Any]) -> UsageLedger:

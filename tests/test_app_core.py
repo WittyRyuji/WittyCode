@@ -68,16 +68,20 @@ async def new_session(core, events, project, **more):
 async def talk(core, plan, cid, text, answer="ok"):
     """One finished turn: ``text`` is sent, the model answers ``answer``."""
     plan.script(say(answer))
-    users = sum(
-        turn.user_block is not None for turn in core.sessions[cid].controller.transcript.turns
-    )
+    source = core.sessions[cid].controller
+    users = sum(turn.user_block is not None for turn in source.transcript.turns)
     await core.call("session.send", {"id": cid, "text": text})
-    await until(
-        lambda: sum(
-            turn.user_block is not None for turn in core.sessions[cid].controller.transcript.turns
+    target = core.sessions[cid].controller
+    if target is source:
+        await until(
+            lambda: sum(t.user_block is not None for t in target.transcript.turns) == users + 1
         )
-        == users + 1
-    )
+    else:  # A send from a read-only page restores older turns as well as adding this one.
+        await until(
+            lambda: target.transcript.turns
+            and target.transcript.turns[-1].user_block
+            and target.transcript.turns[-1].user_block.text == text
+        )
     await idle(core, cid)
 
 
@@ -611,16 +615,19 @@ def test_opening_a_saved_session_keeps_its_place_and_its_time_in_the_sidebar(tmp
     run(scenario())
 
 
-def test_a_session_whose_row_is_not_in_the_list_still_opens_and_counts_from_now(tmp_path):
+def test_a_session_missing_from_the_sidebar_keeps_its_archived_time(tmp_path):
     async def scenario():
         core, _, events, _, _ = await ready_core(tmp_path, projects=False)
-        proj, _ = await three_saved(core, events, tmp_path)
+        proj, side = await three_saved(core, events, tmp_path)
         core.sidebar.forget(
             proj
         )  # nothing known of it: what the page shows always comes from this list, so only a row that vanished gets here
         cid = (await core.call("session.openSaved", {"id": "cg:old", "projectId": str(proj)}))["id"]
         await until(lambda: sessions_of(events).get(cid, {}).get("mark") == "ready")
-        assert core.sessions[cid].controller.active_at > time.time() - 60
+        assert (
+            int(core.sessions[cid].controller.active_at * 1000)
+            == side["sessions"]["cg:old"]["modifiedAt"]
+        )
         await core.shutdown()
 
     run(scenario())

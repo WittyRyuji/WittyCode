@@ -125,9 +125,9 @@ def test_title_usage_never_enters_main_turn_speed_even_after_reopening(tmp_path)
                 )
             )["id"]
             await until(lambda: meta(events, reopened).get("mark") == "ready")
-            ctl = core.sessions[reopened].controller
             plan.script(say("After reopening", used=usage(100, 7)))
             await core.call("session.send", {"id": reopened, "text": "Continue again"})
+            ctl = core.sessions[reopened].controller
             await finish_turn(ctl)
             assert ctl.transcript.turns[-1].output_tokens == 7 and ctl.usage.output_tokens == 432
         finally:
