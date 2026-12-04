@@ -127,12 +127,47 @@ def _packet(task: Mapping[str, Any], previous: Mapping[str, Any] | None) -> str:
     return "\n".join(lines)
 
 
+def _attempt(child: Any) -> tuple[str, list[str], list[str]]:
+    """The expert's last answer, the writes that went through and the actions WittyCode refused."""
+
+    items = child.saved.items
+    calls = {i.get("call_id"): i for i in items if i.get("type") == "function_call"}
+    registry = getattr(getattr(child, "_tools", None), "registry", None)
+    wrote, refused = [], []
+    for item in items:
+        call = (
+            calls.get(item.get("call_id")) if item.get("type") == "function_call_output" else None
+        )
+        if call is None:
+            continue
+        output = str(item.get("output", ""))
+        if output.startswith("Refused"):
+            refused.append(f"{call.get('name')}: {output[:160]}")
+            continue
+        spec = registry.get(call.get("name")) if registry is not None else None
+        if spec is not None and spec.kind == "edit":
+            try:
+                path = json.loads(call.get("arguments") or "{}").get("file_path")
+            except ValueError:
+                path = None
+            wrote.append(f"{call.get('name')} {path}" if path else str(call.get("name")))
+    answer = ""
+    for item in reversed(items):
+        if item.get("type") == "message" and item.get("role") == "assistant":
+            answer = " ".join(
+                c.get("text", "") for c in item.get("content", []) if isinstance(c, dict)
+            ).strip()
+            break
+    return answer, wrote, refused
+
+
 def _formal(
     runtime: FusionRuntime, expert: Expert, child: Any, facts: ExecutionFacts, status: Status
 ) -> Mapping[str, Any]:
     """Settle one attempt into the protocol's formal result; nothing is inferred beyond the facts.
 
-    The expert's row in the team bar follows the same outcome."""
+    The result carries the expert's own answer, the writes that went through and any refused action,
+    so Main judges the delivery from evidence; the expert's row in the team bar follows the outcome."""
 
     code, reason = (
         (status[0], status[1])
@@ -145,13 +180,20 @@ def _formal(
     runtime.parent._changed()
     used = getattr(child, "usage", None)
     steps = facts.end.steps if facts.end is not None else 0
+    answer, wrote, refused = _attempt(child)
+    remaining = [f"Refused {item}" for item in refused]
+    if not done:
+        remaining.append("Inspect the attempt before retrying")
     return {
         "outcome": "completed" if done else "failed",
-        "reason": str(reason)
-        or ("The expert attempt finished" if done else "The expert attempt did not finish"),
+        "reason": (
+            answer[:1000]
+            or str(reason)
+            or ("The expert attempt finished" if done else "The expert attempt did not finish")
+        ),
         "usage": {"tokens": int(getattr(used, "total", 0) or 0), "steps": int(steps or 0)},
-        "completed": [],
-        "remaining": [] if done else ["Inspect the attempt before retrying"],
+        "completed": wrote,
+        "remaining": remaining,
     }
 
 

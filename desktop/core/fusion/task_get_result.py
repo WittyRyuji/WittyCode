@@ -59,8 +59,14 @@ def task_get_result(api: FusionProtocol, task_id: str, run_turn: int) -> list[An
             "SELECT 1 FROM dispatch WHERE task=? AND run_turn=?", (task_id, run_turn)
         ).fetchone()
         if started:
-            raise DomainError(409, f"Turn {run_turn} is still running")
-    raise DomainError(404, f"Turn {run_turn} not found for task {task_id}")
+            raise DomainError(
+                409, f"Turn {run_turn} is still running; wait for its work-order notification"
+            )
+    raise DomainError(
+        404,
+        f"Turn {run_turn} not found for task {task_id}; read a result only for the task_id and "
+        "run_turn that a work-order notification names",
+    )
 
 
 def settle(

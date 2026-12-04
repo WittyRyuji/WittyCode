@@ -239,3 +239,75 @@ def test_main_does_not_wait_for_a_task_that_already_announced_its_end(monkeypatc
         assert await asyncio.wait_for(silent, 1) is None
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("autonomy", ["code", "ask"])
+def test_the_formal_result_carries_the_expert_answer_writes_and_refusals(
+    tmp_path: Path, autonomy: str
+) -> None:
+    """Main judges a delivery from evidence: a write that went through, or the action that was refused."""
+
+    def respond(body: dict[str, Any]):
+        """One turn for whoever asks: the expert writes then answers; Main waits, reads, answers."""
+        text = json.dumps(body["input"])
+        outputs = [i for i in body["input"] if i.get("type") == "function_call_output"]
+        if "Work order task." in text:
+            if not outputs:
+                return call(
+                    "create_file", {"file_path": "notes/a.txt", "content": "x"}, call_id="w"
+                )
+            return say("Wrote the note.")
+        if "work-order notification" not in text:
+            return say("The task is running.")
+        if not any(i.get("call_id") == "result" for i in outputs):
+            return call(
+                "task_get_result", {"task_id": _task(body), "run_turn": 0}, call_id="result"
+            )
+        return say("Checked the result.")
+
+    async def scenario() -> None:
+        core, model, _, _, _ = await ready_core(tmp_path)
+        try:
+            core.settings.fusion_main = MODEL
+            core.settings.fusion_workers = [OTHER_MODEL]
+            core.settings.fusion_light = OTHER_MODEL
+            cid = (
+                await core.call(
+                    "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
+                )
+            )["id"]
+            main = core._by_cid[cid].controller
+            await until(lambda: main.state.value == "ready")
+            main.autonomy = autonomy
+            (tmp_path / "proj" / "notes").mkdir(parents=True, exist_ok=True)
+            proposal = {"tasks": [{"id": "n", "goal": "Write the note", "paths": ["notes"]}]}
+            model.script(
+                call("plan_init", {"goal": "Write the note"}, call_id="plan"),
+                say(json.dumps(proposal)),
+                lambda body: call("task_join", {"task_id": _task(body)}, call_id="join"),
+                lambda body: call(
+                    "task_budget", {"task_id": _task(body), "is_newrun": 1}, call_id="budget"
+                ),
+                lambda body: call("task_push", {"task_id": _task(body)}, call_id="push"),
+                *[respond] * 6,
+            )
+            await core.call("session.send", {"id": cid, "text": "Write the note with an expert."})
+            await finish_turn(main, timeout=30)
+            code, result = _receipt(model.requests[-1], "result")
+            assert code == 0 and result["reason"] == "Wrote the note."
+            if autonomy == "code":
+                assert result["completed"] == ["create_file notes/a.txt"]
+                assert (
+                    result["remaining"] == [] and (tmp_path / "proj" / "notes" / "a.txt").is_file()
+                )
+            else:
+                assert (
+                    result["completed"] == []
+                    and not (tmp_path / "proj" / "notes" / "a.txt").exists()
+                )
+                assert len(result["remaining"]) == 1
+                assert result["remaining"][0].startswith("Refused create_file: Refused")
+        finally:
+            await core.shutdown()
+
+    asyncio.run(scenario())

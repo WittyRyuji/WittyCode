@@ -74,8 +74,10 @@ MAIN_GUIDE = (
     "You are Main. Answer directly when no expert is needed. Otherwise plan_init(goal) proposes work-order tasks; "
     "it authorizes nothing. For each task: task_join queues it, task_budget(task_id, 1) estimates what remains (an "
     "estimate is not permission), and task_push starts it once. While pushed tasks run your turn waits; each ended "
-    "task turn arrives as a work-order notification with task_id and run_turn: read it with task_get_result and "
-    "answer from formal results. resume(0, plan_id) takes over a plan, resume(1, task_id) continues a paused task. "
+    "task turn arrives as a work-order notification with task_id and run_turn: only then read it with "
+    "task_get_result, never in the same step as task_push; a 404 or 409 there means wait, not re-plan or re-queue. "
+    "Answer from formal results. resume(0, plan_id) takes over a plan from an earlier user turn, resume(1, task_id) "
+    "continues a paused task. "
     "Do not choose models, experts or budgets."
 )
 SIMPLE_GUIDE = "Answer directly for Main-only work, or plan_init(goal) to run it as a work order."
