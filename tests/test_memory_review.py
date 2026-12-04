@@ -16,12 +16,12 @@ import threading
 
 import pytest
 
-from desktop.core.memory import store as store_module
-from desktop.core.memory.bridge import MESSAGES, MemoryBridge, explain
-from desktop.core.memory.launch import MemoryLaunch
-from desktop.core.memory.learn import MIN_LABELS, Learner
-from desktop.core.memory.proposals import ProposalStore, digest_of, make
-from desktop.core.memory.review import (
+from core.memory import store as store_module
+from desktop.memory_view import MESSAGES, MemoryBridge, explain
+from core.memory.launch import MemoryLaunch
+from core.memory.learn import MIN_LABELS, Learner
+from core.memory.proposals import ProposalStore, digest_of, make
+from core.memory.review import (
     DAY,
     DROPPED,
     DUE_MIN,
@@ -36,7 +36,7 @@ from desktop.core.memory.review import (
     combined,
     migrate_proposals,
 )
-from desktop.core.memory.store import (
+from core.memory.store import (
     ACTIVE,
     APP,
     Entry,

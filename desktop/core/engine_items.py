@@ -28,7 +28,7 @@ from core.prompt.attachment import (
     image_attachment,
     sniff_image,
 )
-from desktop.core.context_envelope import strip as strip_context
+from core.prompt.context_envelope import strip as strip_context
 
 
 EXECUTE = "Execute"

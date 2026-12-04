@@ -13,8 +13,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PY = str(ROOT / ".venv" / "Scripts" / "python.exe")
-MEM = ROOT / "desktop" / "core" / "memory"
-CAPTURE, CURATOR, PROPOSALS, BRIDGE, LAUNCH = (MEM / name for name in ("capture.py", "curator.py", "proposals.py", "bridge.py", "launch.py"))
+MEM = ROOT / "core" / "memory"
+BRIDGE = ROOT / "desktop/memory_view.py"
+CAPTURE, CURATOR, PROPOSALS, LAUNCH = (MEM / name for name in ("capture.py", "curator.py", "proposals.py", "launch.py"))
 APP = ROOT / "desktop" / "core" / "app_core.py"
 SIDE = ROOT / "desktop" / "core" / "chatgpt" / "side.py"
 TESTS = ["tests/test_memory_capture.py", "tests/test_memory_curator.py", "tests/test_app_memory_curate.py", "tests/test_app_memory.py"]

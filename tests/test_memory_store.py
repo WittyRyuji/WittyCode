@@ -18,9 +18,9 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.memory import store as store_module
-from desktop.core.memory.launch import PACKAGE_ROOT
-from desktop.core.memory.store import (
+from core.memory import store as store_module
+from core.memory.launch import PACKAGE_ROOT
+from core.memory.store import (
     Entry,
     MemoryRejected,
     MemoryStore,
@@ -493,7 +493,7 @@ def test_the_version_changes_when_something_is_written(store, proj):
 
 WRITER = """
 import sys
-from desktop.core.memory.store import MemoryStore, agent
+from core.memory.store import MemoryStore, agent
 store = MemoryStore(sys.argv[1])
 worker = sys.argv[2]
 for n in range(int(sys.argv[3])):

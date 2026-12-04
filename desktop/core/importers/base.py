@@ -27,8 +27,8 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from desktop.core.importers import zstd
-from desktop.core.memory.safety import find_secret
-from desktop.core.memory.store import MAX_TAG, MAX_TAGS, MAX_TEXT, MAX_TITLE  # noqa: F401 (re-exported)
+from core.memory.safety import find_secret
+from core.memory.store import MAX_TAG, MAX_TAGS, MAX_TEXT, MAX_TITLE  # noqa: F401 (re-exported)
 
 APPS = ("claude", "codex", "devin", "factory")
 LABELS = {"claude": "Claude Code", "codex": "Codex", "devin": "Devin", "factory": "Factory Droid"}

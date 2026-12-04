@@ -23,7 +23,7 @@ from desktop.core.provider.openai.responses import ItemDone, Started, user_messa
 from desktop.core.harness.command_call import Call
 from desktop.core.harness.mcp import McpClient, McpTool
 from desktop.core.harness.toolset import mcp_name
-from desktop.core.memory.launch import McpCommand
+from core.memory.launch import McpCommand
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import FakeResponses, say
 

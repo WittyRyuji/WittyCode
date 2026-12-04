@@ -600,7 +600,7 @@ class ConnectorStore:
         return self.views()
 
     def commands(self):
-        from desktop.core.memory.launch import McpCommand, PACKAGE_ROOT, console_python
+        from core.memory.launch import McpCommand, PACKAGE_ROOT, console_python
 
         commands = []
         for provider in PROVIDERS:

@@ -21,9 +21,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PY = str(ROOT / ".venv" / "Scripts" / "python.exe")
-MEM = Path("desktop") / "core" / "memory"
-LEARN, REVIEW, CURATOR, BRIDGE, LAUNCH, STORE, PROPOSALS = (
-    MEM / name for name in ("learn.py", "review.py", "curator.py", "bridge.py", "launch.py", "store.py", "proposals.py")
+MEM = Path("core") / "memory"
+BRIDGE = Path("desktop/memory_view.py")
+LEARN, REVIEW, CURATOR, LAUNCH, STORE, PROPOSALS = (
+    MEM / name for name in ("learn.py", "review.py", "curator.py", "launch.py", "store.py", "proposals.py")
 )
 
 LEARNING = ["tests/test_memory_learn.py"]
@@ -218,7 +219,9 @@ def load(path: Path) -> tuple[bytes, str, bool]:
 
 def copy_tree() -> Path:
     work = Path(tempfile.mkdtemp(prefix="wittycode-mutate-review-"))
-    shutil.copytree(ROOT / "desktop", work / "desktop", ignore=shutil.ignore_patterns("__pycache__", "ui_dist"))
+    for package in ("core", "workspace"):
+        shutil.copytree(ROOT / package, work / package, ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(ROOT / "desktop", work / "desktop", ignore=shutil.ignore_patterns("__pycache__", "ui_dist", "node_modules"))
     shutil.copytree(ROOT / "tests", work / "tests", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copy2(ROOT / "pyproject.toml", work / "pyproject.toml")
     return work

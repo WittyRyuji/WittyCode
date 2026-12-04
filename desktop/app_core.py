@@ -72,7 +72,7 @@ from desktop.core.catalog import (
 )
 from desktop.core.provider.openai.errors import ChatGPTError
 from desktop.core.provider.openai.models import split_speed_model
-from desktop.core.hooks import Hooks
+from core.extension.hooks import Hooks
 from desktop.core.limits import MAX_STEPS_RANGE, RECONNECT_INTERVAL_RANGE, RECONNECT_LIMIT_RANGE
 from desktop.core.llm.backend import is_api_model
 from desktop.core.llm.grok import GrokError, GrokSubscription, PREFIX as GROK_PREFIX
@@ -92,12 +92,11 @@ from desktop.core import customization, session_title
 from desktop.ui import sounds
 from desktop.core.harness import skills
 from desktop.core.import_bridge import ImportBridge
-from desktop.core.provider.openai import side as chatgpt_side
 from desktop.core.devin import side as devin_side
-from desktop.core.memory.bridge import MemoryBridge, explain
-from desktop.core.memory.curator import Curator, Exchange
-from desktop.core.memory.review import migrate_proposals
-from desktop.core.memory.store import MemoryRejected
+from desktop.memory_panel import MemoryPanel
+from desktop.memory_view import MemoryBridge
+from core.memory.curator import Curator
+from core.memory.turn_capture import TurnCapture
 from core.session.archive_binding import archive_sid_of
 from desktop.core.session.messages import EmptyMessage, MessageQueue, QueuedMessage, restored_draft
 from core.session.state import SessionLimitError, SessionState, eviction_message
@@ -151,7 +150,6 @@ INDEX_SECONDS = 1.0
 """The cache's index (rows, models, accounts) is written this long after the last change."""
 SNAPSHOT_SECONDS = 2.0
 """A session is written to the cache this long after it last changed (and when it closes)."""
-MEMORY_POLL_SECONDS = 1.0
 """How often the application looks whether the shared memory was written (by an agent, through its own memory server)."""
 QUEUE_SECONDS = 180.0
 """How long a message typed while a session connects waits for it."""
@@ -292,8 +290,7 @@ class Conversation:
     """A turn was running since the queue was last looked at: when it ends, the queue is looked at again."""
     goal: goals.Goal | None = None
     """What the conversation works toward turn after turn. The own harness checkpoints it; reopening requires /goal resume."""
-    curated: set[str] = field(default_factory=set)
-    """Ids of the turns the memory curator was already shown (a turn is looked at once)."""
+    memory_capture: TurnCapture = field(default_factory=TurnCapture)
     ledger: UsageLedger = field(default_factory=UsageLedger)
     """The conversation's token total over all its sessions (see ``core/usage``)."""
     queue_task: asyncio.Future[Any] | None = None
@@ -384,12 +381,8 @@ class AppCore:
         self._opening_history: dict[str, Any] | None = None
         self._opening_saved_row: str | None = None
         self.hooks = hooks
-        self.memory = memory
         self.curator: Curator | None = None
         self.imports: ImportBridge | None = None
-        self._memory_state: tuple[int, int] | None = None
-        self._memory_handle: asyncio.TimerHandle | None = None
-        self._runs_handle: asyncio.TimerHandle | None = None
         self.providers = providers
         self.persist = persist
         self.offline = offline
@@ -417,6 +410,11 @@ class AppCore:
 
         self.emit: Callable[[str, dict[str, Any]], None] = emit_and_remember
 
+        self.memory_panel = MemoryPanel(
+            memory,
+            lambda state: self.emit("memory", state),
+            lambda work: self._spawn(work, quiet=True),
+        )
         self.catalog = Catalog()
         self.order: list[Conversation] = []
         self._by_controller: dict[Any, Conversation] = {}
@@ -500,6 +498,8 @@ class AppCore:
         handler = (
             self.file_panel.commands.get(method)
             if method.startswith("files.")
+            else self.memory_panel.commands.get(method)
+            if method.startswith("memory.")
             else self.sidebar.commands.get(method)
             or getattr(self, "_m_" + method.replace(".", "_"), None)
         )
@@ -1296,15 +1296,7 @@ class AppCore:
             "auth": "checking" if self.devin is not None else "signed-out",
             "enabled": self.settings.devin_enabled,
         }
-        memory = None
-        if self.memory is not None:
-            await asyncio.to_thread(self._migrate_suggestions)
-            memory = await asyncio.to_thread(self.memory.state)
-            if self._memory_handle is None and not self._shutting_down:
-                self._memory_state = self.memory.store.version()
-                self._memory_handle = asyncio.get_running_loop().call_later(
-                    MEMORY_POLL_SECONDS, self._watch_memory
-                )
+        memory = await self.memory_panel.initialize()
         return {
             "version": 1,
             "memory": memory,
@@ -1936,7 +1928,10 @@ class AppCore:
                 self.emit("turns", payload)
                 self._mark_cache_dirty(conv)
         meta = self._session_meta(conv)
-        self._note_run(conv)
+        if run := getattr(controller, "run", ""):
+            self.memory_panel.note_run(
+                run, conv.engine, controller.session_id or "", controller.title, conv.project
+            )
         patch = {key: value for key, value in meta.items() if conv.meta.get(key, _MISSING) != value}
         if patch:
             conv.meta.update(patch)
@@ -5041,11 +5036,6 @@ class AppCore:
 
     # ------------------------------------------------------------------ the shared memory
 
-    def _no_memory(self) -> MemoryBridge:
-        if self.memory is None:
-            raise AppError("这个版本没有共享记忆。")
-        return self.memory
-
     def _no_imports(self) -> ImportBridge:
         if self.imports is None:
             raise AppError("这个版本不能从别的应用导入。")
@@ -5099,60 +5089,11 @@ class AppCore:
             self.sidebar.schedule(
                 folder, reload=True
             )  # (the new conversation is in the store: read the folder again)
-        return {**result, **self._no_memory().state()}
+        return {**result, **self.memory_panel.require_view().state()}
 
     async def _m_import_undo(self, params: dict[str, Any]) -> dict[str, Any]:
         result = await self._import_call("undo", params)
-        return {**result, **self._no_memory().state()}
-
-    async def _memory_call(self, work: Any, params: dict[str, Any]) -> dict[str, Any]:
-        memory = self._no_memory()
-        try:
-            return await asyncio.to_thread(getattr(memory, work), params)
-        except MemoryRejected as rejected:
-            raise AppError(explain(rejected)) from None
-
-    async def _m_memory_list(self, params: dict[str, Any]) -> dict[str, Any]:
-        return await self._memory_call("list", params)
-
-    async def _m_memory_changes(self, params: dict[str, Any]) -> dict[str, Any]:
-        return await self._memory_call("changes", params)
-
-    async def _m_memory_create(self, params: dict[str, Any]) -> dict[str, Any]:
-        return await self._memory_call("create", params)
-
-    async def _m_memory_update(self, params: dict[str, Any]) -> dict[str, Any]:
-        return await self._memory_call("update", params)
-
-    async def _m_memory_forget(self, params: dict[str, Any]) -> dict[str, Any]:
-        return await self._memory_call("forget", params)
-
-    async def _m_memory_restore(self, params: dict[str, Any]) -> dict[str, Any]:
-        return await self._memory_call("restore", params)
-
-    async def _m_memory_undo(self, params: dict[str, Any]) -> dict[str, Any]:
-        return await self._memory_call("undo", params)
-
-    def _migrate_suggestions(self) -> None:
-        """Suggestions that were waiting for the user's word before the application wrote notes on its own become notes
-        now, and join the first review (nothing is lost, nothing is asked one by one any more)."""
-        memory = self.memory
-        if memory is None:
-            return
-        try:
-            migrate_proposals(memory.proposals, memory.store, memory.review, memory.learner)
-        except Exception:
-            log.warning(
-                "the suggestions from before could not be moved to the review", exc_info=True
-            )
-
-    async def _m_memory_review(self, params: dict[str, Any]) -> dict[str, Any]:
-        return await self._memory_call("review_batch", params)
-
-    async def _m_memory_reviewApply(self, params: dict[str, Any]) -> dict[str, Any]:
-        done = await self._memory_call("review_apply", params)
-        self.emit("memory", {key: done[key] for key in ("latest", "unseen", "seen", "pending")})
-        return done
+        return {**result, **self.memory_panel.require_view().state()}
 
     # ------------------------------------------------------------------ what a turn leaves for the memory
 
@@ -5164,102 +5105,21 @@ class AppCore:
         turns = conv.controller.transcript.turns
         if curator is None or not turns or self._shutting_down:
             return
-        turn = turns[-1]
-        if turn.status is not TurnStatus.DONE or turn.id in conv.curated:
-            return
-        conv.curated.add(turn.id)
         controller = conv.controller
-        if conv.engine == "chatgpt" and is_api_model(str(getattr(controller, "model", ""))):
-            return  # (what was said to an API provider's model is not sent to the ChatGPT plan to be sorted: another company)
         native = getattr(controller, "session_id", None) or ""
-        exchange = Exchange(
+        exchange = conv.memory_capture.observe(
+            turns[-1],
+            permitted=not (
+                conv.engine == "chatgpt" and is_api_model(str(getattr(controller, "model", "")))
+            ),
             engine=conv.engine,
             project=conv.project,
-            conversation=controller.title or "",
+            title=controller.title,
             row=row_id(conv.engine, native) if native else "",
-            user=turn.user_block.text if turn.user_block is not None else "",
-            assistant="\n\n".join(
-                block.text for block in turn.blocks if block.kind == "text" and block.text
-            ),
             key=conv.cid,
         )
-        if curator.worth_asking(exchange):
+        if exchange is not None and curator.worth_asking(exchange):
             self._spawn(curator.consider(exchange), quiet=True)
-
-    def _can_ask(self, engine: str) -> bool:
-        """Whether this engine can be asked outside its conversations at all (``_extract_for_memory``). A turn of an engine
-        that cannot is not offered to the curator: it would take the hour's allowance and return nothing."""
-        return (engine == "chatgpt" and self.chatgpt is not None) or (
-            engine == "devin" and self.devin is not None
-        )
-
-    async def _extract_for_memory(self, engine: str, project: str, prompt: str) -> str | None:
-        """One question to the engine of the conversation, outside it. Only an engine that can be asked without leaving a
-        trace in the user's own lists answers; the others are not asked (and the text is never sent to a different
-        provider than the one the user chose for that conversation)."""
-        if engine == "chatgpt" and self.chatgpt is not None:
-            return await chatgpt_side.ask(self.chatgpt, prompt)
-        if engine == "devin" and self.devin is not None:
-            return await devin_side.ask(self.devin, project, prompt)
-        return None
-
-    def _suggestions_changed(self) -> None:
-        self._spawn(self._announce_memory(), quiet=True)
-
-    async def _m_memory_markSeen(self, params: dict[str, Any]) -> dict[str, Any]:
-        memory = self._no_memory()
-        seq = params.get("seq")
-        state = await asyncio.to_thread(
-            memory.mark_seen, seq if isinstance(seq, int) and not isinstance(seq, bool) else None
-        )
-        self.emit("memory", state)
-        return state
-
-    def _note_run(self, conv: Conversation) -> None:
-        """Tell the memory which conversation this run of an engine is (so that a note it wrote can say whose it is)."""
-        memory = self.memory
-        controller = conv.controller
-        run = getattr(controller, "run", "")
-        if memory is None or not run:
-            return
-        if (
-            memory.note_run(
-                run,
-                conv.engine,
-                getattr(controller, "session_id", None) or "",
-                controller.title,
-                conv.project,
-            )
-            and self._runs_handle is None
-        ):
-            with contextlib.suppress(RuntimeError):
-                self._runs_handle = asyncio.get_running_loop().call_later(1.0, self._write_runs)
-
-    def _write_runs(self) -> None:
-        self._runs_handle = None
-        if self.memory is not None and not self._shutting_down:
-            self._spawn(asyncio.to_thread(self.memory.flush_runs), quiet=True)
-
-    def _watch_memory(self) -> None:
-        """Tell the page when the memory changes (an agent wrote, the user did elsewhere): one ``stat`` a second."""
-        self._memory_handle = None
-        memory = self.memory
-        if memory is None or self._shutting_down:
-            return
-        try:
-            version = memory.store.version()
-            if self._memory_state is not None and version != self._memory_state:
-                self._spawn(self._announce_memory(), quiet=True)
-            self._memory_state = version
-        finally:
-            with contextlib.suppress(RuntimeError):
-                self._memory_handle = asyncio.get_running_loop().call_later(
-                    MEMORY_POLL_SECONDS, self._watch_memory
-                )
-
-    async def _announce_memory(self) -> None:
-        if self.memory is not None:
-            self.emit("memory", await asyncio.to_thread(self.memory.state))
 
     # ------------------------------------------------------------------ Fusion expert catalog
 
@@ -6076,6 +5936,7 @@ class AppCore:
         """Close every session (consumers are cancelled first) and stop talking to the page."""
         self._shutting_down = True
         self.sidebar.close()
+        self.memory_panel.close()
         stop_devin = getattr(self.devin, "stop_starting", None)
         if stop_devin is not None:
             stop_devin()
@@ -6097,15 +5958,8 @@ class AppCore:
         if self.grok is not None:
             await self.grok.cancel_login()
         await asyncio.to_thread(self.skill_marketplace.close)
-        if self.memory is not None:
-            self.memory.flush_runs()
-        for handle in (
-            self._flush_handle,
-            self._memory_handle,
-            self._runs_handle,
-        ):
-            if handle is not None:
-                handle.cancel()
+        if self._flush_handle is not None:
+            self._flush_handle.cancel()
         for task in list(self._tasks):
             task.cancel()
         if self._tasks:

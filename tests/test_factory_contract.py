@@ -21,7 +21,7 @@ import pytest
 from core.prompt.attachment import Attachment
 from desktop.core.factory import EXEC_ARGS, FactoryClient, FactoryEngine
 from core.prompt.handoff import Handoff
-from desktop.core.memory.launch import McpCommand
+from core.memory.launch import McpCommand
 from core.session.state import SessionState
 from core.session.turn import TurnStatus
 from tests.fakes import until

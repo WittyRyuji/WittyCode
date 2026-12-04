@@ -31,7 +31,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from desktop.core.memory.store import KINDS, MAX_TEXT, MAX_TITLE, SCOPES
+from core.memory.store import KINDS, MAX_TEXT, MAX_TITLE, SCOPES
 
 FILE = "proposals.json"
 MAX_PENDING = 30

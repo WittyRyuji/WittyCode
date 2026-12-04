@@ -21,7 +21,8 @@ from types import SimpleNamespace
 import pytest
 
 from desktop.core import test_runs
-from desktop.core.hooks import MANAGED_TEST_HOOK, Hooks, PromptEvent
+from core.extension.hooks import Hooks, PromptEvent
+from desktop.managed_test_hook import MANAGED_TEST_HOOK
 
 
 @pytest.fixture

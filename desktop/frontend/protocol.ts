@@ -511,7 +511,7 @@ export interface Calls {
   "customization.save": { params: { projectId: string; text: string; revision: string }; result: RulesDocument };
   "sounds.pick": { params: { kind: SoundKind }; result: SettingsView };
   "sounds.preview": { params: { kind: SoundKind }; result: { ok: boolean } };
-  /** the shared memory (desktop/core/memory): notes that the own loop and Devin read and write, and the user too.
+  /** the shared memory (core/memory): notes that the own loop and Devin read and write, and the user too.
    *  Nothing is ever deleted: forgetting marks a note, every change is in a journal and `memory.undo` takes one back. */
   "memory.list": { params: MemoryFilter; result: { entries: MemoryEntry[]; counts: Record<string, number> } & MemoryState };
   /** the newest changes made by agents (newest first); `since`: only those after this change number */

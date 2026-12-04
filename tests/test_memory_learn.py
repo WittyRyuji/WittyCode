@@ -16,8 +16,8 @@ import threading
 
 import pytest
 
-from desktop.core.memory import learn as learn_module
-from desktop.core.memory.learn import (
+from core.memory import learn as learn_module
+from core.memory.learn import (
     EVIDENCE,
     MIN_LABELS,
     PRIOR_WEIGHT,
@@ -27,8 +27,8 @@ from desktop.core.memory.learn import (
     sample_of,
     terms,
 )
-from desktop.core.memory.proposals import make
-from desktop.core.memory.store import MemoryStore, agent
+from core.memory.proposals import make
+from core.memory.store import MemoryStore, agent
 
 PROJECT = "D:\\work\\demo"
 

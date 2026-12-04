@@ -58,14 +58,14 @@ from desktop.core.provider.openai.responses import (
 )
 from desktop.core.harness.store import SavedRow, SessionStore
 from core.prompt.handoff import Handoff
-from desktop.core.hooks import Hooks
+from core.extension.hooks import Hooks
 from desktop.core.llm.backend import ApiBackend, is_api_model, model_of
 from workspace.project import normalize_folder
 from core.session.transcript import Transcript
 
 if TYPE_CHECKING:
     from desktop.core.session.conversation import HarnessSession
-    from desktop.core.memory.launch import MemoryLaunch
+    from core.memory.launch import MemoryLaunch
 
 log = logging.getLogger("desktop.chatgpt")
 

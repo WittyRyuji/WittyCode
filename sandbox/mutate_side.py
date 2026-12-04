@@ -30,7 +30,7 @@ M = [
     ("codex: the turn runs with full access", CODEX, 'LEVEL = "readonly"', 'LEVEL = "full"'),
     ("codex: a config (MCP servers) goes with the thread", CODEX, '            "developerInstructions": INSTRUCTIONS,\n        }', '            "developerInstructions": INSTRUCTIONS,\n            "config": {"mcp_servers": {}},\n        }'),
     ("codex: no developer instructions", CODEX, '            "developerInstructions": INSTRUCTIONS,\n', ''),
-    ("codex: the application's hooks are consulted", CODEX, '            "input": turn_input(prompt),', '            "input": turn_input(prompt + engine.hooks.prompt(__import__("desktop.core.hooks", fromlist=["PromptEvent"]).PromptEvent("codex", "", prompt)).text),'),
+    ("codex: the application's hooks are consulted", CODEX, '            "input": turn_input(prompt),', '            "input": turn_input(prompt + engine.hooks.prompt(__import__("core.extension.hooks", fromlist=["PromptEvent"]).PromptEvent("codex", "", prompt)).text),'),
     ("codex: the question runs in the current folder", CODEX, '    folder = Path(tempfile.gettempdir()) / "WittyCode" / "codex-scratch"', '    folder = Path.cwd()'),
     # ------------------------------------------------------------------ Codex: the model and its effort
     ("codex: no cheap model is looked for", CODEX, '    cheap = [model for model in models if cheapness(model.id) < len(CHEAP)]', '    cheap = []'),

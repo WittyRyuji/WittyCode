@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from desktop.core.memory.safety import _PATTERNS
+from core.memory.safety import _PATTERNS
 
 _ROLE = re.compile(
     r"</?(?:system|user|assistant|developer)>|\[/?(?:system|user|assistant|developer|inst)\]"

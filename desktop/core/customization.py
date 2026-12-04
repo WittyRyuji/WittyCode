@@ -16,7 +16,7 @@ from pathlib import Path
 import stat
 import tempfile
 
-from desktop.core.hooks import PromptContext, PromptEvent
+from core.extension.hooks import PromptContext, PromptEvent
 
 MAX_RULE_BYTES = 32 * 1024
 _USED_PROFILES: set[str] = set()

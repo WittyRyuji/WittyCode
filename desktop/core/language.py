@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from desktop.core.hooks import PromptContext, PromptEvent, PromptHook
+from core.extension.hooks import PromptContext, PromptEvent, PromptHook
 
 THINK_CHINESE = (
     "Throughout every turn, write all user-visible thinking, reasoning summaries and progress updates directly in "

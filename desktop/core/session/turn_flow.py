@@ -35,7 +35,7 @@ from desktop.core.provider.openai.responses import build_request, declare_tools
 from desktop.core.provider.inference import Event, Started, Usage
 from desktop.core.engine_errors import EngineRpcError
 from desktop.core.connections import ConnectionError as ExtensionError
-from desktop.core.context_envelope import wrap as wrap_context
+from core.prompt.context_envelope import wrap as wrap_context
 from desktop.core.customization import global_instructions
 from desktop.core.fusion import recovery as fusion_recovery
 from desktop.core.fusion.backends import GUARDED
@@ -49,7 +49,7 @@ from desktop.core.harness.prompt import (
     context_update,
 )
 from desktop.core.harness.store import FIRST_PROMPT, SavedTurn, pair_in_place
-from desktop.core.hooks import PromptContext, PromptEvent
+from core.extension.hooks import PromptContext, PromptEvent
 from core.session.state import SessionState, SteerOutcome
 from core.session.turn import Turn, TurnStatus
 from core.session.state import PLAN

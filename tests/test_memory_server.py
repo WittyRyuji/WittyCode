@@ -17,16 +17,16 @@ import subprocess
 
 import pytest
 
-from desktop.core.memory import server as server_module
-from desktop.core.memory.launch import (
+from core.memory import server as server_module
+from core.memory.launch import (
     BRIEF_CHARS,
     MemoryLaunch,
     build_brief,
     console_python,
     new_run,
 )
-from desktop.core.memory.server import TOOLS, MemoryServer, serve
-from desktop.core.memory.store import MemoryStore, agent, project_path
+from core.memory.server import TOOLS, MemoryServer, serve
+from core.memory.store import MemoryStore, agent, project_path
 
 
 @pytest.fixture
@@ -374,7 +374,7 @@ def test_the_server_command_carries_everything_it_needs_and_nothing_secret(root,
     launch = MemoryLaunch(root, python="py.exe")
     command = launch.server_for("codex", proj, "abc123")
     assert command.name == "wittycode-memory" and command.command == "py.exe"
-    assert command.args[:2] == ("-m", "desktop.core.memory")
+    assert command.args[:2] == ("-m", "core.memory")
     assert dict(zip(command.args[2::2], command.args[3::2])) == {
         "--store": str(root),
         "--engine": "codex",
@@ -464,7 +464,7 @@ def test_an_empty_memory_still_gets_the_reminder_and_a_big_one_stays_small(root,
 
 
 def test_the_note_before_a_conversation_is_cut_at_its_limit(root, proj, monkeypatch):
-    from desktop.core.memory import launch as launch_module
+    from core.memory import launch as launch_module
 
     store = MemoryStore(root)
     for n in range(10):

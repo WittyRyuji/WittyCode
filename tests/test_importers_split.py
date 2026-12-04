@@ -23,8 +23,8 @@ from desktop.core.importers.split import (
     split_markdown,
     tidy,
 )
-from desktop.core.memory.safety import find_secret
-from desktop.core.memory.store import MAX_TAG, MAX_TAGS, MAX_TEXT, MAX_TITLE, MemoryStore, agent
+from core.memory.safety import find_secret
+from core.memory.store import MAX_TAG, MAX_TAGS, MAX_TEXT, MAX_TITLE, MemoryStore, agent
 from tests.importer_support import BEARER, FAKE_KEY
 
 FILE = "C:\\Users\\me\\.claude\\CLAUDE.md"

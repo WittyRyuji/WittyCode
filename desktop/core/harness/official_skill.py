@@ -24,7 +24,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from desktop.core.hooks import PromptContext, PromptEvent, PromptHook
+from core.extension.hooks import PromptContext, PromptEvent, PromptHook
 
 if TYPE_CHECKING:
     from desktop.core.connections import ConnectionStore

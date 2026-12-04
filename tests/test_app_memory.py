@@ -15,9 +15,9 @@ import sys
 
 import pytest
 
-from desktop import app_core
-from desktop.core.memory.launch import MemoryLaunch
-from desktop.core.memory.store import MemoryStore, agent
+from desktop import memory_panel
+from core.memory.launch import MemoryLaunch
+from core.memory.store import MemoryStore, agent
 from core.tool.description import Category, describe_input, memory_tool, tool_category
 from tests import chatgpt_support, devin_support
 from tests.fake_responses import fail, say
@@ -212,13 +212,17 @@ def test_the_application_hands_the_memory_to_both_engines(tmp_path):
     devin = devin_support.make_engine(tmp_path)
     chatgpt = chatgpt_support.make_desktop_engine(tmp_path, None)
     core, *_ = make_core(tmp_path, devin_engine=devin.engine, chatgpt_engine=chatgpt, memory=memory)
-    assert core.memory is not None and devin.engine.memory is memory and chatgpt.memory is memory
+    assert (
+        core.memory_panel.view is not None
+        and devin.engine.memory is memory
+        and chatgpt.memory is memory
+    )
     assert devin.engine.hooks is core.hooks and chatgpt.hooks is core.hooks, (
         "one set of hooks for both"
     )
     (tmp_path / "bare").mkdir()
     bare, *_ = make_core(tmp_path / "bare")
-    assert bare.memory is None
+    assert bare.memory_panel.view is None
 
 
 # ----------------------------------------------------------------------------- the notes that bear on a message (the hook)
@@ -562,7 +566,8 @@ def test_an_agents_note_says_which_conversation_wrote_it_and_can_be_followed_to_
         cid = (await core.call("session.new", {"projectId": proj}))["id"]
         controller = core._by_cid[cid].controller
         await until(
-            lambda: core.memory.runs.get(controller.run, {}).get("native") == controller.session_id,
+            lambda: core.memory_panel.view.run_index.lookup(controller.run).get("native")
+            == controller.session_id,
             timeout=3,
         )
         MemoryStore(memory.root).create(
@@ -594,8 +599,7 @@ def test_an_agents_note_says_which_conversation_wrote_it_and_can_be_followed_to_
 
         again, *_ = make_core(tmp_path, memory=memory)
         assert (
-            again.memory.runs == {}
-            and again.memory.who(agent("chatgpt", controller.run))["conversation"]["rowId"]
+            again.memory_panel.view.who(agent("chatgpt", controller.run))["conversation"]["rowId"]
             == "cg:" + controller.session_id
         )
 
@@ -605,7 +609,7 @@ def test_an_agents_note_says_which_conversation_wrote_it_and_can_be_followed_to_
 def test_the_page_is_told_when_an_agent_writes_and_how_many_notes_it_has_not_seen(
     tmp_path, monkeypatch
 ):
-    monkeypatch.setattr(app_core, "MEMORY_POLL_SECONDS", 0.05)
+    monkeypatch.setattr(memory_panel, "MEMORY_POLL_SECONDS", 0.05)
 
     async def scenario():
         memory = launch(tmp_path)

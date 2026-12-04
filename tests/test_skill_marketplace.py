@@ -112,7 +112,7 @@ def test_installed_skill_is_immediately_callable_and_uses_its_declared_name(
 ):
     from desktop.core.harness import skill_tool
     from core.tool.registry import ToolContext
-    from desktop.core.hooks import PromptEvent
+    from core.extension.hooks import PromptEvent
 
     async def scenario():
         text = SKILL.replace("name: demo-skill", "name: Actual Skill")

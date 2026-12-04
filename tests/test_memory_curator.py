@@ -15,8 +15,8 @@ import json
 
 import pytest
 
-from desktop.core.memory import curator as curator_module
-from desktop.core.memory.curator import (
+from core.memory import curator as curator_module
+from core.memory.curator import (
     GAP_SECONDS,
     PER_HOUR,
     Curator,
@@ -24,8 +24,8 @@ from desktop.core.memory.curator import (
     build_prompt,
     parse_reply,
 )
-from desktop.core.memory.proposals import MAX_PENDING, ProposalStore, digest_of, make
-from desktop.core.memory.store import MemoryStore
+from core.memory.proposals import MAX_PENDING, ProposalStore, digest_of, make
+from core.memory.store import MemoryStore
 
 PROJECT = "D:\\work\\demo"
 USER = "以后提交信息都用中文，另外这个项目的 e2e 要连跑 20 次才算过"

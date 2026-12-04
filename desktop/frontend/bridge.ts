@@ -14,7 +14,7 @@
 //                be separate; tokens remain CLI-owned and are never read or copied by this application.
 //   chatgpt.*    the ChatGPT plan as an engine run by WittyCode's own agent loop (desktop/core/chatgpt): OpenAI's "Sign in with
 //                ChatGPT" for open-source apps (browser, PKCE, loopback callback). The tokens stay in WittyCode's own folder.
-//   memory.*     the shared memory (desktop/core/memory): notes that the own loop, Devin and the user read and write. The page lists,
+//   memory.*     the shared memory (core/memory): notes that the own loop, Devin and the user read and write. The page lists,
 //                edits, forgets and restores them; every change is journalled and `undo` takes one back.
 
 import type { ApiProvider, ChatGPTAccount, DevinAccount, EnvState, ProviderDraft, RemoteModel } from "./types";

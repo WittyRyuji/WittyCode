@@ -6,7 +6,7 @@
 - **记忆页放在设置里**（「共享记忆」一页），不是独立页面；侧栏底部另有一个入口，带「还没看过」的数字。原因：这个应用只有一个主视图（对话），设置对话框是放管理页面的地方。
 - **没有 `system_prompt` / `developerInstructions` 那一层**：Phase 0 看到三家都会读 MCP 的 `instructions` 和工具描述，加上新会话的简介就够了（简介在第一条消息前，页面不显示）。
 - **来源**：不是在回合里看到 `memory_*` 工具调用再补进 journal，而是每个控制器有 `run` 令牌，写进服务进程的命令行和笔记的 `source`，应用再把 `run` 映射到会话（`runs.json`）。更简单，也不用解析各家不同的工具名。
-- **包路径**是 `desktop.core.memory`（计划里写的是 `desktop.memory`）。
+- **包路径**是 `core.memory`（桌面只管页面与通知）。
 - Phase 0 的结论没有单独写 `docs/shared-memory-spike.md`，探针脚本在 `sandbox/memory_spike_{droid,codex,devin}.py`、`sandbox/elicit_*.py`、`sandbox/memory_feasibility.py`、`sandbox/devin_mcp_caps.py`，事实已进 `docs/knowledge.md`。
 
 下面写的"已查实"都标了验证程度；没标"实机"的是读源码或 schema 得到的（Phase 0 之后大多已被实机证实，见上）。

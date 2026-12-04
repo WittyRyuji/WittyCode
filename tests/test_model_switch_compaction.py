@@ -19,7 +19,7 @@ import pytest
 
 from desktop.app_core import AppError
 from desktop.core.fusion.registry import Policy
-from desktop.core.memory.launch import MemoryLaunch
+from core.memory.launch import MemoryLaunch
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import fail, say

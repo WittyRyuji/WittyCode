@@ -17,9 +17,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.core.hooks import PromptEvent
-from desktop.core.memory import store as store_module
-from desktop.core.memory.curator import (
+from core.extension.hooks import PromptEvent
+from core.memory import store as store_module
+from core.memory.curator import (
     AUTO_PER_DAY,
     EXAMPLES,
     GAP_SECONDS,
@@ -32,11 +32,11 @@ from desktop.core.memory.curator import (
     build_prompt,
     confidence_of,
 )
-from desktop.core.memory.launch import MemoryLaunch
-from desktop.core.memory.learn import Learner
-from desktop.core.memory.proposals import ProposalStore, digest_of, make
-from desktop.core.memory.review import DAY, MAX_PENDING, ReviewStore
-from desktop.core.memory.store import ACTIVE, APP, Entry, MemoryStore, project_path
+from core.memory.launch import MemoryLaunch
+from core.memory.learn import Learner
+from core.memory.proposals import ProposalStore, digest_of, make
+from core.memory.review import DAY, MAX_PENDING, ReviewStore
+from core.memory.store import ACTIVE, APP, Entry, MemoryStore, project_path
 
 PROJECT = "D:\\work\\demo"
 USER = "以后提交信息都用中文，另外这个项目的 e2e 要连跑 20 次才算过"

@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from desktop.core.context_envelope import strip as strip_context
+from core.prompt.context_envelope import strip as strip_context
 from core.session.state import SessionState
 from tests.devin_support import make_engine as make_devin
 from tests.e2e_models import Model, devin_listed, new_conversation, user_parts, user_text
@@ -1313,8 +1313,8 @@ def test_a_provider_is_added_through_the_settings_editor(tmp_path):
 
 
 def test_what_an_agent_wrote_to_the_shared_memory_shows_as_a_badge_and_can_be_undone(tmp_path):
-    from desktop.core.memory.launch import MemoryLaunch
-    from desktop.core.memory.store import MemoryStore, agent
+    from core.memory.launch import MemoryLaunch
+    from core.memory.store import MemoryStore, agent
 
     async def scenario():
         launch = MemoryLaunch(tmp_path / "memory", python="py.exe")
@@ -1362,8 +1362,8 @@ def test_the_weekly_review_lists_what_the_application_wrote_and_one_confirmation
 ):
     import sys
 
-    from desktop.core.memory.launch import MemoryLaunch
-    from desktop.core.memory.store import APP
+    from core.memory.launch import MemoryLaunch
+    from core.memory.store import APP
 
     async def scenario():
         launch = MemoryLaunch(tmp_path / "memory", python=sys.executable)
@@ -1389,7 +1389,7 @@ def test_the_weekly_review_lists_what_the_application_wrote_and_one_confirmation
                 learned=0.5,
                 now=week_ago,
             )
-        rig.core._suggestions_changed()  # (what the curator calls once it has written something)
+        rig.core.memory_panel.changed()  # (what the curator calls once it has written something)
         await rig.wait_for(".foot-badge", 1, timeout=10)
         assert await rig.text(".foot-badge") == "6", (
             "the week is up: the sidebar's memory button counts the notes waiting for the review"
@@ -1437,8 +1437,8 @@ def test_importing_from_another_application_previews_what_it_has_before_writing_
     import sys
 
     from desktop.core.import_bridge import ImportBridge
-    from desktop.core.memory.launch import MemoryLaunch
-    from desktop.core.memory.store import MemoryStore
+    from core.memory.launch import MemoryLaunch
+    from core.memory.store import MemoryStore
     from tests.test_import_bridge import FakeSource, candidate
 
     async def scenario():
@@ -1509,8 +1509,8 @@ def test_importing_from_another_application_previews_what_it_has_before_writing_
 
 
 def test_a_note_is_written_and_the_memory_switched_off_from_the_settings(tmp_path):
-    from desktop.core.memory.launch import MemoryLaunch
-    from desktop.core.memory.store import MemoryStore
+    from core.memory.launch import MemoryLaunch
+    from core.memory.store import MemoryStore
 
     async def scenario():
         launch = MemoryLaunch(tmp_path / "memory", python="py.exe")

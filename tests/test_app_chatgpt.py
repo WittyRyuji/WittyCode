@@ -748,7 +748,7 @@ def test_the_shared_memory_reaches_a_chatgpt_plan_conversation_when_the_engine_i
     tmp_path,
 ):
     async def scenario():
-        from desktop.core.memory.launch import MemoryLaunch
+        from core.memory.launch import MemoryLaunch
 
         memory = MemoryLaunch(tmp_path / "memory", enabled=lambda engine: engine in ("chatgpt",))
         with FakeResponses(token=ACCESS_TOKEN) as fake:

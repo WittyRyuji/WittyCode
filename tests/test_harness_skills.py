@@ -19,14 +19,14 @@ from typing import Any
 import pytest
 
 from desktop.core.harness.builtin_tools import builtin_registry
-from desktop.core.context_envelope import OPEN as ENVELOPE
+from core.prompt.context_envelope import OPEN as ENVELOPE
 from desktop.core.harness import skills
 from desktop.core.harness.command_call import ALLOW, ASK, Call
 from desktop.core.harness.permissions import decide
 from desktop.core.harness.prompt import build_instructions
 from core.tool.registry import ToolContext, ToolRegistry
 from desktop.core.harness.toolset import HarnessTools
-from desktop.core.hooks import PromptEvent
+from core.extension.hooks import PromptEvent
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn
 from tests.fake_responses import FakeResponses, call, say
 from tests.test_chatgpt_controller import opened, run
@@ -444,8 +444,8 @@ def test_the_hook_says_nothing_for_an_ordinary_message_and_never_raises(project,
 def test_the_hook_context_is_after_the_typed_text_in_the_envelope_the_history_readers_strip(
     project, home
 ):
-    from desktop.core.context_envelope import strip, wrap
-    from desktop.core.hooks import Hooks
+    from core.prompt.context_envelope import strip, wrap
+    from core.extension.hooks import Hooks
 
     skill_file(project / ".factory" / "skills", "review", body="Check the API.")
     hooks = Hooks()

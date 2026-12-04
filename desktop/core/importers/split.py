@@ -42,7 +42,7 @@ from desktop.core.importers.base import (
 )
 
 # (the memory's own rule for "the same title", so that what is offered is what it will take)
-from desktop.core.memory.store import _normal_title, _same_subject
+from core.memory.store import _normal_title, _same_subject
 
 MERGE_LIMIT = 1200
 """Characters up to which a section with its subsections, or a run of small neighbours, is one note."""

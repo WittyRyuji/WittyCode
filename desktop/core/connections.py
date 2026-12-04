@@ -29,8 +29,8 @@ import tomllib
 from typing import Any
 
 from desktop.core.harness.mcp import McpClient
-from desktop.core.memory.launch import McpCommand
-from desktop.core.memory.safety import find_secret
+from core.memory.launch import McpCommand
+from core.memory.safety import find_secret
 from desktop.core.plugin_lock import lock_file
 from desktop.core.plugin_http import PluginError
 from desktop.core.winproc import CREATE_NO_WINDOW
@@ -958,7 +958,7 @@ class ConnectionStore:
             if name in os.environ:
                 env[name] = os.environ[name]
         if config.get("url"):
-            from desktop.core.memory.launch import PACKAGE_ROOT, console_python
+            from core.memory.launch import PACKAGE_ROOT, console_python
 
             for variable in [
                 config.get("bearer_token_env_var"),

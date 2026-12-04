@@ -30,7 +30,7 @@ from collections import deque
 from collections.abc import Callable, Mapping
 from typing import Any, TextIO
 
-from desktop.core.memory.store import (
+from core.memory.store import (
     KINDS,
     SCOPES,
     Entry,
@@ -430,7 +430,7 @@ def serve(server: MemoryServer, stdin: TextIO, stdout: TextIO) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="python -m desktop.core.memory", description="WittyCode shared memory (MCP over stdio)"
+        prog="python -m core.memory", description="WittyCode shared memory (MCP over stdio)"
     )
     parser.add_argument("--store", required=True, help="the memory folder")
     parser.add_argument("--engine", default="unknown", help="droid | codex | devin")

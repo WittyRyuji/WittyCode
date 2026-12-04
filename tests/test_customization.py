@@ -16,7 +16,7 @@ import pytest
 from desktop.core import customization, language
 from desktop.app_core import AppError
 from desktop.core.harness.prompt import build_instructions, changed_context
-from desktop.core.hooks import PromptEvent
+from core.extension.hooks import PromptEvent
 from desktop.setting.profile import default_settings_path, settings_from_dict, settings_to_dict
 from tests.app_support import MODEL, OTHER_MODEL, ready_core
 from tests.test_app_core import new_session

@@ -43,7 +43,7 @@ from desktop.core.harness.store import (
 from core.tool.shell_watch import ShellStatus
 from core.tool.registry import ToolContext
 from desktop.core.harness.toolset import HarnessTools
-from desktop.core.memory.launch import new_run
+from core.memory.launch import new_run
 from core.prompt.interaction import APPROVAL_OPTIONS, QuestionView
 from core.session.state import SESSION_STATE_LABELS, LiveSettings, SessionState
 from desktop.core.toolinfo import working_label as label_for_working_state
@@ -477,7 +477,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
 
     async def _start_servers(self) -> None:
         """Start independent servers concurrently; cached contracts are available before handshakes finish."""
-        from desktop.core.memory.server import INSTRUCTIONS, SERVER_NAME, TOOLS
+        from core.memory.server import INSTRUCTIONS, SERVER_NAME, TOOLS
         from desktop.core.harness.diagnostics import fingerprint
 
         try:

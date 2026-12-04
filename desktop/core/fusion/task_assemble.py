@@ -27,7 +27,7 @@ from desktop.core.fusion.tool_contract import Brief
 from desktop.core.harness.compact import estimate_text
 from desktop.core.harness.prompt import load_agents
 from core.tool.registry import ToolError
-from desktop.core.memory import recall
+from core.memory import recall
 
 if TYPE_CHECKING:
     from desktop.core.fusion.runtime import FusionRuntime

@@ -18,7 +18,7 @@ from desktop.core.provider.openai.responses import build_request, user_message
 from desktop.core.harness import compact
 from desktop.core.harness.mcp import McpClient
 from desktop.core.harness.prompt import context_update
-from desktop.core.memory.launch import MemoryLaunch
+from core.memory.launch import MemoryLaunch
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import FakeResponses, say
 from tests.test_harness_loop import Script

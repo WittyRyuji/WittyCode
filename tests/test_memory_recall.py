@@ -13,11 +13,11 @@ from __future__ import annotations
 
 import pytest
 
-from desktop.core import context_envelope
-from desktop.core.hooks import Hooks, PromptContext, PromptEvent
-from desktop.core.memory import recall
-from desktop.core.memory.launch import MemoryLaunch
-from desktop.core.memory.store import Candidate, MemoryStore, agent
+from core.prompt import context_envelope
+from core.extension.hooks import Hooks, PromptContext, PromptEvent
+from core.memory import recall
+from core.memory.launch import MemoryLaunch
+from core.memory.store import Candidate, MemoryStore, agent
 
 
 def note(id, title, text, *, kind="fact", scope="global", tags=(), updated=1.0):

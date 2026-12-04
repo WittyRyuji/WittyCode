@@ -29,11 +29,12 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from desktop.core.memory.launch import MemoryLaunch
-from desktop.core.memory.learn import Learner
-from desktop.core.memory.proposals import Proposal, ProposalStore
-from desktop.core.memory.review import REVIEW_SIZE, ReviewItem, ReviewStore
-from desktop.core.memory.store import (
+from core.memory.run_index import RunIndex
+from core.memory.launch import MemoryLaunch
+from core.memory.learn import Learner
+from core.memory.proposals import Proposal, ProposalStore
+from core.memory.review import REVIEW_SIZE, ReviewItem, ReviewStore
+from core.memory.store import (
     APP,
     KINDS,
     MAX_ACTIVE,
@@ -48,7 +49,6 @@ from desktop.core.memory.store import (
     project_path,
 )
 
-MAX_RUNS = 600
 RECENT_CHANGES = 50
 LIST_LIMIT = 500
 MESSAGES = {
@@ -86,9 +86,7 @@ class MemoryBridge:
     ) -> None:
         self.launch = launch
         self.row_id = row_id
-        self.runs: dict[str, dict[str, str]] = {}
-        self._runs_dirty = False
-        self._loaded = False
+        self.run_index = RunIndex(launch.root)
         self.proposals = ProposalStore(launch.root)
         """Suggestions waiting for the user's word (``core/memory/curator`` makes them)."""
         self.review_mode = review_mode
@@ -114,50 +112,6 @@ class MemoryBridge:
     def root(self) -> Path:
         return self.launch.root
 
-    # ------------------------------------------------------------------ which conversation was a run
-
-    def _load(self) -> None:
-        if self._loaded:
-            return
-        self._loaded = True
-        try:
-            raw = json.loads((self.root / "runs.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return
-        if isinstance(raw, Mapping):
-            for run, entry in raw.items():
-                if isinstance(run, str) and isinstance(entry, Mapping):
-                    self.runs[run] = {
-                        key: str(entry.get(key) or "")
-                        for key in ("engine", "native", "title", "project")
-                    }
-
-    def note_run(self, run: str, engine: str, native: str, title: str, project: str) -> bool:
-        """Remember that ``run`` is this conversation (``True``: it is news, ``flush_runs`` has something to write)."""
-        self._load()
-        entry = {"engine": engine, "native": native or "", "title": title or "", "project": project}
-        if self.runs.get(run) == entry:
-            return False
-        self.runs.pop(run, None)
-        self.runs[run] = entry
-        while len(self.runs) > MAX_RUNS:
-            del self.runs[next(iter(self.runs))]
-        self._runs_dirty = True
-        return True
-
-    def flush_runs(self) -> None:
-        if not self._runs_dirty:
-            return
-        self._runs_dirty = False
-        path = self.root / "runs.json"
-        try:
-            self.root.mkdir(parents=True, exist_ok=True)
-            temporary = path.with_name(path.name + ".tmp")
-            temporary.write_text(json.dumps(self.runs, ensure_ascii=False), encoding="utf-8")
-            os.replace(temporary, path)
-        except OSError:
-            self._runs_dirty = True
-
     # ------------------------------------------------------------------ the shapes the page reads
 
     def who(self, by: Any) -> dict[str, Any]:
@@ -167,9 +121,8 @@ class MemoryBridge:
             return {"kind": "app"}
         if not isinstance(by, Mapping):
             return {"kind": "unknown"}
-        self._load()
         out: dict[str, Any] = {"kind": "agent", "engine": str(by.get("engine") or "")}
-        known = self.runs.get(str(by.get("run") or ""))
+        known = self.run_index.lookup(str(by.get("run") or ""))
         if known:
             out["conversation"] = {
                 "title": known["title"],

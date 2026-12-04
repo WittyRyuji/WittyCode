@@ -20,7 +20,7 @@ from desktop.core.fusion.job_store import Binding, DomainError, Observation, Tic
 from desktop.core.fusion.task_assemble import retain_work_order_report, with_work_order_drive
 from desktop.core.fusion.task_push import Delivery, StartRefused
 from desktop.core.harness.runtime import RunHandle, Status
-from desktop.core.hooks import PromptContext
+from core.extension.hooks import PromptContext
 from core.session.state import PLAN, SessionState
 
 if TYPE_CHECKING:

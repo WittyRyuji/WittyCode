@@ -40,7 +40,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from desktop.core.hooks import PromptContext, PromptEvent
+from core.extension.hooks import PromptContext, PromptEvent
 
 from core.extension.skill_sources import SkillSources, Source
 

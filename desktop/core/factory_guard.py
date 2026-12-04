@@ -341,7 +341,7 @@ class _Seat:
 
     async def _open(self):
         from desktop.core.factory import EXEC_ARGS, FactoryClient
-        from desktop.core.memory.launch import console_python
+        from core.memory.launch import console_python
 
         _check_site()
         if (

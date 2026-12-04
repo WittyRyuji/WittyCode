@@ -52,10 +52,10 @@ from desktop.core.devin.errors import DevinError, DevinProcessError, DevinRpcErr
 from desktop.core.devin.history import Replay
 from desktop.core.devin.models import current_value, thought_levels
 from desktop.core.devin.policy import DEFAULT_LEVEL, level_of, mode_of, normalize_level
-from desktop.core.context_envelope import wrap as wrap_context
+from core.prompt.context_envelope import wrap as wrap_context
 from core.prompt.handoff import Handoff
-from desktop.core.hooks import PromptContext, PromptEvent
-from desktop.core.memory.launch import new_run
+from core.extension.hooks import PromptContext, PromptEvent
+from core.memory.launch import new_run
 from core.session.state import SESSION_STATE_LABELS, LiveSettings, SessionState, SteerOutcome
 from desktop.core.toolinfo import working_label as label_for_working_state
 from desktop.core.harness import rating

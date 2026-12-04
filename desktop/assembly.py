@@ -23,15 +23,19 @@ from desktop.core.connections import ConnectionStore
 from desktop.core.connector_auth import ConnectorStore
 from desktop.core.conversation_history import ConversationHistory
 from desktop.core.harness import official_skill, skills
-from desktop.core.hooks import Hooks, MANAGED_TEST_HOOK
+from core.extension.hooks import Hooks
+from desktop.managed_test_hook import MANAGED_TEST_HOOK
 from desktop.core.import_bridge import ImportBridge
-from desktop.core.memory.bridge import MemoryBridge
-from desktop.core.memory.curator import Curator
+from desktop.memory_view import MemoryBridge, explain
+from core.memory.curator import Curator
+from core.memory.turn_capture import ExtractionChannels
+from desktop.core.devin import side as devin_side
+from desktop.core.provider.openai import side as chatgpt_side
 from desktop.core.session.page_store import DesktopSessionStore
 from desktop.core.skill_marketplace import SkillMarketplace
 from desktop.setting.storage import StorageSettings
 from desktop.sidebar import CHATGPT_ROW_PREFIX, row_id
-from desktop.core.memory.launch import MemoryLaunch
+from core.memory.launch import MemoryLaunch
 from desktop.setting.data_layout import DataPaths, active_paths, layout
 from desktop.setting.profile import (
     AppSettings,
@@ -184,21 +188,28 @@ def assemble_desktop(
         emit=emit,
     )
     if bridge is not None:
+        channels = {}
+        if chatgpt is not None:
+            channels["chatgpt"] = lambda _project, prompt: chatgpt_side.ask(chatgpt, prompt)
+        if devin is not None:
+            channels["devin"] = partial(devin_side.ask, devin)
+        extraction = ExtractionChannels(channels)
         core.curator = Curator(
             bridge.store,
             bridge.proposals,
-            core._extract_for_memory,
+            extraction.ask,
             review=bridge.review,
             learner=bridge.learner,
             enabled=lambda engine: settings.memory_enabled
             and settings.memory_curate
             and engine in settings.memory_engines
-            and core._can_ask(engine),
-            changed=core._suggestions_changed,
+            and extraction.supports(engine),
+            changed=core.memory_panel.changed,
         )
         core.imports = ImportBridge(
             bridge.store,
             getattr(chatgpt, "sessions", None),
+            rejection_text=explain,
             row=lambda native: CHATGPT_ROW_PREFIX + native,
             defaults=core._import_defaults,
         )

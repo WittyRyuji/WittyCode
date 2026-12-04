@@ -66,8 +66,8 @@ from desktop.core.devin.models import (
 from desktop.core.devin.policy import CANCELLED, DEFAULT_LEVEL, normalize_level
 from desktop.core.devin.rpc import AcpClient
 from core.prompt.handoff import Handoff
-from desktop.core.hooks import Hooks
-from desktop.core.memory.launch import MemoryLaunch
+from core.extension.hooks import Hooks
+from core.memory.launch import MemoryLaunch
 from desktop.core.provider.inference import Event
 from core.session.state import SessionState
 from workspace.project import normalize_folder

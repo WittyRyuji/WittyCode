@@ -145,7 +145,7 @@ def test_corrupt_cached_mcp_contract_does_not_poison_the_conversation(
     tmp_path, monkeypatch, cached
 ):
     async def go():
-        from desktop.core.memory.launch import McpCommand
+        from core.memory.launch import McpCommand
 
         async def start(client, *args, **kwargs):
             pass

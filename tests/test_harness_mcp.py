@@ -18,7 +18,7 @@ import textwrap
 import pytest
 
 from desktop.core.harness.mcp import McpClient, McpError
-from desktop.core.memory.launch import MemoryLaunch
+from core.memory.launch import MemoryLaunch
 
 
 def memory_client(tmp_path, run: str = "run1") -> McpClient:
@@ -97,7 +97,7 @@ def test_a_note_written_through_the_client_says_who_wrote_it(tmp_path):
             await client.close()
 
     asyncio.run(go())
-    from desktop.core.memory.store import MemoryStore
+    from core.memory.store import MemoryStore
 
     entries = MemoryStore(tmp_path / "memory").entries(project=None)
     assert [e.title for e in entries] == ["Chinese note"]

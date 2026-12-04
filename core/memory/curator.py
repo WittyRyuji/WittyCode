@@ -39,11 +39,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from desktop.core.memory.learn import Learner, Sample, terms
-from desktop.core.memory.proposals import Proposal, ProposalStore, digest_of, make
-from desktop.core.memory.review import DAY, MAX_PENDING, ReviewStore, combined
-from desktop.core.memory.safety import find_secret
-from desktop.core.memory.store import (
+from core.memory.learn import Learner, Sample, terms
+from core.memory.proposals import Proposal, ProposalStore, digest_of, make
+from core.memory.review import DAY, MAX_PENDING, ReviewStore, combined
+from core.memory.safety import find_secret
+from core.memory.store import (
     APP,
     KINDS,
     MAX_TAG,

@@ -15,7 +15,7 @@ import json
 from pathlib import Path
 
 from desktop.core.provider.openai.errors import ChatGPTError
-from desktop.core.context_envelope import wrap
+from core.prompt.context_envelope import wrap
 from core.prompt.handoff import (
     Handoff,
     attachment_text,
@@ -38,7 +38,7 @@ NATIVE_SUMMARY = (
 
 def recall_for_switch(memory, engine, project, transcript) -> str:
     """Relevance is based on recent user intent, never an indiscriminate dump of all stored notes."""
-    from desktop.core.memory.recall import pick, render
+    from core.memory.recall import pick, render
 
     if memory is None or not memory.enabled(engine) or not memory.recall():
         return ""

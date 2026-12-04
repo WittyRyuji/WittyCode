@@ -20,8 +20,8 @@ import pytest
 
 from desktop.core.session.conversation import PLAN
 from desktop.core.provider.openai.errors import AuthError, PlanNotEnabled
-from desktop.core.memory.launch import MemoryLaunch
-from desktop.core.memory.store import MemoryStore
+from core.memory.launch import MemoryLaunch
+from core.memory.store import MemoryStore
 from core.session.state import SessionState
 from core.session.turn import PromptStatus, ToolStatus, TurnStatus
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine, until

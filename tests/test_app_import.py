@@ -21,8 +21,8 @@ from desktop.app_core import AppError
 from desktop.core.harness.store import SessionStore
 from desktop.core.import_bridge import ImportBridge
 from desktop.core.importers import Message, SessionInfo, saved_id
-from desktop.core.memory.launch import MemoryLaunch
-from desktop.core.memory.store import MemoryStore
+from core.memory.launch import MemoryLaunch
+from core.memory.store import MemoryStore
 from tests.app_support import make_core
 from tests.fakes import until
 from tests.test_import_bridge import FakeSource, conversation

@@ -36,9 +36,9 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from desktop.core.memory.learn import Learner, Sample, file_lock
-from desktop.core.memory.proposals import ProposalStore, digest_of
-from desktop.core.memory.store import APP, Entry, MemoryRejected, MemoryStore
+from core.memory.learn import Learner, Sample, file_lock
+from core.memory.proposals import ProposalStore, digest_of
+from core.memory.store import APP, Entry, MemoryRejected, MemoryStore
 
 log = logging.getLogger(__name__)
 

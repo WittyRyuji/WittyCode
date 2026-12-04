@@ -45,7 +45,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from desktop.core.memory.safety import find_secret
+from core.memory.safety import find_secret
 
 try:  # Windows; the other branch is for running the tests elsewhere
     import msvcrt

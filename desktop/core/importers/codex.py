@@ -38,7 +38,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-from desktop.core.context_envelope import strip as strip_context
+from core.prompt.context_envelope import strip as strip_context
 from desktop.core.importers import zstd
 from desktop.core.importers.base import (
     LABELS,

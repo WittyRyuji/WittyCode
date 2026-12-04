@@ -56,7 +56,7 @@ from desktop.core.fusion.tools import (
 )
 from desktop.core.harness.command_call import Call, ToolDispatcher
 from desktop.core.harness.runtime import TurnEnd, report_acceptance
-from desktop.core.memory.launch import PACKAGE_ROOT, console_python
+from core.memory.launch import PACKAGE_ROOT, console_python
 
 log = logging.getLogger(__name__)
 ACP_WARM_SECONDS = 300.0

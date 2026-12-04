@@ -24,7 +24,7 @@ from desktop.core.importers import (
     session_key,
     text_digest,
 )
-from desktop.core.memory.store import MemoryStore
+from core.memory.store import MemoryStore
 
 
 class FakeSource:

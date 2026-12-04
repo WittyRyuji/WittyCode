@@ -489,7 +489,7 @@ export type MemoryWho = { kind: "user" } | { kind: "app" } | { kind: "unknown" }
 export type MemoryKind = "preference" | "convention" | "pitfall" | "fact";
 export type MemoryScope = "global" | "project";
 
-/** One note of the shared memory (desktop/core/memory). Times are milliseconds. */
+/** One note of the shared memory (core/memory). Times are milliseconds. */
 export interface MemoryEntry {
   id: string;
   title: string;
@@ -525,7 +525,7 @@ export interface MemoryState {
   latest: number;
   unseen: number;
   seen: number;
-  /** notes the application wrote by itself that wait for the weekly review; 0 until a review is due (desktop/core/memory/review) */
+  /** notes the application wrote by itself that wait for the weekly review; 0 until a review is due (core/memory/review) */
   pending: number;
 }
 

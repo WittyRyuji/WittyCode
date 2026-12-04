@@ -23,13 +23,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from desktop.core.hooks import PromptContext, PromptEvent
-from desktop.core.memory.capture import detect
-from desktop.core.memory.learn import Learner
-from desktop.core.memory.recall import pick, render
-from desktop.core.memory.review import ReviewStore, remembered
-from desktop.core.memory.server import BRIEF_NOTE
-from desktop.core.memory.store import MemoryRejected, MemoryStore, project_path
+from core.extension.hooks import PromptContext, PromptEvent
+from core.memory.capture import detect
+from core.memory.learn import Learner
+from core.memory.recall import pick, render
+from core.memory.review import ReviewStore, remembered
+from core.memory.server import BRIEF_NOTE
+from core.memory.store import MemoryRejected, MemoryStore, project_path
 
 log = logging.getLogger(__name__)
 
@@ -38,8 +38,8 @@ BRIEF_GLOBAL = 8
 BRIEF_PROJECT = 12
 BRIEF_CHARS = 4000
 """About 1200 tokens: the note before a new conversation never grows beyond this."""
-PACKAGE_ROOT = Path(__file__).resolve().parents[3]
-"""The folder that holds the ``desktop`` package: the server must be able to import it from any working folder."""
+PACKAGE_ROOT = Path(__file__).resolve().parents[2]
+"""The folder that holds the ``core`` package: the server must be able to import it from any working folder."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,7 +120,7 @@ class MemoryLaunch:
             self.python,
             (
                 "-m",
-                "desktop.core.memory",
+                "core.memory",
                 "--store",
                 str(self.root),
                 "--engine",

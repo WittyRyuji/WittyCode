@@ -37,8 +37,7 @@ from desktop.core.importers import (
     tidy,
     to_saved_session,
 )
-from desktop.core.memory.bridge import explain
-from desktop.core.memory.store import MemoryRejected, MemoryStore, agent
+from core.memory.store import MemoryRejected, MemoryStore, agent
 
 log = logging.getLogger(__name__)
 
@@ -70,6 +69,7 @@ class ImportBridge:
         store: MemoryStore,
         sessions: SessionStore | None,
         *,
+        rejection_text: Callable[[MemoryRejected], str] = str,
         make_sources: Callable[[], Sequence[Source]] = sources,
         row: Callable[[str], str] = lambda native: native,
         defaults: Callable[[], Mapping[str, str]] = lambda: {
@@ -81,6 +81,7 @@ class ImportBridge:
         self.store = store
         self.sessions = sessions
         """The ChatGPT Plan engine's saved conversations; ``None``: this build has no such engine to keep them in."""
+        self.rejection_text = rejection_text
         self.make_sources = make_sources
         self.row = row
         self.defaults = defaults
@@ -269,7 +270,9 @@ class ImportBridge:
                     by=agent(kept.app),
                 )
             except MemoryRejected as rejected:
-                skipped.append({"key": key, "title": candidate.title, "reason": explain(rejected)})
+                skipped.append(
+                    {"key": key, "title": candidate.title, "reason": self.rejection_text(rejected)}
+                )
                 continue
             except OSError:
                 log.warning("could not write an imported note", exc_info=True)

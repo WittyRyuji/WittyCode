@@ -12,10 +12,10 @@ from __future__ import annotations
 
 import pytest
 
-from desktop.core.hooks import PromptEvent
-from desktop.core.memory.capture import MAX_NOTE, detect
-from desktop.core.memory.launch import MemoryLaunch
-from desktop.core.memory.store import MemoryStore
+from core.extension.hooks import PromptEvent
+from core.memory.capture import MAX_NOTE, detect
+from core.memory.launch import MemoryLaunch
+from core.memory.store import MemoryStore
 
 ASKS = [
     ("请记住：提交信息用中文", "提交信息用中文"),
@@ -171,7 +171,7 @@ def test_the_switches_decide(tmp_path):
 
 
 def test_a_full_memory_says_so(tmp_path, monkeypatch):
-    from desktop.core.memory import store as store_module
+    from core.memory import store as store_module
 
     monkeypatch.setattr(store_module, "MAX_ACTIVE", 1)
     launch = MemoryLaunch(tmp_path / "memory", python="py.exe")

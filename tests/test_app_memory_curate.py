@@ -20,10 +20,10 @@ from collections import deque
 import pytest
 
 from desktop.app_core import AppError
-from desktop.core.memory.curator import Exchange
-from desktop.core.memory.launch import MemoryLaunch
-from desktop.core.memory.proposals import ProposalStore, make
-from desktop.core.memory.store import APP, MemoryStore
+from core.memory.curator import Exchange
+from core.memory.launch import MemoryLaunch
+from core.memory.proposals import ProposalStore, make
+from core.memory.store import APP, MemoryStore
 from tests.app_support import ready_core
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_desktop_engine
 from tests.fake_responses import FakeResponses, say
@@ -102,7 +102,7 @@ def test_a_turn_leaves_a_note_the_application_wrote_itself_and_the_user_confirms
                 "project",
                 APP,
             ), "in the memory at once, as the application's own"
-            assert core.memory.review.count_pending() == 1
+            assert core.memory_panel.view.review.count_pending() == 1
 
             state = (await core.call("app.init"))["memory"]
             assert state["pending"] == 0 and state["unseen"] == 0, (
@@ -166,7 +166,7 @@ def test_a_note_dropped_in_the_review_is_forgotten_and_does_not_come_back(tmp_pa
             assert [e.status for e in MemoryStore(memory.root).entries(status=None)] == [
                 "forgotten"
             ], "dropped once, not written again"
-            assert core.memory.review.count_pending() == 0
+            assert core.memory_panel.view.review.count_pending() == 0
             await core.shutdown()
 
     run(scenario())
@@ -255,7 +255,8 @@ def test_a_review_that_is_not_in_shape_is_refused_and_changes_nothing(tmp_path):
             with pytest.raises(AppError):
                 await core.call("memory.review", {"size": 0})
             assert (
-                core.memory.review.count_pending() == 1 and notes_of(memory)[0].status == "active"
+                core.memory_panel.view.review.count_pending() == 1
+                and notes_of(memory)[0].status == "active"
             )
             with pytest.raises(AppError):
                 await core.call("memory.accept", {"id": "p-nothing"})
@@ -355,11 +356,11 @@ def test_an_engine_that_cannot_be_asked_quietly_is_not_asked_and_nothing_goes_to
         core, factory, events, _, _ = await ready_core(
             tmp_path, plan=False, memory=MemoryLaunch(tmp_path / "memory", python=sys.executable)
         )
-        assert await core._extract_for_memory("some-other-engine", str(tmp_path), "prompt") is None
-        assert await core._extract_for_memory("chatgpt", str(tmp_path), "prompt") is None, (
+        assert await core.curator.extract("some-other-engine", str(tmp_path), "prompt") is None
+        assert await core.curator.extract("chatgpt", str(tmp_path), "prompt") is None, (
             "no own loop here"
         )
-        assert await core._extract_for_memory("devin", str(tmp_path), "prompt") is None, (
+        assert await core.curator.extract("devin", str(tmp_path), "prompt") is None, (
             "no Devin engine here"
         )
         await core.shutdown()
@@ -368,7 +369,7 @@ def test_an_engine_that_cannot_be_asked_quietly_is_not_asked_and_nothing_goes_to
 
 
 def test_a_turn_of_an_engine_without_a_side_channel_does_not_take_the_curators_allowance(tmp_path):
-    """An engine that cannot be asked aside (``_extract_for_memory``: here Devin, which this core does not have) must not
+    """An engine that cannot be asked aside (``ExtractionChannels``: here Devin, which this core does not have) must not
     count as "asked": a few of its turns would use the hour's limit and leave the others unread."""
 
     async def scenario():
@@ -426,7 +427,7 @@ def test_devin_is_asked_through_its_own_side_channel(tmp_path, monkeypatch):
             memory=MemoryLaunch(tmp_path / "memory", python=sys.executable),
         )
         project = str(tmp_path / "proj")
-        assert await core._extract_for_memory("devin", project, "p2") == '{"notes": []}'
+        assert await core.curator.extract("devin", project, "p2") == '{"notes": []}'
         assert calls == [("devin", project, "p2")]
         await core.shutdown()
 

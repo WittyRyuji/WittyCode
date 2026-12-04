@@ -44,7 +44,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from desktop.core.memory.store import (
+from core.memory.store import (
     KINDS,
     MAX_TAG,
     SCOPES,

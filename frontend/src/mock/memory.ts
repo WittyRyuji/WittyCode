@@ -1,4 +1,4 @@
-// The shared memory of the design page: a few notes and changes in the shape Python sends (desktop/core/memory/bridge.py),
+// The shared memory of the design page: a few notes and changes in the shape Python sends (desktop/memory_view.py),
 // and the same rules in small: nothing is deleted, forgetting marks a note, every change has a number to undo it by.
 
 import type { Bridge } from "../../../desktop/frontend/bridge";
@@ -59,7 +59,7 @@ let journal: Logged[] = [
   { seq: 6, op: "forget", id: "m2", by: agent("devin", "修复缓存"), at: now - 10 * MIN, before: { ...entries[1]!, status: "active", rev: 1, updated: entries[1]!.created } },
 ];
 
-// What the application wrote by itself after turns (desktop/core/memory/review): already notes, in use, and waiting for
+// What the application wrote by itself after turns (core/memory/review): already notes, in use, and waiting for
 // the weekly review, the least sure first.
 const DAY = 24 * HOUR;
 const reviewOf = (id: string, title: string, text: string, kind: MemoryKind, score: number, why: string, explain: string[]): MemoryReviewItem => ({
