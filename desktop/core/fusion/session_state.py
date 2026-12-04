@@ -15,7 +15,7 @@ import logging
 import contextlib
 import time
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from desktop.core.provider.openai.errors import ChatGPTError
@@ -392,26 +392,6 @@ class FusionSessionState:
             profiles.frontiercode_snapshot, self.manager.profile_root, seats
         )
         return "\n\n" + reference if reference else ""
-
-    async def _submit_work_plan(self, data: Mapping[str, Any]) -> Outcome:
-        """Validate the turn's V3 work plan into the receipt that gates routing, delegation and writes."""
-        receipt = self._declare_state()
-        if not isinstance(receipt, dict) or receipt.get("failed"):
-            return Outcome(
-                "The turn's declaration failed, so it may not plan, route, delegate or change anything.",
-                True,
-            )
-        if receipt.get("intent") != "plan" and not (
-            receipt.get("intent") == "execute" and receipt.get("kind") == "complex"
-        ):
-            return Outcome("submit_work_plan follows a plan or complex-execute declaration.", True)
-        if isinstance(receipt.get("workplan"), Mapping):
-            return Outcome("This turn already has a fixed work plan; it cannot be replaced.", True)
-        if self._fusion.unit_enabled or (
-            set(data) == {"continue"} and self._fusion.unit_tools_available
-        ):
-            return await self._fusion.submit_units(data, receipt)
-        return Outcome("Frozen execution is unavailable; no legacy plan was accepted.", True)
 
     @property
     def fusion_resume_waiting(self) -> bool:

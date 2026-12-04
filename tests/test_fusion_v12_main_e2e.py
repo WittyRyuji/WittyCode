@@ -23,7 +23,14 @@ from tests.fake_responses import call, say
 from tests.fakes import until
 
 _OPS = {"plan_init", "task_join", "task_budget", "task_push", "resume", "task_get_result"}
-_RETIRED = {"delegate_task", "delegate_tasks", "submit_route", "plan_join"}
+_RETIRED = {
+    "delegate_task",
+    "delegate_tasks",
+    "submit_route",
+    "submit_report",
+    "submit_work_plan",
+    "plan_join",
+}
 
 
 def _names(request: dict[str, Any]) -> set[str]:
@@ -60,12 +67,19 @@ def test_work_order_operations_cross_the_model_wire_only_for_main(
             if fusion:
                 model.script(call("declare_topic", declare, call_id="declare"))
             model.script(
+                call("delegate_task", {"unit": "obsolete"}, call_id="retired"),
                 call("task_get_result", {"task_id": "X" * 16, "run_turn": 0}, call_id="fetch"),
                 say("No result."),
             )
             await core.call("session.send", {"id": cid, "text": "Look up the inventory result."})
             await finish_turn(main)
             names = _names(model.requests[-1])
+            rejected = next(
+                i["output"]
+                for i in model.requests[-1]["input"]
+                if i.get("call_id") == "retired" and i["type"] == "function_call_output"
+            )
+            assert "no tool named 'delegate_task'" in rejected
             assert not main.agents
             assert {r["model"] for r in model.requests} == {MODEL.split(":")[1]}
             if fusion:
