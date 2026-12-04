@@ -24,15 +24,16 @@ from pathlib import Path
 
 import pytest
 
+from desktop.core.harness.builtin_tools import builtin_registry
+from core.tool.git_metadata import git_runs_own_programs
 from desktop.core.harness import fs_tools, shell
 from desktop.core.harness.permissions import (
     decide,
-    git_runs_own_programs,
     is_readonly_command,
     remember_key,
 )
 from desktop.core.harness.shell import SHELL
-from desktop.core.harness.tools import ToolContext, ToolRegistry
+from core.tool.registry import ToolContext
 
 windows_only = pytest.mark.skipif(sys.platform != "win32", reason="runs Windows PowerShell")
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="no Git on PATH")
@@ -345,7 +346,7 @@ def test_a_configured_fsmonitor_does_not_run_through_the_shell_tool(tmp_path):
         == "ask"
     )
     result = asyncio.run(
-        ToolRegistry.default().run("shell", {"command": "git status --short", "timeout": 60}, ctx)
+        builtin_registry().run("shell", {"command": "git status --short", "timeout": 60}, ctx)
     )
     assert not result.is_error, result.output
     assert "a.txt" in result.output
@@ -367,7 +368,7 @@ def test_an_ordinary_git_command_still_works_with_the_neutralised_settings(tmp_p
     )
     (repo / "a.txt").write_text("beta\n", encoding="utf-8")
     ctx = ToolContext(project=repo)
-    registry = ToolRegistry.default()
+    registry = builtin_registry()
     for command, wanted in (
         ("git status --short", "a.txt"),
         ("git log --oneline", "one"),

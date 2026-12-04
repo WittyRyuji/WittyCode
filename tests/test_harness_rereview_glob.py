@@ -23,9 +23,10 @@ from pathlib import Path
 
 import pytest
 
+from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.harness import fs_tools
 from desktop.core.harness.permissions import decide
-from desktop.core.harness.tools import ToolContext, ToolRegistry, ToolResult
+from core.tool.registry import ToolContext, ToolRegistry, ToolResult
 
 BOMB = "a*" * 12 + "b"
 """The audit's pattern: twelve stars, each of which the regular expression could divide the name at."""
@@ -49,7 +50,7 @@ def ctx(project: Path) -> ToolContext:
 
 @pytest.fixture
 def registry() -> ToolRegistry:
-    return ToolRegistry.default()
+    return builtin_registry()
 
 
 async def with_heartbeat(coro) -> tuple[ToolResult, float, float]:

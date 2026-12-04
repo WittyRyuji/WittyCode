@@ -13,9 +13,10 @@ from __future__ import annotations
 import asyncio
 
 
+from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.harness.command_call import Call
 from desktop.core.harness.runtime import AgentLoop, Observer
-from desktop.core.harness.tools import ToolContext, ToolRegistry
+from core.tool.registry import ToolContext
 from desktop.core.harness.toolset import HarnessTools
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import call, say
@@ -100,7 +101,7 @@ def test_inherited_mcp_approval_is_tool_specific_and_does_not_bypass_plan(tmp_pa
     async def go():
         parent_client = StubClient("demo", [tool("demo", "one"), tool("demo", "two")])
         child_client = StubClient("demo", parent_client.tools)
-        registry = ToolRegistry.default()
+        registry = builtin_registry()
         parent = HarnessTools(registry, ToolContext(tmp_path), "code", [parent_client])
         child = HarnessTools(registry, ToolContext(tmp_path), "full", [child_client])
         child.permission_parent = parent
@@ -124,7 +125,7 @@ def test_inherited_mcp_approval_is_tool_specific_and_does_not_bypass_plan(tmp_pa
 
 def test_actual_file_execution_uses_the_main_live_level_and_plan_over_child_snapshots(tmp_path):
     async def go():
-        registry = ToolRegistry.default()
+        registry = builtin_registry()
         parent = HarnessTools(registry, ToolContext(tmp_path), "full")
         child = HarnessTools(registry, ToolContext(tmp_path), "full")
         child.permission_parent = parent
@@ -160,7 +161,7 @@ def test_actual_file_execution_uses_the_main_live_level_and_plan_over_child_snap
 
 def test_main_and_child_protected_paths_win_over_full_access_and_grants(tmp_path):
     async def go():
-        registry = ToolRegistry.default()
+        registry = builtin_registry()
         parent_context = ToolContext(tmp_path, protected=(tmp_path / "main-private.txt",))
         child_context = ToolContext(tmp_path, protected=(tmp_path / "child-private.txt",))
         parent = HarnessTools(registry, parent_context, "full")

@@ -40,8 +40,8 @@ from desktop.core.harness.store import (
     SavedSession,
     recover,
 )
-from desktop.core.harness.shell import ShellStatus
-from desktop.core.harness.tools import ToolContext
+from core.tool.shell_watch import ShellStatus
+from core.tool.registry import ToolContext
 from desktop.core.harness.toolset import HarnessTools
 from desktop.core.memory.launch import new_run
 from desktop.core.prompts import APPROVAL_OPTIONS, QuestionView

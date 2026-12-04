@@ -37,7 +37,7 @@ LEDGER = "python tools/ledger.py --db books.db"
 
 
 def _ctx(ws: Path) -> Any:
-    from desktop.core.harness.tools import ToolContext
+    from core.tool.registry import ToolContext
 
     return ToolContext(project=ws)
 

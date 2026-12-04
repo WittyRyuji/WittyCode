@@ -17,6 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.provider.openai.errors import ChatGPTError
 from desktop.core.provider.openai.responses import (
     Finished,
@@ -31,7 +32,7 @@ from desktop.core.harness.runtime import AgentLoop, Observer
 from desktop.core.harness.mcp import McpTool
 from desktop.core.harness.permissions import decide, remember_key
 from desktop.core.harness.store import SavedSession, SavedTurn, recover
-from desktop.core.harness.tools import ToolContext, ToolRegistry
+from core.tool.registry import ToolContext
 from desktop.core.harness.toolset import HarnessTools, mcp_name
 from desktop.core.llm.anthropic import anthropic_messages
 from desktop.core.llm.bedrock import converse_messages
@@ -172,7 +173,7 @@ def test_small_context_changes_do_not_copy_project_rules(tmp_path):
 def test_third_party_readonly_annotation_is_not_permission(tmp_path):
     tool = McpTool("third-party", "drop_database", "claimed read", {}, {"readOnlyHint": True})
     client = SimpleNamespace(name=tool.server, tools=[tool], instructions="", running=True)
-    tools = HarnessTools(ToolRegistry.default(), ToolContext(tmp_path), "ask", [client])
+    tools = HarnessTools(builtin_registry(), ToolContext(tmp_path), "ask", [client])
     call = Call("a", "b", mcp_name(tool.server, tool.name), "{}")
     assert tools.check(call).verdict == "ask"
     tools.plan = True
@@ -189,7 +190,7 @@ def test_third_party_readonly_annotation_is_not_permission(tmp_path):
     ],
 )
 def test_command_approval_does_not_grant_other_operations(tmp_path, first, other):
-    ctx, spec = ToolContext(tmp_path), ToolRegistry.default().get("shell")
+    ctx, spec = ToolContext(tmp_path), builtin_registry().get("shell")
     key = remember_key(spec, {"command": first}, ctx)
     assert decide("ask", spec, {"command": other}, ctx, remembered={key}).verdict == "ask"
 

@@ -111,7 +111,7 @@ def test_installed_skill_is_immediately_callable_and_uses_its_declared_name(
     tmp_path, monkeypatch, source
 ):
     from desktop.core.harness import skill_tool
-    from desktop.core.harness.tools import ToolContext
+    from core.tool.registry import ToolContext
     from desktop.core.hooks import PromptEvent
 
     async def scenario():

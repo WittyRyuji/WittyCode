@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from desktop.core.harness.tools import (
+from core.tool.registry import (
     ToolContext,
     ToolRegistry,
     ToolResult,

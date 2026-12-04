@@ -18,9 +18,10 @@ from pathlib import Path
 
 import pytest
 
+from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core import toolinfo
 from desktop.core.harness import fs_tools
-from desktop.core.harness.tools import (
+from core.tool.registry import (
     ToolContext,
     ToolError,
     ToolRegistry,
@@ -50,7 +51,7 @@ def ctx(project: Path) -> ToolContext:
 
 @pytest.fixture
 def registry() -> ToolRegistry:
-    return ToolRegistry.default()
+    return builtin_registry()
 
 
 def call(registry: ToolRegistry, ctx: ToolContext, name: str, **args) -> ToolResult:

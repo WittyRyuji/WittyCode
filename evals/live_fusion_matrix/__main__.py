@@ -34,7 +34,7 @@ from desktop.core.fusion.gates import GATES
 from desktop.core.fusion.registry import Policy
 from desktop.core.fusion.runtime import native_model
 from desktop.core.harness import todo
-from desktop.core.harness.tools import ToolRegistry
+from core.tool.registry import ToolRegistry
 from desktop.core.llm.backend import ApiBackend
 from desktop.core.providers import ProviderStore
 from desktop.setting.profile import AppSettings

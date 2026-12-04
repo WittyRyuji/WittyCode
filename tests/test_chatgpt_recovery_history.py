@@ -11,10 +11,10 @@ by a crash, stopped at the step limit, with an answer cut short."""
 
 from __future__ import annotations
 
+from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.session.history import build_turns
 from desktop.core.harness.command_call import INTERRUPTED
 from desktop.core.harness.store import LOST, SavedSession, SavedTurn
-from desktop.core.harness.tools import ToolRegistry
 from desktop.core.transcript import ToolStatus, Transcript, TurnStatus
 
 USER = {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "go"}]}
@@ -40,7 +40,7 @@ def output(call_id: str, text: str) -> dict:
 
 def page(items: list[dict], turns: list[SavedTurn], tools: dict | None = None) -> list:
     saved = SavedSession(id="s", project="p", items=items, turns=turns, tools=tools or {})
-    return build_turns(Transcript(), ToolRegistry.default(), saved)
+    return build_turns(Transcript(), builtin_registry(), saved)
 
 
 def kinds(turn) -> list[str]:

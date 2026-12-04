@@ -42,7 +42,7 @@ from desktop.core.engine_items import (
     split_handoff,
     user_message_parts,
 )
-from desktop.core.diffs import FileDiff, diff_for_new_file, diff_from_contents
+from core.tool.diffs import FileDiff, diff_for_new_file, diff_from_contents
 from desktop.core.transcript import ToolStatus
 from desktop.core.usage import Tokens
 

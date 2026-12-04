@@ -24,7 +24,7 @@ MODEL = "gpt-6.1-sol"  # The default catalog entry of the loopback fake.
 
 
 def _ctx(ws: Path):
-    from desktop.core.harness.tools import ToolContext
+    from core.tool.registry import ToolContext
 
     return ToolContext(project=ws)
 

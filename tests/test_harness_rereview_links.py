@@ -24,10 +24,11 @@ from pathlib import Path
 
 import pytest
 
+from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.harness import shell
 from desktop.core.harness.permissions import LEVELS, decide, is_readonly_command, remember_key
 from desktop.core.harness.shell import SHELL, argument_targets
-from desktop.core.harness.tools import ToolContext, ToolRegistry, ToolResult
+from core.tool.registry import ToolContext, ToolResult
 
 windows_only = pytest.mark.skipif(sys.platform != "win32", reason="runs Windows PowerShell")
 
@@ -200,15 +201,13 @@ def test_a_command_told_to_walk_through_links_is_not_allowed_on_its_own(linked, 
 @windows_only
 def test_the_shell_tool_itself_refuses_a_wildcard_that_picks_the_link(linked):
     result: ToolResult = asyncio.run(
-        ToolRegistry.default().run(
+        builtin_registry().run(
             "shell", {"command": "Get-ChildItem -Recurse linked* | Get-Content"}, linked
         )
     )
     assert result.is_error and "protected" in result.output
     assert SENTINEL not in result.output
-    allowed = asyncio.run(
-        ToolRegistry.default().run("shell", {"command": "Get-Content *.txt"}, linked)
-    )
+    allowed = asyncio.run(builtin_registry().run("shell", {"command": "Get-Content *.txt"}, linked))
     assert not allowed.is_error and "alpha" in allowed.output
 
 
@@ -291,7 +290,7 @@ def test_a_listing_that_was_cut_off_counts_as_unknown(project, monkeypatch):
 @windows_only
 def test_the_shell_tool_itself_refuses_a_link_behind_a_later_wildcard(deep):
     result: ToolResult = asyncio.run(
-        ToolRegistry.default().run("shell", {"command": "cat */linked*/*"}, deep)
+        builtin_registry().run("shell", {"command": "cat */linked*/*"}, deep)
     )
     assert result.is_error and "protected" in result.output
     assert SENTINEL not in result.output

@@ -16,9 +16,10 @@ import sys
 
 import pytest
 
+from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.harness import shell
 from desktop.core.harness.command_call import Call
-from desktop.core.harness.tools import ToolContext, ToolRegistry
+from core.tool.registry import ToolContext
 from desktop.core.harness.toolset import HarnessTools
 
 pytestmark = pytest.mark.fusion_gates
@@ -35,7 +36,7 @@ def test_explicit_local_health_failure_returns_one_result_and_cleans_up(tmp_path
     python_command(monkeypatch, "import time; print('last checkpoint'); time.sleep(30)")
 
     async def go():
-        tools = HarnessTools(ToolRegistry.default(), ToolContext(tmp_path), "full")
+        tools = HarnessTools(builtin_registry(), ToolContext(tmp_path), "full")
         tools.runner_shell = True
         snapshots = []
         watch = None

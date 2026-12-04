@@ -37,6 +37,7 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
+from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.provider.openai.accounts import AccountStore, TokenProvider
 from desktop.core.provider.openai.errors import AuthError, ChatGPTError, PlanNotEnabled
 from desktop.core.provider.openai.http import HttpClient, stream_idle_timeout
@@ -56,7 +57,6 @@ from desktop.core.provider.openai.responses import (
     read_events,
 )
 from desktop.core.harness.store import SavedRow, SessionStore
-from desktop.core.harness.tools import ToolRegistry
 from desktop.core.handoff import Handoff
 from desktop.core.hooks import Hooks
 from desktop.core.llm.backend import ApiBackend, is_api_model, model_of
@@ -163,7 +163,7 @@ class ChatGPTEngine:
         self.accounts = AccountStore(self.root)
         self.tokens = TokenProvider(self.accounts, self.http, self.endpoints, clock=clock)
         self.sessions = SessionStore(self.root)
-        self.registry = ToolRegistry.default()
+        self.registry = builtin_registry()
         self.controllers: list[HarnessSession] = []
         self.memory: MemoryLaunch | None = None
         """The shared memory, when there is one: every conversation is given its MCP server."""

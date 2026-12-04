@@ -55,9 +55,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from desktop.core.diffs import FileDiff, diff_for_new_file, diff_from_contents
+from core.tool.paths import is_remote_path, unquoted
+from core.tool.git_metadata import GitMetadataUnknown, find_worktree, git_runs_own_programs
+from core.tool.diffs import FileDiff, diff_for_new_file, diff_from_contents
 from desktop.core.harness.image_files import MEDIA_TYPES, picture_info
-from desktop.core.harness.tools import (
+from core.tool.registry import (
     STOPPED_NOTHING_WRITTEN,
     ToolContext,
     ToolError,
@@ -100,7 +102,6 @@ SKIP_DIRS = frozenset(
     }
 )
 
-_REMOTE_PATH = re.compile(r"[\\/]{2}")
 REMOTE_REFUSED = (
     "Access denied: {path} starts with two separators, so it is a network or a device path. The tools only work on "
     "local paths: reading a remote path would make Windows connect to that machine and authenticate as this account. "
@@ -126,27 +127,9 @@ def _resolve_quietly(path: Path) -> Path:
         return Path(os.path.abspath(path))
 
 
-def _unquoted(raw: str) -> str:
-    """The raw argument without the quotes a model sometimes leaves around it."""
-    text = raw.strip()
-    if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
-        text = text[1:-1].strip()
-    return text
-
-
-def is_remote_path(raw: str) -> bool:
-    """Does ``raw`` name a network share (``\\\\host\\share``, ``\\\\?\\UNC\\...``) or a device (``\\\\.\\PhysicalDrive0``)?
-
-    Purely lexical, and asked before anything resolves, stats or opens the path: Windows connects to the other machine
-    (and authenticates as this account) while resolving a UNC path, so it must not happen on the way to asking the
-    user whether the tool may run at all.
-    """
-    return _REMOTE_PATH.match(_unquoted(raw)) is not None
-
-
 def resolve_path(ctx: ToolContext, raw: str) -> tuple[Path, bool]:
     """The absolute, symlink-free path for ``raw`` and whether it lies inside the project."""
-    text = _unquoted(raw)
+    text = unquoted(raw)
     if not text:
         raise ToolError("The path is empty.")
     if is_remote_path(text):
@@ -374,7 +357,7 @@ def read_file(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         raise ToolError(f"{path} is a folder, not a file. Use list_dir to see its contents.")
     if not stat.S_ISREG(info.st_mode):
         raise ToolError(f"{path} is not a regular file.")
-    media_type = MEDIA_TYPES.get(Path(_unquoted(args["file_path"])).suffix.lower())
+    media_type = MEDIA_TYPES.get(Path(unquoted(args["file_path"])).suffix.lower())
     if media_type:
         try:
             return _read_picture(path, media_type, info.st_size, ctx)
@@ -647,13 +630,12 @@ def _git_inventory(
     folder: Path, blocked: Sequence[str] = (), *, directories: bool = False
 ) -> list[str] | None:
     """Git's tracked and non-ignored untracked paths, only when its metadata is safe to inspect/run."""
-    from desktop.core.harness.permissions import _GitUnknown, _git_dir_of, git_runs_own_programs
     from desktop.core.harness.shell import _git_env
 
     try:
-        if _git_dir_of(folder) is None:
+        if find_worktree(folder) is None:
             return None
-    except _GitUnknown:
+    except GitMetadataUnknown:
         return None
     executable = shutil.which("git")
     if executable is None or git_runs_own_programs(folder) is not None:

@@ -25,8 +25,9 @@ from pathlib import Path
 
 import pytest
 
+from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.harness import fs_tools
-from desktop.core.harness.tools import ToolContext, ToolRegistry, ToolResult
+from core.tool.registry import ToolContext, ToolRegistry, ToolResult
 
 
 @pytest.fixture
@@ -43,7 +44,7 @@ def ctx(project: Path) -> ToolContext:
 
 @pytest.fixture
 def registry() -> ToolRegistry:
-    return ToolRegistry.default()
+    return builtin_registry()
 
 
 async def until(event: threading.Event, seconds: float = 30.0) -> None:
@@ -197,7 +198,7 @@ def test_cancelling_an_edit_waits_for_the_worker_thread_and_leaves_the_file_alon
 def test_a_cancelled_tool_that_never_stops_does_not_hold_the_turn_for_ever(
     project, ctx, monkeypatch
 ):
-    monkeypatch.setattr("desktop.core.harness.tools.THREAD_WAIT_SECONDS", 0.4)
+    monkeypatch.setattr("core.tool.registry.THREAD_WAIT_SECONDS", 0.4)
     stuck = threading.Event()
     running = threading.Event()
 
@@ -231,7 +232,7 @@ def test_a_cancelled_tool_that_never_stops_does_not_hold_the_turn_for_ever(
 def test_a_thread_that_outlives_the_wait_still_writes_nothing_once_the_next_turn_began(
     project, ctx, monkeypatch
 ):
-    monkeypatch.setattr("desktop.core.harness.tools.THREAD_WAIT_SECONDS", 0.2)
+    monkeypatch.setattr("core.tool.registry.THREAD_WAIT_SECONDS", 0.2)
     target = project / "f.txt"
     target.write_bytes(b"before\n")
     planned, release, finished = threading.Event(), threading.Event(), threading.Event()

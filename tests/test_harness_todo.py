@@ -16,11 +16,12 @@ from pathlib import Path
 
 import pytest
 
+from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.harness.command_call import ASK, REPEAT_AFTER, Verdict
 from desktop.core.harness.permissions import LEVELS, decide
 from desktop.core.harness.todo import MAX_ITEMS, NAME, read_todos, todo_write
 from desktop.core.harness.toolset import HarnessTools, ui_call
-from desktop.core.harness.tools import ToolContext, ToolRegistry
+from core.tool.registry import ToolContext
 from desktop.core.toolinfo import parse_todos
 from tests.fake_responses import call, say
 from tests.test_harness_loop import FakeTools, Recorder, Script, run
@@ -34,7 +35,7 @@ def todos(*pairs: tuple[str, str]) -> list[dict]:
 
 
 def test_the_tool_is_in_the_default_registry_and_shown_as_the_pages_todowrite_row():
-    registry = ToolRegistry.default()
+    registry = builtin_registry()
     spec = registry.get(NAME)
     assert spec is not None and spec.ui_name == "TodoWrite" and spec.kind == "read"
     assert NAME in [
@@ -106,7 +107,7 @@ def test_a_step_is_cut_to_a_sensible_length():
 
 @pytest.mark.parametrize("level", LEVELS)
 def test_it_is_allowed_at_every_level_without_asking(level, tmp_path):
-    registry = ToolRegistry.default()
+    registry = builtin_registry()
     context = ToolContext(tmp_path)
     decision = decide(
         level, registry.get(NAME), {"todos": todos(("a", "pending"))}, context, remembered=set()
@@ -116,7 +117,7 @@ def test_it_is_allowed_at_every_level_without_asking(level, tmp_path):
 
 def test_the_whole_run_through_the_registry_checks_the_arguments_like_any_tool(tmp_path):
     async def go() -> None:
-        registry = ToolRegistry.default()
+        registry = builtin_registry()
         context = ToolContext(tmp_path)
         missing = await registry.run(NAME, {}, context)
         assert missing.is_error and "'todos' is required" in missing.output

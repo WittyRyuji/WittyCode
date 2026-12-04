@@ -20,7 +20,7 @@ import pytest
 from desktop.core.provider.openai.responses import user_message
 from desktop.core.harness import compact, outputs
 from desktop.core.harness.outputs import OutputStore, read_output
-from desktop.core.harness.tools import ToolContext, ToolError, ToolResult, ToolSpec
+from core.tool.registry import ToolContext, ToolError, ToolResult, ToolSpec
 from tests.chatgpt_support import finish_turn, make_engine, until
 from tests.fake_responses import FakeResponses, call, calls, say
 from tests.test_harness_loop import Script, assert_paired

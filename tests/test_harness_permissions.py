@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 
+from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.harness import fs_tools
 from desktop.core.harness.permissions import (
     LEVELS,
@@ -28,7 +29,7 @@ from desktop.core.harness.permissions import (
     remember_key,
 )
 from desktop.core.harness.shell import SHELL
-from desktop.core.harness.tools import ToolContext, ToolRegistry, ToolSpec
+from core.tool.registry import ToolContext, ToolSpec
 from desktop.core.prompts import ActionView
 
 READ_FILE, LIST_DIR, GLOB, GREP = (
@@ -709,7 +710,7 @@ def test_permission_options():
 
 
 def test_registry_specs_work_with_the_permission_functions(ctx):
-    for spec in ToolRegistry.default().specs():
+    for spec in builtin_registry().specs():
         args = {
             "file_path": "a.txt",
             "content": "x",

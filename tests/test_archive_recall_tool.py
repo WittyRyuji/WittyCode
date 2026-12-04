@@ -22,10 +22,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.harness import outputs, recall_tool
 from desktop.core.harness.command_call import ALLOW, DENY, Call
 from desktop.core.session.recall_budget import FILENAME, RecallLedger
-from desktop.core.harness.tools import ToolContext, ToolRegistry
+from core.tool.registry import ToolContext
 from desktop.core.harness.toolset import IDENTITY_REFUSAL, HarnessTools
 
 run = asyncio.run
@@ -101,7 +102,7 @@ def tools(tmp_path: Path, ctl: Any | None = None, **context: Any) -> HarnessTool
     ctx = ToolContext(project=tmp_path, **context)
     if ctl is not None:
         recall_tool.bind_history(ctx, ctl)
-    return HarnessTools(ToolRegistry.default(), ctx, "code")
+    return HarnessTools(builtin_registry(), ctx, "code")
 
 
 def call(question: str, reason: str = "") -> Call:

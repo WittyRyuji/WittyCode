@@ -39,7 +39,7 @@ from pathlib import Path
 from threading import RLock
 from typing import Any
 
-from desktop.core.diffs import DiffLine, FileDiff
+from core.tool.diffs import DiffLine, FileDiff
 from desktop.core.harness.compact import mend_boundary
 from desktop.core.harness.history import bounded_tool_images, prune_tool_images
 from workspace.project import same_folder
@@ -698,7 +698,7 @@ class SessionStore:
             except OSError:
                 pass
             if not self._path(session_id).exists():
-                from desktop.core.harness.tools import ToolError
+                from core.tool.registry import ToolError
 
                 try:
                     self.outputs(session_id).delete()

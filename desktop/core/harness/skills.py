@@ -38,12 +38,11 @@ import re
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from desktop.core.hooks import PromptContext, PromptEvent
 
-if TYPE_CHECKING:
-    from desktop.core.connections import ConnectionStore
+from core.extension.skill_sources import SkillSources, Source
 
 log = logging.getLogger("desktop.skills")
 
@@ -157,15 +156,6 @@ def _read(path: Path, limit: int = 400_000) -> str | None:
 # ---------------------------------------------------------------------------------------------------------- where they live
 
 
-@dataclass(frozen=True, slots=True)
-class Source:
-    label: str
-    """``project`` | ``personal`` | ``plugin`` (shown to the user)."""
-    folder: Path
-    plugin: Path | None = None
-    """The root of the plugin the folder belongs to (``${DROID_PLUGIN_ROOT}`` in its files)."""
-
-
 SKILL_FOLDERS = (".wittycode", ".agents", ".agent", ".codex", ".claude", ".factory")
 """The folders a project or the user keeps skills in: WittyCode's own first, then the ones other agent applications use, so
 skills written for those work here too (they are only read)."""
@@ -265,7 +255,7 @@ def _plugins(home: Path) -> list[Path]:
 
 
 def skill_sources(
-    project: Path, home: Path | None = None, *, connections: ConnectionStore | None = None
+    project: Path, home: Path | None = None, *, connections: SkillSources | None = None
 ) -> list[Source]:
     """Where skills are looked for, the one that wins first."""
     home = _home(home)
@@ -394,7 +384,7 @@ def discover(
     project: Path | str,
     home: Path | None = None,
     *,
-    connections: ConnectionStore | None = None,
+    connections: SkillSources | None = None,
     include_disabled: bool = False,
 ) -> list[Skill]:
     """The winner of each name, in source order. Management can ignore WittyCode switches without changing runtime rules."""
@@ -545,7 +535,7 @@ def called_command(text: str, commands: Sequence[Command]) -> tuple[Command, str
 
 
 def listing(
-    project: Path | str, home: Path | None = None, *, connections: ConnectionStore | None = None
+    project: Path | str, home: Path | None = None, *, connections: SkillSources | None = None
 ) -> list[dict[str, Any]]:
     """What the page's command menu is given: ``{name, description, hint, kind, source}`` of the skills a user may name and the
     custom commands."""
@@ -576,7 +566,7 @@ def listing(
 
 
 def prompt_hook(
-    event: PromptEvent, *, connections: ConnectionStore | None = None
+    event: PromptEvent, *, connections: SkillSources | None = None
 ) -> PromptContext | None:
     """Before a message goes to any engine: the instructions of the command it starts with, or of the skills it names."""
     try:

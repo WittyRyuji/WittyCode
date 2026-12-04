@@ -25,7 +25,7 @@ from desktop.core.harness.runtime import Observer, Steer
 from desktop.core.harness.diagnostics import MAX_RECORDS
 from desktop.core.harness.prompt import build_instructions, changed_context
 from desktop.core.harness.store import diff_to_json
-from desktop.core.harness.tools import ToolError
+from core.tool.registry import ToolError
 from desktop.core.harness.toolset import HarnessTools
 from desktop.core.transcript import ToolStatus, Turn
 from desktop.core.session.state import PLAN

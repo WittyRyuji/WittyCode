@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 
-from desktop.core.diffs import (
+from core.tool.diffs import (
     MAX_DIFF_LINES,
     diff_for_new_file,
     diff_from_contents,

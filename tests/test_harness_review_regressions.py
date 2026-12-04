@@ -16,12 +16,13 @@ import os
 
 import pytest
 
+from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.session import turn_flow as controller_module
 from desktop.core.provider.openai.responses import Usage, user_message
 from desktop.core.harness import compact
 from desktop.core.harness.permissions import decide
 from desktop.core.harness.store import SavedTurn
-from desktop.core.harness.tools import ToolContext, ToolRegistry
+from core.tool.registry import ToolContext
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import FakeResponses, say
 from tests.test_chatgpt_controller import opened
@@ -63,7 +64,7 @@ def test_implicit_grep_does_not_follow_a_file_link_out_of_the_approved_root(tmp_
         os.symlink(outside, link)
     except (OSError, NotImplementedError):
         pytest.skip("file symlinks are unavailable on this platform")
-    ctx, registry = ToolContext(project), ToolRegistry.default()
+    ctx, registry = ToolContext(project), builtin_registry()
     args = {"pattern": pattern, "output_mode": "content"}
     assert decide("code", registry.get("grep"), args, ctx, remembered=set()).verdict == "allow"
     result = asyncio.run(registry.run("grep", args, ctx))
@@ -111,7 +112,7 @@ def test_an_implicit_glob_does_not_enter_a_directory_link_but_an_explicit_approv
     make_dir_link(project / "linked", outside)
     (project / "src").mkdir()
     make_dir_link(project / "src" / "portal", outside)
-    ctx, registry = ToolContext(project), ToolRegistry.default()
+    ctx, registry = ToolContext(project), builtin_registry()
     args = {"patterns": ["*/**/*.txt", "src*/portal/**/*.txt"]}
     assert decide("code", registry.get("glob"), args, ctx, remembered=set()).verdict == "allow"
     assert asyncio.run(registry.run("glob", args, ctx)).output == "No files matched."

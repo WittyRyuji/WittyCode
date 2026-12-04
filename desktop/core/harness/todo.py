@@ -19,7 +19,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from desktop.core.harness.tools import ToolContext, ToolRegistry, ToolResult, ToolSpec
+from core.tool.registry import ToolContext, ToolRegistry, ToolResult, ToolSpec
 
 NAME = "todo_write"
 STATES = ("pending", "in_progress", "completed")

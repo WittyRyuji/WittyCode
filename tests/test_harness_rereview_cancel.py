@@ -26,8 +26,9 @@ from pathlib import Path
 
 import pytest
 
+from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.harness import fs_tools
-from desktop.core.harness.tools import CommitGuard, ToolContext, ToolError, ToolRegistry, ToolResult
+from core.tool.registry import CommitGuard, ToolContext, ToolError, ToolRegistry, ToolResult
 
 
 @pytest.fixture
@@ -44,7 +45,7 @@ def ctx(project: Path) -> ToolContext:
 
 @pytest.fixture
 def registry() -> ToolRegistry:
-    return ToolRegistry.default()
+    return builtin_registry()
 
 
 async def until(event: threading.Event, seconds: float = 30.0) -> None:
@@ -106,7 +107,7 @@ def watching(
 def test_a_cancel_while_the_temporary_file_waits_leaves_the_target_alone(
     project, ctx, registry, monkeypatch, caplog
 ):
-    monkeypatch.setattr("desktop.core.harness.tools.THREAD_WAIT_SECONDS", 0.3)
+    monkeypatch.setattr("core.tool.registry.THREAD_WAIT_SECONDS", 0.3)
     caplog.set_level(logging.WARNING, logger="desktop.harness.tools")
     target = project / "f.txt"
     target.write_bytes(b"before\n")
@@ -280,7 +281,7 @@ def test_a_call_stopped_after_planning_writes_no_temporary_file(
 def test_a_cancel_that_arrives_during_the_commit_does_not_claim_that_nothing_was_written(
     project, ctx, registry, monkeypatch, caplog
 ):
-    monkeypatch.setattr("desktop.core.harness.tools.THREAD_WAIT_SECONDS", 0.3)
+    monkeypatch.setattr("core.tool.registry.THREAD_WAIT_SECONDS", 0.3)
     caplog.set_level(logging.WARNING, logger="desktop.harness.tools")
     target = project / "f.txt"
     target.write_bytes(b"before\n")
@@ -354,7 +355,7 @@ def test_a_stopped_call_does_not_stop_the_writes_of_a_later_turn(
 ):
     """The controller keeps one context for the session and gives each turn a new ``abort``. A cancelled call must not
     leave anything behind on it that refuses the writes of every later call."""
-    monkeypatch.setattr("desktop.core.harness.tools.THREAD_WAIT_SECONDS", 0.3)
+    monkeypatch.setattr("core.tool.registry.THREAD_WAIT_SECONDS", 0.3)
     target = project / "f.txt"
     target.write_bytes(b"before\n")
     fs_tools.read_file(

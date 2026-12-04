@@ -45,8 +45,9 @@ from desktop.core.harness.permissions import (
     decide,
     remember_key,
 )
-from desktop.core.harness.shell import RUNNER_SHELL_DESCRIPTION, ShellStatus, ShellWatch
-from desktop.core.harness.tools import ToolContext, ToolError, ToolRegistry, ToolSpec
+from core.tool.shell_watch import ShellStatus, ShellWatch
+from desktop.core.harness.shell import RUNNER_SHELL_DESCRIPTION
+from core.tool.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
 from desktop.core.prompts import ActionView, QuestionView
 
 MCP_PREFIX = "mcp__"

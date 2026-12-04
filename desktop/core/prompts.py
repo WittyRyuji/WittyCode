@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from desktop.core.diffs import FileDiff
+from core.tool.diffs import FileDiff
 
 
 OPTION_LABELS: dict[str, str] = {

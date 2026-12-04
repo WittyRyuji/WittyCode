@@ -1495,7 +1495,7 @@ class FusionRuntime:
         return [{"id": item.record.id, "summary": item.record.summary[:800]} for item in selection]
 
     def _read_bound_proof(self, proof, pointer):
-        from desktop.core.harness.tools import ToolError
+        from core.tool.registry import ToolError
 
         # Reject a substituted pointer *before* touching the parent store. read() then verifies bytes on disk.
         if pointer != "o-" + verification_case.digest(proof):
@@ -2406,7 +2406,7 @@ class FusionRuntime:
         return resolved.identity
 
     async def _unit_detail(self, text):
-        from desktop.core.harness.tools import ToolError
+        from core.tool.registry import ToolError
 
         try:
             return await asyncio.to_thread(self.parent._outputs.put, text)
@@ -2561,7 +2561,7 @@ class FusionRuntime:
 
     async def reconcile_checkpoints(self, *, unit_name=None):
         """Only read local state and bind trusted results left by a stopped attempt."""
-        from desktop.core.harness.tools import ToolError
+        from core.tool.registry import ToolError
 
         key, plan = self.recovery_plan()
         if plan is None:

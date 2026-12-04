@@ -33,7 +33,7 @@ from desktop.core.fusion.tool_contract import (
 )
 from desktop.core.fusion.runtime import ReportRun
 from desktop.core.harness.compact import estimate_text
-from desktop.core.harness.tools import ToolError, validate_arguments
+from core.tool.registry import ToolError, validate_arguments
 
 
 BRIEF = {

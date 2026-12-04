@@ -31,7 +31,7 @@ from typing import Any, ClassVar
 
 
 from core.prompt.attachment import Attachment
-from desktop.core.diffs import FileDiff, input_diffs, result_diff
+from core.tool.diffs import FileDiff, input_diffs, result_diff
 from desktop.core.prompts import ActionView, OptionView, QuestionView
 from desktop.core.toolinfo import Category, TodoEntry, describe_input, plan_steps, tool_category
 

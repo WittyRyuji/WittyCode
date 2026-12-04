@@ -25,8 +25,9 @@ from pathlib import Path
 
 import pytest
 
+from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.harness import fs_tools
-from desktop.core.harness.tools import ToolContext, ToolRegistry, ToolResult
+from core.tool.registry import ToolContext, ToolRegistry, ToolResult
 
 PATHOLOGICAL = "^(a+)+$"
 SLOW_LINE = "a" * 24 + "!"
@@ -51,7 +52,7 @@ def ctx(project: Path) -> ToolContext:
 
 @pytest.fixture
 def registry() -> ToolRegistry:
-    return ToolRegistry.default()
+    return builtin_registry()
 
 
 def search(registry: ToolRegistry, ctx: ToolContext, **args) -> ToolResult:

@@ -13,16 +13,15 @@ import base64
 
 import pytest
 
-from desktop.core.harness.tools import ToolContext, ToolRegistry
+from desktop.core.harness.builtin_tools import builtin_registry
+from core.tool.registry import ToolContext
 from tests.tool_image_support import gif, jpeg, png, webp
 
 
 def read(path, data, *, vision=True, **args):
     path.write_bytes(data)
     ctx = ToolContext(path.parent, supports_images=vision)
-    result = asyncio.run(
-        ToolRegistry.default().run("read_file", {"file_path": path.name, **args}, ctx)
-    )
+    result = asyncio.run(builtin_registry().run("read_file", {"file_path": path.name, **args}, ctx))
     return result, ctx
 
 

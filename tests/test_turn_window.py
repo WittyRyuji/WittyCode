@@ -245,7 +245,7 @@ def test_refresh_never_rebuilds_a_legacy_list_from_session_bodies(tmp_path, monk
 
 
 def test_retained_tool_evidence_is_opened_only_for_the_requested_turns(tmp_path, monkeypatch):
-    from desktop.core.harness.tools import ToolRegistry
+    from core.tool.registry import ToolRegistry
 
     store = DesktopSessionStore(tmp_path)
     saved = hundred(tmp_path)

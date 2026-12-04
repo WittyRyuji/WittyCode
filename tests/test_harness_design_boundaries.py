@@ -16,6 +16,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.session.observe import TurnObserver as _Watch
 from desktop.core.provider.openai.errors import ChatGPTError
 from desktop.core.provider.openai.responses import ItemDone, Started, user_message
@@ -181,12 +182,12 @@ def test_diagnostic_hashes_reuse_unchanged_items_but_detect_nested_edits(monkeyp
     ],
 )
 def test_legacy_encoding_guess_cannot_corrupt_edits(tmp_path, encoding, text, new):
-    from desktop.core.harness.tools import ToolContext, ToolRegistry
+    from core.tool.registry import ToolContext, ToolRegistry
 
     path = tmp_path / "legacy.txt"
     original = (text + "\r\n").encode(encoding)
     path.write_bytes(original)
-    registry, ctx = ToolRegistry.default(), ToolContext(tmp_path)
+    registry, ctx = builtin_registry(), ToolContext(tmp_path)
 
     async def go():
         guessed = await registry.run("read_file", {"file_path": path.name}, ctx)

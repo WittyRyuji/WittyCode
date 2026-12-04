@@ -20,6 +20,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.provider.openai.errors import ChatGPTError
 from desktop.core.provider.openai.http import HttpClient, _StreamHTTPSHandler
 from desktop.core.provider.openai.responses import user_message
@@ -198,15 +199,15 @@ def test_mcp_delimiter_cannot_alias_two_server_tool_pairs():
 
 def test_remembered_cwd_is_bound_to_resolved_target_not_the_alias(tmp_path, monkeypatch):
     from desktop.core.harness import permissions
-    from desktop.core.harness.tools import ToolContext, ToolRegistry
+    from core.tool.registry import ToolContext, ToolRegistry
 
     ctx = ToolContext(tmp_path)
     target = [tmp_path / "first"]
     monkeypatch.setattr(permissions, "_locate", lambda *args: (target[0], True))
     args = {"command": "npm test", "cwd": "work"}
-    first = permissions.remember_key(ToolRegistry.default().get("shell"), args, ctx)
+    first = permissions.remember_key(builtin_registry().get("shell"), args, ctx)
     target[0] = tmp_path / "second"
-    assert permissions.remember_key(ToolRegistry.default().get("shell"), args, ctx) != first
+    assert permissions.remember_key(builtin_registry().get("shell"), args, ctx) != first
 
 
 @pytest.mark.parametrize("arguments", ["not-json", "[]", '"text"'])

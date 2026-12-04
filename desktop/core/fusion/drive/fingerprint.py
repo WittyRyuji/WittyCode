@@ -271,7 +271,7 @@ def _head(project: Path) -> str:
 
 
 def _check_git_config(project: Path) -> None:
-    from desktop.core.harness.permissions import git_runs_own_programs
+    from core.tool.git_metadata import git_runs_own_programs
 
     # Status may invoke a configured clean filter even when index refreshes are disabled.
     if git_runs_own_programs(project.absolute()) is not None:

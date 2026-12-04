@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 
+from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.provider.openai.errors import ChatGPTError
 from desktop.core.provider.openai.responses import user_message
 from desktop.core.harness import compact, goal as goals
@@ -24,7 +25,7 @@ from desktop.core.harness.command_call import ALLOW, ASK, DENY, Call
 from desktop.core.harness.mcp import McpResult, McpTool
 from desktop.core.harness.prompt import PLAN_RULES, build_instructions
 from desktop.core.harness.store import SavedSession, SavedTurn, SessionStore
-from desktop.core.harness.tools import ToolContext, ToolRegistry
+from core.tool.registry import ToolContext
 from desktop.core.harness.toolset import PLAN_REFUSAL, HarnessTools
 from desktop.core.session.state import SessionState
 from desktop.core.transcript import TurnStatus
@@ -160,7 +161,7 @@ def planned(
     tmp_path, level: str = "code", clients: list[Any] | None = None, **context: Any
 ) -> HarnessTools:
     tools = HarnessTools(
-        ToolRegistry.default(), ToolContext(project=tmp_path, **context), level, clients or []
+        builtin_registry(), ToolContext(project=tmp_path, **context), level, clients or []
     )
     tools.plan = True
     return tools
@@ -244,7 +245,7 @@ def test_in_plan_mode_only_locally_trusted_readonly_mcp_tools_run(tmp_path):
 
 def test_asking_the_user_is_allowed_in_plan_mode(tmp_path):
     tools = HarnessTools(
-        ToolRegistry.default(), ToolContext(project=tmp_path), "ask", [], asker=lambda *args: None
+        builtin_registry(), ToolContext(project=tmp_path), "ask", [], asker=lambda *args: None
     )  # type: ignore[arg-type]
     tools.plan = True
     assert tools.check(use("ask_user")).verdict == ALLOW

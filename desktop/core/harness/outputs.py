@@ -21,7 +21,7 @@ import tempfile
 import threading
 from pathlib import Path
 
-from desktop.core.harness.tools import ToolContext, ToolError, ToolRegistry, ToolResult, ToolSpec
+from core.tool.registry import ToolContext, ToolError, ToolRegistry, ToolResult, ToolSpec
 
 RETAIN_CHARS = 1200
 MAX_OUTPUT_BYTES = 16 * 1024 * 1024

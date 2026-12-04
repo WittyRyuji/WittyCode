@@ -14,10 +14,10 @@ from __future__ import annotations
 import json
 import re
 
+from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.session.history import build_turns
 from desktop.core.provider.openai.responses import build_request, user_message
 from desktop.core.harness.store import SavedSession, SessionStore, _pair, pair_calls, recover
-from desktop.core.harness.tools import ToolRegistry
 from desktop.core.importers import Message, SessionInfo, saved_id, session_key, to_saved_session
 from desktop.core.transcript import Transcript, TurnStatus
 
@@ -123,7 +123,7 @@ def test_it_saves_reloads_and_shows_like_a_conversation_of_the_harness(tmp_path)
     loaded = store.load(original.id)
     assert loaded == original
     assert not recover(loaded)
-    turns = build_turns(Transcript(), ToolRegistry.default(), loaded)
+    turns = build_turns(Transcript(), builtin_registry(), loaded)
     assert [turn.status for turn in turns] == [TurnStatus.DONE, TurnStatus.DONE]
     assert [turn.user_block.text for turn in turns] == ["修一下构建", "再跑一次测试"]
     texts = [[block.text for block in turn.blocks if block.kind == "text"] for turn in turns]
@@ -152,7 +152,7 @@ def test_answers_before_any_question_still_form_a_turn():
         [Message("assistant", "hello from before", 900.0), Message("user", "hi", 1000.0)]
     )
     assert [(t.start, t.at) for t in session.turns] == [(0, 900.0), (1, 1000.0)]
-    turns = build_turns(Transcript(), ToolRegistry.default(), session)
+    turns = build_turns(Transcript(), builtin_registry(), session)
     assert turns[0].user_block is None and [
         b.text for b in turns[0].blocks if b.kind == "text"
     ] == ["hello from before"]

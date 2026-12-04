@@ -9,7 +9,7 @@
 """The one restricted business tool of the live inventory-resume case.
 
 A single ``shell`` tool is all the resumed model gets: it accepts only the fixed business forms below, matched
-literally — never a free command line. The registry this module builds replaces ``ToolRegistry.default()`` on the
+literally — never a free command line. The registry this module builds replaces ``builtin_registry()`` on the
 side's engine *before* ``open_new``/``open_saved`` (``engine.registry = registry(...)``), so permission checks,
 the resume gate and the hook order stay the product's own; the restriction lives only at the tool's execution
 end. A refused command comes back as tool output the model reads — the refusal is part of the honest transcript.
@@ -39,7 +39,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from desktop.core.harness.tools import (
+from core.tool.registry import (
     ToolContext,
     ToolRegistry,
     ToolResult,

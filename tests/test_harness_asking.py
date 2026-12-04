@@ -15,10 +15,11 @@ import json
 from pathlib import Path
 from typing import Any
 
+from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.harness import asking
 from desktop.core.harness.command_call import ALLOW, Call
 from desktop.core.harness.prompt import BASE
-from desktop.core.harness.tools import ToolContext, ToolRegistry
+from core.tool.registry import ToolContext
 from desktop.core.harness.toolset import HarnessTools, ui_call
 from desktop.core.prompts import QuestionView
 from desktop.core.transcript import PromptStatus, ToolStatus, TurnStatus
@@ -57,7 +58,7 @@ def a_call(args: Any, name: str = asking.NAME) -> Call:
 
 def tools(tmp_path: Path, asker: Any = None) -> HarnessTools:
     return HarnessTools(
-        ToolRegistry.default(),
+        builtin_registry(),
         ToolContext(tmp_path, __import__("threading").Event()),
         "code",
         asker=asker,
@@ -108,7 +109,7 @@ def test_unusable_arguments_are_a_sentence_for_the_model_not_a_card():
 
 
 def test_the_page_reads_the_questions_like_a_droid_askuser_row():
-    registry = ToolRegistry.default()
+    registry = builtin_registry()
     name, data = ui_call(registry, asking.NAME, QUESTIONS)
     assert name == "AskUser"
     assert data["questionnaire"].splitlines()[:5] == [

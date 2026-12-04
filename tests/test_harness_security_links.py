@@ -23,9 +23,10 @@ from pathlib import Path
 
 import pytest
 
+from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.harness.permissions import LEVELS, decide, is_readonly_command, remember_key
 from desktop.core.harness.shell import SHELL, resolved_argument
-from desktop.core.harness.tools import ToolContext, ToolRegistry, ToolResult
+from core.tool.registry import ToolContext, ToolResult
 
 windows_only = pytest.mark.skipif(sys.platform != "win32", reason="runs Windows PowerShell")
 
@@ -76,7 +77,7 @@ def verdict(level: str, args: dict, ctx: ToolContext, remembered=frozenset()) ->
 
 
 def shell(ctx: ToolContext, command: str, **extra) -> ToolResult:
-    return asyncio.run(ToolRegistry.default().run("shell", {"command": command, **extra}, ctx))
+    return asyncio.run(builtin_registry().run("shell", {"command": command, **extra}, ctx))
 
 
 THROUGH_THE_LINK = [

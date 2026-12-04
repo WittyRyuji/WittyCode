@@ -25,7 +25,8 @@ from contextlib import suppress
 import zipfile
 
 from desktop.core.connections import ConnectionError, ConnectionStore, _local, _source_hash
-from desktop.core.harness.skills import Source, _skill_of, split_front_matter
+from core.extension.skill_sources import Source
+from desktop.core.harness.skills import _skill_of, split_front_matter
 from desktop.core.plugin_http import PluginError, PluginHttp, checked_json
 
 SOURCES = {

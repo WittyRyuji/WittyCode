@@ -18,12 +18,13 @@ from typing import Any
 
 import pytest
 
+from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.context_envelope import OPEN as ENVELOPE
 from desktop.core.harness import skills
 from desktop.core.harness.command_call import ALLOW, ASK, Call
 from desktop.core.harness.permissions import decide
 from desktop.core.harness.prompt import build_instructions
-from desktop.core.harness.tools import ToolContext, ToolRegistry
+from core.tool.registry import ToolContext, ToolRegistry
 from desktop.core.harness.toolset import HarnessTools
 from desktop.core.hooks import PromptEvent
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn
@@ -519,7 +520,7 @@ def test_a_long_list_is_cut_and_a_long_description_too(project, home, monkeypatc
 def test_the_skill_tool_answers_with_the_skill_or_names_the_ones_there_are(project, home):
     skill_file(project / ".factory" / "skills", "review", body="Check it.")
     skill_file(project / ".factory" / "skills", "manual", extra="disable-model-invocation: true\n")
-    registry = ToolRegistry.default()
+    registry = builtin_registry()
     spec = registry.get("skill")
     assert spec is not None and spec.ui_name == "Skill" and spec.kind == "read"
     ctx = ToolContext(project=project)
@@ -551,14 +552,14 @@ def test_reading_a_skills_folder_needs_no_question_and_nothing_else_outside_the_
     folder = skill_file(home / ".factory" / "skills", "review").parent
     write(folder / "checklist.md", "- a")
     elsewhere = write(tmp_path / "elsewhere" / "note.txt", "x")
-    read = ToolRegistry.default().get("read_file")
-    edit = ToolRegistry.default().get("edit_file")
+    read = builtin_registry().get("read_file")
+    edit = builtin_registry().get("edit_file")
     plain = ToolContext(project=project)
     ctx = ToolContext(project=project, readable=skills.read_roots(skills.discover(project, home)))
     args = {"file_path": str(folder / "checklist.md")}
     assert decide("ask", read, args, plain, remembered=set()).verdict == ASK
     assert decide("ask", read, args, ctx, remembered=set()).verdict == ALLOW
-    listing = ToolRegistry.default().get("list_dir")
+    listing = builtin_registry().get("list_dir")
     assert (
         decide("ask", listing, {"directory_path": str(folder)}, plain, remembered=set()).verdict
         == ASK
@@ -584,7 +585,7 @@ def test_reading_a_skills_folder_needs_no_question_and_nothing_else_outside_the_
 
 def test_the_skill_tool_asks_nothing_at_any_level_and_runs_in_plan_mode(project, home):
     skill_file(project / ".factory" / "skills", "review")
-    tools = HarnessTools(ToolRegistry.default(), ToolContext(project=project), "ask", [])
+    tools = HarnessTools(builtin_registry(), ToolContext(project=project), "ask", [])
     use = Call("i", "c", "skill", "{}", {"skill": "review"})
     assert tools.check(use).verdict == ALLOW
     tools.plan = True

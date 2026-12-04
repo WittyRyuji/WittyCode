@@ -208,7 +208,7 @@ def test_an_image_whose_size_cannot_be_read_sends_no_dimensions():
 
 
 def test_a_truncated_diff_says_so_in_a_gap_line_the_page_shows():
-    from desktop.core.diffs import diff_for_new_file
+    from core.tool.diffs import diff_for_new_file
     from desktop.core.viewmodel import diff_json
 
     diff = diff_for_new_file("big.txt", "\n".join(f"line {n}" for n in range(10)), limit=4)

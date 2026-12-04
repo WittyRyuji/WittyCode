@@ -21,10 +21,12 @@ from pathlib import Path
 
 import pytest
 
+from desktop.core.harness.builtin_tools import builtin_registry
+from core.tool.paths import is_remote_path
 from desktop.core.harness import fs_tools
 from desktop.core.harness.permissions import LEVELS, decide
 from desktop.core.harness.shell import SHELL
-from desktop.core.harness.tools import ToolContext, ToolError, ToolRegistry, ToolSpec
+from core.tool.registry import ToolContext, ToolError, ToolSpec
 
 HOST = r"\\review.invalid\share"
 """``.invalid`` can never resolve, and the tests assert that nothing even tries."""
@@ -81,7 +83,7 @@ REMOTE = [
 
 @pytest.mark.parametrize("raw", REMOTE)
 def test_a_network_or_device_path_is_refused_without_being_resolved(ctx, raw, no_resolve):
-    assert fs_tools.is_remote_path(raw)
+    assert is_remote_path(raw)
     with pytest.raises(ToolError) as problem:
         fs_tools.resolve_path(ctx, raw)
     assert "network" in str(problem.value) and "local" in str(problem.value)
@@ -102,12 +104,12 @@ def test_a_network_or_device_path_is_refused_without_being_resolved(ctx, raw, no
     ],
 )
 def test_an_ordinary_path_is_not_taken_for_a_network_one(ctx, raw):
-    assert not fs_tools.is_remote_path(raw)
+    assert not is_remote_path(raw)
     assert fs_tools.resolve_path(ctx, raw)
 
 
 def test_a_quoted_network_path_is_refused_too(ctx, no_resolve):
-    assert fs_tools.is_remote_path(f'"{HOST}"')
+    assert is_remote_path(f'"{HOST}"')
     with pytest.raises(ToolError):
         fs_tools.resolve_path(ctx, f'  "{HOST}"  ')
     for level in LEVELS:
@@ -184,7 +186,7 @@ def test_no_tool_resolves_a_network_path_while_the_level_is_decided(ctx, no_reso
 
 
 def test_every_tool_refuses_a_network_path_when_it_runs(ctx, no_resolve):
-    registry = ToolRegistry.default()
+    registry = builtin_registry()
     for name, spec, args in calls(ctx):
         result = asyncio.run(registry.run(spec.name, args, ctx))
         assert result.is_error, (name, result.output)
@@ -195,7 +197,7 @@ def test_every_tool_refuses_a_network_path_when_it_runs(ctx, no_resolve):
 def test_a_protected_path_written_as_an_extended_length_path_is_refused(ctx, secret):
     """``Path.resolve`` keeps the ``\\\\?\\`` prefix, so such a path used to miss the protected check as well."""
     raw = "\\\\?\\" + str(secret / "marker.txt")
-    result = asyncio.run(ToolRegistry.default().run("read_file", {"file_path": raw}, ctx))
+    result = asyncio.run(builtin_registry().run("read_file", {"file_path": raw}, ctx))
     assert result.is_error and "SENTINEL" not in result.output
     for level in LEVELS:
         assert (
@@ -205,5 +207,5 @@ def test_a_protected_path_written_as_an_extended_length_path_is_refused(ctx, sec
 
 
 def test_an_ordinary_call_still_works(ctx):
-    result = asyncio.run(ToolRegistry.default().run("read_file", {"file_path": "a.txt"}, ctx))
+    result = asyncio.run(builtin_registry().run("read_file", {"file_path": "a.txt"}, ctx))
     assert not result.is_error and "alpha" in result.output

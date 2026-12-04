@@ -920,7 +920,7 @@ class ConnectionStore:
         }
 
     def skill_sources(self, project):
-        from desktop.core.harness.skills import Source
+        from core.extension.skill_sources import Source
 
         return [
             Source(

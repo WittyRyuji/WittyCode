@@ -25,7 +25,7 @@ import pytest
 from desktop.core.fusion import allocation, identity
 from desktop.core.fusion.tool_contract import ROUTE_DECLARATION, parse_route
 from desktop.core.fusion.registry import FusionError, FusionRegistry, Policy
-from desktop.core.harness.tools import validate_arguments
+from core.tool.registry import validate_arguments
 from desktop.setting.profile import AppSettings
 from tests.chatgpt_support import make_engine
 from tests.fake_responses import FakeResponses, call

@@ -49,7 +49,7 @@ from desktop.core.session.recall import (
     _declines_verbatim,
     recall_history,
 )
-from desktop.core.harness.tools import ToolContext, ToolError, ToolResult
+from core.tool.registry import ToolContext, ToolError, ToolResult
 
 NAME = "recall_history"
 UNAVAILABLE = "This session has no archive to recall."

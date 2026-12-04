@@ -36,7 +36,6 @@ PENDING_SPLIT = {
     "desktop/core/fusion/registry.py": 1181,
     "desktop/core/devin/controller.py": 1170,
     "desktop/core/fusion/verification_case.py": 1154,
-    "desktop/core/harness/permissions.py": 1131,
     "desktop/core/connections.py": 1121,
     "desktop/core/session/turn_flow.py": 1115,
     "desktop/core/factory.py": 1061,
@@ -77,7 +76,8 @@ def _imports(path: str, source: str | None = None) -> list[tuple[int, str]]:
     [
         ("core/prompt/input.py", "from desktop import ui as host", NEW_CORE_FORBIDDEN),
         ("core/harness/runtime.py", "from ..provider import acp", HARNESS_FORBIDDEN),
-        ("desktop/core/harness/tools.py", "from .. import factory", HARNESS_FORBIDDEN),
+        ("desktop/core/harness/builtin_tools.py", "from .. import factory", HARNESS_FORBIDDEN),
+        ("core/tool/registry.py", "from desktop.core.harness import fs_tools", NEW_CORE_FORBIDDEN),
     ],
 )
 def test_import_rules_also_cover_package_members_and_relative_names(path, source, rule):

@@ -50,12 +50,12 @@ import signal
 import sys
 import threading
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from desktop.core.harness.fs_tools import is_protected, is_within, resolve_path
-from desktop.core.harness.tools import (
+from core.tool.shell_watch import ShellStatus, ShellWatch
+from core.tool.registry import (
     ToolContext,
     ToolError,
     ToolRegistry,
@@ -117,7 +117,7 @@ Only the ones that no ordinary command needs: ``diff.external``, a ``textconv`` 
 ``core.hooksPath`` and ``credential.helper`` have no neutral value here. Emptying ``diff.external`` makes every
 ``git diff`` fail ("cannot spawn"), and pointing ``core.hooksPath`` at a folder that does not exist would move the
 hooks Git runs from ``.git/hooks`` (which a write has to be confirmed for) to a name inside the project (which it does
-not). ``permissions.git_runs_own_programs`` asks about those instead.
+not). ``git_metadata.git_runs_own_programs`` asks about those instead.
 """
 
 
@@ -230,31 +230,6 @@ class _Capture:
         lost_chars = round(self.dropped * (len(head) + len(tail)) / kept_bytes)
         omitted = (len(head) - half) + (len(tail) - half) + lost_chars
         return f"{head[:half]}\n[... {omitted} characters omitted ...]\n{tail[-half:]}"
-
-
-@dataclass(frozen=True, slots=True)
-class ShellStatus:
-    """A snapshot while the foreground process is still running; no output is not a health verdict."""
-
-    elapsed: float
-    output_idle: float | None  # None when no output has been received at all.
-
-
-@dataclass(slots=True)
-class ShellWatch:
-    """Internal only. A callback may return a trusted health failure, never a verdict inferred from output silence."""
-
-    on_status: Callable[[ShellStatus], str | None]
-    failure: str = ""
-    tree_stopped: bool = False
-    partial_output: str = ""
-
-    def cleanup_note(self) -> str:
-        return (
-            "Process-tree termination confirmed."
-            if self.tree_stopped
-            else "Process-tree termination could not be confirmed."
-        )
 
 
 async def _pump(

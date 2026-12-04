@@ -13,9 +13,10 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.harness.command_call import ALLOW, ASK, Call
 from desktop.core.harness.mcp import McpResult, McpTool
-from desktop.core.harness.tools import ToolContext, ToolRegistry
+from core.tool.registry import ToolContext
 from desktop.core.harness.toolset import NAME_LIMIT, HarnessTools, mcp_name, ui_call
 
 HARMLESS = {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False}
@@ -50,7 +51,7 @@ def tool(server: str, name: str, **annotations: Any) -> McpTool:
 
 
 def make(tmp_path, level: str = "code", clients: list[StubClient] | None = None) -> HarnessTools:
-    return HarnessTools(ToolRegistry.default(), ToolContext(project=tmp_path), level, clients or [])
+    return HarnessTools(builtin_registry(), ToolContext(project=tmp_path), level, clients or [])
 
 
 def call(name: str, **args: Any) -> Call:
@@ -70,8 +71,8 @@ def test_the_declarations_are_the_built_in_tools_and_every_running_servers_tools
     stopped = StubClient("old", [tool("old", "ghost")], running=False)
     tools = make(tmp_path, clients=[memory, stopped])
     names = [d["name"] for d in tools.declarations()]
-    assert names[: len(ToolRegistry.default().specs())] == [
-        spec.name for spec in ToolRegistry.default().specs()
+    assert names[: len(builtin_registry().specs())] == [
+        spec.name for spec in builtin_registry().specs()
     ]
     assert names[-2:] == ["mcp__old__ghost", "mcp__wittycode-memory__memory_search"], (
         "known schemas stay sorted even while a server is offline"
@@ -204,7 +205,7 @@ def test_the_page_sees_the_droid_style_name_for_built_in_tools_and_the_plain_nam
     name, shown = tools.display("read_file", {"file_path": "a.txt"})
     assert name == "Read" and shown["file_path"] == "a.txt"
     assert tools.display("mcp__s__t", {"q": "x"}) == ("mcp__s__t", {"q": "x"})
-    assert ui_call(ToolRegistry.default(), "unknown", {"a": 1}) == ("unknown", {"a": 1})
+    assert ui_call(builtin_registry(), "unknown", {"a": 1}) == ("unknown", {"a": 1})
 
 
 def test_an_mcp_action_is_described_for_the_approval_card(tmp_path):

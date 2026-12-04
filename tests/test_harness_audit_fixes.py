@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.provider.openai.errors import ChatGPTError
 from desktop.core.provider.openai.responses import (
     Finished,
@@ -30,7 +31,7 @@ from desktop.core.harness import compact
 from desktop.core.harness.command_call import Outcome
 from desktop.core.harness.runtime import AgentLoop, Observer
 from desktop.core.harness.permissions import decide
-from desktop.core.harness.tools import ToolContext, ToolRegistry
+from core.tool.registry import ToolContext
 from desktop.core.harness.toolset import HarnessTools
 from tests.test_harness_loop import FakeTools, Recorder, Script, assert_paired
 from tests.fake_responses import say
@@ -39,7 +40,7 @@ from tests.fake_responses import say
 def test_file_pages_do_not_lose_the_middle_in_the_loop(tmp_path):
     text = "".join(f"line {n}: " + "x" * 95 + "\n" for n in range(1, 1401))
     (tmp_path / "source.txt").write_text(text, encoding="utf-8")
-    registry = ToolRegistry.default()
+    registry = builtin_registry()
     first = asyncio.run(
         registry.run("read_file", {"file_path": "source.txt"}, ToolContext(tmp_path))
     )
@@ -147,7 +148,7 @@ def test_summary_receives_every_plan_step_and_edit_argument():
 def test_gb18030_read_search_edit_and_original_encoding_are_preserved(tmp_path):
     path = tmp_path / "legacy.txt"
     path.write_bytes("这是旧内容\r\n第二行\r\n".encode("gb18030"))
-    registry, ctx = ToolRegistry.default(), ToolContext(tmp_path)
+    registry, ctx = builtin_registry(), ToolContext(tmp_path)
     read = asyncio.run(
         registry.run("read_file", {"file_path": "legacy.txt", "encoding": "gb18030"}, ctx)
     )
@@ -167,7 +168,7 @@ def test_whole_file_overwrite_requires_read_and_rejects_concurrent_changes(tmp_p
     path = tmp_path / "notes.txt"
     original = codecs.BOM_UTF16_LE + "original\r\n".encode("utf-16-le")
     path.write_bytes(original)
-    registry, ctx = ToolRegistry.default(), ToolContext(tmp_path)
+    registry, ctx = builtin_registry(), ToolContext(tmp_path)
     args = {"file_path": "notes.txt", "content": "replacement\n"}
     denied = asyncio.run(registry.run("create_file", args, ctx))
     assert denied.is_error and "read_file" in denied.output and path.read_bytes() == original
@@ -182,7 +183,7 @@ def test_whole_file_overwrite_requires_read_and_rejects_concurrent_changes(tmp_p
 
 def test_wrong_parameter_names_are_not_silently_ignored_and_numeric_strings_work(tmp_path):
     (tmp_path / "a.txt").write_text("one\ntwo\nthree\n", encoding="utf-8")
-    registry, ctx = ToolRegistry.default(), ToolContext(tmp_path)
+    registry, ctx = builtin_registry(), ToolContext(tmp_path)
     wrong = asyncio.run(registry.run("read_file", {"file_path": "a.txt", "start_line": 2}, ctx))
     assert wrong.is_error and "start_line" in wrong.output
     correct = asyncio.run(
@@ -203,7 +204,7 @@ def test_wrong_parameter_names_are_not_silently_ignored_and_numeric_strings_work
     ],
 )
 def test_provider_paths_never_qualify_for_automatic_readonly_shell_permission(tmp_path, name):
-    ctx, spec = ToolContext(tmp_path), ToolRegistry.default().get("shell")
+    ctx, spec = ToolContext(tmp_path), builtin_registry().get("shell")
     verdict = decide("code", spec, {"command": f"gc '{name}'"}, ctx, remembered=set())
     assert verdict.verdict == "ask"
 
@@ -223,7 +224,7 @@ def test_filesystem_provider_cannot_bypass_a_protected_junction(tmp_path):
     try:
         ctx, spec = (
             ToolContext(project, protected=(protected,)),
-            ToolRegistry.default().get("shell"),
+            builtin_registry().get("shell"),
         )
         for level in ("ask", "code", "full"):
             for provider in ("FileSystem::", "Microsoft.PowerShell.Core\\FileSystem::"):

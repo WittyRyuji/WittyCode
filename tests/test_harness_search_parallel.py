@@ -17,9 +17,10 @@ import subprocess
 
 import pytest
 
+from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.harness import fs_tools
 from desktop.core.harness.runtime import AgentLoop, Observer
-from desktop.core.harness.tools import ToolContext, ToolRegistry, ToolResult, ToolSpec
+from core.tool.registry import ToolContext, ToolRegistry, ToolResult, ToolSpec
 from desktop.core.harness.toolset import HarnessTools
 from tests.fake_responses import calls, say
 from tests.test_harness_loop import Script, assert_paired
@@ -36,7 +37,7 @@ def test_search_uses_git_inventory_and_keeps_untracked_and_tracked_ignored_files
     (tmp_path / "ignored").mkdir()
     for number in range(100):
         (tmp_path / "ignored" / f"noise{number}.txt").write_text("NEEDLE", encoding="utf-8")
-    registry, ctx = ToolRegistry.default(), ToolContext(tmp_path)
+    registry, ctx = builtin_registry(), ToolContext(tmp_path)
     result = asyncio.run(registry.run("grep", {"pattern": pattern}, ctx))
     assert not result.is_error and set(result.output.splitlines()) == {
         "local.txt",

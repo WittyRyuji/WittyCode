@@ -17,7 +17,7 @@ import time
 
 import pytest
 
-from desktop.core.diffs import diff_from_contents, diff_for_new_file
+from core.tool.diffs import diff_from_contents, diff_for_new_file
 from desktop.core.harness.store import (
     CUT_OFF,
     CUT_OFF_UNKNOWN,

@@ -22,9 +22,10 @@ from pathlib import Path
 
 import pytest
 
+from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.harness.permissions import decide, is_readonly_command
 from desktop.core.harness.shell import SHELL
-from desktop.core.harness.tools import ToolContext, ToolRegistry
+from core.tool.registry import ToolContext
 from tests.test_harness_security_links import SENTINEL, make_dir_link, project, secret  # noqa: F401  (fixtures)
 
 
@@ -90,7 +91,7 @@ def test_listing_names_and_reading_what_is_named_stay_free(nested, command):
 )
 def test_ripgrep_does_not_walk_through_the_link_so_it_can_stay_free(nested):
     """The other recursive reader that is allowed: it does not follow links unless it is told to (``-L``, which asks)."""
-    result = asyncio.run(ToolRegistry.default().run("shell", {"command": f"rg {SENTINEL}"}, nested))
+    result = asyncio.run(builtin_registry().run("shell", {"command": f"rg {SENTINEL}"}, nested))
     assert SENTINEL not in result.output.replace(f"rg {SENTINEL}", "")
     assert verdict("code", "rg -L SENTINEL", nested) == "ask"
 
@@ -99,7 +100,7 @@ def test_ripgrep_does_not_walk_through_the_link_so_it_can_stay_free(nested):
 def test_the_walk_really_does_reach_the_secret_so_asking_is_not_overcaution(nested):
     """Straight through the tool (which does not decide): the command gives the sentinel up."""
     result = asyncio.run(
-        ToolRegistry.default().run(
+        builtin_registry().run(
             "shell", {"command": "Get-ChildItem -Recurse -Include *.txt | Get-Content"}, nested
         )
     )

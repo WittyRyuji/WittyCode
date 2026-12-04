@@ -42,11 +42,11 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from desktop.core.diffs import FileDiff
+from core.tool.diffs import FileDiff
 
 if TYPE_CHECKING:
-    from desktop.core.connections import ConnectionStore
-    from desktop.core.harness.shell import ShellWatch
+    from core.extension.skill_sources import SkillSources
+    from core.tool.shell_watch import ShellWatch
 
 log = logging.getLogger("desktop.harness.tools")
 
@@ -136,7 +136,7 @@ class ToolContext:
     history_recall: Any = None
     """The runtime recall adapter (``harness.recall_tool.bind_history`` installs it): ``declared`` is the
     session's tool contract, while ``enabled`` says whether the archive can be read now."""
-    connections: ConnectionStore | None = None
+    connections: SkillSources | None = None
     """Injected registry used by the skill tool to respect profile switches."""
     shell_watch: ShellWatch | None = None
     """Per-command monitor installed only by a Harness with an enclosing Runner deadline."""
@@ -272,18 +272,6 @@ def passthrough_input(keys: Mapping[str, str]) -> UiInput:
 class ToolRegistry:
     def __init__(self) -> None:
         self._entries: dict[str, _Entry] = {}
-
-    @classmethod
-    def default(cls) -> ToolRegistry:
-        from desktop.core.harness import fs_tools, outputs, shell, skill_tool, todo
-
-        registry = cls()
-        outputs.register(registry)
-        fs_tools.register(registry)
-        shell.register(registry)
-        todo.register(registry)
-        skill_tool.register(registry)
-        return registry
 
     def register(
         self, spec: ToolSpec, handler: Handler, *, ui_input: UiInput, is_async: bool = False
