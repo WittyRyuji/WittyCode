@@ -59,7 +59,7 @@ def test_shared_devin_wakes_the_same_native_session_after_idle(tmp_path, monkeyp
 
 
 def test_failed_native_load_returns_new_message_without_dispatch(tmp_path, monkeypatch):
-    from desktop.core.devin.errors import DevinError
+    from core.provider.acp.errors import DevinError
 
     monkeypatch.setattr(devin_ctl, "ACP_WARM_SECONDS", 0.1)
 

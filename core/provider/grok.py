@@ -289,6 +289,20 @@ class GrokSubscription:
     def specs(self) -> list[ApiModelSpec]:
         return [model.spec() for model in self._models] if self._tokens is not None else []
 
+    def spec(self, model_id: str) -> ApiModelSpec | None:
+        return next((spec for spec in self.specs() if spec.id == model_id), None)
+
+    async def authorize(self, model_id: str) -> tuple[ApiModelSpec, str]:
+        """Bind the token to an eligible model from this subscription, never a caller-supplied URL."""
+        catalog = self._models
+        spec = self.spec(model_id)
+        if spec is None:
+            raise GrokError("这个 Grok 订阅模型当前不可用，请检查登录和模型权限。")
+        token = await self.access_token()
+        if self._models is not catalog:
+            raise GrokError("Grok 登录已更改，未发送模型请求。")
+        return spec, token
+
     def account(self) -> dict[str, Any]:
         auth = (
             "signing-in"

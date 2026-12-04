@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.llm import grok
+from core.provider import grok
 from desktop.core.llm.backend import ApiBackend
 from tests.electron_support import open_rig, run
 from tests.chatgpt_support import make_desktop_engine

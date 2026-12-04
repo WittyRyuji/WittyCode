@@ -761,11 +761,10 @@ class FusionRuntime:
                 )
         elif backend == "devin":
             engine = manager.devin
-            account = engine.cached_account() if engine and manager.settings.devin_enabled else {}
             if (
-                account.get("cli") != "found"
-                or account.get("auth") != "signed-in"
-                or getattr(engine, "_closing", False)
+                not manager.settings.devin_enabled
+                or engine is None
+                or not engine.account_service.available()
                 or self.registry.policy.max_tokens
                 or info.id != native
                 or native.casefold().startswith(("adaptive", "fusion-"))

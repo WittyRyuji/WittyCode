@@ -79,7 +79,7 @@ def _make_chatgpt(
 
     from desktop.core.provider.openai.engine import ChatGPTEngine
     from desktop.core.llm.backend import ApiBackend
-    from desktop.core.llm.grok import GrokSubscription
+    from core.provider.grok import GrokSubscription
 
     subscription = GrokSubscription(root / "grok-subscription.bin", open_browser=open_url)
     api = ApiBackend(providers, grok_subscription=subscription)
@@ -173,6 +173,7 @@ def assemble_desktop(
         platform,
         workspace=Workspace(settings),
         plan=getattr(chatgpt, "subscription", None),
+        grok=getattr(getattr(chatgpt, "api", None), "grok", None),
         settings_path=path,
         factory=factory,
         devin=devin,

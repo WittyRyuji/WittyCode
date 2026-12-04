@@ -422,7 +422,10 @@ def test_devin_is_asked_through_its_own_side_channel(tmp_path, monkeypatch):
         core, _, _, _, _ = make_core(
             tmp_path,
             devin_engine=SimpleNamespace(
-                marker="devin", add_listener=quiet, add_account_listener=quiet, close_all=close_all
+                marker="devin",
+                add_listener=quiet,
+                account_service=SimpleNamespace(subscribe=quiet, unsubscribe=quiet),
+                close_all=close_all,
             ),
             memory=MemoryLaunch(tmp_path / "memory", python=sys.executable),
         )

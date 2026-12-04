@@ -21,7 +21,7 @@ from desktop.core.catalog import build_catalog
 from core.provider.openai.errors import ChatGPTError, friendly_failure
 from core.provider.openai.http import HttpClient, HttpResponse
 from desktop.core.provider.openai.responses import Shape, TextDone, build_request
-from desktop.core.llm import grok
+from core.provider import grok
 from desktop.core.llm.backend import ApiBackend
 from core.provider.api.store import ProviderStore
 from tests.fake_responses import say
@@ -107,7 +107,7 @@ def make_store(tmp_path: Path) -> ProviderStore:
 
 @pytest.fixture(autouse=True)
 def fake_protection(monkeypatch):
-    # This file exercises the persistence contract on every platform; the Qt scenario uses real Windows DPAPI.
+    # This file exercises the persistence contract on every platform; the Electron scenario uses real Windows DPAPI.
     def crypt(data, *, decrypt=False, entropy=None):
         assert entropy == grok._ENTROPY
         return bytes(byte ^ 0xA9 for byte in data)
@@ -131,6 +131,28 @@ async def sign_in(sub):
     sub.login()
     assert sub.account()["auth"] == "signing-in"
     await sub._login
+
+
+def test_a_waiting_route_cannot_borrow_a_replacement_subscriptions_token(tmp_path, no_poll_delay):
+    async def go():
+        http = FakeGrok()
+        sub = grok.GrokSubscription(
+            tmp_path / "subscription.bin", open_browser=lambda _: None, http=http
+        )
+        await sign_in(sub)
+        async with sub._refresh_lock:
+            waiting = asyncio.create_task(sub.authorize(MODEL))
+            await asyncio.sleep(0)
+            assert not waiting.done()
+            await sub.logout()
+            http.poll.append(token_reply(ACCESS + "-other", REFRESH + "-other"))
+            await sign_in(sub)
+        with pytest.raises(grok.GrokError, match="登录已更改"):
+            await waiting
+        assert not http.inference
+        assert (await sub.authorize(MODEL))[1] == ACCESS + "-other"
+
+    asyncio.run(go())
 
 
 def test_device_login_discovers_the_account_models_and_keeps_tokens_out_of_page_and_provider_files(

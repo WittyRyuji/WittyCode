@@ -22,9 +22,9 @@ from pathlib import Path
 import pytest
 
 from desktop.core.devin import side
-from desktop.core.devin.errors import DevinRpcError
-from desktop.core.devin.locate import DevinBinary
-from desktop.core.devin.models import DevinModel
+from core.provider.acp.errors import DevinRpcError
+from core.provider.acp.locate import DevinBinary
+from core.provider.acp.models import DevinModel
 from core.memory.launch import MemoryLaunch
 from core.session.state import SessionState
 from desktop.setting.profile import AppSettings
@@ -43,7 +43,7 @@ def side_engine(tmp_path, **env):
         source="test",
         command=(sys.executable, str(SIDE_FAKE)),
     )
-    harness.engine._locate = lambda explicit: binary
+    harness.engine.cli._locate = lambda explicit: binary
     return harness
 
 
@@ -324,14 +324,14 @@ def test_nothing_is_asked_when_devin_is_not_running_switched_off_signed_out_or_t
     async def signed_out_known():
         harness = await connected(tmp_path / "c", models=False, account="signed-out")
         engine = harness.engine
-        await engine.account()
-        ran, cli = [], engine._cli
+        await engine.account_service.account()
+        ran, cli = [], engine.cli.run
 
         async def counted(*arguments, **options):
             ran.append(arguments)
             return await cli(*arguments, **options)
 
-        engine._cli = counted
+        engine.cli.run = counted
         assert await side.ask(engine, str(tmp_path), PROMPT) is None
         assert ran == [] and harness.requests("session/new") == [], (
             "known to be signed out: not even asked again"
@@ -339,11 +339,11 @@ def test_nothing_is_asked_when_devin_is_not_running_switched_off_signed_out_or_t
 
     async def signed_out_unknown():
         harness = await connected(tmp_path / "d", models=False, account="signed-out")
-        assert harness.engine.cached_account()["auth"] == "checking"
+        assert harness.engine.account_service.snapshot()["auth"] == "checking"
         assert await side.ask(harness.engine, str(tmp_path), PROMPT) is None
         assert (
             harness.requests("session/new") == []
-            and harness.engine.cached_account()["auth"] == "signed-out"
+            and harness.engine.account_service.snapshot()["auth"] == "signed-out"
         )
         assert not (harness.home / "state.json").is_file(), (
             "nobody is signed in (a sign-in would be written there)"
@@ -416,7 +416,7 @@ def test_a_hung_question_ends_after_its_timeout_and_its_session_is_stopped_and_d
     async def scenario(marker):
         harness = await connected(tmp_path / marker.strip("[]"), models=False)
         await (
-            harness.engine.ensure_signed_in()
+            harness.engine.account_service.ensure_signed_in()
         )  # Time the prompt, not a separate auth-status process under load.
         since = Since(harness)
         began = time.monotonic()
@@ -444,7 +444,7 @@ def test_a_timeout_while_the_session_is_being_made_still_deletes_it(tmp_path):
     async def scenario():
         harness = await connected(tmp_path, models=False, FAKE_SIDE_SLOW="session/new:1.0")
         await (
-            harness.engine.ensure_signed_in()
+            harness.engine.account_service.ensure_signed_in()
         )  # Ensure the timeout actually interrupts session/new.
         began = time.monotonic()
         assert await side.ask(harness.engine, str(tmp_path), PROMPT, timeout=0.3) is None

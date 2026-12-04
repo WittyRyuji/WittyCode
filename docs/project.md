@@ -26,7 +26,8 @@ WittyCode 是 Windows 上的编程代理桌面应用。Electron 承载 React 页
 | `desktop/app_core.py` | 桥后面的全部逻辑：`AppCore(settings, platform, devin=, chatgpt=, …)`，`call(method, params)` 分派（`app.*`、`session.*`、`models.setVisible`、`chatgpt.*`、`devin.*`、`providers.*`、`memory.*`、`window.*` 等），状态经 `emit(name, payload)` 推给页面 |
 | `core/session/{registry,messages,title}.py`、`core/prompt/input.py` | Session 登记逻辑身份、按原句柄提交替换，管理每个会话的排队、引导回执和首轮命名。Prompt 固定用户原文和提交的附件；桌面显示排队状态、归还草稿，不因切换引擎重建逻辑身份。 |
 | `desktop/core/session/` | `conversation.py` 管自有循环会话；`turn_flow.py` 连接 Harness 句柄，`observe.py` 只接本次观察，`checkpoint.py` 有序提交，`window.py` 管上下文视图。不依赖窗口、不改存档格式。 |
-| `desktop/core/devin/` | 可选的原生 ACP 绑定：`engine.py` 管账号、模型与连接，`controller.py` 管会话提交、追加和停止，`events.py` 归约线上事件，`interaction.py` 关联原生提问与审批，`history.py` 重放历史。 |
+| `core/provider/acp/`、`desktop/core/devin/` | Provider 定位 Devin CLI、持有登录进程与账号缓存、解析模型规格。原生引擎管 ACP 会话连接与模型探测；`controller.py` 管提交、追加和停止，`events.py` 归约线上事件，`interaction.py` 关联提问与审批，`history.py` 重放历史。桌面账号按钮由 `desktop/setting/devin_panel.py` 接收。 |
+| `core/provider/grok.py`、`desktop/setting/grok_panel.py` | Provider 持有设备登录与订阅模型资格；请求只能用该账号发现的地址与模型，不能改走 API Key。设置页只读状态，提供登录、重新打开、取消、退出按钮。 |
 | `core/provider/openai/`、`desktop/setting/plan_panel.py` | `PlanSubscription` 管 ChatGPT Plan 登录、取消、切换和注销。`accounts.py`、`oauth.py`、`jwt.py`、`http.py` 管凭据存储、校验、刷新和传输。设置面板消费状态和回执，只保存启用与欢迎提示偏好。 |
 | `desktop/core/provider/openai/` | `engine.py` 装配订阅、会话和执行绑定；`input.py` 编码输入，`responses.py` 将 SSE 转成 `provider/inference.py` 的中立事件。Harness 不导入此适配器。 |
 | `desktop/core/harness/` | `runtime.py` 提供一次执行的观察、取消和终态；自有模型循环只实现一次。`command_call.py` 供模型和受控原生桥复用权限检查、写前检查点和有序回执；`builtin_tools.py` 注册工具，`core/tool/files.py` 声明文件工具，读、写、文件名与内容搜索各自执行；`shell.py` 执行命令。`core/harness/switcher.py` 负责候选换绑：隔离打开事件，校验旧绑定、就绪状态与检查点，失败只关闭候选；`planning.py` 只生成和校验计划、不授执行权，`rating.py` 评分不阻塞交付或代替验收。`compact.py` 生成上下文候选，`store.py` 保留会话磁盘格式。Harness 权限不是操作系统沙箱。 |

@@ -15,7 +15,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 from desktop.core.elicit import plan_of, reply_for
 from desktop.core.devin import items
-from desktop.core.devin.errors import DevinRpcError
+from core.provider.acp.errors import DevinRpcError
 from desktop.core.devin.policy import CANCELLED, option_views, outcome_for
 from core.prompt.interaction import ActionView
 from desktop.core.harness.asking import answer_text

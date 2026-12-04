@@ -40,7 +40,8 @@ from desktop.core.provider.openai.responses import (
     read_events,
 )
 from core.provider.api import aws
-from desktop.core.llm import bedrock, grok
+from desktop.core.llm import bedrock
+from core.provider import grok
 from desktop.core.llm.anthropic import VERSION, anthropic_body, read_anthropic
 from desktop.core.llm.chat import chat_body, read_chat
 from desktop.core.llm.responses_api import responses_body
@@ -312,11 +313,7 @@ class ApiBackend:
 
     def spec(self, model_id: str) -> ApiModelSpec | None:
         if model_id.startswith(grok.PREFIX):
-            return (
-                next((spec for spec in self.grok.specs() if spec.id == model_id), None)
-                if self.grok is not None
-                else None
-            )
+            return self.grok.spec(model_id) if self.grok is not None else None
         return (
             next((spec for spec in self.specs() if spec.id == model_id), None)
             if is_api_model(model_id)
@@ -330,10 +327,9 @@ class ApiBackend:
 
     async def _route_and_protected_key(self, spec: ApiModelSpec) -> tuple[Route, str | None]:
         if spec.id.startswith(grok.PREFIX):
-            subscription = self.spec(spec.id)
-            if self.grok is None or subscription is None:
+            if self.grok is None:
                 raise grok.GrokError("这个 Grok 订阅模型当前不可用，请检查登录和模型权限。")
-            token = await self.grok.access_token()
+            subscription, token = await self.grok.authorize(spec.id)
             return route_of(subscription, token, grok.inference_headers(subscription.native)), token
 
         def build() -> tuple[Route, str | None]:

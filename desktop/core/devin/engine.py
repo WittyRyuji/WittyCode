@@ -28,8 +28,6 @@ import asyncio
 import contextlib
 import json
 import logging
-import subprocess
-import sys
 import tempfile
 import time
 import webbrowser
@@ -43,20 +41,18 @@ from types import SimpleNamespace
 from typing import Any, Protocol
 
 from desktop.core.version import __version__
-from core.provider.jsonrpc import CREATE_NO_WINDOW
 from desktop.core.devin import items
-from desktop.core.devin.account import DevinStatus, account_json, parse_status
+from core.provider.acp.account import DevinAccount, LOGIN_TIMEOUT_SECONDS
+from core.provider.acp.cli import DevinCli, Locate
 from desktop.core.devin.controller import DevinController
-from desktop.core.devin.errors import (
+from core.provider.acp.errors import (
     DevinError,
     DevinNotFoundError,
     DevinProcessError,
     DevinRpcError,
-    DevinSignedOutError,
-    friendly_failure,
 )
-from desktop.core.devin.locate import DevinBinary, locate_devin
-from desktop.core.devin.models import (
+from core.provider.acp.locate import DevinBinary
+from core.provider.acp.models import (
     DevinModel,
     build_models,
     cli_info,
@@ -79,13 +75,7 @@ CLIENT_INFO = {"name": "wittycode", "title": "WittyCode", "version": __version__
 INITIALIZE_SECONDS = 60.0
 REQUEST_SECONDS = 30.0
 NEW_SESSION_SECONDS = 120.0
-STATUS_SECONDS = 60.0
-LOGIN_TIMEOUT_SECONDS = 300.0
 SESSION_LIST_LIMIT = 50
-SIGNED_IN_CACHE_SECONDS = 300.0
-"""A sign-in seen this recently is not asked about again before a session is opened (the check takes about three seconds)."""
-
-Locate = Callable[[str | None], DevinBinary | None]
 ClientFactory = Callable[..., OrderedRpcClient]
 
 
@@ -141,16 +131,6 @@ def cwd_variants(folder: str) -> list[str]:
     return variants
 
 
-class _Login:
-    def __init__(self, process: asyncio.subprocess.Process) -> None:
-        self.process = process
-        self.done: asyncio.Future[int | None] = asyncio.get_running_loop().create_future()
-
-    def finish(self, code: int | None) -> None:
-        if not self.done.done():
-            self.done.set_result(code)
-
-
 class _Route:
     """Ties the handlers of one client to it, so that a dead client's late messages are told apart."""
 
@@ -192,21 +172,24 @@ class DevinEngine:
     ) -> None:
         self.settings = settings
         self._draft_root = profile_root / "devin-drafts"
-        self._locate: Locate = locate if locate is not None else locate_devin
         self._client_factory: ClientFactory = (
             client_factory if client_factory is not None else default_client_factory
         )
         self._open_url = open_url if open_url is not None else webbrowser.open
-        self._clock = clock
-        self.login_timeout = login_timeout
-        self._cli_env = dict(cli_env) if cli_env is not None else None
+        self.cli = DevinCli(lambda: self.settings.devin_path, locate=locate, env=cli_env)
+        self.account_service = DevinAccount(
+            self.cli,
+            invalidate_models=self.invalidate_models,
+            release_idle=self.release_idle,
+            clock=clock,
+            login_timeout=login_timeout,
+        )
         self.controllers: list[DevinController] = []
         self.memory: MemoryLaunch | None = None
         """The shared memory, when there is one: every session opened is given its MCP server."""
         self.hooks = Hooks()
         """The application's hooks (``core/hooks``): consulted before each message of every session."""
         self._listeners: list[Callable[[DevinController, str], None]] = []
-        self._account_listeners: list[Callable[[dict[str, Any]], None]] = []
         self._sessions: dict[str, DevinController] = {}
         self._client: OrderedRpcClient | None = None
         self._retired: list[OrderedRpcClient] = []
@@ -214,17 +197,9 @@ class DevinEngine:
         self._client_lock = asyncio.Lock()
         self._connection_users = 0
         self.can_park = False
-        self._binary: DevinBinary | None = None
-        self._binary_for: str | None = None
-        self._located = False
         self._models: list[DevinModel] | None = None
         self._models_lock = asyncio.Lock()
         self._windows: dict[str, int] = {}
-        self._status: DevinStatus | None = None
-        self._status_at = 0.0
-        self._account_lock = asyncio.Lock()
-        self._login_lock = asyncio.Lock()
-        self._login: _Login | None = None
         self._closing = False
         self._tasks: set[asyncio.Task[Any]] = set()
 
@@ -246,20 +221,8 @@ class DevinEngine:
             except Exception:
                 log.exception("devin listener failed")
 
-    def add_account_listener(self, callback: Callable[[dict[str, Any]], None]) -> None:
-        """``callback(account_json)`` after a sign-in or a sign-out."""
-        self._account_listeners.append(callback)
-
-    def remove_account_listener(self, callback: Callable[[dict[str, Any]], None]) -> None:
-        if callback in self._account_listeners:
-            self._account_listeners.remove(callback)
-
-    def _emit_account(self, account: dict[str, Any]) -> None:
-        for callback in list(self._account_listeners):
-            try:
-                callback(dict(account))
-            except Exception:
-                log.exception("devin account listener failed")
+    def invalidate_models(self) -> None:
+        self._models = None
 
     def _spawn(self, coroutine: Any) -> asyncio.Task[Any]:
         task = asyncio.ensure_future(coroutine)
@@ -268,15 +231,6 @@ class DevinEngine:
         return task
 
     # ------------------------------------------------------------------ the process
-
-    async def binary(self, *, refresh: bool = False) -> DevinBinary | None:
-        """The Devin CLI in use (located once per ``devin_path`` setting; ``refresh`` looks again)."""
-        explicit = (self.settings.devin_path or "").strip() or None
-        if refresh or not self._located or self._binary_for != explicit or self._binary is None:
-            self._binary = await asyncio.to_thread(self._locate, explicit)
-            self._binary_for = explicit
-            self._located = True
-        return self._binary
 
     @property
     def running(self) -> bool:
@@ -288,7 +242,7 @@ class DevinEngine:
 
         ``False``: sessions are open and keep the old process until they are closed (stopping it would end them)."""
         self._models = None
-        self._status = None
+        self.account_service.reset()
         self._windows.clear()
         if self.open_controllers():
             return False
@@ -316,7 +270,7 @@ class DevinEngine:
             if client is not None and client.running:
                 return client
             self._client = None
-            binary = await self.binary()
+            binary = await self.cli.binary()
             if binary is None:
                 raise DevinNotFoundError()
             route = _Route(self)
@@ -421,184 +375,6 @@ class DevinEngine:
 
     # ------------------------------------------------------------------ the command line
 
-    async def _cli(self, *arguments: str, timeout: float = STATUS_SECONDS) -> tuple[int, str]:
-        """Run the CLI to the end: ``(exit code, what it printed)``."""
-        binary = await self.binary()
-        if binary is None:
-            raise DevinNotFoundError()
-        options: dict[str, Any] = (
-            {"creationflags": CREATE_NO_WINDOW} if sys.platform == "win32" else {}
-        )
-        process = await self._start_process(
-            binary.argv(*arguments),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            **options,
-        )
-        try:
-            out, _ = await asyncio.wait_for(process.communicate(), timeout)
-        except asyncio.TimeoutError:
-            await self._reap(process)
-            raise DevinProcessError(
-                f"devin {' '.join(arguments)} did not finish within {timeout:g} s"
-            ) from None
-        except BaseException:
-            # (cancelled, e.g. at shutdown: a process left running keeps its pipes open past the end of the event loop)
-            await self._reap(process)
-            raise
-        return process.returncode or 0, out.decode("utf-8", "replace")
-
-    async def _start_process(self, argv: list[str], **options: Any) -> asyncio.subprocess.Process:
-        if self._closing:
-            raise DevinProcessError("Devin is shutting down", closed=True)
-        # Windows can launch the child before create_subprocess_exec returns. Cancellation must still acquire it.
-        starting = asyncio.create_task(
-            asyncio.create_subprocess_exec(*argv, env=self._cli_env, **options)
-        )
-        try:
-            return await asyncio.shield(starting)
-        except asyncio.CancelledError:
-            with contextlib.suppress(Exception):
-                await self._reap(await starting)
-            raise
-
-    @staticmethod
-    async def _reap(process: asyncio.subprocess.Process) -> None:
-        if process.returncode is None:
-            with contextlib.suppress(ProcessLookupError, OSError):
-                process.kill()
-        transport = process._transport
-        transport.close()  # Disconnect pipes even if a descendant inherited an output handle.
-        await asyncio.wait_for(process.wait(), 5.0)
-
-        # Process.wait() may return as soon as returncode is known, before the pipe callbacks have run.
-        async def disconnected() -> None:
-            while transport._loop is not None:
-                await asyncio.sleep(0.01)
-
-        await asyncio.wait_for(disconnected(), 5.0)
-
-    # ------------------------------------------------------------------ the account
-
-    def cached_account(self) -> dict[str, Any]:
-        """The account as last read (no process started)."""
-        return account_json(self._binary, self._status, signing_in=self._login is not None)
-
-    async def account(self) -> dict[str, Any]:
-        """The account for the page (without ``enabled``)."""
-        binary = await self.binary()
-        if binary is None:
-            return account_json(None)
-        async with self._account_lock:
-            try:
-                code, text = await self._cli("auth", "status")
-                if code != 0:
-                    raise DevinProcessError(
-                        "Devin CLI could not check authentication", exit_code=code
-                    )
-            except DevinError as error:
-                return account_json(
-                    binary,
-                    self._status,
-                    signing_in=self._login is not None,
-                    error=friendly_failure(error),
-                )
-            status = parse_status(text)
-            if status != self._status:
-                self._models = (
-                    None  # A guest model list must not survive a newly authenticated CLI account.
-                )
-            self._status = status
-            self._status_at = self._clock()
-        return account_json(binary, self._status, signing_in=self._login is not None)
-
-    async def ensure_signed_in(self) -> None:
-        """Refuse to open a session without credentials: its prompts would only fail, and ``session/new`` would only warn."""
-        recent = (
-            self._status is not None
-            and self._status.signed_in
-            and self._clock() - self._status_at < SIGNED_IN_CACHE_SECONDS
-        )
-        if not recent:
-            await self.account()
-        if self._status is None or not self._status.signed_in:
-            raise DevinSignedOutError()
-
-    async def login(self) -> dict[str, Any]:
-        """Use the CLI's interactive login picker, not a hidden process with closed stdin.
-
-        On Windows the CLI needs a real console for its browser/manual/enterprise choice. The application never handles
-        tokens or claims a browser opened before the CLI has even selected a login method.
-        """
-        async with self._login_lock:
-            current = self._login
-            if current is None:
-                account = await self.account()
-                if account.get("auth") == "signed-in":
-                    self._emit_account(account)
-                    return account
-                binary = await self.binary()
-                if binary is None:
-                    raise DevinNotFoundError()
-                options: dict[str, Any] = (
-                    {"creationflags": subprocess.CREATE_NEW_CONSOLE}
-                    if sys.platform == "win32"
-                    else {}
-                )
-                # No redirected standard handles: the native picker must receive real console input.
-                process = await self._start_process(
-                    binary.argv("auth", "login"), stdin=None, stdout=None, stderr=None, **options
-                )
-                attempt = _Login(process)
-                self._login = attempt
-                self._emit_account(self.cached_account())
-        if current is not None:
-            await asyncio.shield(current.done)
-            return await self.account()
-        error = ""
-        try:
-            try:
-                code = await asyncio.wait_for(process.wait(), self.login_timeout)
-                if code:
-                    error = "Devin 登录窗口已关闭，但 CLI 尚未完成登录。请重试。"
-            except asyncio.TimeoutError:
-                error = "Devin CLI 登录超时，请重试。"
-        finally:
-            # Keep ownership until termination AND pipe/handle disconnection, including cancellation by shutdown.
-            await self._stop(attempt)
-        if self._closing:
-            return self.cached_account()
-        account = await self.account()
-        if account.get("auth") != "signed-in" and error:
-            account["error"] = error
-        if account.get("auth") == "signed-in":
-            self._models = None
-            await self.release_idle()
-        self._emit_account(account)
-        return account
-
-    async def _stop(self, attempt: _Login) -> None:
-        await self._reap(attempt.process)
-        if self._login is attempt:
-            self._login = None
-        attempt.finish(attempt.process.returncode)
-
-    async def cancel_login(self) -> dict[str, Any]:
-        attempt = self._login
-        if attempt is not None:
-            await self._stop(attempt)
-        account = await self.account()
-        self._emit_account(account)
-        return account
-
-    async def logout(self) -> dict[str, Any]:
-        await self._cli("auth", "logout")
-        self._status = DevinStatus()
-        account = await self.account()
-        self._emit_account(account)
-        return account
-
     # ------------------------------------------------------------------ models
 
     def _scratch(self) -> str:
@@ -617,7 +393,7 @@ class DevinEngine:
         They come from a scratch session (made and deleted again): its ``model`` select lists them, and choosing each one
         in turn shows that model's ``thought_level`` select (about 60 ms each)."""
         async with self._models_lock:
-            await self.ensure_signed_in()
+            await self.account_service.ensure_signed_in()
             if self._models is None or refresh:
                 async with self._metadata_connection() as client:
                     created = await client.request(
@@ -660,7 +436,7 @@ class DevinEngine:
     async def _cli_models(self) -> dict[str, Any]:
         """Context windows and cost tiers from ``devin models list --format json`` (best effort)."""
         try:
-            code, text = await self._cli("models", "list", "--format", "json")
+            code, text = await self.cli.run("models", "list", "--format", "json")
             return cli_info(json.loads(text)) if code == 0 else {}
         except (DevinError, ValueError):
             return {}
@@ -840,6 +616,7 @@ class DevinEngine:
 
     def stop_starting(self) -> None:
         self._closing = True
+        self.cli.closing = True
 
     async def close_all(self, timeout: float = 20.0) -> None:
         """Close every session, then the process."""
@@ -853,9 +630,7 @@ class DevinEngine:
                 )
         self.controllers.clear()
         self._sessions.clear()
-        if self._login is not None:
-            await self._stop(self._login)
-            self._login = None
+        await self.account_service.close()
         if self._tasks:
             for task in list(self._tasks):
                 task.cancel()

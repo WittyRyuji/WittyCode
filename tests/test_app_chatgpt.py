@@ -383,13 +383,13 @@ def test_a_slow_account_refresh_does_not_bring_back_what_the_user_just_did(tmp_p
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             core, _, events, _ = await chatgpt_core(tmp_path, fake)
             gate = asyncio.Event()
-            real = core._devin_account
+            real = core.devin_panel.account
 
-            async def slow():
+            async def slow(params):
                 await gate.wait()
-                return await real()
+                return await real(params)
 
-            core._devin_account = slow
+            core.devin_panel.account = slow
             refresh = asyncio.ensure_future(core._refresh_accounts())
             await asyncio.sleep(0.1)
             await core.call("chatgpt.welcomed", {})

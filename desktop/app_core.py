@@ -75,7 +75,7 @@ from desktop.core.provider.openai.models import split_speed_model
 from core.extension.hooks import Hooks
 from desktop.core.limits import MAX_STEPS_RANGE, RECONNECT_INTERVAL_RANGE, RECONNECT_LIMIT_RANGE
 from desktop.core.llm.backend import is_api_model
-from desktop.core.llm.grok import GrokError, GrokSubscription, PREFIX as GROK_PREFIX
+from core.provider.grok import GrokSubscription, PREFIX as GROK_PREFIX
 from desktop.ui.file_panel import FilePanel, PreviewScope
 from desktop.ui.platform import AppError, Platform
 from core.prompt.handoff import (
@@ -94,6 +94,8 @@ from desktop.ui import sounds
 from desktop.core.harness import skills
 from core.provider.api.entries import ProviderError
 from desktop.setting.provider_panel import ProviderPanel
+from desktop.setting.devin_panel import DevinPanel
+from desktop.setting.grok_panel import GrokPanel
 from desktop.setting.plan_panel import PlanPanel
 from core.provider.openai.subscription import PlanSubscription
 from desktop.import_panel import ImportPanel
@@ -344,6 +346,7 @@ class AppCore:
         offline: bool = False,
         workspace: Workspace,
         plan: PlanSubscription | None,
+        grok: GrokSubscription | None,
         settings_path: Path,
         cache: Cache,
         native_pages: Cache,
@@ -364,7 +367,8 @@ class AppCore:
         self.devin = devin
         self.chatgpt = chatgpt
         self._browse_open = asyncio.Lock()
-        self.grok: GrokSubscription | None = getattr(getattr(chatgpt, "api", None), "grok", None)
+        self.grok = grok
+        self.grok_panel = GrokPanel(grok)
         self.connections = connections
         self.connectors = connectors
         self.skill_marketplace = skill_marketplace
@@ -469,11 +473,18 @@ class AppCore:
             prune=self._prune_chatgpt_speeds,
             reload_projects=reload_projects,
         )
+        self.devin_panel = DevinPanel(
+            devin.account_service if devin is not None else None,
+            settings,
+            emit=lambda view: self.emit("accounts", {"devin": view}),
+            save=self._save,
+            catalog=self._schedule_models,
+            reload_projects=reload_projects,
+        )
         if factory is not None:
             factory.add_listener(self._on_event)
         if devin is not None:
             devin.add_listener(self._on_event)
-            devin.add_account_listener(self._on_devin_account)
         if chatgpt is not None:
             chatgpt.add_listener(self._on_event)
         if self.grok is not None:
@@ -518,6 +529,8 @@ class AppCore:
             "import": self.import_panel,
             "providers": self.provider_panel,
             "chatgpt": self.plan_panel,
+            "devin": self.devin_panel,
+            "grok": self.grok_panel,
         }
         panel = panels.get(method.partition(".")[0])
         handler = (
@@ -818,7 +831,7 @@ class AppCore:
                 if self.devin is None or not self.settings.devin_enabled:
                     return []
                 if account is None:
-                    account = await self.devin.account()
+                    account = await self.devin_panel.account({})
                 if account.get("auth") == "signed-in":
                     # app.init also runs on page reload, when the engine may have an old in-memory catalog.
                     return list(await self.devin.list_models(refresh=startup))
@@ -893,24 +906,6 @@ class AppCore:
             self._load_models(startup=startup, refresh_profiles=refresh_profiles), quiet=True
         )
 
-    def _on_devin_account(self, account: Mapping[str, Any]) -> None:
-        """The engine noticed a change of the account (a sign-in finished, a sign-out)."""
-        if self._shutting_down:
-            return
-        self.emit("accounts", {"devin": {**account, "enabled": self.settings.devin_enabled}})
-
-    async def _devin_account(self) -> dict[str, Any]:
-        if self.devin is None:
-            data: dict[str, Any] = {"cli": "missing", "auth": "signed-out"}
-        else:
-            try:
-                data = dict(await self.devin.account())
-            except Exception as error:
-                log.warning("devin account failed: %s", error)
-                data = {"cli": "found", "auth": "signed-out"}
-        data["enabled"] = self.settings.devin_enabled
-        return data
-
     def _prune_chatgpt_speeds(self) -> None:
         if self.catalog.prune_speed_choices():
             self.emit("models", {"models": self.catalog.models, "defaults": self.defaults()})
@@ -920,7 +915,7 @@ class AppCore:
 
     async def _refresh_accounts(self) -> dict[str, Any]:
         """Publish the accounts once the page is up and return the Devin status for model discovery."""
-        devin = await self._devin_account()
+        devin = await self.devin_panel.account({})
         # Read when it is sent, not while the slow one was awaited: the user may have dismissed the one-time note or
         # signed in meanwhile, and a late event with the old values would bring it all back.
         self.emit("accounts", {"devin": devin, "chatgpt": self.plan_panel.snapshot()})
@@ -2789,7 +2784,9 @@ class AppCore:
         controller = conv.controller
         own = conv.engine == OWN_ENGINE
         model = controller.model
-        account = source(controller, model) if own else self.devin.cached_account().get("email")
+        account = (
+            source(controller, model) if own else self.devin.account_service.snapshot().get("email")
+        )
 
         def allowed() -> bool:
             return (
@@ -2799,7 +2796,11 @@ class AppCore:
                 and conv.controller is controller
                 and controller.state is SessionState.READY
                 and controller.model == model
-                and (source(controller, model) if own else self.devin.cached_account().get("email"))
+                and (
+                    source(controller, model)
+                    if own
+                    else self.devin.account_service.snapshot().get("email")
+                )
                 == account
             )
 
@@ -5024,7 +5025,7 @@ class AppCore:
             self.say(
                 "Devin 的路径已改：已打开的 Devin 会话还在用原来的程序，把它们关掉之后新路径才会生效。"
             )
-        self.emit("accounts", {"devin": await self._devin_account()})
+        self.emit("accounts", {"devin": await self.devin_panel.account({})})
         self._schedule_models()
 
     async def _m_models_setVisible(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -5052,30 +5053,6 @@ class AppCore:
         return view
 
     # ------------------------------------------------------------------ accounts and providers
-
-    async def _m_devin_account(self, params: dict[str, Any]) -> dict[str, Any]:
-        return await self._devin_account()
-
-    async def _devin_call(self, name: str) -> dict[str, Any]:
-        if self.devin is None:
-            raise AppError("没有找到 Devin 命令行：先安装 Devin 桌面版或 Devin CLI。")
-        try:
-            await getattr(self.devin, name)()
-        except Exception as error:
-            raise AppError(devin_error_text(error)) from error
-        account = await self._devin_account()
-        self.emit("accounts", {"devin": account})
-        self._schedule_models()
-        return account
-
-    async def _m_devin_login(self, params: dict[str, Any]) -> dict[str, Any]:
-        return await self._devin_call("login")
-
-    async def _m_devin_cancelLogin(self, params: dict[str, Any]) -> dict[str, Any]:
-        return await self._devin_call("cancel_login")
-
-    async def _m_devin_logout(self, params: dict[str, Any]) -> dict[str, Any]:
-        return await self._devin_call("logout")
 
     def _connection_project(self, params: dict[str, Any]) -> str:
         project = params.get("projectId", "")
@@ -5269,47 +5246,6 @@ class AppCore:
             self._spawn(self._reload_project(folder), quiet=True)
         return await self._m_factory_account({})
 
-    async def _m_devin_setEnabled(self, params: dict[str, Any]) -> dict[str, Any]:
-        self.settings.devin_enabled = bool(params["on"])
-        self._save()
-        account = await self._devin_account()
-        self.emit("accounts", {"devin": account})
-        self._schedule_models()
-        for folder in self.workspace.projects:
-            self._spawn(self._reload_project(folder), quiet=True)
-        return account
-
-    def _grok_subscription(self) -> GrokSubscription:
-        if self.grok is None:
-            raise AppError("Grok 订阅登录在这个版本里不可用。")
-        return self.grok
-
-    async def _m_grok_account(self, params: dict[str, Any]) -> dict[str, Any] | None:
-        return self.grok.account() if self.grok is not None else None
-
-    async def _m_grok_login(self, params: dict[str, Any]) -> dict[str, Any]:
-        account = self._grok_subscription()
-        account.login()
-        return account.account()
-
-    async def _m_grok_reopen(self, params: dict[str, Any]) -> dict[str, Any]:
-        account = self._grok_subscription()
-        account.reopen()
-        return account.account()
-
-    async def _m_grok_cancelLogin(self, params: dict[str, Any]) -> dict[str, Any]:
-        account = self._grok_subscription()
-        await account.cancel_login()
-        return account.account()
-
-    async def _m_grok_logout(self, params: dict[str, Any]) -> dict[str, Any]:
-        account = self._grok_subscription()
-        try:
-            await account.logout()
-        except GrokError as error:
-            raise AppError(error.message) from None
-        return account.account()
-
     # ------------------------------------------------------------------ the window and the system
 
     async def _m_shell_openExternal(self, params: dict[str, Any]) -> None:
@@ -5325,6 +5261,7 @@ class AppCore:
     async def shutdown(self) -> None:
         """Close every session (consumers are cancelled first) and stop talking to the page."""
         self._shutting_down = True
+        self.devin_panel.close()
         self.plan_panel.close()
         self.sidebar.close()
         self.memory_panel.close()
@@ -5389,7 +5326,7 @@ def devin_error_text(error: BaseException) -> str:
     """Like ``error_text``, for what the Devin engine raised (the JSON-RPC client's errors, worded with Devin's name)."""
     if isinstance(error, (AppError, SessionLimitError)) and error.args:
         return str(error.args[0])
-    from desktop.core.devin.errors import friendly_failure as devin_failure
+    from core.provider.acp.errors import friendly_failure as devin_failure
 
     return devin_failure(error)
 

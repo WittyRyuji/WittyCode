@@ -26,8 +26,8 @@ LIMIT = 1000
 PENDING_SPLIT = {
     # Implementation files over the limit, with their current length as a ceiling: each is split by
     # responsibility (G3) and leaves this list; none may grow meanwhile.
-    "desktop/app_core.py": 5412,
-    "desktop/core/fusion/runtime.py": 3029,
+    "desktop/app_core.py": 5349,
+    "desktop/core/fusion/runtime.py": 3028,
     "desktop/core/session/conversation.py": 1144,
     "desktop/core/fusion/registry.py": 1181,
     "desktop/core/devin/controller.py": 1170,
@@ -42,7 +42,7 @@ CORE_FORBIDDEN = re.compile(
 )
 NEW_CORE_FORBIDDEN = re.compile(r"(desktop|PySide6|PyQt6|qasync|pytest|tests)(\.|$)")
 HARNESS_FORBIDDEN = re.compile(
-    r"(?:desktop\.)?core\.(provider\.(openai|api|acp|factory)|llm|devin|factory|chatgpt)(\.|$)"
+    r"(?:desktop\.)?core\.(provider\.(openai|api|acp|factory|grok)|llm|devin|factory|chatgpt)(\.|$)"
 )
 
 
@@ -71,6 +71,11 @@ def _imports(path: str, source: str | None = None) -> list[tuple[int, str]]:
     [
         ("core/prompt/input.py", "from desktop import ui as host", NEW_CORE_FORBIDDEN),
         ("core/harness/runtime.py", "from ..provider import acp", HARNESS_FORBIDDEN),
+        (
+            "core/harness/runtime.py",
+            "from core.provider.grok import GrokSubscription",
+            HARNESS_FORBIDDEN,
+        ),
         ("desktop/core/harness/builtin_tools.py", "from .. import factory", HARNESS_FORBIDDEN),
         (
             "core/tool/registry.py",

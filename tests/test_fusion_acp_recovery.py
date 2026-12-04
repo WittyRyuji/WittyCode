@@ -86,8 +86,8 @@ def test_missing_empty_session_is_recreated_without_replaying_any_prior_request(
                     )
                 )
                 main._save_now(required=True)
-            harness.engine._cli_env.pop("FAKE_FUSION_NO_GUARD")
-            harness.engine._cli_env["FAKE_FUSION_MISSING_SESSION"] = "1"
+            harness.engine.cli.env.pop("FAKE_FUSION_NO_GUARD")
+            harness.engine.cli.env["FAKE_FUSION_MISSING_SESSION"] = "1"
             monkeypatch.setattr("desktop.core.fusion.acp.GUARD_SECONDS", 15.0)
             assert main.send_prompt("Try the previously unstarted task")
             await finish_turn(main)
@@ -124,7 +124,7 @@ def test_missing_native_context_is_never_recreated_when_a_request_might_have_run
             else:
                 main.saved.origin["fusionAcp"] = {"session": "missing-native-context", "upto": 0}
             before = dict(main.saved.origin["fusionAcp"])
-            harness.engine._cli_env["FAKE_FUSION_MISSING_SESSION"] = "1"
+            harness.engine.cli.env["FAKE_FUSION_MISSING_SESSION"] = "1"
             assert main.send_prompt("Do not silently replay")
             await finish_turn(main)
             assert any(

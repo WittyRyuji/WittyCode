@@ -14,17 +14,17 @@ import asyncio
 from pathlib import Path
 
 from desktop.core.catalog import build_catalog
-from desktop.core.devin.account import DevinStatus, account_json, parse_status
+from core.provider.acp.account import DevinStatus, account_json, parse_status
 from desktop.core.devin.engine import DevinEngine, cwd_variants, saved_session
-from desktop.core.devin.errors import (
+from core.provider.acp.errors import (
     DevinNotFoundError,
     DevinProcessError,
     DevinRpcError,
     DevinSignedOutError,
     friendly_failure,
 )
-from desktop.core.devin.locate import DevinBinary, devin_candidates, locate_devin, probe_version
-from desktop.core.devin.models import (
+from core.provider.acp.locate import DevinBinary, devin_candidates, locate_devin, probe_version
+from core.provider.acp.models import (
     FamilyInfo,
     build_models,
     cli_info,
@@ -310,7 +310,7 @@ def test_failures_are_put_into_words_with_devins_name():
 def test_the_account_is_read_from_the_cli(tmp_path):
     async def scenario():
         harness = make_engine(tmp_path)
-        account = await harness.engine.account()
+        account = await harness.engine.account_service.account()
         assert account == {
             "cli": "found",
             "cliPath": str(FAKE),
@@ -319,9 +319,9 @@ def test_the_account_is_read_from_the_cli(tmp_path):
             "email": "me@example.com",
             "plan": "Devin Pro",
         }
-        assert harness.engine.cached_account() == account
+        assert harness.engine.account_service.snapshot() == account
         signed_out = make_engine(tmp_path / "other", account="signed-out")
-        assert (await signed_out.engine.account())["auth"] == "signed-out"
+        assert (await signed_out.engine.account_service.account())["auth"] == "signed-out"
 
     run(scenario())
 
@@ -329,7 +329,7 @@ def test_the_account_is_read_from_the_cli(tmp_path):
 def test_without_a_cli_the_account_is_missing_and_nothing_opens(tmp_path):
     async def scenario():
         engine = DevinEngine(AppSettings(), profile_root=tmp_path, locate=lambda explicit: None)
-        assert await engine.account() == {"cli": "missing", "auth": "signed-out"}
+        assert await engine.account_service.account() == {"cli": "missing", "auth": "signed-out"}
         controller = await engine.open_new(tmp_path)
         assert controller.state is SessionState.CLOSED and "找不到 Devin" in controller.last_error
         assert engine.controllers == [] and await engine.list_sessions(tmp_path) == []
@@ -340,11 +340,11 @@ def test_without_a_cli_the_account_is_missing_and_nothing_opens(tmp_path):
 def test_signing_in_runs_the_cli_and_reports_the_account(tmp_path):
     async def scenario():
         harness = make_engine(tmp_path, account="signed-out", FAKE_DEVIN_LOGIN_DELAY=0.1)
-        assert (await harness.engine.account())["auth"] == "signed-out"
-        account = await harness.engine.login()
+        assert (await harness.engine.account_service.account())["auth"] == "signed-out"
+        account = await harness.engine.account_service.login()
         assert account["auth"] == "signed-in" and account["email"] == "me@example.com"
         assert [a["auth"] for a in harness.accounts] == ["signing-in", "signed-in"]
-        account = await harness.engine.logout()
+        account = await harness.engine.account_service.logout()
         assert account["auth"] == "signed-out" and harness.accounts[-1]["auth"] == "signed-out"
 
     run(scenario())
@@ -353,15 +353,17 @@ def test_signing_in_runs_the_cli_and_reports_the_account(tmp_path):
 def test_a_sign_in_can_be_cancelled_and_times_out(tmp_path):
     async def scenario():
         harness = make_engine(tmp_path, account="signed-out", FAKE_DEVIN_LOGIN_DELAY="never")
-        waiting = asyncio.ensure_future(harness.engine.login())
-        await until(lambda: harness.engine.cached_account()["auth"] == "signing-in")
-        account = await harness.engine.cancel_login()
+        waiting = asyncio.ensure_future(harness.engine.account_service.login())
+        await until(lambda: harness.engine.account_service.snapshot()["auth"] == "signing-in")
+        account = await harness.engine.account_service.cancel_login()
         assert account["auth"] == "signed-out"
         assert (await asyncio.wait_for(waiting, 10))["auth"] == "signed-out"
         timed = make_engine(
             tmp_path / "t", account="signed-out", FAKE_DEVIN_LOGIN_DELAY="never", login_timeout=0.3
         )
-        assert (await timed.engine.login())["auth"] == "signed-out" and timed.engine._login is None
+        assert (await timed.engine.account_service.login())[
+            "auth"
+        ] == "signed-out" and timed.engine.account_service._login is None
 
     run(scenario())
 

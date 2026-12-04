@@ -30,7 +30,7 @@ from typing import Any
 
 from core.provider.openai.errors import ChatGPTError
 from desktop.core.devin.items import call_status, native_name
-from desktop.core.devin.models import current_value
+from core.provider.acp.models import current_value
 from desktop.core.devin.policy import CANCELLED
 from core.provider.process_errors import EngineRpcError
 from desktop.core.fusion.acp_server import (
@@ -600,8 +600,8 @@ class AcpRun:
             raise ChatGPTError("Devin ACP 当前不可用；未选择替代模型。", code="fusion_acp")
         if self.client is not None and self.client.running:
             return
-        await engine.ensure_signed_in()
-        binary = await engine.binary()
+        await engine.account_service.ensure_signed_in()
+        binary = await engine.cli.binary()
         if binary is None:
             raise ChatGPTError("找不到 Devin CLI；未选择替代模型。", code="fusion_acp")
         root = self.host.manager.root.resolve() / "fusion-acp" / self.host.session_id
@@ -618,7 +618,7 @@ class AcpRun:
             self.credential = secrets.token_urlsafe(32)
             self.server = await asyncio.start_server(self._http, "127.0.0.1", 0, limit=16_384)
         port = self.server.sockets[0].getsockname()[1]
-        env = dict(getattr(engine, "_cli_env", None) or os.environ)
+        env = dict(engine.cli.env or os.environ)
         env.update(
             {
                 ADDRESS: f"http://127.0.0.1:{port}/",
@@ -632,7 +632,7 @@ class AcpRun:
         self.guard_seen.clear()
         self.bridge_seen.clear()
         options = {"acp_args": self.acp_args} if self.acp_args else {}
-        self.account = engine.cached_account().get("email")
+        self.account = engine.account_service.snapshot().get("email")
         if getattr(engine, "_closing", False):
             raise ChatGPTError("应用正在退出，未启动 ACP。", code="fusion_acp")
         client = self.client = engine._client_factory(

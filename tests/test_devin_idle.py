@@ -14,7 +14,7 @@ import asyncio
 
 import pytest
 
-from desktop.core.devin.errors import DevinRpcError
+from core.provider.acp.errors import DevinRpcError
 from core.session.state import SessionState
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn as finish_own_turn
@@ -66,7 +66,7 @@ def test_metadata_cleanup_preserves_opening_and_open_sessions_and_last_close_rel
     async def go():
         harness = make_engine(tmp_path)
         waiting, release = asyncio.Event(), asyncio.Event()
-        ensure = harness.engine.ensure_signed_in
+        ensure = harness.engine.account_service.ensure_signed_in
 
         async def held_signin():
             if (
@@ -76,7 +76,7 @@ def test_metadata_cleanup_preserves_opening_and_open_sessions_and_last_close_rel
                 await release.wait()
             await ensure()
 
-        monkeypatch.setattr(harness.engine, "ensure_signed_in", held_signin)
+        monkeypatch.setattr(harness.engine.account_service, "ensure_signed_in", held_signin)
         opening = asyncio.create_task(harness.engine.open_new(tmp_path))
         await waiting.wait()
         assert await harness.engine.list_models()

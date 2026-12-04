@@ -33,9 +33,9 @@ from typing import TYPE_CHECKING, Any
 
 from desktop.core.side_helpers import cheapness, finish, lowest_effort, reason, settle
 from desktop.core.devin.controller import CONFIG_SECONDS, NEW_SESSION_SECONDS
-from desktop.core.devin.errors import DevinError, DevinRpcError
+from core.provider.acp.errors import DevinError, DevinRpcError
 from desktop.core.devin.items import prompt_blocks
-from desktop.core.devin.models import current_value, model_entries, thought_levels
+from core.provider.acp.models import current_value, model_entries, thought_levels
 from desktop.core.devin.policy import mode_of, outcome_for
 
 if TYPE_CHECKING:
@@ -95,7 +95,7 @@ class _Question:
 
     async def run(self, prompt: str) -> str | None:
         engine, client = self.engine, self._client
-        await engine.ensure_signed_in()
+        await engine.account_service.ensure_signed_in()
         self.creating = asyncio.ensure_future(
             client.request(
                 "session/new",
@@ -218,7 +218,7 @@ async def ask(
         or not prompt.strip()
     ):
         return None
-    if engine.cached_account().get("auth") == "signed-out":
+    if engine.account_service.snapshot().get("auth") == "signed-out":
         return None
     async with engine.keep_connection():
         question = _Question(engine, client)

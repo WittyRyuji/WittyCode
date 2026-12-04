@@ -59,10 +59,10 @@ NOT verified: ``devin auth login`` (the machine was signed in; running it would 
 that other Devin programs hold open (``isLocked``), sub-agents' own updates, and any model that is not free.
 """
 
-from desktop.core.devin.account import DevinStatus, account_json, parse_status
+from core.provider.acp.account import DevinStatus, account_json, parse_status
 from desktop.core.devin.controller import DevinController
 from desktop.core.devin.engine import DevinEngine, DevinSavedSession, default_client_factory
-from desktop.core.devin.errors import (
+from core.provider.acp.errors import (
     DevinError,
     DevinNotFoundError,
     DevinProcessError,
@@ -71,8 +71,8 @@ from desktop.core.devin.errors import (
     DevinTimeoutError,
     friendly_failure,
 )
-from desktop.core.devin.locate import DevinBinary, locate_devin
-from desktop.core.devin.models import DevinModel
+from core.provider.acp.locate import DevinBinary, locate_devin
+from core.provider.acp.models import DevinModel
 from desktop.core.devin.policy import MODE_OF_LEVEL, mode_of
 from core.provider.ordered_rpc import OrderedRpcClient
 

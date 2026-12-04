@@ -48,9 +48,9 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from core.prompt.attachment import DEFAULT_PROMPT, IMAGE, PDF, Attachment
 from desktop.core.context import ContextState
 from desktop.core.devin import items
-from desktop.core.devin.errors import DevinError, DevinProcessError, DevinRpcError, friendly_failure
+from core.provider.acp.errors import DevinError, DevinProcessError, DevinRpcError, friendly_failure
 from desktop.core.devin.history import Replay
-from desktop.core.devin.models import current_value, thought_levels
+from core.provider.acp.models import current_value, thought_levels
 from desktop.core.devin.policy import DEFAULT_LEVEL, level_of, mode_of, normalize_level
 from core.prompt.context_envelope import wrap as wrap_context
 from core.prompt.handoff import Handoff
@@ -274,7 +274,7 @@ class DevinController(DevinEvents, DevinInteraction):
                 try:
                     if not self.manager.can_park:
                         raise DevinError("当前 Devin 不支持恢复原生会话。")
-                    await self.manager.ensure_signed_in()
+                    await self.manager.account_service.ensure_signed_in()
                     loaded = await self._load(client, show=False, strict=True)
                     assert loaded is not None
                     options = loaded.get("configOptions")
@@ -413,7 +413,7 @@ class DevinController(DevinEvents, DevinInteraction):
         session_id = ""
         try:
             client = await self.manager.connection()
-            await self.manager.ensure_signed_in()
+            await self.manager.account_service.ensure_signed_in()
             result = await client.request(
                 "session/new",
                 {"cwd": str(self.project), "mcpServers": self.manager.memory_servers(self)},
@@ -449,7 +449,7 @@ class DevinController(DevinEvents, DevinInteraction):
     async def _resume_saved(self) -> None:
         try:
             client = await self.manager.connection()
-            await self.manager.ensure_signed_in()
+            await self.manager.account_service.ensure_signed_in()
         except asyncio.CancelledError:
             raise
         except Exception as error:
@@ -687,7 +687,7 @@ class DevinController(DevinEvents, DevinInteraction):
             await asyncio.gather(*list(self._background), return_exceptions=True)
         try:
             client = await self.manager.connection()
-            await self.manager.ensure_signed_in()
+            await self.manager.account_service.ensure_signed_in()
         except asyncio.CancelledError:
             raise
         except Exception as error:

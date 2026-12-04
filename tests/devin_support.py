@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from desktop.core.devin.engine import DevinEngine
-from desktop.core.devin.locate import DevinBinary
+from core.provider.acp.locate import DevinBinary
 from core.provider.ordered_rpc import OrderedRpcClient
 from desktop.setting.profile import AppSettings, default_settings_path
 
@@ -118,7 +118,7 @@ def make_engine(
         cli_env=environment,
         open_url=harness.opened.append,
     )
-    harness.engine.add_account_listener(harness.accounts.append)
+    harness.engine.account_service.subscribe(harness.accounts.append)
     _ENGINES.append(harness.engine)
     return harness
 

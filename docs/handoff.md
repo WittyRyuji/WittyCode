@@ -17,7 +17,8 @@ Fusion 固定路由的分支交接见 [handoff-fusion-dev.md](handoff-fusion-dev
   - 原生历史：Devin、Factory 打开旧记录只读本地页，即使渲染器没有声明分页也不再连后端。跨引擎前缀在只读浏览和接着发送后各出现一次。专家检查器的游标、选中状态和过期读保护归 `desktop/ui/expert_history.py`，无执行入口；看专家不再走 `fusion._open`。非整机 5178 过、14 跳；无 Qt Electron 36 模块 183 过，实看了恢复失败后保留历史和草稿的窗口。
   - 自有循环的 `session.openSaved` 也只读本地页；侧栏不再解包交接正文，移除了旧的缓存预览、全量恢复及其装配状态。分页元数据保存模型用量，读历史和恢复执行共用旧缓存写入计数的校正。最新归档的模式优先于过期侧栏或预览；保留最后一次测得的速度。非整机 5178 过、14 跳；无 Qt Electron 36 模块 183 过，无新增真实调用。
   - 实时与离线共用单一分页协议，`app.init` 不再协商 `turnWindow`。独立的 `TurnProjection` 持有实时窗口、序列化结果，发布增量只用已送达的版本作基准。前端与宿主已重建；前端单测 183 过，非整机 5178 过、14 跳，无 Qt Electron 36 模块 183 过。已看实窗离线历史截图；本轮无真实模型调用。
-  - 下一步仍是第一阶段：按 F1 归属继续拆原生后端和超长实现。`desktop/app_core.py` 仍有 5412 行，`tests/test_code_conventions.py` 还列有 9 个超长实现。不要把切片的回归通过算作整体架构验收，也不安排安装包/G9。
+  - F1.06：Devin 的命令定位、登录进程、账号状态与模型规格由 `core/provider/acp/` 持有；过期程序回报和失败探测不能授权新会话。Grok 设备登录和订阅模型绑定在 `core/provider/grok.py`，等候期间切换账号不能借用新令牌。两套桌面账号操作不再由 AppCore 实现。非整机 5181 过、14 跳；无 Qt Electron 36 模块 183 过，实看合成设备码和历史上翻窗口；无新增真实调用。
+  - 下一步仍是第一阶段：继续拆 Devin 控制器、Fusion、Extension 与桌面输入/设置的剩余职责。`desktop/app_core.py` 仍有 5349 行，`tests/test_code_conventions.py` 还列有 9 个超长实现。不要把切片的回归通过算作整体架构验收，也不安排安装包/G9。
 
 - 2026-12-04（`newgate@ab075d3`，**S5 完成；S6 进行中：G5 删除旧委派做了一半，整体目录迁移与 G3 拆分未开始，真实模型验证进行中**）：
   - **已完成**：Fusion Main 只走 V1.2 六个工单操作（`desktop/core/fusion/work_policy.py`：计划由第一个能直接请求的席位模型草拟 L1→L2；Main 为 code/full 时专家才可写本任务计划路径；专家以任务目标为名进团队栏；正式结果带专家答复、已成功的写入和被拒的动作）；Main 等 `turn_ended` 通知再继续（本地循环 `AgentLoop.await_work`、原生 Main 走 `continue_turn`）；Main 指令 `work_order_tools.MAIN_GUIDE`。中英词表 `desktop/localization/zh-CN.md`、`en-US.md`（Python `messages.py` 与页面 `frontend/src/lib/locale.ts` 共用）。ruff（行宽 100）进 `check_ci.py --part python` 与 `.githooks/pre-push`（需每个克隆 `git config core.hooksPath .githooks`），全仓已格式化；全部 Python 文件有文件头；`tests/test_code_conventions.py` 查文件头、单文件 1000 行（`PENDING_SPLIT` 设上限）、导入方向。G5 第一步：Fusion 会话不再接旧委派工具，Main 按自身权限改文件；约 220 个旧委派测试函数已退役。

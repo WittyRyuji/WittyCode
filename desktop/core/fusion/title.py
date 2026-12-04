@@ -73,7 +73,7 @@ def source(controller: HarnessSession, model: str) -> Any:
         return factory, factory.settings.factory_path, snapshot
     if model.startswith("devin:"):
         devin = manager.devin
-        account = devin.cached_account() if devin is not None else {}
+        account = devin.account_service.snapshot() if devin is not None else {}
         return (devin, account.get("email")) if account.get("auth") == "signed-in" else None
     if model.startswith("api:"):
         return manager.api.spec(model) if manager.api is not None else None

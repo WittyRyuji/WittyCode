@@ -21,8 +21,8 @@ import pytest
 from desktop.app_core import AppError
 from desktop.core.cache import Cache
 from desktop.core.devin.controller import DevinController
-from desktop.core.devin.errors import DevinError
-from desktop.core.devin.models import DevinModel
+from core.provider.acp.errors import DevinError
+from core.provider.acp.models import DevinModel
 from core.session.state import SessionState
 from tests.app_support import make_core, ready_core, without_numbered_reply
 from tests.devin_support import make_engine
@@ -127,9 +127,9 @@ def test_startup_refreshes_devin_even_with_a_warm_model_cache(tmp_path):
         harness = make_engine(tmp_path)
         engine = harness.engine
         await (
-            engine.account()
+            engine.account_service.account()
         )  # warm credentials too, so the account check does not invalidate the old list
-        account = engine.account = AsyncMock(wraps=engine.account)
+        account = engine.account_service.account = AsyncMock(wraps=engine.account_service.account)
         engine._models = [DevinModel("swe-2-high", "SWE-2")]
         cache = Cache(tmp_path / "catalog-cache")
         cache.save_index(
