@@ -28,7 +28,7 @@ HARNESS = Path("desktop") / "core" / "harness"
 GIT_METADATA = Path("core/tool/git_metadata.py")
 PERM, SHELL = HARNESS / "permissions.py", HARNESS / "shell.py"
 TESTS = ["tests/test_harness_g1_g2_git.py", "tests/test_harness_rereview_git.py"]
-WATCHED = [GIT_METADATA, PERM, SHELL, HARNESS / "fs_tools.py", Path(TESTS[0]), Path(TESTS[1])]
+WATCHED = [GIT_METADATA, PERM, SHELL, Path("core/tool/file_inventory.py"), Path(TESTS[0]), Path(TESTS[1])]
 
 REMOTE_CHECKS = [
     ("    if is_remote_path(told):\n        raise GitMetadataUnknown(_GIT_REMOTE)\n", "", 1),

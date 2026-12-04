@@ -26,7 +26,7 @@ from pathlib import Path
 import pytest
 
 from desktop.core.harness.builtin_tools import builtin_registry
-from desktop.core.harness import fs_tools
+from core.tool import file_search
 from core.tool.registry import ToolContext, ToolRegistry, ToolResult
 
 PATHOLOGICAL = "^(a+)+$"
@@ -96,7 +96,7 @@ def test_a_search_that_runs_too_long_is_stopped_with_a_clear_error(
     project, ctx, registry, monkeypatch
 ):
     (project / "line.txt").write_text(ENDLESS_LINE + "\n", encoding="utf-8")
-    monkeypatch.setattr(fs_tools, "GREP_TIMEOUT_SECONDS", 1.5)
+    monkeypatch.setattr(file_search, "GREP_TIMEOUT_SECONDS", 1.5)
     result, elapsed, worst = asyncio.run(
         with_heartbeat(registry.run("grep", {"pattern": PATHOLOGICAL, "path": "line.txt"}, ctx))
     )
@@ -108,7 +108,7 @@ def test_a_search_that_runs_too_long_is_stopped_with_a_clear_error(
 
 def test_a_long_search_stops_when_the_user_stops_the_turn(project, ctx, registry, monkeypatch):
     (project / "line.txt").write_text(ENDLESS_LINE + "\n", encoding="utf-8")
-    monkeypatch.setattr(fs_tools, "GREP_TIMEOUT_SECONDS", 60.0)
+    monkeypatch.setattr(file_search, "GREP_TIMEOUT_SECONDS", 60.0)
     threading.Timer(0.5, ctx.abort.set).start()
     started = time.monotonic()
     result = search(registry, ctx, pattern=PATHOLOGICAL, path="line.txt")
@@ -120,7 +120,7 @@ def test_a_long_search_stops_when_the_user_stops_the_turn(project, ctx, registry
 @pytest.mark.skipif(sys.platform != "win32", reason="checks that no runaway process is left behind")
 def test_no_search_process_is_left_behind(project, ctx, registry, monkeypatch):
     (project / "line.txt").write_text(ENDLESS_LINE + "\n", encoding="utf-8")
-    monkeypatch.setattr(fs_tools, "GREP_TIMEOUT_SECONDS", 1.0)
+    monkeypatch.setattr(file_search, "GREP_TIMEOUT_SECONDS", 1.0)
     started: list[subprocess.Popen] = []
     real = subprocess.Popen
 
@@ -198,14 +198,14 @@ def test_a_literal_pattern_is_searched_in_process_and_a_regular_expression_apart
     ],
 )
 def test_text_without_meta_characters_is_plain(pattern):
-    assert fs_tools._plain_text(pattern)
+    assert file_search._plain_text(pattern)
 
 
 @pytest.mark.parametrize(
     "pattern", ["a+", "a*", "a?", "a|b", "(a)", "[a]", "a{2}", "^a", "a$", "a.b", "\\d", "a}"]
 )
 def test_any_meta_character_makes_a_regular_expression(pattern):
-    assert not fs_tools._plain_text(pattern)
+    assert not file_search._plain_text(pattern)
 
 
 def test_a_turn_already_stopped_starts_no_search_process(project, ctx, registry, monkeypatch):
@@ -243,6 +243,6 @@ def test_a_search_apart_also_skips_protected_folders(project, registry):
 
 
 def test_a_search_that_cannot_be_started_is_a_clear_error(project, ctx, registry, monkeypatch):
-    monkeypatch.setattr(fs_tools, "_worker_python", lambda: str(project / "no-such-python.exe"))
+    monkeypatch.setattr(file_search, "_worker_python", lambda: str(project / "no-such-python.exe"))
     result = search(registry, ctx, pattern="TOD[O]")
     assert result.is_error and "search" in result.output.lower()

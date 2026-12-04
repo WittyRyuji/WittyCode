@@ -26,8 +26,8 @@ from pathlib import Path
 import pytest
 
 from desktop.core.harness.builtin_tools import builtin_registry
-from desktop.core.harness import fs_tools
-from core.tool.registry import ToolContext, ToolRegistry, ToolResult
+from core.tool import file_read, file_write, files
+from core.tool.registry import ToolContext, ToolError, ToolRegistry, ToolResult
 
 
 @pytest.fixture
@@ -59,10 +59,10 @@ def park_in_plan(
     monkeypatch, planned: threading.Event, release: threading.Event, only: str | None = None
 ) -> list[str]:
     """Hold the worker thread inside the real ``_plan_edit``, after the plan is made and before anything is written."""
-    real = fs_tools._plan_edit
+    real = file_write._plan_edit
     entered: list[str] = []
 
-    def gated(context: ToolContext, args: dict) -> fs_tools._EditPlan:
+    def gated(context: ToolContext, args: dict) -> file_write._EditPlan:
         entered.append(args["old_str"])
         plan = real(context, args)
         if only is None or args["old_str"] == only:
@@ -70,7 +70,7 @@ def park_in_plan(
             release.wait(10)
         return plan
 
-    monkeypatch.setattr(fs_tools, "_plan_edit", gated)
+    monkeypatch.setattr(file_write, "_plan_edit", gated)
     return entered
 
 
@@ -109,15 +109,15 @@ def test_a_create_stopped_after_it_read_the_old_content_does_not_overwrite(
 ):
     target = project / "f.txt"
     target.write_bytes(b"before\n")
-    fs_tools.read_file({"file_path": "f.txt"}, ctx)
-    real = fs_tools._decode
+    file_read.read_file({"file_path": "f.txt"}, ctx)
+    real = file_write._decode
 
     def gated(data: bytes, encoding=None):
         decoded = real(data, encoding)
         ctx.abort.set()
         return decoded
 
-    monkeypatch.setattr(fs_tools, "_decode", gated)
+    monkeypatch.setattr(file_write, "_decode", gated)
     result = asyncio.run(
         registry.run("create_file", {"file_path": "f.txt", "content": "after\n"}, ctx)
     )
@@ -159,7 +159,7 @@ def test_cancelling_an_edit_waits_for_the_worker_thread_and_leaves_the_file_alon
     target.write_bytes(b"before\n")
     planned, release, finished = threading.Event(), threading.Event(), threading.Event()
     park_in_plan(monkeypatch, planned, release)
-    real_edit = fs_tools.edit_file
+    real_edit = file_write.edit_file
 
     def watched(args: dict, context: ToolContext) -> ToolResult:
         try:
@@ -168,7 +168,7 @@ def test_cancelling_an_edit_waits_for_the_worker_thread_and_leaves_the_file_alon
             finished.set()
 
     registry = ToolRegistry()
-    registry.register(fs_tools.EDIT_FILE, watched, ui_input=lambda args: {})
+    registry.register(files.EDIT_FILE, watched, ui_input=lambda args: {})
 
     async def scenario() -> float:
         task = asyncio.ensure_future(
@@ -208,7 +208,7 @@ def test_a_cancelled_tool_that_never_stops_does_not_hold_the_turn_for_ever(
         return ToolResult("done")
 
     registry = ToolRegistry()
-    registry.register(fs_tools.EDIT_FILE, never_stops, ui_input=lambda args: {})
+    registry.register(files.EDIT_FILE, never_stops, ui_input=lambda args: {})
 
     async def scenario() -> float:
         task = asyncio.ensure_future(
@@ -237,7 +237,7 @@ def test_a_thread_that_outlives_the_wait_still_writes_nothing_once_the_next_turn
     target.write_bytes(b"before\n")
     planned, release, finished = threading.Event(), threading.Event(), threading.Event()
     park_in_plan(monkeypatch, planned, release)
-    real_edit = fs_tools.edit_file
+    real_edit = file_write.edit_file
     outcome: list[ToolResult | BaseException] = []
 
     def watched(args: dict, context: ToolContext) -> ToolResult:
@@ -251,7 +251,7 @@ def test_a_thread_that_outlives_the_wait_still_writes_nothing_once_the_next_turn
         return outcome[-1]
 
     registry = ToolRegistry()
-    registry.register(fs_tools.EDIT_FILE, watched, ui_input=lambda args: {})
+    registry.register(files.EDIT_FILE, watched, ui_input=lambda args: {})
 
     async def scenario() -> None:
         task = asyncio.ensure_future(
@@ -269,7 +269,7 @@ def test_a_thread_that_outlives_the_wait_still_writes_nothing_once_the_next_turn
 
     asyncio.run(scenario())
     assert finished.is_set()
-    assert isinstance(outcome[0], fs_tools.ToolError) and "Stopped by the user" in str(outcome[0])
+    assert isinstance(outcome[0], ToolError) and "Stopped by the user" in str(outcome[0])
     assert target.read_bytes() == b"before\n"
     assert leftovers(project) == []
 

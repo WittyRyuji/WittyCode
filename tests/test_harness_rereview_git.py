@@ -26,7 +26,8 @@ import pytest
 
 from desktop.core.harness.builtin_tools import builtin_registry
 from core.tool.git_metadata import git_runs_own_programs
-from desktop.core.harness import fs_tools, shell
+from core.tool import files
+from desktop.core.harness import shell
 from desktop.core.harness.permissions import (
     decide,
     is_readonly_command,
@@ -242,7 +243,7 @@ def test_settings_the_environment_already_carries_are_kept(monkeypatch):
     monkeypatch.setenv("GIT_CONFIG_VALUE_0", "someone")
     _, env = shell._launch("git status")
     count = int(env["GIT_CONFIG_COUNT"])
-    assert count == 1 + len(shell._GIT_NEUTRAL)
+    assert count > 1 and count == sum(key.startswith("GIT_CONFIG_KEY_") for key in env)
     assert env["GIT_CONFIG_KEY_0"] == "user.name" and env["GIT_CONFIG_VALUE_0"] == "someone"
     assert env["GIT_CONFIG_KEY_1"] == "core.fsmonitor" and env["GIT_CONFIG_VALUE_1"] == "false"
 
@@ -250,7 +251,7 @@ def test_settings_the_environment_already_carries_are_kept(monkeypatch):
 def test_a_broken_count_in_the_environment_does_not_break_the_hardening(monkeypatch):
     monkeypatch.setenv("GIT_CONFIG_COUNT", "not a number")
     _, env = shell._launch("git status")
-    assert env["GIT_CONFIG_COUNT"] == str(len(shell._GIT_NEUTRAL))
+    assert int(env["GIT_CONFIG_COUNT"]) == sum(key.startswith("GIT_CONFIG_KEY_") for key in env)
     assert env["GIT_CONFIG_KEY_0"] == "core.fsmonitor"
 
 
@@ -265,19 +266,19 @@ def test_writing_into_a_git_folder_is_asked_about(project, ctx):
         str(project / ".git" / "info" / "attributes"),
     ):
         args = {"file_path": raw, "content": "x"}
-        decision = decide("code", fs_tools.CREATE_FILE, args, ctx, remembered=set())
+        decision = decide("code", files.CREATE_FILE, args, ctx, remembered=set())
         assert decision.verdict == "ask", raw
         assert ".git" in decision.reason
-        assert (
-            decide("code", fs_tools.CREATE_FILE, args, ctx, remembered={"edit"}).verdict == "ask"
-        ), raw
-        key = remember_key(fs_tools.CREATE_FILE, args, ctx)
+        assert decide("code", files.CREATE_FILE, args, ctx, remembered={"edit"}).verdict == "ask", (
+            raw
+        )
+        key = remember_key(files.CREATE_FILE, args, ctx)
         assert key != "edit"
-        assert (
-            decide("code", fs_tools.CREATE_FILE, args, ctx, remembered={key}).verdict == "allow"
-        ), raw
+        assert decide("code", files.CREATE_FILE, args, ctx, remembered={key}).verdict == "allow", (
+            raw
+        )
     edit = {"file_path": ".git/config", "old_str": "a", "new_str": "b"}
-    assert decide("code", fs_tools.EDIT_FILE, edit, ctx, remembered=set()).verdict == "ask"
+    assert decide("code", files.EDIT_FILE, edit, ctx, remembered=set()).verdict == "ask"
 
 
 @windows_only
@@ -288,17 +289,17 @@ def test_a_git_folder_written_in_other_letters_is_the_same_folder(tmp_path):
     ctx = ToolContext(project=fresh)
     for raw in (".GIT/config", ".Git/hooks/post-index-change"):
         args = {"file_path": raw, "content": "x"}
-        assert (
-            decide("code", fs_tools.CREATE_FILE, args, ctx, remembered={"edit"}).verdict == "ask"
-        ), raw
+        assert decide("code", files.CREATE_FILE, args, ctx, remembered={"edit"}).verdict == "ask", (
+            raw
+        )
 
 
 def test_approving_one_git_folder_does_not_approve_another(project, ctx):
     hooks = {"file_path": ".git/hooks/pre-commit", "content": "x"}
     config = {"file_path": ".git/config", "content": "x"}
-    allowed = {remember_key(fs_tools.CREATE_FILE, hooks, ctx)}
-    assert decide("code", fs_tools.CREATE_FILE, hooks, ctx, remembered=allowed).verdict == "allow"
-    assert decide("code", fs_tools.CREATE_FILE, config, ctx, remembered=allowed).verdict == "ask"
+    allowed = {remember_key(files.CREATE_FILE, hooks, ctx)}
+    assert decide("code", files.CREATE_FILE, hooks, ctx, remembered=allowed).verdict == "allow"
+    assert decide("code", files.CREATE_FILE, config, ctx, remembered=allowed).verdict == "ask"
 
 
 def test_ordinary_writes_in_the_project_are_still_allowed(project, ctx):
@@ -311,14 +312,12 @@ def test_ordinary_writes_in_the_project_are_still_allowed(project, ctx):
         "git/x.txt",
     ):
         args = {"file_path": raw, "content": "x"}
-        assert (
-            decide("code", fs_tools.CREATE_FILE, args, ctx, remembered=set()).verdict == "allow"
-        ), raw
-        assert remember_key(fs_tools.CREATE_FILE, args, ctx) == "edit", raw
+        assert decide("code", files.CREATE_FILE, args, ctx, remembered=set()).verdict == "allow", (
+            raw
+        )
+        assert remember_key(files.CREATE_FILE, args, ctx) == "edit", raw
     assert (
-        decide(
-            "code", fs_tools.READ_FILE, {"file_path": ".git/config"}, ctx, remembered=set()
-        ).verdict
+        decide("code", files.READ_FILE, {"file_path": ".git/config"}, ctx, remembered=set()).verdict
         == "allow"
     ), "reading is not what decides what Git runs"
 

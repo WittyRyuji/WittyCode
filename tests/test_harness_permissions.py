@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 from desktop.core.harness.builtin_tools import builtin_registry
-from desktop.core.harness import fs_tools
+from core.tool import files
 from desktop.core.harness.permissions import (
     LEVELS,
     Decision,
@@ -33,12 +33,12 @@ from core.tool.registry import ToolContext, ToolSpec
 from core.prompt.interaction import ActionView
 
 READ_FILE, LIST_DIR, GLOB, GREP = (
-    fs_tools.READ_FILE,
-    fs_tools.LIST_DIR,
-    fs_tools.GLOB,
-    fs_tools.GREP,
+    files.READ_FILE,
+    files.LIST_DIR,
+    files.GLOB,
+    files.GREP,
 )
-CREATE_FILE, EDIT_FILE = fs_tools.CREATE_FILE, fs_tools.EDIT_FILE
+CREATE_FILE, EDIT_FILE = files.CREATE_FILE, files.EDIT_FILE
 
 
 @pytest.fixture

@@ -46,7 +46,7 @@ from typing import Any
 from core.tool.git_metadata import git_runs_own_programs
 from core.tool.paths import is_remote_path
 from core.tool.diffs import diff_for_new_file, diff_from_fragments
-from desktop.core.harness import fs_tools
+from core.tool import file_access, file_patterns, file_write
 from desktop.core.harness.shell import (
     argument_pieces,
     argument_targets,
@@ -107,7 +107,7 @@ def _locate(ctx: ToolContext, raw: str | None) -> tuple[Path | None, bool]:
     if raw is None:
         return ctx.project.resolve(), True
     try:
-        return fs_tools.resolve_path(ctx, raw)
+        return file_access.resolve_path(ctx, raw)
     except ToolError:
         return None, False
 
@@ -119,10 +119,10 @@ def _pattern_roots(args: Mapping[str, Any]) -> list[str]:
     for pattern in patterns if isinstance(patterns, (list, tuple)) else ():
         if not isinstance(pattern, str):
             continue
-        for item in fs_tools.expand_braces(pattern):
+        for item in file_patterns.expand_braces(pattern):
             fixed = []
             for part in item.replace("\\", "/").split("/"):
-                if fs_tools.has_magic(part):
+                if file_patterns.has_magic(part):
                     break
                 fixed.append(part)
             if fixed:
@@ -158,7 +158,7 @@ def _protected_reason(spec: ToolSpec, args: Mapping[str, Any], ctx: ToolContext)
     if not ctx.protected:
         return None
     for path, _ in _touched(spec, args, ctx):
-        if path is not None and fs_tools.is_protected(ctx, path):
+        if path is not None and file_access.is_protected(ctx, path):
             return f"Access to {path} is not allowed: it is a protected location (application settings or credentials). No tool may read or change it."
     if spec.kind == "exec":
         command = _command(args)
@@ -269,7 +269,7 @@ def _points_outside(token: str, cwd: Path, project: Path) -> bool:
         if "::" in value or (":" in value and not re.match(r"^[A-Za-z]:[\\/]", value)):
             return True
         for target in argument_targets(value, cwd):
-            if target is None or not fs_tools.is_within(target, project):
+            if target is None or not file_access.is_within(target, project):
                 return True
     return False
 
@@ -354,7 +354,7 @@ def is_readonly_command(command: str, cwd: Path, project: Path) -> bool:
         cwd = cwd.resolve()
     except (OSError, ValueError, RuntimeError):
         return False
-    if not fs_tools.is_within(cwd, project):
+    if not file_access.is_within(cwd, project):
         return False
     masked = _mask(command)
     if masked is None:
@@ -559,7 +559,7 @@ def action_view(tool_use_id: str, spec: ToolSpec, args: Any, ctx: ToolContext) -
         return ActionView(kind="execute", title="运行命令", command=_command(args), **base)
     path = _shown_path(spec, args, ctx)
     if spec.name == "edit_file":
-        diff = fs_tools.preview_diff(ctx, spec, args)
+        diff = file_write.preview_diff(ctx, spec, args)
         if diff is None:
             old, new = args.get("old_str"), args.get("new_str")
             diff = diff_from_fragments(
@@ -569,7 +569,7 @@ def action_view(tool_use_id: str, spec: ToolSpec, args: Any, ctx: ToolContext) -
             kind="edit", title=f"编辑文件 {_name(path or '')}", path=path, diffs=(diff,), **base
         )
     if spec.name == "create_file":
-        diff = fs_tools.preview_diff(ctx, spec, args)
+        diff = file_write.preview_diff(ctx, spec, args)
         if diff is None:
             content = args.get("content")
             diff = diff_for_new_file(path or "", content if isinstance(content, str) else "")

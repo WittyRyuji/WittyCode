@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 
 from desktop.core.harness.builtin_tools import builtin_registry
-from desktop.core.harness import fs_tools
+from core.tool import file_access, file_patterns, files
 from desktop.core.harness.permissions import decide
 from core.tool.registry import ToolContext, ToolRegistry, ToolResult
 
@@ -79,7 +79,7 @@ async def with_heartbeat(coro) -> tuple[ToolResult, float, float]:
 
 
 def test_a_glob_that_would_backtrack_is_matched_at_once():
-    matches = fs_tools._glob_matcher(BOMB)
+    matches = file_patterns._glob_matcher(BOMB)
     started = time.perf_counter()
     assert not matches("a" * 28)
     assert not matches("a" * 400)
@@ -87,7 +87,7 @@ def test_a_glob_that_would_backtrack_is_matched_at_once():
     assert time.perf_counter() - started < 0.5, (
         "the matcher is still dividing the name between its stars"
     )
-    deep = fs_tools._glob_matcher("**/" + "a*" * 30 + "b")
+    deep = file_patterns._glob_matcher("**/" + "a*" * 30 + "b")
     started = time.perf_counter()
     assert not deep("x/y/" + "a" * 300)
     assert time.perf_counter() - started < 0.5
@@ -99,8 +99,8 @@ def test_a_glob_that_would_backtrack_is_matched_at_once():
         ("*.py", "a.py", True),
         ("*.py", "a.pyc", False),
         ("*.py", "sub/a.py", False),
-        ("*.PY", "a.py", fs_tools.IS_WINDOWS),
-        ("*.py", "A.PY", fs_tools.IS_WINDOWS),
+        ("*.PY", "a.py", file_access.IS_WINDOWS),
+        ("*.py", "A.PY", file_access.IS_WINDOWS),
         ("a.py", "a.py", True),
         ("a.py", "b.py", False),
         ("*", "anything", True),
@@ -142,15 +142,15 @@ def test_a_glob_that_would_backtrack_is_matched_at_once():
     ],
 )
 def test_the_matcher_reads_a_glob_the_way_ripgrep_does(pattern, text, wanted):
-    assert fs_tools._glob_matcher(pattern)(text) is wanted
+    assert file_patterns._glob_matcher(pattern)(text) is wanted
 
 
 def test_a_run_of_stars_inside_a_segment_stays_inside_it():
     """``**`` only crosses folders as a whole segment, which is what ripgrep does with it."""
-    assert fs_tools._glob_matcher("x**")("x")
-    assert not fs_tools._glob_matcher("x**")("x/y")
-    assert fs_tools._glob_matcher("a**b")("axb")
-    assert not fs_tools._glob_matcher("a**b")("a/b")
+    assert file_patterns._glob_matcher("x**")("x")
+    assert not file_patterns._glob_matcher("x**")("x/y")
+    assert file_patterns._glob_matcher("a**b")("axb")
+    assert not file_patterns._glob_matcher("a**b")("a/b")
 
 
 def test_the_file_filter_takes_a_name_or_a_path_as_before():
@@ -166,33 +166,33 @@ def test_the_file_filter_takes_a_name_or_a_path_as_before():
         ("src\\*.py", "src/a.py", True),
         (BOMB, "a" * 28, False),
     ]:
-        assert fs_tools._file_filter(pattern)(rel) is wanted, (pattern, rel)
-    assert fs_tools._file_filter(None) is None
-    assert fs_tools._file_filter("") is None
+        assert file_patterns._file_filter(pattern)(rel) is wanted, (pattern, rel)
+    assert file_patterns._file_filter(None) is None
+    assert file_patterns._file_filter("") is None
 
 
 # --------------------------------------------------------------------------- brace expansion
 
 
 def test_brace_expansion_still_works_and_no_longer_explodes():
-    assert fs_tools.expand_braces("*.py") == ["*.py"]
-    assert fs_tools.expand_braces("*.{ts,tsx}") == ["*.ts", "*.tsx"]
-    assert fs_tools.expand_braces("{a,b}/{c,d}") == ["a/c", "a/d", "b/c", "b/d"]
-    assert fs_tools.expand_braces("x.{a,{b,c}}") == ["x.a", "x.b", "x.c"]
-    assert fs_tools.expand_braces("odd{brace") == ["odd{brace"]
-    assert len(fs_tools.expand_braces("*.{js,jsx,ts,tsx,mjs,cjs,json,md}")) == 8
-    assert len(fs_tools.expand_braces("{a,b}" * 9)) == 512
-    assert fs_tools.expand_braces("{a,b}" * 12) == ["{a,b}" * 12], (
+    assert file_patterns.expand_braces("*.py") == ["*.py"]
+    assert file_patterns.expand_braces("*.{ts,tsx}") == ["*.ts", "*.tsx"]
+    assert file_patterns.expand_braces("{a,b}/{c,d}") == ["a/c", "a/d", "b/c", "b/d"]
+    assert file_patterns.expand_braces("x.{a,{b,c}}") == ["x.a", "x.b", "x.c"]
+    assert file_patterns.expand_braces("odd{brace") == ["odd{brace"]
+    assert len(file_patterns.expand_braces("*.{js,jsx,ts,tsx,mjs,cjs,json,md}")) == 8
+    assert len(file_patterns.expand_braces("{a,b}" * 9)) == 512
+    assert file_patterns.expand_braces("{a,b}" * 12) == ["{a,b}" * 12], (
         "4096 names take more expansions than allowed"
     )
-    long = "x" * fs_tools.MAX_PATTERN_CHARS + "{a,b}"
-    assert fs_tools.expand_braces(long) == [long], "a pattern this long is not expanded at all"
+    long = "x" * file_patterns.MAX_PATTERN_CHARS + "{a,b}"
+    assert file_patterns.expand_braces(long) == [long], "a pattern this long is not expanded at all"
     started = time.perf_counter()
-    assert fs_tools.expand_braces(BRACE_BOMB) == [BRACE_BOMB], (
+    assert file_patterns.expand_braces(BRACE_BOMB) == [BRACE_BOMB], (
         "an impossible pattern must come back unexpanded"
     )
-    assert fs_tools.expand_braces("{a,b}" * 125) == ["{a,b}" * 125]
-    assert fs_tools.expand_braces("{a,b," * 300) == ["{a,b," * 300]
+    assert file_patterns.expand_braces("{a,b}" * 125) == ["{a,b}" * 125]
+    assert file_patterns.expand_braces("{a,b," * 300) == ["{a,b," * 300]
     assert time.perf_counter() - started < 1.0, "the expansion is still trying to build every name"
 
 
@@ -207,7 +207,7 @@ def test_an_impossible_brace_pattern_matches_nothing_instead_of_hanging(project,
 def test_a_permission_decision_does_not_expand_an_impossible_brace_pattern(project, ctx):
     started = time.perf_counter()
     decision = decide(
-        "code", fs_tools.GLOB, {"patterns": [BRACE_BOMB + "/*.py"]}, ctx, remembered=set()
+        "code", files.GLOB, {"patterns": [BRACE_BOMB + "/*.py"]}, ctx, remembered=set()
     )
     assert decision.verdict in ("allow", "ask")
     assert time.perf_counter() - started < 5, "the decision is still expanding the braces"

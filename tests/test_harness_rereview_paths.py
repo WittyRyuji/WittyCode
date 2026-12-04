@@ -23,7 +23,8 @@ import pytest
 
 from desktop.core.harness.builtin_tools import builtin_registry
 from core.tool.paths import is_remote_path
-from desktop.core.harness import fs_tools
+import os
+from core.tool import file_access, files
 from desktop.core.harness.permissions import LEVELS, decide
 from desktop.core.harness.shell import SHELL
 from core.tool.registry import ToolContext, ToolError, ToolSpec
@@ -85,7 +86,7 @@ REMOTE = [
 def test_a_network_or_device_path_is_refused_without_being_resolved(ctx, raw, no_resolve):
     assert is_remote_path(raw)
     with pytest.raises(ToolError) as problem:
-        fs_tools.resolve_path(ctx, raw)
+        file_access.resolve_path(ctx, raw)
     assert "network" in str(problem.value) and "local" in str(problem.value)
     assert not no_resolve
 
@@ -105,16 +106,16 @@ def test_a_network_or_device_path_is_refused_without_being_resolved(ctx, raw, no
 )
 def test_an_ordinary_path_is_not_taken_for_a_network_one(ctx, raw):
     assert not is_remote_path(raw)
-    assert fs_tools.resolve_path(ctx, raw)
+    assert file_access.resolve_path(ctx, raw)
 
 
 def test_a_quoted_network_path_is_refused_too(ctx, no_resolve):
     assert is_remote_path(f'"{HOST}"')
     with pytest.raises(ToolError):
-        fs_tools.resolve_path(ctx, f'  "{HOST}"  ')
+        file_access.resolve_path(ctx, f'  "{HOST}"  ')
     for level in LEVELS:
         decision = decide(
-            level, fs_tools.READ_FILE, {"file_path": f'"{HOST}\\x.txt"'}, ctx, remembered=set()
+            level, files.READ_FILE, {"file_path": f'"{HOST}\\x.txt"'}, ctx, remembered=set()
         )
         assert decision.verdict == "deny", level
     assert not no_resolve
@@ -136,7 +137,7 @@ def test_a_command_that_names_a_network_folder_is_asked_about_without_listing_it
     ctx, no_resolve, monkeypatch
 ):
     """The text of a command is the user's to approve; working out where its wildcard leads must not list the share."""
-    real = fs_tools.os.scandir
+    real = os.scandir
     listed: list[str] = []
 
     def spy(path=".", *args, **kwargs):
@@ -145,7 +146,7 @@ def test_a_command_that_names_a_network_folder_is_asked_about_without_listing_it
             raise AssertionError(f"a network folder was listed: {path}")
         return real(path, *args, **kwargs)
 
-    monkeypatch.setattr(fs_tools.os, "scandir", spy)
+    monkeypatch.setattr(os, "scandir", spy)
     for command in (
         f"cat {HOST}\\x.txt",
         f"cat {HOST}\\*",
@@ -160,14 +161,14 @@ def test_a_command_that_names_a_network_folder_is_asked_about_without_listing_it
 
 def calls(ctx: ToolContext) -> list[tuple[str, object, dict]]:
     return [
-        ("read_file", fs_tools.READ_FILE, {"file_path": HOST + r"\x.txt"}),
-        ("list_dir", fs_tools.LIST_DIR, {"directory_path": HOST}),
-        ("glob", fs_tools.GLOB, {"patterns": ["*"], "folder": HOST}),
-        ("grep", fs_tools.GREP, {"pattern": "x", "path": HOST}),
-        ("create_file", fs_tools.CREATE_FILE, {"file_path": HOST + r"\x.txt", "content": "x"}),
+        ("read_file", files.READ_FILE, {"file_path": HOST + r"\x.txt"}),
+        ("list_dir", files.LIST_DIR, {"directory_path": HOST}),
+        ("glob", files.GLOB, {"patterns": ["*"], "folder": HOST}),
+        ("grep", files.GREP, {"pattern": "x", "path": HOST}),
+        ("create_file", files.CREATE_FILE, {"file_path": HOST + r"\x.txt", "content": "x"}),
         (
             "edit_file",
-            fs_tools.EDIT_FILE,
+            files.EDIT_FILE,
             {"file_path": HOST + r"\x.txt", "old_str": "a", "new_str": "b"},
         ),
         ("shell", SHELL, {"command": "dir", "cwd": HOST}),
@@ -201,7 +202,7 @@ def test_a_protected_path_written_as_an_extended_length_path_is_refused(ctx, sec
     assert result.is_error and "SENTINEL" not in result.output
     for level in LEVELS:
         assert (
-            decide(level, fs_tools.READ_FILE, {"file_path": raw}, ctx, remembered=set()).verdict
+            decide(level, files.READ_FILE, {"file_path": raw}, ctx, remembered=set()).verdict
             == "deny"
         ), level
 

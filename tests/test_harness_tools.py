@@ -20,7 +20,7 @@ import pytest
 
 from desktop.core.harness.builtin_tools import builtin_registry
 from core.tool import description as toolinfo
-from desktop.core.harness import fs_tools
+from core.tool import file_access, file_patterns, file_read, file_write, files
 from core.tool.registry import (
     ToolContext,
     ToolError,
@@ -35,6 +35,46 @@ WINDOWS = pytest.mark.skipif(sys.platform != "win32", reason="Windows path seman
 
 def run(coro):
     return asyncio.run(coro)
+
+
+def test_file_registry_and_regex_worker_run_with_only_the_tool_package(tmp_path):
+    import shutil
+
+    package = tmp_path / "library" / "core"
+    package.mkdir(parents=True)
+    source = Path(__file__).resolve().parents[1] / "core"
+    shutil.copyfile(source / "__init__.py", package / "__init__.py")
+    shutil.copytree(source / "tool", package / "tool", ignore=shutil.ignore_patterns("__pycache__"))
+    project = tmp_path / "project"
+    project.mkdir()
+    program = """
+import asyncio, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from core.tool.files import register
+from core.tool.registry import ToolContext, ToolRegistry
+project = Path(sys.argv[2])
+private = project / 'kept.txt'
+private.write_bytes(b'kept')
+registry = ToolRegistry()
+register(registry)
+ctx = ToolContext(project=project, protected=(private,))
+async def exercise():
+    created = await registry.run('create_file', {'file_path':'sample.txt', 'content':'synthetic 42'}, ctx)
+    assert not created.is_error and (project/'sample.txt').read_bytes() == b'synthetic 42'
+    found = await registry.run('grep', {'pattern':'synthetic [0-9]+'}, ctx)
+    assert not found.is_error and found.output == 'sample.txt', found.output
+    refused = await registry.run('create_file', {'file_path':'kept.txt', 'content':'changed'}, ctx)
+    assert refused.is_error and private.read_bytes() == b'kept'
+asyncio.run(exercise())
+assert not any(name.split('.')[0] in {'desktop', 'workspace'} for name in sys.modules)
+"""
+    subprocess.run(
+        [sys.executable, "-IB", "-c", program, str(package.parent), str(project)],
+        check=True,
+        cwd=project,
+        timeout=30,
+    )
 
 
 @pytest.fixture
@@ -240,7 +280,7 @@ def test_arguments_must_be_an_object(registry: ToolRegistry, ctx: ToolContext):
 
 
 def test_null_counts_as_absent_unknown_keys_are_errors_and_integral_values_are_accepted():
-    schema = fs_tools.READ_FILE.parameters
+    schema = files.READ_FILE.parameters
     assert validate_arguments(schema, {"file_path": "a", "offset": None}) == {"file_path": "a"}
     with pytest.raises(ToolError, match="unknown parameter 'bogus'"):
         validate_arguments(schema, {"file_path": "a", "offset": None, "bogus": 1})
@@ -293,22 +333,24 @@ def test_context_defaults(project: Path):
 
 
 def test_resolve_path_inside_and_outside(ctx: ToolContext, project: Path):
-    path, inside = fs_tools.resolve_path(ctx, "src/a.py")
+    path, inside = file_access.resolve_path(ctx, "src/a.py")
     assert path == (project / "src" / "a.py").resolve() and inside
-    assert fs_tools.resolve_path(ctx, ".")[1] is True
-    assert fs_tools.resolve_path(ctx, str(project / "x.txt"))[1] is True
-    path, inside = fs_tools.resolve_path(ctx, "../elsewhere.txt")
+    assert file_access.resolve_path(ctx, ".")[1] is True
+    assert file_access.resolve_path(ctx, str(project / "x.txt"))[1] is True
+    path, inside = file_access.resolve_path(ctx, "../elsewhere.txt")
     assert path == (project.parent / "elsewhere.txt").resolve() and not inside
-    assert fs_tools.resolve_path(ctx, "a/../../up.txt")[1] is False
-    assert fs_tools.resolve_path(ctx, "a/../back.txt")[1] is True
-    assert fs_tools.resolve_path(ctx, str(project.parent))[1] is False
-    assert fs_tools.resolve_path(ctx, f'"{project / "q.txt"}"')[0] == (project / "q.txt").resolve()
+    assert file_access.resolve_path(ctx, "a/../../up.txt")[1] is False
+    assert file_access.resolve_path(ctx, "a/../back.txt")[1] is True
+    assert file_access.resolve_path(ctx, str(project.parent))[1] is False
+    assert (
+        file_access.resolve_path(ctx, f'"{project / "q.txt"}"')[0] == (project / "q.txt").resolve()
+    )
 
 
 def test_resolve_path_rejects_empty_and_nul(ctx: ToolContext):
     for raw in ("", "   ", "a\0b"):
         with pytest.raises(ToolError):
-            fs_tools.resolve_path(ctx, raw)
+            file_access.resolve_path(ctx, raw)
 
 
 @WINDOWS
@@ -316,11 +358,11 @@ def test_paths_are_case_insensitive_on_windows(ctx: ToolContext, project: Path):
     (project / "Src").mkdir()
     (project / "Src" / "File.txt").write_text("x", encoding="utf-8")
     shouted = str(project).swapcase() + "\\SRC\\file.TXT"
-    assert fs_tools.resolve_path(ctx, shouted)[1] is True
-    assert fs_tools.resolve_path(ctx, str(project.parent).swapcase())[1] is False
+    assert file_access.resolve_path(ctx, shouted)[1] is True
+    assert file_access.resolve_path(ctx, str(project.parent).swapcase())[1] is False
     protected = ToolContext(project, protected=(project / "Src",))
     with pytest.raises(ToolError):
-        fs_tools.read_file({"file_path": str(project).swapcase() + "\\SRC\\file.TXT"}, protected)
+        file_read.read_file({"file_path": str(project).swapcase() + "\\SRC\\file.TXT"}, protected)
 
 
 def test_link_out_of_the_project_is_outside(ctx: ToolContext, project: Path, tmp_path: Path):
@@ -328,7 +370,7 @@ def test_link_out_of_the_project_is_outside(ctx: ToolContext, project: Path, tmp
     outside.mkdir()
     (outside / "f.txt").write_text("hidden TREASURE", encoding="utf-8")
     make_dir_link(project / "link", outside)
-    path, inside = fs_tools.resolve_path(ctx, "link/f.txt")
+    path, inside = file_access.resolve_path(ctx, "link/f.txt")
     assert path == (outside / "f.txt").resolve() and not inside
 
 
@@ -384,9 +426,9 @@ def test_protected_paths_are_refused_by_every_tool(guarded, registry: ToolRegist
 def test_protected_handlers_refuse_when_called_directly(guarded):
     context, _ = guarded
     with pytest.raises(ToolError, match="protected"):
-        fs_tools.read_file({"file_path": "secrets/token.json"}, context)
+        file_read.read_file({"file_path": "secrets/token.json"}, context)
     with pytest.raises(ToolError, match="protected"):
-        fs_tools.edit_file(
+        file_write.edit_file(
             {"file_path": "secrets/token.json", "old_str": "a", "new_str": "b"}, context
         )
 
@@ -976,20 +1018,22 @@ def test_edit_outside_the_project_is_still_a_valid_call(registry, ctx, project, 
 
 def test_preview_diff_matches_what_the_edit_would_do(ctx, project):
     (project / "f.txt").write_text("a\nb\nc\n", encoding="utf-8")
-    spec = fs_tools.EDIT_FILE
-    diff = fs_tools.preview_diff(ctx, spec, {"file_path": "f.txt", "old_str": "b", "new_str": "B"})
+    spec = files.EDIT_FILE
+    diff = file_write.preview_diff(
+        ctx, spec, {"file_path": "f.txt", "old_str": "b", "new_str": "B"}
+    )
     assert diff is not None and (diff.added, diff.removed) == (1, 1)
     assert (
-        fs_tools.preview_diff(ctx, spec, {"file_path": "f.txt", "old_str": "zzz", "new_str": "B"})
+        file_write.preview_diff(ctx, spec, {"file_path": "f.txt", "old_str": "zzz", "new_str": "B"})
         is None
     )
-    assert fs_tools.preview_diff(ctx, spec, {"file_path": "f.txt"}) is None
-    created = fs_tools.preview_diff(
-        ctx, fs_tools.CREATE_FILE, {"file_path": "new.txt", "content": "x\ny\n"}
+    assert file_write.preview_diff(ctx, spec, {"file_path": "f.txt"}) is None
+    created = file_write.preview_diff(
+        ctx, files.CREATE_FILE, {"file_path": "new.txt", "content": "x\ny\n"}
     )
     assert created is not None and created.is_new_file and created.added == 2
-    again = fs_tools.preview_diff(
-        ctx, fs_tools.CREATE_FILE, {"file_path": "f.txt", "content": "a\nc\n"}
+    again = file_write.preview_diff(
+        ctx, files.CREATE_FILE, {"file_path": "f.txt", "content": "a\nc\n"}
     )
     assert again is not None and not again.is_new_file and again.removed == 1
     assert (project / "f.txt").read_text(encoding="utf-8") == "a\nb\nc\n" and not (
@@ -1001,8 +1045,8 @@ def test_preview_diff_matches_what_the_edit_would_do(ctx, project):
 
 
 def test_expand_braces():
-    assert fs_tools.expand_braces("*.py") == ["*.py"]
-    assert fs_tools.expand_braces("*.{ts,tsx}") == ["*.ts", "*.tsx"]
-    assert fs_tools.expand_braces("{a,b}/{c,d}") == ["a/c", "a/d", "b/c", "b/d"]
-    assert fs_tools.expand_braces("x.{a,{b,c}}") == ["x.a", "x.b", "x.c"]
-    assert fs_tools.expand_braces("odd{brace") == ["odd{brace"]
+    assert file_patterns.expand_braces("*.py") == ["*.py"]
+    assert file_patterns.expand_braces("*.{ts,tsx}") == ["*.ts", "*.tsx"]
+    assert file_patterns.expand_braces("{a,b}/{c,d}") == ["a/c", "a/d", "b/c", "b/d"]
+    assert file_patterns.expand_braces("x.{a,{b,c}}") == ["x.a", "x.b", "x.c"]
+    assert file_patterns.expand_braces("odd{brace") == ["odd{brace"]

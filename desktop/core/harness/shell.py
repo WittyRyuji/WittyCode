@@ -53,7 +53,8 @@ from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
-from desktop.core.harness.fs_tools import is_protected, is_within, resolve_path
+from core.tool.git_environment import neutralize_git_environment
+from core.tool.file_access import is_protected, is_within, resolve_path
 from core.tool.shell_watch import ShellStatus, ShellWatch
 from core.tool.registry import (
     ToolContext,
@@ -103,47 +104,12 @@ def _powershell() -> str:
     return shutil.which("powershell.exe") or "powershell.exe"
 
 
-_GIT_NEUTRAL = (
-    ("core.fsmonitor", "false"),
-    ("core.pager", "cat"),
-    ("core.askPass", ""),
-    ("core.gitProxy", ""),
-    ("core.alternateRefsCommand", ""),
-    ("uploadpack.packObjectsHook", ""),
-)
-"""Repository settings that would let a repository choose a program for Git to run, with a value that stops it.
-
-Only the ones that no ordinary command needs: ``diff.external``, a ``textconv`` or ``filter`` driver, ``gpg.program``,
-``core.hooksPath`` and ``credential.helper`` have no neutral value here. Emptying ``diff.external`` makes every
-``git diff`` fail ("cannot spawn"), and pointing ``core.hooksPath`` at a folder that does not exist would move the
-hooks Git runs from ``.git/hooks`` (which a write has to be confirmed for) to a name inside the project (which it does
-not). ``git_metadata.git_runs_own_programs`` asks about those instead.
-"""
-
-
-def _git_env(env: dict[str, str]) -> None:
-    """Add the neutralising settings as ``GIT_CONFIG_*`` entries, after any the environment already carries.
-
-    Git applies them like ``-c`` options, which beat the repository's own ``.git/config``, and passes them on to every
-    Git it starts itself. Done for every command, not only for one that names Git: a script, a build or a hook may run
-    Git too, and these values take nothing away from it.
-    """
-    try:
-        start = int(env.get("GIT_CONFIG_COUNT", "0"))
-    except ValueError:
-        start = 0
-    for offset, (key, value) in enumerate(_GIT_NEUTRAL):
-        env[f"GIT_CONFIG_KEY_{start + offset}"] = key
-        env[f"GIT_CONFIG_VALUE_{start + offset}"] = value
-    env["GIT_CONFIG_COUNT"] = str(start + len(_GIT_NEUTRAL))
-
-
 def _launch(command: str, blocked: tuple[str, ...] = ()) -> tuple[list[str], dict[str, str]]:
     from desktop.core.child_env import environment
 
     env = environment(blocked=blocked)
     env.update(GIT_PAGER="cat", PAGER="cat", TERM="dumb", NO_COLOR="1", PYTHONIOENCODING="utf-8")
-    _git_env(env)
+    neutralize_git_environment(env)
     if IS_WINDOWS:
         env[COMMAND_ENV] = command
         argv = [

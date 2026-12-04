@@ -18,7 +18,7 @@ import subprocess
 import pytest
 
 from desktop.core.harness.builtin_tools import builtin_registry
-from desktop.core.harness import fs_tools
+from core.tool import file_search
 from desktop.core.harness.runtime import AgentLoop, Observer
 from core.tool.registry import ToolContext, ToolRegistry, ToolResult, ToolSpec
 from desktop.core.harness.toolset import HarnessTools
@@ -61,9 +61,9 @@ def test_timeout_message_does_not_claim_a_regular_expression_is_known_to_be_at_f
 
     import threading
 
-    monkeypatch.setattr(fs_tools, "GREP_TIMEOUT_SECONDS", 0.001)
+    monkeypatch.setattr(file_search, "GREP_TIMEOUT_SECONDS", 0.001)
     with pytest.raises(Exception, match="Narrow the path") as error:
-        fs_tools._wait_for_search(Busy(), threading.Event(), "simple")
+        file_search._wait_for_search(Busy(), threading.Event(), "simple")
     assert "probably makes" not in str(error.value)
 
 
