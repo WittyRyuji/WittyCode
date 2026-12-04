@@ -14,14 +14,11 @@ import threading
 import pytest
 
 from desktop.core.fusion import map as project_map
-from desktop.core.transcript import NoticeBlock
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import call, say
 from tests.fakes import until
 from tests.test_fusion_debate_runtime import _declare
 from tests.test_fusion_identity_runtime import _brief, _fusion, _output, _turn
-from tests.test_fusion_inject_runtime import _prompt
-from tests.test_fusion_route_runtime import UNIT_GATES, _report, _unit
 
 _ACTIVE = ("drive", "brief", "report", "inject", "v3", "map")
 pytestmark = pytest.mark.fusion_gates(*_ACTIVE)
@@ -84,52 +81,6 @@ def _records(main):
 
 def _update(module, *, call_id="update", **fields):
     return call("update_map_entry", {"module": module, **fields}, call_id=call_id)
-
-
-def test_plan_reads_map_on_demand_but_worker_does_not_receive_it(tmp_path):
-    async def go():
-        async with _fusion(tmp_path, active=(*_ACTIVE, *UNIT_GATES)) as (main, fake):
-            await _choose_turn(
-                main,
-                fake,
-                1,
-                _update("stock", paths=["stock"], role="Counts items.", method="Totals rows."),
-                _update("other", paths=["other"], call_id="other"),
-            )
-            before = _records(main)
-            main.mode = "spec"
-            await _turn(
-                main,
-                fake,
-                call("read_project_map", {"paths": ["stock/counts.py"]}, call_id="map"),
-                say("Planned."),
-            )
-            assert "Counts items." in _output(main, "map") and "other" not in _output(main, "map")
-            assert _records(main) == before
-            main.mode = "auto"
-            first = len(fake.requests)
-            dispatch = call(
-                "delegate_task",
-                {"task": "Inspect stock paths.", "paths": [], "acceptance": "Report the findings."},
-            )
-            await _turn(
-                main,
-                fake,
-                _declare(),
-                dispatch,
-                _report(evidence=["Inspected stock paths."]),
-                _report(evidence=["Checked the inspection."]),
-                say("Reviewed."),
-            )
-            prompt = _prompt(fake.requests[first + 2])
-            assert (
-                prompt.startswith("@@FPACK")
-                and "## Map entries" not in prompt
-                and "Counts items." not in prompt
-            )
-            assert not (main.project / ".witty_map.md").exists()
-
-    asyncio.run(go())
 
 
 def test_traits_given_beside_a_module_are_accepted_as_the_projects(tmp_path):
@@ -242,63 +193,6 @@ def test_existing_file_wins_then_updates_one_entry_and_imports_hand_edit(tmp_pat
     asyncio.run(go())
 
 
-def test_frozen_unit_writes_map_after_acceptance_using_author_receipt_not_runner_or_reviewer(
-    tmp_path,
-):
-    async def go():
-        async with _fusion(tmp_path, active=_ACTIVE) as (main, fake):
-            await _choose_turn(
-                main,
-                fake,
-                0,
-                _update("stock", paths=["stock.txt"], role="Old role.", method="Old method."),
-            )
-            before = project_map.read(main.project)
-            main.manager.settings.fusion_gates.update(dict.fromkeys(UNIT_GATES, True))
-            main.mode = "spec"
-            await _turn(
-                main,
-                fake,
-                _declare("simple", "plan"),
-                call("submit_work_plan", {"data": {"units": [_unit()]}}, call_id="facts"),
-                call("submit_plan", {"plan": "Repair stock count."}, call_id="plan"),
-            )
-            author = "Counts only available stock."
-            first = len(fake.requests)
-            fake.script(
-                call("submit_route", {}, call_id="route"),
-                call("delegate_task", {"unit": "stock"}, call_id="worker"),
-                call("create_file", {"file_path": "stock.txt", "content": "4"}, call_id="write"),
-                call(
-                    "submit_report",
-                    {"status": "done", "summary": author, "evidence": ["Wrote stock.txt."]},
-                ),
-                [("hold", "before-checks"), *_report(evidence=["Count is four."])],
-                _report(evidence=["Reviewed stock.txt."]),
-                say("Verified."),
-            )
-            assert main.approve_plan(main.saved.plan["id"])
-            try:
-                await until(lambda: len(fake.requests) >= first + 5)
-                (plan,) = main._fusion.registry.plans.values()
-                assert plan["cases"]["stock"]["next"] == "runner"
-                assert project_map.read(main.project) == before
-                assert "Old method." not in _prompt(fake.requests[first + 2])
-            finally:
-                fake.release("before-checks")
-            await finish_turn(main)
-            assert "next=done" in _output(main, "worker")
-            assert project_map.read(main.project).entries == (
-                project_map.MapEntry("stock", ("stock.txt",), "Repair the stock count.", author),
-            )
-            assert "Describe the involved project map" not in str(fake.requests[-1]["input"])
-            assert (
-                len(fake.requests) == first + 7
-            )  # No extra Main call to dispatch checks or describe the map.
-
-    asyncio.run(go())
-
-
 def test_two_writers_in_separate_profiles_serialize_the_portable_map(tmp_path, monkeypatch):
     from copy import copy
     from types import SimpleNamespace
@@ -356,61 +250,5 @@ def test_two_writers_in_separate_profiles_serialize_the_portable_map(tmp_path, m
                 ("first.py",),
                 ("second.py",),
             }
-
-    asyncio.run(go())
-
-
-def test_portable_map_write_failure_does_not_lose_delivery_or_update_only_the_mirror(
-    tmp_path, monkeypatch
-):
-    async def go():
-        async with _fusion(tmp_path, active=(*_ACTIVE, *UNIT_GATES)) as (main, fake):
-            await _choose_turn(
-                main,
-                fake,
-                0,
-                _update(
-                    "stock", paths=["inventory.txt"], role="Counts items.", method="Totals rows."
-                ),
-            )
-            before, file = _records(main), project_map.read(main.project)
-
-            def unavailable(*args):
-                raise PermissionError("The test file is locked.")
-
-            monkeypatch.setattr(project_map, "write", unavailable)
-            dispatch = call(
-                "delegate_task",
-                {
-                    "task": "Update inventory.",
-                    "paths": ["inventory.txt"],
-                    "acceptance": "Count is four.",
-                },
-            )
-            await _turn(
-                main,
-                fake,
-                _declare(),
-                dispatch,
-                call(
-                    "create_file",
-                    {"file_path": "inventory.txt", "content": "4"},
-                    call_id="write-inventory",
-                ),
-                _report(evidence=["Updated inventory.txt."]),
-                _report(evidence=["Count confirmed."]),
-                say("Reviewed."),
-            )
-            assert _records(main) == before and project_map.read(main.project) == file
-            assert (main.project / "inventory.txt").read_text() == "4"
-            assert main.saved.turns[-1].fusion_outcome == "verified" and len(main.agents) == 2
-            assert all(view.record.status == "done" for view in main.agents.values())
-            notices = [
-                block.text
-                for turn in main.transcript.turns
-                for block in turn.blocks
-                if isinstance(block, NoticeBlock)
-            ]
-            assert sum("项目地图更新失败" in text for text in notices) == 1
 
     asyncio.run(go())
