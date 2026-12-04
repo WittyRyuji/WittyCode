@@ -19,7 +19,7 @@ import threading
 from desktop.core.harness import compact
 from desktop.core.session.recall_budget import RecallLedger, utf8_bound
 from desktop.core.session.recall import recall_history
-from desktop.core.session.archive import SessionArchive
+from core.session.archive import SessionArchive
 
 
 def user_item(text: str) -> dict:

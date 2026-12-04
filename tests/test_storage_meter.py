@@ -1,12 +1,12 @@
 # --------------------------------------------------------------------------
-# Info      :   Metered session-archive usage and the write gate (``desktop.core.storage_meter`` +…
+# Info      :   Metered session-archive usage and the write gate (``core.session.storage_meter`` +…
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-11-22
 # Guide     :   Run with the managed test runner; the test creates and owns its data.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""Metered session-archive usage and the write gate (``desktop.core.storage_meter`` + archive wiring).
+"""Metered session-archive usage and the write gate (``core.session.storage_meter`` + archive wiring).
 
 Synthetic roots only — nothing outside ``tmp_path`` is touched. Covered: per-write evidence counters
 for history/dump/index (sqlite + WAL + the ledger file), the serialized ledger shared by several
@@ -26,11 +26,12 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.session import archive_io as io
-from desktop.core import storage_meter, storage_policy
-from desktop.core.session.archive import SessionArchive
-from desktop.core.storage_meter import ArchiveMeter, QuotaExceeded
-from desktop.core.storage_policy import StoragePolicy, check_write
+from core.session import archive_io as io
+from core.session import storage_policy
+from core.session import storage_meter
+from core.session.archive import SessionArchive
+from core.session.storage_meter import ArchiveMeter, QuotaExceeded
+from core.session.storage_policy import StoragePolicy, check_write
 
 
 @pytest.fixture
@@ -355,8 +356,8 @@ def test_the_ledger_is_consistent_across_processes(root: Path):
     shared index's writer transaction is the serialization point, not in-process state."""
     script = (
         "import sys; sys.path.insert(0, sys.argv[1]);"
-        "from desktop.core.storage_meter import ArchiveMeter;"
-        "from desktop.core.session.archive import SessionArchive;"
+        "from core.session.storage_meter import ArchiveMeter;"
+        "from core.session.archive import SessionArchive;"
         "a = SessionArchive.create(sys.argv[2], meter=ArchiveMeter(sys.argv[2]));"
         "i = a.enter('gpt', 'conn-sub', 'native-sub');"
         "a.append_event(i, {'type': 'user', 'text': 'from-subprocess'});"

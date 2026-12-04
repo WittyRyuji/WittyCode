@@ -229,7 +229,7 @@ class ToolDispatcher:
             await self.observer.retain_output(call, outcome)
             notified.add(index)
             self.observer.call_done(call, outcome)
-            from desktop.core.harness.outputs import hint
+            from core.session.output_store import hint
 
             reference_note = "\n" + hint(outcome.reference) if outcome.reference else ""
             _, reminder, _ = self.reminder(call, outcome)
@@ -368,7 +368,7 @@ class ToolDispatcher:
                     note += "Inspect the state before repeating any side effect.\n"
                     item = call_output(call.call_id, note + clip_output(outcome.output))
                     if outcome.reference:
-                        from desktop.core.harness.outputs import hint
+                        from core.session.output_store import hint
 
                         item["output"] += "\n" + hint(outcome.reference)
                         item["wc_output_ref"] = outcome.reference

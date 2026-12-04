@@ -6,7 +6,7 @@
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""The autoclean reclaim pass on the real write path (``desktop.core.storage_reclaim``).
+"""The autoclean reclaim pass on the real write path (``core.session.storage_reclaim``).
 
 Synthetic roots only — nothing outside ``tmp_path`` is touched. The pass runs inside the
 meter's serialized transaction when the gate refuses and the policy is ``autoclean``: the
@@ -32,10 +32,11 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.session import archive_io as io
-from desktop.core.session.archive import GapError, SessionArchive, read_manifest
-from desktop.core.storage_meter import ArchiveMeter, QuotaExceeded
-from desktop.core.storage_policy import StoragePolicy, check_write
+from core.session import archive_io as io
+from core.session.archive_manifest import GapError, read_manifest
+from core.session.archive import SessionArchive
+from core.session.storage_meter import ArchiveMeter, QuotaExceeded
+from core.session.storage_policy import StoragePolicy, check_write
 
 
 @pytest.fixture

@@ -36,7 +36,8 @@ from typing import Any
 from desktop.core.fusion import debate_bridge
 from desktop.core.fusion import tools as fusion_tools
 from desktop.core.fusion.main_journal import READ_JOURNAL
-from desktop.core.harness import asking, outputs, plan_approval, recall_tool
+from desktop.core.harness import asking, plan_approval, recall_tool
+from core.session import output_store as outputs
 from desktop.core.harness.command_call import ALLOW, ASK, DENY, Call, Outcome, Verdict
 from desktop.core.harness.mcp import McpClient, McpTool
 from desktop.core.harness.permissions import (
@@ -240,10 +241,7 @@ class HarnessTools:
         elif name in (
             asking.NAME,
             plan_approval.NAME,
-            fusion_tools.NAME,
-            fusion_tools.BATCH_NAME,
             debate_bridge.DECLARE_TOPIC,
-            debate_bridge.SUBMIT_WORK_PLAN,
             recall_tool.NAME,
         ):
             return IDENTITY_REFUSAL
@@ -304,22 +302,12 @@ class HarnessTools:
         return None
 
     def _intent_check(self, call: Call) -> str:
-        """The V3 intent gate: a turn that may plan, route, delegate or change needs a declared intent — ``execute``
-        lets them through once a complex execution validated its work plan, ``plan`` only the work-plan and
-        submit_plan calls. Chat and reads never need a declaration; an untrusted server's ``read_only`` flag does
-        not exempt a tool, and the map callbacks act like the writes they are."""
+        """Guard direct workspace changes, independently of the work-order protocol's own grants."""
         if call.name == debate_bridge.DECLARE_TOPIC:
             return ""
         plan_only = call.name == plan_approval.NAME
-        work_plan = call.name == debate_bridge.SUBMIT_WORK_PLAN
-        if not (plan_only or work_plan):
-            gated = call.name in (
-                fusion_tools.SUBMIT_ROUTE,
-                fusion_tools.NAME,
-                fusion_tools.BATCH_NAME,
-                fusion_tools.CHOOSE_MAP,
-                fusion_tools.UPDATE_MAP,
-            )
+        if not plan_only:
+            gated = call.name in (fusion_tools.CHOOSE_MAP, fusion_tools.UPDATE_MAP)
             spec = self.registry.get(call.name)
             if not gated and spec is not None:
                 gated = (
@@ -339,22 +327,18 @@ class HarnessTools:
             return "The turn's declaration failed, so it may not plan, route, delegate or change anything."
         intent = receipt.get("intent") if isinstance(receipt, Mapping) else None
         kind = receipt.get("kind") if isinstance(receipt, Mapping) else None
-        if work_plan:
-            if intent == "plan" or intent == "execute" and kind == "complex":
-                return ""
-            return "submit_work_plan follows a plan or complex-execute declaration."
         if intent == "execute":
             if plan_only:
                 return ""
             if kind == "complex" and not receipt.get("approved") and not receipt.get("workplan"):
-                return "Validate this turn's work plan with submit_work_plan before routing, delegating or changing anything."
+                return "No approved work plan for direct changes. Use the work-order protocol for expert tasks; a proposal does not authorize execution."
             return ""
         if intent == "plan" and plan_only:
             if receipt.get("workplan"):
                 return ""
-            return "Validate the work plan with submit_work_plan before submitting the plan for approval."
+            return "No validated work plan is bound to this turn. A proposed work order does not authorize execution."
         if intent == "plan":
-            return "This turn was declared for planning: submit_work_plan and submit_plan are the only gated calls it allows."
+            return "This turn was declared for planning: workspace changes are not allowed."
         if intent == "discussion":
             return "This turn was declared a discussion: it may not plan, route, delegate or change anything."
         return "Call declare_topic first: without a declared intent this turn may not plan, route, delegate or change anything."
@@ -443,7 +427,10 @@ class HarnessTools:
             if plan:
                 return self._planned(spec, call)
             return self._decided(spec, call, level, remembered)
-        client, tool = self._mcp[call.name]
+        binding = self._mcp.get(call.name)
+        if binding is None:
+            return Verdict(DENY, f"There is no tool named {call.name!r}.")
+        client, tool = binding
         trusted = getattr(client, "trusted_annotations", False)
         if plan:
             return Verdict(ALLOW) if trusted and tool.read_only else Verdict(DENY, PLAN_REFUSAL)
@@ -516,14 +503,18 @@ class HarnessTools:
             and not _rememberable_command(str(call.args.get("command") or ""))
         ):
             return
-        self.remembered.add(
-            remember_key(spec, call.args, self.context) if spec is not None else f"mcp:{call.name}"
-        )
+        if spec is not None:
+            self.remembered.add(remember_key(spec, call.args, self.context))
+        elif call.name in self._mcp:
+            self.remembered.add(f"mcp:{call.name}")
 
     async def run(self, call: Call) -> Outcome:
         identity = self._identity_check(call)
         if identity is not None and identity.verdict == DENY:
             return Outcome(f"Refused: {identity.reason}", True)
+        if not self.known(call.name):
+            reason = self.check(call).reason or f"There is no tool named {call.name!r}."
+            return Outcome(f"Refused: {reason}", True)
         if self.declare_state is not None and (refusal := self._intent_check(call)):
             return Outcome(f"Refused: {refusal}", True)
         if self.recovery_guard is not None and (refusal := self.recovery_guard(call)):
@@ -678,7 +669,10 @@ class HarnessTools:
                 images=result.images,
                 write_receipt=result.write_receipt,
             )
-        client, tool = self._mcp[call.name]
+        binding = self._mcp.get(call.name)
+        if binding is None:
+            return Outcome(f"There is no tool named {call.name!r}.", True)
+        client, tool = binding
         result_ = await client.call(tool.name, call.args)
         return Outcome(result_.text, result_.is_error)
 

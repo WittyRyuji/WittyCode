@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 
-from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine
+from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_desktop_engine
 from tests.electron_support import open_rig, run
 from tests.fake_responses import DEFAULT_MODELS, FakeResponses, say
 from tests.ui_support import wait_for
@@ -50,7 +50,7 @@ def test_the_composer_sends_the_speed_selected_on_the_landing_page_and_in_the_op
         ]
         with FakeResponses(models=models, token=ACCESS_TOKEN) as fake:
             fake.script(say("First answer."), say("Second answer."), say("Third answer."))
-            engine = make_engine(tmp_path, fake)
+            engine = make_desktop_engine(tmp_path, fake)
             rig = await open_rig(tmp_path, chatgpt_engine=engine)
             try:
                 ultra, fast, ordinary = "GPT-6.2-Sol  UltraFast", "GPT-6.2-Sol  Fast", "GPT-6.2-Sol"
@@ -136,7 +136,7 @@ def test_speed_options_in_defaults_fusion_settings_and_an_active_fusion_session(
         ]
         with FakeResponses(models=models, token=ACCESS_TOKEN) as fake:
             fake.script(say("Fusion first turn."), say("Fusion next turn."))
-            rig = await open_rig(tmp_path, chatgpt_engine=make_engine(tmp_path, fake))
+            rig = await open_rig(tmp_path, chatgpt_engine=make_desktop_engine(tmp_path, fake))
             try:
                 fast, ultra, light = (
                     "GPT-6.2-Sol  Fast",

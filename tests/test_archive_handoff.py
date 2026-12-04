@@ -19,9 +19,11 @@ from typing import Any
 
 import pytest
 
-from desktop.core.session import archive as session_archive
+from core.session import archive_manifest
+from core.session import archive_index
+from core.session import archive_io
 from desktop.app_core import AppError
-from desktop.core.session.archive_binding import ARCHIVE_ORIGIN
+from core.session.archive_binding import ARCHIVE_ORIGIN
 from desktop.core.session.state import SessionState
 from tests.app_support import ready_core
 from tests.devin_support import make_engine as make_devin
@@ -38,7 +40,7 @@ def archive_root(tmp_path: Path) -> Path:
 
 
 def manifest_of(tmp_path: Path, sid: str) -> dict[str, Any]:
-    return session_archive.read_manifest(archive_root(tmp_path), sid)
+    return archive_manifest.read_manifest(archive_root(tmp_path), sid)
 
 
 def sessions_of(events) -> dict[str, dict]:
@@ -105,7 +107,7 @@ def test_a_switch_to_native_devin_and_back_keeps_one_logical_archive(tmp_path):
         # A reopened native controller has only the native id, not its in-memory archive binding.
         devin._archive = None
         devin._archive_sid = None
-        (archive_root(tmp_path) / session_archive.INDEX_NAME).unlink()
+        (archive_root(tmp_path) / archive_io.INDEX_NAME).unlink()
         await core._switch_engine(conv, "chatgpt:gpt-6-luna")
         gpt_second = conv.controller
         assert gpt_second is not gpt_first and gpt_second.engine == "chatgpt"
@@ -159,7 +161,7 @@ def test_closing_during_native_archive_lookup_cannot_open_a_replacement(
             if not release.wait(10):
                 raise TimeoutError("archive lookup was not released")
 
-        monkeypatch.setattr(session_archive, "resolve_local", lookup)
+        monkeypatch.setattr(archive_index, "resolve_local", lookup)
         try:
             cid = await new_session(core, events, tmp_path / "proj")
             conv = core._by_cid[cid]

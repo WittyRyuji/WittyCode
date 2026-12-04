@@ -26,7 +26,7 @@ from desktop.core import secret_protection
 from desktop.core.provider.openai.errors import ChatGPTError, RequestNotSent
 from desktop.core.provider.openai.http import HttpClient
 from desktop.core.providers import ApiModelSpec, _NO_KEY
-from desktop.core.session.archive_io import atomic_write
+from core.session.archive_io import atomic_write
 
 AUTH_ORIGIN = "https://auth.x.ai"
 DEVICE_URL = f"{AUTH_ORIGIN}/oauth2/device/code"

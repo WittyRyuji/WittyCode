@@ -133,6 +133,7 @@ class ChatGPTEngine:
         root: str | os.PathLike[str],
         *,
         profile_root: Path | None = None,
+        sessions: SessionStore | None = None,
         professors_dir: Path | None = None,
         expert_overrides: Path | None = None,
         http: HttpClient | None = None,
@@ -162,7 +163,7 @@ class ChatGPTEngine:
         self.login_timeout = login_timeout
         self.accounts = AccountStore(self.root)
         self.tokens = TokenProvider(self.accounts, self.http, self.endpoints, clock=clock)
-        self.sessions = SessionStore(self.root)
+        self.sessions = sessions if sessions is not None else SessionStore(self.root)
         self.registry = builtin_registry()
         self.controllers: list[HarnessSession] = []
         self.memory: MemoryLaunch | None = None

@@ -22,10 +22,13 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.session import archive as archive_mod
-from desktop.core.session.archive_binding import ArchiveBinding
-from desktop.core.session.archive import ArchiveError, SessionArchive
-from desktop.core.storage_meter import ArchiveMeter
+from core.session import archive_manifest
+from core.session import archive_index
+from core.session import archive_io
+from core.session import archive_volumes
+from core.session.archive_binding import ArchiveBinding
+from core.session.archive import SessionArchive
+from core.session.storage_meter import ArchiveMeter
 
 
 @pytest.fixture
@@ -155,10 +158,10 @@ def test_binding_publish_passes_the_checkpoint_through(archive: SessionArchive, 
 
     with pytest.raises(OSError, match="compat save failed"):
         binding.publish(pending, entry, checkpoint=fail)
-    assert archive_mod.latest_generation(root, archive.sid) == (None, None)
+    assert archive_manifest.latest_generation(root, archive.sid) == (None, None)
 
     binding.publish(binding.prepare(history, 0, 1), entry)
-    assert archive_mod.latest_generation(root, archive.sid) == (1, None)
+    assert archive_manifest.latest_generation(root, archive.sid) == (1, None)
 
 
 @pytest.mark.parametrize("side", ["before", "after"])
@@ -182,11 +185,11 @@ def test_process_loss_at_repack_commit_replays_only_this_instance(root, archive,
 import os, sys
 from contextlib import contextmanager
 from pathlib import Path
-from desktop.core.session import archive as a
+from core.session import archive as a, archive_io, archive_volumes
 root, sid, iid, side = sys.argv[1:]
-a.VOLUME_HARD = 700
-marker = Path(root, sid, "gpt", iid, a.REPACK, a.REPACK_DONE)
-write = a.io.Index.write
+archive_volumes.VOLUME_HARD = 700
+marker = Path(root, sid, "gpt", iid, archive_volumes.REPACK, archive_volumes.REPACK_DONE)
+write = archive_io.Index.write
 @contextmanager
 def interrupted(index):
     with write(index) as db:
@@ -195,7 +198,7 @@ def interrupted(index):
             os._exit(73)
     if marker.is_file() and side == "after":
         os._exit(73)
-a.io.Index.write = interrupted
+archive_io.Index.write = interrupted
 a.SessionArchive.open(root, sid)
 """
     result = subprocess.run(
@@ -205,26 +208,26 @@ a.SessionArchive.open(root, sid)
     )
     assert (
         result.returncode == 73
-        and (directory / archive_mod.REPACK / archive_mod.REPACK_DONE).is_file()
+        and (directory / archive_volumes.REPACK / archive_volumes.REPACK_DONE).is_file()
     )
     assert other.locate(peer_event["id"])["pos"] == 1
     assert other.append_event(peer, {"text": "still writable"})["seq"] == 2
     assert archive.locate(events[-1]["id"])["file"].endswith("0001.jsonl") == (side == "before")
-    with pytest.raises(archive_mod.ArchiveUnavailable):
+    with pytest.raises(archive_manifest.ArchiveUnavailable):
         binding.sync(items + [{"text": "wait for recovery"}], [])
 
-    monkeypatch.setattr(archive_mod, "VOLUME_HARD", 700)
+    monkeypatch.setattr(archive_volumes, "VOLUME_HARD", 700)
 
     def no_rebuild(*_args):
         pytest.fail("recovery must not scan sibling manifests")
 
-    monkeypatch.setattr(archive_mod, "_manifest_names", no_rebuild)
+    monkeypatch.setattr(archive_index, "_manifest_names", no_rebuild)
     recovered = SessionArchive.open(root, archive.sid)
-    assert not (directory / archive_mod.REPACK).exists()
+    assert not (directory / archive_volumes.REPACK).exists()
     assert recovered.events(instance) == events
     assert recovered.read_generation(1)["records"] == events
     assert recovered.locate(owned) == dump_location
-    rows = archive_mod.io.Index(root / archive_mod.INDEX_NAME).query(
+    rows = archive_io.Index(root / archive_io.INDEX_NAME).query(
         "SELECT * FROM events WHERE sid = ? ORDER BY seq", (archive.sid,)
     )
     assert len(rows) == len(events) and len({row["file"] for row in rows}) > 1
@@ -265,9 +268,9 @@ def test_metered_checkpoint_commit_error_gates_retry_until_reopen(root, side, mo
 
     with monkeypatch.context() as patch:
         patch.setattr(meter, "txn", interrupted)
-        with pytest.raises(archive_mod.ArchiveUnavailable):
+        with pytest.raises(archive_manifest.ArchiveUnavailable):
             binding.sync(items[:2], [])
-    with pytest.raises(archive_mod.ArchiveUnavailable):
+    with pytest.raises(archive_manifest.ArchiveUnavailable):
         binding.sync(items, [])
     assert len(archive.events(instance)) == 2
     recovered = SessionArchive.open(root, archive.sid, meter=meter)

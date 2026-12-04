@@ -23,7 +23,9 @@ from types import SimpleNamespace
 from typing import Any
 
 from desktop.core.harness.builtin_tools import builtin_registry
-from desktop.core.harness import outputs, recall_tool
+from desktop.core.harness import recall_tool
+from core.session import output_store as outputs
+from core.tool.read_output import read_output
 from desktop.core.harness.command_call import ALLOW, DENY, Call
 from desktop.core.session.recall_budget import FILENAME, RecallLedger
 from core.tool.registry import ToolContext
@@ -289,7 +291,7 @@ def test_a_big_result_is_never_replayable_through_read_output(tmp_path):
     # This turn's log proves the placeholder belongs to it — reading it back gives the note, not archive text.
     ctl.saved.items = [{"type": "function_call_output", "wc_output_ref": outcome.reference}]
     ctl.saved.turns = [SimpleNamespace(start=0, finished=None)]
-    replayed = outputs.read_output({"reference": outcome.reference}, t.context)
+    replayed = read_output({"reference": outcome.reference}, t.context)
     assert "30 秒" not in replayed.output
 
 

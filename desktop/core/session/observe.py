@@ -215,7 +215,7 @@ class TurnObserver(Observer):
             self.ctl._changed()
 
     async def retain_output(self, call: Call, outcome: Outcome) -> None:
-        from desktop.core.harness.outputs import RETAIN_CHARS, UNRETAINED
+        from core.session.output_store import RETAIN_CHARS, UNRETAINED
 
         if (
             not self.current

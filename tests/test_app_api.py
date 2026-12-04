@@ -26,7 +26,7 @@ from desktop.core.provider.openai.http import HttpClient
 from desktop.core.llm.backend import ApiBackend
 from desktop.core.providers import ProviderStore
 from tests.app_support import make_core, ready_core, without_numbered_reply
-from tests.chatgpt_support import make_engine
+from tests.chatgpt_support import make_desktop_engine
 from tests.fakes import until
 from tests.llm_support import FakeApi, http_error
 
@@ -99,7 +99,9 @@ async def api_core(tmp_path: Path, api: FakeApi, *, key: str | None = "sk-test-1
         registry_env=lambda: {},
     )
     no_proxy = HttpClient(urllib.request.build_opener(urllib.request.ProxyHandler({})))
-    engine = make_engine(tmp_path, None, signed_in=False, api=ApiBackend(store, http=no_proxy))
+    engine = make_desktop_engine(
+        tmp_path, None, signed_in=False, api=ApiBackend(store, http=no_proxy)
+    )
     core, factory, events, platform, _ = await ready_core(
         tmp_path, chatgpt_engine=engine, providers=store
     )

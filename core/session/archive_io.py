@@ -6,7 +6,7 @@
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""Verified filesystem primitives for the session archive (``desktop.core.session.archive``).
+"""Verified filesystem primitives for the session archive (``core.session.archive``).
 
 No archive concepts live here: this module only answers "is this path legal and really mine" and "did this write
 become durable as one piece". Every name is checked segment by segment (Windows reserved names and illegal

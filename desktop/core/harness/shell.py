@@ -187,7 +187,7 @@ class _Capture:
 
     def feed(self, chunk: bytes) -> None:
         if self.full is not None:
-            from desktop.core.harness.outputs import MAX_OUTPUT_BYTES
+            from core.session.output_store import MAX_OUTPUT_BYTES
 
             room = max(0, MAX_OUTPUT_BYTES - 4096 - len(self.full))
             self.full += chunk[:room]

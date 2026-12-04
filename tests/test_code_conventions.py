@@ -26,10 +26,9 @@ LIMIT = 1000
 PENDING_SPLIT = {
     # Implementation files over the limit, with their current length as a ceiling: each is split by
     # responsibility (G3) and leaves this list; none may grow meanwhile.
-    "desktop/app_core.py": 6434,
+    "desktop/app_core.py": 6189,
     "desktop/core/fusion/runtime.py": 3029,
     "desktop/core/providers.py": 1847,
-    "desktop/core/session/archive.py": 1817,
     "desktop/core/harness/fs_tools.py": 1808,
     "desktop/core/session/conversation.py": 1163,
     "desktop/core/transcript.py": 1211,

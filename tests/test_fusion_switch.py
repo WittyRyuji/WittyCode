@@ -17,11 +17,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.app_core import AppCore, AppError
+from desktop.ui.platform import AppError
+from core.session.archive_binding import archive_sid_of
 from desktop.core.provider.openai.errors import ChatGPTError
 from desktop.core.fusion.registry import Policy
-from desktop.core.session.archive import INDEX_NAME, SessionArchive
-from desktop.core.session.archive_io import ArchiveIOError
+from core.session.archive_io import INDEX_NAME
+from core.session.archive import SessionArchive
+from core.session.archive_io import ArchiveIOError
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import call, say
@@ -56,31 +58,30 @@ async def choose(core, cid, model):
 def test_archive_sid_lookup_only_recovers_native_devin_identities(tmp_path):
     async def go():
         root = tmp_path / "archive"
-        core = SimpleNamespace(session_archive_root=lambda: root)
         controller = SimpleNamespace(engine="devin", session_id="native-1")
 
-        assert await AppCore._archive_sid_of(core, controller) is None
+        assert await archive_sid_of(root, controller) is None
         assert not root.exists()
         root.mkdir()
-        assert await AppCore._archive_sid_of(core, controller) is None
+        assert await archive_sid_of(root, controller) is None
         assert list(root.iterdir()) == []
 
         archive = SessionArchive.create(root)
         archive.enter("devin", "devin", "native-1")
         archive.enter("fusion", "devin", "native-2")
         (root / INDEX_NAME).unlink()
-        assert await AppCore._archive_sid_of(core, controller) == archive.sid
+        assert await archive_sid_of(root, controller) == archive.sid
         for session_id in ("native-2", "unregistered", "", None):
             unknown = SimpleNamespace(engine="devin", session_id=session_id)
-            assert await AppCore._archive_sid_of(core, unknown) is None
+            assert await archive_sid_of(root, unknown) is None
         other = SimpleNamespace(engine="chatgpt", session_id="native-1")
-        assert await AppCore._archive_sid_of(core, other) is None
+        assert await archive_sid_of(root, other) is None
         bound = SimpleNamespace(engine="devin", session_id="native-1", _archive_sid="kept")
-        assert await AppCore._archive_sid_of(core, bound) == "kept"
+        assert await archive_sid_of(root, bound) == "kept"
 
         (root / INDEX_NAME).write_bytes(b"not a SQLite database")
         with pytest.raises((sqlite3.Error, ArchiveIOError)):
-            await AppCore._archive_sid_of(core, controller)
+            await archive_sid_of(root, controller)
 
     asyncio.run(go())
 

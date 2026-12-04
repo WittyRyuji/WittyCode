@@ -28,7 +28,6 @@ import copy
 import dataclasses
 import itertools
 import logging
-import stat
 import time
 import weakref
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -58,8 +57,7 @@ from desktop.core.connector_auth import ConnectorStore
 from desktop.core.plugin_http import PluginError
 from desktop.core.skill_marketplace import SkillMarketplace
 from desktop.core.cache import Cache
-from desktop.core import storage_policy
-from desktop.core import storage_meter
+from desktop.setting.storage import StorageSettings
 from desktop.core.conversation_history import ConversationHistory, prepend as prepend_history
 from desktop.core.fusion.backends import GUARDED, PREFIXES
 from desktop.core.fusion.preferences import FUSION_SEAT_MODEL_LIMIT, fusion_light_pool
@@ -90,17 +88,17 @@ from desktop.core.handoff import (
     conversation_messages,
 )
 from desktop.core.harness import goal as goals
-from desktop.core import customization, language, session_title
+from desktop.core import customization, session_title
 from desktop.ui import sounds
-from desktop.core.harness import official_skill, skills
+from desktop.core.harness import skills
 from desktop.core.import_bridge import ImportBridge
 from desktop.core.provider.openai import side as chatgpt_side
 from desktop.core.devin import side as devin_side
 from desktop.core.memory.bridge import MemoryBridge, explain
 from desktop.core.memory.curator import Curator, Exchange
 from desktop.core.memory.review import migrate_proposals
-from desktop.core.memory.launch import MemoryLaunch
 from desktop.core.memory.store import MemoryRejected
+from core.session.archive_binding import archive_sid_of, adopt_archive
 from desktop.core.session.messages import EmptyMessage, MessageQueue, QueuedMessage, restored_draft
 from desktop.core.session.state import SessionLimitError, SessionState, eviction_message
 from desktop.core.harness.switcher import BindingSwitch
@@ -121,7 +119,6 @@ from desktop.setting.profile import (
     valid_inspector_width,
     THEMES,
     AppSettings,
-    default_settings_path,
     save_settings,
 )
 from workspace.project import ProjectError, Workspace, normalize_folder, same_folder
@@ -356,121 +353,49 @@ class AppCore:
         persist: bool = True,
         emit: Callable[[str, dict[str, Any]], None] | None = None,
         offline: bool = False,
-        cache: Cache | None = None,
-        memory: MemoryLaunch | None = None,
-        settings_path: Path | None = None,
+        workspace: Workspace,
+        settings_path: Path,
+        cache: Cache,
+        native_pages: Cache,
+        storage: StorageSettings,
+        history: ConversationHistory,
+        hooks: Hooks,
+        connections: ConnectionStore,
+        connectors: ConnectorStore,
+        skill_marketplace: SkillMarketplace,
+        memory: MemoryBridge | None,
     ) -> None:
         self.settings: AppSettings = settings
-        self._settings_path = (
-            settings_path if settings_path is not None else default_settings_path()
-        )
+        self._settings_path = settings_path
         self.profile_root = self._settings_path.parent
-        self.workspace = Workspace(settings)
+        self.workspace = workspace
         self.platform = platform
         self.factory = factory
         self.devin = devin
         self.chatgpt = chatgpt
-        from desktop.core.harness.store import SessionStore
-        from desktop.core.session.page_store import DesktopSessionStore
-
-        if type(getattr(chatgpt, "sessions", None)) is SessionStore:
-            chatgpt.sessions = DesktopSessionStore(chatgpt.sessions.root)
         self._restoring: set[tuple[str, str]] = set()
         self._browse_open = asyncio.Lock()
         self.grok: GrokSubscription | None = getattr(getattr(chatgpt, "api", None), "grok", None)
-        if chatgpt is not None:
-            chatgpt.factory = factory
-            chatgpt.devin = devin
-            chatgpt.archive_meter = self.archive_meter
-            """The shared usage meter the session archives write through (``chatgpt/archive_binding``):
-            the engines ask their manager for it, here the manager is this engine."""
-        self.connections = ConnectionStore(
-            self.profile_root / "connections.json",
-            extensions=active_paths(self.profile_root).extensions,
-        )
-        self.connectors = ConnectorStore(self.profile_root)
-        self.skill_marketplace = SkillMarketplace(self.connections)
-        self.history = ConversationHistory(self.profile_root / "conversations")
+        self.connections = connections
+        self.connectors = connectors
+        self.skill_marketplace = skill_marketplace
+        self.history = history
         self._opening_history: dict[str, Any] | None = None
         self._opening_saved_row: str | None = None
-        for engine in (factory, devin, chatgpt):
-            if engine is not None:
-                engine.connections = self.connections
-        self.hooks = Hooks()
-        """The application's own hooks (``core/hooks``), one set for every engine."""
-        self.memory: MemoryBridge | None = None
-        """The shared memory (``core/memory``), when the application has one: every engine's sessions are given it."""
-        if memory is not None:
-            self.memory = MemoryBridge(memory, row_id=row_id, review_mode=True)
-            # the memory's hook is the first
-            self.hooks.on_prompt(memory.prompt_hook)
-            for engine in (factory, devin, chatgpt):
-                if engine is not None and hasattr(engine, "memory"):
-                    engine.memory = memory
-        # Skills and custom commands (harness/skills): the same hook for every engine, with or without the memory.
-        self.hooks.on_prompt(partial(skills.prompt_hook, connections=self.connections))
-        # The bundled numbered-reply skill (harness/official_skill): every engine's user-facing message, until the
-        # settings switch turns it off; internal delegation prompts are left to their own protocol.
-        self.hooks.on_prompt(
-            official_skill.prompt_hook(
-                lambda: self.settings.numbered_reply, connections=self.connections
-            )
-        )
-        # The language of the models' thinking (core/language): the own loop has it in its instructions.
-        self.hooks.on_prompt(
-            language.prompt_hook(
-                lambda: self.settings.think_chinese,
-                lambda: self.settings.answer_language,
-                lambda: self.settings.thinking_language,
-            )
-        )
-        self.hooks.on_prompt(partial(customization.prompt_hook, root=self.profile_root))
-        for engine in (factory, devin, chatgpt):
-            if engine is not None and hasattr(engine, "hooks"):
-                engine.hooks = self.hooks
+        self.hooks = hooks
+        self.memory = memory
         self.curator: Curator | None = None
-        """Asks, after a turn, what is worth keeping and writes what is sure enough into the memory itself; the user looks
-        at the week's notes once, on the memory page (``core/memory/review``)."""
-        if self.memory is not None:
-            self.curator = Curator(
-                self.memory.store,
-                self.memory.proposals,
-                self._extract_for_memory,
-                review=self.memory.review,
-                learner=self.memory.learner,
-                enabled=lambda engine: (
-                    self.settings.memory_enabled
-                    and self.settings.memory_curate
-                    and engine in self.settings.memory_engines
-                    and self._can_ask(engine)
-                ),
-                changed=self._suggestions_changed,
-            )
         self.imports: ImportBridge | None = None
-        """What other agents keep (``core/importers``): notes for the shared memory, conversations for ChatGPT Plan."""
-        if self.memory is not None:
-            self.imports = ImportBridge(
-                self.memory.store,
-                getattr(chatgpt, "sessions", None),
-                row=lambda native: CHATGPT_ROW_PREFIX + native,
-                defaults=self._import_defaults,
-            )
         self._memory_state: tuple[int, int] | None = None
         self._memory_handle: asyncio.TimerHandle | None = None
         self._runs_handle: asyncio.TimerHandle | None = None
         self.providers = providers
         self.persist = persist
         self.offline = offline
-        self.cache = cache if cache is not None else Cache(None)
-        # Native engines cannot serve an arbitrary page. If the optional UI cache is disabled,
-        # keep their page directory next to the engine-neutral conversation history instead.
-        self._native_pages = (
-            self.cache
-            if self.cache.enabled
-            else Cache(self.profile_root / "conversations" / "pages")
-        )
+        self.cache = cache
+        self._native_pages = native_pages
+        self.storage = storage
         self._snapshot_jobs: dict[str, asyncio.Future] = {}
-        self._archive_meter: storage_meter.ArchiveMeter | None = None
         self._expert_catalog: Any = None
         self._index: dict[str, Any] = {}
         self._index_handle: asyncio.TimerHandle | None = None
@@ -709,97 +634,6 @@ class AppCore:
             "soundComplete": sounds.sound_path("complete", self.settings.sound_complete),
             "soundError": sounds.sound_path("error", self.settings.sound_error),
         }
-
-    def _storage_policy(self) -> storage_policy.StoragePolicy:
-        return storage_policy.StoragePolicy(
-            self.settings.storage_max_bytes,
-            dict(self.settings.storage_shares),
-            self.settings.storage_alert_at,
-            self.settings.storage_full_policy,
-            tuple(self.settings.storage_autoclean),
-        )
-
-    @staticmethod
-    def _managed_file_bytes(path: Path) -> int:
-        try:
-            info = path.lstat()
-        except OSError:
-            return 0
-        return info.st_size if stat.S_ISREG(info.st_mode) else 0
-
-    def session_archive_root(self) -> Path:
-        """The session archive root: ``<application data>/session`` (final spec §1) — beside the own
-        engine's root, the same folder ``ArchiveBinding`` opens (``manager.root.parent / 'session'``),
-        so the meter measures exactly what the bindings write. Without the own engine it stays beside
-        the settings file. Read-only to call."""
-        root = getattr(self.chatgpt, "root", None)
-        if root is not None:
-            return Path(root).parent / "session"
-        return self.profile_root / "session"
-
-    def archive_meter(self) -> storage_meter.ArchiveMeter:
-        """The shared usage meter for the session archive — the object ``SessionArchive`` takes as
-        ``meter`` so its writes are gated and counted. The gate reads live settings, so a changed
-        policy applies to the next write, not the next launch."""
-        if self._archive_meter is None:
-            self._archive_meter = storage_meter.ArchiveMeter(
-                self.session_archive_root(), gate=self._archive_gate
-            )
-        return self._archive_meter
-
-    def _archive_gate(
-        self, category: str, incoming: int, archive_usage: dict[str, int | None]
-    ) -> dict[str, Any]:
-        """The verdict the meter consults inside its serialized transaction: archive-side usage merged
-        with the application's own cache and shared memory index, judged by the current policy."""
-        usage = self._storage_usage(archive_usage=archive_usage)
-        return storage_policy.check_write(self._storage_policy(), usage, category, incoming)
-
-    def _storage_usage(
-        self, archive_usage: dict[str, int | None] | None = None
-    ) -> dict[str, int | None]:
-        """Occupancy the application itself can state, per managed-data category; anything it does not
-        measure stays unknown — the page must never draw it as zero (``storage_policy.report``).
-
-        ``cache`` is the application's own cache folder (index.json and sessions/*.json) — ``None``
-        means there is no managed cache at all, a known zero, not an unmeasured figure; ``index``
-        the shared memory's rebuildable SQLite index plus the session archive's ``index.sqlite``
-        and WAL sidecars; ``history`` and ``dump`` are the session archive's metered bytes, per the
-        usage ledger — real counts for archive-managed writes only. Legacy history outside the
-        archive root is an explicit boundary: never scanned, never silently counted as zero."""
-        usage: dict[str, int | None] = {name: None for name in storage_policy.CATEGORIES}
-        if self.cache.enabled and self.cache.folder is not None:
-            total = sum(
-                self._managed_file_bytes(path)
-                for path in (self.cache.folder / "sessions").glob("*.json")
-            )
-            usage["cache"] = total + self._managed_file_bytes(self.cache.folder / "index.json")
-        elif self.cache.folder is None:
-            usage["cache"] = 0
-        archive = archive_usage if archive_usage is not None else self.archive_meter().usage()
-        usage["history"], usage["dump"] = archive["history"], archive["dump"]
-        index_bytes = archive["index"] or 0
-        if self.memory is not None:
-            index = self.memory.store.index_path
-            index_bytes += sum(
-                self._managed_file_bytes(index.with_name(index.name + suffix))
-                for suffix in ("", "-wal", "-shm", "-journal")
-            )
-        usage["index"] = index_bytes
-        return usage
-
-    def storage_view(self) -> dict[str, Any]:
-        """The Storage page: the split and cap, real occupancy where the application measures it,
-        and the metered archive's scope — root, boundary, unmetered entries, cleanup support."""
-        view = storage_policy.report(self._storage_policy(), self._storage_usage())
-        view["managed"] = {"archive": self.archive_meter().describe()}
-        return view
-
-    def check_capacity(self, category: str, incoming: int) -> dict[str, Any]:
-        """Pre-write gate for the archive layer — see ``storage_policy.check_write`` for the verdict shape."""
-        return storage_policy.check_write(
-            self._storage_policy(), self._storage_usage(), category, incoming
-        )
 
     def _sidebar_open_rows(self, folder: str) -> list[LiveRow]:
         return [
@@ -4972,58 +4806,6 @@ class AppCore:
             raise AppError(f"{held.describe()}：要这样带过去，请在清单里确认。")
         return chosen
 
-    async def _archive_sid_of(self, controller: Any) -> str | None:
-        """Resolve the trusted archive identity, recovering the locator off the desktop loop."""
-
-        binding = getattr(controller, "_archive_binding", None)
-        if binding is not None:
-            return binding.archive.sid
-        sid = getattr(controller, "_archive_sid", None)
-        if isinstance(sid, str) and sid:
-            return sid
-        origin = getattr(getattr(controller, "saved", None), "origin", None)
-        if isinstance(origin, dict):
-            return origin.get("sessionArchive")
-        native = getattr(controller, "session_id", None)
-        if (
-            getattr(controller, "engine", "") != "devin"
-            or not isinstance(native, str)
-            or not native
-        ):
-            return None
-        from desktop.core.session.archive import resolve_local
-
-        # The endpoint returned this native id; the page cannot supply a lookup identity.
-        owner = await asyncio.to_thread(resolve_local, self.session_archive_root(), "devin", native)
-        return owner["sid"] if owner is not None and owner["backend"] == "devin" else None
-
-    def _adopt_archive(self, sid: str | None, new: Any) -> None:
-        """Hand the trusted logical-session sid to the freshly opened controller, so an engine switch stays one
-        archive: a GPT/harness segment rebinds through ``ArchiveBinding.restore``; a native Devin session enters
-        with the session id its endpoint actually returned (re-entering the same native id resumes its ``iid``).
-        Let this run only inside the switch's guard: a failure rolls the switch back — it must never graft a
-        wrong identity or invent a second sid beside the trusted one."""
-        if sid is None:
-            return
-        if new.engine == "devin":
-            from desktop.core.session.archive import SessionArchive
-
-            archive = SessionArchive.open(
-                self.session_archive_root(), sid, meter=self.archive_meter()
-            )
-            archive.enter("devin", "devin", new.session_id)
-            new._archive, new._archive_sid = archive, sid
-            return
-        if new.engine != "chatgpt":
-            return
-        from desktop.core.session.archive_binding import ArchiveBinding
-        from desktop.core.session.archive_binding import ARCHIVE_ORIGIN
-
-        binding = ArchiveBinding.restore(new.manager, sid, new.session_id)
-        new._archive_adopt(binding)
-        new.saved.origin[ARCHIVE_ORIGIN] = sid
-        new._archive_pending = False
-
     async def _switch_engine(
         self,
         conv: Conversation,
@@ -5068,7 +4850,7 @@ class AppCore:
         conv.switching = True
         try:
             try:
-                archive_sid = await self._archive_sid_of(old)
+                archive_sid = await archive_sid_of(self.storage.meter.root, old)
             except Exception as error:
                 raise AppError(f"没有切换成功：{error_text(error)}") from error
             if self._by_cid.get(conv.cid) is not conv or conv.controller is not old:
@@ -5154,7 +4936,7 @@ class AppCore:
                 raise AppError(controller.last_error or "没有切换成功：新的会话没有启动。")
             if controller.engine != "devin":
                 # A GPT/harness segment's sid must join ``saved.origin`` before the compatibility snapshot below.
-                self._adopt_archive(archive_sid, controller)
+                adopt_archive(self.storage.meter, archive_sid, controller)
             if handoff is not None and not window and not summary:
                 window = await self._window_of(controller, page_model)
                 if (
@@ -5203,7 +4985,7 @@ class AppCore:
             if controller.engine == "devin":
                 # A Devin ``enter`` writes the archive's timeline and current at once: last, after every other
                 # fallible write, so a failed checkpoint never leaves the archive switched to a lost segment.
-                self._adopt_archive(archive_sid, controller)
+                adopt_archive(self.storage.meter, archive_sid, controller)
 
             def publish(candidate: Any) -> None:
                 """Change the tab binding only after all candidate checkpoints have succeeded."""
@@ -5865,39 +5647,12 @@ class AppCore:
         return view
 
     async def _m_storage_get(self, params: dict[str, Any]) -> dict[str, Any]:
-        return self.storage_view()
+        return self.storage.view()
 
     async def _m_storage_set(self, params: dict[str, Any]) -> dict[str, Any]:
-        key, value = params.get("key"), params.get("value")
-        s = self.settings
-        if (
-            key == "maxBytes"
-            and _is_int(value)
-            and storage_policy.MAX_BYTES_RANGE[0] <= value <= storage_policy.MAX_BYTES_RANGE[1]
-        ):
-            s.storage_max_bytes = value
-        elif key == "shares":
-            shares = storage_policy.shares_from(value)
-            if shares is None:
-                raise AppError("各类占比必须合计 100%。")
-            s.storage_shares = shares
-        elif (
-            key == "alertAt"
-            and _is_int(value)
-            and storage_policy.ALERT_RANGE[0] <= value <= storage_policy.ALERT_RANGE[1]
-        ):
-            s.storage_alert_at = value
-        elif key == "fullPolicy" and value in storage_policy.FULL_POLICIES:
-            s.storage_full_policy = value
-        elif key == "autoclean":
-            picks = storage_policy.autoclean_from(value)
-            if picks is None:
-                raise AppError("这个设置的值不合法。")
-            s.storage_autoclean = picks
-        else:
-            raise AppError("这个设置的值不合法。")
+        self.storage.update(params)
         self._save()
-        return self.storage_view()
+        return self.storage.view()
 
     async def _m_sounds_pick(self, params: dict[str, Any]) -> dict[str, Any]:
         kind = params.get("kind")

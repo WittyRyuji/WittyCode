@@ -14,11 +14,16 @@ provider's request, or deduce time order from the names of the instance director
 
 from __future__ import annotations
 
+import asyncio
+from pathlib import Path
 from bisect import bisect_right
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Sequence
 
-from desktop.core.session.archive import ArchiveError, Instance, PreparedDump, SessionArchive
+from core.session.storage_meter import ArchiveMeter
+from core.session.archive_manifest import ArchiveError
+from core.session.archive_manifest import Instance, PreparedDump
+from core.session.archive import SessionArchive
 
 
 ARCHIVE_ORIGIN = "sessionArchive"
@@ -42,9 +47,7 @@ class ArchiveBinding:
     def create(cls, manager: Any, native_id: str) -> ArchiveBinding:
         meter = getattr(manager, "archive_meter", None)
         return cls(
-            SessionArchive.create(
-                manager.root.parent / "session", meter=meter() if meter else None
-            ),
+            SessionArchive.create(manager.root.parent / "session", meter=meter),
             native_id,
         )
 
@@ -52,9 +55,7 @@ class ArchiveBinding:
     def restore(cls, manager: Any, sid: str, native_id: str) -> ArchiveBinding:
         meter = getattr(manager, "archive_meter", None)
         return cls(
-            SessionArchive.open(
-                manager.root.parent / "session", sid, meter=meter() if meter else None
-            ),
+            SessionArchive.open(manager.root.parent / "session", sid, meter=meter),
             native_id,
         )
 
@@ -149,3 +150,46 @@ class ArchiveBinding:
 
     def abort(self, pending: PendingSnapshot) -> None:
         self.archive.abort(pending.staged)
+
+
+async def archive_sid_of(root: Path, controller: Any) -> str | None:
+    """Resolve the trusted archive identity, recovering the locator off the desktop loop."""
+
+    binding = getattr(controller, "_archive_binding", None)
+    if binding is not None:
+        return binding.archive.sid
+    sid = getattr(controller, "_archive_sid", None)
+    if isinstance(sid, str) and sid:
+        return sid
+    origin = getattr(getattr(controller, "saved", None), "origin", None)
+    if isinstance(origin, dict):
+        return origin.get("sessionArchive")
+    native = getattr(controller, "session_id", None)
+    if getattr(controller, "engine", "") != "devin" or not isinstance(native, str) or not native:
+        return None
+    from core.session.archive_index import resolve_local
+
+    # The endpoint returned this native id; the page cannot supply a lookup identity.
+    owner = await asyncio.to_thread(resolve_local, root, "devin", native)
+    return owner["sid"] if owner is not None and owner["backend"] == "devin" else None
+
+
+def adopt_archive(meter: ArchiveMeter, sid: str | None, new: Any) -> None:
+    """Hand the trusted logical-session sid to the freshly opened controller, so an engine switch stays one
+    archive: a GPT/harness segment rebinds through ``ArchiveBinding.restore``; a native Devin session enters
+    with the session id its endpoint actually returned (re-entering the same native id resumes its ``iid``).
+    Let this run only inside the switch's guard: a failure rolls the switch back — it must never graft a
+    wrong identity or invent a second sid beside the trusted one."""
+    if sid is None:
+        return
+    if new.engine == "devin":
+        archive = SessionArchive.open(meter.root, sid, meter=meter)
+        archive.enter("devin", "devin", new.session_id)
+        new._archive, new._archive_sid = archive, sid
+        return
+    if new.engine != "chatgpt":
+        return
+    binding = ArchiveBinding.restore(new.manager, sid, new.session_id)
+    new._archive_adopt(binding)
+    new.saved.origin[ARCHIVE_ORIGIN] = sid
+    new._archive_pending = False

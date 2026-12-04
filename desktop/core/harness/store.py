@@ -236,7 +236,7 @@ def _turn_from(raw: Mapping[str, Any]) -> SavedTurn:
 
 
 def _session_json(session: SavedSession) -> dict[str, Any]:
-    from desktop.core.harness.outputs import RETAIN_CHARS, hint
+    from core.session.output_store import RETAIN_CHARS, hint
     from desktop.core.harness.command_call import clip_output
 
     # Full results are immutable sidecars written once, not re-encoded at every checkpoint. Remove the reference
@@ -620,7 +620,7 @@ class SessionStore:
         return self.root / SESSIONS / f"{session_id}.json"
 
     def outputs(self, session_id: str):
-        from desktop.core.harness.outputs import OutputStore
+        from core.session.output_store import OutputStore
 
         self._path(session_id)
         return OutputStore(self.root / "outputs" / session_id)

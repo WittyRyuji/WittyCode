@@ -25,7 +25,7 @@ from desktop.core.memory.launch import MemoryLaunch
 from desktop.core.memory.proposals import ProposalStore, make
 from desktop.core.memory.store import APP, MemoryStore
 from tests.app_support import ready_core
-from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine
+from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_desktop_engine
 from tests.fake_responses import FakeResponses, say
 from tests.fakes import until
 
@@ -52,7 +52,7 @@ def reply(*notes):
 
 async def started(tmp_path, fake, memory=None):
     memory = memory or MemoryLaunch(tmp_path / "memory", python=sys.executable)
-    engine = make_engine(tmp_path, fake)
+    engine = make_desktop_engine(tmp_path, fake)
     core, factory, events, _, _ = await ready_core(tmp_path, chatgpt_engine=engine, memory=memory)
     engine.settings = core.settings
     cid = (

@@ -58,6 +58,20 @@ def call(name: str, **args: Any) -> Call:
     return Call("item-1", "call-1", name, "{}", args)
 
 
+def test_retired_dispatch_names_do_not_start_tools_or_create_grants(tmp_path):
+    tools = make(tmp_path, "full")
+    started = []
+    tools.tool_started = lambda action, kind: started.append((action, kind))
+    for name in ("delegate_task", "submit_work_plan", "mcp__missing__tool"):
+        action = call(name)
+        assert not tools.known(name)
+        assert tools.check(action).verdict == "deny"
+        tools.remember(action)
+        result = asyncio.run(tools.run(action))
+        assert result.is_error and "no tool named" in result.output
+    assert not started and not tools.remembered
+
+
 def test_a_server_and_tool_name_become_one_valid_function_name():
     assert mcp_name("wittycode-memory", "memory_write") == "mcp__wittycode-memory__memory_write"
     assert mcp_name("my server", "do.it!").startswith("mcp__my_server__do_it_")

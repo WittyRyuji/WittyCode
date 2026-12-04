@@ -18,8 +18,10 @@ from pathlib import Path
 import pytest
 
 from desktop.core.provider.openai.responses import user_message
-from desktop.core.harness import compact, outputs
-from desktop.core.harness.outputs import OutputStore, read_output
+from desktop.core.harness import compact
+from core.session import output_store as outputs
+from core.session.output_store import OutputStore
+from core.tool.read_output import read_output
 from core.tool.registry import ToolContext, ToolError, ToolResult, ToolSpec
 from tests.chatgpt_support import finish_turn, make_engine, until
 from tests.fake_responses import FakeResponses, call, calls, say

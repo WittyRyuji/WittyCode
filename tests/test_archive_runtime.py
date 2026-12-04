@@ -18,14 +18,14 @@ import json
 from pathlib import Path
 from typing import Any
 
-from desktop.core.session import archive as session_archive
-from desktop.core.session.archive_binding import ArchiveBinding
-from desktop.core.session.archive_binding import ARCHIVE_ORIGIN
+from core.session import archive_manifest
+from core.session.archive_binding import ArchiveBinding
+from core.session.archive_binding import ARCHIVE_ORIGIN
 from desktop.core.provider.openai.responses import user_message
 from desktop.core.harness import compact, recall_tool
 from desktop.core.harness.command_call import Call
 from desktop.core.harness.store import SavedTurn
-from desktop.core.session.archive import ArchiveError
+from core.session.archive_manifest import ArchiveError
 from desktop.core.transcript import Turn, TurnStatus
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine
 from tests.fake_responses import FakeResponses, call, say, usage
@@ -38,7 +38,7 @@ def archive_root(tmp_path: Path) -> Path:
 
 
 def manifest_of(tmp_path: Path, sid: str) -> dict[str, Any]:
-    return session_archive.read_manifest(archive_root(tmp_path), sid)
+    return archive_manifest.read_manifest(archive_root(tmp_path), sid)
 
 
 def declared(controller: Any) -> list[str]:
@@ -155,7 +155,7 @@ def test_a_verified_compaction_commits_a_snapshot_generation(tmp_path):
             assert entry["evicted"], (
                 "the records the summary replaced are the generation's evicted set"
             )
-            dump = session_archive.read_generation(archive_root(tmp_path), sid, 1)
+            dump = archive_manifest.read_generation(archive_root(tmp_path), sid, 1)
             assert len(dump["records"]) == logged + 1, (
                 "the staged pre-compaction view (log plus the new question) is committed whole"
             )

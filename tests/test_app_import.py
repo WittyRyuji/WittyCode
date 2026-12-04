@@ -73,7 +73,12 @@ def test_the_wizard_is_created_with_the_shared_memory(tmp_path):
         tmp_path, memory=memory, chatgpt_engine=QuietEngine(tmp_path / "chatgpt")
     )
     assert isinstance(core.imports, ImportBridge)
-    core, _, _, _, _ = make_core(tmp_path, chatgpt_engine=QuietEngine(tmp_path / "chatgpt"))
+    engine = QuietEngine(tmp_path / "chatgpt")
+    supplied = engine.sessions
+    core, _, _, _, _ = make_core(tmp_path, chatgpt_engine=engine)
+    assert engine.sessions is supplied, (
+        "assembly must not replace a supplied engine's history store"
+    )
     assert core.imports is None, "no shared memory, no notes to import"
 
 

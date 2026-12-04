@@ -2172,7 +2172,7 @@ class FusionRuntime:
         return expert.id
 
     async def _handoff(self, expert: Expert, child: HarnessSession) -> str:
-        from desktop.core.harness.outputs import REFERENCE, hint
+        from core.session.output_store import REFERENCE, hint
 
         if not expert.transferred_from or expert.handoff_complete:
             return ""

@@ -8,12 +8,13 @@
 # --------------------------------------------------------------------------
 from __future__ import annotations
 
+from core.tool import read_output
 from core.tool.registry import ToolRegistry
-from desktop.core.harness import fs_tools, outputs, shell, skill_tool, todo
+from desktop.core.harness import fs_tools, shell, skill_tool, todo
 
 
 def builtin_registry() -> ToolRegistry:
     registry = ToolRegistry()
-    for module in (outputs, fs_tools, shell, todo, skill_tool):
+    for module in (read_output, fs_tools, shell, todo, skill_tool):
         module.register(registry)
     return registry

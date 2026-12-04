@@ -19,7 +19,7 @@ import pytest
 from desktop.core.llm import grok
 from desktop.core.llm.backend import ApiBackend
 from tests.electron_support import open_rig, run
-from tests.chatgpt_support import make_engine
+from tests.chatgpt_support import make_desktop_engine
 from tests.fake_responses import call, say
 from tests.test_grok_subscription import ACCESS, MODEL, REFRESH, VERIFY, FakeGrok, make_store
 from tests.ui_support import wait_for
@@ -43,7 +43,7 @@ def test_grok_device_login_model_selection_harness_tools_and_logout(tmp_path, mo
             tmp_path / "grok.bin", open_browser=pages.append, http=http
         )
         providers = make_store(tmp_path)
-        engine = make_engine(
+        engine = make_desktop_engine(
             tmp_path,
             None,
             signed_in=False,

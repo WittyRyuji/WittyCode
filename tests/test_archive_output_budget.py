@@ -24,9 +24,9 @@ from types import SimpleNamespace
 from typing import Any
 
 from desktop.core.harness.builtin_tools import builtin_registry
-from desktop.core.harness import outputs, recall_tool
+from desktop.core.harness import recall_tool
 from desktop.core.harness.command_call import Call
-from desktop.core.harness.outputs import OutputStore
+from core.session.output_store import OutputStore
 from desktop.core.session.recall_budget import FILENAME, LIMIT, RecallLedger
 from core.tool.registry import ToolContext
 from desktop.core.harness.toolset import HarnessTools

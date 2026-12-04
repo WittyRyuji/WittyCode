@@ -22,7 +22,7 @@ Budgets are floored, so they may sum to less than ``max_bytes`` — never more.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 
@@ -49,6 +49,27 @@ class StoragePolicy:
 
     def budget(self, category: str) -> int:
         return int(self.max_bytes * self.shares.get(category, 0.0) / 100)
+
+
+@dataclass(frozen=True)
+class ArchiveQuota:
+    """Combine the writer's own ledger with live policy and external managed usage, never profile paths."""
+
+    policy: Callable[[], StoragePolicy]
+    profile_bytes: Callable[[], tuple[int | None, int]]  # managed cache, additional index bytes
+
+    def usage(self, archive: Mapping[str, int | None]) -> dict[str, int | None]:
+        cache, extra_index = self.profile_bytes()
+        index = archive["index"]
+        return {
+            "history": archive["history"],
+            "dump": archive["dump"],
+            "cache": cache,
+            "index": index + extra_index if index is not None else None,
+        }
+
+    def check(self, category: str, incoming: int, archive: Mapping[str, int | None]) -> dict:
+        return check_write(self.policy(), self.usage(archive), category, incoming)
 
 
 def shares_from(raw: object) -> dict[str, float] | None:

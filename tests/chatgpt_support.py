@@ -87,6 +87,13 @@ def make_engine(
     return engine
 
 
+def make_desktop_engine(root: Path, fake: FakeResponses | None, **kwargs: Any) -> ChatGPTEngine:
+    """Supply the page-aware checkpoint store at construction, as the source host does."""
+    from desktop.core.session.page_store import DesktopSessionStore
+
+    return make_engine(root, fake, sessions=DesktopSessionStore(root / "chatgpt"), **kwargs)
+
+
 async def until(predicate: Any, *, timeout: float = 30.0, message: str = "the condition") -> None:
     deadline = time.monotonic() + timeout
     while not predicate():

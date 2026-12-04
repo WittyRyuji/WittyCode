@@ -22,7 +22,7 @@ neither migrated nor scanned.
 
 Cleanup support scope (``CLEANUP_SCOPE``): by default only ``cache`` and ``index`` are eligible
 (``storage_policy.DEFAULT_AUTOCLEAN``). Today only ``dump`` has a real deletion pass
-(``desktop.core.storage_reclaim``): committed snapshot *files*, oldest first, and only the ones
+(``core.session.storage_reclaim``): committed snapshot *files*, oldest first, and only the ones
 the ledger registers and the manifest plus the file's own checksum and header attest. The
 manifest's generation record, index positions and the checksum stay behind as an explicit gap —
 rewriting the manifest under a live ``SessionArchive``'s cache would just be resurrected on its
@@ -43,7 +43,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from desktop.core.session import archive_io as io
+from core.session import archive_io as io
 
 USAGE_NAME = "usage.json"
 USAGE_FORMAT = "wittycode-session-usage/1"
@@ -149,11 +149,11 @@ class MeterTxn:
         Called inside the transaction so the decision and the accounting it leads to cannot race
         another process. Without a gate the write is metered but not limited. A refused verdict
         carrying ``reclaimable`` first runs one autoclean pass in this same serialized window
-        (``desktop.core.storage_reclaim``): the oldest eligible managed objects go, the gate is
+        (``core.session.storage_reclaim``): the oldest eligible managed objects go, the gate is
         re-run, and only what survives that is refused or allowed."""
         verdict = self._verdict(category, incoming)
         if not verdict.get("allowed") and verdict.get("reclaimable"):
-            from desktop.core import storage_reclaim
+            from core.session import storage_reclaim
 
             verdict = storage_reclaim.reclaim(self, category, incoming, verdict)
         if not verdict.get("allowed"):
@@ -212,7 +212,7 @@ class ArchiveMeter:
     def __init__(
         self,
         root: Path | str,
-        gate: Callable[[str, int, Mapping[str, int]], dict] | None = None,
+        gate: Callable[[str, int, Mapping[str, int | None]], dict] | None = None,
         *,
         clock: Callable[[], float] = time.time,
     ) -> None:

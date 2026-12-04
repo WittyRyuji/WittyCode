@@ -129,7 +129,7 @@ export type SoundKind = "question" | "complete" | "error";
 export type SoundKey = "soundQuestion" | "soundComplete" | "soundError";
 export type SettingValue = string | number | boolean | string[] | Record<string, string> | Record<string, number | boolean>;
 
-/** AppCore.storage_view(): the managed-data split, the global cap, and real occupancy where the
+/** StorageSettings.view(): the managed-data split, the global cap, and real occupancy where the
  *  application measures it. `used`/`total.used` is `null` for what is not measured — an unknown is
  *  never drawn as zero. `budget` is `maxBytes × share`, floored. */
 export interface StorageCategoryView {

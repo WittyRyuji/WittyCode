@@ -16,7 +16,7 @@ import sys
 
 import pytest
 
-from desktop.app_core import AppCore
+from desktop.assembly import assemble_desktop
 from desktop.core.factory import EXEC_ARGS, FactoryClient, FactoryEngine
 from desktop.core.session.state import SessionState
 from desktop.setting.profile import AppSettings, settings_from_dict
@@ -143,7 +143,9 @@ def test_redetect_refreshes_the_catalog_only_when_enabled(tmp_path, monkeypatch,
 
         monkeypatch.setattr(engine, "client", installed_client)
         events = Events()
-        core = AppCore(settings, FakePlatform(), factory=engine, persist=False, emit=events)
+        core = assemble_desktop(
+            settings, FakePlatform(), factory=engine, persist=False, emit=events
+        )
         try:
             await core.call("app.init")
             await until(lambda: bool(events.of("models")))
@@ -241,7 +243,7 @@ def test_permissions_questions_and_stopping_keep_user_control(tmp_path):
 async def open_app(tmp_path):
     engine, settings, project = engine_for(tmp_path)
     events = Events()
-    core = AppCore(settings, FakePlatform(), factory=engine, persist=False, emit=events)
+    core = assemble_desktop(settings, FakePlatform(), factory=engine, persist=False, emit=events)
     await core.call("app.init")
     await until(lambda: bool(core.catalog.find("factory:demo-model")))
     cid = (await core.call("session.new", {"projectId": str(project)}))["id"]
@@ -331,7 +333,9 @@ def test_the_application_catalog_can_start_a_factory_session_without_an_own_loop
     async def scenario():
         engine, settings, project = engine_for(tmp_path)
         events = Events()
-        core = AppCore(settings, FakePlatform(), factory=engine, persist=False, emit=events)
+        core = assemble_desktop(
+            settings, FakePlatform(), factory=engine, persist=False, emit=events
+        )
         try:
             await core.call("app.init")
             await until(lambda: any(m["source"] == "factory" for m in core.catalog.models))

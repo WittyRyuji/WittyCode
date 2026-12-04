@@ -27,7 +27,7 @@ from desktop.core.fusion.backends import BACKENDS
 from desktop.core.llm.backend import ApiBackend
 from desktop.core.providers import ProviderStore
 from tests.app_support import ready_core
-from tests.chatgpt_support import make_engine
+from tests.chatgpt_support import make_desktop_engine
 from tests.fake_responses import DEFAULT_MODELS, FakeResponses
 from tests.fakes import until
 from tests.fusion_acp_support import make_guarded_engine
@@ -127,7 +127,7 @@ async def peers(tmp_path, monkeypatch):
             registry_env=lambda: {},
         )
         http = HttpClient(urllib.request.build_opener(urllib.request.ProxyHandler({})))
-        engine = make_engine(tmp_path, plan, api=ApiBackend(providers, http=http))
+        engine = make_desktop_engine(tmp_path, plan, api=ApiBackend(providers, http=http))
         devin = make_guarded_engine(
             tmp_path, FAKE_FUSION_BRIDGE_NOTICE="id-only", FAKE_FUSION_MCP_WRAPPERS="1"
         )

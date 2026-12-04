@@ -20,7 +20,7 @@ from desktop.core.fusion.identity import load
 from desktop.core.fusion.runtime import FusionRuntime
 from desktop.core.fusion.task_assemble import build_packet
 from desktop.core.fusion.tool_contract import Brief
-from desktop.core.harness.outputs import OutputStore
+from core.session.output_store import OutputStore
 
 
 def test_first_packet_projects_only_its_workstream_and_paths(tmp_path):

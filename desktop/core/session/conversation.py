@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 from core.prompt.attachment import IMAGE, PDF, Attachment
 from desktop.core.session import history as saved_history
-from desktop.core.session.archive_binding import ArchiveBinding
+from core.session.archive_binding import ArchiveBinding
 from desktop.core.provider.openai.errors import ChatGPTError, friendly_failure
 from desktop.core.connections import ConnectionError as ExtensionError
 from desktop.core.context import ContextState
@@ -52,7 +52,7 @@ from desktop.core.usage import Tokens
 from desktop.core.session.turn_flow import SessionTurns, INTERRUPT_GRACE_SECONDS
 from desktop.core.session.window import SessionWindow
 from desktop.core.session.checkpoint import SessionCheckpoints, _Checkpoint
-from desktop.core.session.archive_binding import ARCHIVE_ORIGIN
+from core.session.archive_binding import ARCHIVE_ORIGIN
 from desktop.core.session.state import PLAN
 from desktop.core.fusion.session_state import FusionSessionState, _ResumeBatch
 from desktop.core.harness.permissions import normalize_level

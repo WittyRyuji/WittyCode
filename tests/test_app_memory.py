@@ -210,7 +210,7 @@ def test_a_devin_session_gets_the_note_with_its_first_message_only(tmp_path):
 def test_the_application_hands_the_memory_to_both_engines(tmp_path):
     memory = launch(tmp_path)
     devin = devin_support.make_engine(tmp_path)
-    chatgpt = chatgpt_support.make_engine(tmp_path, None)
+    chatgpt = chatgpt_support.make_desktop_engine(tmp_path, None)
     core, *_ = make_core(tmp_path, devin_engine=devin.engine, chatgpt_engine=chatgpt, memory=memory)
     assert core.memory is not None and devin.engine.memory is memory and chatgpt.memory is memory
     assert devin.engine.hooks is core.hooks and chatgpt.hooks is core.hooks, (

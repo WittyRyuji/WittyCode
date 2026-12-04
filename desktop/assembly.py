@@ -2,22 +2,35 @@
 # Info      :   Wire existing desktop engines to the platform supplied by the host.
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-12-02
-# Guide     :   Both desktop hosts use the same engines, settings and hook registry.
+# Guide     :   Wire the source and packaged Electron host to the same service graph.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""Compose the desktop service without depending on either window host."""
+"""Compose the desktop service without importing a window implementation."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from desktop.app_core import AppCore
 from desktop.ui.platform import Platform
 from desktop.core.cache import Cache
-from desktop.core.hooks import MANAGED_TEST_HOOK
+from desktop.core import customization, language
+from desktop.core.connections import ConnectionStore
+from desktop.core.connector_auth import ConnectorStore
+from desktop.core.conversation_history import ConversationHistory
+from desktop.core.harness import official_skill, skills
+from desktop.core.hooks import Hooks, MANAGED_TEST_HOOK
+from desktop.core.import_bridge import ImportBridge
+from desktop.core.memory.bridge import MemoryBridge
+from desktop.core.memory.curator import Curator
+from desktop.core.session.page_store import DesktopSessionStore
+from desktop.core.skill_marketplace import SkillMarketplace
+from desktop.setting.storage import StorageSettings
+from desktop.sidebar import CHATGPT_ROW_PREFIX, row_id
 from desktop.core.memory.launch import MemoryLaunch
 from desktop.setting.data_layout import DataPaths, active_paths, layout
 from desktop.setting.profile import (
@@ -30,7 +43,7 @@ from workspace.project import Workspace
 
 
 def load_profile(projects: Sequence[str] = ()) -> AppSettings:
-    """Load the chosen profile and register CLI roots before starting either host."""
+    """Load the chosen profile and register CLI roots before creating the desktop service."""
 
     migrate_legacy_settings()
     settings = load_settings()
@@ -41,12 +54,10 @@ def load_profile(projects: Sequence[str] = ()) -> AppSettings:
 
 
 def _make_devin(settings: AppSettings, root: Path) -> Any:
-    """Build the Devin engine when this distribution includes it."""
+    """Build the native ACP engine; a broken distribution is a startup error."""
 
-    try:
-        from desktop.core.devin import DevinEngine
-    except ImportError:
-        return None
+    from desktop.core.devin import DevinEngine
+
     return DevinEngine(settings, profile_root=root)
 
 
@@ -59,12 +70,10 @@ def _make_chatgpt(
 ) -> Any:
     """Build the existing own-harness engine with its plan and API-backed models."""
 
-    try:
-        from desktop.core.provider.openai.engine import ChatGPTEngine
-        from desktop.core.llm.backend import ApiBackend
-        from desktop.core.llm.grok import GrokSubscription
-    except ImportError:
-        return None
+    from desktop.core.provider.openai.engine import ChatGPTEngine
+    from desktop.core.llm.backend import ApiBackend
+    from desktop.core.llm.grok import GrokSubscription
+
     subscription = GrokSubscription(root / "grok-subscription.bin", open_browser=open_url)
     api = ApiBackend(providers, grok_subscription=subscription)
     overrides = (
@@ -73,6 +82,7 @@ def _make_chatgpt(
     return ChatGPTEngine(
         settings,
         root / "chatgpt",
+        sessions=DesktopSessionStore(root / "chatgpt"),
         profile_root=root,
         open_browser=open_url,
         api=api,
@@ -87,6 +97,112 @@ def _make_factory(settings: AppSettings, root: Path) -> Any:
     from desktop.core.factory import FactoryEngine
 
     return FactoryEngine(settings, root / "factory")
+
+
+def _prompt_hooks(
+    settings: AppSettings, root: Path, connections: ConnectionStore, memory: MemoryLaunch | None
+) -> Hooks:
+    hooks = Hooks()
+    if memory is not None:
+        hooks.on_prompt(memory.prompt_hook)  # first for every engine
+    hooks.on_prompt(partial(skills.prompt_hook, connections=connections))
+    hooks.on_prompt(
+        official_skill.prompt_hook(lambda: settings.numbered_reply, connections=connections)
+    )
+    hooks.on_prompt(
+        language.prompt_hook(
+            lambda: settings.think_chinese,
+            lambda: settings.answer_language,
+            lambda: settings.thinking_language,
+        )
+    )
+    hooks.on_prompt(partial(customization.prompt_hook, root=root))
+    return hooks
+
+
+def assemble_desktop(
+    settings: AppSettings,
+    platform: Platform,
+    *,
+    factory: Any = None,
+    devin: Any = None,
+    chatgpt: Any = None,
+    providers: Any = None,
+    memory: MemoryLaunch | None = None,
+    cache: Cache | None = None,
+    settings_path: Path | None = None,
+    emit: Callable[[str, dict[str, Any]], None] | None = None,
+    persist: bool = True,
+    offline: bool = False,
+) -> AppCore:
+    """Bind explicitly supplied backends. No engine is started and no supplied store is replaced."""
+    path = settings_path if settings_path is not None else default_settings_path()
+    root = path.parent
+    cache = cache if cache is not None else Cache(None)
+    history_dir = root / "conversations"
+    connections = ConnectionStore(
+        root / "connections.json", extensions=active_paths(root).extensions
+    )
+    hooks = _prompt_hooks(settings, root, connections, memory)
+    bridge = MemoryBridge(memory, row_id=row_id, review_mode=True) if memory is not None else None
+    engine_root = getattr(chatgpt, "root", None)
+    archive_root = (Path(engine_root).parent if engine_root is not None else root) / "session"
+    storage = StorageSettings(
+        settings, archive_root, cache, bridge.store.index_path if bridge is not None else None
+    )
+    for engine in (factory, devin, chatgpt):
+        if engine is None:
+            continue
+        engine.connections = connections
+        if hasattr(engine, "hooks"):
+            engine.hooks = hooks
+        if memory is not None and hasattr(engine, "memory"):
+            engine.memory = memory
+    if chatgpt is not None:
+        chatgpt.factory, chatgpt.devin = factory, devin
+        chatgpt.archive_meter = storage.meter
+    core = AppCore(
+        settings,
+        platform,
+        workspace=Workspace(settings),
+        settings_path=path,
+        factory=factory,
+        devin=devin,
+        chatgpt=chatgpt,
+        providers=providers,
+        hooks=hooks,
+        connections=connections,
+        connectors=ConnectorStore(root),
+        skill_marketplace=SkillMarketplace(connections),
+        history=ConversationHistory(history_dir),
+        cache=cache,
+        native_pages=cache if cache.enabled else Cache(history_dir / "pages"),
+        storage=storage,
+        memory=bridge,
+        persist=persist,
+        offline=offline,
+        emit=emit,
+    )
+    if bridge is not None:
+        core.curator = Curator(
+            bridge.store,
+            bridge.proposals,
+            core._extract_for_memory,
+            review=bridge.review,
+            learner=bridge.learner,
+            enabled=lambda engine: settings.memory_enabled
+            and settings.memory_curate
+            and engine in settings.memory_engines
+            and core._can_ask(engine),
+            changed=core._suggestions_changed,
+        )
+        core.imports = ImportBridge(
+            bridge.store,
+            getattr(chatgpt, "sessions", None),
+            row=lambda native: CHATGPT_ROW_PREFIX + native,
+            defaults=core._import_defaults,
+        )
+    return core
 
 
 def make_core(
@@ -110,7 +226,7 @@ def make_core(
         capture=lambda: settings.memory_capture,
         learn=lambda: settings.memory_curate,
     )
-    core = AppCore(
+    core = assemble_desktop(
         settings,
         platform,
         factory=_make_factory(settings, root),

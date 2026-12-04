@@ -19,7 +19,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from desktop.core import storage_policy
+from core.session import storage_policy
 from desktop.core.fusion.gates import GATES
 from desktop.core.fusion.preferences import FUSION_SEAT_MODEL_LIMIT
 from desktop.core.fusion.reasoning import reasoning_map

@@ -51,11 +51,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from desktop.core.session import archive as session_archive
-from desktop.core.session import archive_io as io
+from core.session import archive_manifest as session_archive
+from core.session import archive_io as io
 
 if TYPE_CHECKING:
-    from desktop.core import storage_meter
+    from core.session import storage_meter
 
 DELETABLE = ("dump",)
 """Categories with a real deletion pass; every other authorized category keeps refusing writes."""

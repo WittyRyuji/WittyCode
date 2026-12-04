@@ -18,11 +18,11 @@ from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import dataclass
-from desktop.core.session.archive_binding import ArchiveBinding
+from core.session.archive_binding import ArchiveBinding
 from desktop.core.provider.openai.errors import ChatGPTError
 from desktop.core.harness.store import FIRST_PROMPT, SavedSession, paired
 from desktop.core.session.state import SessionState
-from desktop.core.session.archive_binding import ARCHIVE_ORIGIN
+from core.session.archive_binding import ARCHIVE_ORIGIN
 from desktop.core.session.state import PLAN
 
 log = logging.getLogger("desktop.chatgpt")
