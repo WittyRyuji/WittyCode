@@ -16,7 +16,8 @@ Fusion 固定路由的分支交接见 [handoff-fusion-dev.md](handoff-fusion-dev
   - F1.03/F1.05：Session 只把历史身份绑定到就绪且身份匹配的原生句柄；恢复期间关闭不留执行。用量由引擎事件入账，页面只读已结算账本加临时估算，禁用页面发布也能记账。非整机 5178 过、14 跳；无 Qt Electron 36 模块 183 过。启动目录测试现在等两个独立刷新任务真正结束，不再以其中一个写入作为另一个完成的证据。
   - 原生历史：Devin、Factory 打开旧记录只读本地页，即使渲染器没有声明分页也不再连后端。跨引擎前缀在只读浏览和接着发送后各出现一次。专家检查器的游标、选中状态和过期读保护归 `desktop/ui/expert_history.py`，无执行入口；看专家不再走 `fusion._open`。非整机 5178 过、14 跳；无 Qt Electron 36 模块 183 过，实看了恢复失败后保留历史和草稿的窗口。
   - 自有循环的 `session.openSaved` 也只读本地页；侧栏不再解包交接正文，移除了旧的缓存预览、全量恢复及其装配状态。分页元数据保存模型用量，读历史和恢复执行共用旧缓存写入计数的校正。最新归档的模式优先于过期侧栏或预览；保留最后一次测得的速度。非整机 5178 过、14 跳；无 Qt Electron 36 模块 183 过，无新增真实调用。
-  - 下一步仍是第一阶段：退役 `_paged_turns` 选择的旧实时增量投影，并继续按 F1 归属拆剩余超长实现及原生后端。`desktop/app_core.py` 仍有 5484 行，`tests/test_code_conventions.py` 还列有 9 个超长实现。不要把切片的回归通过算作整体架构验收，也不安排安装包/G9。
+  - 实时与离线共用单一分页协议，`app.init` 不再协商 `turnWindow`。独立的 `TurnProjection` 持有实时窗口、序列化结果，发布增量只用已送达的版本作基准。前端与宿主已重建；前端单测 183 过，非整机 5178 过、14 跳，无 Qt Electron 36 模块 183 过。已看实窗离线历史截图；本轮无真实模型调用。
+  - 下一步仍是第一阶段：按 F1 归属继续拆原生后端和超长实现。`desktop/app_core.py` 仍有 5412 行，`tests/test_code_conventions.py` 还列有 9 个超长实现。不要把切片的回归通过算作整体架构验收，也不安排安装包/G9。
 
 - 2026-12-04（`newgate@ab075d3`，**S5 完成；S6 进行中：G5 删除旧委派做了一半，整体目录迁移与 G3 拆分未开始，真实模型验证进行中**）：
   - **已完成**：Fusion Main 只走 V1.2 六个工单操作（`desktop/core/fusion/work_policy.py`：计划由第一个能直接请求的席位模型草拟 L1→L2；Main 为 code/full 时专家才可写本任务计划路径；专家以任务目标为名进团队栏；正式结果带专家答复、已成功的写入和被拒的动作）；Main 等 `turn_ended` 通知再继续（本地循环 `AgentLoop.await_work`、原生 Main 走 `continue_turn`）；Main 指令 `work_order_tools.MAIN_GUIDE`。中英词表 `desktop/localization/zh-CN.md`、`en-US.md`（Python `messages.py` 与页面 `frontend/src/lib/locale.ts` 共用）。ruff（行宽 100）进 `check_ci.py --part python` 与 `.githooks/pre-push`（需每个克隆 `git config core.hooksPath .githooks`），全仓已格式化；全部 Python 文件有文件头；`tests/test_code_conventions.py` 查文件头、单文件 1000 行（`PENDING_SPLIT` 设上限）、导入方向。G5 第一步：Fusion 会话不再接旧委派工具，Main 按自身权限改文件；约 220 个旧委派测试函数已退役。

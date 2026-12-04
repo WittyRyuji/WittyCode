@@ -53,7 +53,7 @@ export async function installLive(transport: Transport): Promise<void> {
   set(liveActions());
   guardLinks();
   try {
-    const init = await liveCall("app.init", { turnWindow: true });
+    const init = await liveCall("app.init", {});
     set((s) => applyInit(s, init));
     const early = startup;
     startup = null;

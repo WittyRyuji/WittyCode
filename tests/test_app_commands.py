@@ -50,12 +50,7 @@ async def ready(events, cid: str) -> None:
 
 def all_blocks(events, cid: str) -> list[dict]:
     """The blocks of every turn of a conversation, as the page last got them."""
-    latest: dict[str, list[dict]] = {}
-    for payload in events.of("turns"):
-        if payload["id"] == cid:
-            for turn in payload["turns"]:
-                latest[turn["id"]] = turn["blocks"]
-    return [block for turn_blocks in latest.values() for block in turn_blocks]
+    return [block for turn in events.visible_turns(cid) for block in turn["blocks"]]
 
 
 async def plan_core(tmp_path: Path):

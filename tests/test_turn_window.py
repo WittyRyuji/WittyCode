@@ -321,7 +321,7 @@ def test_api_send_restores_the_complete_provider_input(tmp_path, monkeypatch):
                 model = core.catalog.target(api_model_id(events)).model
                 saved = hundred(project, model=model)
                 engine.sessions.save(saved)
-                await core.call("app.init", {"turnWindow": True})
+                await core.call("app.init")
                 reads = observe_reads(
                     monkeypatch,
                     {engine.sessions._path(saved.id), engine.sessions._manifest(saved.id)},
@@ -440,7 +440,7 @@ def test_native_send_resumes_once_after_local_only_browsing(
         core, _, events, _, _ = make_core(tmp_path, cache=cache, **{backend + "_engine": engine})
         engine.settings = core.settings
         try:
-            await core.call("app.init", {"turnWindow": True})
+            await core.call("app.init")
             if import_first:
                 core.sidebar.replace_saved(
                     project, [SavedRow(row, sid, backend, "History", datetime.now(timezone.utc))]
@@ -529,13 +529,13 @@ def test_closed_expert_inspector_pages_without_opening_parent_or_child(
         for saved in (main, expert):
             engine.sessions.save(saved)
         try:
-            await core.call("app.init", {"turnWindow": True})
+            await core.call("app.init")
             await core.call("project.refresh")
             opened = await core.call(
                 "session.openSaved", {"id": "cg:main", "projectId": str(project)}
             )
             cid = opened["id"]
-            # A renderer reload that omits the old paging hint cannot turn inspection into execution.
+            # A renderer reload cannot turn inspection into execution.
             await core.call("app.init")
             reads = observe_reads(
                 monkeypatch,
@@ -585,7 +585,7 @@ def test_inflight_prepend_cannot_publish_after_close_or_to_another_tab(tmp_path,
         try:
             for sid in ("first", "second"):
                 engine.sessions.save(hundred(project, sid))
-            await core.call("app.init", {"turnWindow": True})
+            await core.call("app.init")
             ids = [
                 (
                     await core.call(
@@ -596,10 +596,10 @@ def test_inflight_prepend_cannot_publish_after_close_or_to_another_tab(tmp_path,
             ]
             first, second = [core.sessions[cid] for cid in ids]
             params = {
-                "before": first.turn_window.ids[0],
-                "generation": first.turn_window.generation,
+                "before": first.projection.window.ids[0],
+                "generation": first.projection.window.generation,
             }
-            assert first.turn_window.ids == second.turn_window.ids
+            assert first.projection.window.ids == second.projection.window.ids
             assert not (await core.call("session.olderTurns", {"id": second.cid, **params}))[
                 "loaded"
             ]

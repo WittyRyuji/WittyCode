@@ -64,10 +64,8 @@ async def new_chatgpt(core, events, tmp_path, model="chatgpt:gpt-6.1-sol", **mor
 
 
 def last_turn_blocks(events, cid):
-    for payload in reversed(events.of("turns")):
-        if payload["id"] == cid and payload["turns"]:
-            return payload["turns"][-1]["blocks"]
-    return []
+    turns = events.visible_turns(cid)
+    return turns[-1]["blocks"] if turns else []
 
 
 def answer_of(events, cid):

@@ -36,7 +36,7 @@ const answers: Check = value => value === null || (Array.isArray(value) && value
 const expert = { name: text, workType: text, tags: text, enabled: flag, markdown: text };
 const video = { id: text, token: text };
 export const commands = {
-  "app.init": fields({}, { turnWindow: flag }),
+  "app.init": empty,
   "session.new": fields({}, { projectId: text, modelId: text, fromId: text, fusion: flag,
     settings: fields({}, settingsDraft) }),
   "session.send": fields({ id: text, text }, { attachmentIds: strings, confirmOver: flag,

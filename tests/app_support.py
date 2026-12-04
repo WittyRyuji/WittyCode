@@ -146,6 +146,53 @@ class Events:
     def of(self, name: str) -> list[dict[str, Any]]:
         return [payload for event, payload in self.items if event == name]
 
+    def visible_turns(self, cid: str) -> list[dict]:
+        """Reconstruct only from recorded wire messages; missing delta bases fail the test."""
+
+        def fields(old, patch, text_key):
+            data = {**old, **patch.get("fields", {})}
+            for key in patch.get("remove", ()):
+                data.pop(key)
+            if "suffix" in patch:
+                data[text_key] = old[text_key] + patch["suffix"]
+            return data
+
+        def block(raw, old):
+            kind = raw["kind"]
+            if kind == "unchanged":
+                return old[raw["id"]]
+            if kind == "textPatch":
+                return fields(old[raw["id"]], raw, "markdown")
+            if kind == "activityPatch":
+                base = old[raw["id"]]
+                entries = {e["id"]: e for e in base["entries"]}
+                for entry in raw["entries"]:
+                    key = entry["id"]
+                    if entry["kind"] == "entryPatch":
+                        entry = fields(
+                            entries[key],
+                            entry,
+                            "text" if entries[key]["kind"] == "thinking" else "output",
+                        )
+                    entries[key] = entry
+                return {**base, "entries": [entries[k] for k in raw.get("order", entries)]}
+            return raw
+
+        rows = {}
+        for event in self.of("turns"):
+            if event["id"] != cid:
+                continue
+            if event["all"]:
+                rows.clear()
+            for key in list(rows)[: event.get("trim", 0)]:
+                del rows[key]
+            changed = {}
+            for turn in event["turns"]:
+                old = {b["id"]: b for b in rows.get(turn["id"], {}).get("blocks", ())}
+                changed[turn["id"]] = {**turn, "blocks": [block(b, old) for b in turn["blocks"]]}
+            rows = {**changed, **rows} if event.get("prepend") else {**rows, **changed}
+        return list(rows.values())
+
     def last(self, name: str) -> dict[str, Any]:
         return self.of(name)[-1]
 

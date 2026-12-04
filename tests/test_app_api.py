@@ -121,10 +121,8 @@ def meta(events, cid: str) -> dict:
 
 
 def blocks(events, cid: str) -> list[dict]:
-    for payload in reversed(events.of("turns")):
-        if payload["id"] == cid and payload["turns"]:
-            return payload["turns"][-1]["blocks"]
-    return []
+    turns = events.visible_turns(cid)
+    return turns[-1]["blocks"] if turns else []
 
 
 def answer_of(events, cid: str) -> str:

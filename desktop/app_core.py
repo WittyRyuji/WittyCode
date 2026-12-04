@@ -135,9 +135,9 @@ from desktop.core.speed import speed_of
 from core.session.usage import UsageLedger, checkpoint_usage
 from core.session.tokens import Tokens
 from desktop.core.viewmodel import attachment_json, context_json, turn_json, usage_json
-from desktop.core.turn_delta import changed_blocks
 from desktop.ui.expert_history import ExpertHistory
-from desktop.core.turn_window import DiskView, TurnWindow, view_window
+from desktop.core.turn_window import DiskView
+from desktop.ui.turn_projection import TurnProjection
 from desktop.core.context import ContextState
 from desktop.sidebar import (
     CHATGPT_ROW_PREFIX,
@@ -247,9 +247,7 @@ class Conversation:
     """An existing conversation or one with a retained first dispatch. Draft tabs are not project rows."""
     unsent_turns: set[str] = field(default_factory=set)
     first_title: session_title.FirstTitle = field(default_factory=session_title.FirstTitle)
-    sent_ids: list[str] = field(default_factory=list)
-    sent_versions: dict[str, int] = field(default_factory=dict)
-    turn_window: TurnWindow = field(default_factory=view_window)
+    projection: TurnProjection = field(default_factory=TurnProjection)
     meta: dict[str, Any] = field(default_factory=dict)
     drafts: list[Attachment] = field(default_factory=list)
     inflight: tuple[Any, str, tuple[Attachment, ...]] | None = None
@@ -276,7 +274,6 @@ class Conversation:
     disk: DiskView | None = None
     cached_meta: dict[str, Any] = field(default_factory=dict)
     """Settings, token use and context size as they were when the session was last cached: shown until the live ones are known."""
-    json_cache: dict[str, tuple[int, dict[str, Any]]] = field(default_factory=dict)
     cache_dirty: bool = False
     cache_handle: asyncio.TimerHandle | None = None
     queue: MessageQueue = field(init=False)
@@ -385,9 +382,6 @@ class AppCore:
         self._index: dict[str, Any] = {}
         self._index_handle: asyncio.TimerHandle | None = None
         self._hydrated = False
-        self._paged_turns = (
-            False  # opt-in at app.init so a previously built desktop page still works
-        )
         self._windows: dict[str, int] = {}
         """Context window of each model (page model id) as a live session last reported it: kept in the cache so that
         a session shown from the cache, or read without being opened, has its ``Context 38K/872K`` at once."""
@@ -1072,13 +1066,7 @@ class AppCore:
             return (
                 None  # a failed/incomplete load must never overwrite the last usable local history
             )
-        listed = []
-        for turn in turns:
-            entry = conv.json_cache.get(turn.id)
-            if entry is None or entry[0] != turn.version:
-                entry = (turn.version, turn_json(turn, self._thumb))
-                conv.json_cache[turn.id] = entry
-            listed.append(entry[1])
+        listed = [conv.projection.render(turn, self._encode_turn) for turn in turns]
         meta = self._session_meta(conv)
         if meta["settings"].get("model", "").startswith(SPEED_PREFIX):
             meta["settings"] = (
@@ -1189,13 +1177,12 @@ class AppCore:
     async def _m_app_init(self, params: dict[str, Any]) -> dict[str, Any]:
         self.file_panel.close()  # reloading the page may skip the old player's React cleanup
         first_init = not self._hydrated
-        self._paged_turns = params.get("turnWindow") is True
         self._hydrate()
         for conv in (
             self.order
         ):  # a page that has just (re)started knows nothing of the open conversations yet
-            conv.meta, conv.sent_ids, conv.sent_versions, conv.dirty = {}, [], {}, True
-            conv.turn_window.reset()
+            conv.meta, conv.dirty = {}, True
+            conv.projection.window.reset()
             conv.inspector.window.reset()
         self._schedule_flush()
         for folder in list(self.workspace.projects):
@@ -1754,40 +1741,12 @@ class AppCore:
     def _flush(self, conv: Conversation) -> None:
         conv.dirty = False
         controller = conv.controller
-        transcript = controller.transcript
-        turns = transcript.turns
-        if getattr(conv, "disk", None) is not None:
-            if payload := conv.disk.sync(conv.turn_window):
+        if conv.disk is not None:
+            if payload := conv.disk.sync(conv.projection.window):
                 self.emit("turns", {"id": conv.cid, **payload})
-        elif getattr(self, "_paged_turns", False):
-            if conv.switch_task is None:
-                self._flush_window(conv)
         elif conv.switch_task is None:
-            ids = [turn.id for turn in turns]
-            replace = ids[: len(conv.sent_ids)] != conv.sent_ids
-            if replace:
-                conv.sent_versions = {}
-            changed = [t for t in turns if conv.sent_versions.get(t.id) != t.version]
-            if changed or replace:
-                built = []
-                for turn in changed:
-                    previous = conv.json_cache.get(turn.id) if not replace else None
-                    if previous is not None and previous[0] != conv.sent_versions.get(turn.id):
-                        previous = None  # A cache write may have rebuilt this turn before the page received it.
-                    entry = (turn.version, turn_json(turn, self._thumb))
-                    conv.json_cache[turn.id] = entry
-                    built.append(
-                        changed_blocks(
-                            entry[1], previous[1] if previous is not None else None, legacy=True
-                        )
-                    )
-                payload = {"id": conv.cid, "turns": built, "all": replace}
-                conv.sent_ids = ids
-                for turn in changed:
-                    conv.sent_versions[turn.id] = turn.version
-                if replace:
-                    conv.json_cache = {i: conv.json_cache[i] for i in ids if i in conv.json_cache}
-                self.emit("turns", payload)
+            if payload := conv.projection.sync(controller.transcript.turns, self._encode_turn):
+                self.emit("turns", {"id": conv.cid, **payload})
                 self._mark_cache_dirty(conv)
         meta = self._session_meta(conv)
         if run := getattr(controller, "run", ""):
@@ -1809,39 +1768,8 @@ class AppCore:
         self._flush_agent(conv)
         self._settle_inflight(conv)
 
-    def _window_turn(self, conv: Conversation, turn: Any) -> dict[str, Any]:
-        if isinstance(turn, dict):  # self-contained cache preview
-            return turn
-        entry = conv.json_cache.get(turn.id)
-        if entry is None or entry[0] != turn.version:
-            entry = (turn.version, turn_json(turn, self._thumb))
-            conv.json_cache[turn.id] = entry
-        return entry[1]
-
-    def _flush_window(self, conv: Conversation) -> None:
-        source = conv.controller.transcript.turns
-        window = conv.turn_window
-        if window.source is not source:
-            conv.json_cache.clear()
-        payload = window.sync(source, lambda turn: self._window_turn(conv, turn))
-        if payload is None:
-            return
-        if payload["all"] or payload.get("trim"):
-            plan = None
-            for i in range(window.start - 1, -1, -1):
-                turn = source[i]
-                if turn.plan is not None:
-                    plan = {
-                        "id": turn.plan.id,
-                        "steps": [
-                            {"text": step.text, "state": step.status} for step in turn.plan.steps
-                        ],
-                    }
-                if plan is not None:
-                    break
-            payload["history"]["olderPlan"] = plan
-        self.emit("turns", {"id": conv.cid, **payload})
-        self._mark_cache_dirty(conv)
+    def _encode_turn(self, turn: Turn) -> dict:
+        return turn_json(turn, self._thumb)
 
     async def _m_session_olderTurns(self, params: dict[str, Any]) -> dict[str, bool]:
         conv = self._conversation(params["id"])
@@ -1864,15 +1792,15 @@ class AppCore:
         disk = conv.disk
         if disk is not None:
             payload = await disk.older(
-                conv.turn_window,
+                conv.projection.window,
                 generation,
                 before,
                 lambda: self.sessions.owns(conv) and conv.disk is disk,
             )
         else:
-            payload = conv.turn_window.older(
+            payload = conv.projection.window.older(
                 conv.controller.transcript.turns,
-                lambda turn: self._window_turn(conv, turn),
+                lambda turn: conv.projection.render(turn, self._encode_turn),
                 generation=generation,
                 before=before,
             )
@@ -2371,7 +2299,7 @@ class AppCore:
                 if conv.disk is None:
                     conv.ledger = UsageLedger.from_json(history["ledger"])
             conv.disk = None
-            conv.turn_window.reset()
+            conv.projection.window.reset()
             conv.inspector.select(conv.inspector.agent)
             self._handle_event(controller, "state")
             self._flush(conv)

@@ -67,30 +67,10 @@ def _block(current: dict[str, Any], previous: dict[str, Any] | None) -> dict[str
     return current
 
 
-def _large(value: Any) -> bool:
-    if isinstance(value, str):
-        return len(value) >= 4096
-    if isinstance(value, dict):
-        return any(_large(item) for item in value.values())
-    return isinstance(value, list) and any(_large(item) for item in value)
-
-
-def changed_blocks(
-    current: dict[str, Any], previous: dict[str, Any] | None, *, legacy: bool = False
-) -> dict[str, Any]:
+def changed_blocks(current: dict[str, Any], previous: dict[str, Any] | None) -> dict[str, Any]:
     if previous is None:
         return current
     old = {block["id"]: block for block in previous["blocks"]}
-    if legacy:
-        return {
-            **current,
-            "blocks": [
-                {"id": block["id"], "kind": "unchanged"}
-                if old.get(block["id"]) == block and _large(block)
-                else block
-                for block in current["blocks"]
-            ],
-        }
     return {
         **current,
         "blocks": [_block(block, old.get(block["id"])) for block in current["blocks"]],

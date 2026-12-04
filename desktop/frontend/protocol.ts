@@ -416,7 +416,7 @@ export interface Calls {
   "connections.test": { params: { projectId?: string; id: string }; result: { ok: boolean; text: string; tools: string[] } };
   "factory.account": { params: { refresh?: boolean }; result: FactoryState };
   "factory.configure": { params: { path: string; enabled?: boolean } | { path?: string; enabled: boolean }; result: FactoryState };
-  "app.init": { params: { turnWindow?: boolean }; result: InitResult };
+  "app.init": { params: None; result: InitResult };
   /** no path: Python asks with the folder dialog; `added` false when the user cancelled */
   "project.add": { params: { path?: string }; result: { added: boolean; id?: string } };
   "project.remove": { params: { id: string }; result: null };

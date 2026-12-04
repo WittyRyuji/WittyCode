@@ -107,20 +107,14 @@ class TurnWindow(Generic[T]):
         render: Callable[[T], View],
         *,
         earlier_on_disk: int = 0,
-        preserve_expansion: bool = False,
     ) -> View | None:
         self.earlier_on_disk = earlier_on_disk
         replace = not self._matches(source)
         trim = 0
         if replace:
-            keep = (
-                max(PAGE_SIZE, len(self.ids)) if preserve_expansion and self.expanded else PAGE_SIZE
-            )
-            expanded = keep > PAGE_SIZE
             self.reset()
-            self.expanded = expanded
             self.source = source
-            self.start = max(0, len(source) - keep)
+            self.start = max(0, len(source) - PAGE_SIZE)
         elif not self.expanded:
             start = max(self.start, len(source) - PAGE_SIZE)
             trim = min(start - self.start, len(self.ids))

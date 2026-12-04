@@ -46,12 +46,12 @@ def sessions_of(events):
 
 
 def answer(events, cid):
-    for payload in reversed(events.of("turns")):
-        if payload["id"] == cid and payload["turns"]:
-            return "".join(
-                b.get("markdown", "") for b in payload["turns"][-1]["blocks"] if b["kind"] == "text"
-            )
-    return ""
+    turns = events.visible_turns(cid)
+    return (
+        "".join(b.get("markdown", "") for b in turns[-1]["blocks"] if b["kind"] == "text")
+        if turns
+        else ""
+    )
 
 
 # ----------------------------------------------------------------------------- what was last known

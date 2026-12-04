@@ -152,40 +152,33 @@ def test_live_delta_does_not_resend_large_unchanged_output():
     assert after["blocks"][0] is evidence and changed_blocks(after, None) is after
 
 
-def test_a_cache_snapshot_ahead_of_the_page_cannot_supply_delta_references(monkeypatch):
+def test_a_cache_snapshot_ahead_of_the_page_cannot_supply_delta_references():
     from types import SimpleNamespace
-    from desktop import app_core
+    from desktop.ui.turn_projection import TurnProjection
 
-    current = {
-        "id": "turn",
-        "blocks": [{"id": "tool", "kind": "tool", "output": "new evidence" * 1000}],
-    }
-    turn = SimpleNamespace(id="turn", version=2)
-    conv = SimpleNamespace(
-        dirty=True,
-        controller=SimpleNamespace(transcript=SimpleNamespace(turns=[turn])),
-        preview=False,
-        sent_ids=["turn"],
-        sent_versions={"turn": 1},
-        json_cache={"turn": (2, current)},
-        meta={},
-        cache_dirty=False,
-        switch_task=None,
-    )
-    emitted = []
-    core = SimpleNamespace(
-        _thumb=None,
-        emit=lambda name, payload: emitted.append((name, payload)),
-        _mark_cache_dirty=lambda conv: None,
-        _session_meta=lambda conv: {"mark": "ready"},
-        _notify_session=lambda conv, mark: None,
-        _flush_agent=lambda conv: None,
-        _settle_inflight=lambda conv: None,
-    )
-    conv.cid = "demo"
-    monkeypatch.setattr(app_core, "turn_json", lambda *args: current)
-    app_core.AppCore._flush(core, conv)
-    assert emitted[0][1]["turns"][0]["blocks"][0]["output"] == "new evidence" * 1000
+    projection = TurnProjection()
+    turn = SimpleNamespace(id="turn", version=1)
+    turns = [turn]
+
+    def encode(item):
+        return {
+            "id": item.id,
+            "blocks": [
+                {
+                    "id": "tool",
+                    "kind": "tool",
+                    "output": ("old" if item.version == 1 else "new evidence") * 1000,
+                }
+            ],
+        }
+
+    assert projection.sync(turns, encode)["all"]
+    turn.version += 1
+    snapshot = projection.render(turn, encode)
+    published = projection.sync(turns, encode)
+    assert not published["all"]
+    assert published["turns"][0]["blocks"] == snapshot["blocks"]
+    assert published["turns"][0]["blocks"][0]["output"] == "new evidence" * 1000
 
 
 def test_json_preparation_is_off_the_event_loop(monkeypatch):
