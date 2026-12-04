@@ -9,9 +9,16 @@
 from __future__ import annotations
 
 import itertools
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any, Protocol, TypeVar
+
+
+from core.session.state import SessionState
+
+
+class ResumeError(RuntimeError):
+    """The read-only binding was not promoted to an execution handle."""
 
 
 class BoundSession(Protocol):
@@ -80,6 +87,35 @@ class SessionRegistry(Mapping[str, S]):
             return False
         del self._live[session.cid], self._handles[id(session.controller)]
         return True
+
+    async def resume(
+        self,
+        session: S,
+        source: Any,
+        open_saved: Callable[..., Awaitable[Any]],
+        retire: Callable[[Any], None],
+    ) -> Any:
+        """Promote only a ready handle for this saved identity, never adopt a foreign session."""
+        if not self.owns(session) or session.controller is not source:
+            raise ResumeError("这个会话已经关闭或更换。")
+        with self.restore(source.engine, source.session_id) as reserved:
+            if not reserved:
+                raise ResumeError("会话正在恢复，请稍后再试。")
+            target = await open_saved(
+                source.project, source.session_id, title=source.title, modified=source.active_at
+            )
+            if (
+                target is not source
+                and target.state is SessionState.READY
+                and target.session_id == source.session_id
+                and getattr(target, "engine", None) == source.engine
+                and self.bind(session, source, target)
+            ):
+                return target
+            if self.for_handle(target) is None:
+                retire(target)
+                await target.close()
+            raise ResumeError(getattr(target, "last_error", None) or "会话未恢复，消息没有发出。")
 
     def restoring(self, engine: str, native_id: str | None) -> bool:
         return (engine, native_id) in self._restores

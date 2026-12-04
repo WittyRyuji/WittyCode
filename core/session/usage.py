@@ -10,7 +10,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -46,6 +46,32 @@ class UsageLedger:
             added = now if earlier is None else (now.since(earlier) or now)
             self.by_model[model] = self.by_model.get(model, 0) + added.total
             self.model_seen[key] = now
+
+    def observe(self, source: Any, model_id: Callable[[str], str]) -> None:
+        """Book reported cumulative counters, independent of whether a view is rendering."""
+        series = getattr(source, "usage_series", None)
+        if series is not None:
+            self.feed(series())
+        elif (counted := Tokens.of(getattr(source, "usage", None))) is not None:
+            self.feed({"self": counted})
+        models = getattr(source, "usage_model_series", None)
+        if models is not None:
+            self.feed_models({k: (model_id(m), t) for k, (m, t) in models().items()})
+
+    def estimate(
+        self, source: Any, model_id: Callable[[str], str]
+    ) -> tuple[Tokens | None, dict[str, int]]:
+        """Include unbooked native progress in a snapshot only; it can disappear on cancellation."""
+        total, models = self.total, dict(self.by_model)
+        pending = getattr(source, "usage_pending", None)
+        if pending is not None and (extra := pending()) is not None:
+            total = extra if total is None else total.plus(extra)
+        pending_models = getattr(source, "usage_pending_models", None)
+        if pending_models is not None:
+            for native, tokens in pending_models().items():
+                key = model_id(native)
+                models[key] = models.get(key, 0) + tokens.total
+        return total, models
 
     def restart(self) -> None:
         """The next figures belong to new sessions (the engine was changed): they are counted in full."""

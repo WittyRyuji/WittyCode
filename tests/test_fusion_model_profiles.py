@@ -430,6 +430,8 @@ def test_startup_refreshes_frontiercode_without_polluting_artificial_analysis(
             await until(
                 lambda: "41.3%" in profiles.frontiercode_snapshot(root, [("L2", SWE, "max")])
             )
+            # The two startup catalogs publish independently. The advisory write is not an AA receipt.
+            await asyncio.gather(*list(core._tasks))
             assert profiles.load(root, SWE) == UNKNOWN
             await core.call("app.init")
             await asyncio.gather(*list(core._tasks))

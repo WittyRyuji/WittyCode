@@ -82,6 +82,25 @@ def test_model_shares_include_cache_and_survive_closing_and_reopening_the_own_lo
     asyncio.run(scenario())
 
 
+def test_session_books_settled_use_without_publishing_a_page(tmp_path, monkeypatch):
+    async def scenario():
+        core, plan, events, _, _ = await ready_core(tmp_path)
+        try:
+            cid = await new(core, events, tmp_path)
+            conv = core.sessions[cid]
+            with monkeypatch.context() as patch:
+                patch.setattr(core, "_flush", lambda _conv: None)
+                plan.script(say("done", used=usage(100, 10, cached=20)))
+                await core.call("session.send", {"id": cid, "text": "first"})
+                await until(lambda: conv.ledger.total and conv.ledger.total.total == 110)
+                assert conv.ledger.by_model == {"chatgpt:gpt-6.1-sol": 110}
+                assert not meta(events, cid).get("usageModels")
+        finally:
+            await core.shutdown()
+
+    asyncio.run(scenario())
+
+
 def test_usage_is_attributed_to_the_running_model_not_the_next_model_chosen(tmp_path):
     async def scenario():
         core, plan, events, _, _ = await ready_core(tmp_path)

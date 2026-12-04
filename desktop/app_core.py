@@ -103,7 +103,7 @@ from desktop.memory_view import MemoryBridge
 from core.memory.curator import Curator
 from core.memory.turn_capture import TurnCapture
 from core.session.archive_binding import archive_sid_of
-from core.session.registry import SessionRegistry
+from core.session.registry import ResumeError, SessionRegistry
 from core.session.messages import DeliveryRejected, EmptyMessage, MessageQueue, restored_draft
 from core.prompt.input import InvalidInput, SubmittedInput
 from core.session.state import SessionLimitError, SessionState, eviction_message
@@ -1329,6 +1329,8 @@ class AppCore:
             if controller.state is SessionState.CLOSED:
                 return
             conv = self._adopt_or_create(controller)
+        if not conv.switching:
+            conv.ledger.observe(controller, partial(self.catalog.page_id, conv.engine))
         if controller.state is SessionState.CLOSED:
             self._drop(conv, controller)
             return
@@ -1686,27 +1688,6 @@ class AppCore:
             SessionState.DEAD: "dead",
         }.get(state, "ready")
 
-    def _feed_usage(self, conv: Conversation) -> None:
-        """Add what the engine has counted since last time to the conversation's total."""
-        if conv.switching:  # (the figures belong to two sessions at once; ``_switch_engine`` settles the books itself)
-            return
-        controller = conv.controller
-        series_of = getattr(controller, "usage_series", None)
-        if series_of is not None:
-            series = series_of()
-        else:  # (the offline replay's controller)
-            counted = Tokens.of(getattr(controller, "usage", None))
-            series = {} if counted is None else {"self": counted}
-        conv.ledger.feed(series)
-        models_of = getattr(controller, "usage_model_series", None)
-        if models_of is not None:
-            conv.ledger.feed_models(
-                {
-                    key: (self.catalog.page_id(conv.engine, model), tokens)
-                    for key, (model, tokens) in models_of().items()
-                }
-            )
-
     def _row_of(self, conv: Conversation) -> str:
         """The sidebar row of an open conversation ("" until the engine has given it an id of its own)."""
         native = getattr(conv.controller, "session_id", None)
@@ -1762,20 +1743,9 @@ class AppCore:
         if pending_plan is not None and isinstance(plan.get("warning"), str) and plan["warning"]:
             pending_plan["warning"] = plan["warning"]
         active = datetime.fromtimestamp(controller.active_at, timezone.utc)
-        self._feed_usage(conv)
-        # What the running turn has cost so far but the engine has not booked yet (Devin gives a prompt's figure only when
-        # it ends): shown with the total, so the number moves while the turn runs, but never fed to the ledger.
-        total = conv.ledger.total
-        pending_of = getattr(controller, "usage_pending", None)
-        pending = pending_of() if pending_of is not None else None
-        if pending is not None:
-            total = pending if total is None else total.plus(pending)
-        usage_models = dict(conv.ledger.by_model)
-        pending_models = getattr(controller, "usage_pending_models", None)
-        if pending_models is not None:
-            for native, tokens in pending_models().items():
-                key = self.catalog.page_id(conv.engine, native)
-                usage_models[key] = usage_models.get(key, 0) + tokens.total
+        total, usage_models = conv.ledger.estimate(
+            controller, partial(self.catalog.page_id, conv.engine)
+        )
         # Until the live session reports its own, the page keeps what was known when it was last cached.
         usage = usage_json(total) or cached.get("usage")
         if total is None and not usage_models:
@@ -2608,31 +2578,27 @@ class AppCore:
             engine = getattr(self, view.engine)
             if engine is None:
                 raise AppError("此引擎当前不可用；本地历史仍可浏览。")
-            key = view.engine, view.session_id
+            history = None
             row = self._row_of(conv)
             if row in self.settings.session_links.values():
                 history = await asyncio.to_thread(self.history.load, row)
                 if not history or not same_folder(history["project"], conv.project):
                     raise AppError("跨引擎记录不可读，未恢复执行。")
-                conv.history = history
-            with self.sessions.restore(*key) as reserved:
-                if not reserved:
-                    raise AppError("会话正在恢复，请稍后再试。")
-                controller = await engine.open_saved(
-                    conv.project, view.session_id, title=view.title, modified=view.active_at
+            try:
+                controller = await self.sessions.resume(
+                    conv, view, engine.open_saved, self.switcher.forget
                 )
-                if controller.state is not SessionState.READY or not self.sessions.bind(
-                    conv, view, controller
-                ):
-                    if self.sessions.for_handle(controller) is None:
-                        self.switcher.forget(controller)
-                        await controller.close()
-                    raise AppError(controller.last_error or "会话未恢复，消息没有发出。")
-                conv.disk = conv.agent_disk = None
-                conv.turn_window.reset()
-                conv.agent_window.reset()
-                self._handle_event(controller, "state")
-                self._flush(conv)
+            except ResumeError as error:
+                raise AppError(str(error)) from error
+            if history is not None:
+                conv.history = history
+                if conv.disk is None:
+                    conv.ledger = UsageLedger.from_json(history["ledger"])
+            conv.disk = conv.agent_disk = None
+            conv.turn_window.reset()
+            conv.agent_window.reset()
+            self._handle_event(controller, "state")
+            self._flush(conv)
 
     async def _prepare_history(self, conv):
         view = conv.controller
@@ -3425,7 +3391,7 @@ class AppCore:
             raise AppError("无法更换主模型：请先处理待审批计划，并确认所选模型可用。") from error
         finally:
             conv.switching = False
-            self._feed_usage(conv)
+            conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
             conv.dirty = True
             self._schedule_flush()
 
@@ -4326,7 +4292,7 @@ class AppCore:
                 conv.switch_task = previous_task
                 conv.ran = False  # A handoff is neither a completed user turn nor a reason to advance goals/queues.
                 conv.dirty = True
-                self._feed_usage(conv)
+                conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
                 self._schedule_flush()
 
     async def _compact_model_switch(self, conv: Conversation, page_model: str) -> str:
@@ -4401,7 +4367,7 @@ class AppCore:
                     raise AppError("无法退出 Fusion：所选模型不可用，原会话保持不变。") from error
                 finally:
                     conv.switching = False
-                    self._feed_usage(conv)
+                    conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
                     conv.dirty = True
                     self._schedule_flush()
                 self.say("已退出 Fusion；历史和专家上下文保留，后续消息使用所选普通模型。")
@@ -4426,7 +4392,7 @@ class AppCore:
                 conv.controller.speed = self._selected_speed(page_model, target)
         finally:
             conv.switching = False
-            self._feed_usage(conv)
+            conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
             conv.dirty = True
             self._schedule_flush()
         if ok:
@@ -4600,7 +4566,7 @@ class AppCore:
         finally:
             conv.switching, conv.switch_task = False, previous_task
             conv.dirty = True
-            self._feed_usage(conv)
+            conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
             self._schedule_flush()
 
     async def _enable_fusion(
@@ -4612,7 +4578,7 @@ class AppCore:
         self._check_fusion_switch(conv)
         if getattr(conv.controller, "_fusion", None) is not None:
             return {"ok": True}
-        self._feed_usage(conv)
+        conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
         policy, retained, restored = self._fusion_selection(conv)
         paused = getattr(conv.controller, "_paused_fusion", None)
         prepared = None
@@ -4659,7 +4625,7 @@ class AppCore:
             ) from error
         finally:
             conv.switching = False
-            self._feed_usage(conv)
+            conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
             conv.dirty = True
             self._schedule_flush()
         conv.ledger.seen.update(restored[0])
@@ -4811,7 +4777,7 @@ class AppCore:
             summary = await self._compact_model_switch(conv, page_model)
         finally:
             conv.switching = False
-            self._feed_usage(conv)
+            conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
             conv.dirty = True
             self._schedule_flush()
         from desktop.core.model_switch import summary_handoff
@@ -4850,7 +4816,7 @@ class AppCore:
                 settings["mode"], settings["autonomy"] = "spec", "ask"
             else:
                 settings["autonomy"] = "code"
-        self._feed_usage(conv)
+        conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
         retained = self._retained_fusion(conv)
         transfer = Transfer(
             handoff,

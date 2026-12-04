@@ -22,6 +22,26 @@ def tokens(i=0, o=0, w=0, r=0) -> Tokens:
     return Tokens(i, o, w, r)
 
 
+def test_observe_books_without_rendering_and_estimates_never_change_the_ledger():
+    ledger = UsageLedger()
+    source = SimpleNamespace(
+        usage_series=lambda: {"self": tokens(10, 2)},
+        usage_model_series=lambda: {"one": ("demo", tokens(10, 2))},
+        usage_pending=lambda: tokens(3, 1),
+        usage_pending_models=lambda: {"demo": tokens(3, 1)},
+    )
+    model_id = "native:".__add__
+    ledger.observe(source, model_id)
+    booked = ledger.to_json()
+    assert ledger.total == tokens(10, 2) and ledger.by_model == {"native:demo": 12}
+    assert ledger.estimate(source, model_id) == (tokens(13, 3), {"native:demo": 16})
+    source.usage_pending = lambda: None
+    source.usage_pending_models = lambda: {}
+    assert ledger.estimate(source, model_id) == (tokens(10, 2), {"native:demo": 12})
+    ledger.observe(source, model_id)
+    assert ledger.to_json() == booked
+
+
 def test_tokens_read_what_each_engine_reports():
     attributes = SimpleNamespace(
         input_tokens=5,
