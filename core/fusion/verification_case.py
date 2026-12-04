@@ -21,7 +21,7 @@ import time
 import uuid
 from dataclasses import asdict
 
-from desktop.core.fusion import model_selection
+from core.fusion import model_selection
 from core.fusion import step_budget
 from core.fusion.case_budget import (
     adaptive,
@@ -612,7 +612,7 @@ def handoff(
 
 
 def restore(key, plan):
-    from desktop.core.fusion import recovery
+    from core.fusion import recovery_ledger as recovery
 
     spec = plan["spec"]
     if (
@@ -882,7 +882,7 @@ def advance(case, unit, stage, report, *, accepted, interrupted, reason, steps, 
 
 
 def awaiting_user(case):
-    from desktop.core.fusion.recovery import pending_permissions
+    from core.fusion.recovery_ledger import pending_permissions
 
     return any(
         (case.get(field) or {}).get("status") == "pending"

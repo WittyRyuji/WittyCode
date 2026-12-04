@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from desktop.core.fusion import verification_case as ledger
+from core.fusion import verification_case as ledger
 from tests.fake_responses import call
 from tests.test_fusion_debate_runtime import _declare
 from tests.test_fusion_identity_runtime import _fusion, _manual_steps, _output, _turn

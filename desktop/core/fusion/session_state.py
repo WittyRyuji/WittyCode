@@ -19,7 +19,9 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from core.provider.openai.errors import ChatGPTError
-from desktop.core.fusion import recovery as fusion_recovery, verification_case
+from desktop.core.fusion import recovery as fusion_recovery
+from core.fusion import recovery_ledger
+from core.fusion import verification_case
 from core.fusion.backends import GUARDED
 from core.harness.command_call import Outcome
 from core.session.record import SavedTurn
@@ -57,7 +59,7 @@ class FusionSessionState:
         self, policy: Any, *, reasoning: str | None = None, retained: Any = None
     ) -> None:
         from core.fusion.policy import FusionError, Policy
-        from desktop.core.fusion.registry import FusionRegistry
+        from core.fusion.registry import FusionRegistry
         from core.fusion.backends import native_model
         from desktop.core.fusion.runtime import FusionRuntime
 
@@ -580,7 +582,7 @@ class FusionSessionState:
         missing = [c for c in plan["cases"].values() if c["next"] != "done"]
         main = plan.get("mainRecovery", {})
         waiting = any(verification_case.awaiting_user(c) for c in (*missing, main))
-        delayed = any(fusion_recovery.waiting(c) for c in (*missing, main))
+        delayed = any(recovery_ledger.waiting(c) for c in (*missing, main))
         outcome = (
             "cancelled"
             if reason == "cancelled"
@@ -660,7 +662,7 @@ class FusionSessionState:
                 plan is not None
                 and not plan.get("cancelled")
                 and any(
-                    verification_case.awaiting_user(owner) or fusion_recovery.waiting(owner)
+                    verification_case.awaiting_user(owner) or recovery_ledger.waiting(owner)
                     for _, owner in rt._permission_owners(plan)
                 )
             ):
@@ -725,7 +727,7 @@ class FusionSessionState:
             return
         owners = rt._permission_owners(plan)
         deadlines = [
-            owner["externalWait"]["until"] for _, owner in owners if fusion_recovery.waiting(owner)
+            owner["externalWait"]["until"] for _, owner in owners if recovery_ledger.waiting(owner)
         ]
         if self._recovery_timer is not None:
             self._recovery_timer.cancel()
@@ -736,9 +738,9 @@ class FusionSessionState:
             )
         main = plan.get("mainRecovery", {})
         if (
-            fusion_recovery.waiting(main)
+            recovery_ledger.waiting(main)
             or verification_case.awaiting_user(main)
-            and not fusion_recovery.runnable(plan)
+            and not recovery_ledger.runnable(plan)
         ):
             return
         signals = [
@@ -749,7 +751,7 @@ class FusionSessionState:
             for name, owner in owners
             if (owner.get("externalWait") or {}).get("status") == "ready"
         ]
-        runnable = fusion_recovery.runnable(plan)
+        runnable = recovery_ledger.runnable(plan)
         if not runnable and not any(name is None for name, _, _ in (*signals, *ready)):
             return
         focus_row = (
@@ -849,7 +851,7 @@ class FusionSessionState:
         self._fusion_resume_batch = None
         key, plan = self._fusion.recovery_plan()
         if plan is None or not any(
-            verification_case.awaiting_user(owner) or fusion_recovery.waiting(owner)
+            verification_case.awaiting_user(owner) or recovery_ledger.waiting(owner)
             for _, owner in self._fusion._permission_owners(plan)
         ):
             if batch is not None:

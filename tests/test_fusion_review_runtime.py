@@ -20,7 +20,7 @@ import pytest
 
 from desktop.core.fusion.tool_contract import Route, parse_route
 from core.fusion.policy import Policy
-from desktop.core.fusion.registry import FusionRegistry
+from core.fusion.registry import FusionRegistry
 from desktop.core.fusion.runtime import DelegationResult, FusionRuntime, RouteTurn
 
 pytestmark = pytest.mark.fusion_gates

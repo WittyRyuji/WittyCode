@@ -15,7 +15,7 @@ from decimal import Decimal
 
 import pytest
 
-from desktop.core.fusion.model_selection import (
+from core.fusion.model_selection import (
     actual_model_id,
     assess_difficulty,
     resolve_selection,

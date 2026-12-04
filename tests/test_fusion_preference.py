@@ -16,7 +16,7 @@ from types import SimpleNamespace
 import pytest
 
 from core.fusion.policy import FusionError, Policy
-from desktop.core.fusion.registry import FusionRegistry
+from core.fusion.registry import FusionRegistry
 from desktop.core.fusion.runtime import FusionRuntime
 from desktop.setting.profile import settings_from_dict
 

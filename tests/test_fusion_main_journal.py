@@ -19,7 +19,7 @@ import pytest
 
 from desktop.core.fusion.main_journal import MainJournal, PAGE_SIZE, READ_JOURNAL
 from core.fusion.policy import FusionError, Policy
-from desktop.core.fusion.registry import FusionRegistry
+from core.fusion.registry import FusionRegistry
 from desktop.core.fusion.runtime import FusionRuntime
 from core.harness.command_call import Call, Outcome
 from core.session.output_store import OutputStore

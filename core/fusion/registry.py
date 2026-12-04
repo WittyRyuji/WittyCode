@@ -15,8 +15,6 @@ side effect; a restored running task is interrupted, never replayed automaticall
 from __future__ import annotations
 
 import math
-import ntpath
-import os
 import time
 import uuid
 from copy import deepcopy
@@ -24,9 +22,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+from core.fusion.write_scope import canonical as canonical_scope, logical as logical_scope
 from core.fusion.expert import Expert
 from core.fusion.policy import FusionError, Policy, SEATS, valid_model
-from desktop.core.fusion import allocation, verification_case
+from core.fusion import allocation, verification_case
 from core.fusion.identity import load
 from core.fusion.metrics import RETAINED_TASKS, retained_tasks
 
@@ -87,28 +86,6 @@ class FusionRegistry:
         self.project = Path(self.project).resolve(strict=False)
 
     @staticmethod
-    def _logical(value: Any) -> str:
-        if not isinstance(value, str) or not value.strip() or any(c in value for c in "*?\0"):
-            raise FusionError("A concrete project-relative module scope is required.")
-        raw = value.strip().replace("\\", "/")
-        if (
-            raw.startswith("/")
-            or ntpath.splitdrive(raw)[0]
-            or any(part in ("", ".", "..") for part in raw.split("/"))
-        ):
-            raise FusionError("A module scope must stay inside the project.")
-        return os.path.normcase(raw).replace("\\", "/")
-
-    def _scope(self, value: Any) -> str:
-        raw = self._logical(value)
-        target = (self.project / raw).resolve(strict=False)
-        try:
-            target.relative_to(self.project)
-        except ValueError as error:
-            raise FusionError("A module scope resolves outside the project.") from error
-        return os.path.normcase(str(target.relative_to(self.project))).replace("\\", "/")
-
-    @staticmethod
     def _overlaps(left: str, right: str) -> bool:
         return left == right or left.startswith(right + "/") or right.startswith(left + "/")
 
@@ -153,7 +130,7 @@ class FusionRegistry:
             raise FusionError(
                 "Provide up to 128 project-relative write paths; an empty list reserves the project."
             )
-        canonical = tuple(dict.fromkeys(self._scope(path) for path in paths))
+        canonical = tuple(dict.fromkeys(canonical_scope(self.project, path) for path in paths))
         if plan and canonical != tuple(
             self.plans[plan]["spec"]["units"][label]["paths"] if stage == "worker" else ()
         ):
@@ -283,7 +260,7 @@ class FusionRegistry:
     ) -> Expert:
         if not self.policy.allowed(model, role, seat):
             raise FusionError("The requested model is not in the authorised pool for this role.")
-        logical, canonical = self._logical(scope), self._scope(scope)
+        logical, canonical = logical_scope(scope), canonical_scope(self.project, scope)
         binding = self._allocation_binding(scope, role)
         item = self.allocations.get(binding) if seat else None
         if item is not None and item["seat"] != seat:
@@ -534,7 +511,10 @@ class FusionRegistry:
         self, record: Mapping[str, Any], scope: str, paths: tuple[str, ...] | None
     ) -> bool:
         """The delegation's write scope stays inside the frozen one; ``paths=None`` is the legacy module scope."""
-        given = tuple(self._scope(path) for path in (paths if paths is not None else (scope,)))
+        given = tuple(
+            canonical_scope(self.project, path)
+            for path in (paths if paths is not None else (scope,))
+        )
         return allocation.covers(record, given)
 
     def _unfinished_deps(self, deps: Sequence[str]) -> list[str]:
@@ -565,7 +545,9 @@ class FusionRegistry:
         for raw in items:
             try:
                 record = allocation.seal(raw, N)
-                record["paths"] = tuple(self._scope(path) for path in record["paths"])
+                record["paths"] = tuple(
+                    canonical_scope(self.project, path) for path in record["paths"]
+                )
             except ValueError as error:
                 raise FusionError(str(error)) from error
             sealed.append(record)
@@ -722,7 +704,9 @@ class FusionRegistry:
                 record = allocation.seal(
                     entry, entry.get("N") if isinstance(entry, Mapping) else None
                 )
-                record["paths"] = tuple(result._scope(path) for path in record["paths"])
+                record["paths"] = tuple(
+                    canonical_scope(result.project, path) for path in record["paths"]
+                )
             except ValueError as error:
                 raise FusionError("The Fusion allocation records are invalid.") from error
             bind = allocation.key(record["workstream"], record["role"])
@@ -806,16 +790,16 @@ class FusionRegistry:
                 or (paths_raw and not workstream)
             ):
                 raise FusionError("The expert write paths are invalid.")
-            paths = tuple(result._scope(path) for path in paths_raw)
-            if any(path != result._logical(raw_path) for path, raw_path in zip(paths, paths_raw)):
+            paths = tuple(canonical_scope(result.project, path) for path in paths_raw)
+            if any(path != logical_scope(raw_path) for path, raw_path in zip(paths, paths_raw)):
                 raise FusionError("A saved write path changed its resolved target.")
-            canonical = result._scope(scope)
-            if canonical != result._logical(scope):
+            canonical = canonical_scope(result.project, scope)
+            if canonical != logical_scope(scope):
                 raise FusionError("The saved module path changed its resolved target.")
             aliases_raw = item.get("aliases") or [scope]
             if not isinstance(aliases_raw, list) or len(aliases_raw) > 128:
                 raise FusionError("The expert scope aliases are invalid.")
-            aliases = tuple(result._logical(alias) for alias in aliases_raw)
+            aliases = tuple(logical_scope(alias) for alias in aliases_raw)
             frozen_label = item.get("allocationWorkstream", "")
             if not isinstance(frozen_label, str):
                 raise FusionError("The expert's frozen work item is invalid.")

@@ -27,7 +27,7 @@ PENDING_SPLIT = {
     # Implementation files over the limit, with their current length as a ceiling: each is split by
     # responsibility (G3) and leaves this list; none may grow meanwhile.
     "desktop/app_core.py": 4673,
-    "desktop/core/fusion/runtime.py": 2911,
+    "desktop/core/fusion/runtime.py": 2818,
 }
 
 CORE_FORBIDDEN = re.compile(

@@ -33,7 +33,7 @@ WittyCode 是 Windows 上的编程代理桌面应用。Electron 承载 React 页
 | `desktop/core/provider/openai/` | `engine.py` 装配订阅、会话和执行绑定；`input.py` 编码输入，`responses.py` 将 SSE 转成 `provider/inference.py` 的中立事件。Harness 不导入此适配器。 |
 | `core/harness/`、`core/provider/inference.py` | `attempt.py` 的回执、取消和可选派工步数都只属于本次执行，`runtime.py` 只消费中立模型事件或委托原生回合。普通单对话没有工单限额；独立的单轮设置仍在每步前读取。`command_call.py` 共享权限检查和写前检查点，`compact.py` 生成上下文候选，`switcher.py` 管候选换绑及失败回收。 |
 | `core/prompt/instructions.py`、`desktop/core/harness/` | Prompt 生成并比较指令快照；桌面适配器注册工具、执行命令并保存会话。`planning.py` 只生成和校验计划、不授执行权，`rating.py` 评分不代替验收。Harness 权限不是操作系统沙箱。 |
-| `core/fusion/`、`desktop/setting/expert_panel.py` | Fusion 持有专家身份、版本目录、受控正文存储、首包上限、席位配置和阶段预算计算。设置页和执行端在同一配置根按需打开同一目录；浏览目录不启动工单。`expert.py` 的运行绑定不同于目录里的专家定义。 |
+| `core/fusion/`、`desktop/setting/expert_panel.py` | Fusion 持有专家身份、版本目录、首包上限、席位和预算；`registry.py` 恢复冻结工单和绑定，`recovery_ledger.py` 校验授权、等待与进度，`artifacts.py` 对照工单写入回执核验交付，不凭文件存在认定完成。设置页和执行端在同一配置根按需打开同一目录；浏览目录不启动工单。`expert.py` 的运行绑定不同于目录里的专家定义。 |
 | `desktop/core/fusion/` | `session_state.py` 管会话上的团队状态，`turn_finish.py` 消费执行结果并处理候选答复，`runtime.py` 管派工、预算、恢复和验收；与 Harness 的终态分开。 |
 | `desktop/core/llm/` | 自有 harness 对各家 API 的连接（见「API Provider 由自有 harness 直接请求」一条）：每种接口一个适配器（`chat.py` Chat Completions、`anthropic.py` Messages、`responses_api.py` OpenAI Responses、`bedrock.py` Bedrock 的 Converse / InvokeModel 请求体和 AWS 事件流），请求翻成各自的线格式、响应流翻回循环的中立事件；`aws.py` 是标准库实现的 SigV4 签名和 AWS 凭据链；`backend.py` 的 `ApiBackend` 按模型找配置、读密钥、发请求；`wire.py` 放 `Route` 和 SSE |
 | `core/importer/`、`desktop/import_panel.py` | 导入器只读选中的来源，扫描和预览不写入。确认后由 `core/memory/import_target.py` 创建笔记，或由 `core/session/import_target.py` 保存会话，不覆盖已存在的记录。撤销只适用于本次进程导入且未被修改的笔记。桌面收到写入回执后才更新项目和侧栏。 |

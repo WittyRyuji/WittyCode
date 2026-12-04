@@ -15,7 +15,7 @@ import sqlite3
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from desktop.core.fusion.allocation import check_deps
+from core.fusion.allocation import check_deps
 from desktop.core.fusion.job_store import DomainError, encode, identifier, key, plan_of, task_view
 from desktop.core.harness.planning import parse_plan
 

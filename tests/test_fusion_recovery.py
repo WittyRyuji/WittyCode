@@ -12,7 +12,8 @@ import asyncio
 
 
 from core.fusion import case_budget
-from desktop.core.fusion import recovery, verification_case as ledger
+from core.fusion import recovery_ledger as recovery
+from core.fusion import verification_case as ledger
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import say
 from tests.fakes import until

@@ -21,7 +21,7 @@ import pytest
 from core.fusion import step_budget
 from desktop.core.fusion.tool_contract import Brief
 from core.fusion.policy import Policy
-from desktop.core.fusion.registry import FusionRegistry
+from core.fusion.registry import FusionRegistry
 from desktop.core.fusion.runtime import FusionRuntime, RouteTurn
 
 pytestmark = pytest.mark.fusion_gates

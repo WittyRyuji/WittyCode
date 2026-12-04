@@ -18,7 +18,7 @@ from typing import Any
 
 from core.prompt.estimate import estimate_text
 
-from . import allocation
+from core.fusion import allocation
 from core.fusion.identity import WORK_ITEM_ROLES, load
 
 _IDENTITIES = load(None)

@@ -18,6 +18,7 @@ from __future__ import annotations
 import difflib
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -43,6 +44,36 @@ class FileDiff:
     removed: int
     truncated: int = 0
     is_new_file: bool = False
+
+
+def diff_to_json(diff: FileDiff) -> dict[str, Any]:
+    return {
+        "path": diff.path,
+        "lines": [[line.kind, line.text, line.old, line.new] for line in diff.lines],
+        "added": diff.added,
+        "removed": diff.removed,
+        "truncated": diff.truncated,
+        "new": diff.is_new_file,
+    }
+
+
+def diff_from_json(raw: Any) -> FileDiff | None:
+    if not isinstance(raw, Mapping):
+        return None
+    try:
+        lines = tuple(
+            DiffLine(kind, text, old, new) for kind, text, old, new in raw.get("lines") or ()
+        )
+        return FileDiff(
+            str(raw.get("path") or ""),
+            lines,
+            int(raw.get("added") or 0),
+            int(raw.get("removed") or 0),
+            int(raw.get("truncated") or 0),
+            bool(raw.get("new")),
+        )
+    except (TypeError, ValueError):
+        return None
 
 
 def _lines(text: str | None) -> list[str]:

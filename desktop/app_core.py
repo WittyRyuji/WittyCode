@@ -4007,7 +4007,7 @@ class AppCore:
 
     def _fusion_selection(self, conv: Conversation) -> tuple[Any, Any, Any]:
         from core.fusion.policy import FusionError
-        from desktop.core.fusion.registry import FusionRegistry
+        from core.fusion.registry import FusionRegistry
 
         retained = self._retained_fusion(conv)
         restored = ({}, {})

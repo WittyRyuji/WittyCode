@@ -38,7 +38,7 @@ from desktop.core.provider.openai.responses import (
     build_request,
 )
 from core.prompt.items import user_message
-from desktop.core.fusion.allocation import SEAT_ROLE
+from core.fusion.allocation import SEAT_ROLE
 from desktop.core.fusion.debate import STATUS_CONCLUDED, DebateError, DebateResult, run_debate
 from core.fusion.policy import FusionError
 from core.harness import compact

@@ -39,7 +39,6 @@ from threading import RLock
 from typing import Any
 
 from core.session.record import SavedRow, SavedSession, SavedTurn
-from core.tool.diffs import DiffLine, FileDiff
 from core.harness.compact import mend_boundary
 from core.harness.history import bounded_tool_images, prune_tool_images
 from workspace.project import same_folder
@@ -61,36 +60,6 @@ LOST = (
 """The output of a call whose result never reached the disk."""
 CUT_OFF = "WittyCode 在这一轮进行中被关闭或崩溃了，这一轮没有做完；可以回复「继续」。"
 CUT_OFF_UNKNOWN = "WittyCode 在这一轮进行中被关闭或崩溃了，这一轮没有做完：当时没有结果的 {count} 个工具调用可能执行过，也可能没有，不会自动重做；可以回复「继续」。"
-
-
-def diff_to_json(diff: FileDiff) -> dict[str, Any]:
-    return {
-        "path": diff.path,
-        "lines": [[line.kind, line.text, line.old, line.new] for line in diff.lines],
-        "added": diff.added,
-        "removed": diff.removed,
-        "truncated": diff.truncated,
-        "new": diff.is_new_file,
-    }
-
-
-def diff_from_json(raw: Any) -> FileDiff | None:
-    if not isinstance(raw, Mapping):
-        return None
-    try:
-        lines = tuple(
-            DiffLine(kind, text, old, new) for kind, text, old, new in raw.get("lines") or ()
-        )
-        return FileDiff(
-            str(raw.get("path") or ""),
-            lines,
-            int(raw.get("added") or 0),
-            int(raw.get("removed") or 0),
-            int(raw.get("truncated") or 0),
-            bool(raw.get("new")),
-        )
-    except (TypeError, ValueError):
-        return None
 
 
 def _turn_json(turn: SavedTurn) -> dict[str, Any]:

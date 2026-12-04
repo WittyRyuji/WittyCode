@@ -30,21 +30,13 @@ from weakref import WeakValueDictionary
 
 from core.provider.openai.errors import ChatGPTError
 from core.provider.openai.models import split_speed_model
-from desktop.core.fusion import (
-    allocation,
-    dispatch,
-    gates,
-    map as project_map,
-    observer,
-    review_policy,
-)
-from desktop.core.fusion import (
-    model_selection,
-    recovery,
-    task_assemble,
-    verification_case,
-)
+from core.fusion import allocation, dispatch
+from desktop.core.fusion import gates, map as project_map, observer, review_policy
+from core.fusion import model_selection, verification_case
+from desktop.core.fusion import task_assemble
 from core.fusion import case_budget, identity, metrics, step_budget
+from core.fusion.artifacts import file_fact, verify_delivery
+from core.fusion import recovery_ledger as recovery
 from core.fusion.turn_metrics import TurnMetrics
 from core.fusion.expert_catalog import ExpertCatalog, ExpertCatalogError
 from desktop.core.fusion.drive.fingerprint import (
@@ -73,7 +65,7 @@ from core.fusion.reasoning import configured_effort
 from core.fusion.backends import PREFIXES, native_model
 from core.fusion.expert import Expert
 from core.fusion.policy import FusionError, Policy
-from desktop.core.fusion.registry import FusionRegistry
+from core.fusion.registry import FusionRegistry
 from desktop.core.harness import asking, todo
 from core.harness.command_call import Call, Outcome, clip_tokens
 from desktop.core.plugin_http import PluginError
@@ -2358,89 +2350,6 @@ class FusionRuntime:
         self._update_unit(plan, cancelled=True)
         return True
 
-    def _artifact_facts(self, unit):
-        """Fingerprint only the named deliveries, never enumerate a workspace to infer ownership."""
-        import hashlib
-
-        facts = {}
-        for path in unit.get("artifacts", ()):
-            facts[path] = None
-            try:
-                if self.registry._scope(path) != path or not any(
-                    path == p or path.startswith(p + "/") for p in unit["paths"]
-                ):
-                    continue
-                target = self.registry.project / path
-                if target.is_file():
-                    with target.open("rb") as stream:
-                        facts[path] = hashlib.file_digest(stream, "sha256").hexdigest()
-                elif not target.exists():
-                    facts[path] = "absent"
-            except (ValueError, OSError, RuntimeError):
-                pass  # An inaccessible target is neither a baseline nor a delivery.
-        return facts
-
-    def _delivery(self, unit, case, stage, journal=None):
-        required = unit.get("artifacts", ())
-        if stage != "worker":
-            expected = case["receipts"].get("worker", {}).get("artifacts", {})
-            current = self._artifact_facts({**unit, "artifacts": expected})
-            if current != expected or any(path not in current for path in required):
-                return {}, "Required artifact changed since author delivery."
-            if not current and unit["paths"] and unit.get("work_type", "execute") == "execute":
-                return {}, "No confirmed change in the frozen write scope."
-            return current, ""
-        if not required and (not unit["paths"] or unit.get("work_type", "execute") != "execute"):
-            return {}, ""
-        # A side effect, including a successful shell command, is not a receipt for particular bytes.
-        # Use the digest from *inside* create/edit, never infer authorship from two workspace snapshots.
-        writes, first, revision_start = {}, {}, {}
-        for attempt in [
-            *(h.get("journal", {}) for h in case.get("history", ()) if h["stage"] == stage),
-            journal,
-        ]:
-            if not attempt or any(
-                attempt.get(k) != journal.get(k) for k in ("expert", "session", "generation")
-            ):
-                continue
-            for row in attempt.get("calls", {}).values():
-                w = row.get("write")
-                if row.get("status") == "done" and w and w["before"] != w["after"]:
-                    path = w["path"]
-                    first.setdefault(path, w["before"])
-                    writes[path] = w["after"]
-                    if attempt["revision"] == case["revision"]:
-                        revision_start.setdefault(path, w["before"])
-        current = self._artifact_facts({**unit, "artifacts": required or writes})
-        problem = self._delivery_problem({p: current[p] for p in required}, case, stage)
-        if problem:
-            return {}, problem
-        proved = {
-            p: v for p, v in current.items() if v and v == writes.get(p) and v != first.get(p)
-        }
-        if any(p not in proved for p in required) or not any(
-            p in proved and proved[p] != v for p, v in revision_start.items()
-        ):
-            return {}, "No confirmed change in the frozen write scope."
-        return proved, ""
-
-    @staticmethod
-    def _delivery_problem(current, case, stage):
-        before = case.get("artifactBaseline", {})
-        for path, value in current.items():
-            if not value or value == "absent":
-                return f"Required artifact missing: {path}"
-            if not before.get(path) or before[path] == value:
-                return f"Required artifact not produced by this work: {path}"
-            if (
-                stage != "worker"
-                and (case["receipts"].get("worker", {}).get("artifacts") or {}).get(path) != value
-            ):
-                return f"Required artifact changed since author delivery: {path}"
-        if current and stage == "worker" and current == case.get("repairBaseline"):
-            return "The required artifacts are unchanged since the repair finding."
-        return ""
-
     async def reconcile_checkpoints(self, *, unit_name=None):
         """Only read local state and bind trusted results left by a stopped attempt."""
         from core.tool.registry import ToolError
@@ -2468,9 +2377,7 @@ class FusionRuntime:
                 before = row.get("before")
                 if row["status"] != "started" or not before or row.get("observedAfter"):
                     continue
-                now = await asyncio.to_thread(
-                    recovery.file_fact, self.parent.project, before["path"]
-                )
+                now = await asyncio.to_thread(file_fact, self.parent.project, before["path"])
                 if now is not None:
                     record = {
                         "plan": key,
@@ -2552,7 +2459,7 @@ class FusionRuntime:
                         except (KeyError, ValueError, TypeError, OSError, ToolError):
                             continue
                         artifacts, problem = await asyncio.to_thread(
-                            self._delivery, unit, case, stage, journal
+                            verify_delivery, self.registry.project, unit, case, stage, journal
                         )
                         if problem or any(
                             row.get("artifacts", {}).get(p) != artifacts.get(p)

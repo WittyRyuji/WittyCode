@@ -14,7 +14,7 @@ import asyncio
 
 from core.fusion.metrics import RETAINED_TASKS, Recorder
 from core.fusion.policy import Policy
-from desktop.core.fusion.registry import FusionRegistry
+from core.fusion.registry import FusionRegistry
 from tests.chatgpt_support import finish_turn, make_engine, until
 from tests.fake_responses import FakeResponses, call, say
 from tests.test_fusion_identity_runtime import _brief, _fusion, _turn

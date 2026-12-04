@@ -45,8 +45,8 @@ from collections.abc import Mapping
 from decimal import Decimal
 from typing import Any
 
-from desktop.core.fusion.allocation import check_deps
-from desktop.core.fusion.dispatch import check_score
+from core.fusion.allocation import check_deps
+from core.fusion.dispatch import check_score
 from desktop.core.harness.planning import generation_prompt, parse_plan
 
 DELIVERIES = ("direct", "candidates")

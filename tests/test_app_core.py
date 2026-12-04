@@ -21,7 +21,7 @@ from desktop.app_core import AppError
 from desktop.core.cache import Cache
 from core.prompt.context_envelope import strip as strip_context
 from core.fusion.policy import Policy
-from desktop.core.fusion.registry import FusionRegistry
+from core.fusion.registry import FusionRegistry
 from core.session.state import SessionLimitError, SessionState
 from tests.app_support import MODEL, OTHER_MODEL, make_core, ready_core, save_conversation
 from tests.devin_support import make_engine as make_devin

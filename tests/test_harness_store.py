@@ -18,13 +18,12 @@ import time
 import pytest
 
 from core.tool.diffs import diff_from_contents, diff_for_new_file
+from core.tool.diffs import diff_from_json, diff_to_json
 from desktop.core.harness.store import (
     CUT_OFF,
     CUT_OFF_UNKNOWN,
     LOST,
     SessionStore,
-    diff_from_json,
-    diff_to_json,
     pair_calls,
     pair_in_place,
     paired,

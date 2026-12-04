@@ -13,7 +13,7 @@ from fractions import Fraction
 
 import pytest
 
-from desktop.core.fusion.dispatch import tier, thresholds
+from core.fusion.dispatch import tier, thresholds
 
 
 def test_threshold_endpoints_are_the_anchors():

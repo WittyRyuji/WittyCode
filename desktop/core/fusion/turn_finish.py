@@ -14,7 +14,7 @@ import json
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
-from desktop.core.fusion.recovery import progress_stamp
+from core.fusion.recovery_ledger import progress_stamp
 from core.harness.result import TurnEnd
 from core.harness.runtime import BoundTurn
 

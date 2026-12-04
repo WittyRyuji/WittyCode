@@ -21,7 +21,7 @@ from collections.abc import Callable, Mapping, Sequence
 from decimal import Decimal
 from typing import Any
 
-from desktop.core.fusion.dispatch import check_index, check_score, tier
+from core.fusion.dispatch import check_index, check_score, tier
 from core.fusion.identity import WORK_ITEM_ROLES
 
 SEAT_ROLE = {"L1": "main", "L2": "worker", "L3": "light"}
