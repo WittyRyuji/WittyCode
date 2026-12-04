@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core import sounds
+from desktop.ui import sounds
 from tests.electron_support import open_rig, run
 from tests.fake_responses import http_error
 from tests.ui_support import wait_for

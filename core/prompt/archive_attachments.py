@@ -20,7 +20,7 @@ import zlib
 from pathlib import PureWindowsPath
 from typing import BinaryIO
 
-from desktop.core.prompt.attachment import (
+from core.prompt.attachment import (
     MAX_TEXT_BYTES,
     MIB,
     Attachment,

@@ -20,7 +20,7 @@ from typing import Any
 
 import pytest
 
-from desktop.core import sounds
+from desktop.ui import sounds
 from tests.app_support import MODEL
 from tests.electron_support import Rig, open_rig, run
 from tests.ui_support import wait_for

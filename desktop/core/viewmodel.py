@@ -17,7 +17,7 @@ import json
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from desktop.core.prompt.attachment import Attachment, Thumbnail, image_size
+from core.prompt.attachment import Attachment, Thumbnail, image_size
 from desktop.core.diffs import FileDiff
 from desktop.core.prompts import ActionView, QuestionView
 from desktop.core.toolinfo import (

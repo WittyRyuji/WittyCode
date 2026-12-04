@@ -13,7 +13,10 @@ from __future__ import annotations
 import ast
 import re
 import subprocess
-from pathlib import Path
+from importlib.util import resolve_name
+from pathlib import Path, PurePosixPath
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SKIP = ("sandbox/", "outputs/", "spikes/", "fixtures/", "evals/tasks/")
@@ -43,7 +46,10 @@ PENDING_SPLIT = {
 CORE_FORBIDDEN = re.compile(
     r"(desktop\.(app_core|ui|setting|localization|assembly|sandbox)|PySide6|pytest|tests)(\.|$)"
 )
-HARNESS_FORBIDDEN = re.compile(r"desktop\.core\.(provider\.openai|llm|devin|factory|chatgpt)(\.|$)")
+NEW_CORE_FORBIDDEN = re.compile(r"(desktop|PySide6|PyQt6|qasync|pytest|tests)(\.|$)")
+HARNESS_FORBIDDEN = re.compile(
+    r"(?:desktop\.)?core\.(provider\.(openai|api|acp)|llm|devin|factory|chatgpt)(\.|$)"
+)
 
 
 def _sources() -> list[str]:
@@ -53,15 +59,29 @@ def _sources() -> list[str]:
     return [path for path in listed.stdout.split() if not path.startswith(SKIP)]
 
 
-def _imports(path: str) -> list[tuple[int, str]]:
-    tree = ast.parse((ROOT / path).read_text(encoding="utf-8"))
+def _imports(path: str, source: str | None = None) -> list[tuple[int, str]]:
+    tree = ast.parse((ROOT / path).read_text(encoding="utf-8") if source is None else source)
+    package = ".".join(PurePosixPath(path).parent.parts)
     found = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             found += [(node.lineno, alias.name) for alias in node.names]
-        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
-            found.append((node.lineno, node.module))
+        elif isinstance(node, ast.ImportFrom):
+            module = resolve_name("." * node.level + (node.module or ""), package)
+            found += [(node.lineno, f"{module}.{alias.name}") for alias in node.names]
     return found
+
+
+@pytest.mark.parametrize(
+    ("path", "source", "rule"),
+    [
+        ("core/prompt/input.py", "from desktop import ui as host", NEW_CORE_FORBIDDEN),
+        ("core/harness/runtime.py", "from ..provider import acp", HARNESS_FORBIDDEN),
+        ("desktop/core/harness/tools.py", "from .. import factory", HARNESS_FORBIDDEN),
+    ],
+)
+def test_import_rules_also_cover_package_members_and_relative_names(path, source, rule):
+    assert any(rule.match(name) for _, name in _imports(path, source))
 
 
 def test_every_python_file_starts_with_the_agreed_header():
@@ -111,9 +131,9 @@ def test_the_core_imports_no_desktop_host_window_or_test_code():
     wrong = [
         f"{path}:{line} {name}"
         for path in _sources()
-        if path.startswith("desktop/core/")
+        if path.startswith(("core/", "desktop/core/"))
         for line, name in _imports(path)
-        if CORE_FORBIDDEN.match(name)
+        if (NEW_CORE_FORBIDDEN if path.startswith("core/") else CORE_FORBIDDEN).match(name)
     ]
     assert not wrong, wrong
 
@@ -122,7 +142,7 @@ def test_the_harness_imports_no_provider_adapter():
     wrong = [
         f"{path}:{line} {name}"
         for path in _sources()
-        if path.startswith("desktop/core/harness/")
+        if path.startswith(("core/harness/", "desktop/core/harness/"))
         for line, name in _imports(path)
         if HARNESS_FORBIDDEN.match(name)
     ]

@@ -20,7 +20,7 @@ from collections.abc import Mapping
 from pathlib import PureWindowsPath
 from typing import Any
 
-from desktop.core.prompt.attachment import (
+from core.prompt.attachment import (
     IMAGE,
     PDF,
     TEXT,

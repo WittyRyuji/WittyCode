@@ -590,7 +590,7 @@ def _classify(
 ) -> Attachment | Rejection:
     """Use the same byte signatures and caps for disk and renderer input."""
 
-    from desktop.core import archive_attachments
+    from core.prompt import archive_attachments
 
     def whole() -> bytes:
         """Read at most the admitted size and reject files that grow or shrink while read."""

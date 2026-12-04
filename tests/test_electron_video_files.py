@@ -14,7 +14,7 @@ import asyncio
 import base64
 from pathlib import Path
 
-from desktop.core.files import InlineVideoSource, open_inline_video
+from desktop.ui.files import InlineVideoSource, open_inline_video
 from desktop.ui import video_files
 
 

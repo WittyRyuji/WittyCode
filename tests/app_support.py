@@ -21,8 +21,8 @@ from typing import Any
 from desktop.app_core import AppCore
 from desktop.core.context_envelope import wrap
 from desktop.core.harness import official_skill
-from desktop.core.prompt.attachment import Attachment, Thumbnail
-from desktop.core.files import FileProblem
+from core.prompt.attachment import Attachment, Thumbnail
+from desktop.ui.files import FileProblem
 from desktop.setting.profile import AppSettings
 from workspace.project import Workspace, normalize_folder
 from tests.chatgpt_support import make_engine

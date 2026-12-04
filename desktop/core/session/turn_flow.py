@@ -21,7 +21,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequenc
 from dataclasses import dataclass
 from functools import partial
 from typing import Any
-from desktop.core.prompt.attachment import DEFAULT_PROMPT, Attachment
+from core.prompt.attachment import DEFAULT_PROMPT, Attachment
 from desktop.core.session import history as saved_history
 from desktop.core.provider.openai.errors import (
     AuthError,

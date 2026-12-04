@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 
-from desktop.core.prompt.attachment import Attachment
+from core.prompt.attachment import Attachment
 
 
 @dataclass(frozen=True, slots=True, eq=False)

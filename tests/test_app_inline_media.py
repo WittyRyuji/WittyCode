@@ -21,7 +21,7 @@ from io import BytesIO
 import pytest
 from PIL import Image
 
-from desktop.core import files
+from desktop.ui import files
 from desktop.app_core import AppError
 from desktop.ui.pictures import gif_poster_png
 from desktop.ui.video_files import VideoFiles
@@ -254,13 +254,13 @@ def test_inline_media_uses_the_named_conversation_and_not_the_file_panel(tmp_pat
                 await core.call("files.video", {**video, "id": second})
             assert platform.video_requests == []
             await core.call("files.video", {**video, "id": first})
-            assert sources[0].file.closed and core._video_preview == (first, "test")
+            assert sources[0].file.closed and core.file_panel.lease == (first, "test")
             read = await core.call("files.read", {"id": first, "path": "notes.txt:2"})
             assert read["line"] == 2 and "line 2" in read["text"]
             await core.call("files.inlineImage", {"id": second, "path": "outputs/image.png"})
-            assert core._video_preview == (first, "test")
+            assert core.file_panel.lease == (first, "test")
             await core.call("session.close", {"id": first})
-            assert core._video_preview is None and platform.video_publish is None
+            assert core.file_panel.lease is None and platform.video_publish is None
         finally:
             await core.shutdown()
 
@@ -310,7 +310,7 @@ def test_video_posters_are_serial_and_do_not_take_the_playback_lease(tmp_path, m
             finish.set()
             assert await asyncio.gather(*tasks) == [{"frame": "one shot"}] * 2
             assert len(sources) == 2 and all(source.file.closed for source in sources)
-            assert core._video_preview == (cid, "sidebar") and platform.video_closes == 0
+            assert core.file_panel.lease == (cid, "sidebar") and platform.video_closes == 0
             assert [action for action, _ in platform.video_controls] == ["play", "seek"]
             assert events.of("files.video") == []
         finally:

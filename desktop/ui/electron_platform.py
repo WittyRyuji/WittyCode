@@ -14,9 +14,9 @@ import base64
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from desktop.app_core import AppError
-from desktop.core.files import InlineVideoSource
-from desktop.core.prompt.attachment import Attachment, Thumbnail
+from desktop.ui.platform import AppError
+from desktop.ui.files import InlineVideoSource
+from core.prompt.attachment import Attachment, Thumbnail
 from desktop.ui import pictures
 from desktop.ui.service import Service
 from desktop.ui.video_files import VideoFiles

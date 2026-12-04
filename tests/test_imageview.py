@@ -16,7 +16,7 @@ import struct
 import pytest
 from PIL import Image
 
-from desktop.core import files
+from desktop.ui import files
 from desktop.app_core import AppError
 from desktop.ui import pictures
 from tests.test_app_files import conversation, run
@@ -110,7 +110,7 @@ def test_pixel_limit_and_damaged_image(tmp_path):
 
 
 def test_production_electron_thumbnail_bounds_the_size_and_retains_real_alpha():
-    from desktop.core.prompt.attachment import Attachment
+    from core.prompt.attachment import Attachment
     from desktop.ui.electron_platform import ElectronPlatform
     from desktop.ui.service import Service
 

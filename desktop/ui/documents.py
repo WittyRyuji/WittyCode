@@ -19,7 +19,7 @@ from threading import RLock
 
 import pypdfium2 as pdfium
 
-from desktop.core import files
+from desktop.ui import files
 from desktop.ui.pictures import encode
 
 MIN_WIDTH = 240

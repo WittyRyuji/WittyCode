@@ -45,7 +45,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
-from desktop.core.prompt.attachment import DEFAULT_PROMPT, IMAGE, PDF, Attachment
+from core.prompt.attachment import DEFAULT_PROMPT, IMAGE, PDF, Attachment
 from desktop.core.context import ContextState
 from desktop.core.devin import items
 from desktop.core.devin.errors import DevinError, DevinProcessError, DevinRpcError, friendly_failure

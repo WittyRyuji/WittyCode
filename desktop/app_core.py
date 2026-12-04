@@ -34,11 +34,11 @@ import weakref
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from functools import partial
+from functools import cached_property, partial
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 
-from desktop.core.prompt.attachment import (
+from core.prompt.attachment import (
     HARD_ATTACHMENTS,
     HARD_TOTAL_BYTES,
     SOFT_ATTACHMENTS,
@@ -78,7 +78,8 @@ from desktop.core.hooks import Hooks
 from desktop.core.limits import MAX_STEPS_RANGE, RECONNECT_INTERVAL_RANGE, RECONNECT_LIMIT_RANGE
 from desktop.core.llm.backend import is_api_model
 from desktop.core.llm.grok import GrokError, GrokSubscription, PREFIX as GROK_PREFIX
-from desktop.core import files as filetools
+from desktop.ui.file_panel import FilePanel, PreviewScope
+from desktop.ui.platform import AppError, Platform
 from desktop.core.handoff import (
     AS_TEXT,
     CarryOption,
@@ -89,7 +90,8 @@ from desktop.core.handoff import (
     conversation_messages,
 )
 from desktop.core.harness import goal as goals
-from desktop.core import customization, language, session_title, sounds
+from desktop.core import customization, language, session_title
+from desktop.ui import sounds
 from desktop.core.harness import official_skill, skills
 from desktop.core.import_bridge import ImportBridge
 from desktop.core.provider.openai import side as chatgpt_side
@@ -206,70 +208,6 @@ def fusion_policy_of(settings: AppSettings) -> Any:
 WINDOW_WAIT_STEPS = 20
 WINDOW_WAIT_STEP = 0.05
 """How long (steps x seconds) an engine change waits for the new session to report its context window."""
-
-
-class AppError(Exception):
-    """A failure the user should read: the message is one Chinese sentence."""
-
-
-class Platform(Protocol):
-    """What only the window system can do."""
-
-    async def pick_folder(self, start: str) -> str | None: ...
-
-    async def pick_files(self, start: str) -> list[str]: ...
-
-    async def pick_sound(self, start: str) -> str | None: ...
-
-    def play_sound(self, path: str) -> None: ...
-
-    def stop_sound(self) -> None: ...
-
-    def open_url(self, url: str) -> None: ...
-
-    def reveal(self, path: str) -> None: ...
-
-    def open_path(self, path: str) -> None:
-        """Open a file or folder with the program the system has for it."""
-        ...
-
-    def open_with(self, path: str) -> None:
-        """The system's own "open with" choice for a file."""
-        ...
-
-    def show_in_folder(self, path: str) -> None:
-        """Show a file selected in its folder."""
-        ...
-
-    def thumbnail(self, attachment: Attachment) -> Thumbnail | None: ...
-
-    def full_picture(self, attachment: Attachment) -> str | None:
-        """A ``data:`` URI of the whole picture, for the big view."""
-        ...
-
-    async def video_poster(
-        self, path: filetools.InlineVideoSource, width: int
-    ) -> dict[str, Any]: ...
-
-    async def video_open(
-        self, path: str, width: int, publish: Callable[[dict[str, Any]], None]
-    ) -> dict[str, Any]: ...
-
-    def video_control(self, action: str, params: dict[str, Any]) -> None: ...
-
-    def video_close(self) -> None: ...
-
-    def converted_picture(self, path: str) -> str:
-        """A converted picture as a PNG data URI, decoded off the event loop."""
-        ...
-
-    def pdf_pages(self, path: str) -> list[tuple[float, float]]:
-        """The size in points of every page of a PDF, for the side panel. Raises ``files.FileProblem`` for one that cannot be drawn."""
-        ...
-
-    def pdf_page(self, path: str, page: int, width: int) -> str:
-        """Page ``page`` (from 0) of a PDF drawn ``width`` pixels wide, as a ``data:`` URI. Raises ``files.FileProblem``."""
-        ...
 
 
 @dataclass(eq=False)
@@ -635,9 +573,6 @@ class AppCore:
         )
         self._models_loaded = False
         self._shutting_down = False
-        self._video_preview: tuple[str, str] | None = None
-        self._inline_video_posters = asyncio.Lock()
-        self._inline_images = asyncio.Semaphore(2)
 
         if factory is not None:
             factory.add_listener(self._on_event)
@@ -672,8 +607,22 @@ class AppCore:
     def say(self, text: str) -> None:
         self.emit("notice", {"text": text})
 
+    def _preview_scope(self, cid: str) -> PreviewScope:
+        conv = self._conversation(cid)
+        return PreviewScope(
+            conv.project, lambda: not self._shutting_down and self._by_cid.get(cid) is conv
+        )
+
+    @cached_property
+    def file_panel(self) -> FilePanel:
+        return FilePanel(self.platform, self._preview_scope, self.emit)
+
     async def call(self, method: str, params: Mapping[str, Any] | None = None) -> Any:
-        handler = getattr(self, "_m_" + method.replace(".", "_"), None)
+        handler = (
+            self.file_panel.commands.get(method)
+            if method.startswith("files.")
+            else getattr(self, "_m_" + method.replace(".", "_"), None)
+        )
         if handler is None:
             raise AppError(f"没有这个操作：{method}")
         try:
@@ -1782,7 +1731,7 @@ class AppCore:
     # ------------------------------------------------------------------ init
 
     async def _m_app_init(self, params: dict[str, Any]) -> dict[str, Any]:
-        self._close_video_preview()  # reloading the page may skip the old player's React cleanup
+        self.file_panel.close()  # reloading the page may skip the old player's React cleanup
         first_init = not self._hydrated
         self._paged_turns = params.get("turnWindow") is True
         self._hydrate()
@@ -2089,8 +2038,7 @@ class AppCore:
             self._spoken[row] = max(self._spoken.get(row, 0.0), active)
 
     def _remove(self, conv: Conversation) -> None:
-        if self._video_preview is not None and self._video_preview[0] == conv.cid:
-            self._close_video_preview()
+        self.file_panel.close_session(conv.cid)
         self._remember(conv)
         if conv.cache_handle is not None:
             conv.cache_handle.cancel()
@@ -4635,276 +4583,6 @@ class AppCore:
                 return {"url": self.platform.full_picture(found)}
         return {"url": None}
 
-    # ------------------------------------------------------------------ files the conversation names
-
-    async def _file_named(self, params: dict[str, Any]) -> tuple[Path, filetools.Ref]:
-        conv = self._conversation(params["id"])
-        raw = params.get("path")
-        if not isinstance(raw, str) or not raw.strip():
-            raise AppError("没有指定文件。")
-        try:
-            return await asyncio.to_thread(filetools.resolve, raw, conv.project)
-        except filetools.FileProblem as problem:
-            raise AppError(str(problem)) from problem
-
-    async def _m_files_resolve(self, params: dict[str, Any]) -> dict[str, Any]:
-        """Where a path the way the model wrote it is, for the page's menu (copy the path)."""
-        path, ref = await self._file_named(params)
-        return {"path": str(path), "isDir": path.is_dir(), "line": ref.line}
-
-    async def _m_files_read(self, params: dict[str, Any]) -> dict[str, Any]:
-        """Text or preview metadata; this read does not own the video player."""
-        path, ref = await self._file_named(params)
-        kind = await asyncio.to_thread(filetools.preview_kind, path)
-        if kind is not None:
-            try:
-                size = await asyncio.to_thread(filetools.preview_size, path, kind)
-                pages = (
-                    [{"w": w, "h": h} for w, h in self.platform.pdf_pages(str(path))]
-                    if kind == "pdf"
-                    else []
-                )
-            except filetools.FileProblem as problem:
-                raise AppError(str(problem)) from problem
-            return {
-                "kind": kind,
-                "path": str(path),
-                "name": path.name,
-                "dir": str(path.parent),
-                "text": "",
-                "size": size,
-                "lines": 0,
-                "encoding": "",
-                "truncated": False,
-                "markdown": False,
-                "line": None,
-                "lineEnd": None,
-                "pages": pages,
-            }
-        try:
-            panel = await asyncio.to_thread(filetools.read_for_panel, path)
-        except filetools.FileProblem as problem:
-            raise AppError(str(problem)) from problem
-        text, cut_lines = panel.text, False
-        if panel.lines > filetools.PANEL_LINES:
-            text, cut_lines = "\n".join(panel.text.split("\n")[: filetools.PANEL_LINES]), True
-        return {
-            "kind": "text",
-            "pages": [],
-            "path": str(path),
-            "name": path.name,
-            "dir": str(path.parent),
-            "text": text,
-            "size": panel.size,
-            "lines": panel.lines,
-            "encoding": panel.encoding,
-            "truncated": panel.truncated or cut_lines,
-            "markdown": panel.markdown,
-            "line": ref.line,
-            "lineEnd": ref.end,
-        }
-
-    async def _m_files_page(self, params: dict[str, Any]) -> dict[str, Any]:
-        """A PDF page at the requested width, or the bytes of a picture or Office file (``data:`` URIs)."""
-        path, _ = await self._file_named(params)
-        kind = await asyncio.to_thread(filetools.preview_kind, path)
-        page, width = params.get("page", 0), params.get("width", 900)
-        if kind is None or kind == "video":
-            raise AppError("这个文件不能在侧栏里画出来。")
-        if (
-            not (
-                isinstance(page, int)
-                and not isinstance(page, bool)
-                and isinstance(width, int)
-                and not isinstance(width, bool)
-            )
-            or page < 0
-        ):
-            raise AppError("页码或宽度不合法。")
-        try:
-            if kind == "pdf":
-                url = self.platform.pdf_page(str(path), page, width)
-            elif kind == "image":
-                if path.suffix.lower() in filetools.CONVERTED_IMAGES:
-                    url = await asyncio.to_thread(self.platform.converted_picture, str(path))
-                else:
-                    url = await asyncio.to_thread(filetools.image_data_url, path)
-            elif page == 0:
-                url = await asyncio.to_thread(filetools.office_data_url, path, kind)
-            else:
-                raise AppError("页码不合法。")
-        except filetools.FileProblem as problem:
-            raise AppError(str(problem)) from problem
-        return {"url": url}
-
-    async def _m_files_inlineImage(self, params: dict[str, Any]) -> dict[str, Any]:
-        """Automatic reads always use the message's own project and the restricted media reader."""
-
-        from desktop.ui.pictures import gif_poster_png
-
-        cid = params.get("id")
-        if not isinstance(cid, str):
-            raise AppError("没有指定媒体所属的会话。")
-        conv = self._conversation(cid)
-        async with self._inline_images:
-            if self._shutting_down or self._by_cid.get(cid) is not conv:
-                raise AppError("这个会话已经关闭。")
-            try:
-                image = await asyncio.to_thread(
-                    filetools.inline_image,
-                    params.get("path"),
-                    conv.project,
-                    gif_poster=gif_poster_png,
-                )
-            except filetools.FileProblem as problem:
-                raise AppError(str(problem)) from problem
-        if self._shutting_down or self._by_cid.get(cid) is not conv:
-            raise AppError("这个会话已经关闭。")
-        return image
-
-    async def _m_files_inlineVideoPoster(self, params: dict[str, Any]) -> dict[str, Any]:
-        """One short-lived, silent decode at a time, wholly separate from the playback lease."""
-        cid, width = params.get("id"), params.get("width")
-        if not isinstance(cid, str):
-            raise AppError("没有指定媒体所属的会话。")
-        if not _is_int(width) or width <= 0:
-            raise AppError("视频预览宽度不合法。")
-        conv = self._conversation(cid)
-
-        def check_session() -> None:
-            if self._shutting_down or self._by_cid.get(cid) is not conv:
-                raise AppError("这个会话已经关闭。")
-
-        async with self._inline_video_posters:
-            check_session()
-            try:
-                source = await self._open_inline_video(params.get("path"), conv.project)
-                with source.file:
-                    check_session()
-                    info = await self.platform.video_poster(source, min(width, 1280))
-                    check_session()
-                    return info
-            except filetools.FileProblem as problem:
-                raise AppError(str(problem)) from problem
-
-    def _close_video_preview(self, *, replaced: bool = False) -> None:
-        lease, self._video_preview = self._video_preview, None
-        if lease is not None:
-            self.platform.video_close()
-            if replaced:
-                self.emit("files.video", {"token": lease[1], "released": True})
-
-    async def _open_inline_video(self, raw: Any, project: str) -> filetools.InlineVideoSource:
-        opening = asyncio.create_task(asyncio.to_thread(filetools.open_inline_video, raw, project))
-        try:
-            return await asyncio.shield(opening)
-        except asyncio.CancelledError:
-            # A thread already opening a file cannot be cancelled; reclaim its result if the bridge goes away.
-            def dispose(task: asyncio.Task[filetools.InlineVideoSource]) -> None:
-                if not task.cancelled() and task.exception() is None:
-                    task.result().file.close()
-
-            opening.add_done_callback(dispose)
-            raise
-
-    async def _m_files_video(self, params: dict[str, Any]) -> dict[str, Any] | None:
-        """Only the owning session and mount token may change or close a live video."""
-        cid, token, action = params.get("id"), params.get("token"), params.get("action")
-        if not isinstance(cid, str) or not isinstance(token, str) or not 1 <= len(token) <= 64:
-            raise AppError("没有指定视频预览。")
-        lease = (cid, token)
-        if action == "open":
-            conv = self._conversation(cid)
-            width = params.get("width")
-            if not _is_int(width) or width <= 0:
-                raise AppError("视频预览宽度不合法。")
-            inline = params.get("inline", False)
-            if type(inline) is not bool:
-                raise AppError("视频预览类型不合法。")
-            if self._shutting_down:
-                raise AppError("视频预览已关闭。")
-            self._close_video_preview(replaced=True)
-            self._video_preview = lease
-
-            def publish(payload: dict[str, Any]) -> None:
-                if self._video_preview is lease:
-                    self.emit("files.video", {**payload, "token": token})
-
-            source: filetools.InlineVideoSource | None = None
-            try:
-                name: str
-                if inline:
-                    source = await self._open_inline_video(params.get("path"), conv.project)
-                    name = source
-                else:
-                    path, _ = await self._file_named(params)
-                    if await asyncio.to_thread(filetools.preview_kind, path) != "video":
-                        raise AppError("这不是可以在侧栏预览的视频文件。")
-                    name = str(path)
-                if self._video_preview is not lease:
-                    raise AppError("视频预览已关闭。")
-                info = await self.platform.video_open(name, min(width, 1280), publish)
-                if self._video_preview is not lease:
-                    raise AppError("视频预览已关闭。")
-                return info
-            except BaseException as problem:
-                if self._video_preview is lease:
-                    self._close_video_preview()
-                if isinstance(problem, filetools.FileProblem):
-                    raise AppError(str(problem)) from problem
-                raise
-            finally:
-                if source is not None:
-                    source.file.close()
-        if action not in ("play", "pause", "seek", "volume", "close"):
-            raise AppError("视频操作不合法。")
-        if self._video_preview != lease:
-            return (
-                None  # An old panel's cleanup or delayed control must not affect its replacement.
-            )
-        if action == "close":
-            self._close_video_preview()
-            return None
-        if action == "seek" and (
-            not _is_int(params.get("position")) or not 0 <= params["position"] < 2**53
-        ):
-            raise AppError("视频播放位置不合法。")
-        if action == "volume":
-            volume = params.get("volume")
-            if (
-                type(volume) not in (int, float)
-                or not 0 <= volume <= 1
-                or type(params.get("muted")) is not bool
-            ):
-                raise AppError("视频音量不合法。")
-        self.platform.video_control(action, params)
-        return None
-
-    async def _m_files_open(self, params: dict[str, Any]) -> dict[str, Any]:
-        """Open a file outside the window: with the default program, by the system's "open with" choice, or selected in its
-        folder. A program or a script is never run by a click: the default way shows it in its folder instead."""
-        how = params.get("how")
-        if how not in ("default", "choose", "reveal"):
-            raise AppError("打开方式不合法。")
-        path, _ = await self._file_named(params)
-        target = str(path)
-        if how == "reveal":
-            self.platform.show_in_folder(target)
-        elif how == "choose":
-            self.platform.open_with(target)
-        elif path.is_dir():
-            self.platform.open_path(target)
-        elif filetools.is_runnable(path):
-            self.platform.show_in_folder(target)
-            return {
-                "ok": True,
-                "shown": True,
-                "message": f"「{path.name}」是程序或脚本，不会直接运行：已在文件夹中显示。想用别的程序打开，右键选「选择打开方式」。",
-            }
-        else:
-            self.platform.open_path(target)
-        return {"ok": True}
-
     # ------------------------------------------------------------------ the settings under the message box
 
     async def _m_session_choose(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -6968,7 +6646,7 @@ class AppCore:
             self._write_snapshots_now()
         except Exception:
             log.exception("could not save session snapshots during shutdown")
-        self._close_video_preview()
+        self.file_panel.close()
         for flow in list(self.connectors.flows.values()):
             flow.cancel()
         if self.grok is not None:

@@ -26,7 +26,7 @@ from io import BytesIO
 from pathlib import Path
 from PIL import Image
 from pypdf import PdfWriter
-from desktop.core.prompt.attachment import Attachment
+from core.prompt.attachment import Attachment
 from desktop.ui.electron_platform import ElectronPlatform
 from desktop.ui.service import Service
 

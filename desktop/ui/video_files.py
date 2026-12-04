@@ -20,7 +20,7 @@ from secrets import token_hex
 from threading import Lock
 from typing import Any, BinaryIO
 
-from desktop.core.files import INLINE_VIDEO_BYTES, FileProblem, InlineVideoSource
+from desktop.ui.files import INLINE_VIDEO_BYTES, FileProblem, InlineVideoSource
 
 _CHUNK_BYTES = 256 * 1024
 _POSTER_SECONDS = 12

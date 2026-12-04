@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from desktop.core.prompt.attachment import text_attachment
+from core.prompt.attachment import text_attachment
 from desktop.core.session.messages import EmptyMessage, MessageQueue, QueuedMessage, restored_draft
 
 

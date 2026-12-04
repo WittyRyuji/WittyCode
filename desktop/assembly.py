@@ -14,7 +14,8 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from desktop.app_core import AppCore, Platform
+from desktop.app_core import AppCore
+from desktop.ui.platform import Platform
 from desktop.core.cache import Cache
 from desktop.core.hooks import MANAGED_TEST_HOOK
 from desktop.core.memory.launch import MemoryLaunch

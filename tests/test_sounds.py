@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core import sounds
+from desktop.ui import sounds
 
 
 @pytest.mark.parametrize(

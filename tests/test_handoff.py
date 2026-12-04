@@ -15,7 +15,7 @@ import json
 
 import pytest
 
-from desktop.core.prompt.attachment import (
+from core.prompt.attachment import (
     SOFT_ATTACHMENTS,
     SOFT_TOTAL_BYTES,
     Attachment,

@@ -63,7 +63,7 @@ def test_real_video_decodes_paused_then_streams_and_seeks(tmp_path: Path) -> Non
         assert await rig.js("testClip.ended && testClip.currentTime === testClip.duration")
         key = await rig.js("testClip.src.split('/').pop()")
         await rig.click(".filepanel [aria-label='关闭文件面板']")
-        await wait_for(lambda: rig.core._video_preview is None)
+        await wait_for(lambda: rig.core.file_panel.lease is None)
         assert await rig.platform.video_files.call("media.describe", {"key": key}) is None
         assert await rig.js("!testClip.isConnected && !testClip.hasAttribute('src')")
 
@@ -76,7 +76,7 @@ def test_invalid_video_is_a_friendly_failure(tmp_path: Path) -> None:
         (rig.project / "broken.mp4").write_bytes(b"not a video")
         await _preview(rig, "broken.mp4")
         await rig.wait_text(".fp-error", "用默认程序打开")
-        await wait_for(lambda: rig.core._video_preview is None)
+        await wait_for(lambda: rig.core.file_panel.lease is None)
         assert not await rig.exists(".fp-video-stage video")
 
     run(scenario())

@@ -315,7 +315,7 @@ def test_offscreen_video_loads_on_scroll_without_interrupting_sidebar(
             await wait_for(
                 lambda: rig.js("document.querySelector('.filepanel video')?.videoWidth === 192")
             )
-            lease = rig.core._video_preview
+            lease = rig.core.file_panel.lease
             await rig.js(
                 "window.playingSidebar = document.querySelector('.filepanel video'); playingSidebar.playbackRate = 0.25"
             )
@@ -326,7 +326,7 @@ def test_offscreen_video_loads_on_scroll_without_interrupting_sidebar(
             )
             await natural_width(rig, ".inline-video .fp-video-stage img", 192)
             await rig.wait_for(".inline-video .fp-video-play[aria-label='播放']", 1)
-            assert rig.core._video_preview == lease and lease is not None
+            assert rig.core.file_panel.lease == lease and lease is not None
             assert await rig.js(
                 "playingSidebar === document.querySelector('.filepanel video') && !playingSidebar.paused"
             )
@@ -405,7 +405,7 @@ def test_inline_mp4_plays_pauses_seeks_and_releases_its_decoder(
                 await natural_width(rig, img, 192)
             await rig.wait_text(".inline-video .inline-media-error", "找不到")
             assert await rig.text(".text-block .img-link") == "Outside clip"
-            assert rig.core._video_preview is None and not await rig.exists("video")
+            assert rig.core.file_panel.lease is None and not await rig.exists("video")
             assert not any(m == "files.video" for m, _ in calls), (
                 "passive posters never acquire the playback lease"
             )
@@ -438,7 +438,7 @@ def test_inline_mp4_plays_pauses_seeks_and_releases_its_decoder(
 
             await rig.click(play)
             await rig.wait_for(f"{play}[aria-label='暂停']", 1)
-            first_lease = rig.core._video_preview
+            first_lease = rig.core.file_panel.lease
             assert first_lease is not None and first_lease[0] == cid
             video_selector = f"{first_box} video"
             first_key = await rig.js(f"""(() => {{
@@ -470,11 +470,13 @@ def test_inline_mp4_plays_pauses_seeks_and_releases_its_decoder(
 
             await rig.click_text(".text-block code.pathref", "notes.txt")
             await rig.wait_text(".fp-text", "still a text file")
-            assert rig.core._video_preview == first_lease and await rig.js("firstVideo.isConnected")
+            assert rig.core.file_panel.lease == first_lease and await rig.js(
+                "firstVideo.isConnected"
+            )
             await rig.click(".filepanel [aria-label='关闭文件面板']")
             await rig.click(play_second)
             await rig.wait_for(f"{play_second}[aria-label='暂停']", 1)
-            assert rig.core._video_preview != first_lease
+            assert rig.core.file_panel.lease != first_lease
             assert not await rig.platform.video_files.call("media.describe", {"key": first_key})
             assert await rig.js("!firstVideo.isConnected && !firstVideo.hasAttribute('src')")
             await rig.wait_for(f"{play}[aria-label='播放']", 1)
@@ -491,17 +493,17 @@ def test_inline_mp4_plays_pauses_seeks_and_releases_its_decoder(
             assert await rig.count(".inline-video .fp-video-play[aria-label='播放']") == 2
             assert await rig.count("video") == 1
             await rig.click(".filepanel [aria-label='关闭文件面板']")
-            await wait_for(lambda: rig.core._video_preview is None)
+            await wait_for(lambda: rig.core.file_panel.lease is None)
             await rig.wait_for("video", 0)
 
             await rig.click(play)
             await rig.wait_for(f"{play}[aria-label='暂停']", 1)
             await new_conversation(rig, tab_count=2)
-            await wait_for(lambda: rig.core._video_preview is None)
+            await wait_for(lambda: rig.core.file_panel.lease is None)
             await rig.wait_for("video", 0)
             await rig.click(".tab", 0)
             await rig.wait_for(".inline-video .fp-video-play[aria-label='播放']", 2)
-            assert rig.core._video_preview is None and not await rig.exists("video")
+            assert rig.core.file_panel.lease is None and not await rig.exists("video")
 
             opens = [p for m, p in calls if m == "files.video" and p["action"] == "open"]
             assert [p["path"] for p in opens if p.get("inline")] == [
@@ -534,11 +536,11 @@ def test_broken_video_reports_the_fallback_and_aac_controls_use_the_native_playe
             )
             await rig.send("Show both video files")
             await rig.wait_text(".inline-video .inline-media-error", "用默认程序打开")
-            assert rig.core._video_preview is None and not await rig.exists("video")
+            assert rig.core.file_panel.lease is None and not await rig.exists("video")
             await rig.click_text(".text-block code.pathref", "broken.mp4")
             await rig.wait_text(".filepanel .fp-error", "用默认程序打开")
             await rig.wait_text(".filepanel .fp-error button", "用默认程序打开")
-            await wait_for(lambda: rig.core._video_preview is None)
+            await wait_for(lambda: rig.core.file_panel.lease is None)
             await rig.click_text(".text-block code.pathref", "sound.mp4")
             await wait_for(
                 lambda: rig.js("document.querySelector('.filepanel video')?.videoWidth === 96")
@@ -560,7 +562,7 @@ def test_broken_video_reports_the_fallback_and_aac_controls_use_the_native_playe
             await rig.click(".filepanel .fp-video-mute")
             assert not await rig.js("document.querySelector('.filepanel video').muted")
             await rig.click(".filepanel [aria-label='关闭文件面板']")
-            await wait_for(lambda: rig.core._video_preview is None)
+            await wait_for(lambda: rig.core.file_panel.lease is None)
             await rig.wait_for("video", 0)
         finally:
             await rig.finish()

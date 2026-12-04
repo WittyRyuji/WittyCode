@@ -16,7 +16,7 @@ import shutil
 
 import pytest
 
-from desktop.core import sounds
+from desktop.ui import sounds
 from desktop.app_core import AppError
 from desktop.setting.profile import settings_from_dict, settings_to_dict
 from tests.app_support import ready_core, save_conversation

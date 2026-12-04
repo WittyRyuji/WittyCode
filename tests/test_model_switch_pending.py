@@ -16,7 +16,7 @@ from copy import deepcopy
 import pytest
 
 from desktop.app_core import AppError
-from desktop.core.prompt.attachment import text_attachment
+from core.prompt.attachment import text_attachment
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import fail, say

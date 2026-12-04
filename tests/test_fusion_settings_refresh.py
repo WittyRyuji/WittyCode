@@ -289,7 +289,7 @@ def test_summary_unknown_usage_survives_policy_replacement_and_blocks_legacy_bud
 def test_image_support_is_checked_against_destination_not_old_fusion_main(
     tmp_path, monkeypatch, target_images
 ):
-    from desktop.core.prompt.attachment import Attachment, IMAGE
+    from core.prompt.attachment import Attachment, IMAGE
 
     async def go():
         core, fake, _, _, _ = await ready_core(tmp_path)
@@ -338,7 +338,7 @@ def test_image_support_is_checked_against_destination_not_old_fusion_main(
 def test_cross_engine_fusion_restore_checks_images_after_latest_preset_is_applied(
     tmp_path, monkeypatch
 ):
-    from desktop.core.prompt.attachment import Attachment, IMAGE
+    from core.prompt.attachment import Attachment, IMAGE
     from tests.devin_support import make_engine
     from tests.test_fusion_switch import choose
 

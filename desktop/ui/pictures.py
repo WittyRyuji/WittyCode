@@ -18,8 +18,8 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
-from desktop.core.files import PREVIEW_IMAGE_BYTES, FileProblem, image_bytes
-from desktop.core.prompt.attachment import MAX_SIDE, PIXEL_LIMIT, Thumbnail
+from desktop.ui.files import PREVIEW_IMAGE_BYTES, FileProblem, image_bytes
+from core.prompt.attachment import MAX_SIDE, PIXEL_LIMIT, Thumbnail
 
 THUMB_SIDE = 320
 MAX_PIXELS = 16_000_000

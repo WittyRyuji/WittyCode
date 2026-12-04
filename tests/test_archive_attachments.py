@@ -15,9 +15,9 @@ import zipfile
 
 import pytest
 
-from desktop.core import archive_attachments as archives
-from desktop.core.prompt.attachment import TEXT, Attachment, Rejection
-from desktop.core.prompt import attachment as loading
+from core.prompt import archive_attachments as archives
+from core.prompt.attachment import TEXT, Attachment, Rejection
+from core.prompt import attachment as loading
 
 
 def zip_bytes(entries):

@@ -13,7 +13,7 @@ from __future__ import annotations
 import base64
 from collections.abc import Sequence
 from typing import Any
-from desktop.core.prompt.attachment import IMAGE, PDF, TEXT, Attachment, sniff_image
+from core.prompt.attachment import IMAGE, PDF, TEXT, Attachment, sniff_image
 from desktop.core.engine_items import attachment_block
 
 

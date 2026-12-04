@@ -339,7 +339,16 @@ def test_public_clients_are_injected_into_the_release_copy_only(tmp_path, monkey
     (root / "config/agents/professors").mkdir(parents=True)
     (root / "config/agents/professors/coder.md").write_text("Synthetic expert", encoding="utf-8")
     (root / "desktop/ui").mkdir()
-    for module in ("service_entry", "pictures", "documents"):
+    host_modules = (
+        "service_entry",
+        "pictures",
+        "documents",
+        "file_panel",
+        "files",
+        "platform",
+        "sounds",
+    )
+    for module in host_modules:
         (root / f"desktop/ui/{module}.py").write_text("pass\n", encoding="utf-8")
     (root / "desktop/ui/app.py").write_text("legacy Qt entry", encoding="utf-8")
     monkeypatch.setattr(build_release, "ROOT", root)
@@ -353,11 +362,7 @@ def test_public_clients_are_injected_into_the_release_copy_only(tmp_path, monkey
     assert (target / "workspace/project.py").read_text(encoding="utf-8") == "pass\n"
     assert (target / "core/config.toml").read_bytes() == (root / "core/config.toml").read_bytes()
     assert (target / "config/agents/professors/coder.md").is_file()
-    assert {p.name for p in (target / "desktop/ui").iterdir()} == {
-        "service_entry.py",
-        "pictures.py",
-        "documents.py",
-    }
+    assert {p.name for p in (target / "desktop/ui").iterdir()} == {f"{m}.py" for m in host_modules}
     bundled = target / "desktop/core/connector-clients.json"
     assert json.loads(bundled.read_text(encoding="utf-8")) == {
         "github": "demo-client",

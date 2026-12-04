@@ -24,7 +24,7 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
 from typing import Any, ClassVar
-from desktop.core.prompt.attachment import IMAGE, PDF, Attachment
+from core.prompt.attachment import IMAGE, PDF, Attachment
 from desktop.core.session import history as saved_history
 from desktop.core.session.archive_binding import ArchiveBinding
 from desktop.core.provider.openai.errors import ChatGPTError, friendly_failure

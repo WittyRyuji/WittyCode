@@ -20,8 +20,8 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from desktop.core.prompt import attachment as core
-from desktop.core.prompt.attachment import (
+from core.prompt import attachment as core
+from core.prompt.attachment import (
     DEFAULT_PROMPT,
     HARD_ATTACHMENTS,
     HARD_TOTAL_BYTES,
@@ -567,10 +567,10 @@ def test_attachment_admission_never_loads_a_window_host(tmp_path: Path) -> None:
     pdf.write_bytes(make_pdf(["Headless document"]))
     script = (
         "import sys\n"
-        "from desktop.core.prompt.attachment import load_path\n"
+        "from core.prompt.attachment import load_path\n"
         "assert load_path(sys.argv[1]).kind == 'image'\n"
         "assert load_path(sys.argv[2]).parsed_text == 'Headless document'\n"
-        "assert not any(name.startswith('PySide6') for name in sys.modules)\n"
+        "assert not any(name.split('.')[0] in {'desktop', 'PySide6', 'qasync'} for name in sys.modules)\n"
     )
     subprocess.run(
         [sys.executable, "-B", "-c", script, str(png), str(pdf)],

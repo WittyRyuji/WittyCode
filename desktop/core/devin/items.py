@@ -32,7 +32,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime, timezone
 from typing import Any
 
-from desktop.core.prompt.attachment import IMAGE, PDF, TEXT, Attachment, sniff_image
+from core.prompt.attachment import IMAGE, PDF, TEXT, Attachment, sniff_image
 from desktop.core.engine_items import (
     APPLY_PATCH,
     CREATE,

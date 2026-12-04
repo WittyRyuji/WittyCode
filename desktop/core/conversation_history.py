@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from desktop.core import transcript as tr
-from desktop.core.prompt.attachment import Attachment
+from core.prompt.attachment import Attachment
 from desktop.core.cache import _write_atomic
 from desktop.core.diffs import DiffLine, FileDiff
 from desktop.core.handoff import Handoff

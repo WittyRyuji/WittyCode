@@ -12,7 +12,7 @@ import asyncio
 
 import pytest
 
-from desktop.core import files
+from desktop.ui import files
 from desktop.app_core import AppError
 from tests.app_support import ready_core
 
@@ -96,12 +96,12 @@ def test_video_bridge_lease_and_lifetime(tmp_path):
             assert platform.video_closes == 1 and len(events.of("files.video")) == 2
             assert len(platform.video_controls) == 4
             await core.call("files.read", {"id": cid, "path": "notes.txt"})
-            assert platform.video_closes == 1 and core._video_preview == (cid, "t2")
+            assert platform.video_closes == 1 and core.file_panel.lease == (cid, "t2")
 
             with pytest.raises(AppError, match="无法解码"):
                 await video("open", "t3", path="broken.mov", width=500)
             assert events.of("files.video")[-1] == {"token": "t2", "released": True}
-            assert platform.video_closes == 3 and core._video_preview is None
+            assert platform.video_closes == 3 and core.file_panel.lease is None
             await video("open", "t4", path="other.webm", width=500)
             await core.call("session.close", {"id": cid})
             assert platform.video_closes == 4

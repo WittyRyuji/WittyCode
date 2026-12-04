@@ -17,7 +17,7 @@ import zlib
 
 import pytest
 
-from desktop.core import files
+from desktop.ui import files
 from tests.test_app_files import conversation, run
 from desktop.app_core import AppError
 

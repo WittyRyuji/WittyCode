@@ -48,13 +48,13 @@ def test_mp4_draws_and_unloads_when_switching_conversations(tmp_path: Path) -> N
                 == "播放"
             )
             assert "192 × 96" in await rig.text(".fp-facts")
-            first = rig.core._video_preview
+            first = rig.core.file_panel.lease
             assert first is not None
 
             await rig.click(".fp-video-play")
             await rig.wait_for(".fp-video-play[aria-label='暂停']", 1)
             await new_conversation(rig, tab_count=2)
-            await until(lambda: rig.core._video_preview is None)
+            await until(lambda: rig.core.file_panel.lease is None)
             assert not await rig.exists(".fp-video-stage")
             await rig.click(".tab", 0)
             await wait_for(
@@ -62,9 +62,9 @@ def test_mp4_draws_and_unloads_when_switching_conversations(tmp_path: Path) -> N
                     "document.querySelector('.fp-video-stage video')?.videoWidth === 192"
                 )
             )
-            assert rig.core._video_preview is not None and rig.core._video_preview != first
+            assert rig.core.file_panel.lease is not None and rig.core.file_panel.lease != first
             await rig.click(".filepanel [aria-label='关闭文件面板']")
-            await until(lambda: rig.core._video_preview is None)
+            await until(lambda: rig.core.file_panel.lease is None)
         finally:
             await rig.finish()
 

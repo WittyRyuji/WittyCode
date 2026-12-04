@@ -12,8 +12,8 @@ from __future__ import annotations
 
 import pytest
 
-from desktop.core import files
-from desktop.core.files import FileProblem, Ref, is_runnable, parse_ref, read_for_panel, resolve
+from desktop.ui import files
+from desktop.ui.files import FileProblem, Ref, is_runnable, parse_ref, read_for_panel, resolve
 
 
 def test_a_reference_may_end_in_a_line_or_a_range_and_a_drive_letter_is_not_one():

@@ -726,7 +726,7 @@ def test_a_picture_is_refused_for_a_model_that_cannot_read_it_and_a_pdf_without_
     tmp_path,
 ):
     async def go() -> None:
-        from desktop.core.prompt.attachment import image_attachment, pdf_attachment, text_attachment
+        from core.prompt.attachment import image_attachment, pdf_attachment, text_attachment
 
         models = [
             {
