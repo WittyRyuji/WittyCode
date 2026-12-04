@@ -31,7 +31,7 @@ PENDING_SPLIT = {
     "desktop/core/providers.py": 1847,
     "desktop/core/session/archive.py": 1817,
     "desktop/core/harness/fs_tools.py": 1808,
-    "desktop/core/session/conversation.py": 1427,
+    "desktop/core/session/conversation.py": 1163,
     "desktop/core/transcript.py": 1211,
     "desktop/core/fusion/registry.py": 1181,
     "desktop/core/devin/controller.py": 1170,

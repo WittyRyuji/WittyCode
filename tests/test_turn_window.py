@@ -18,7 +18,7 @@ import pytest
 
 from desktop.core.cache import Cache
 from desktop.core.harness.store import SavedSession, SavedTurn, SessionStore
-from desktop.core.session.conversation import DesktopSessionStore
+from desktop.core.session.page_store import DesktopSessionStore
 from tests.app_support import make_core
 from tests.fakes import until
 
@@ -198,6 +198,36 @@ def test_saved_input_ranges_and_explicit_legacy_preparation(tmp_path, monkeypatc
     store.save(saved)
     reads.clear()
     assert read(page.cursor) is None and not bodies(reads)
+
+
+def test_browsing_during_publication_gets_a_matching_index_and_checkpoint(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    store = DesktopSessionStore(tmp_path)
+    saved = hundred(tmp_path)
+    store.save(saved)
+    requested = threading.Event()
+    lock = store._index_lock
+
+    class ObservedLock:
+        def __enter__(self):
+            requested.set()
+            lock.acquire()
+
+        def __exit__(self, *args):
+            lock.release()
+
+    monkeypatch.setattr(store, "_index_lock", ObservedLock())
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with lock:
+            pending = pool.submit(store.read_page, saved.id, project=str(tmp_path), registry=None)
+            assert requested.wait(5), "the page reader never reached the checkpoint lock"
+            # Publish while the reader is queued, not before it starts or after it finishes.
+            saved.title = "New title in the checkpoint"
+            store.save(saved)
+        page = pending.result(timeout=5)
+    assert page is not None and page.meta["title"] == saved.title
+    assert len(page.turns) == 5
 
 
 def test_refresh_never_rebuilds_a_legacy_list_from_session_bodies(tmp_path, monkeypatch):

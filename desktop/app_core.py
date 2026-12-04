@@ -421,7 +421,7 @@ class AppCore:
         self.devin = devin
         self.chatgpt = chatgpt
         from desktop.core.harness.store import SessionStore
-        from desktop.core.session.conversation import DesktopSessionStore
+        from desktop.core.session.page_store import DesktopSessionStore
 
         if type(getattr(chatgpt, "sessions", None)) is SessionStore:
             chatgpt.sessions = DesktopSessionStore(chatgpt.sessions.root)
