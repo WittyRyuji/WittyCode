@@ -21,7 +21,7 @@ from desktop.app_core import AppError
 from desktop.core.cache import Cache
 from desktop.core.catalog import Catalog
 from desktop.core.provider.openai.engine import MODELS_FRESH_SECONDS
-from desktop.core.session.state import SessionState
+from core.session.state import SessionState
 from tests.app_support import make_core, ready_core
 from tests.chatgpt_support import ACCESS_TOKEN, make_desktop_engine, record
 from tests.fake_responses import DEFAULT_MODELS, FakeResponses, call, say, usage

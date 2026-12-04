@@ -16,9 +16,9 @@ from core.prompt.attachment import image_attachment, pdf_attachment, text_attach
 from desktop.core.elicit import DENY, OPEN
 from desktop.core.devin import controller as devin_controller
 from desktop.core.devin.controller import DevinController
-from desktop.core.handoff import build_handoff
-from desktop.core.session.state import LiveSettings, SessionState
-from desktop.core.transcript import (
+from core.prompt.handoff import build_handoff
+from core.session.state import LiveSettings, SessionState
+from core.session.turn import (
     ActivityBlock,
     ErrorBlock,
     NoticeBlock,
@@ -26,11 +26,11 @@ from desktop.core.transcript import (
     TextBlockView,
     ThinkingEntry,
     ToolStatus,
-    Transcript,
     TurnStatus,
     UserBlock,
 )
-from desktop.core.usage import Tokens
+from core.session.transcript import Transcript
+from core.session.tokens import Tokens
 from tests.devin_support import finish_turn, make_engine, run, until
 from tests.support import tiny_png
 

@@ -26,9 +26,9 @@ from desktop.core.devin.errors import DevinRpcError
 from desktop.core.devin.locate import DevinBinary
 from desktop.core.devin.models import DevinModel
 from desktop.core.memory.launch import MemoryLaunch
-from desktop.core.session.state import SessionState
+from core.session.state import SessionState
 from desktop.setting.profile import AppSettings
-from desktop.core.transcript import TurnStatus
+from core.session.turn import TurnStatus
 from tests.devin_support import make_engine, run, until
 
 SIDE_FAKE = Path(__file__).with_name("fake_devin_side.py")

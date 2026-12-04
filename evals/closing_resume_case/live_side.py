@@ -274,7 +274,7 @@ class Runner:
         self, controller: Any, *, deadline: float, requests: RequestDelta | None = None
     ) -> None:
         """Run one user turn; the resumed turns share one deadline and request counter."""
-        from desktop.core.session.state import SessionState
+        from core.session.state import SessionState
 
         while controller.state is SessionState.RUNNING:
             if requests is not None and requests.update(controller) > self.request_cap:
@@ -371,7 +371,7 @@ class Runner:
     async def _setup(
         self, settings: Any, entry: dict[str, Any]
     ) -> tuple[str, Path, dict[str, int]]:
-        from desktop.core.session.state import SessionState
+        from core.session.state import SessionState
         from tests.chatgpt_support import ACCESS_TOKEN, make_engine
         from tests.fake_responses import FakeResponses
 
@@ -461,7 +461,7 @@ class Runner:
     async def _resume(
         self, engine: Any, session_id: str, precrash: dict[str, int], *, fake: Any = None
     ) -> dict[str, Any]:
-        from desktop.core.session.state import SessionState
+        from core.session.state import SessionState
 
         from . import live_tools
 

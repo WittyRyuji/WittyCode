@@ -19,8 +19,8 @@ from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING
 
 from desktop.core.fusion import verification_case as ledger
-from desktop.core.prompts import APPROVAL_OPTIONS, ActionView
-from desktop.core.transcript import PermissionPrompt
+from core.prompt.interaction import APPROVAL_OPTIONS, ActionView
+from core.session.turn import PermissionPrompt
 
 if TYPE_CHECKING:
     from desktop.core.harness.store import SavedSession, SavedTurn

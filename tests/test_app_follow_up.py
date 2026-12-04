@@ -20,7 +20,7 @@ import pytest
 
 from desktop.app_core import AppError
 from desktop.core.cache import Cache
-from desktop.core.session.state import SessionState, SteerOutcome
+from core.session.state import SessionState, SteerOutcome
 from desktop.setting.profile import FOLLOW_UPS, AppSettings, settings_from_dict
 from tests.app_support import ready_core, without_numbered_reply
 from tests.devin_support import make_engine as make_devin
@@ -802,7 +802,7 @@ def test_a_switch_that_fails_does_not_disturb_the_total(tmp_path):
 
 def test_a_cache_from_before_ledgers_is_read_as_one_sessions_total(tmp_path):
     from desktop.app_core import AppCore
-    from desktop.core.usage import Tokens
+    from core.session.tokens import Tokens
 
     ledger = AppCore._ledger_of(
         {"meta": {"usage": {"input": 5, "output": 6, "cacheWrite": 0, "cacheRead": 7}}}

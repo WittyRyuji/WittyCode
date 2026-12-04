@@ -55,7 +55,7 @@ from desktop.core.harness.shell import (
     protected_argument,
 )
 from core.tool.registry import ToolContext, ToolError, ToolSpec
-from desktop.core.prompts import OPTION_LABELS, ActionView, OptionView
+from core.prompt.interaction import OPTION_LABELS, ActionView, OptionView
 
 LEVELS = ("ask", "code", "full")
 

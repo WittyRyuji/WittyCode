@@ -29,7 +29,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from desktop.core.prompts import QuestionView
+from core.prompt.interaction import QuestionView
 
 ALLOW, DENY = "允许", "拒绝"
 SESSION, ALWAYS = "允许，本会话内同一工具不再询问", "允许，以后一律允许这个工具"

@@ -25,7 +25,7 @@ from core.prompt.attachment import (
     text_attachment,
 )
 from desktop.core.engine_items import split_handoff
-from desktop.core.handoff import (
+from core.prompt.handoff import (
     AS_IMAGE,
     AS_PDF,
     AS_TEXT,
@@ -38,7 +38,8 @@ from desktop.core.handoff import (
     carry_overage,
     clip_message,
 )
-from desktop.core.transcript import Transcript, TurnStatus
+from core.session.transcript import Transcript
+from core.session.turn import TurnStatus
 
 ENTRIES_MARK = "Earlier conversation (JSON):\n"
 REQUEST_MARK = "\n\nCurrent request:\n"

@@ -14,8 +14,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.core.session.usage import UsageLedger
-from desktop.core.usage import Tokens
+from core.session.usage import UsageLedger
+from core.session.tokens import Tokens
 
 
 def tokens(i=0, o=0, w=0, r=0) -> Tokens:

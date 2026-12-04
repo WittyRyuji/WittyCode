@@ -35,7 +35,7 @@ from desktop.core.fusion.summary import seat_stream
 from desktop.core.fusion.registry import FusionError
 from desktop.core.harness import compact
 from desktop.core.harness.diagnostics import MAX_RECORDS
-from desktop.core.usage import Tokens
+from core.session.tokens import Tokens
 
 if TYPE_CHECKING:
     from desktop.core.session.conversation import HarnessSession

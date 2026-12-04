@@ -49,7 +49,7 @@ from desktop.core.harness.permissions import (
 from core.tool.shell_watch import ShellStatus, ShellWatch
 from desktop.core.harness.shell import RUNNER_SHELL_DESCRIPTION
 from core.tool.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
-from desktop.core.prompts import ActionView, QuestionView
+from core.prompt.interaction import ActionView, QuestionView
 
 MCP_PREFIX = "mcp__"
 _UNSAFE = re.compile(r"[^A-Za-z0-9_-]")

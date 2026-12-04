@@ -30,7 +30,7 @@ from desktop.core.harness.permissions import (
 )
 from desktop.core.harness.shell import SHELL
 from core.tool.registry import ToolContext, ToolSpec
-from desktop.core.prompts import ActionView
+from core.prompt.interaction import ActionView
 
 READ_FILE, LIST_DIR, GLOB, GREP = (
     fs_tools.READ_FILE,

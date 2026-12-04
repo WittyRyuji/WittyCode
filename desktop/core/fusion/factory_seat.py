@@ -19,7 +19,7 @@ from desktop.core.factory_guard import (
 )
 from desktop.core.harness.compact import render_parts
 from desktop.core.harness.runtime import TurnEnd, report_acceptance
-from desktop.core.usage import Tokens
+from core.session.tokens import Tokens
 
 
 def _usage(terminal):

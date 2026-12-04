@@ -15,8 +15,8 @@ import asyncio
 import pytest
 
 from desktop.core.cache import Cache
-from desktop.core.session.state import SessionState
-from desktop.core.usage import Tokens
+from core.session.state import SessionState
+from core.session.tokens import Tokens
 from tests.app_support import ready_core
 from tests.devin_support import make_engine as make_devin
 from tests.fake_responses import say, usage

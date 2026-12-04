@@ -14,8 +14,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
-from desktop.core.transcript import Transcript
-from desktop.core.usage import Tokens
+from core.session.transcript import Transcript
+from core.session.tokens import Tokens
 
 
 PLAN = "spec"

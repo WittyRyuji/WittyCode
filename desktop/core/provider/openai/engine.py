@@ -57,11 +57,11 @@ from desktop.core.provider.openai.responses import (
     read_events,
 )
 from desktop.core.harness.store import SavedRow, SessionStore
-from desktop.core.handoff import Handoff
+from core.prompt.handoff import Handoff
 from desktop.core.hooks import Hooks
 from desktop.core.llm.backend import ApiBackend, is_api_model, model_of
 from workspace.project import normalize_folder
-from desktop.core.transcript import Transcript
+from core.session.transcript import Transcript
 
 if TYPE_CHECKING:
     from desktop.core.session.conversation import HarnessSession
@@ -183,7 +183,7 @@ class ChatGPTEngine:
     def record_side_usage(self, usage: Any, model: str) -> None:
         """Unowned side requests have a separate durable ledger, never a fake context-window measurement."""
         from desktop.core.harness.store import _write
-        from desktop.core.usage import Tokens
+        from core.session.tokens import Tokens
 
         path = self.root / "side-usage.json"
         try:

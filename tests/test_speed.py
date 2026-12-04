@@ -13,11 +13,12 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from desktop.core.prompts import OptionView
+from core.prompt.interaction import OptionView
 from desktop.core.speed import MIN_SECONDS, MIN_TOKENS, speed_of, speed_of_turn
-from desktop.core.toolinfo import Category
-from desktop.core.transcript import PromptStatus, ToolStatus, Transcript, TurnStatus
-from desktop.core.usage import Tokens, own_output
+from core.tool.description import Category
+from core.session.turn import PromptStatus, ToolStatus, TurnStatus
+from core.session.transcript import Transcript
+from core.session.tokens import Tokens, own_output
 
 ALLOW = OptionView("proceed_once", "允许", "accept", "primary")
 

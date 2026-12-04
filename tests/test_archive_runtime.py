@@ -26,7 +26,7 @@ from desktop.core.harness import compact, recall_tool
 from desktop.core.harness.command_call import Call
 from desktop.core.harness.store import SavedTurn
 from core.session.archive_manifest import ArchiveError
-from desktop.core.transcript import Turn, TurnStatus
+from core.session.turn import Turn, TurnStatus
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine
 from tests.fake_responses import FakeResponses, call, say, usage
 from tests.test_chatgpt_compaction import assistant, fill, is_summary_request, roomy, WORDS

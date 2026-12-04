@@ -14,7 +14,8 @@ import pytest
 
 from desktop.core.devin import items
 from desktop.core.devin.history import Replay
-from desktop.core.transcript import ToolStatus, Transcript
+from core.session.turn import ToolStatus
+from core.session.transcript import Transcript
 from desktop.core.viewmodel import turn_json
 
 

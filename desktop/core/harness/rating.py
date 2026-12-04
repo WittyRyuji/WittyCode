@@ -30,7 +30,7 @@ from desktop.core.provider.inference import (
     build_request,
     user_message,
 )
-from desktop.core.transcript import TextBlockView, Turn, TurnStatus
+from core.session.turn import TextBlockView, Turn, TurnStatus
 
 _LOG = logging.getLogger(__name__)
 _MAX_INPUT = 12_000

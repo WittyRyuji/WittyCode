@@ -15,7 +15,8 @@ from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.session.history import build_turns
 from desktop.core.harness.command_call import INTERRUPTED
 from desktop.core.harness.store import LOST, SavedSession, SavedTurn
-from desktop.core.transcript import ToolStatus, Transcript, TurnStatus
+from core.session.turn import ToolStatus, TurnStatus
+from core.session.transcript import Transcript
 
 USER = {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "go"}]}
 ANSWER = {

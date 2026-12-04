@@ -52,7 +52,7 @@ from desktop.core.importers.base import (
     tail_lines,
 )
 from desktop.core.importers.split import split_markdown, tidy
-from desktop.core.transcript import is_hidden_message
+from core.session.turn import is_hidden_message
 
 FULL_SCAN = 8 * 1024 * 1024
 HEAD = 1024 * 1024

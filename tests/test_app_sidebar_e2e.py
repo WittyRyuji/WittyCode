@@ -19,7 +19,7 @@ import pytest
 
 from desktop.app_core import BrowseSession
 from desktop.core.cache import Cache
-from desktop.core.session.state import SessionState
+from core.session.state import SessionState
 from tests.app_support import save_conversation
 from tests.devin_support import make_engine as make_devin
 from tests.electron_support import open_rig, run

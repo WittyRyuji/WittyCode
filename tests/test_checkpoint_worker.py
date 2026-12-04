@@ -18,7 +18,7 @@ from desktop.core.provider.openai.input import user_item
 from desktop.core.session.conversation import HarnessSession
 from desktop.core.provider.openai.errors import ChatGPTError
 from desktop.core.harness.store import SavedTurn, SessionStore
-from desktop.core.session.state import SessionState
+from core.session.state import SessionState
 
 
 def controller(tmp_path):

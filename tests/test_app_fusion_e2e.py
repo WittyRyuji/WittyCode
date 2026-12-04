@@ -21,7 +21,7 @@ import pytest
 
 from desktop.app_core import BrowseSession
 from desktop.core.cache import Cache
-from desktop.core.session.state import SessionState
+from core.session.state import SessionState
 from tests.electron_support import open_rig, run
 from tests.fake_responses import call, fail, say
 from tests.fakes import until

@@ -17,9 +17,9 @@ from desktop.core.elicit import plan_of, reply_for
 from desktop.core.devin import items
 from desktop.core.devin.errors import DevinRpcError
 from desktop.core.devin.policy import CANCELLED, option_views, outcome_for
-from desktop.core.prompts import ActionView
+from core.prompt.interaction import ActionView
 from desktop.core.harness.asking import answer_text
-from desktop.core.transcript import PromptStatus, ToolItem, ToolStatus
+from core.session.turn import PromptStatus, ToolItem, ToolStatus
 from desktop.core.devin.wire_values import METHOD_NOT_FOUND, _text
 
 

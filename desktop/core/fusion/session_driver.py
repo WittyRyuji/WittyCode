@@ -21,7 +21,7 @@ from desktop.core.fusion.task_assemble import retain_work_order_report, with_wor
 from desktop.core.fusion.task_push import Delivery, StartRefused
 from desktop.core.harness.runtime import RunHandle, Status
 from desktop.core.hooks import PromptContext
-from desktop.core.session.state import PLAN, SessionState
+from core.session.state import PLAN, SessionState
 
 if TYPE_CHECKING:
     from desktop.core.fusion.runtime import FusionRuntime

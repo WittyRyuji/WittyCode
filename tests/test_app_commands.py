@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 from desktop.core.harness import compact, goal as goals, skills
-from desktop.core.transcript import TurnStatus
+from core.session.turn import TurnStatus
 from tests.app_support import ready_core, without_numbered_reply
 from tests.fake_responses import say
 from tests.fakes import until
@@ -69,7 +69,7 @@ async def plan_core(tmp_path: Path):
 
 
 async def ready_again(core, cid: str) -> None:
-    from desktop.core.session.state import SessionState
+    from core.session.state import SessionState
 
     await until(lambda: core._by_cid[cid].controller.state is SessionState.READY)
 

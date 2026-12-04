@@ -22,13 +22,14 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
-from desktop.core import transcript as tr
+from core.session import turn as tr
+from core.session.transcript import Transcript
 from core.prompt.attachment import Attachment
 from desktop.core.cache import _write_atomic
 from core.tool.diffs import DiffLine, FileDiff
-from desktop.core.handoff import Handoff
-from desktop.core.prompts import ActionView, OptionView, QuestionView
-from desktop.core.toolinfo import Category, TodoEntry
+from core.prompt.handoff import Handoff
+from core.prompt.interaction import ActionView, OptionView, QuestionView
+from core.tool.description import Category, TodoEntry
 
 _TYPES = {
     cls.__name__: cls
@@ -145,7 +146,7 @@ class ConversationHistory:
         return data
 
 
-def prepend(transcript: tr.Transcript, turns: list[tr.Turn], namespace: str) -> None:
+def prepend(transcript: Transcript, turns: list[tr.Turn], namespace: str) -> None:
     """Install closed turns once, with ids distinct from the new engine's counters and tool ids."""
     if not turns or turns[0] in transcript.turns:
         return

@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from desktop.core.usage import Tokens, _count
+from core.session.tokens import Tokens, _count
 
 
 @dataclass(slots=True)

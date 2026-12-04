@@ -30,9 +30,10 @@ from typing import Any
 
 from desktop.core.engine_items import command_result
 from desktop.core.devin import items
-from desktop.core.toolinfo import plan_steps
-from desktop.core.transcript import ToolStatus, Transcript, Turn, TurnStatus
-from desktop.core.usage import Tokens
+from core.tool.description import plan_steps
+from core.session.turn import ToolStatus, Turn, TurnStatus
+from core.session.transcript import Transcript
+from core.session.tokens import Tokens
 
 
 def _text(value: Any) -> str:

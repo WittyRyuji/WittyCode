@@ -24,12 +24,12 @@ from pathlib import Path
 from typing import Any, ClassVar
 from core.prompt.attachment import IMAGE, PDF, Attachment
 from desktop.core.session import history as saved_history
-from core.session.archive_binding import ArchiveBinding
+from core.session.archive_binding import ARCHIVE_ORIGIN, ArchiveBinding
 from desktop.core.provider.openai.errors import ChatGPTError, friendly_failure
 from desktop.core.connections import ConnectionError as ExtensionError
 from desktop.core.context import ContextState
 from desktop.core.fusion import recovery as fusion_recovery
-from desktop.core.handoff import Handoff
+from core.prompt.handoff import Handoff
 from desktop.core.harness import asking, recall_tool
 from desktop.core.harness.command_call import Call
 from desktop.core.harness.runtime import RunHandle, Steer, TurnEnd
@@ -44,16 +44,16 @@ from core.tool.shell_watch import ShellStatus
 from core.tool.registry import ToolContext
 from desktop.core.harness.toolset import HarnessTools
 from desktop.core.memory.launch import new_run
-from desktop.core.prompts import APPROVAL_OPTIONS, QuestionView
-from desktop.core.session.state import SESSION_STATE_LABELS, LiveSettings, SessionState
+from core.prompt.interaction import APPROVAL_OPTIONS, QuestionView
+from core.session.state import SESSION_STATE_LABELS, LiveSettings, SessionState
 from desktop.core.toolinfo import working_label as label_for_working_state
-from desktop.core.transcript import PromptStatus, QuestionPrompt, Transcript, Turn, TurnStatus
-from desktop.core.usage import Tokens
+from core.session.turn import PromptStatus, QuestionPrompt, Turn, TurnStatus
+from core.session.transcript import Transcript
+from core.session.tokens import Tokens
 from desktop.core.session.turn_flow import SessionTurns, INTERRUPT_GRACE_SECONDS
 from desktop.core.session.window import SessionWindow
 from desktop.core.session.checkpoint import SessionCheckpoints, _Checkpoint
-from core.session.archive_binding import ARCHIVE_ORIGIN
-from desktop.core.session.state import PLAN
+from core.session.state import PLAN
 from desktop.core.fusion.session_state import FusionSessionState, _ResumeBatch
 from desktop.core.harness.permissions import normalize_level
 from typing import TYPE_CHECKING

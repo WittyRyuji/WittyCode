@@ -23,7 +23,7 @@ from desktop.core.cache import Cache
 from desktop.core.devin.controller import DevinController
 from desktop.core.devin.errors import DevinError
 from desktop.core.devin.models import DevinModel
-from desktop.core.session.state import SessionState
+from core.session.state import SessionState
 from tests.app_support import make_core, ready_core, without_numbered_reply
 from tests.devin_support import make_engine
 from tests.fakes import until

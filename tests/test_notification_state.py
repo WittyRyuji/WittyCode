@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from desktop import app_core
-from desktop.core.prompts import QuestionView
+from core.prompt.interaction import QuestionView
 from tests.app_support import ready_core
 from tests.fake_responses import call, fail, say
 from tests.fakes import until

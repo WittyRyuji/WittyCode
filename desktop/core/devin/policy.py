@@ -32,7 +32,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from desktop.core.prompts import OptionView
+from core.prompt.interaction import OptionView
 
 MODE_OF_LEVEL: dict[str, str] = {
     "ask": "ask",

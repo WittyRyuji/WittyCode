@@ -19,7 +19,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from desktop.core.prompts import QuestionView
+from core.prompt.interaction import QuestionView
 
 NAME = "ask_user"
 MAX_QUESTIONS = 4

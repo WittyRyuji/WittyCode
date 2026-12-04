@@ -73,13 +73,13 @@ from desktop.core.fusion.tool_contract import (
 from desktop.core.fusion.reasoning import configured_effort
 from desktop.core.fusion.backends import PREFIXES
 from desktop.core.fusion.registry import Expert, FusionError, FusionRegistry, Policy
-from desktop.core.harness import asking
-from desktop.core.harness import todo
+from desktop.core.harness import asking, todo
 from desktop.core.harness.command_call import Call, Outcome, clip_tokens
 from desktop.core.plugin_http import PluginError
-from desktop.core.session.state import SessionState
-from desktop.core.transcript import TextBlockView, Transcript
-from desktop.core.usage import Tokens
+from core.session.state import SessionState
+from core.session.turn import TextBlockView
+from core.session.transcript import Transcript
+from core.session.tokens import Tokens
 
 if TYPE_CHECKING:
     from desktop.core.session.conversation import HarnessSession
@@ -2882,8 +2882,8 @@ class FusionRuntime:
         return False
 
     def recovery_questions(self):
-        from desktop.core.prompts import QuestionView
-        from desktop.core.transcript import QuestionPrompt
+        from core.prompt.interaction import QuestionView
+        from core.session.turn import QuestionPrompt
 
         _, plan = self.recovery_plan()
         if plan is None:

@@ -21,9 +21,9 @@ from dataclasses import dataclass
 from core.session.archive_binding import ArchiveBinding
 from desktop.core.provider.openai.errors import ChatGPTError
 from desktop.core.harness.store import FIRST_PROMPT, SavedSession, paired
-from desktop.core.session.state import SessionState
+from core.session.state import SessionState
 from core.session.archive_binding import ARCHIVE_ORIGIN
-from desktop.core.session.state import PLAN
+from core.session.state import PLAN
 
 log = logging.getLogger("desktop.chatgpt")
 

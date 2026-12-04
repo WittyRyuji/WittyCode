@@ -78,7 +78,7 @@ from desktop.core.llm.backend import is_api_model
 from desktop.core.llm.grok import GrokError, GrokSubscription, PREFIX as GROK_PREFIX
 from desktop.ui.file_panel import FilePanel, PreviewScope
 from desktop.ui.platform import AppError, Platform
-from desktop.core.handoff import (
+from core.prompt.handoff import (
     AS_TEXT,
     CarryOption,
     attachment_text,
@@ -98,10 +98,10 @@ from desktop.core.memory.bridge import MemoryBridge, explain
 from desktop.core.memory.curator import Curator, Exchange
 from desktop.core.memory.review import migrate_proposals
 from desktop.core.memory.store import MemoryRejected
-from core.session.archive_binding import archive_sid_of, adopt_archive
+from core.session.archive_binding import archive_sid_of
 from desktop.core.session.messages import EmptyMessage, MessageQueue, QueuedMessage, restored_draft
-from desktop.core.session.state import SessionLimitError, SessionState, eviction_message
-from desktop.core.harness.switcher import BindingSwitch
+from core.session.state import SessionLimitError, SessionState, eviction_message
+from core.harness.switcher import BackendSwitcher, SwitchError, Transfer
 from desktop.setting.data_layout import active_paths
 from desktop.setting.profile import (
     CHATGPT_PERMISSIONS,
@@ -123,10 +123,11 @@ from desktop.setting.profile import (
 )
 from workspace.project import ProjectError, Workspace, normalize_folder, same_folder
 from desktop.core.timefmt import format_relative
-from desktop.core.transcript import Transcript, Turn, TurnStatus
+from core.session.transcript import Transcript
+from core.session.turn import Turn, TurnStatus
 from desktop.core.speed import speed_of
-from desktop.core.session.usage import UsageLedger
-from desktop.core.usage import Tokens
+from core.session.usage import UsageLedger
+from core.session.tokens import Tokens
 from desktop.core.viewmodel import attachment_json, context_json, turn_json, usage_json
 from desktop.core.turn_delta import changed_blocks
 from desktop.core.turn_window import DiskView, TurnWindow, view_window
@@ -420,14 +421,11 @@ class AppCore:
         self.order: list[Conversation] = []
         self._by_controller: dict[Any, Conversation] = {}
         self._by_cid: dict[str, Conversation] = {}
-        # closed or replaced controllers, whose late events are ignored; weak, or every closed conversation (its whole
-        # transcript, pictures included) would stay in memory for as long as the app runs
-        self._retired: weakref.WeakSet[Any] = weakref.WeakSet()
+        self.switcher = BackendSwitcher(lambda handle: self._spawn(handle.close(), quiet=True))
         self._cids = itertools.count(1)
         self._draft_ids = itertools.count(1)
         self._queue_ids = itertools.count(1)
         self._ledger_seed: dict[str, Any] | None = None
-        self._binding_drafts: dict[Transcript, BindingSwitch[Any]] = {}
         self._select_next = False
         self._opening_meta: dict[str, str] | None = None
         self.sidebar = Sidebar(
@@ -1328,7 +1326,7 @@ class AppCore:
         return self._by_controller.get(controller)
 
     def _on_event(self, controller: Any, kind: str) -> None:
-        if self._shutting_down or controller in self._retired:
+        if self._shutting_down or self.switcher.retired(controller):
             return
         try:
             self._handle_event(controller, kind)
@@ -1344,8 +1342,7 @@ class AppCore:
             in self._restoring
         ):
             return  # only publish after the complete execution restore succeeds
-        if conv is None and (draft := self._binding_drafts.get(controller.transcript)) is not None:
-            draft.attach(controller)
+        if conv is None and self.switcher.capture(controller):
             return
         if kind == "evicted":
             if conv is not None:
@@ -2796,7 +2793,7 @@ class AppCore:
         if conv.queue:  # closed by the user: they are not lost without a word
             self.say(f"已关闭会话，{len(conv.queue)} 条排队的消息没有发出。")
             conv.queue.clear()
-        self._retired.add(controller)
+        self.switcher.forget(controller)
         self._remove(conv)
         self.sidebar.schedule(conv.project, reload=True)
         self._spawn(controller.close(), quiet=True)
@@ -4899,15 +4896,26 @@ class AppCore:
                 settings["autonomy"] = "code"
         self._feed_usage(conv)
         retained = self._retained_fusion(conv)
-        switch = BindingSwitch(old, transcript, conv.ledger)
-        draft = switch.transcript
-        self._binding_drafts[draft] = switch
-        conv.switching = True
-        try:
+        transfer = Transfer(
+            handoff,
+            window,
+            prior_turns,
+            chosen,
+            was.get("label", ""),
+            "Fusion"
+            if getattr(old, "_fusion", None) is not None
+            else engine_label(old.engine, was),
+            model["label"],
+            "Fusion"
+            if fusion_policy is not None
+            else engine_label(self.catalog.target(page_model).engine, model),
+        )
+
+        async def open_target(draft: Transcript) -> Any:
             if fusion_policy is not None:
                 from desktop.core.fusion.runtime import native_model
 
-                controller = await self.chatgpt.open_new(
+                return await self.chatgpt.open_new(
                     conv.project,
                     model=native_model(page_model),
                     reasoning=settings.get("reasoning", ""),
@@ -4916,109 +4924,80 @@ class AppCore:
                     transcript=draft,
                     handoff=handoff,
                 )
-                controller.enable_fusion(
+            return await self._open_controller(
+                conv.project,
+                page_model,
+                settings,
+                transcript=draft,
+                handoff=handoff,
+                replacing=True,
+            )
+
+        def configure(candidate: Any, ledger: UsageLedger) -> None:
+            if fusion_policy is not None:
+                candidate.enable_fusion(
                     fusion_policy, reasoning=settings.get("reasoning", ""), retained=fusion_retained
                 )
-                restored = self._fusion_series(fusion_retained, controller.agents)
-                switch.ledger.seen.update(restored[0])
-                switch.ledger.model_seen.update(restored[1])
-            else:
-                controller = await self._open_controller(
-                    conv.project,
-                    page_model,
-                    settings,
-                    transcript=draft,
-                    handoff=handoff,
-                    replacing=True,
-                )
-            switch.attach(controller)
-            if controller.state is not SessionState.READY:
-                raise AppError(controller.last_error or "没有切换成功：新的会话没有启动。")
-            if controller.engine != "devin":
-                # A GPT/harness segment's sid must join ``saved.origin`` before the compatibility snapshot below.
-                adopt_archive(self.storage.meter, archive_sid, controller)
-            if handoff is not None and not window and not summary:
-                window = await self._window_of(controller, page_model)
-                if (
-                    window
-                    and getattr(controller, "handoff", None) is handoff
-                    and controller.state is SessionState.READY
-                ):
-                    handoff = controller.handoff = build_handoff(
-                        prior_turns, window_tokens=window, carry=chosen
-                    )
-            if handoff is not None and handoff.carried:
-                draft.add_switch(
-                    from_model=was.get("label", ""),
-                    from_engine="Fusion"
-                    if getattr(old, "_fusion", None) is not None
-                    else engine_label(old.engine, was),
-                    to_model=model["label"],
-                    to_engine="Fusion"
-                    if fusion_policy is not None
-                    else engine_label(controller.engine, model),
-                    carried=handoff.carried,
-                    total=handoff.total,
-                    size=handoff.size,
-                    truncated=handoff.truncated,
-                )
-            new_row = row_id(controller.engine, controller.session_id)
+                seen, model_seen = self._fusion_series(fusion_retained, candidate.agents)
+                ledger.seen.update(seen)
+                ledger.model_seen.update(model_seen)
+
+        async def checkpoint(candidate: Any, ledger: UsageLedger, final_handoff: Any) -> dict:
             history = {
                 "project": conv.project,
                 "title": previous_title,
                 "activeAt": old.active_at,
                 "created": conv.created_at,
-                "turns": [*prior_turns, *draft.turns],
-                "ledger": switch.ledger.to_json(),
-                "handoff": handoff,
+                "turns": [*prior_turns, *candidate.transcript.turns],
+                "ledger": ledger.to_json(),
+                "handoff": final_handoff,
             }
             if retained is not None:
                 history["fusion"] = retained
             if conv.in_history:
-                await asyncio.to_thread(self.history.save, new_row, history)
-                if controller.engine == "chatgpt":
-                    # Preserve even an empty native segment: its previous turns are in the engine-neutral archive.
-                    await asyncio.to_thread(self.chatgpt.sessions.save, controller._snapshot())
-                    controller._checkpoint_written = True
-            if self._by_cid.get(conv.cid) is not conv or conv.controller is not old:
-                raise AppError("会话已关闭或更换，未切换模型。")
-            if controller.engine == "devin":
-                # A Devin ``enter`` writes the archive's timeline and current at once: last, after every other
-                # fallible write, so a failed checkpoint never leaves the archive switched to a lost segment.
-                adopt_archive(self.storage.meter, archive_sid, controller)
+                await asyncio.to_thread(
+                    self.history.save, row_id(candidate.engine, candidate.session_id), history
+                )
+                if candidate.engine == "chatgpt":
+                    await asyncio.to_thread(self.chatgpt.sessions.save, candidate._snapshot())
+                    candidate._checkpoint_written = True
+            return history
 
-            def publish(candidate: Any) -> None:
-                """Change the tab binding only after all candidate checkpoints have succeeded."""
+        def publish(candidate: Any, ledger: UsageLedger) -> None:
+            transcript.adopt_binding_draft(candidate.transcript, candidate.model)
+            candidate.transcript, candidate.active_at = transcript, old.active_at
+            self._by_controller.pop(old, None)
+            conv.watching = None
+            conv.requested = dict(settings)
+            conv.ledger, conv.controller = ledger, candidate
+            self._by_controller[candidate] = conv
 
-                self._by_controller.pop(old, None)
-                self._retired.add(old)
-                candidate.active_at = old.active_at
-                transcript.turns.extend(draft.turns)
-                transcript.version += bool(draft.turns)
-                transcript.usage = draft.usage
-                transcript.title = draft.title
-                transcript.model = candidate.model
-                transcript.output_probe = draft.output_probe
-                candidate.transcript = transcript
-                conv.watching = None
-                conv.requested = dict(settings)
-                conv.ledger = switch.ledger
-                conv.controller = candidate
-                self._by_controller[candidate] = conv
-
-            switch.commit(conv.controller, publish)
-        except BaseException as error:
-            if (candidate := switch.candidate) is not None:
-                self._retired.add(candidate)
-                self._spawn(candidate.close(), quiet=True)
-            if isinstance(error, (AppError, asyncio.CancelledError)):
-                raise
+        conv.switching = True
+        try:
+            controller, handoff, history = await self.switcher.replace(
+                old,
+                conv.ledger,
+                transfer,
+                current=lambda: conv.controller if self._by_cid.get(conv.cid) is conv else None,
+                open_target=open_target,
+                configure=configure,
+                window_of=lambda candidate: self._window_of(candidate, page_model),
+                archive_meter=self.storage.meter,
+                sid=archive_sid,
+                checkpoint=checkpoint,
+                publish=publish,
+            )
+        except SwitchError as error:
+            raise AppError(str(error)) from error
+        except AppError:
+            raise
+        except Exception as error:
             raise AppError(f"没有切换成功：{error_text(error)}") from error
         finally:
-            self._binding_drafts.pop(draft, None)
             conv.switching = False
             conv.dirty = True
             self._schedule_flush()
+        new_row = row_id(controller.engine, controller.session_id)
         if conv.in_history:
             if old.session_id:
                 conv.hidden.add(old.session_id)
@@ -5034,7 +5013,6 @@ class AppCore:
             conv.history = history
             self._sync_sidebar_key(conv)
             self._save()
-        self._spawn(old.close(), quiet=True)
         self.sidebar.publish()
         conv.meta = {}
         conv.dirty = True

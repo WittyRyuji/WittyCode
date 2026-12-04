@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 from core.prompt.attachment import IMAGE, PDF, TEXT, Attachment, Overage
-from desktop.core.transcript import TextBlockView, Turn, UserBlock
+from core.session.turn import TextBlockView, Turn, UserBlock
 
 MAX_MESSAGES = 200
 MAX_BYTES = 64 * 1024

@@ -32,7 +32,7 @@ from desktop.core.devin.models import (
     model_entries,
     thought_levels,
 )
-from desktop.core.session.state import SessionState
+from core.session.state import SessionState
 from desktop.setting.profile import AppSettings
 from tests.devin_support import FAKE, fake_binary, finish_turn, make_engine, run, until
 

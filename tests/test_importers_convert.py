@@ -19,7 +19,8 @@ from desktop.core.session.history import build_turns
 from desktop.core.provider.openai.responses import build_request, user_message
 from desktop.core.harness.store import SavedSession, SessionStore, _pair, pair_calls, recover
 from desktop.core.importers import Message, SessionInfo, saved_id, session_key, to_saved_session
-from desktop.core.transcript import Transcript, TurnStatus
+from core.session.transcript import Transcript
+from core.session.turn import TurnStatus
 
 INFO = SessionInfo(
     key=session_key("claude", "11111111-2222"),

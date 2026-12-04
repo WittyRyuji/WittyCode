@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 
 from desktop.sidebar import SavedRow
 from desktop.core.cache import Cache
-from desktop.core.session.state import SessionState
+from core.session.state import SessionState
 from tests.app_support import ready_core, save_conversation
 from tests.devin_support import make_engine as make_devin
 from tests.fake_responses import say

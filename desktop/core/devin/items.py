@@ -43,8 +43,8 @@ from desktop.core.engine_items import (
     user_message_parts,
 )
 from core.tool.diffs import FileDiff, diff_for_new_file, diff_from_contents
-from desktop.core.transcript import ToolStatus
-from desktop.core.usage import Tokens
+from core.session.turn import ToolStatus
+from core.session.tokens import Tokens
 
 TOOL_NAME_META = "cognition.ai/inferenceToolName"
 TIMESTAMP_META = "cognition.ai/timestamp"

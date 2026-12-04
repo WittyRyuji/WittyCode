@@ -27,7 +27,7 @@ WittyCode 是 Windows 上的编程代理桌面应用。Electron 承载 React 页
 | `desktop/core/session/` | 会话身份、待发消息和归还规则、归档及索引、用量与回查。`conversation.py` 管自有循环会话；`turn_flow.py` 连接 Harness 句柄，`observe.py` 只接本次观察，`checkpoint.py` 有序提交，`window.py` 管上下文视图。不依赖窗口、不改存档格式。 |
 | `desktop/core/devin/` | 可选的原生 ACP 绑定：`engine.py` 管账号、模型与连接，`controller.py` 管会话提交、追加和停止，`events.py` 归约线上事件，`interaction.py` 关联原生提问与审批，`history.py` 重放历史。 |
 | `desktop/core/provider/openai/` | OpenAI 传输及登录：`engine.py` 装配绑定，`input.py` 编码输入，`responses.py` 将 SSE 转成 `provider/inference.py` 的中立事件；`oauth.py`、`accounts.py`、`jwt.py`、`http.py` 管账户和传输。Harness 不导入此适配器。 |
-| `desktop/core/harness/` | `runtime.py` 提供一次执行的观察、取消和终态；自有模型循环只实现一次。`command_call.py` 供模型和受控原生桥复用权限检查、写前检查点和有序回执；`tools.py`、`fs_tools.py`、`shell.py` 执行工具。`switcher.py` 隔离候选换绑；`planning.py` 只生成和校验计划、不授执行权，`rating.py` 评分不阻塞交付或代替验收。`compact.py` 生成上下文候选，`store.py` 保留会话磁盘格式。Harness 权限不是操作系统沙箱。 |
+| `desktop/core/harness/` | `runtime.py` 提供一次执行的观察、取消和终态；自有模型循环只实现一次。`command_call.py` 供模型和受控原生桥复用权限检查、写前检查点和有序回执；`tools.py`、`fs_tools.py`、`shell.py` 执行工具。`core/harness/switcher.py` 负责候选换绑：隔离打开事件，校验旧绑定、就绪状态与检查点，失败只关闭候选；`planning.py` 只生成和校验计划、不授执行权，`rating.py` 评分不阻塞交付或代替验收。`compact.py` 生成上下文候选，`store.py` 保留会话磁盘格式。Harness 权限不是操作系统沙箱。 |
 | `desktop/core/fusion/` | `session_state.py` 管会话上的团队状态，`turn_finish.py` 消费执行结果并处理候选答复，`runtime.py` 管派工、预算、恢复和验收；与 Harness 的终态分开。 |
 | `desktop/core/llm/` | 自有 harness 对各家 API 的连接（见「API Provider 由自有 harness 直接请求」一条）：每种接口一个适配器（`chat.py` Chat Completions、`anthropic.py` Messages、`responses_api.py` OpenAI Responses、`bedrock.py` Bedrock 的 Converse / InvokeModel 请求体和 AWS 事件流），请求翻成各自的线格式、响应流翻回循环的中立事件；`aws.py` 是标准库实现的 SigV4 签名和 AWS 凭据链；`backend.py` 的 `ApiBackend` 按模型找配置、读密钥、发请求；`wire.py` 放 `Route` 和 SSE |
 | `desktop/core/importers/`、`core/import_bridge.py` | 从别的应用导入（只读它们的文件，这是导入功能，不是依赖）：`base.py`、`split.py`、`claude.py / codex.py / devin.py / factory.py`（四个来源）、`convert.py`（会话 → `harness.store.SavedSession`）、`zstd.py`；`import_bridge.py` 是页面要的形状：预览、确认、撤销；导入的会话进自有循环的存档（`origin` 记来源） |
@@ -36,12 +36,12 @@ WittyCode 是 Windows 上的编程代理桌面应用。Electron 承载 React 页
 | `desktop/core/cache.py`、`core/turn_window.py`、`core/turn_delta.py` | 正式会话 JSON 保留完整历史；显示缓存另有带版本的 UTF-8 字节索引。主对话和专家详情只先展示最近 5 轮，上翻再取一页并保留阅读位置。加载过的旧轮不影响模型上下文；实时只传变化回合里的字段和新增文本。旧缓存仍能读，旧页面未协商分页时沿用原协议。`Cache(None)` 不缓存（测试） |
 | `desktop/core/files.py` | 对话里的文件链接：`parse_ref`（`path:行[-止行][:列]`，盘符的冒号不当行号）、`resolve(原文, 项目)`（相对路径按会话的项目文件夹、`~`、`file:` 地址；找不到 / 是文件夹 / 在别处的错误都是 `FileProblem`，一句中文）、`is_runnable`（`.exe .bat .ps1 .py .js` 这类程序和脚本）、`read_for_panel`（≤ 1.5 MB、识别 UTF-8 / BOM / UTF-16 / GB18030、二进制拒绝）、`preview_kind / preview_size / image_data_url / office_data_url`（PDF、图片和 Office 文件不读文本：PDF 由页面逐页要，图片和 Word／Excel／PowerPoint 的原始字节经 `files.page` 以 `data:` 交给页面，Office 包先核对大小、ZIP 结构、条目数、解压总量和每个条目的真实长度与 CRC；见「侧栏预览 PDF 和图片」「侧栏预览 Word／Excel／PowerPoint」两条）；细节见「对话里的文件链接」一条 |
 | `desktop/core/speed.py` | 状态栏的 TPS：一轮的输出 token ÷ 模型用时，`speed_of(turns)` 取最近一轮能测的；计时在 `transcript.py`（`Turn.blocked_seconds` / `first_output_at` / `model_seconds` / `output_tokens`）；细节见「TPS」一条 |
-| `desktop/core/usage.py`、`desktop/core/session/usage.py` | `Tokens` 统一单次用量的值类型；`UsageLedger` 持有整个会话的总和及各绑定的计数基线。 |
+| `core/session/tokens.py`、`core/session/usage.py` | `Tokens` 统一单次用量的值类型；`UsageLedger` 持有整个会话的总和及各绑定的计数基线。 |
 | `desktop/core/providers.py` | API Provider：WittyCode 自己的 `models.json`（设置文件旁边，`WITTYCODE_MODELS_FILE` 可改）里的 `customModels` 按 (kind, baseUrl) 分组，`ProviderStore(models_file=…)` 是桥后面的表面；不读别的程序的设置；密钥只写 `${变量名}`，界面拿不到密钥（编辑器的「环境变量」栏只写变量名本身） |
-| `desktop/core/{transcript,viewmodel}.py` | 引擎的中立事件归约成轮 / 块 / 活动组（transcript）；视图模型转页面要的 JSON（viewmodel） |
+| `core/session/{turn,transcript}.py`、`desktop/core/viewmodel.py` | 引擎的中立事件归约成轮 / 块 / 活动组（transcript）；视图模型转页面要的 JSON（viewmodel） |
 | `desktop/setting/profile.py`、`core/config.toml` | 前者存用户偏好和设置文件路径；后者随应用交付，由 `desktop/core/limits.py` 加载执行边界。核心由装配层注入数据路径和偏好值，不查桌面的设置文件。 |
-| `desktop/core/prompt/attachment.py` | 用户显式上传：Pillow 校验、转换和压缩图片，pypdf 提取 PDF 文本，统一处理路径与字节。不负责文件预览，不授予模型工具访问权。 |
-| `desktop/core/{handoff,catalog,context,diffs,toolinfo,prompts,language,timefmt,winproc}.py` | 换引擎的文字交接、模型目录、上下文用量、diff、工具摘要、审批 / 提问、思考用中文、时间格式、CREATE_NO_WINDOW |
+| `core/prompt/attachment.py` | 用户显式上传：Pillow 校验、转换和压缩图片，pypdf 提取 PDF 文本，统一处理路径与字节。不负责文件预览，不授予模型工具访问权。 |
+| `core/prompt/{handoff,interaction}.py`、`core/tool/{diffs,description}.py`、`desktop/core/{catalog,context,toolinfo,language,timefmt,winproc}.py` | 换引擎的文字交接、模型目录、上下文用量、diff、工具摘要、审批 / 提问、思考用中文、时间格式、CREATE_NO_WINDOW |
 | `desktop/devtools/` | `samples.py`（样例文件） |
 | `desktop/ui_dist/` | 构建产物（`index.html` 单文件），不进 git |
 | `tests/`、`fixtures/` | 按模块分的单元 / 集成测试 + `test_app_e2e.py` 整机测试（`electron_support.py` 的 `Rig` 用 Chromium 输入事件驱动真页面）；`app_support.make_core` 是真的自有循环接本机假 Responses 服务（`fake_responses.py`），`fake_devin.py` 是假的 `devin acp`；`conftest.py` 让每个测试的设置目录指向临时目录 |

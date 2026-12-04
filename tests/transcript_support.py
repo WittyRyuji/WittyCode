@@ -12,15 +12,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from desktop.core.prompts import APPROVAL_OPTIONS, ActionView, QuestionView
-from desktop.core.transcript import (
-    PermissionPrompt,
-    QuestionPrompt,
-    ToolItem,
-    Transcript,
-    Turn,
-    TurnStatus,
-)
+from core.prompt.interaction import APPROVAL_OPTIONS, ActionView, QuestionView
+from core.session.turn import PermissionPrompt, QuestionPrompt, ToolItem, Turn, TurnStatus
+from core.session.transcript import Transcript
 
 
 def _turn(transcript: Transcript) -> Turn:

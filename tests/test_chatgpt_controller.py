@@ -22,8 +22,8 @@ from desktop.core.session.conversation import PLAN
 from desktop.core.provider.openai.errors import AuthError, PlanNotEnabled
 from desktop.core.memory.launch import MemoryLaunch
 from desktop.core.memory.store import MemoryStore
-from desktop.core.session.state import SessionState
-from desktop.core.transcript import PromptStatus, ToolStatus, TurnStatus
+from core.session.state import SessionState
+from core.session.turn import PromptStatus, ToolStatus, TurnStatus
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine, until
 from tests.fake_responses import FakeResponses, call, calls, fail, say, usage
 

@@ -113,7 +113,7 @@ def test_source_summary_precedes_model_commit_and_target_gets_fresh_rules_and_re
 def test_switch_into_fusion_archives_an_unanswered_tail_only_after_saving_summary(
     tmp_path, monkeypatch, save_fails
 ):
-    from desktop.core.transcript import NoticeBlock
+    from core.session.turn import NoticeBlock
 
     async def go():
         core, fake, _, _, engine = await ready_core(tmp_path)
@@ -233,7 +233,7 @@ def test_native_source_summary_restores_permissions_and_does_not_run_prompt_hook
     tmp_path, monkeypatch, engine_name, outcome
 ):
     from desktop.core import model_switch
-    from desktop.core.session.state import SessionState
+    from core.session.state import SessionState
     from tests.devin_support import make_engine
     from tests.test_factory import engine_for
 

@@ -26,7 +26,7 @@ from desktop.core.harness.store import (
     _turn_from,
 )
 from desktop.core.session import history as saved_history
-from desktop.core.transcript import Transcript
+from core.session.transcript import Transcript
 from desktop.core.viewmodel import turn_json
 from workspace.project import same_folder
 

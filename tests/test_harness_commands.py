@@ -27,8 +27,8 @@ from desktop.core.harness.prompt import PLAN_RULES, build_instructions
 from desktop.core.harness.store import SavedSession, SavedTurn, SessionStore
 from core.tool.registry import ToolContext
 from desktop.core.harness.toolset import PLAN_REFUSAL, HarnessTools
-from desktop.core.session.state import SessionState
-from desktop.core.transcript import TurnStatus
+from core.session.state import SessionState
+from core.session.turn import TurnStatus
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, until
 from tests.fake_responses import FakeResponses, call, cut, http_error, say, usage
 from tests.test_chatgpt_compaction import SOL, assistant, fill, notices

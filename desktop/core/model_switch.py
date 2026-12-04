@@ -16,7 +16,7 @@ from pathlib import Path
 
 from desktop.core.provider.openai.errors import ChatGPTError
 from desktop.core.context_envelope import wrap
-from desktop.core.handoff import (
+from core.prompt.handoff import (
     Handoff,
     attachment_text,
     budget_for_window,
@@ -25,8 +25,8 @@ from desktop.core.handoff import (
 )
 from desktop.core.harness import compact
 from desktop.core.harness.prompt import load_agents
-from desktop.core.session.state import SessionState
-from desktop.core.transcript import ActivityBlock, TextBlockView, TurnStatus, UserBlock
+from core.session.state import SessionState
+from core.session.turn import ActivityBlock, TextBlockView, TurnStatus, UserBlock
 
 
 NATIVE_SUMMARY = (

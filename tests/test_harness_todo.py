@@ -22,7 +22,7 @@ from desktop.core.harness.permissions import LEVELS, decide
 from desktop.core.harness.todo import MAX_ITEMS, NAME, read_todos, todo_write
 from desktop.core.harness.toolset import HarnessTools, ui_call
 from core.tool.registry import ToolContext
-from desktop.core.toolinfo import parse_todos
+from core.tool.description import parse_todos
 from tests.fake_responses import call, say
 from tests.test_harness_loop import FakeTools, Recorder, Script, run
 

@@ -23,9 +23,9 @@ from desktop.core.fusion import recovery as fusion_recovery, verification_case
 from desktop.core.fusion.backends import GUARDED
 from desktop.core.harness.command_call import Outcome
 from desktop.core.harness.store import SavedTurn
-from desktop.core.session.state import SessionState
-from desktop.core.transcript import Turn
-from desktop.core.session.state import PLAN
+from core.session.state import SessionState
+from core.session.turn import Turn
+from core.session.state import PLAN
 
 log = logging.getLogger("desktop.chatgpt")
 

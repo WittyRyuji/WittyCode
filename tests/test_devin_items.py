@@ -29,15 +29,9 @@ from desktop.core.devin.policy import (
     reject_option,
 )
 from desktop.setting.profile import DEVIN_PERMISSIONS
-from desktop.core.transcript import (
-    ActivityBlock,
-    TextBlockView,
-    ToolStatus,
-    Transcript,
-    TurnStatus,
-    UserBlock,
-)
-from desktop.core.usage import Tokens
+from core.session.turn import ActivityBlock, TextBlockView, ToolStatus, TurnStatus, UserBlock
+from core.session.transcript import Transcript
+from core.session.tokens import Tokens
 from tests.support import tiny_png
 
 

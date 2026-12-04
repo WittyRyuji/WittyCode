@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.transcript import ToolStatus
+from core.session.turn import ToolStatus
 from tests.electron_support import open_rig, run
 from tests.fake_responses import call, calls, say
 from tests.test_app_fusion_e2e import build_page

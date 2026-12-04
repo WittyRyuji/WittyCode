@@ -16,7 +16,7 @@ import subprocess
 import pytest
 
 from desktop.core.fusion.drive.retention import Retention
-from desktop.core.transcript import NoticeBlock
+from core.session.turn import NoticeBlock
 from tests.fake_responses import call
 from tests.test_fusion_identity_runtime import _brief, _fusion
 from tests.test_fusion_route_runtime import ROUTE_GATES

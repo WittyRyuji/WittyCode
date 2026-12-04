@@ -18,7 +18,7 @@ from desktop.core.engine_items import command_result
 from desktop.core.context import ContextState
 from desktop.core.devin import items
 from desktop.core.devin.policy import level_of
-from desktop.core.transcript import PromptStatus, ToolStatus, Turn, TurnStatus
+from core.session.turn import PromptStatus, ToolStatus, Turn, TurnStatus
 from desktop.core.devin.wire_values import OUTPUT_KEEP_CHARS, _text
 
 log = logging.getLogger("desktop.devin")

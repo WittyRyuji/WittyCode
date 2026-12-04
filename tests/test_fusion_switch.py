@@ -88,7 +88,7 @@ def test_archive_sid_lookup_only_recovers_native_devin_identities(tmp_path):
 
 def test_entering_fusion_from_native_engine_keeps_attachment_confirmation(tmp_path):
     from core.prompt.attachment import text_attachment
-    from desktop.core.transcript import TurnStatus
+    from core.session.turn import TurnStatus
     from tests.devin_support import make_engine
 
     async def go():

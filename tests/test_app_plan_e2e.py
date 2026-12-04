@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.session.state import SessionState
+from core.session.state import SessionState
 from tests.electron_support import open_rig, run
 from tests.fake_responses import call, say
 from tests.e2e_models import new_conversation

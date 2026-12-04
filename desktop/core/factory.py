@@ -40,22 +40,18 @@ from desktop.core.harness import rating
 from desktop.core.harness.runtime import RunHandle, start_turn
 from desktop.core.provider.inference import Event, Usage
 from desktop.core.hooks import Hooks, PromptContext, PromptEvent
-from desktop.core.prompts import (
+from core.prompt.interaction import (
     ActionView,
     OptionView,
     QuestionView,
     OPTION_LABELS,
     UNSUPPORTED_OPTIONS,
 )
-from desktop.core.session.state import (
-    LiveSettings,
-    SessionState,
-    SESSION_STATE_LABELS,
-    SteerOutcome,
-)
+from core.session.state import SESSION_STATE_LABELS, LiveSettings, SessionState, SteerOutcome
 from workspace.project import normalize_folder
-from desktop.core.transcript import Transcript, Turn, TurnStatus
-from desktop.core.usage import Tokens
+from core.session.transcript import Transcript
+from core.session.turn import Turn, TurnStatus
+from core.session.tokens import Tokens
 
 FACTORY_PERMISSIONS = ("off", "low", "medium", "high")
 EXEC_ARGS = ("exec", "--input-format", "stream-jsonrpc", "--output-format", "stream-jsonrpc")

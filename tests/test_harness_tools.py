@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from desktop.core.harness.builtin_tools import builtin_registry
-from desktop.core import toolinfo
+from core.tool import description as toolinfo
 from desktop.core.harness import fs_tools
 from core.tool.registry import (
     ToolContext,

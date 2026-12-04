@@ -19,15 +19,15 @@ from typing import Any
 
 from core.prompt.attachment import Attachment, Thumbnail, image_size
 from core.tool.diffs import FileDiff
-from desktop.core.prompts import ActionView, QuestionView
-from desktop.core.toolinfo import (
+from core.prompt.interaction import ActionView, QuestionView
+from core.tool.description import (
     Category,
     clip,
     normalize_newlines,
     parse_todos,
     questionnaire_questions,
 )
-from desktop.core.transcript import (
+from core.session.turn import (
     ActivityBlock,
     ErrorBlock,
     NoticeBlock,

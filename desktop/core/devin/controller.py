@@ -53,21 +53,17 @@ from desktop.core.devin.history import Replay
 from desktop.core.devin.models import current_value, thought_levels
 from desktop.core.devin.policy import DEFAULT_LEVEL, level_of, mode_of, normalize_level
 from desktop.core.context_envelope import wrap as wrap_context
-from desktop.core.handoff import Handoff
+from core.prompt.handoff import Handoff
 from desktop.core.hooks import PromptContext, PromptEvent
 from desktop.core.memory.launch import new_run
-from desktop.core.session.state import (
-    SESSION_STATE_LABELS,
-    LiveSettings,
-    SessionState,
-    SteerOutcome,
-)
+from core.session.state import SESSION_STATE_LABELS, LiveSettings, SessionState, SteerOutcome
 from desktop.core.toolinfo import working_label as label_for_working_state
 from desktop.core.harness import rating
 from desktop.core.harness.runtime import RunHandle, start_turn
 from desktop.core.provider.inference import Usage
-from desktop.core.transcript import Transcript, Turn, TurnStatus, UserBlock
-from desktop.core.usage import Tokens, own_output
+from core.session.transcript import Transcript
+from core.session.turn import Turn, TurnStatus, UserBlock
+from core.session.tokens import Tokens, own_output
 from desktop.core.devin.events import DevinEvents
 from desktop.core.devin.interaction import DevinInteraction
 from desktop.core.devin.wire_values import _text

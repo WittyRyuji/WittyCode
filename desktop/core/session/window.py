@@ -26,9 +26,9 @@ from desktop.core.fusion.backends import GUARDED
 from desktop.core.harness import compact
 from desktop.core.harness.runtime import AgentLoop
 from desktop.core.harness.diagnostics import MAX_RECORDS
-from desktop.core.session.state import SessionState
-from desktop.core.transcript import Turn, TurnStatus
-from desktop.core.usage import Tokens
+from core.session.state import SessionState
+from core.session.turn import Turn, TurnStatus
+from core.session.tokens import Tokens
 
 log = logging.getLogger("desktop.chatgpt")
 

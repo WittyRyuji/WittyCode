@@ -12,22 +12,24 @@ import math
 
 import pytest
 
-from desktop.core.toolinfo import (
+from core.tool.description import (
     Category,
-    count_categories,
-    counts_text,
     describe_input,
     display_path,
     exit_code,
     first_line,
+    head_preview,
+    parse_todos,
+    tail_preview,
+    tool_category,
+)
+from desktop.core.toolinfo import (
+    count_categories,
+    counts_text,
     format_count,
     format_credits,
     format_duration,
-    head_preview,
-    parse_todos,
     steps_text,
-    tail_preview,
-    tool_category,
     turn_summary_text,
     working_label,
 )

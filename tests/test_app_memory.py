@@ -18,7 +18,7 @@ import pytest
 from desktop import app_core
 from desktop.core.memory.launch import MemoryLaunch
 from desktop.core.memory.store import MemoryStore, agent
-from desktop.core.toolinfo import Category, describe_input, memory_tool, tool_category
+from core.tool.description import Category, describe_input, memory_tool, tool_category
 from tests import chatgpt_support, devin_support
 from tests.fake_responses import fail, say
 from tests.app_support import make_core, ready_core, without_numbered_reply

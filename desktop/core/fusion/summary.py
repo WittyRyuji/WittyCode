@@ -20,7 +20,7 @@ from desktop.core.devin.models import current_value
 from desktop.core.devin.policy import CANCELLED
 from desktop.core.fusion.acp import AcpRun
 from desktop.core.harness.compact import render_parts
-from desktop.core.usage import Tokens
+from core.session.tokens import Tokens
 
 
 class AcpSummary(AcpRun):

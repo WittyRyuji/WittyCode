@@ -23,7 +23,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from desktop.core.transcript import Turn, TurnStatus
+from core.session.turn import Turn, TurnStatus
 
 MIN_TOKENS = 10
 """Fewer tokens than this and the time is mostly the request itself."""

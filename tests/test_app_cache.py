@@ -20,7 +20,7 @@ import pytest
 
 from desktop.core.cache import Cache
 from desktop.core.fusion.registry import FusionRegistry, Policy
-from desktop.core.session.state import SessionState
+from core.session.state import SessionState
 from tests.app_support import (
     MODEL,
     OTHER_MODEL,

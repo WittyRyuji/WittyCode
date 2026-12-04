@@ -20,7 +20,7 @@ import pytest
 from PIL import Image
 
 from desktop.core.context_envelope import strip as strip_context
-from desktop.core.session.state import SessionState
+from core.session.state import SessionState
 from tests.devin_support import make_engine as make_devin
 from tests.e2e_models import Model, devin_listed, new_conversation, user_parts, user_text
 from tests.electron_clipboard import Clipboard

@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 
 from desktop.core.harness.goal import Goal
-from desktop.core.session.state import SessionState
+from core.session.state import SessionState
 from tests.app_support import ready_core
 from tests.fake_responses import say
 from tests.fakes import until

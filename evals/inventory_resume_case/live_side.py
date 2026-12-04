@@ -226,7 +226,7 @@ class Runner:
                 self.event("question_skipped", phase=self.phase, simulated_user=True)
 
     async def pump(self, controller: Any, *, seconds: float) -> None:
-        from desktop.core.session.state import SessionState
+        from core.session.state import SessionState
 
         deadline = time.monotonic() + seconds
         while controller.state is SessionState.RUNNING:

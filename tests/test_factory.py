@@ -18,9 +18,9 @@ import pytest
 
 from desktop.assembly import assemble_desktop
 from desktop.core.factory import EXEC_ARGS, FactoryClient, FactoryEngine
-from desktop.core.session.state import SessionState
+from core.session.state import SessionState
 from desktop.setting.profile import AppSettings, settings_from_dict
-from desktop.core.transcript import TextBlockView, TurnStatus
+from core.session.turn import TextBlockView, TurnStatus
 from tests.app_support import Events, FakePlatform
 from tests.fakes import until
 from tests.test_app_core import png_upload

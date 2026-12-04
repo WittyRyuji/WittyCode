@@ -24,7 +24,7 @@ from core.session import archive_index
 from core.session import archive_io
 from desktop.app_core import AppError
 from core.session.archive_binding import ARCHIVE_ORIGIN
-from desktop.core.session.state import SessionState
+from core.session.state import SessionState
 from tests.app_support import ready_core
 from tests.devin_support import make_engine as make_devin
 from tests.fakes import until

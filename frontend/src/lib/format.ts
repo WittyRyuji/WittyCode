@@ -1,7 +1,7 @@
 import type { ActivityBlock, Category, ToolItem } from "../../../desktop/frontend/types";
 import { t } from "./locale.ts";
 
-// Same wording and rounding as desktop/core/toolinfo.py, so the page and the old Qt UI read alike.
+// Same wording and rounding as desktop/core/toolinfo.py, so the page and recorded summaries read alike.
 
 export const CATEGORY_LABELS: Record<Category, string> = {
   read: "读取",

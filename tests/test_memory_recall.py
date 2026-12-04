@@ -93,8 +93,9 @@ def test_a_saved_conversation_reads_back_as_it_was_typed_in_every_engine():
 
 def test_a_message_that_carried_an_earlier_conversation_and_notes_is_read_back_too():
     from desktop.core.engine_items import split_handoff
-    from desktop.core.handoff import build_handoff
-    from desktop.core.transcript import Transcript, TurnStatus
+    from core.prompt.handoff import build_handoff
+    from core.session.transcript import Transcript
+    from core.session.turn import TurnStatus
 
     transcript = Transcript()
     turn = transcript.start_turn("earlier?")

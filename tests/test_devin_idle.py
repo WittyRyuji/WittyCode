@@ -15,7 +15,7 @@ import asyncio
 import pytest
 
 from desktop.core.devin.errors import DevinRpcError
-from desktop.core.session.state import SessionState
+from core.session.state import SessionState
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn as finish_own_turn
 from tests.devin_support import finish_turn, make_engine, run, until

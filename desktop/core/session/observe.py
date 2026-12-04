@@ -27,8 +27,8 @@ from desktop.core.harness.prompt import build_instructions, changed_context
 from desktop.core.harness.store import diff_to_json
 from core.tool.registry import ToolError
 from desktop.core.harness.toolset import HarnessTools
-from desktop.core.transcript import ToolStatus, Turn
-from desktop.core.session.state import PLAN
+from core.session.turn import ToolStatus, Turn
+from core.session.state import PLAN
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:

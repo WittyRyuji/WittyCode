@@ -30,7 +30,8 @@ from desktop.core.harness.command_call import DECLINED, INTERRUPTED
 from desktop.core.harness.store import LOST, SavedSession, SavedTurn, diff_from_json
 from core.tool.registry import ToolRegistry
 from desktop.core.harness.toolset import ui_call
-from desktop.core.transcript import NoticeBlock, ToolStatus, Transcript, Turn, TurnStatus
+from core.session.turn import NoticeBlock, ToolStatus, Turn, TurnStatus
+from core.session.transcript import Transcript
 
 TURN_STATUS = {
     "done": TurnStatus.DONE,

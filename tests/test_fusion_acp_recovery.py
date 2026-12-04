@@ -18,7 +18,7 @@ import pytest
 
 from desktop.core.fusion.acp import AcpRun
 from desktop.core.harness.store import SavedTurn
-from desktop.core.transcript import ErrorBlock
+from core.session.turn import ErrorBlock
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn
 from tests.fakes import until

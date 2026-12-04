@@ -1,4 +1,4 @@
-// The view model the page renders. It mirrors desktop/core/transcript.py and prompts.py (Turn, blocks, activity
+// The view model the page renders. It mirrors core/session/turn.py and core/prompt/interaction.py (Turn, blocks, activity
 // groups, tool items, prompts), flattened to plain JSON so Python can send it as it is.
 
 export type ThemeChoice = "system" | "light" | "dark";

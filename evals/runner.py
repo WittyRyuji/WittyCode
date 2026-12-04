@@ -42,7 +42,7 @@ from pathlib import Path
 from typing import Any
 
 from desktop.core.harness import skills
-from desktop.core.session.state import SessionState
+from core.session.state import SessionState
 from desktop.setting.profile import SETTINGS_ENV
 
 from evals import SCHEMA, metrics, taskset

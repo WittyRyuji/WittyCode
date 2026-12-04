@@ -23,8 +23,8 @@ from desktop.core.harness.command_call import INTERRUPTED
 from desktop.core.harness.prompt import build_instructions
 from desktop.core.harness.store import SavedTurn
 from desktop.core.harness.toolset import HarnessTools
-from desktop.core.session.state import SessionState
-from desktop.core.transcript import TurnStatus
+from core.session.state import SessionState
+from core.session.turn import TurnStatus
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine, until
 from tests.fake_responses import FakeResponses, call, http_error, say, usage
 from tests.test_chatgpt_controller import opened, run

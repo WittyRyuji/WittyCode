@@ -11,8 +11,8 @@
 from __future__ import annotations
 
 from core.prompt.attachment import Thumbnail, image_attachment
-from desktop.core.handoff import build_handoff
-from desktop.core.transcript import Transcript
+from core.prompt.handoff import build_handoff
+from core.session.transcript import Transcript
 from desktop.core.viewmodel import OUTPUT_LIMIT, context_json, turn_json, turns_json, usage_json
 from desktop.core.context import ContextState
 from types import SimpleNamespace
@@ -172,7 +172,7 @@ def test_a_question_prompt_and_its_answer_block():
 
 
 def test_a_question_carries_its_actual_asker_to_the_page():
-    from desktop.core.prompts import QuestionView
+    from core.prompt.interaction import QuestionView
 
     transcript = Transcript()
     turn = transcript.start_turn("go")

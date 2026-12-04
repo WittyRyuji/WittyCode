@@ -19,8 +19,8 @@ import pytest
 from desktop.core.fusion.registry import FusionRegistry, Policy
 from desktop.core.fusion.title import ATTEMPT
 from desktop.core.session_title import FIRST_SYSTEM, SYSTEM, prompt as title_prompt
-from desktop.core.transcript import TurnStatus
-from desktop.core.usage import Tokens
+from core.session.turn import TurnStatus
+from core.session.tokens import Tokens
 from tests.app_support import MODEL, OTHER_MODEL, ready_core, save_conversation
 from tests.fake_responses import say, usage
 from tests.fakes import until
