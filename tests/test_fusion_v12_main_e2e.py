@@ -88,8 +88,11 @@ def _task(body: dict[str, Any]) -> str:
     return plan["tasks"][0]["task_id"]
 
 
-def test_main_runs_one_work_order_through_the_v12_operations(tmp_path: Path) -> None:
-    """Plan, queue, estimate and push from the Main loop; the turn waits for the task and reads its result."""
+@pytest.mark.parametrize("autonomy", ["code", "ask"])
+def test_main_runs_one_work_order_through_the_v12_operations(tmp_path: Path, autonomy: str) -> None:
+    """Plan, queue, estimate and push from the Main loop; the turn waits for the task and reads its result.
+
+    The expert may write the task's planned paths only when Main itself edits without asking."""
 
     async def scenario() -> None:
         core, model, _, _, _ = await ready_core(tmp_path)
@@ -100,7 +103,10 @@ def test_main_runs_one_work_order_through_the_v12_operations(tmp_path: Path) -> 
             cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}))["id"]
             main = core._by_cid[cid].controller
             await until(lambda: main.state.value == "ready")
-            proposal = {"tasks": [{"id": "count", "goal": "Count the parts", "paths": [], "acceptance": "State the count"}]}
+            main.autonomy = autonomy
+            (tmp_path / "proj" / "notes").mkdir(parents=True, exist_ok=True)
+            proposal = {"tasks": [{"id": "count", "goal": "Count the parts", "paths": ["notes"],
+                                   "acceptance": "State the count"}]}
             model.script(
                 call("declare_topic", {"kind": "simple", "intent": "execute", "topic": "Count parts"}, call_id="declare"),
                 call("plan_init", {"goal": "Count the parts"}, call_id="plan"),
@@ -127,7 +133,30 @@ def test_main_runs_one_work_order_through_the_v12_operations(tmp_path: Path) -> 
             assert [str(getattr(t.status, "value", t.status)) for t in main.saved.turns] == ["done"]
             draft = next(r for r in model.requests if not r.get("tools"))
             assert "Count the parts" in json.dumps(draft["input"])
+            expert = next(c for c in main.manager.controllers if c.saved.origin.get("app") == "fusion")
+            assert expert._tools.frozen_paths == (("notes",) if autonomy == "code" else ())
         finally:
             await core.shutdown()
 
     asyncio.run(scenario())
+
+
+def test_plans_are_drafted_by_the_first_directly_callable_seat() -> None:
+    """Devin and Factory run their own loop, so a guarded L1 hands drafting to L2; two guarded seats refuse."""
+
+    from types import SimpleNamespace
+
+    from desktop.core.fusion.job_store import DomainError
+    from desktop.core.fusion.registry import Policy
+    from desktop.core.fusion.work_policy import RuntimeWorkPolicy
+
+    def planner(main: str, worker: str) -> str:
+        policy = Policy(main, (worker,), "chatgpt:light", 0)
+        return RuntimeWorkPolicy(SimpleNamespace(registry=SimpleNamespace(policy=policy))).planner()
+
+    assert planner("chatgpt:main", "devin:worker") == "chatgpt:main"
+    assert planner("devin:main", "chatgpt:worker") == "chatgpt:worker"
+    assert planner("factory:main", "api:worker") == "api:worker"
+    with pytest.raises(DomainError) as refused:
+        planner("devin:main", "factory:worker")
+    assert refused.value.code == 409

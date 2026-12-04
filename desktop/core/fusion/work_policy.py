@@ -17,6 +17,8 @@ from collections.abc import Mapping
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
+from desktop.core.fusion.backends import GUARDED
+from desktop.core.fusion.job_store import DomainError
 from desktop.core.fusion.session_driver import PreparedOrder
 from desktop.core.harness import compact
 from desktop.core.harness.planning import generation_prompt
@@ -44,13 +46,22 @@ class RuntimeWorkPolicy:
 
         self.runtime = runtime
 
+    def planner(self) -> str:
+        """The first seat model this session can request directly: L1, else L2 (Devin and Factory run their own loop)."""
+
+        policy = self.runtime.registry.policy
+        model = next((m for m in (policy.main, policy.seat_model("L2")) if not m.startswith(GUARDED)), "")
+        if not model:
+            raise DomainError(409, "Neither the L1 nor the L2 model can be requested directly to draft the plan")
+        return model
+
     async def draft(self, goal: str, constraints: Any) -> str:
-        """Ask the Main model for a structured proposal; plan_init validates and stores it."""
+        """Ask the planning seat model for a structured proposal; plan_init validates and stores it."""
 
         from desktop.core.fusion.runtime import native_model
 
         parent = self.runtime.parent
-        model = native_model(self.runtime.registry.policy.main)
+        model = native_model(self.planner())
         body = "Goal:\n" + goal
         if constraints not in (None, "", {}, []):
             body += "\n\nConstraints:\n" + json.dumps(constraints, ensure_ascii=False)
@@ -113,14 +124,23 @@ def _formal(child: Any, facts: ExecutionFacts, status: Status) -> Mapping[str, A
             "completed": [], "remaining": [] if done else ["Inspect the attempt before retrying"]}
 
 
+WRITING_LEVELS = ("code", "full")
+"""Main permission levels that edit without asking; an expert cannot ask the user, so "ask" grants it nothing."""
+
+
 async def prepare_order(runtime: FusionRuntime, task: Mapping[str, Any],
                         previous: Mapping[str, Any] | None) -> PreparedOrder:
-    """Open one private worker session for the task; it may read the project but is granted no writes."""
+    """Open one private worker session for the task.
+
+    The plan's paths are not a grant by themselves: the expert may write them only when Main itself
+    may edit without asking; otherwise it reads."""
 
     from desktop.core.fusion.runtime import native_model
     from desktop.core.session.conversation import HarnessSession
 
     parent = runtime.parent
+    level = (await parent._ensure_tools()).level
+    writes = tuple(task.get("paths") or ()) if level in WRITING_LEVELS else ()
     professor = uuid.uuid4().hex
     child = HarnessSession(manager=parent.manager, project=parent.project,
                            requested_model=native_model(runtime.registry.policy.seat_model("L2")),
@@ -129,4 +149,4 @@ async def prepare_order(runtime: FusionRuntime, task: Mapping[str, Any],
     parent.manager.controllers.append(child)
     await child.open_new()
     await child._save_durable(required=True)
-    return PreparedOrder(professor, child, _packet(task, previous), partial(_formal, child))
+    return PreparedOrder(professor, child, _packet(task, previous), partial(_formal, child), write_paths=writes)
