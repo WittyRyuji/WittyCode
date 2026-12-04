@@ -46,12 +46,15 @@ class Policy:
     reasoning: Mapping[str, str] = field(default_factory=dict)
     max_seconds_adaptive: bool = False  # Legacy/session-specific policies have an explicit hard limit.
 
-    lights: tuple[str, ...] = ()  # First entry mirrors the original scalar for legacy routes.
+    lights: tuple[str, ...] = ()  # The L3 pool; when given it is authoritative and ``light`` mirrors its first entry.
 
     def __post_init__(self) -> None:
         if not isinstance(self.lights, (list, tuple)) or not all(_model(model) for model in self.lights):
             raise FusionError("Choose valid lightweight models.")
-        object.__setattr__(self, "lights", tuple(dict.fromkeys((self.light, *self.lights))))
+        # An explicit pool replaces the scalar: a model the user removed must not come back from a stale ``light``.
+        lights = tuple(dict.fromkeys(self.lights)) or (self.light,)
+        object.__setattr__(self, "lights", lights)
+        object.__setattr__(self, "light", lights[0])
         try:
             object.__setattr__(self, "reasoning", reasoning_map(self.reasoning))
         except ValueError as error:
@@ -95,6 +98,8 @@ class Policy:
     def from_json(cls, raw: Any) -> Policy:
         if not isinstance(raw, Mapping) or not isinstance(raw.get("workers"), list):
             raise FusionError("The Fusion policy is missing or damaged.")
+        if "lights" in raw and not raw["lights"]:
+            raise FusionError("Choose at least one lightweight model.")
         return cls(raw.get("main"), tuple(raw["workers"]), raw.get("light"), raw.get("maxCalls"), raw.get("maxTokens", 0),
                    raw.get("maxSeconds", 900), raw.get("preference", 50), raw.get("reasoning", {}),
                    raw.get("maxSecondsAdaptive", "maxSeconds" not in raw), raw.get("lights", ()))

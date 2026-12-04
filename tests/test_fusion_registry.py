@@ -20,6 +20,21 @@ def test_policy_pins_the_main_and_authorises_only_configured_models():
         Policy(main="chatgpt:main", workers=("api:demo:worker",), light="chatgpt:small", max_calls=-1)
 
 
+def test_restored_policy_uses_explicit_light_pool_not_stale_scalar():
+    raw = {"main": "chatgpt:main", "workers": ["chatgpt:worker"], "light": "chatgpt:removed", "maxCalls": 0}
+    legacy = Policy.from_json(raw)
+    assert legacy.lights == (raw["light"],) and legacy.seat_model("L3") == raw["light"]
+
+    explicit = ["devin:kept", "chatgpt:alternate", "devin:kept"]
+    policy = Policy.from_json({**raw, "lights": explicit})
+    assert policy.lights == ("devin:kept", "chatgpt:alternate")
+    assert policy.seat_model("L3") == "devin:kept" and not policy.allowed(raw["light"], "light")
+    assert policy.to_json()["light"] == "devin:kept"
+    assert Policy.from_json(policy.to_json()) == policy
+    with pytest.raises(FusionError):
+        Policy.from_json({**raw, "lights": []})
+
+
 def test_same_module_reuses_its_original_expert_even_if_another_model_is_requested(tmp_path):
     policy = Policy(main="chatgpt:main", workers=("api:demo:worker", "chatgpt:other"), light="chatgpt:small", max_calls=3)
     registry = FusionRegistry(project=tmp_path, policy=policy)
