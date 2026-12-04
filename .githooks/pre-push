@@ -1,0 +1,5 @@
+#!/bin/sh
+# Check lint and formatting before a push; nothing is changed. Enable once per clone: git config core.hooksPath .githooks
+python=".venv/Scripts/python.exe"
+[ -x "$python" ] || python=python
+"$python" -m ruff check . && "$python" -m ruff format --check .

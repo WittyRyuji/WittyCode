@@ -14,7 +14,6 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-import time
 
 PYTHON_VERSION = (3, 11, 9)
 NODE_VERSION = "v24.22.3"
@@ -23,10 +22,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from desktop.core.test_runs import ManagedTestRun
+from desktop.core.test_runs import ManagedTestRun  # noqa: E402 (after the root is on sys.path)
 
 
-def commands(part: str, python: str = sys.executable, root: Path = ROOT) -> list[tuple[str, list[str]]]:
+def commands(
+    part: str, python: str = sys.executable, root: Path = ROOT
+) -> list[tuple[str, list[str]]]:
     rows: list[tuple[str, list[str]]] = []
     host = [
         ("desktop/ui", ["npm", "ci"]),
@@ -35,18 +36,49 @@ def commands(part: str, python: str = sys.executable, root: Path = ROOT) -> list
     ]
     if part == "windows":
         # Keep the local whole-window list aligned with the modules deliberately excluded by CI.
-        files = sorted(p.relative_to(root).as_posix() for p in (root / "tests").glob("test_app*e2e*.py"))
+        files = sorted(
+            p.relative_to(root).as_posix() for p in (root / "tests").glob("test_app*e2e*.py")
+        )
         files.extend(WINDOW_TESTS)
-        return [("frontend", ["npm", "ci"]), ("frontend", ["npm", "run", "build:app"]), *host,
-                (".", [python, "-m", "pytest", *files, "-q", "-p", "no:cacheprovider"])]
+        return [
+            ("frontend", ["npm", "ci"]),
+            ("frontend", ["npm", "run", "build:app"]),
+            *host,
+            (".", [python, "-m", "pytest", *files, "-q", "-p", "no:cacheprovider"]),
+        ]
     if part in ("frontend", "all"):
-        rows += [("frontend", ["npm", "ci"]), ("frontend", ["npm", "run", "build:app"]), ("frontend", ["npm", "run", "unit"])]
+        rows += [
+            ("frontend", ["npm", "ci"]),
+            ("frontend", ["npm", "run", "build:app"]),
+            ("frontend", ["npm", "run", "unit"]),
+        ]
         rows += host
-        rows += [("frontend", ["node", "scripts/" + name]) for name in ("check-page-readiness.mjs", "check.mjs", "check-live.mjs")]
+        rows += [
+            ("frontend", ["node", "scripts/" + name])
+            for name in ("check-page-readiness.mjs", "check.mjs", "check-live.mjs")
+        ]
     if part in ("python", "all"):
-        rows.append((".", [python, "-m", "pytest", "tests", "-q", "-p", "no:cacheprovider",
-                           "--ignore-glob=tests/test_app*e2e*.py",
-                           *(f"--ignore={path}" for path in WINDOW_TESTS)]))
+        # Lint and format are checked, never applied: CI and pre-push must not change files.
+        rows += [
+            (".", [python, "-m", "ruff", "check", "."]),
+            (".", [python, "-m", "ruff", "format", "--check", "."]),
+        ]
+        rows.append(
+            (
+                ".",
+                [
+                    python,
+                    "-m",
+                    "pytest",
+                    "tests",
+                    "-q",
+                    "-p",
+                    "no:cacheprovider",
+                    "--ignore-glob=tests/test_app*e2e*.py",
+                    *(f"--ignore={path}" for path in WINDOW_TESTS),
+                ],
+            )
+        )
     return rows
 
 
@@ -59,7 +91,9 @@ def run(argv: list[str], cwd: Path, env: dict[str, str]) -> None:
 
 
 def clean_copy(source: Path, destination: Path) -> None:
-    listed = subprocess.check_output(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=source)
+    listed = subprocess.check_output(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=source
+    )
     for name in listed.decode("utf-8").split("\0"):
         if not name:
             continue
@@ -82,12 +116,19 @@ def main() -> int:
     if sys.version_info[:3] != PYTHON_VERSION:
         raise RuntimeError("Use Python 3.11.9, matching CI")
     if options.part in ("frontend", "all", "windows"):
-        node = subprocess.check_output([shutil.which("node") or "node", "--version"], text=True).strip()
+        node = subprocess.check_output(
+            [shutil.which("node") or "node", "--version"], text=True
+        ).strip()
         if node != NODE_VERSION:
             raise RuntimeError(f"Use Node {NODE_VERSION}, matching CI (found {node})")
     root, python = ROOT, sys.executable
     with ManagedTestRun(ROOT, part=options.part, clean=options.clean) as managed:
-        env = {**os.environ, **managed.environment(), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+        env = {
+            **os.environ,
+            **managed.environment(),
+            "PYTHONUTF8": "1",
+            "PYTHONIOENCODING": "utf-8",
+        }
         env["ELECTRON_CACHE"] = str(managed.work / "electron-cache")
         if options.clean:
             destination = managed.work
@@ -97,7 +138,20 @@ def main() -> int:
             if options.part != "frontend":
                 run([sys.executable, "-m", "venv", str(destination / "venv")], ROOT, env)
                 python = str(destination / "venv" / "Scripts" / "python.exe")
-                run([python, "-m", "pip", "install", "-r", "requirements-dev.txt", "-c", "constraints.txt"], root, env)
+                run(
+                    [
+                        python,
+                        "-m",
+                        "pip",
+                        "install",
+                        "-r",
+                        "requirements-dev.txt",
+                        "-c",
+                        "constraints.txt",
+                    ],
+                    root,
+                    env,
+                )
             print("Clean checkout:", root, flush=True)
         env["WITTYCODE_TEST_PYTHON"] = python
         env["WITTYCODE_SETTINGS"] = str(managed.work / "ci-profile" / "settings.json")
