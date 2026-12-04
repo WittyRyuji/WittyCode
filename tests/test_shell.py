@@ -200,7 +200,12 @@ def test_closing_the_window_asks_the_page_and_the_page_answers_with_window_close
         await rig.close_window()
         await wait_for(lambda: _events(rig, "closeRequested"), message="the page to be asked")
         assert not rig.closed.is_set()
-        assert (await _rpc(rig, "window.close"))[0]
+        # Arm the confirming page first. The terminal command can dispose its own frame before
+        # an evaluate() result crosses IPC; successful shutdown is observable on the host side.
+        assert await rig.js("""wittycode.onEvent(name => {
+            if (name === 'fixture.confirmClose') void wittycode.commands['window.close']({});
+        }); true""")
+        rig.core.emit("fixture.confirmClose", {})
         await asyncio.wait_for(rig.closed.wait(), 10)
         assert not controller.is_open and rig.engine.open_controllers() == []
 
