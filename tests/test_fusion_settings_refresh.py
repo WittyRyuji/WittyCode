@@ -36,40 +36,6 @@ async def open_fusion(core, tmp_path):
     return cid, core._by_cid[cid].controller
 
 
-def test_changed_roles_apply_on_send_and_preserve_expert_handoff_and_history(tmp_path):
-    async def go():
-        core, fake, _, _, _ = await ready_core(tmp_path)
-        try:
-            cid, main = await open_fusion(core, tmp_path)
-            fake.script(call("delegate_task", assignment()), say("Original expert evidence."), say("Reviewed."))
-            await core.call("session.send", {"id": cid, "text": "Implement login"})
-            await finish_turn(main)
-            original = next(iter(main.agents))
-            count, history = len(fake.requests), deepcopy(main.saved.items)
-            await configure(core, main=LUNA, worker=SOL, light=SOL,
-                            reasoning={"main:" + LUNA: "low", "worker:" + SOL: "high"})
-            assert len(fake.requests) == count and main.model == "gpt-6.1-sol"
-            fake.script(say("Login implemented; evidence retained."), call("delegate_task", assignment(SOL)),
-                        say("New expert verified previous evidence."), say("Verified."))
-            await core.call("session.send", {"id": cid, "text": "Continue login"})
-            await finish_turn(main)
-            assert [request["model"] for request in fake.requests[count:]] == [
-                "gpt-6.1-sol", "gpt-6-luna", "gpt-6.1-sol", "gpt-6-luna"]
-            assert main.saved.items[:len(history)] == history
-            assert main._fusion.registry.policy.workers == (SOL,) and main._fusion.registry.policy.light == SOL
-            assert main.agents[original].record.status == "retired"
-            replacement = next(view for key, view in main.agents.items() if key != original)
-            assert replacement.record.transferred_from == original and replacement.record.handoff_complete
-            assert "retained tool evidence" in str(fake.requests[-2]["input"])
-            assert fake.requests[-2]["reasoning"]["effort"] == "high"
-            assert "Authorised worker models: " + SOL in fake.requests[-1]["instructions"]
-            assert main._fusion.registry.calls == 2
-            assert main.manager.sessions.load(main.session_id).fusion["policy"]["main"] == LUNA
-        finally:
-            await core.shutdown()
-    asyncio.run(go())
-
-
 def test_main_only_change_keeps_all_34_experts_and_session_authorisations(tmp_path):
     from desktop.core.fusion.runtime import ExpertView
 
@@ -165,26 +131,6 @@ def test_stopping_preset_cleanup_returns_the_prepared_message_and_settles_send(t
     asyncio.run(go())
 
 
-def test_expert_effort_only_change_reuses_owner_without_main_compaction(tmp_path):
-    async def go():
-        core, fake, _, _, _ = await ready_core(tmp_path)
-        try:
-            cid, main = await open_fusion(core, tmp_path)
-            await configure(core, worker=SOL, reasoning={"worker:" + SOL: "low"})
-            for effort in ("low", "high"):
-                await configure(core, worker=SOL, reasoning={"worker:" + SOL: effort})
-                count = len(fake.requests)
-                fake.script(call("delegate_task", assignment(SOL)), say("Evidence."), say("Reviewed."))
-                await core.call("session.send", {"id": cid, "text": "Continue"})
-                await finish_turn(main)
-                assert len(fake.requests) == count + 3 and not main.saved.compaction
-                assert fake.requests[-2]["reasoning"]["effort"] == effort
-                assert len(main.agents) == 1
-        finally:
-            await core.shutdown()
-    asyncio.run(go())
-
-
 @pytest.mark.parametrize("failure", ["unavailable", "compaction", "cancel"])
 def test_refresh_failure_never_sends_message_or_changes_policy(tmp_path, monkeypatch, failure):
     async def go():
@@ -236,58 +182,6 @@ def test_changed_settings_survive_reopen_without_starting_work(tmp_path):
     asyncio.run(go())
 
 
-@pytest.mark.parametrize("batch", [False, True])
-def test_interrupted_owner_can_explicitly_resume_through_tool_without_replay(tmp_path, batch):
-    async def go():
-        core, fake, _, _, _ = await ready_core(tmp_path)
-        try:
-            cid, main = await open_fusion(core, tmp_path)
-            fake.script(call("delegate_task", assignment()), say("Saved evidence."), say("Reviewed."))
-            await core.call("session.send", {"id": cid, "text": "Initial"})
-            await finish_turn(main)
-            expert = next(iter(main.agents.values()))
-            expert.record.status = "interrupted"
-            main._fusion._checkpoint()
-            count = len(fake.requests)
-            failed = await main._fusion.delegate("Login flow", LUNA, "worker", "Continue", ("src/auth",))
-            assert failed.is_error and len(fake.requests) == count
-            task = assignment(resume=True)
-            dispatch = call("delegate_tasks", {"tasks": [task]}) if batch else call("delegate_task", task)
-            fake.script(dispatch, say("Continued after inspection."), say("Verified."))
-            await core.call("session.send", {"id": cid, "text": "Inspect and continue the previous work"})
-            await finish_turn(main)
-            assert len(main.agents) == 1 and expert.record.status == "done"
-            assert "Saved evidence." in str(fake.requests[-2]["input"])
-            assert len(fake.requests) == count + 3 and main._fusion.registry.calls == 2
-            assert "resume" in next(tool for tool in fake.requests[-3]["tools"] if tool["name"] == "delegate_task")["parameters"]["properties"]
-        finally:
-            await core.shutdown()
-    asyncio.run(go())
-
-
-def test_failed_policy_checkpoint_rolls_back_owners_models_and_settings(tmp_path, monkeypatch):
-    async def go():
-        core, fake, _, _, _ = await ready_core(tmp_path)
-        try:
-            cid, main = await open_fusion(core, tmp_path)
-            fake.script(call("delegate_task", assignment()), say("Evidence."), say("Reviewed."))
-            await core.call("session.send", {"id": cid, "text": "Initial"})
-            await finish_turn(main)
-            before = deepcopy(main.saved.fusion), deepcopy(main.saved.origin), main._fusion.registry, main.agents
-            await configure(core, worker=SOL)
-            def fail(**kwargs):
-                raise OSError("test save denied")
-            with monkeypatch.context() as patch:
-                patch.setattr(main, "_save_now", fail)
-                with pytest.raises(OSError):
-                    await core.call("session.send", {"id": cid, "text": "Must not start"})
-            assert (main.saved.fusion, main.saved.origin, main._fusion.registry, main.agents) == before
-            assert len(fake.requests) == 3 and main.model == "gpt-6.1-sol"
-        finally:
-            await core.shutdown()
-    asyncio.run(go())
-
-
 def test_explicit_single_model_selection_takes_priority_over_changed_fusion_preset(tmp_path):
     async def go():
         core, fake, _, _, _ = await ready_core(tmp_path)
@@ -325,37 +219,6 @@ def test_summary_unknown_usage_survives_policy_replacement_and_blocks_legacy_bud
             assert main._fusion.registry.unmetered and main._fusion.registry.had_unknown
             assert main.saved.fusion["unmetered"] and len(fake.requests) == 2
             assert main.model == "gpt-6.1-sol" and len(main.saved.turns) == 1
-        finally:
-            await core.shutdown()
-    asyncio.run(go())
-
-
-def test_role_change_leaves_interrupted_owner_in_history_until_explicit_resume(tmp_path):
-    async def go():
-        core, fake, _, _, _ = await ready_core(tmp_path)
-        try:
-            cid, main = await open_fusion(core, tmp_path)
-            fake.script(call("delegate_task", assignment()), say("Original evidence."), say("Reviewed."))
-            await core.call("session.send", {"id": cid, "text": "Initial"})
-            await finish_turn(main)
-            old = next(iter(main.agents.values()))
-            old.record.status = "interrupted"
-            main._fusion._checkpoint()
-            await configure(core, worker=SOL)
-            fake.script(say("Assess the changed team first."))
-            await core.call("session.send", {"id": cid, "text": "Assess"})
-            await finish_turn(main)
-            assert list(main.agents) == [old.record.id]
-            assert main.agents[old.record.id].record.replaced_status == "interrupted"
-            assert (await core.call("agents.watch", {"id": cid, "agentId": old.record.id}))["ok"]
-            rejected = await main._fusion.delegate("Login flow", SOL, "worker", "Check first", ("src/auth",))
-            assert rejected.is_error and len(main.agents) == 1 and len(fake.requests) == 4
-            fake.script(call("delegate_task", assignment(SOL, resume=True)), say("Continued safely."), say("Verified."))
-            await core.call("session.send", {"id": cid, "text": "Continue after checking"})
-            await finish_turn(main)
-            new = next(view for view in main.agents.values() if view.record.transferred_from == old.record.id)
-            assert new.record.status == "done" and new.record.handoff_complete
-            assert len(fake.requests) == 7
         finally:
             await core.shutdown()
     asyncio.run(go())

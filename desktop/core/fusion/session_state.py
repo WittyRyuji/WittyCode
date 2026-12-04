@@ -236,10 +236,10 @@ class FusionSessionState:
         if self._fusion is None:
             return Outcome("Fusion mode is not active; answer directly.", True)
         if kind == "simple":
+            from desktop.core.fusion.work_order_tools import SIMPLE_GUIDE
             text = 'Declared simple: no debate.'
             if intent == 'execute':
-                text += (' Use submit_route({}) for Main-only work, or delegate_task(task, paths, acceptance) for one frozen unit.'
-                         if self._fusion.unit_enabled else ' Frozen execution is unavailable.')
+                text += ' ' + SIMPLE_GUIDE
         else:
             try:
                 result = await debate_bridge.discuss(self, topic)
@@ -253,10 +253,8 @@ class FusionSessionState:
 
     async def _team_snapshot(self) -> str:
         """Local model profiles of the Fusion seats, read-only, for planning and work split."""
-        from desktop.core.fusion.planning import UNIT_CONTRACT
-        if self._fusion.unit_enabled:
-            return UNIT_CONTRACT + await self._frontiercode_reference()
-        return 'Frozen execution is unavailable; do not delegate.'
+        from desktop.core.fusion.work_order_tools import PLAN_GUIDE
+        return PLAN_GUIDE + await self._frontiercode_reference()
 
     async def _frontiercode_reference(self) -> str:
         from desktop.core.fusion import cognition_benchmark, profiles

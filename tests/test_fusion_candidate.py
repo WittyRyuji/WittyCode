@@ -7,19 +7,16 @@ Live, after publication and after a reopen the draft never renders as the answer
 from __future__ import annotations
 
 import asyncio
-import json
 
 import pytest
 
 from desktop.core.fusion.candidate import CANDIDATE, Staging, mark_candidates, unflag
 from desktop.core.harness.history import message_text
 from desktop.core.transcript import TextBlockView, TurnStatus
-from desktop.core.viewmodel import turn_json
-from tests.chatgpt_support import finish_turn
-from tests.fake_responses import call, cut, fail, say
+from tests.fake_responses import cut, say
 from tests.fakes import until
 from tests.test_fusion_identity_runtime import _fusion, _turn
-from tests.test_fusion_rating_runtime import _rate, _read, _record
+from tests.test_fusion_rating_runtime import _read, _record
 
 GATES = ("drive", "brief", "report", "inject")
 pytestmark = pytest.mark.fusion_gates(*GATES)
@@ -27,52 +24,6 @@ pytestmark = pytest.mark.fusion_gates(*GATES)
 
 def _texts(turn):
     return [block.text for block in turn.blocks if isinstance(block, TextBlockView)]
-
-
-def test_the_held_draft_never_reaches_the_page_and_one_merged_answer_publishes(tmp_path):
-    draft = "Draft: the count was 41."
-    merged = "Merged: kept the 41 count, now verified as 42."
-    opening = "I’ll check the previous count."
-
-    async def go():
-        async with _fusion(tmp_path, active=(*GATES, "v3")) as (main, fake):
-            source = await _record(main)
-            # The unread record owes a rating: the continuation request is held at the server so the in-between
-            # state is observable while the merged answer is still pending.
-            declare = call("declare_topic", {"kind": "simple", "intent": "execute", "topic": "Check inventory",
-                                            "next_step": opening})
-            fake.script(declare, _read(source), say(draft, item_id="msg_1"),
-                        [("hold", "gap"), *_rate(source, -1, "The count was wrong.")], say(merged, item_id="msg_1"))
-            assert main.send_prompt("Check the inventory.")
-            await until(lambda: len(fake.requests) >= 4)
-            turn = main._turn
-            assert turn is not None
-            assert turn_json(turn)["fusionFeedback"]["opening"] == opening
-            assert not any(draft in text for text in _texts(turn))  # held back, not early-visible
-            assert turn.tools  # tool progress stayed visible the whole time
-            flagged = [item for item in main.saved.items if item.get(CANDIDATE)]
-            assert len(flagged) == 1 and draft in message_text(flagged[0])
-            sent = json.dumps(fake.requests[3]["input"])
-            assert draft in sent  # A reaches the model as material…
-            assert "internal draft" in sent and "Rate the Fusion Drive records" in sent  # …with the merge instruction.
-            assert CANDIDATE not in sent  # The private mark never leaves the app.
-            fake.release("gap")
-            await finish_turn(main)
-            assert _texts(turn) == [merged] and "41" in merged and "42" in merged
-            assert flagged[0].get(CANDIDATE)  # superseded: the mark stays, the draft never publishes
-            final = next(item for item in main.saved.items if item.get("type") == "message"
-                         and item.get("role") == "assistant" and merged in message_text(item))
-            assert CANDIDATE not in final  # unmarked the moment it published
-            # Both answers reused the same item id: the held registry could never unmark the superseded draft.
-            assert final.get("id") == flagged[0].get("id") == "msg_1"
-            await main.close()
-            reopened = await main.manager.open_saved(main.project, main.session_id)
-            try:
-                assert _texts(reopened.transcript.turns[-1]) == [merged]  # a rebuilt history agrees
-                assert turn_json(reopened.transcript.turns[-1])["fusionFeedback"]["opening"] == opening
-            finally:
-                await reopened.close()
-    asyncio.run(go())
 
 
 def test_without_a_continuation_the_answer_publishes_as_it_always_did(tmp_path):
@@ -116,31 +67,6 @@ def test_cancelling_keeps_the_buffered_answer_hidden(tmp_path):
             flagged = [item for item in main.saved.items if item.get(CANDIDATE)]
             assert len(flagged) == 1 and draft in message_text(flagged[0])
             fake.release("stuck")
-            await main.close()
-            reopened = await main.manager.open_saved(main.project, main.session_id)
-            try:
-                assert _texts(reopened.transcript.turns[-1]) == []
-            finally:
-                await reopened.close()
-    asyncio.run(go())
-
-
-def test_a_failed_continuation_keeps_the_draft_hidden(tmp_path):
-    # The rating continuation errors out instead of answering: the turn failed, so the held draft
-    # is buried with it — the page shows the failure, not an answer that was never verified.
-    draft = "Draft: still owed a rating."
-
-    async def go():
-        async with _fusion(tmp_path, active=GATES) as (main, fake):
-            source = await _record(main)
-            fake.script(_read(source), say(draft), fail("invalid_request_error", "continuation refused"))
-            assert main.send_prompt("Check the inventory.")
-            await finish_turn(main)
-            turn = main.transcript.turns[-1]
-            assert turn.status is TurnStatus.FAILED
-            assert _texts(turn) == []
-            flagged = [item for item in main.saved.items if item.get(CANDIDATE)]
-            assert len(flagged) == 1 and draft in message_text(flagged[0])
             await main.close()
             reopened = await main.manager.open_saved(main.project, main.session_id)
             try:

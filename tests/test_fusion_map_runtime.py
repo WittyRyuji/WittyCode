@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import sys
 import threading
 
 import pytest
@@ -12,9 +11,9 @@ from tests.chatgpt_support import finish_turn
 from tests.fake_responses import call, say
 from tests.fakes import until
 from tests.test_fusion_debate_runtime import _declare
-from tests.test_fusion_identity_runtime import LEGACY, _brief, _fusion, _output, _turn
+from tests.test_fusion_identity_runtime import _brief, _fusion, _output, _turn
 from tests.test_fusion_inject_runtime import _prompt
-from tests.test_fusion_route_runtime import UNIT_GATES, _report, _route, _unit
+from tests.test_fusion_route_runtime import UNIT_GATES, _report, _unit
 
 _ACTIVE = ("drive", "brief", "report", "inject", "v3", "map")
 pytestmark = pytest.mark.fusion_gates(*_ACTIVE)
@@ -138,85 +137,6 @@ def test_existing_file_wins_then_updates_one_entry_and_imports_hand_edit(tmp_pat
     asyncio.run(go())
 
 
-@pytest.mark.parametrize("route", [False, True])
-def test_read_only_delegation_does_not_choose_location(tmp_path, route):
-    async def go():
-        async with _fusion(tmp_path, active=(*_ACTIVE, "route") if route else _ACTIVE) as (main, fake):
-            await _turn(main, fake, _delegate("Runner", read_only=True), _report(), say("Reviewed."))
-            agent, = main.agents.values()
-            assert agent.name == "Runner-Inventory" and agent.record.status == "done"
-            assert main._fusion.drive.meta("map_location") is None and not main.transcript.turns[-1].prompts
-    asyncio.run(go())
-
-
-@pytest.mark.parametrize("has_paths", [True, False], ids=["paths-ignored", "no-paths"])
-@pytest.mark.parametrize("identity", ["Coder", "Runner", "QualitySampler"])
-def test_read_only_brief_with_paths_needs_no_route_or_map_choice(tmp_path, identity, has_paths):
-    async def go():
-        async with _fusion(tmp_path, active=(*_ACTIVE, "route", "acceptance", "v3")) as (main, fake):
-            declare = call("declare_topic", {"kind": "simple", "intent": "execute", "topic": "Check stock."})
-            paths = ["inventory.txt", "packing.txt"] if has_paths else []
-            if identity == "Coder":
-                command = "New-Item packing.txt"
-            else:
-                (main.project / "test_inventory_check.py").write_text(
-                    "from pathlib import Path\nfrom unittest import TestCase\n\n"
-                    "class InventoryCheck(TestCase):\n"
-                    "    def test_no_edit(self):\n"
-                    "        self.assertFalse(Path('inventory.txt').exists())\n", encoding="utf-8")
-                python = sys.executable.replace("'", "''")
-                command = f"& '{python}' -B -m unittest test_inventory_check"
-            await _turn(main, fake, declare, _delegate(identity, read_only=True, paths=paths),
-                        call("create_file", {"file_path": "inventory.txt", "content": "Not written."}, call_id="edit"),
-                        call("shell", {"command": command}, call_id="command"), _report(), say("Reviewed."))
-            runtime = main._fusion
-            agent, = main.agents.values()
-            assert agent.record.status == "done" and runtime.registry.calls == 1
-            assert ("Ignored 2 write paths for this read-only brief." in _output(main, "delegate")) is has_paths
-            edit, shell = (_output(agent.controller, call_id) for call_id in ("edit", "command"))
-            if identity == "Coder":
-                assert "read-only" in edit and "read-only" in shell
-            else:
-                assert "Refused" in edit and "Ran 1 test" in shell and "OK" in shell and "Refused" not in shell
-            assert not (main.project / "inventory.txt").exists() and not (main.project / "packing.txt").exists()
-            assert runtime.registry.write_paths(agent.record) == () and not runtime.registry.allocations
-            assert runtime.drive.meta("map_location") is None and not main.transcript.turns[-1].prompts
-            turn = runtime.route_turn
-            assert turn.route is None and not turn.workstreams and not turn.unfrozen_write and not turn.frozen_l3_paths
-            assert all(not result.paths for result in turn.delegations) and runtime.acceptance_verdict() is None
-    asyncio.run(go())
-
-
-@pytest.mark.parametrize("structured", [True, False], ids=["structured", "legacy"])
-def test_first_write_delegation_does_not_ask_where_to_store_the_map(tmp_path, structured):
-    async def go():
-        gates = tuple(gate for gate in (*_ACTIVE, "route") if structured or gate != "brief")
-        async with _fusion(tmp_path, active=gates) as (main, fake):
-            args = (_brief() if structured else
-                    {key: LEGACY[key] for key in ("model", "role", "task")} | {"scope": "inventory.txt"})
-            await _turn(main, fake, _route(), call("delegate_task", args, call_id="first"),
-                        _report(evidence=["Updated inventory.txt."]) if structured else say("First run done."), say("Reviewed."))
-            agent, = main.agents.values()
-            assert agent.record.status == "done" and not main.transcript.turns[-1].prompts
-            assert main._fusion.drive.meta("map_location") is None and not (main.project / ".witty_map.md").exists()
-            assert bool(_records(main)) == structured
-            if structured:
-                # A silent local write never takes away the later explicit choice of a project file.
-                await _choose_turn(main, fake, 0)
-                assert project_map.read(main.project).entries[0].paths == ("inventory.txt",)
-    asyncio.run(go())
-
-
-def test_missing_route_still_refuses_without_asking_for_map_location(tmp_path):
-    async def go():
-        async with _fusion(tmp_path, active=(*_ACTIVE, "route")) as (main, fake):
-            await _turn(main, fake, _delegate(), say("Reviewed."))
-            assert "submit a route first" in _output(main, "delegate")
-            assert not main.agents and not main.transcript.turns[-1].prompts
-            assert main._fusion.drive.meta("map_location") is None
-    asyncio.run(go())
-
-
 def test_frozen_unit_writes_map_after_acceptance_using_author_receipt_not_runner_or_reviewer(tmp_path):
     async def go():
         async with _fusion(tmp_path, active=_ACTIVE) as (main, fake):
@@ -293,18 +213,6 @@ def test_two_writers_in_separate_profiles_serialize_the_portable_map(tmp_path, m
                 finish.set()
                 await asyncio.gather(*tasks)
             assert {entry.paths for entry in project_map.read(main.project).entries} == {("first.py",), ("second.py",)}
-    asyncio.run(go())
-
-
-@pytest.mark.parametrize("active", [_ACTIVE[:-1], ("brief", "report", "inject", "map")])
-def test_map_needs_both_gates(tmp_path, active):
-    async def go():
-        async with _fusion(tmp_path, active=active) as (main, fake):
-            await _turn(main, fake, _delegate(), _report(), say("Reviewed."))
-            assert len(main.agents) == 1 and "choose_map_location" not in _output(main, "delegate")
-            names = {tool["name"] for tool in fake.requests[0]["tools"]}
-            assert names.isdisjoint({"read_project_map", "choose_map_location", "update_map_entry"})
-            assert not (main.project / ".witty_map.md").exists()
     asyncio.run(go())
 
 

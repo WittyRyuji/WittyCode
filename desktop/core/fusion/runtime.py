@@ -1435,12 +1435,8 @@ class FusionRuntime:
             self._checkpoint()  # Persist uncertainty before any further tool or model request can run.
 
     def instructions(self) -> str:
-        if not self.unit_tools_available:
-            return 'Frozen execution is unavailable. Do not delegate or use legacy work orders.'
-        return ('You are Main. For simple execution, submit_route({}) for Main-only work or delegate_task with task, paths '
-                'and acceptance for one frozen unit. For complex work declare and submit unit facts once. Use artifacts for '
-                'required output files. Delegate by unit id after activation; the harness runs the authorized checks and repairs. '
-                'Do not choose models, recalculate budgets or write on behalf of unit authors.')
+        from desktop.core.fusion.work_order_tools import MAIN_GUIDE
+        return MAIN_GUIDE
 
     def context_snapshot(self, *, expert_id: str = "") -> str:
         if expert_id:

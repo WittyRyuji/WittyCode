@@ -82,7 +82,7 @@ def test_refresh_follows_the_old_update_and_precedes_the_user(tmp_path, model):
             rebuilt, _ = await send(ctl, fake, "Continue in Fusion Auto.")
             assert rebuilt["model"] == model
             refreshed = ctl.saved.prompt["instructions"]
-            assert "For simple execution, submit_route({}) for Main-only work" in refreshed
+            assert "plan_init(goal) proposes work-order tasks" in refreshed
             assert "Auto mode is on." in refreshed and "Plan mode is on." not in refreshed
             if model == NEWER:
                 assert "instructions" not in rebuilt
@@ -127,7 +127,7 @@ def test_refresh_checks_the_compacted_view_not_the_log(tmp_path, history):
             log = deepcopy(ctl.saved.items)
             enable_fusion(ctl, OLDER)
             rebuilt, _ = await send(ctl, fake, "Continue in Fusion Auto.")
-            assert "For simple execution, submit_route({}) for Main-only work" in rebuilt["instructions"]
+            assert "plan_init(goal) proposes work-order tasks" in rebuilt["instructions"]
             assert rebuilt["input"] == [*expected, user_message("Continue in Fusion Auto.")]
             assert ctl.saved.items[:len(log)] == log
 

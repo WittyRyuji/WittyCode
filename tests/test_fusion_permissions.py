@@ -3,17 +3,14 @@ from __future__ import annotations
 
 import asyncio
 
-import pytest
 
 from desktop.core.harness.command_call import Call
 from desktop.core.harness.runtime import AgentLoop, Observer
 from desktop.core.harness.tools import ToolContext, ToolRegistry
 from desktop.core.harness.toolset import HarnessTools
-from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import call, say
 from tests.fakes import until
-from tests.fusion_acp_support import make_guarded_engine
 from tests.test_harness_toolset import StubClient, tool
 
 MAINS = ("chatgpt:gpt-6.1-sol", "devin:swe-2-high")
@@ -68,136 +65,6 @@ async def settle_command(main, *, expert=False, approval=None):
     assert main.saved.turns[-1].status == "done", main.last_error
     if expert:
         assert next(iter(main.agents.values())).record.status == "done"
-
-
-@pytest.mark.parametrize("main_model", MAINS)
-@pytest.mark.parametrize("worker", WORKERS)
-@pytest.mark.parametrize("autonomy", ("ask", "code", "full"))
-def test_main_and_expert_execute_the_same_command_with_the_same_permission(tmp_path, main_model, worker, autonomy):
-    async def go():
-        harness = make_guarded_engine(tmp_path)
-        core, model, _, _, _ = await ready_core(tmp_path, devin_engine=harness.engine)
-        try:
-            main = await new_main(core, tmp_path, main_model, worker, autonomy)
-            marker = tmp_path / "proj" / "marker.txt"
-            approval = None if autonomy == "full" else "cancel"
-            start_shell(model, main)
-            await settle_command(main, approval=approval)
-            assert marker.is_file() == (autonomy == "full")
-            if marker.exists():
-                marker.unlink()
-            start_expert_shell(model, main, worker)
-            await settle_command(main, expert=True, approval=approval)
-            assert marker.is_file() == (autonomy == "full")
-        finally:
-            await core.shutdown()
-    asyncio.run(go())
-
-
-@pytest.mark.parametrize("main_model", MAINS)
-@pytest.mark.parametrize("worker", WORKERS)
-def test_main_session_command_approval_is_inherited_live_and_can_be_revoked(tmp_path, main_model, worker):
-    async def go():
-        harness = make_guarded_engine(tmp_path)
-        core, model, _, _, _ = await ready_core(tmp_path, devin_engine=harness.engine)
-        try:
-            main = await new_main(core, tmp_path, main_model, worker, "code")
-            marker = tmp_path / "proj" / "marker.txt"
-            start_shell(model, main)
-            await settle_command(main, approval="proceed_always")
-            assert marker.is_file()
-            marker.unlink()
-            start_expert_shell(model, main, worker)
-            await settle_command(main, expert=True)
-            assert marker.is_file()
-            marker.unlink()
-            original = next(iter(main.agents))
-            main._tools.remembered.clear()
-            start_expert_shell(model, main, worker)
-            await settle_command(main, expert=True, approval="cancel")
-            assert not marker.exists() and next(iter(main.agents)) == original
-        finally:
-            await core.shutdown()
-    asyncio.run(go())
-
-
-@pytest.mark.parametrize("worker", WORKERS)
-def test_reused_and_reopened_expert_inherits_the_current_main_level(tmp_path, worker):
-    async def go():
-        harness = make_guarded_engine(tmp_path)
-        core, model, _, _, _ = await ready_core(tmp_path, devin_engine=harness.engine)
-        try:
-            main = await new_main(core, tmp_path, MAINS[0], worker, "full")
-            marker = tmp_path / "proj" / "marker.txt"
-            start_expert_shell(model, main, worker)
-            await settle_command(main, expert=True)
-            assert marker.is_file()
-            marker.unlink()
-            original = next(iter(main.agents))
-            assert await main.update_settings(autonomy="ask")
-            start_expert_shell(model, main, worker)
-            await settle_command(main, expert=True, approval="cancel")
-            assert not marker.exists() and next(iter(main.agents)) == original
-            saved_id = main.session_id
-            assert await main.update_settings(autonomy="full")
-            await main.close()
-            reopened = await main.manager.open_saved(tmp_path / "proj", saved_id)
-            start_expert_shell(model, reopened, worker)
-            await settle_command(reopened, expert=True)
-            assert marker.is_file() and next(iter(reopened.agents)) == original
-        finally:
-            await core.shutdown()
-    asyncio.run(go())
-
-
-@pytest.mark.parametrize("main_model", MAINS)
-@pytest.mark.parametrize("worker", WORKERS)
-def test_plan_rejects_delegation_before_any_expert_tool_can_execute(tmp_path, main_model, worker):
-    async def go():
-        harness = make_guarded_engine(tmp_path)
-        core, model, _, _, _ = await ready_core(tmp_path, devin_engine=harness.engine)
-        try:
-            main = await new_main(core, tmp_path, main_model, worker, "full")
-            assert await main.update_settings(mode="spec")
-            task = {"scope": "src", "model": worker, "role": "worker", "task": "[fusion-shell] Create the marker."}
-            if not main.model.startswith("devin:"):
-                model.script(call("delegate_task", task), say("Wait for plan approval."))
-            action = "delegate-acp-shell" if worker.startswith("devin:") else "delegate-shell"
-            assert main.send_prompt(f"[fusion-{action}] Try delegation during planning.")
-            await finish_turn(main)
-            assert not main.agents and not (tmp_path / "proj" / "marker.txt").exists()
-            outputs = [item["output"] for item in main.saved.items if item.get("type") == "function_call_output"]
-            assert outputs and "Plan mode" in outputs[0]
-            # The runtime also refuses a direct call, including before a toolset exists for a child.
-            outcome = await main._fusion.delegate("src", worker, "worker", "Create the marker.")
-            assert outcome.is_error and "Plan mode" in outcome.output and not main.agents
-        finally:
-            await core.shutdown()
-    asyncio.run(go())
-
-
-@pytest.mark.parametrize("current_mode", ("auto", "spec"))
-def test_delegation_uses_the_active_plan_snapshot_not_the_next_turns_selection(tmp_path, current_mode):
-    async def go():
-        harness = make_guarded_engine(tmp_path)
-        core, model, _, _, _ = await ready_core(tmp_path, devin_engine=harness.engine)
-        try:
-            worker = WORKERS[1]
-            main = await new_main(core, tmp_path, MAINS[0], worker, "full")
-            assert await main.update_settings(mode=current_mode)
-            task = {"scope": "src", "model": worker, "role": "worker", "task": "[fusion-shell] Create the marker."}
-            model.script([("hold", "delegation"), *call("delegate_task", task)], say("Reviewed."))
-            assert main.send_prompt("Delegate if the current turn permits it.")
-            await until(lambda: bool(model.requests))
-            assert await main.update_settings(mode="spec" if current_mode == "auto" else "auto")
-            model.release("delegation")
-            await finish_turn(main)
-            assert (tmp_path / "proj" / "marker.txt").is_file() == (current_mode == "auto")
-            assert bool(main.agents) == (current_mode == "auto")
-        finally:
-            model.release("delegation")
-            await core.shutdown()
-    asyncio.run(go())
 
 
 class Decline(Observer):

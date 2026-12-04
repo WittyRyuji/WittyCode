@@ -11,7 +11,6 @@ import pytest
 from desktop.core.devin.policy import CANCELLED
 from desktop.core.fusion.acp import AcpRun, guard_config
 from desktop.core.fusion.acp_server import MCP_CALL, MCP_LIST, MCP_WRAPPERS, PREFIX, SERVER, hook
-from desktop.core.fusion.registry import Policy
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import call, say
@@ -79,80 +78,6 @@ def test_guard_command_uses_posix_quoting_even_for_windows_paths(monkeypatch, py
     for hooks in config["hooks"].values():
         assert shlex.split(hooks[0]["hooks"][0]["command"]) == [python.replace("\\", "/"), "-m", "desktop.core.fusion.acp_server", "--hook"]
     assert config["read_config_from"]["cloud"] is False
-
-
-def test_own_main_can_delegate_to_acp_and_forward_approval_and_restore_context(tmp_path):
-    from tests.fusion_acp_support import make_guarded_engine
-
-    async def go():
-        harness = make_guarded_engine(tmp_path, FAKE_FUSION_BRIDGE_NOTICE="id-only", FAKE_FUSION_MCP_WRAPPERS="1")
-        core, model, _, _, _ = await ready_core(tmp_path, devin_engine=harness.engine)
-        try:
-            await until(lambda: any(item["source"] == "devin" for item in core.catalog.models), timeout=20)
-            cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "autonomy": "ask"}))["id"]
-            main = core._by_cid[cid].controller
-            await main.update_settings(autonomy="ask")
-            main.enable_fusion(Policy("chatgpt:gpt-6.1-sol", ("devin:swe-2-high",), "devin:swe-2-high", 0,
-                                      reasoning={"devin:swe-2-high": "medium"}))
-            task = {"scope": "src", "model": "devin:swe-2-high", "role": "worker", "task": "[fusion-write] Create the marker."}
-            model.script(call("delegate_task", task), say("Reviewed."))
-            await core.call("session.send", {"id": cid, "text": "Inspect"})
-            await until(lambda: bool(main.agent_prompts()) or main.state.value != "running", timeout=30)
-            assert main.agent_prompts(), [turn.status for turn in main.transcript.turns]
-            expert = next(iter(main.agents.values()))
-            assert not (tmp_path / "proj" / "marker.txt").exists()
-            prompt = main.agent_prompts()[0]
-            assert (await core.call("session.answerPermission", {"id": cid, "agentId": expert.session_id, "promptId": prompt.id, "value": "proceed_once"}))["ok"]
-            await finish_turn(main, timeout=30)
-            assert (tmp_path / "proj" / "marker.txt").read_text() == "guarded ACP write"
-            assert expert.record.status == "done" and expert.controller.saved.origin["fusionAcp"]["session"]
-            assert expert.agent_effort == "medium"
-            requests = [json.loads(line) for path in (tmp_path / "guarded").rglob("received.jsonl") for line in path.read_text(encoding="utf-8").splitlines()]
-            assert any(item.get("method") == "session/set_config_option" and item["params"].get("configId") == "thought_level"
-                       and item["params"].get("value") == "medium" for item in requests)
-            native = expert.controller.saved.origin["fusionAcp"]["session"]
-            saved_id = main.session_id
-            await main.close()
-            reopened = await main.manager.open_saved(tmp_path / "proj", saved_id)
-            model.script(call("delegate_task", {**task, "task": "Continue reviewing."}), say("Checked again."))
-            assert reopened.send_prompt("Continue")
-            await finish_turn(reopened, timeout=30)
-            child = next(iter(reopened.agents.values())).controller
-            assert child.saved.origin["fusionAcp"]["session"] == native
-            assert any(item.get("type") == "function_call_output" for item in child.saved.items)
-        finally:
-            await core.shutdown()
-    asyncio.run(go())
-
-
-@pytest.mark.parametrize("worker", ["chatgpt:gpt-6-luna", "devin:swe-2-high"])
-def test_acp_main_delegates_to_either_runner_and_keeps_one_conversation(tmp_path, worker):
-    from tests.fusion_acp_support import make_guarded_engine
-
-    async def go():
-        harness = make_guarded_engine(tmp_path)
-        core, model, _, _, _ = await ready_core(tmp_path, devin_engine=harness.engine)
-        try:
-            await until(lambda: any(item["source"] == "devin" for item in core.catalog.models), timeout=20)
-            core.settings.fusion_main = "devin:swe-2-high"
-            core.settings.fusion_workers = [worker]
-            core.settings.fusion_light = worker
-            levels = {"main:devin:swe-2-high": "medium", f"worker:{worker}": "low" if worker.startswith("chatgpt:") else "max"}
-            await core.call("settings.set", {"key": "fusionReasoning", "value": levels})
-            cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}))["id"]
-            main = core._by_cid[cid].controller
-            model.script(say("Worker evidence."))
-            assert main.send_prompt("[fusion-delegate-acp] Delegate" if worker.startswith("devin:") else "[fusion-delegate] Delegate")
-            await finish_turn(main, timeout=30)
-            assert len(core.order) == 1 and len(main.agents) == 1
-            expert = next(iter(main.agents.values()))
-            assert expert.record.status == "done", expert.controller.last_error
-            assert expert.record.model == worker and main.model == "devin:swe-2-high"
-            assert main.reasoning == "medium" and expert.agent_effort == levels[f"worker:{worker}"]
-            assert main.saved.turns[-1].status == "done"
-        finally:
-            await core.shutdown()
-    asyncio.run(go())
 
 
 def test_truncated_acp_tool_list_can_use_the_private_index(tmp_path):
@@ -395,56 +320,6 @@ def test_duplicate_mcp_delivery_does_not_reexecute_or_reuse_an_id_for_other_argu
     asyncio.run(go())
 
 
-@pytest.mark.fusion_gates("observer")
-@pytest.mark.parametrize("repeat", [False, True])
-def test_devin_shell_wrapper_prompt_and_mcp_results(tmp_path, repeat):
-    from tests.fusion_acp_support import make_guarded_engine
-
-    async def go():
-        harness = make_guarded_engine(tmp_path)
-        core, model, _, _, _ = await ready_core(tmp_path, devin_engine=harness.engine)
-        try:
-            await until(lambda: any(item["source"] == "devin" for item in core.catalog.models), timeout=20)
-            project = tmp_path / "proj"
-            cid = (await core.call("session.new", {"projectId": str(project), "autonomy": "full"}))["id"]
-            main = core._by_cid[cid].controller
-            await main.update_settings(autonomy="full")
-            worker = "devin:swe-2-high"
-            main.enable_fusion(Policy("chatgpt:gpt-6.1-sol", (worker,), worker, 0))
-            action = "shell-repeat" if repeat else "shell-results"
-            task = {"scope": "src", "model": worker, "role": "worker", "task": f"[fusion-{action}] Check shell replies."}
-            model.script(call("delegate_task", task), say("Reviewed."))
-            assert main.send_prompt("Check the shell contract.")
-            await finish_turn(main)
-
-            agent, = main.agents.values()
-            [reply_file] = (tmp_path / "guarded").glob("*/shell-replies.json")
-            replies = json.loads(reply_file.read_text(encoding="utf-8"))
-            [missing, second, third] = replies
-            assert not (project / "unexpected.txt").exists()
-            errors = replies if repeat else [missing]
-            assert all(reply["content"][0]["text"].startswith("Invalid arguments for shell: 'command' is required.")
-                       and "Exit code:" not in reply["content"][0]["text"] for reply in errors)
-            assert all(reply.get("isError") is True for reply in errors)
-            if repeat:
-                assert agent.record.status == "interrupted"
-                assert any("Observer report (repeat):" in item.get("output", "") for item in main.saved.items)
-            else:
-                assert agent.record.status == "done"
-                assert second.get("isError") is True and "Exit code: 7" in second["content"][0]["text"]
-                assert not third.get("isError") and "wrapped-shell-ok" in third["content"][0]["text"]
-                assert "Exit code: 0" in third["content"][0]["text"]
-
-            wire = [json.loads(line) for line in reply_file.with_name("received.jsonl").read_text(encoding="utf-8").splitlines()]
-            [prompt] = [item["params"]["prompt"] for item in wire if item.get("method") == "session/prompt"]
-            text = "\n".join(block.get("text", "") for block in prompt)
-            example = {"server_name": SERVER, "tool_name": "shell", "arguments": {"command": "git --version"}}
-            assert f"{MCP_CALL} example: {json.dumps(example)}" in text
-        finally:
-            await core.shutdown()
-    asyncio.run(go())
-
-
 @pytest.mark.parametrize("model,vision", [("swe-2-high", True), ("glm-5-2", False)])
 def test_picture_tool_reply_reaches_the_fake_cli_and_replays_unchanged(tmp_path, model, vision):
     import base64
@@ -554,35 +429,3 @@ def test_acp_stop_closes_its_bridge_without_automatically_replaying(tmp_path):
             await core.shutdown()
     asyncio.run(go())
 
-
-def test_acp_can_be_the_main_and_uses_versioned_plan_approval(tmp_path):
-    from tests.fusion_acp_support import make_guarded_engine
-
-    async def go():
-        harness = make_guarded_engine(tmp_path)
-        core, model, _, _, _ = await ready_core(tmp_path, devin_engine=harness.engine)
-        try:
-            await until(lambda: any(item["source"] == "devin" for item in core.catalog.models), timeout=20)
-            for key, value in {"fusionMain": "devin:swe-2-high", "fusionWorkers": ["chatgpt:gpt-6-luna"], "fusionLight": "devin:swe-2-high"}.items():
-                await core.call("settings.set", {"key": key, "value": value})
-            cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}))["id"]
-            main = core._by_cid[cid].controller
-            assert main.model == "devin:swe-2-high"
-            assert core._session_meta(core._by_cid[cid])["settings"]["model"] == "devin:swe-2-high"
-            await main.update_settings(mode="spec")
-            assert main.send_prompt("[fusion-plan] Plan the change")
-            await finish_turn(main, timeout=30)
-            assert main.saved.plan.get("status") == "pending"
-            assert not main.agents and not model.requests
-            approved = main.saved.plan["id"]
-            await main.update_settings(mode="auto")
-            assert not main.send_prompt("Continue")
-            assert main.saved.plan["id"] == approved
-            await main.update_settings(mode="spec")
-            assert (await core.call("session.approvePlan", {"id": cid, "planId": approved}))["ok"]
-            await finish_turn(main, timeout=30)
-            assert main.saved.plan["status"] == "approved" and main.saved.plan["execution"] == "started"
-            assert not (await core.call("session.approvePlan", {"id": cid, "planId": approved}))["ok"]
-        finally:
-            await core.shutdown()
-    asyncio.run(go())

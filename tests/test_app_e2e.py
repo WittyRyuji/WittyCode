@@ -1359,12 +1359,15 @@ def test_the_native_frame_never_adds_a_second_html_outline(tmp_path):
 def test_the_minimize_button_is_owned_by_the_native_window(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
-        assert (await rig.window_state())["visible"]
-        await rig.click(".titlebar .tb-btn[aria-label='最小化']")
+
+        async def visible():
+            return (await rig.window_state())["visible"]
 
         async def minimized():
             return (await rig.window_state())["minimized"]
 
+        await wait_for(visible, 5, "the native BrowserWindow shown")  # shown on ready-to-show, after the page loads
+        await rig.click(".titlebar .tb-btn[aria-label='最小化']")
         await wait_for(minimized, 5, "the native BrowserWindow minimized")
 
     run(scenario())

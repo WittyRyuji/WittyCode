@@ -135,6 +135,8 @@ def test_main_runs_one_work_order_through_the_v12_operations(tmp_path: Path, aut
             assert "Count the parts" in json.dumps(draft["input"])
             expert = next(c for c in main.manager.controllers if c.saved.origin.get("app") == "fusion")
             assert expert._tools.frozen_paths == (("notes",) if autonomy == "code" else ())
+            # The expert's tool checks defer to Main's live permissions, including approvals Main grants later.
+            assert expert._tools.permission_parent is main._tools
         finally:
             await core.shutdown()
 

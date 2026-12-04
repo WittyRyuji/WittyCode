@@ -59,6 +59,17 @@ _TOOLS = {
 }
 NAMES = frozenset(_TOOLS)
 
+MAIN_GUIDE = (
+    "You are Main. Answer directly when no expert is needed. Otherwise plan_init(goal) proposes work-order tasks; "
+    "it authorizes nothing. For each task: task_join queues it, task_budget(task_id, 1) estimates what remains (an "
+    "estimate is not permission), and task_push starts it once. While pushed tasks run your turn waits; each ended "
+    "task turn arrives as a work-order notification with task_id and run_turn: read it with task_get_result and "
+    "answer from formal results. resume(0, plan_id) takes over a plan, resume(1, task_id) continues a paused task. "
+    "Do not choose models, experts or budgets."
+)
+SIMPLE_GUIDE = "Answer directly for Main-only work, or plan_init(goal) to run it as a work order."
+PLAN_GUIDE = "Plan the work with plan_init(goal, constraints); join, estimate and push each task you want run."
+
 
 def declarations() -> list[dict[str, Any]]:
     """Return independent declarations for a single Main request."""
