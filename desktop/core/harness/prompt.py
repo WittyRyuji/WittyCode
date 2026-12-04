@@ -26,7 +26,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from desktop.core.harness.skills import Skill, skills_prompt
+from core.extension.skills import Skill, skills_prompt
 from desktop.core.language import rules_for
 
 AGENTS_FILE = "AGENTS.md"

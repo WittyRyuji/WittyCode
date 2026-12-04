@@ -26,12 +26,10 @@ LIMIT = 1000
 PENDING_SPLIT = {
     # Implementation files over the limit, with their current length as a ceiling: each is split by
     # responsibility (G3) and leaves this list; none may grow meanwhile.
-    "desktop/app_core.py": 5181,
+    "desktop/app_core.py": 5013,
     "desktop/core/fusion/runtime.py": 3023,
-    "desktop/core/session/conversation.py": 1132,
     "desktop/core/devin/controller.py": 1170,
-    "desktop/core/connections.py": 1121,
-    "desktop/core/session/turn_flow.py": 1115,
+    "desktop/core/session/turn_flow.py": 1102,
 }
 
 CORE_FORBIDDEN = re.compile(

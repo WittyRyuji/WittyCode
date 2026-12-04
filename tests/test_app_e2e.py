@@ -2589,7 +2589,7 @@ def test_without_a_sign_in_chatgpt_plan_asks_for_it_with_openais_wording(tmp_pat
 def test_the_slash_menu_offers_the_users_skills_and_a_skill_named_in_a_message_reaches_the_model(
     tmp_path, monkeypatch
 ):
-    from desktop.core.harness import skills
+    from core.extension import skills
 
     home = tmp_path / "home"
     monkeypatch.setattr(skills, "USER_HOME", home)

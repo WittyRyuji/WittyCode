@@ -8,8 +8,8 @@
 # --------------------------------------------------------------------------
 """Review regressions: legacy names, changed metadata, unrelated MCP order and scope-limited reads."""
 
-from desktop.core import connections
-from desktop.core.harness import skills
+from core.extension import manifest
+from core.extension import skills
 from tests.test_connection_skill_order import make_skill, rows
 from tests.test_connections import rig, trust, write_json
 
@@ -77,11 +77,11 @@ def test_name_normalization_does_not_read_skills_from_another_project_scope(rig,
     other = home / "other-project"
     selected = make_skill(other, "shared")
     trust(store, selected, other)
-    original = connections._skill_name
+    original = manifest.skill_name
 
     def scoped(path, fallback):
         assert path != selected, "global listing must not parse another project's definition"
         return original(path, fallback)
 
-    monkeypatch.setattr(connections, "_skill_name", scoped)
+    monkeypatch.setattr(manifest, "skill_name", scoped)
     assert rows(store) == []

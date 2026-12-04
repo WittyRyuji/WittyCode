@@ -30,7 +30,7 @@ def test_qt_shows_the_bundled_test_hook_in_every_scope(tmp_path, monkeypatch):
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
-            rig.core.hooks.on_prompt(MANAGED_TEST_HOOK)
+            rig.core.extensions.hooks.on_prompt(MANAGED_TEST_HOOK)
             config = rig.project / ".wittycode" / "hooks.json"
             config.parent.mkdir()
             write_json(
@@ -66,7 +66,7 @@ def test_qt_shows_the_bundled_test_hook_in_every_scope(tmp_path, monkeypatch):
                     0.4
                 )  # Let the settings transition finish before capturing the Electron page.
                 await rig.capture(Path(evidence) / "builtin-test-hook.png")
-            assert not rig.core.connections.file.exists(), (
+            assert not rig.core.extensions.connections.file.exists(), (
                 "listing bundled hooks must not import any configuration"
             )
         finally:
@@ -103,11 +103,11 @@ def test_qt_import_requires_consent_and_really_tests_the_stdio_server(
             await rig.click_text(".connection-import .btn", "预览导入")
             await rig.wait_for(".connection-preview")
             assert await rig.js("document.querySelector('.connection-preview .primary').disabled")
-            assert rig.core.connections.mcp_commands(rig.project) == []
+            assert rig.core.extensions.connections.mcp_commands(rig.project) == []
             await rig.click(".connection-preview input[type=checkbox]")
             await rig.click(".connection-preview .primary")
             await rig.wait_for(".connection-row[data-kind=mcp]")
-            assert len(rig.core.connections.mcp_commands(rig.project)) == 1
+            assert len(rig.core.extensions.connections.mcp_commands(rig.project)) == 1
             await rig.click_text(".connection-row .btn", "测试连接")
             await rig.wait_text(".connection-result", "连接成功")
             assert "echo" in await rig.text(".connection-result")
@@ -122,7 +122,7 @@ def test_qt_import_requires_consent_and_really_tests_the_stdio_server(
             await rig.wait_text(".connection-result", "连接成功")
             assert not await rig.exists(".connection-error[role=alert]")
             await rig.click(".connection-row .switch")
-            await until(lambda: not rig.core.connections.mcp_commands(rig.project))
+            await until(lambda: not rig.core.extensions.connections.mcp_commands(rig.project))
             # Neutralize fixture locations before retaining a screenshot; never retain real profile paths.
             await rig.js(
                 "document.querySelectorAll('.connection-source').forEach(e => e.textContent = 'C:/Users/me/.codex/config.toml'); document.querySelector('.connection-import input').value = 'C:/Users/me/.codex/config.toml'"
@@ -171,7 +171,7 @@ def test_qt_factory_menu_uses_the_native_peer_and_not_the_own_loop(tmp_path):
 def test_qt_opens_a_real_catalog_without_counting_cached_copies_or_covering_it_with_errors(
     tmp_path, monkeypatch, theme, width
 ):
-    from desktop.core.harness import skills
+    from core.extension import skills
     from tests.test_connection_discovery import plugin
 
     home = tmp_path / "home"
@@ -217,7 +217,7 @@ def test_qt_opens_a_real_catalog_without_counting_cached_copies_or_covering_it_w
             assert not await rig.exists(".connection-preview"), (
                 "listing must not relax the explicit import trust limit"
             )
-            assert not rig.core.connections.file.exists()
+            assert not rig.core.extensions.connections.file.exists()
             await rig.js(
                 "document.querySelectorAll('.connection-source').forEach(e => e.textContent = 'C:/Users/me/.codex/plugins/local-demo')"
             )
@@ -235,7 +235,7 @@ def test_qt_opens_a_real_catalog_without_counting_cached_copies_or_covering_it_w
 def test_qt_skill_switches_keep_sorted_rows_scroll_and_runtime_state_and_settings_have_no_preview(
     tmp_path, monkeypatch, theme, width
 ):
-    from desktop.core.harness import skills
+    from core.extension import skills
     from tests.test_connection_skill_order import make_skill
     from tests.test_connections import trust
     from tests.ui_support import wait_for
@@ -254,8 +254,8 @@ def test_qt_skill_switches_keep_sorted_rows_scroll_and_runtime_state_and_setting
     async def scenario():
         rig = await open_rig(tmp_path, size=(width, 960))
         try:
-            trust(rig.core.connections, first)
-            trust(rig.core.connections, selected)
+            trust(rig.core.extensions.connections, first)
+            trust(rig.core.extensions.connections, selected)
             await rig.core.call("settings.set", {"key": "theme", "value": theme})
             await rig.press(",", modifiers=2)
             await rig.wait_for(".settings")
@@ -291,7 +291,9 @@ def test_qt_skill_switches_keep_sorted_rows_scroll_and_runtime_state_and_setting
                 assert await rig.text('.connection-tabs [aria-selected="true"] .num') == str(
                     len(shown)
                 )
-                available = skills.discover(rig.project, home, connections=rig.core.connections)
+                available = skills.discover(
+                    rig.project, home, connections=rig.core.extensions.connections
+                )
                 assert ("middle" in [item.name for item in available]) is enabled
                 assert next(item.path for item in available if item.name == "shared") == selected
             await rig.click_text(".connection-toolbar .btn", "刷新发现")
@@ -319,7 +321,7 @@ def test_qt_skill_switches_keep_sorted_rows_scroll_and_runtime_state_and_setting
 
 def test_qt_switches_the_official_numbered_reply_skill(tmp_path, monkeypatch):
     """The bundled ``numbered-reply`` row leads the Skills tab; its switch is the persisted settings key, live."""
-    from desktop.core.harness import skills
+    from core.extension import skills
     from tests.ui_support import wait_for
 
     home = tmp_path / "home"

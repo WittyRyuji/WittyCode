@@ -17,34 +17,27 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping
-import hashlib
 import json
 from functools import wraps
 import os
 from pathlib import Path
 import re
-import stat
-import sys
 import tomllib
-from typing import Any
 
-from desktop.core.harness.mcp import McpClient
+from core.extension import local_sources as sources, manifest
+from core.extension.local_sources import ConnectionError
+from core.extension.mcp import McpClient
 from core.memory.launch import McpCommand
 from core.memory.safety import find_secret
 from desktop.core.plugin_lock import lock_file
 from desktop.core.plugin_http import PluginError
-from desktop.core.winproc import CREATE_NO_WINDOW
+from core.winproc import CREATE_NO_WINDOW
 
 KINDS = ("skill", "plugin", "hook", "mcp")
 HOOK_EVENTS = frozenset(
     {"SessionStart", "SessionEnd", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"}
 )
-LIMIT = 2_000_000
 SYSTEM32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
-
-
-class ConnectionError(ValueError):
-    pass
 
 
 def _transaction(method):
@@ -59,119 +52,6 @@ def _transaction(method):
     return locked
 
 
-def _local(path: str | Path) -> Path:
-    raw = str(path)
-    if raw.startswith(("\\\\", "//")) or "\x00" in raw:
-        raise ConnectionError("连接配置只能从本地文件导入。")
-    path = Path(os.path.abspath(os.path.expanduser(raw)))
-    for part in reversed((path, *path.parents)):
-        try:
-            if _linked(part):
-                raise ConnectionError("连接来源含目录链接，请先提供无链接的本地副本。")
-        except FileNotFoundError:
-            continue
-        except OSError as error:
-            raise ConnectionError("连接来源路径不可访问，请检查文件夹和权限。") from error
-    return path
-
-
-def _linked(path):
-    info = path.lstat()
-    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & 0x400)
-
-
-def _read(path: Path) -> dict:
-    try:
-        if path.stat().st_size > LIMIT:
-            raise ConnectionError("连接配置文件过大。")
-        content = path.read_text(encoding="utf-8-sig")
-        data = tomllib.loads(content) if path.suffix == ".toml" else json.loads(content)
-        return dict(data) if isinstance(data, Mapping) else {}
-    except (OSError, ValueError) as error:
-        if isinstance(error, ConnectionError):
-            raise
-        raise ConnectionError("无法读取连接配置，请检查 JSON／TOML 格式和文件权限。") from error
-
-
-def _digest(data: Any) -> str:
-    return hashlib.sha256(
-        json.dumps(data, sort_keys=True, ensure_ascii=False).encode("utf-8")
-    ).hexdigest()
-
-
-def _source_hash(path: Path) -> str:
-    path = _local(path)
-    if not path.exists():
-        raise ConnectionError("连接来源已经不存在，请重新选择。")
-    if path.is_file():
-        if path.stat().st_size > LIMIT:
-            raise ConnectionError("连接配置文件过大。")
-        return hashlib.sha256(path.read_bytes()).hexdigest()
-    digest = hashlib.sha256()
-    count, size = 0, 0
-    for current, folders, names in os.walk(path, followlinks=False):
-        if any(_linked(Path(current) / name) for name in folders):
-            raise ConnectionError("插件中存在目录符号链接，请先提供不包含链接的本地副本。")
-        folders[:] = sorted(
-            name for name in folders if name not in {"node_modules", ".git", "__pycache__"}
-        )
-        for name in sorted(names):
-            file = Path(current) / name
-            if _linked(file):
-                raise ConnectionError("插件中存在符号链接，请先提供不包含链接的本地副本。")
-            count += 1
-            size += file.stat().st_size
-            if count > 1000 or size > 12_000_000:
-                raise ConnectionError("插件超过本地导入上限（1000 个文件／12 MB）。")
-            digest.update(file.relative_to(path).as_posix().encode("utf-8"))
-            digest.update(file.read_bytes())
-    return digest.hexdigest()
-
-
-def codex_home(home: Path) -> Path:
-    """CODEX_HOME replaces the default; an explicitly isolated test home never reads the real profile."""
-    if home == Path.home() and os.environ.get("CODEX_HOME"):
-        return Path(os.path.abspath(os.path.expanduser(os.environ["CODEX_HOME"])))
-    return home / ".codex"
-
-
-def _skill_name(path, fallback):
-    from desktop.core.harness.skills import _read as read_skill, slug, split_front_matter
-
-    text = read_skill(path)
-    if text is None:
-        return fallback
-    data, _ = split_front_matter(text)
-    return slug(str(data.get("name") or path.parent.name)) or fallback
-
-
-def _entry(kind, name, source, config, project="", parent="", *, fingerprint=True):
-    source = _local(source)
-    if kind == "skill":
-        name = _skill_name(source, name)
-    return {
-        "id": _digest([kind, str(source), name, project])[:24],
-        "kind": kind,
-        "name": str(name),
-        "source": str(source),
-        "project": str(project),
-        "config": config,
-        "parent": parent,
-        "enabled": False,
-        "imported": False,
-        "fingerprint": _source_hash(source) if fingerprint else "",
-    }
-
-
-def _safe_member(root: Path, relative: str) -> Path:
-    if not isinstance(relative, str) or Path(relative).is_absolute():
-        raise ConnectionError("插件清单只能使用插件目录内的相对路径。")
-    path = _local(root / relative)
-    if not path.is_relative_to(root):
-        raise ConnectionError("插件清单路径越出了插件目录。")
-    return path
-
-
 class ConnectionStore:
     def __init__(
         self, file: Path, *, home: Path | None = None, extensions: Path | None = None
@@ -180,7 +60,7 @@ class ConnectionStore:
 
         self.file = Path(file)
         if home is None:
-            from desktop.core.harness import skills
+            from core.extension import skills
 
             home = skills.USER_HOME or Path.home()
         self.home = Path(home)
@@ -189,7 +69,7 @@ class ConnectionStore:
 
     def _load(self):
         try:
-            data = _read(self.file)
+            data = sources.read_config(self.file)
             entries = data.get("entries", [])
             if not isinstance(entries, list):
                 return []
@@ -211,7 +91,7 @@ class ConnectionStore:
 
     @staticmethod
     def _skill_key(entry):
-        from desktop.core.harness.skills import slug
+        from core.extension.skills import slug
 
         return slug(entry["name"]) or entry["name"].casefold(), os.path.normcase(entry["project"])
 
@@ -226,7 +106,9 @@ class ConnectionStore:
         for entry in entries:
             if entry["kind"] == "skill":
                 try:
-                    entry["name"] = _skill_name(_local(entry["source"]), entry["name"])
+                    entry["name"] = manifest.skill_name(
+                        sources.local_path(entry["source"]), entry["name"]
+                    )
                 except (ConnectionError, OSError):
                     pass
                 names[self._skill_key(entry)] = entry["id"]
@@ -246,7 +128,7 @@ class ConnectionStore:
 
     def _save(self, entries):
         if self.file.exists():
-            existing = _read(self.file)
+            existing = sources.read_config(self.file)
             if not isinstance(existing.get("entries"), list):
                 raise ConnectionError("已有连接配置损坏，未覆盖原文件。请先备份并修复。")
         self.file.parent.mkdir(parents=True, exist_ok=True)
@@ -316,10 +198,12 @@ class ConnectionStore:
             raw = config.get("path")
             if not isinstance(raw, str) or not raw.strip():
                 raise ConnectionError("技能配置需要有效的 SKILL.md 路径。")
-            file = _local(raw)
+            file = sources.local_path(raw)
             if file.name != "SKILL.md" or not file.is_file():
                 raise ConnectionError("技能路径必须指向存在的 SKILL.md 文件。")
-            if config.get("pluginRoot") and not file.is_relative_to(_local(config["pluginRoot"])):
+            if config.get("pluginRoot") and not file.is_relative_to(
+                sources.local_path(config["pluginRoot"])
+            ):
                 raise ConnectionError("技能路径越出了它所属的插件目录。")
         elif entry["kind"] == "hook":
             if config.get("event") not in HOOK_EVENTS or config.get("type", "command") != "command":
@@ -344,208 +228,13 @@ class ConnectionStore:
             except re.error as error:
                 raise ConnectionError("Hook matcher 不是有效正则。") from error
 
-    def _config_entries(self, path, project="", parent="", root=None, *, fingerprint=True):
-        path = _local(path)
-        raw = _read(path)
-        entries = []
-        servers = raw.get("mcp_servers") or raw.get("mcpServers") or {}
-        if not isinstance(servers, Mapping):
-            raise ConnectionError("MCP 配置必须是以服务器名称为键的对象。")
-        for name, config in servers.items():
-            if not isinstance(config, Mapping):
-                continue
-            config = dict(config)
-            if root is not None:
-                config = self._expand(config, root)
-            entries.append(
-                _entry("mcp", name, path, config, project, parent, fingerprint=fingerprint)
-            )
-        hooks = raw.get("hooks", {})
-        if isinstance(hooks, Mapping):
-            for event, groups in hooks.items():
-                if not isinstance(groups, list):
-                    continue
-                for group_index, group in enumerate(groups):
-                    if not isinstance(group, Mapping):
-                        continue
-                    handlers = group.get("hooks", [])
-                    if not isinstance(handlers, list):
-                        raise ConnectionError("Hook 分组必须包含 hooks 数组。")
-                    for index, handler in enumerate(handlers):
-                        if not isinstance(handler, Mapping):
-                            continue
-                        config = {**handler, "event": event, "matcher": group.get("matcher", "")}
-                        if sys.platform == "win32" and config.get("command_windows"):
-                            config["command"] = config["command_windows"]
-                        if root is not None:
-                            config = self._expand(config, root)
-                            config["pluginRoot"] = str(root)
-                        entries.append(
-                            _entry(
-                                "hook",
-                                f"{event} {group_index + 1}.{index + 1}",
-                                path,
-                                config,
-                                project,
-                                parent,
-                                fingerprint=fingerprint,
-                            )
-                        )
-        return entries
-
-    @staticmethod
-    def _expand(data, root):
-        text = json.dumps(data, ensure_ascii=False)
-        # JSON encoding preserves Windows backslashes when the manifest is decoded again.
-        for name in ("PLUGIN_ROOT", "CLAUDE_PLUGIN_ROOT", "DROID_PLUGIN_ROOT"):
-            text = text.replace("${" + name + "}", json.dumps(str(root))[1:-1])
-        return json.loads(text)
-
-    def _from_path(self, path, project="", *, fingerprint=True):
-        path = _local(path)
-        if not path.exists():
-            raise ConnectionError("找不到这个本地配置文件或插件目录。")
-        if (
-            path.is_file()
-            and path.name == "plugin.json"
-            and path.parent.name in (".codex-plugin", ".claude-plugin", ".factory-plugin")
-        ):
-            return self._from_path(path.parent.parent, project, fingerprint=fingerprint)
-        if path.is_file() and path.name == "SKILL.md":
-            return [
-                _entry(
-                    "skill",
-                    path.parent.name,
-                    path,
-                    {"path": str(path)},
-                    project,
-                    fingerprint=fingerprint,
-                )
-            ]
-        if path.is_file():
-            return self._config_entries(path, project, fingerprint=fingerprint)
-        manifest = next(
-            (
-                path / folder / "plugin.json"
-                for folder in (".codex-plugin", ".claude-plugin", ".factory-plugin")
-                if (path / folder / "plugin.json").is_file()
-            ),
-            None,
-        )
-        if manifest is None:
-            if (path / "SKILL.md").is_file():
-                return self._from_path(path / "SKILL.md", project, fingerprint=fingerprint)
-            raise ConnectionError("插件目录需要 .codex-plugin/plugin.json；技能目录需要 SKILL.md。")
-        raw = _read(_local(manifest))
-        plugin = _entry(
-            "plugin",
-            raw.get("name") or path.name,
-            path,
-            {"root": str(path), "manifest": str(manifest)},
-            project,
-            fingerprint=fingerprint,
-        )
-        entries = [plugin]
-        roots = raw.get("skills", "./skills")
-        roots = [roots] if isinstance(roots, str) else roots
-        if not isinstance(roots, list):
-            raise ConnectionError("插件 skills 必须是相对目录或目录数组。")
-        for value in roots:
-            folder = _safe_member(path, value)
-            for child in sorted(folder.iterdir()) if folder.is_dir() else []:
-                child = _local(child)
-                if not child.is_dir():
-                    continue
-                file = _local(child / "SKILL.md")
-                if file.is_file():
-                    entries.append(
-                        _entry(
-                            "skill",
-                            file.parent.name,
-                            file,
-                            {"path": str(file), "pluginRoot": str(path)},
-                            project,
-                            plugin["id"],
-                            fingerprint=fingerprint,
-                        )
-                    )
-        for key, default in (("hooks", "./hooks/hooks.json"), ("mcpServers", "./.mcp.json")):
-            specs = raw.get(key, default)
-            specs = specs if isinstance(specs, list) else [specs]
-            for spec in specs:
-                if isinstance(spec, str):
-                    file = _safe_member(path, spec)
-                    if file.is_file():
-                        entries += self._config_entries(
-                            file, project, plugin["id"], path, fingerprint=fingerprint
-                        )
-                elif isinstance(spec, Mapping):
-                    # Inline lifecycle/MCP objects are parsed by the same path-independent parser.
-                    entries += self._inline_entries(
-                        manifest, key, spec, project, plugin["id"], path, fingerprint=fingerprint
-                    )
-        return list({e["id"]: e for e in entries}.values())
-
-    def _inline_entries(self, source, key, data, project, parent, root, *, fingerprint=True):
-        entries = []
-        if key == "mcpServers":
-            for name, config in data.items():
-                if isinstance(config, Mapping):
-                    entries.append(
-                        _entry(
-                            "mcp",
-                            name,
-                            source,
-                            self._expand(config, root),
-                            project,
-                            parent,
-                            fingerprint=fingerprint,
-                        )
-                    )
-        else:
-            hooks = data.get("hooks", data)
-            if not isinstance(hooks, Mapping):
-                raise ConnectionError("插件 hooks 必须是事件配置对象。")
-            for event, groups in hooks.items():
-                if not isinstance(groups, list):
-                    continue
-                for i, group in enumerate(groups):
-                    if not isinstance(group, Mapping) or not isinstance(
-                        group.get("hooks", []), list
-                    ):
-                        raise ConnectionError("插件 Hook 分组必须包含 hooks 数组。")
-                    for j, handler in enumerate(group.get("hooks", [])):
-                        if not isinstance(handler, Mapping):
-                            raise ConnectionError("插件 Hook 处理器必须是对象。")
-                        config = self._expand(
-                            {
-                                **handler,
-                                "event": event,
-                                "matcher": group.get("matcher", ""),
-                                "pluginRoot": str(root),
-                            },
-                            root,
-                        )
-                        entries.append(
-                            _entry(
-                                "hook",
-                                f"{event} {i + 1}.{j + 1}",
-                                source,
-                                config,
-                                project,
-                                parent,
-                                fingerprint=fingerprint,
-                            )
-                        )
-        return entries
-
     def preview(self, path, project=""):
-        entries = self._from_path(path, project)
+        entries = manifest.read_manifest(path, project)
         if not entries:
             raise ConnectionError("没有找到可导入的 Skill、Plugin、Hook 或 MCP 配置。")
         for entry in entries:
             self._validate(entry)
-        key = _digest(entries)
+        key = sources.digest(entries)
         self._preview[key] = entries
         return {
             "preview": key,
@@ -572,7 +261,7 @@ class ConnectionStore:
         if entries is None:
             raise ConnectionError("导入预览已过期，请重新预览。")
         for entry in entries:
-            if _source_hash(Path(entry["source"])) != entry["fingerprint"]:
+            if sources.source_hash(Path(entry["source"])) != entry["fingerprint"]:
                 raise ConnectionError("预览后源文件发生变化，请重新预览和确认。")
         old = {entry["id"]: entry for entry in self._load()}
         for entry in entries:
@@ -584,7 +273,7 @@ class ConnectionStore:
         return {"ok": True, "count": len(entries)}
 
     def scan(self, project=""):
-        from desktop.core.harness import skills
+        from core.extension import skills
 
         stored = {e["id"]: e for e in self._selected_entries(self._load(), project)}
         detected, errors = [], []
@@ -592,7 +281,7 @@ class ConnectionStore:
             project or self.home, self.home, connections=self, include_disabled=True
         ):
             try:
-                entry = _entry(
+                entry = manifest.entry(
                     "skill",
                     skill.name,
                     skill.path,
@@ -609,7 +298,7 @@ class ConnectionStore:
                         "text": "无法读取这个技能来源，请检查本地路径、目录链接和权限。",
                     }
                 )
-        roots = [(codex_home(self.home), "")]
+        roots = [(sources.codex_home(self.home), "")]
         if project:
             roots += [
                 (Path(project) / ".codex", str(project)),
@@ -621,7 +310,7 @@ class ConnectionStore:
         seen_roots = set()
         for root, scope in roots:
             try:
-                root = _local(root)
+                root = sources.local_path(root)
             except ConnectionError as error:
                 errors.append({"source": str(root), "text": str(error)})
                 continue
@@ -632,9 +321,9 @@ class ConnectionStore:
             for name in ("config.toml", "hooks.json", ".mcp.json"):
                 file = root / name
                 try:
-                    file = _local(file)
+                    file = sources.local_path(file)
                     if file.is_file():
-                        detected += self._config_entries(file, scope, fingerprint=False)
+                        detected += manifest.config_entries(file, scope, fingerprint=False)
                 except ConnectionError as error:
                     errors.append({"source": str(file), "text": str(error)})
                 except OSError:
@@ -644,30 +333,33 @@ class ConnectionStore:
         seen_plugins = set()
         for plugins, scope in extension_roots:
             try:
-                plugins = _local(plugins)
+                plugins = sources.local_path(plugins)
                 key = (os.path.normcase(str(plugins)), scope)
                 if key in seen_plugins:
                     continue
                 seen_plugins.add(key)
                 children = sorted(plugins.iterdir()) if plugins.is_dir() else []
                 for child in children:
-                    manifest = child / ".codex-plugin/plugin.json"
+                    manifest_path = child / ".codex-plugin/plugin.json"
                     try:
                         # Cache versions, marketplace checkouts and temporary downloads are not an installation list.
                         if (
                             child.name.startswith(".")
                             or child.name
                             in {"cache", "marketplaces", "node_modules", "__pycache__"}
-                            or _linked(child)
+                            or sources.linked(child)
                         ):
                             continue
-                        if child.is_dir() and manifest.is_file():
-                            detected += self._from_path(child, scope, fingerprint=False)
+                        if child.is_dir() and manifest_path.is_file():
+                            detected += manifest.read_manifest(child, scope, fingerprint=False)
                     except ConnectionError as error:
-                        errors.append({"source": str(manifest), "text": str(error)})
+                        errors.append({"source": str(manifest_path), "text": str(error)})
                     except OSError:
                         errors.append(
-                            {"source": str(manifest), "text": "插件配置不可访问，请检查文件权限。"}
+                            {
+                                "source": str(manifest_path),
+                                "text": "插件配置不可访问，请检查文件权限。",
+                            }
                         )
             except ConnectionError as error:
                 errors.append({"source": str(plugins), "text": str(error)})
@@ -715,7 +407,7 @@ class ConnectionStore:
             try:
                 entry["changed"] = (
                     entry.get("imported", False)
-                    and _source_hash(Path(entry["source"])) != entry["fingerprint"]
+                    and sources.source_hash(Path(entry["source"])) != entry["fingerprint"]
                 )
             except (OSError, ConnectionError):
                 entry["changed"] = True
@@ -738,7 +430,7 @@ class ConnectionStore:
         }
 
     def add_mcp(self, name, config_text, project="", *, confirmed=False):
-        if not isinstance(config_text, str) or len(config_text) > LIMIT:
+        if not isinstance(config_text, str) or len(config_text) > sources.LIMIT:
             raise ConnectionError("MCP 配置内容不合法或过长。")
         try:
             config = (
@@ -780,15 +472,15 @@ class ConnectionStore:
             raise ConnectionError("这个范围已有同名 MCP，请编辑已有项。")
         entry = {"kind": "mcp", "name": name, "config": dict(config)}
         self._validate(entry)
-        source = _local(
-            self.file.parent / "custom-mcp" / (_digest([name, str(project)])[:24] + ".json")
+        source = sources.local_path(
+            self.file.parent / "custom-mcp" / (sources.digest([name, str(project)])[:24] + ".json")
         )
         if source.exists():
             raise ConnectionError("同名 MCP 配置文件已存在，未覆盖。")
         source.parent.mkdir(parents=True, exist_ok=True)
         with source.open("x", encoding="utf-8") as stream:
             json.dump({"mcpServers": {name: config}}, stream, ensure_ascii=False, indent=2)
-        entry = _entry("mcp", name, source, dict(config), str(project))
+        entry = manifest.entry("mcp", name, source, dict(config), str(project))
         entry.update(enabled=True, imported=True, managed=True)
         try:
             self._save([*entries, entry])
@@ -820,15 +512,15 @@ class ConnectionStore:
             raise ConnectionError("启用或更改可执行配置前，需要确认命令。")
         self._validate(entry)
         if entry["kind"] == "skill":
-            file = _local(entry["config"]["path"])
+            file = sources.local_path(entry["config"]["path"])
             entry["config"]["path"] = entry["source"] = str(file)
-            entry["name"] = _skill_name(file, file.parent.name)
+            entry["name"] = manifest.skill_name(file, file.parent.name)
         if entry["kind"] == "plugin" and config is not None:
             raise ConnectionError("请用导入预览更新插件，以便一次确认它包含的全部命令。")
         if (
             entry["kind"] != "skill"
             and (enabled is True or config is not None)
-            and _source_hash(Path(entry["source"])) != entry["fingerprint"]
+            and sources.source_hash(Path(entry["source"])) != entry["fingerprint"]
         ):
             raise ConnectionError("连接来源已经变化，请重新预览导入并确认。")
         if enabled is not None:
@@ -837,7 +529,7 @@ class ConnectionStore:
             entry["enabled"] = enabled
         if config is not None or enabled is True:
             entry["imported"] = True
-            entry["fingerprint"] = _source_hash(Path(entry["source"]))
+            entry["fingerprint"] = sources.source_hash(Path(entry["source"]))
         if entry["kind"] == "skill":
             stored.pop(entry_id, None)
         stored[entry_id] = entry
@@ -860,7 +552,7 @@ class ConnectionStore:
                 return False
             source = entry["source"]
             if source not in hashes:
-                hashes[source] = _source_hash(Path(source))
+                hashes[source] = sources.source_hash(Path(source))
             if hashes[source] != entry["fingerprint"]:
                 return False
             parent = by_id.get(entry.get("parent"))
@@ -895,7 +587,7 @@ class ConnectionStore:
         )
 
     def skill_allowed(self, path, project, *, name="", source=""):
-        from desktop.core.harness.skills import slug
+        from core.extension.skills import slug
 
         key = os.path.normcase(str(path))
         matches = [
@@ -1051,7 +743,7 @@ class ConnectionStore:
             names = [str(native_tool or payload.get("source") or ""), *aliases]
             if matcher not in ("", "*") and not any(re.search(matcher, name) for name in names):
                 continue
-            from desktop.core.child_env import environment
+            from core.child_env import environment
 
             env = environment(
                 minimal=True, explicit={"PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}

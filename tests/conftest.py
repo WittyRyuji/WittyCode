@@ -24,7 +24,7 @@ from _pytest import faulthandler as faulthandler_plugin
 def _no_skills_of_the_real_user(tmp_path_factory, monkeypatch):
     """The user's own skills and commands (``~/.factory/skills`` …) are not part of any test: what the instructions or a message
     carry must not depend on the machine the tests run on. A test of skills says whose folders it means (``skills.USER_HOME``)."""
-    from desktop.core.harness import skills
+    from core.extension import skills
 
     monkeypatch.setattr(skills, "USER_HOME", tmp_path_factory.mktemp("no-home"))
 

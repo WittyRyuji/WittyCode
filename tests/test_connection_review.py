@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.connections import ConnectionError
+from core.extension.local_sources import ConnectionError
 from core.session.state import SessionState
 from tests.fakes import until
 from tests.test_connections import rig, trust

@@ -24,9 +24,10 @@ import threading
 from contextlib import suppress
 import zipfile
 
-from desktop.core.connections import ConnectionError, ConnectionStore, _local, _source_hash
+from core.extension.local_sources import ConnectionError, local_path, source_hash
+from desktop.core.connections import ConnectionStore
 from core.extension.skill_sources import Source
-from desktop.core.harness.skills import _skill_of, split_front_matter
+from core.extension.skills import _skill_of, split_front_matter
 from desktop.core.plugin_http import PluginError, PluginHttp, checked_json
 
 SOURCES = {
@@ -50,7 +51,7 @@ class SkillMarketplace:
     def _target(self, source, name):
         if source not in SOURCES or not isinstance(name, str) or not NAME.fullmatch(name):
             raise PluginError("技能来源或名称不合法。")
-        return _local(self.root / source / name)
+        return local_path(self.root / source / name)
 
     async def catalog(self, source, *, refresh=False):
         if source not in SOURCES:
@@ -186,7 +187,7 @@ class SkillMarketplace:
             raise PluginError("这个技能目录已经存在，未覆盖。")
         folder = SOURCES[source][1]
         token = secrets.token_hex(16)
-        staging = _local(self.root.parent / "skill-downloads" / token)
+        staging = local_path(self.root.parent / "skill-downloads" / token)
         staging.mkdir(parents=True, exist_ok=False)
         try:
             with zipfile.ZipFile(io.BytesIO(body)) as archive:
@@ -253,7 +254,7 @@ class SkillMarketplace:
             raise PluginError("已有技能不可读取或不安全，未启用。") from error
 
     def _describe(self, source, name, item, token, folder, target, *, count=None, existing=False):
-        fingerprint = _source_hash(folder)
+        fingerprint = source_hash(folder)
         skill_file = folder / "SKILL.md"
         if not skill_file.is_file():
             raise PluginError("技能目录中没有 SKILL.md。")
@@ -280,7 +281,7 @@ class SkillMarketplace:
             for _, dirs, names in os.walk(folder, followlinks=False):
                 dirs[:] = [d for d in dirs if d not in ("node_modules", ".git", "__pycache__")]
                 count += len(names)
-        if _source_hash(folder) != fingerprint:
+        if source_hash(folder) != fingerprint:
             raise PluginError("预览时技能内容发生变化，请重试。")
         self._register(
             token,
@@ -314,7 +315,7 @@ class SkillMarketplace:
     def _discard(record):
         if record.get("existing"):
             return  # A preview of installed files never owns them.
-        path = _local(record["path"])
+        path = local_path(record["path"])
         if path.exists():
             shutil.rmtree(path)
 
@@ -339,14 +340,14 @@ class SkillMarketplace:
         if record is None:
             raise PluginError("安装预览已过期，请重新预览并确认。")
         try:
-            staging, target = _local(record["path"]), _local(record["target"])
+            staging, target = local_path(record["path"]), local_path(record["target"])
             existing = record.get("existing", False)
             if (
                 existing
                 and (staging != target or not target.is_dir())
                 or not existing
                 and target.exists()
-                or _source_hash(staging) != record["hash"]
+                or source_hash(staging) != record["hash"]
             ):
                 raise PluginError("安装目标已存在或预览内容发生变化，未覆盖。")
             if not existing:

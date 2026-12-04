@@ -41,7 +41,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from desktop.core.harness import skills
+from core.extension import skills
 from core.session.state import SessionState
 from desktop.setting.profile import SETTINGS_ENV
 

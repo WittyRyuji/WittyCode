@@ -262,13 +262,13 @@ def skill_sources(
     out: list[Source] = []
     for folder in _repository_folders(project, home):
         out += [Source("project", folder / part / "skills") for part in SKILL_FOLDERS]
-    from desktop.core.connections import ConnectionError, _local, codex_home
+    from core.extension.local_sources import ConnectionError, local_path, codex_home
 
     for part in SKILL_FOLDERS:
         folder = home / part / "skills"
         if part == ".codex":
             try:
-                folder = _local(codex_home(home) / "skills")
+                folder = local_path(codex_home(home) / "skills")
             except ConnectionError:
                 continue
         out.append(Source("personal", folder))

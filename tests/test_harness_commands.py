@@ -22,7 +22,7 @@ from core.provider.openai.errors import ChatGPTError
 from core.prompt.items import user_message
 from desktop.core.harness import compact, goal as goals
 from desktop.core.harness.command_call import ALLOW, ASK, DENY, Call
-from desktop.core.harness.mcp import McpResult, McpTool
+from core.extension.mcp import McpResult, McpTool
 from desktop.core.harness.prompt import PLAN_RULES, build_instructions
 from core.session.record import SavedSession, SavedTurn
 from desktop.core.harness.store import SessionStore

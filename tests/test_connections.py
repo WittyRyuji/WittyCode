@@ -15,8 +15,9 @@ import sys
 
 import pytest
 
-from desktop.core.connections import ConnectionError, ConnectionStore
-from desktop.core.harness import skills
+from core.extension.local_sources import ConnectionError
+from desktop.core.connections import ConnectionStore
+from core.extension import skills
 from core.session.state import SessionState
 from tests.app_support import ready_core
 from tests.fake_responses import say, call, usage

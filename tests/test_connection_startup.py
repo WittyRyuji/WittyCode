@@ -17,7 +17,7 @@ import sys
 
 import pytest
 
-from desktop.core.harness.mcp import _windows_command
+from core.extension.mcp import _windows_command
 from tests.test_connections import rig, mcp_script, trust, write_json
 
 
@@ -90,7 +90,7 @@ def test_drive_relative_programs_do_not_use_an_ambient_drive_directory(tmp_path)
 def test_the_servers_path_override_is_case_insensitive_on_windows(rig):
     if sys.platform != "win32":
         pytest.skip("Windows environment names")
-    from desktop.core.harness.mcp import McpClient
+    from core.extension.mcp import McpClient
 
     _, _, project = rig
     peer, record = mcp_script(project), project / "reported-path.txt"
@@ -156,7 +156,7 @@ def test_a_real_offline_npx_stdio_server_can_be_imported_and_tested(rig, monkeyp
 def test_a_timed_out_launcher_does_not_leave_its_own_server_child_running(
     tmp_path, monkeypatch, slow_killer
 ):
-    from desktop.core.harness.mcp import McpClient, McpError
+    from core.extension.mcp import McpClient, McpError
     from tests.test_harness_shell import pid_alive, wait_gone
 
     peer, record = tmp_path / "launcher.py", tmp_path / "child.pid"

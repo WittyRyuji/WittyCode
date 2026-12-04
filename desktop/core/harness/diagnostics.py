@@ -10,12 +10,11 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import time
 from collections.abc import Mapping
 from typing import Any
 
+from core.fingerprint import fingerprint
 from desktop.core.provider.inference import Finished
 from desktop.core.harness.history import message_text
 
@@ -38,12 +37,6 @@ _REASONS = frozenset(
         "cache_miss",
     }
 )
-
-
-def fingerprint(value: Any) -> str:
-    return hashlib.sha256(
-        json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
 
 
 def _reasons(value: Any) -> list[str]:

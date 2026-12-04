@@ -18,7 +18,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from desktop.core.harness import skills
+from core.extension import skills
 from core.tool.registry import ToolContext, ToolRegistry, ToolResult, ToolSpec
 
 NAME = "skill"

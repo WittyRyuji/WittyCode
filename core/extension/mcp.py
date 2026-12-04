@@ -30,7 +30,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from desktop.core.winproc import CREATE_NO_WINDOW
+from core.winproc import CREATE_NO_WINDOW
 
 log = logging.getLogger("desktop.harness.mcp")
 
@@ -178,7 +178,7 @@ class McpClient:
         if sys.platform == "win32":
             kwargs["creationflags"] = CREATE_NO_WINDOW
         try:
-            from desktop.core.child_env import environment
+            from core.child_env import environment
 
             env = environment(minimal=True, explicit=self.env)
             command = (

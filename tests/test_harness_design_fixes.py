@@ -29,7 +29,7 @@ from core.prompt.items import user_message
 from desktop.core.harness import compact
 from desktop.core.harness.command_call import Call
 from desktop.core.harness.runtime import AgentLoop, Observer
-from desktop.core.harness.mcp import McpTool
+from core.extension.mcp import McpTool
 from desktop.core.harness.permissions import decide, remember_key
 from core.session.record import SavedSession, SavedTurn
 from desktop.core.harness.store import recover
@@ -206,7 +206,8 @@ def test_mcp_tool_names_cannot_collide(left, right):
 
 def test_stop_hook_failure_does_not_fail_completed_turn(tmp_path):
     async def go():
-        from desktop.core.connections import ConnectionError, ConnectionStore
+        from core.extension.local_sources import ConnectionError
+        from desktop.core.connections import ConnectionStore
 
         class Hooks(ConnectionStore):
             async def hooks(self, event, *args):
@@ -265,7 +266,7 @@ def test_controller_continues_partial_network_answer_with_a_new_request(tmp_path
 
 
 def test_subprocess_environments_strip_secrets_and_honour_mcp_opt_in(monkeypatch):
-    from desktop.core.child_env import environment
+    from core.child_env import environment
 
     monkeypatch.setenv("DEMO_API_KEY", "fake-value")
     monkeypatch.setenv("DEMO_ORDINARY", "configured-value")

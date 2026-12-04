@@ -39,7 +39,7 @@ from desktop.core.fusion.main_journal import READ_JOURNAL
 from desktop.core.harness import asking, plan_approval, recall_tool
 from core.session import output_store as outputs
 from desktop.core.harness.command_call import ALLOW, ASK, DENY, Call, Outcome, Verdict
-from desktop.core.harness.mcp import McpClient, McpTool
+from core.extension.mcp import McpClient, McpTool
 from desktop.core.harness.permissions import (
     _rememberable_command,
     action_view,
@@ -524,7 +524,7 @@ class HarnessTools:
         if self.tool_started is not None:
             self.tool_started(call, kind)
         if self.connections is not None:
-            from desktop.core.connections import ConnectionError
+            from core.extension.local_sources import ConnectionError
 
             try:
                 await self.connections.hooks(
@@ -541,7 +541,7 @@ class HarnessTools:
         if self.tool_recorded is not None:
             await self.tool_recorded(call, outcome, kind)
         if self.connections is not None:
-            from desktop.core.connections import ConnectionError
+            from core.extension.local_sources import ConnectionError
 
             try:
                 await self.connections.hooks(

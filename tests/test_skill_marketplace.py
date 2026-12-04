@@ -18,7 +18,7 @@ import pytest
 
 from core.provider.openai.http import HttpResponse
 from desktop.core.connections import ConnectionStore
-from desktop.core.harness import skills
+from core.extension import skills
 from desktop.core.plugin_http import PluginError
 from desktop.core.skill_marketplace import SkillMarketplace, SOURCES
 
@@ -344,14 +344,14 @@ def test_shutdown_while_unpacking_cannot_register_a_late_preview(tmp_path, monke
     async def scenario():
         market, store, _, _ = setup_market(tmp_path)
         entered, release = threading.Event(), threading.Event()
-        original = skill_marketplace._source_hash
+        original = skill_marketplace.source_hash
 
         def paused(path):
             entered.set()
             assert release.wait(3)
             return original(path)
 
-        monkeypatch.setattr(skill_marketplace, "_source_hash", paused)
+        monkeypatch.setattr(skill_marketplace, "source_hash", paused)
         work = asyncio.create_task(market.preview("openai", "demo-skill"))
         try:
             assert await asyncio.to_thread(entered.wait, 2), (

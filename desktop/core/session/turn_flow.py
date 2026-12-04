@@ -34,12 +34,13 @@ from core.provider.openai.models import split_speed_model
 from desktop.core.provider.openai.responses import build_request, declare_tools
 from desktop.core.provider.inference import Event, Started, Usage
 from core.provider.process_errors import EngineRpcError
-from desktop.core.connections import ConnectionError as ExtensionError
+from core.extension.local_sources import ConnectionError as ExtensionError
 from core.prompt.context_envelope import wrap as wrap_context
 from desktop.core.customization import global_instructions
 from desktop.core.fusion import recovery as fusion_recovery
 from core.fusion.backends import GUARDED
-from desktop.core.harness import compact, rating, skills
+from core.extension import skills
+from desktop.core.harness import compact, rating
 from desktop.core.harness.command_call import INTERRUPTED, Outcome
 from desktop.core.harness.runtime import AgentLoop, BoundTurn, RunHandle, Steer, TurnEnd, start_turn
 from desktop.core.harness.prompt import (
@@ -314,24 +315,6 @@ class SessionTurns:
         self._changed()
         return True
 
-    async def _connection_prompt(self, connections, text: str) -> str:
-        if connections is None:
-            return ""
-        if not self._connection_started:
-            self._connection_context = await connections.hooks(
-                "SessionStart",
-                self.project,
-                {
-                    "session_id": self.session_id,
-                    "source": "resume" if self.saved.items else "startup",
-                },
-            )
-            self._connection_started = True
-        extra = await connections.hooks(
-            "UserPromptSubmit", self.project, {"session_id": self.session_id, "prompt": text}
-        )
-        return wrap_context(self._connection_context, extra)
-
     def speed_choice(self) -> tuple[str, str] | str | None:
         if self._fusion is not None:
             main = self._fusion.registry.policy.main
@@ -406,8 +389,12 @@ class SessionTurns:
             )
             self._context.readable = skills.read_roots(found)
             if not packed_connections:
-                sent += await self._connection_prompt(
-                    tools.connections, turn.user_block.text if turn.user_block else sent
+                sent += await self._hook_context.prompt(
+                    tools.connections,
+                    self.project,
+                    self.session_id,
+                    turn.user_block.text if turn.user_block else sent,
+                    resumed=bool(self.saved.items),
                 )
             item = user_item(sent, attachments)
             notes: list[str] = []
@@ -980,7 +967,7 @@ class SessionTurns:
                 self.recalled |= self._recall_ids
             self._recall_turn, self._recall_ids = None, frozenset()
         if turn.status is TurnStatus.DONE:
-            self._connection_context = ""
+            self._hook_context.consumed()
         self._turn = None
         self._turn_model = self._turn_reasoning = self._turn_mode = ""
         self._proposed_plan = ""

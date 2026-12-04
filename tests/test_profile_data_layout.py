@@ -99,10 +99,10 @@ def test_assembly_injects_the_selected_paths_without_a_core_dependency(tmp_path,
     assert app.expert_panel.source is app.chatgpt.professors
     assert app.chatgpt.professors.root == selected.professors
     assert app.chatgpt.expert_overrides == selected.professors
-    assert app.connections.extensions == selected.extensions
+    assert app.extensions.connections.extensions == selected.extensions
     from desktop.core.session.page_store import DesktopSessionStore
 
     assert isinstance(app.chatgpt.sessions, DesktopSessionStore)
     assert app.chatgpt.archive_meter is app.storage.meter
     assert app.storage.meter.root == app.chatgpt.root.parent / "session"
-    assert app.chatgpt.hooks is app.devin.hooks is app.factory.hooks is app.hooks
+    assert app.chatgpt.hooks is app.devin.hooks is app.factory.hooks is app.extensions.hooks

@@ -72,7 +72,8 @@ def test_a_new_own_loop_session_is_given_the_memory_server_and_the_note_after_it
             "id"
         ]
         controller = core.sessions[cid].controller
-        (server,) = engine.memory_servers(controller)
+        await controller.servers.startup
+        (server,) = controller.servers.clients
         assert server.name == "wittycode-memory" and server.command == sys.executable
         assert args_of(server.args) == {
             "--store": str(memory.root),
@@ -141,12 +142,14 @@ def test_the_memory_can_be_switched_off_for_everything_or_for_one_engine(tmp_pat
         await core.call("settings.set", {"key": "memoryEngines", "value": ["devin"]})
         await core.call("session.new", {"projectId": str((tmp_path / "proj").resolve())})
         first = core.order[0].controller
-        assert engine.memory_servers(first) == [] and first.preface == "", "off for the own loop"
+        await first.servers.startup
+        assert first.servers.clients == [] and first.preface == "", "off for the own loop"
         await core.call("settings.set", {"key": "memoryEngines", "value": ["chatgpt"]})
         await core.call("settings.set", {"key": "memoryEnabled", "value": False})
         await core.call("session.new", {"projectId": str((tmp_path / "proj").resolve())})
         second = core.order[1].controller
-        assert engine.memory_servers(second) == [] and second.preface == "", "off for everyone"
+        await second.servers.startup
+        assert second.servers.clients == [] and second.preface == "", "off for everyone"
         await core.shutdown()
 
     run(scenario())
@@ -217,7 +220,7 @@ def test_the_application_hands_the_memory_to_both_engines(tmp_path):
         and devin.engine.memory is memory
         and chatgpt.memory is memory
     )
-    assert devin.engine.hooks is core.hooks and chatgpt.hooks is core.hooks, (
+    assert devin.engine.hooks is core.extensions.hooks and chatgpt.hooks is core.extensions.hooks, (
         "one set of hooks for both"
     )
     (tmp_path / "bare").mkdir()

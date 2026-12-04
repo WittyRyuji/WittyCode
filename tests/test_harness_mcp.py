@@ -14,11 +14,42 @@ from __future__ import annotations
 import asyncio
 import sys
 import textwrap
+import threading
 
 import pytest
 
-from desktop.core.harness.mcp import McpClient, McpError
-from core.memory.launch import MemoryLaunch
+from core.extension.mcp import McpClient, McpError
+from core.extension.mcp_host import McpHost
+from core.memory.launch import McpCommand, MemoryLaunch
+
+
+def test_retired_host_never_launches_a_late_discovery(tmp_path, monkeypatch):
+    entered, release = threading.Event(), threading.Event()
+    started = []
+
+    class Source:
+        def mcp_commands(self, project):
+            entered.set()
+            assert release.wait(5)
+            return [McpCommand("demo", "demo", (), {})]
+
+    async def start(client):
+        started.append(client.name)
+
+    async def run():
+        host = McpHost(tmp_path, lambda text: None, lambda: None)
+        host.begin(None, Source(), "run", {})
+        try:
+            assert await asyncio.to_thread(entered.wait, 5)
+            host.retire()
+        finally:
+            release.set()
+            await host.startup
+            await host.close()
+        assert not host.clients and not started
+
+    monkeypatch.setattr(McpClient, "start", start)
+    asyncio.run(run())
 
 
 def memory_client(tmp_path, run: str = "run1") -> McpClient:

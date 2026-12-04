@@ -19,7 +19,8 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.harness import prompt, skills
+from core.extension import skills
+from desktop.core.harness import prompt
 from evals import __main__ as cli
 from evals import taskset
 from evals.taskset import TaskError

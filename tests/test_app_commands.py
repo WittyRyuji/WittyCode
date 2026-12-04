@@ -17,7 +17,8 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.harness import compact, goal as goals, skills
+from core.extension import skills
+from desktop.core.harness import compact, goal as goals
 from core.session.turn import TurnStatus
 from tests.app_support import ready_core, without_numbered_reply
 from tests.fake_responses import say
@@ -601,7 +602,7 @@ def test_the_skills_list_is_for_the_conversations_project_else_the_one_asked_for
                 str(tmp_path / "last"),
                 str(Path.home()),
             ]
-            assert all(connections is core.connections for _, connections in seen)
+            assert all(connections is core.extensions.connections for _, connections in seen)
             await core.shutdown()
 
     run(scenario())

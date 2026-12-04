@@ -446,17 +446,35 @@ class ChatGPTEngine:
     def open_controllers(self) -> list[HarnessSession]:
         return [c for c in self.controllers if c.is_open]
 
-    def memory_servers(self, controller: HarnessSession) -> list[Any]:
-        command = (
-            self.memory.server_for("chatgpt", controller.project, controller.run)
-            if self.memory is not None
-            else None
-        )
-        commands = [command] if command is not None else []
-        connections = getattr(self, "connections", None)
-        if connections is not None:
-            commands += connections.mcp_commands(controller.project)
-        return commands
+    def protected_tool_paths(self) -> tuple[Path, ...]:
+        """All private roots for this engine binding, also when supplied stores live outside its profile."""
+        providers = getattr(self.api, "providers", None)
+        protected = [self.root, self.profile_root]
+        protected += [
+            self.root.parent / name
+            for name in (
+                "models.json",
+                "providers.json",
+                "connections.json",
+                "settings.json",
+                "memory",
+                "conversations",
+                "cache",
+                "fusion-drive",
+            )
+        ]
+        for name in ("models_file", "sidecar"):
+            path = getattr(providers, name, None)
+            if isinstance(path, Path):
+                protected.append(path)
+        for owner, name in (
+            (getattr(self, "connections", None), "file"),
+            (self.memory, "root"),
+        ):
+            path = getattr(owner, name, None)
+            if isinstance(path, Path):
+                protected.append(path)
+        return tuple(protected)
 
     async def open_new(
         self,
@@ -506,9 +524,8 @@ class ChatGPTEngine:
             or DEFAULT_LEVEL,
             mode=PLAN if str(getattr(mode, "value", mode) or "") == PLAN else "auto",
             handoff=handoff,
+            transcript=Transcript() if transcript is None else transcript,
         )
-        if transcript is not None:
-            controller.transcript = transcript
         self.controllers.append(controller)
         try:
             await controller.open_new()

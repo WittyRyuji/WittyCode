@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from desktop.core import customization
-from desktop.core.harness import skills
+from core.extension import skills
 from tests.app_support import MODEL, OTHER_MODEL
 from tests.electron_support import open_rig, run
 from tests.fake_responses import say
@@ -91,13 +91,13 @@ def test_merged_settings_geometry_languages_and_rules_are_really_editable(
             await rig.wait_for(".dialog")
             await rig.click_text(".dialog .btn", "取消")
             assert await rig.text(".snav.on") == "自定义"
-            original = rig.core._m_customization_save
+            original = rig.core.extensions.commands["customization.save"]
 
             async def paused_save(params):
                 await gate.wait()
                 return await original(params)
 
-            monkeypatch.setattr(rig.core, "_m_customization_save", paused_save)
+            monkeypatch.setitem(rig.core.extensions.commands, "customization.save", paused_save)
             await rig.click_text(".customization-page .btn", "保存规则")
             await rig.wait_text(".settings-foot", "正在保存")
             await rig.click_text(".snav", "关于")
@@ -240,8 +240,8 @@ def test_native_connector_oauth_and_custom_mcp_work_in_the_real_window(tmp_path,
                 return await super().request(method, url, **kwargs)
 
         try:
-            rig.core.connectors.http = HeldDevice()
-            rig.core.platform.open_url = lambda url: opened.append(url)
+            rig.core.extensions.connectors.http = HeldDevice()
+            monkeypatch.setattr(rig.core.extensions, "open_url", opened.append)
             await rig.press(",", modifiers=2)
             await rig.click_text(".snav", "插件")
             await rig.wait_for(".connector-card", 2)
@@ -257,7 +257,7 @@ def test_native_connector_oauth_and_custom_mcp_work_in_the_real_window(tmp_path,
             assert opened == ["https://github.com/login/device"]
             release.set()
             await rig.wait_text('[data-connector="github"] .connection-state', "已连接 · 已启用")
-            assert [c.name for c in rig.core.connections.mcp_commands(rig.project)] == [
+            assert [c.name for c in rig.core.extensions.connections.mcp_commands(rig.project)] == [
                 "wittycode-github"
             ]
             await rig.click_text(".connection-tabs button", "MCP")
@@ -300,15 +300,15 @@ def test_skill_store_installs_both_sources_with_consent_and_selects_the_latest_s
                 return await super().request(method, url, **kwargs)
 
         try:
-            rig.core.skill_marketplace.http = PausedDownload("openai")
+            rig.core.extensions.marketplace.http = PausedDownload("openai")
             cancelled = []
-            original_cancel = rig.core.skill_marketplace.cancel
+            original_cancel = rig.core.extensions.marketplace.cancel
 
             def record_cancel(token):
                 cancelled.append(token)
                 return original_cancel(token)
 
-            monkeypatch.setattr(rig.core.skill_marketplace, "cancel", record_cancel)
+            monkeypatch.setattr(rig.core.extensions.marketplace, "cancel", record_cancel)
             await rig.press(",", modifiers=2)
             await rig.click_text(".snav", "插件")
             await rig.click_text(".connection-tabs button", "技能商店")
@@ -339,17 +339,17 @@ def test_skill_store_installs_both_sources_with_consent_and_selects_the_latest_s
             await wait_for(download.is_set)
             await rig.click_text(".snav", "关于")
             release.set()
-            downloads = rig.core.skill_marketplace.root.parent / "skill-downloads"
+            downloads = rig.core.extensions.marketplace.root.parent / "skill-downloads"
             await wait_for(
                 lambda: cancelled
-                and not rig.core.skill_marketplace.previews
+                and not rig.core.extensions.marketplace.previews
                 and not list(downloads.iterdir())
             )
             await rig.click_text(".snav", "插件")
             await rig.click_text(".connection-tabs button", "技能商店")
             for source in ("openai", "anthropic"):
                 if source == "anthropic":
-                    rig.core.skill_marketplace.http = OfficialFake(source)
+                    rig.core.extensions.marketplace.http = OfficialFake(source)
                     await rig.click_text(".skill-store .segc button", "Anthropic")
                 await rig.wait_for(".skill-card", 1)
                 await rig.click_text(".skill-card .btn", "安装")
@@ -364,7 +364,9 @@ def test_skill_store_installs_both_sources_with_consent_and_selects_the_latest_s
                 assert "/demo-skill" in await rig.text(".skill-store [role=status]")
                 selected = [
                     s
-                    for s in skills.discover(rig.project, connections=rig.core.connections)
+                    for s in skills.discover(
+                        rig.project, connections=rig.core.extensions.connections
+                    )
                     if s.name == "demo-skill"
                 ]
                 assert len(selected) == 1 and source in str(selected[0].path)
@@ -378,7 +380,9 @@ def test_skill_store_installs_both_sources_with_consent_and_selects_the_latest_s
             assert "openai" in str(
                 next(
                     s
-                    for s in skills.discover(rig.project, connections=rig.core.connections)
+                    for s in skills.discover(
+                        rig.project, connections=rig.core.extensions.connections
+                    )
                     if s.name == "demo-skill"
                 ).path
             )
@@ -430,7 +434,7 @@ def test_skill_store_category_icons_and_long_names_fit_real_cards(
                     "warning": "",
                 }
 
-            monkeypatch.setattr(rig.core.skill_marketplace, "catalog", catalog)
+            monkeypatch.setattr(rig.core.extensions.marketplace, "catalog", catalog)
             await rig.core.call("settings.set", {"key": "theme", "value": theme})
             await rig.press(",", modifiers=2)
             await rig.click_text(".snav", "插件")

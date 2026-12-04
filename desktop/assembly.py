@@ -20,10 +20,12 @@ from desktop.app_core import AppCore
 from desktop.ui.platform import Platform
 from desktop.core.cache import Cache
 from desktop.core import customization, language
+from desktop.setting.extension_panel import ExtensionPanel
 from desktop.core.connections import ConnectionStore
 from desktop.core.connector_auth import ConnectorStore
 from desktop.core.conversation_history import ConversationHistory
-from desktop.core.harness import official_skill, skills
+from core.extension import skills
+from desktop.core.harness import official_skill
 from core.extension.hooks import Hooks
 from desktop.managed_test_hook import MANAGED_TEST_HOOK
 from core.importer.workflow import ImportWorkflow
@@ -169,10 +171,11 @@ def assemble_desktop(
     if chatgpt is not None:
         chatgpt.factory, chatgpt.devin = factory, devin
         chatgpt.archive_meter = storage.meter
+    workspace = Workspace(settings)
     core = AppCore(
         settings,
         platform,
-        workspace=Workspace(settings),
+        workspace=workspace,
         plan=getattr(chatgpt, "subscription", None),
         grok=getattr(getattr(chatgpt, "api", None), "grok", None),
         experts=getattr(chatgpt, "professors", None)
@@ -182,10 +185,15 @@ def assemble_desktop(
         devin=devin,
         chatgpt=chatgpt,
         providers=providers,
-        hooks=hooks,
-        connections=connections,
-        connectors=ConnectorStore(root),
-        skill_marketplace=SkillMarketplace(connections),
+        extensions=ExtensionPanel(
+            workspace,
+            root,
+            platform.open_url,
+            connections,
+            ConnectorStore(root),
+            SkillMarketplace(connections),
+            hooks,
+        ),
         history=ConversationHistory(history_dir),
         cache=cache,
         native_pages=cache if cache.enabled else Cache(history_dir / "pages"),
@@ -257,5 +265,5 @@ def make_core(
         settings_path=path,
         emit=emit,
     )
-    core.hooks.on_prompt(MANAGED_TEST_HOOK)
+    core.extensions.hooks.on_prompt(MANAGED_TEST_HOOK)
     return core

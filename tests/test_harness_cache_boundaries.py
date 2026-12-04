@@ -17,7 +17,7 @@ import json
 from desktop.core.provider.openai.responses import build_request
 from core.prompt.items import user_message
 from desktop.core.harness import compact
-from desktop.core.harness.mcp import McpClient
+from core.extension.mcp import McpClient
 from desktop.core.harness.prompt import context_update
 from core.memory.launch import MemoryLaunch
 from tests.chatgpt_support import finish_turn, make_engine
@@ -35,7 +35,7 @@ def test_memory_starting_late_does_not_change_tools_or_instructions(tmp_path, mo
             await original(client, *args, **kwargs)
 
         monkeypatch.setattr(McpClient, "start", delayed)
-        monkeypatch.setattr("desktop.core.session.conversation.MCP_WAIT_SECONDS", 0.01)
+        monkeypatch.setattr("core.extension.mcp_host.MCP_WAIT_SECONDS", 0.01)
         project = tmp_path / "project"
         project.mkdir()
         with FakeResponses() as fake:
@@ -48,7 +48,7 @@ def test_memory_starting_late_does_not_change_tools_or_instructions(tmp_path, mo
                 await finish_turn(ctl)
                 assert sum(t["name"].startswith("mcp__") for t in fake.requests[0]["tools"]) == 5
                 gate.set()
-                await ctl._mcp_task
+                await ctl.servers.startup
                 ctl.send_prompt("two")
                 await finish_turn(ctl)
                 assert fake.requests[0]["tools"] == fake.requests[1]["tools"]
@@ -75,7 +75,7 @@ def test_dead_memory_restarts_once_without_disappearing_from_the_prompt(tmp_path
             try:
                 ctl.send_prompt("one")
                 await finish_turn(ctl)
-                client = ctl._clients[0]
+                client = ctl.servers.clients[0]
                 client._process.kill()
                 await client._process.wait()
                 ctl.send_prompt("two")

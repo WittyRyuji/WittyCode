@@ -18,7 +18,8 @@ from core.provider.openai.errors import ChatGPTError
 from desktop.core.provider.inference import Finished, Usage
 from desktop.core.customization import global_instructions
 from desktop.core.fusion.candidate import Staging, mark_candidates, unflag
-from desktop.core.harness import compact, skills
+from core.extension import skills
+from desktop.core.harness import compact
 from desktop.core.harness.history import prune_tool_images
 from desktop.core.harness.command_call import Call, Outcome, Verdict
 from desktop.core.harness.runtime import Observer, Steer

@@ -37,7 +37,7 @@ FILE = DIR / NAME / "SKILL.md"
 
 def body() -> str:
     """The bundled skill's instructions, without its front matter; empty when the file is unreadable."""
-    from desktop.core.harness import skills
+    from core.extension import skills
 
     text = skills._read(FILE)
     return (
@@ -62,7 +62,7 @@ def prompt_hook(
         if event.internal or not enabled():
             return None
         if "/" + NAME in event.text:
-            from desktop.core.harness import skills
+            from core.extension import skills
 
             available = skills.discover(event.project, connections=connections)
             if any(skill.name == NAME for skill in skills.named_in(event.text, available)):

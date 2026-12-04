@@ -12,9 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core import connections
-from desktop.core.connections import ConnectionError
-from desktop.core.harness import skills
+from core.extension import local_sources, manifest, skills
+from core.extension.local_sources import ConnectionError
 from tests.test_connections import rig, write_json
 
 
@@ -27,6 +26,15 @@ def plugin(root, name="demo-plugin"):
         encoding="utf-8",
     )
     return root
+
+
+def test_read_manifest_returns_only_disabled_candidates_without_a_registry(tmp_path):
+    root = plugin(tmp_path / "plugin")
+    entries = manifest.read_manifest(root)
+    assert [entry["kind"] for entry in entries] == ["plugin", "skill"]
+    assert entries[1]["parent"] == entries[0]["id"]
+    assert all(not entry["enabled"] and not entry["imported"] for entry in entries)
+    assert set(tmp_path.iterdir()) == {root}
 
 
 def test_cached_versions_and_marketplace_sources_are_not_installed_connections(rig):
@@ -110,9 +118,9 @@ def test_one_unreadable_skill_does_not_prevent_the_settings_page_from_opening(ri
             f"---\nname: {file.parent.name}\ndescription: A local demo\n---\nInspect a diff.",
             encoding="utf-8",
         )
-    original = connections._linked
+    original = local_sources.linked
     monkeypatch.setattr(
-        connections, "_linked", lambda path: True if path == bad else original(path)
+        local_sources, "linked", lambda path: True if path == bad else original(path)
     )
     scan = store.scan()
     assert [e["name"] for e in scan["items"] if e["kind"] == "skill"] == ["good"]
@@ -148,14 +156,14 @@ def test_an_unreadable_plugin_sibling_does_not_hide_the_next_local_plugin(rig, m
     store, home, project = rig
     bad = plugin(home / ".codex/plugins/a-unreadable", "unreadable")
     plugin(home / ".codex/plugins/b-usable", "usable")
-    original = connections._linked
+    original = local_sources.linked
 
     def inaccessible(path):
         if path == bad:
             raise PermissionError("local fixture is unreadable")
         return original(path)
 
-    monkeypatch.setattr(connections, "_linked", inaccessible)
+    monkeypatch.setattr(local_sources, "linked", inaccessible)
     scan = store.scan()
     assert [entry["name"] for entry in scan["items"] if entry["kind"] == "plugin"] == ["usable"]
     assert len(scan["errors"]) == 1

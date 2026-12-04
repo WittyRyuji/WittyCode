@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from desktop.core.connections import ConnectionStore
-from desktop.core.harness import skills
+from core.extension import skills
 from tests.test_connections import rig, trust
 
 

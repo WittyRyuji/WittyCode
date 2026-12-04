@@ -21,7 +21,7 @@ from typing import Any
 
 import pytest
 
-from desktop.core.harness import skills
+from core.extension import skills
 from desktop.setting.profile import AppSettings
 from evals import __main__ as cli
 from evals import metrics, report, runner, taskset

@@ -15,8 +15,8 @@ import sys
 
 import pytest
 
-from desktop.core import connections
-from desktop.core.connections import ConnectionError
+from core.extension import local_sources
+from core.extension.local_sources import ConnectionError
 from tests.test_connections import rig, mcp_script, trust, write_json
 
 
@@ -56,9 +56,9 @@ def test_testing_a_global_row_does_not_silently_test_its_project_override(rig):
 def test_local_import_checks_each_component_before_resolving_a_link(rig, monkeypatch):
     store, _, project = rig
     link = project / "alias"
-    original = connections._linked
+    original = local_sources.linked
     monkeypatch.setattr(
-        connections, "_linked", lambda path: True if Path(path) == link else original(path)
+        local_sources, "linked", lambda path: True if Path(path) == link else original(path)
     )
     calls = []
     resolve = Path.resolve
@@ -75,10 +75,10 @@ def test_local_import_checks_each_component_before_resolving_a_link(rig, monkeyp
 
 def test_discovery_does_not_enter_a_linked_codex_root(rig, monkeypatch):
     store, home, project = rig
-    original = connections._linked
+    original = local_sources.linked
     monkeypatch.setattr(
-        connections,
-        "_linked",
+        local_sources,
+        "linked",
         lambda path: True if Path(path) == home / ".codex" else original(path),
     )
     result = store.scan(str(project))

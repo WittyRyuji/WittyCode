@@ -22,7 +22,8 @@ from core.provider.openai.errors import ChatGPTError
 from desktop.core.provider.openai.responses import ItemDone, Started
 from core.prompt.items import user_message
 from desktop.core.harness.command_call import Call
-from desktop.core.harness.mcp import McpClient, McpTool
+from desktop.core.connections import ConnectionStore
+from core.extension.mcp import McpClient, McpTool
 from desktop.core.harness.toolset import mcp_name
 from core.memory.launch import McpCommand
 from tests.chatgpt_support import finish_turn, make_engine
@@ -45,13 +46,14 @@ def test_late_mcp_starts_in_parallel_and_contract_is_fixed_until_reopen(tmp_path
             client.instructions = "Demo server notes"
 
         monkeypatch.setattr(McpClient, "start", start)
-        monkeypatch.setattr("desktop.core.session.conversation.MCP_WAIT_SECONDS", 0.03)
+        monkeypatch.setattr("core.extension.mcp_host.MCP_WAIT_SECONDS", 0.03)
         project = tmp_path / "project"
         project.mkdir()
         with FakeResponses() as fake:
             fake.script(say("first"), say("second"), say("reopened"))
             engine = make_engine(tmp_path, fake)
-            engine.memory_servers = lambda ctl: [
+            engine.connections = ConnectionStore(tmp_path / "connections.json", home=tmp_path)
+            engine.connections.mcp_commands = lambda ctl: [
                 McpCommand(n, "demo", (), {}) for n in ("a", "b", "c")
             ]
             ctl = await engine.open_new(project, model="gpt-6.1-sol")
@@ -62,7 +64,7 @@ def test_late_mcp_starts_in_parallel_and_contract_is_fixed_until_reopen(tmp_path
                     "all three handshakes must start before any finishes"
                 )
                 gate.set()
-                await ctl._mcp_task
+                await ctl.servers.startup
                 ctl.send_prompt("two")
                 await finish_turn(ctl)
                 assert fake.requests[0]["tools"] == fake.requests[1]["tools"]

@@ -18,7 +18,8 @@ from typing import Any
 
 import pytest
 
-from desktop.core.harness import official_skill, skills
+from core.extension import skills
+from desktop.core.harness import official_skill
 from core.extension.hooks import Hooks, PromptEvent
 from desktop.setting.profile import AppSettings, load_settings, save_settings, settings_from_dict
 from tests.app_support import ready_core
@@ -145,12 +146,12 @@ def test_the_app_registers_the_hook_and_the_switch_works_live(tmp_path, monkeypa
         core, plan, events, platform, engine = await ready_core(tmp_path)
         try:
             prompt = event("a normal user message", Path(core.settings.projects[0]))
-            assert 'official="wittycode"' in core.hooks.prompt(prompt).text
+            assert 'official="wittycode"' in core.extensions.hooks.prompt(prompt).text
             view = await core.call("settings.set", {"key": "numberedReply", "value": False})
             assert view["numberedReply"] is False and core.settings.numbered_reply is False
-            assert official_skill.NAME not in core.hooks.prompt(prompt).text
+            assert official_skill.NAME not in core.extensions.hooks.prompt(prompt).text
             view = await core.call("settings.set", {"key": "numberedReply", "value": True})
-            assert official_skill.NAME in core.hooks.prompt(prompt).text
+            assert official_skill.NAME in core.extensions.hooks.prompt(prompt).text
             with pytest.raises(Exception):
                 await core.call("settings.set", {"key": "numberedReply", "value": "yes"})
         finally:

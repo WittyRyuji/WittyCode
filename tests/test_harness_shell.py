@@ -23,7 +23,7 @@ from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.harness import shell as shell_module
 from desktop.core.harness.shell import MAX_OUTPUT_CHARS, cap_output, mentioned_protected, run_shell
 from core.tool.registry import ToolContext, ToolResult
-from desktop.core.winproc import CREATE_NO_WINDOW
+from core.winproc import CREATE_NO_WINDOW
 
 windows_only = pytest.mark.skipif(sys.platform != "win32", reason="runs Windows PowerShell")
 

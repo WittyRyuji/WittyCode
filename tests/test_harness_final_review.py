@@ -25,7 +25,8 @@ from core.provider.openai.errors import ChatGPTError
 from core.provider.openai.http import HttpClient, _StreamHTTPSHandler
 from core.prompt.items import user_message
 from desktop.core.harness.diagnostics import fingerprint
-from desktop.core.harness.mcp import McpClient, McpError
+from desktop.core.connections import ConnectionStore
+from core.extension.mcp import McpClient, McpError
 from desktop.core.harness.toolset import mcp_name
 from desktop.core.llm.chat import chat_messages
 from core.provider.api.entries import ProviderError
@@ -120,7 +121,7 @@ def test_broken_provider_metadata_does_not_fail_an_existing_plan_conversation(tm
 
 def test_broken_mcp_launch_definition_does_not_block_the_model(tmp_path):
     async def go():
-        from desktop.core.connections import ConnectionError
+        from core.extension.local_sources import ConnectionError
 
         def broken(ctl):
             raise ConnectionError("missing demo environment variable")
@@ -128,7 +129,8 @@ def test_broken_mcp_launch_definition_does_not_block_the_model(tmp_path):
         with FakeResponses() as fake:
             fake.script(say("ok"))
             engine = make_engine(tmp_path, fake)
-            engine.memory_servers = broken
+            engine.connections = ConnectionStore(tmp_path / "connections.json", home=tmp_path)
+            engine.connections.mcp_commands = broken
             ctl = await engine.open_new(tmp_path / "project", model="gpt-6.1-sol")
             try:
                 ctl.send_prompt("go")
@@ -155,11 +157,11 @@ def test_corrupt_cached_mcp_contract_does_not_poison_the_conversation(
             fake.script(say("ok"))
             engine = make_engine(tmp_path, fake)
             command = McpCommand("demo", "demo", (), {})
-            engine.memory_servers = lambda ctl: [command]
+            engine.connections = ConnectionStore(tmp_path / "connections.json", home=tmp_path)
+            engine.connections.mcp_commands = lambda ctl: [command]
             ctl = await engine.open_new(tmp_path / "project", model="gpt-6.1-sol")
-            ctl.saved.prompt["mcp"] = {
-                fingerprint([command.name, command.command, command.args, command.env]): cached
-            }
+            key = fingerprint([command.name, command.command, command.args, command.env])
+            ctl.saved.prompt["mcp"][key] = cached
             try:
                 ctl.send_prompt("go")
                 await finish_turn(ctl)
@@ -232,7 +234,7 @@ def test_chat_replay_does_not_reemit_unparseable_tool_arguments(arguments):
 
 def test_goal_does_not_declare_success_when_stop_hook_rejects_it(tmp_path):
     async def go():
-        from desktop.core.connections import ConnectionError, ConnectionStore
+        from core.extension.local_sources import ConnectionError
         from tests.app_support import ready_core
         from tests.test_app_usage_models import new
         from tests.fakes import until

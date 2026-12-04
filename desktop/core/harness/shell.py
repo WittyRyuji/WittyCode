@@ -64,7 +64,7 @@ from core.tool.registry import (
     ToolSpec,
     passthrough_input,
 )
-from desktop.core.winproc import CREATE_NO_WINDOW
+from core.winproc import CREATE_NO_WINDOW
 
 log = logging.getLogger("desktop.harness.shell")
 IS_WINDOWS = sys.platform == "win32"
@@ -105,7 +105,7 @@ def _powershell() -> str:
 
 
 def _launch(command: str, blocked: tuple[str, ...] = ()) -> tuple[list[str], dict[str, str]]:
-    from desktop.core.child_env import environment
+    from core.child_env import environment
 
     env = environment(blocked=blocked)
     env.update(GIT_PAGER="cat", PAGER="cat", TERM="dumb", NO_COLOR="1", PYTHONIOENCODING="utf-8")

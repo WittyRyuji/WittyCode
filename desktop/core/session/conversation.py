@@ -26,14 +26,14 @@ from core.prompt.attachment import IMAGE, PDF, Attachment
 from desktop.core.session import history as saved_history
 from core.session.archive_binding import ARCHIVE_ORIGIN, ArchiveBinding
 from core.provider.openai.errors import ChatGPTError, friendly_failure
-from desktop.core.connections import ConnectionError as ExtensionError
+from core.extension.session_hooks import SessionHooks
 from desktop.core.context import ContextState
 from desktop.core.fusion import recovery as fusion_recovery
 from core.prompt.handoff import Handoff
 from desktop.core.harness import asking, recall_tool
 from desktop.core.harness.command_call import Call
 from desktop.core.harness.runtime import RunHandle, Steer, TurnEnd
-from desktop.core.harness.mcp import McpClient, McpError, McpTool, parse_tools
+from core.extension.mcp_host import McpHost
 from desktop.core.harness.diagnostics import RequestTrace
 from desktop.core.harness.store import (
     FIRST_PROMPT,
@@ -66,7 +66,6 @@ if TYPE_CHECKING:
 log = logging.getLogger("desktop.chatgpt")
 
 DEFAULT_LEVEL = "code"
-MCP_WAIT_SECONDS = 20.0
 MODES = ("auto", PLAN)
 
 
@@ -113,8 +112,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
     """Output since opening from model requests on the turn's path, excluding concurrent title requests."""
     _usage_models: dict[str, Tokens] = field(default_factory=dict)
     _trace: RequestTrace = field(default_factory=RequestTrace)
-    _connection_started: bool = False
-    _connection_context: str = ""
+    _hook_context: SessionHooks = field(default_factory=SessionHooks)
     _turn: Turn | None = None
     _turn_task: RunHandle[None] | asyncio.Task[Any] | None = None
     _turn_done: asyncio.Event | None = None
@@ -137,9 +135,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
     _recall_ids: frozenset[str] = frozenset()
     _steers: list[Steer] = field(default_factory=list)
     _unadopted: list[tuple[str, tuple[Attachment, ...]]] = field(default_factory=list)
-    _clients: list[McpClient] = field(default_factory=list)
-    _mcp_restarted: set[str] = field(default_factory=set)
-    _mcp_task: asyncio.Task[None] | None = None
+    servers: McpHost = field(init=False)
     _tools: HarnessTools | None = None
     _context: ToolContext | None = None
     _pending: dict[str, asyncio.Future[Any]] = field(default_factory=dict)
@@ -186,6 +182,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
     def __post_init__(self) -> None:
         self.saved = SavedSession(id=self.session_id, project=str(self.project))
         self._outputs = self.manager.sessions.outputs(self.session_id)
+        self.servers = McpHost(self.project, self.transcript.add_notice, self._changed)
 
     # ------------------------------------------------------------------ plumbing
 
@@ -437,95 +434,17 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
         self._ready()
 
     def _ready(self) -> None:
-        self._mcp_task = self._spawn(self._start_servers())
+        self.servers.begin(
+            self.manager.memory,
+            getattr(self.manager, "connections", None),
+            self.run,
+            self.saved.prompt.setdefault("mcp", {}),
+        )
         self.state = SessionState.READY
         self.refresh_context()
         self._notify("state")
         self._changed()
         self._schedule_fusion_recovery()
-
-    async def _start_servers(self) -> None:
-        """Start independent servers concurrently; cached contracts are available before handshakes finish."""
-        from core.memory.server import INSTRUCTIONS, SERVER_NAME, TOOLS
-        from desktop.core.harness.diagnostics import fingerprint
-
-        try:
-            commands = await asyncio.to_thread(self.manager.memory_servers, self)
-        except ExtensionError:
-            # One broken Connections definition must not make the model conversation unusable.
-            memory = self.manager.memory
-            built_in = (
-                memory.server_for("chatgpt", self.project, self.run) if memory is not None else None
-            )
-            commands = [built_in] if built_in is not None else []
-            self.transcript.add_notice(
-                "第三方 MCP 配置未就绪，已暂时跳过；模型会话仍可继续。请检查 Connections 的定义和环境变量。"
-            )
-        if self._close_requested:
-            return
-        contracts = self.saved.prompt.setdefault("mcp", {})
-        launches = []
-        for command in commands:
-            client = McpClient(
-                command.name, command.command, command.args, command.env, cwd=str(self.project)
-            )
-            client.trusted_annotations = getattr(command, "trusted_annotations", False)
-            key = fingerprint([command.name, command.command, command.args, command.env])
-            cached = contracts.get(key, {})
-            if client.trusted_annotations and command.name == SERVER_NAME:
-                client.instructions = INSTRUCTIONS
-                client.tools = [
-                    McpTool(
-                        SERVER_NAME,
-                        tool["name"],
-                        tool["description"],
-                        tool["inputSchema"],
-                        tool["annotations"],
-                    )
-                    for tool in TOOLS
-                ]
-            elif cached:
-                try:
-                    if not isinstance(cached, dict) or not isinstance(
-                        cached.get("instructions", ""), str
-                    ):
-                        raise McpError("invalid cached contract")
-                    client.tools = parse_tools(
-                        client.name, cached.get("tools", []), schema_key="schema"
-                    )
-                    client.instructions = cached.get("instructions", "")
-                except McpError:
-                    self.transcript.add_notice(
-                        "已忽略损坏的 MCP 声明缓存，正在重新读取；会话仍可继续。"
-                    )
-            self._clients.append(client)
-            launches.append((client, key))
-
-        async def start(client: McpClient, key: str) -> None:
-            try:
-                await client.start()
-                contracts[key] = {
-                    "instructions": client.instructions,
-                    "tools": [
-                        {
-                            "name": t.name,
-                            "description": t.description,
-                            "schema": t.input_schema,
-                            "annotations": t.annotations,
-                        }
-                        for t in client.tools
-                    ],
-                }
-            except McpError:
-                log.warning("a tool server could not be started for a conversation")
-                self.transcript.add_notice(
-                    "工具服务器未能启动，相关调用会返回不可用；不会静默移除已知工具。"
-                )
-                self._changed()
-            if self._close_requested:
-                await client.close()
-
-        await asyncio.gather(*(start(client, key) for client, key in launches))
 
     def _work_order_api(self) -> Any:
         """The V1.2 work-order protocol of a Fusion Main, bound to the current user turn.
@@ -593,55 +512,12 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
         return queue.get_nowait()
 
     async def _ensure_tools(self) -> HarnessTools:
-        if self._mcp_task is not None and not self._mcp_task.done():
-            with contextlib.suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(asyncio.shield(self._mcp_task), MCP_WAIT_SECONDS)
-        if self._mcp_task is None or self._mcp_task.done():
-            for client in self._clients:
-                if (
-                    client.name == "wittycode-memory"
-                    and not client.running
-                    and client.name not in self._mcp_restarted
-                ):
-                    self._mcp_restarted.add(client.name)
-                    self.transcript.add_notice(
-                        "共享记忆连接已断开，正在尝试重启一次；工具声明保持不变。"
-                    )
-                    try:
-                        await client.start()
-                    except McpError:
-                        self.transcript.add_notice("共享记忆重启失败，本会话的记忆工具暂不可用。")
-                    self._changed()
+        await self.servers.prepare()
         providers = getattr(getattr(self.manager, "api", None), "providers", None)
-        protected = [self.manager.root, self.manager.profile_root]
-        protected += [
-            self.manager.root.parent / name
-            for name in (
-                "models.json",
-                "providers.json",
-                "connections.json",
-                "settings.json",
-                "memory",
-                "conversations",
-                "cache",
-                "fusion-drive",
-            )
-        ]
-        for name in ("models_file", "sidecar"):
-            path = getattr(providers, name, None)
-            if isinstance(path, Path):
-                protected.append(path)
-        for owner, name in (
-            (getattr(self.manager, "connections", None), "file"),
-            (self.manager.memory, "root"),
-        ):
-            path = getattr(owner, name, None)
-            if isinstance(path, Path):
-                protected.append(path)
         self._context = self._context or ToolContext(
             self.project,
             threading.Event(),
-            protected=tuple(protected),
+            protected=self.manager.protected_tool_paths(),
             outputs=self._outputs,
             connections=getattr(self.manager, "connections", None),
         )
@@ -657,7 +533,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
             try:
                 self._context.secret_env = await asyncio.to_thread(names)
             except (ProviderError, OSError):
-                from desktop.core.child_env import environment
+                from core.child_env import environment
 
                 # Broken unrelated provider metadata must not poison Plan sessions or leak an unknown variable name.
                 self._context.secret_env = tuple(
@@ -667,11 +543,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
                     "模型配置无法读取；本轮命令仅继承基础环境。会话仍可继续，请检查 API Provider 配置。"
                 )
         if self._tools is None:
-            if (
-                self._mcp_task is not None
-                and not self._mcp_task.done()
-                and (not self._clients or any(not c.tools for c in self._clients))
-            ):
+            if self.servers.missing_contracts:
                 self.transcript.add_notice(
                     "部分 MCP 工具仍在启动；本次工具清单已固定。待服务器就绪后，重新打开会话可使用新工具。"
                 )
@@ -679,7 +551,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
                 self.manager.registry,
                 self._context,
                 self.autonomy,
-                self._clients,
+                self.servers.clients,
                 asker=self._ask_questions,
             )
             self._tools.shell_progress = self._shell_progress
@@ -753,6 +625,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
     async def close(self) -> None:
         if self._close_task is None:
             self._close_requested = True
+            self.servers.retire()
             if self._recovery_timer is not None:
                 self._recovery_timer.cancel()
                 self._recovery_timer = None
@@ -781,20 +654,11 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
             await runtime.close()
         if self._acp is not None:
             await self._acp.close()
-        if self._mcp_task is not None and not self._mcp_task.done():
-            self._mcp_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await self._mcp_task
-        for client in self._clients:
-            with contextlib.suppress(Exception):
-                await client.close()
-        self._clients.clear()
-        connections = getattr(self.manager, "connections", None)
-        if connections is not None and self._connection_started:
-            with contextlib.suppress(Exception):
-                await connections.hooks(
-                    "SessionEnd", self.project, {"session_id": self.session_id, "reason": "other"}
-                )
+        await self.servers.close()
+        with contextlib.suppress(Exception):
+            await self._hook_context.end(
+                getattr(self.manager, "connections", None), self.project, self.session_id
+            )
         try:
             await self._save_durable()
         finally:

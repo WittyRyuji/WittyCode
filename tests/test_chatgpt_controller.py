@@ -982,7 +982,7 @@ def test_closing_saves_and_stops_the_memory_server(tmp_path):
             engine, controller = await opened(tmp_path, fake, memory=memory)
             controller.send_prompt("hello")
             await finish_turn(controller)
-            (client,) = controller._clients
+            (client,) = controller.servers.clients
             assert client.running
             await controller.close()
             assert controller.state is SessionState.CLOSED and not client.running
