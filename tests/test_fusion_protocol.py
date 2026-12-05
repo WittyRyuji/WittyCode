@@ -29,7 +29,6 @@ from desktop.core.fusion.tool_contract import (
     route_refusal,
     settle_ratings,
 )
-from desktop.core.fusion.runtime import ReportRun
 from core.prompt.estimate import estimate_text
 from core.tool.registry import ToolError, validate_arguments
 
@@ -488,20 +487,6 @@ def test_settle_ratings_keeps_explicit_zero_and_counts_defaulted_records_once():
     )
     assert settle_ratings(ratings, ()) == ({}, 0)
     assert parse_report({"status": "done", "summary": "Checked."}, ("clock",))[1] == ()
-
-
-@pytest.mark.parametrize("records", [(), ("clock",), ("clock", "map")])
-def test_report_run_accepts_a_report_without_ratings(records):
-    run = ReportRun(used=set(records))
-    for text in (run.guidance(), run.follow_up()):
-        assert '{"status":' not in text and "rating" not in text.lower()
-        assert all(record not in text for record in records)
-    outcome = run.submit(
-        {"status": "done", "summary": "Checked.", "evidence": ["parser contract exercised"]}
-    )
-    assert not outcome.is_error and "accepted" in outcome.output
-    report, accepted, unrated = run.settle("Checked.")
-    assert accepted and report is not None and report.ratings == () and unrated == len(set(records))
 
 
 @pytest.mark.parametrize(

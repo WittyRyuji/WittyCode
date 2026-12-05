@@ -17,9 +17,7 @@ import json
 import os
 import re
 import sqlite3
-import time
 import uuid
-from collections import deque
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field, replace
 from functools import cached_property
@@ -30,7 +28,7 @@ from weakref import WeakValueDictionary
 from core.provider.openai.errors import ChatGPTError
 from core.provider.openai.models import split_speed_model
 from core.fusion import allocation, dispatch
-from desktop.core.fusion import gates, map as project_map, observer, review_policy
+from desktop.core.fusion import gates, map as project_map, review_policy
 from core.fusion import model_selection, verification_case
 from desktop.core.fusion import task_assemble
 from core.fusion import identity, metrics, step_budget
@@ -50,24 +48,20 @@ from desktop.core.fusion.drive.fingerprint import (
 from desktop.core.fusion.drive.retention import Retention
 from desktop.core.fusion.drive.store import Drive, DriveError, Record
 from desktop.core.fusion.tool_contract import (
-    REPORT_TOKENS,
-    Brief,
     Report,
     Route,
     checks_after,
     parse_ratings,
-    parse_report,
     required_checks,
     risk_signals,
-    settle_ratings,
 )
 from core.fusion.reasoning import configured_effort
 from core.fusion.backends import PREFIXES, native_model
 from core.fusion.expert import Expert
 from core.fusion.policy import FusionError, Policy
 from core.fusion.registry import FusionRegistry
-from desktop.core.harness import asking, todo
-from core.harness.command_call import Call, Outcome, clip_tokens
+from desktop.core.harness import asking
+from core.harness.command_call import Call, Outcome
 from desktop.core.plugin_http import PluginError
 from core.session.state import SessionState
 from core.session.turn import TextBlockView
@@ -77,7 +71,6 @@ from core.session.tokens import Tokens
 if TYPE_CHECKING:
     from desktop.core.session.conversation import HarnessSession
 
-_BUDGET_EXCEEDED = "The expert exceeded its {unit} budget. The estimate or the split was wrong; review the work before retrying."
 _RISK_PER_SIGNAL = 40
 """Each acceptance-time risk signal adds this to a delivery's risk index."""
 
@@ -124,117 +117,6 @@ _CHECK_KINDS = (
 """Each acceptance check kind is one named run on a fixed seat: the Runner checks the whole
 delivery at L3, the QualitySampler samples independently at L2, and the same identity
 re-seated at L1 is the optional top review — a separate check, never the L2 sample again."""
-
-
-@dataclass(slots=True)
-class ReportRun:
-    """One delegation, across its original turn and optional report-only follow-up."""
-
-    used: set[str] = field(default_factory=set)
-    accepted: Report | None = None
-    partial: Report | None = None
-    problems: tuple[str, ...] = ()
-    last_ratings: Any = ()
-    followed_up: bool = False
-    attempted: bool = False
-    """submit_report was called at least once in this delegation, whatever it returned."""
-    draft: dict[str, Any] = field(default_factory=dict)
-    """The pieces already supplied across calls; parse_report merges and keeps only individually valid values."""
-    open_steps: tuple[str, ...] | None = None
-    """Unfinished steps of the delegation's latest successful todo_write; None: no checklist was kept."""
-
-    def guidance(self) -> str:
-        return (
-            "Use submit_report with status, summary and actual evidence; send only missing fields."
-        )
-
-    def track(self, call: Call, outcome: Outcome) -> None:
-        """The delegation's latest successful checklist is the unfinished-work signal for an early 'done'."""
-        if call.name != todo.NAME or outcome.is_error or outcome.cancelled:
-            return
-        try:
-            todos = todo.read_todos(call.args.get("todos"))
-        except ValueError:
-            return
-        self.open_steps = tuple(item["content"] for item in todos if item["status"] != "completed")
-
-    def submit(self, args: Mapping[str, Any]) -> Outcome:
-        if self.accepted is not None:
-            return Outcome("The report is already accepted. End the turn now.", True)
-        self.attempted = True
-        report, self.problems = parse_report(args, sorted(self.used), draft=self.draft)
-        self.last_ratings = args.get("ratings")
-        if report is not None and report.status == "done" and self.open_steps:
-            self.problems = (
-                *self.problems,
-                "The checklist still has unfinished steps: "
-                + "; ".join(self.open_steps)
-                + ". Finish them first, or submit a status of concerns, needs_context or blocked.",
-            )
-        if self.problems or report is None:
-            if report is not None:
-                self.partial = report
-            return Outcome(
-                "Report not yet complete; send only the missing pieces:\n- "
-                + "\n- ".join(self.problems)
-                + "\n"
-                + self.guidance()
-            )
-        self.accepted = report
-        return Outcome("The report was accepted. End the turn now.")
-
-    def follow_up(self) -> str:
-        if self.open_steps:
-            return (
-                "Continue the unfinished checklist work first: "
-                + "; ".join(self.open_steps)
-                + ". When it is done, submit the report with submit_report; do not redo finished steps.\n"
-                + self.guidance()
-            )
-        missing = (
-            "\n- " + "\n- ".join(self.problems)
-            if self.problems
-            else "\n- No structured report was submitted. Provide status, summary and evidence."
-        )
-        return (
-            "Submit the report now with submit_report. Do not redo the task. Correct these issues:"
-            + missing
-            + "\n"
-            + self.guidance()
-        )
-
-    def settle(self, final_text: str) -> tuple[Report, bool, int]:
-        """The settled report, whether it was formally accepted, and how many due ratings stayed neutral."""
-        report = self.accepted or self.partial
-        raw = (
-            report.ratings
-            if report is not None
-            else tuple((self.draft.get("ratings") or {}).values()) or self.last_ratings
-        )
-        scores, unrated = settle_ratings(raw, sorted(self.used))
-        ratings = tuple(
-            {"record": record, "score": score, "reason": reason}
-            for record, (score, reason) in scores.items()
-        )
-        if report is None:
-            if not self.attempted:
-                # No submit_report was ever made: the final text is the plain result, and due records
-                # count through the unrated mechanism instead of being shown as self-chosen zeros.
-                return (
-                    Report("concerns", clip_tokens(final_text, REPORT_TOKENS), (), (), ()),
-                    False,
-                    len(self.used),
-                )
-            return (
-                Report("concerns", clip_tokens(final_text, REPORT_TOKENS), (), (), ratings),
-                False,
-                unrated,
-            )
-        # A refused report's filled fields are reused as a draft; it never counts as a submitted report,
-        # and an unconfirmed "done" is shown as concerns, never as finished work.
-        if self.accepted is None and report.status == "done":
-            report = replace(report, status="concerns")
-        return replace(report, ratings=ratings), self.accepted is not None, unrated
 
 
 @dataclass(frozen=True, slots=True)
@@ -349,9 +231,6 @@ class RouteTurn:
     writing_route: Route | None = None
     writing_from_plan: bool = False
     workspace: asyncio.Task[WorkspaceStart | None] | None = None
-    plan_tokens_start: int | None = None
-    """Known session token spend when this turn's plan budget was first measured — the baseline
-    keeping ``known_tokens`` deltas inside this turn instead of the whole session."""
     changes: set[str] = field(default_factory=set)
     delegations: list[DelegationResult] = field(default_factory=list)
     observer_reported: bool = False
@@ -371,43 +250,6 @@ class RouteTurn:
             self.last_main_edit,
             max((work.finished for work in self.delegations if work.paths), default=0.0),
         )
-
-
-@dataclass(slots=True)
-class CheckAttempt:
-    """Recovery state owned by one live delegate call. Never reconstructed from session history."""
-
-    expert: Expert | None = None
-    reason: str = ""
-    steps: int = 0
-    seconds: int = 0
-    number: int = 1
-
-    def budget_label(self) -> str:
-        return f"{self.steps} {'step' if self.steps == 1 else 'steps'}, {self.seconds} {'second' if self.seconds == 1 else 'seconds'}"
-
-
-_MAX_CHECK_ATTEMPTS = 3
-
-
-@dataclass(slots=True)
-class ObservedRun:
-    watch: observer.Watch
-    report: observer.Report | None = None
-    events: deque[observer.Event] = field(default_factory=lambda: deque(maxlen=400))
-    count: int = 0
-    judged: bool = False
-
-    def observe(self, event: observer.Event) -> None:
-        self.count += 1
-        self.events.append(event)
-        if self.report is not None:
-            return
-        report = self.watch.observe(event)
-        # The delegation already enforces time and model-step limits on its own clock.
-        while report is not None and report.kind in ("timeout", "over_budget"):
-            report = self.watch.tick(event.at)
-        self.report = report
 
 
 _MAP_LOCKS: WeakValueDictionary[Path, asyncio.Lock] = WeakValueDictionary()
@@ -455,8 +297,6 @@ class FusionRuntime:
                 "seconds_cap": self._seconds_cap,
             },
         )
-        self.report_runs: dict[str, ReportRun] = {}
-        self.observer_runs: dict[str, ObservedRun] = {}
         self.route_turn: RouteTurn | None = None
         self.metrics = TurnMetrics()
         self.main_used: set[str] = set()
@@ -1430,79 +1270,6 @@ class FusionRuntime:
             kind, key, summary, body=body, paths=paths, fingerprint=stamp, open=kind == "brief"
         )
 
-    async def _observe_tool(
-        self, run: ObservedRun, task: str, call: Call, outcome: Outcome, kind: str
-    ) -> None:
-        changed = kind == "edit" and not (outcome.is_error or outcome.cancelled)
-        raw_paths = (
-            ([diff.path for diff in outcome.diffs] or [call.args.get("file_path")])
-            if changed
-            else []
-        )
-        written = []
-        for raw in raw_paths:
-            if isinstance(raw, str) and raw:
-                try:
-                    project = self.registry.project
-                    path = (project / raw).resolve()
-                    written.append(path.relative_to(project).as_posix())
-                except (OSError, ValueError, RuntimeError):
-                    written.append("../<outside project>")
-        args = json.dumps(call.args, sort_keys=True, ensure_ascii=False, default=str)
-        error = (
-            re.sub(r"\d+", "#", " ".join(outcome.output.partition("\n")[0].split()))[:120]
-            if outcome.is_error
-            else ""
-        )
-        run.observe(
-            observer.Event(
-                call.name,
-                hashlib.sha256(f"{call.name}\0{args}".encode(errors="replace")).hexdigest(),
-                hashlib.sha256(outcome.output.encode(errors="replace")).hexdigest(),
-                kind,
-                tuple(dict.fromkeys(written)),
-                time.monotonic(),
-                error,
-                changed,
-            )
-        )
-        if (
-            not self.parent.manager.settings.fusion_observer_judgement
-            or run.report is not None
-            or run.judged
-            or not error
-        ):
-            return
-        light = self.registry.policy.light
-        model = native_model(light)
-        events = tuple(run.events)
-        if not observer.precondition(events):
-            return
-        from desktop.core.provider.openai import side
-
-        profile = await self._current_profile("Observer")
-
-        async def ask(prompt: str) -> str | None:
-            with contextlib.suppress(FusionError):
-                self.check_budget()
-                return await side.ask(
-                    self.parent.manager,
-                    f"{profile.instructions}\n\n{prompt}",
-                    model_id=model,
-                    instructions=observer.JUDGEMENT_CONTRACT,
-                    timeout=10,
-                    fusion_host=self.parent,
-                    reasoning=self.reasoning_for(light, "light"),
-                    on_usage=lambda usage, used: self.parent._add_usage(
-                        usage, measures_context=False, counts_speed=False, model=used
-                    ),
-                    **({"speed_model": light} if split_speed_model(light) else {}),
-                )
-            return None
-
-        run.judged = True
-        run.report = await observer.judgement_async(task, events, ask)
-
     def known_tokens(self) -> int:
         used = (
             self.main_tokens
@@ -1904,147 +1671,10 @@ class FusionRuntime:
             else ""
         )
 
-    def _step_band(
-        self, *, paths: int, acceptance: str, text: str, risk: int = 0
-    ) -> step_budget.Band:
-        settings = self.parent.manager.settings
-        return step_budget.resolve_band(
-            step_budget.Side(settings.fusion_steps_min_adaptive, settings.fusion_steps_min),
-            step_budget.Side(settings.fusion_steps_max_adaptive, settings.fusion_steps_max),
-            step_budget.task_size(paths=paths, acceptance=acceptance, text=text),
-            settings.max_steps,
-            risk=risk,
-        )
-
-    def _plan_budget(self) -> Mapping[str, Any] | None:
-        """The validated work plan's ``budget`` for the current turn, when a V3 plan declared one."""
-        if not self.gate("v3"):
-            return None
-        declare = getattr(self.parent, "_declare_state", None)
-        receipt = declare() if declare is not None else None
-        workplan = receipt.get("workplan") if isinstance(receipt, Mapping) else None
-        budget = workplan.get("budget") if isinstance(workplan, Mapping) else None
-        return budget if isinstance(budget, Mapping) else None
-
     @property
     def _seconds_cap(self) -> int:
         policy = self.registry.policy
         return step_budget.MAX_SECONDS if policy.max_seconds_adaptive else policy.max_seconds
-
-    def _planned(self, band: step_budget.Band) -> step_budget.PlannedBudget | None:
-        """The plan's budget resolved against this delegation's band and the session run-time cap."""
-        return step_budget.planned_budget(self._plan_budget(), band, self._seconds_cap)
-
-    def _plan_tokens(self) -> int | None:
-        """The plan's session-wide token estimate for this turn; ``None`` for adaptive or no plan."""
-        budget = self._plan_budget()
-        tokens = budget.get("tokens") if isinstance(budget, Mapping) else None
-        return tokens if type(tokens) is int else None
-
-    def _plan_spent(self) -> int | None:
-        """Known token spend charged since this turn's plan budget was first measured.
-
-        ``None`` when usage is unknown (unmetered or an unreliable expert counter): an estimate
-        cannot honestly be checked against a number that is not there, so the gate must say the
-        budget needs review rather than read an unknown as zero."""
-        if self.registry.unmetered:
-            return None
-        turn = self.route_turn
-        if turn is None:
-            return 0
-        if turn.plan_tokens_start is None:
-            try:
-                turn.plan_tokens_start = self.known_tokens()
-            except FusionError:
-                return None
-        try:
-            return max(self.known_tokens() - turn.plan_tokens_start, 0)
-        except FusionError:
-            return None
-
-    def _plan_budget_gate(self, task: str) -> str:
-        """The plan's token estimate as a refusal message; empty while the estimate holds.
-
-        The plan's ``tokens`` is a review threshold, not a backend limit: delegation is refused
-        once the turn's known spend plus this delegation's own input estimate would exceed it,
-        so the main agent has to re-plan rather than overspend silently. Unknown usage can never
-        clear the estimate, so it needs an explicit review, never a pass."""
-        tokens = self._plan_tokens()
-        if tokens is None:
-            return ""
-        from core.harness import compact
-
-        estimate = compact.estimate_text(task)
-        spent = self._plan_spent()
-        if spent is None:
-            return "The plan's token budget needs review: this turn's expert usage is unknown, so its estimate cannot be checked."
-        if spent + estimate > tokens:
-            return (
-                f"The plan's token estimate (~{tokens}) is reached or would be exceeded: about {spent} tokens are already "
-                f"charged to this turn's delegations and this delegation alone estimates {estimate} input tokens; "
-                "review the spend before delegating further."
-            )
-        return ""
-
-    def _bounded_brief(self, brief: Brief, retry: CheckAttempt | None = None) -> Brief:
-        """Resolve the budget once for the prompt, observer, step limit and wall clock."""
-        risk = 0
-        if self.gate("v3"):
-            profile = self.identities.get(brief.identity)
-            record = (
-                self.registry.allocation_for(brief.workstream, profile.role)
-                if profile is not None
-                else None
-            )
-            if record is not None:
-                # The frozen item's score and the session preference set the rework allowance.
-                risk = _risk_index(record["score"], self.registry.policy.preference)
-        band = self._step_band(
-            paths=len(set(brief.paths)),
-            acceptance=brief.acceptance,
-            text=brief.goal + brief.acceptance,
-            risk=risk,
-        )
-        requested = brief.budget.get("steps")
-        steps = step_budget.effective_steps(requested, band)
-        note = step_budget.note(band, requested)
-        use_default_caps = not brief.budget or bool(brief.ignored_budget)
-        # Failure is new sizing information for an adaptive side, never permission to exceed a manual cap.
-        requested_seconds = brief.budget.get("seconds")
-        if retry is not None:
-            grow_steps = retry.reason != "timeout"
-            requested_steps = retry.steps * (2 if grow_steps else 1)
-            if (
-                grow_steps
-                and self.parent.manager.settings.fusion_steps_max_adaptive
-                and requested_steps > band.high
-            ):
-                band = replace(
-                    band, high=min(self.parent.manager.settings.max_steps, requested_steps)
-                )
-                note += f"; adaptive recovery ceiling {band.high}"
-            steps = step_budget.effective_steps(requested_steps, band)
-            requested_seconds = retry.seconds * (1 if retry.reason == "step limit" else 2)
-            note += f"; recovery {retry.number} after {retry.reason} ({retry.budget_label()})"
-        # Honor a plan cap below the band floor for defaulted budgets, including on recovery.
-        planned = self._planned(
-            replace(band, low=1) if use_default_caps or retry is not None else band
-        )
-        seconds_cap = self._seconds_cap
-        if planned is not None:
-            if planned.steps is not None:
-                steps = min(steps, planned.steps)
-            if planned.seconds is not None:
-                seconds_cap = min(seconds_cap, planned.seconds)
-            note = f"{note}; {planned.note}"
-        budget = {"steps": steps}
-        if requested_seconds is not None:
-            budget["seconds"] = min(requested_seconds, seconds_cap)
-        elif self.registry.policy.max_seconds_adaptive:
-            budget["seconds"] = min(step_budget.adaptive_seconds(steps), seconds_cap)
-        elif use_default_caps or planned is not None and planned.seconds is not None:
-            budget["seconds"] = seconds_cap
-        return replace(brief, budget=budget, budget_note=note)
 
     async def _unit_detail(self, text):
         from core.tool.registry import ToolError

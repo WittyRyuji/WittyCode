@@ -172,6 +172,33 @@ def test_v12_public_signatures_independent_join_and_notification_levels(tmp_path
     asyncio.run(scenario())
 
 
+def test_report_text_cannot_finish_a_running_ticket_or_replace_its_formal_result(tmp_path) -> None:
+    from core.fusion.job_store import DomainError
+
+    async def scenario():
+        notices, driver = [], _Driver()
+        api = _api(tmp_path / "ledger.sqlite", driver, notify=notices.append)
+        _, task, other = await _plan(api)
+        ticket = _queue(api, task)
+        assert await api.task_push(task) == 0
+        with pytest.raises(DomainError):
+            record_result(
+                api, ticket, {"status": "done", "summary": "Claimed success", "ratings": []}
+            )
+        _error(api.task_get_result(task, 0), 409)
+        assert not any(n["event"] == "turn_ended" for n in notices)
+        facts = _formal("completed")
+        assert record_result(api, ticket, facts) == record_result(api, ticket, facts) == 0
+        with pytest.raises(DomainError):
+            record_result(api, ticket, _formal("failed"))
+        assert api.task_get_result(task, 0) == [0, {"task_id": task, "run_turn": 0, **facts}]
+        _error(api.task_get_result(other, 0), 404)
+        assert len([n for n in notices if n["event"] == "turn_ended"]) == 1
+        assert driver.starts == [ticket]
+
+    asyncio.run(scenario())
+
+
 def test_initial_budget_approval_does_not_start_and_only_recalculates_as_required(tmp_path) -> None:
     async def scenario() -> None:
         driver = _Driver()

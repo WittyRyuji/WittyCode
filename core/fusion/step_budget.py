@@ -12,7 +12,7 @@ Each side of the configured band is either a manual number or *adaptive*:
 Fusion sizes it from the task at delegation time — never from the main agent's
 own estimate, which is only clamped into the resolved band. The global
 per-turn cap is applied last and wins even under the floor. The functions
-here are pure; ``desktop.core.fusion.runtime`` reads the settings.
+here are pure. A planning estimate neither authorizes a dispatch nor limits a single-model turn.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 ADAPTIVE_BASE = (16, 32)
@@ -156,6 +156,42 @@ class PlannedBudget:
     seconds: int | None
     tokens: int | None
     note: str
+
+
+def task_estimate(
+    band: Band,
+    requested: Mapping[str, int],
+    *,
+    plan: Mapping[str, Any] | None,
+    max_seconds: int,
+    adaptive_time: bool,
+    default_caps: bool = False,
+) -> tuple[dict[str, int], str]:
+    """Size an estimate, not authorization. No expert, runtime, or pending dispatch is created."""
+    steps = effective_steps(requested.get("steps"), band)
+    source = note(band, requested.get("steps"))
+    default_caps = default_caps or not requested
+    cap = MAX_SECONDS if adaptive_time else max_seconds
+    planned = planned_budget(plan, replace(band, low=1) if default_caps else band, cap)
+    if planned is not None:
+        if planned.steps is not None:
+            steps = min(steps, planned.steps)
+        if planned.seconds is not None:
+            cap = min(cap, planned.seconds)
+        source += f"; {planned.note}"
+    budget = {"steps": steps}
+    if "seconds" in requested:
+        budget["seconds"] = min(requested["seconds"], cap)
+    elif adaptive_time:
+        budget["seconds"] = min(adaptive_seconds(steps), cap)
+    elif default_caps or planned is not None and planned.seconds is not None:
+        budget["seconds"] = cap
+    return budget, source
+
+
+def needs_spend_review(limit: int | None, *, spent: int | None, next_input: int) -> bool:
+    """An unknown spend cannot pass a numeric planning threshold, even for an empty next request."""
+    return limit is not None and (spent is None or spent + next_input > limit)
 
 
 def planned_budget(

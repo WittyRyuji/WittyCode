@@ -504,12 +504,7 @@ class TurnObserver(Observer):
             return "plan"
         if self.tools.recovery_pause is not None and self.tools.recovery_pause():
             return "permission"
-        fusion = getattr(self.ctl._fusion_parent, "_fusion", None)
-        observed = fusion.observer_runs.get(self.ctl.session_id) if fusion is not None else None
-        if observed is not None and observed.report is not None:
-            return "observer"
-        reporting = fusion.report_runs.get(self.ctl.session_id) if fusion is not None else None
-        return "report" if reporting is not None and reporting.accepted is not None else ""
+        return ""
 
     def has_steer(self) -> bool:
         return self.current and bool(self.ctl._steers)

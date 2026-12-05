@@ -17,11 +17,9 @@ import pytest
 
 from desktop.app_core import AppError
 from core.fusion.policy import Policy
-from core.fusion.step_budget import MAX_SECONDS
+from core.fusion.step_budget import MAX_SECONDS, Band, task_estimate
 from tests.app_support import ready_core
-from tests.fake_responses import call
-from tests.test_fusion_identity_runtime import LIGHT, MAIN, WORKER, _brief, _fusion
-from tests.test_fusion_planned_budget import _brief as budget_brief, _runtime
+from tests.test_fusion_identity_runtime import LIGHT, MAIN, WORKER
 
 pytestmark = pytest.mark.fusion_gates
 
@@ -80,13 +78,12 @@ def test_timeout_setting_validates_atomically_and_new_session_receives_it(tmp_pa
     asyncio.run(go())
 
 
-def test_adaptive_defaults_scale_but_cannot_override_plan_or_safety_cap(tmp_path):
-    rt = _runtime(tmp_path, max_seconds=1)
-    rt.registry.policy = replace(rt.registry.policy, max_seconds_adaptive=True)
-    small = rt._bounded_brief(budget_brief(steps=20)).budget
-    larger = rt._bounded_brief(budget_brief(steps=40)).budget
-    assert 1 < small["seconds"] < larger["seconds"]
-    assert rt._bounded_brief(budget_brief(seconds=10**6)).budget["seconds"] == MAX_SECONDS
-    rt = _runtime(tmp_path, max_seconds=1, plan_budget={"seconds": 3})
-    rt.registry.policy = replace(rt.registry.policy, max_seconds_adaptive=True)
-    assert rt._bounded_brief(budget_brief()).budget["seconds"] == 3
+def test_adaptive_defaults_scale_but_cannot_override_plan_or_safety_cap():
+    def estimate(plan=None, **budget):
+        return task_estimate(
+            Band(20, 40, "adaptive"), budget, plan=plan, max_seconds=1, adaptive_time=True
+        )[0]
+
+    assert 1 < estimate(steps=20)["seconds"] < estimate(steps=40)["seconds"]
+    assert estimate(seconds=10**6)["seconds"] == MAX_SECONDS
+    assert estimate({"seconds": 3})["seconds"] == 3
