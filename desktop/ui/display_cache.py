@@ -55,11 +55,13 @@ class DisplayIndex:
     def snapshot(self) -> dict:
         return copy.deepcopy(self._data)
 
-    def restore_rows(self, contains: Callable[[str], bool], replace: Callable) -> None:
+    def cached_rows(self, contains: Callable[[str], bool]) -> dict[str, list[SavedRow]]:
         rows = self._data.get("rows")
-        for folder, items in rows.items() if isinstance(rows, dict) else ():
-            if contains(folder) and isinstance(items, list):
-                replace(folder, (row for item in items if (row := row_from_cache(item))))
+        return {
+            folder: [row for item in items if (row := row_from_cache(item))]
+            for folder, items in (rows.items() if isinstance(rows, dict) else ())
+            if contains(folder) and isinstance(items, list)
+        }
 
     def cached_models(self, grok_ids: set[str]) -> Catalog | None:
         models = self._data.get("models")

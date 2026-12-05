@@ -86,7 +86,7 @@ from core.memory.curator import Curator
 from core.memory.turn_capture import TurnCapture
 from core.session.archive_binding import archive_sid_of
 from core.session.preparation import Preparation
-from core.session.switch_intent import SelectionError, SwitchIntent
+from core.session.switch_intent import SelectionError, SwitchIntent, staged_sources
 from core.session.registry import ResumeError, SessionRegistry
 from core.session.messages import (
     DeliveryRejected,
@@ -289,6 +289,7 @@ class AppCore:
             model=lambda engine, model: self.catalog.page_id(engine, model),
             include_devin=self._include_devin_summary,
             cache=display.index.remember_rows,
+            staged_sources=partial(staged_sources, history),
         )
         self._tasks: set[asyncio.Future[Any]] = set()
         self._profiles_source: Any = None  # Optional test source for a leaderboard batch.
@@ -500,7 +501,10 @@ class AppCore:
         index = self.display.index
         first_init = index.load(self.display.primary)
         if first_init:
-            index.restore_rows(self.workspace.contains, self.sidebar.replace_saved)
+            cached = index.cached_rows(self.workspace.contains)
+            await asyncio.gather(
+                *(self.listings.reload(folder, cached=rows) for folder, rows in cached.items())
+            )
             if not self.catalog.models:
                 grok_ids = (
                     {spec.id for spec in self.grok.specs()} if self.grok is not None else set()
@@ -1068,11 +1072,23 @@ class AppCore:
         engine = next((k for k, prefix in ROW_PREFIXES.items() if row.startswith(prefix)), None)
         if not engine:
             raise AppError("无法识别此会话的引擎。")
+        selection = SwitchIntent(folder, self.history)
+        source = await asyncio.to_thread(
+            selection.restore, row, aliases=aliases(self.settings.session_links, row)
+        )
+
+        def require_published() -> None:
+            if self.sidebar.resolve(row) != row or source and self.sidebar.resolve(source) != row:
+                raise AppError("此记录不是已提交的会话绑定，请从项目列表打开当前会话。")
+
+        require_published()
         saved = next((r for r in self.sidebar.saved_for(folder) if r.id == row), None)
         disk = await self._browse_disk(row, folder)
+        require_published()
         if disk is None and saved is None:
             raise AppError("当前项目中没有可读取的会话。")
         async with self._session_opening({}) as transcript:
+            require_published()
             active = (
                 saved.modified.timestamp()
                 if saved
@@ -1092,7 +1108,7 @@ class AppCore:
                 self.sessions.next_id(),
                 view,
                 folder,
-                SwitchIntent(folder, self.history),
+                selection,
                 in_history=True,
                 opening_row=saved,
                 created_at=self.settings.session_created.get(row) or active,
@@ -1101,9 +1117,6 @@ class AppCore:
             )
             if disk is not None:
                 conv.frame.cached, conv.ledger = view.attach(disk, self.catalog, self.display.index)
-            await asyncio.to_thread(
-                conv.selection.restore, row, aliases=aliases(self.settings.session_links, row)
-            )
             self.sessions.register(conv)
         self.order.append(conv)
         self.emit("tabs", {"tabs": [c.cid for c in self.order], "select": conv.cid})

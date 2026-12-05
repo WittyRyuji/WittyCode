@@ -103,6 +103,7 @@ def test_late_native_summary_cannot_admit_a_draft_or_repopulate_the_index(tmp_pa
             model=lambda *_: "",
             include_devin=include,
             cache=lambda _, rows: cached.extend(row.id for row in rows),
+            staged_sources=lambda *_: {},
         )
         slow = asyncio.create_task(listings.refresh(root))
         await asyncio.wait_for(started.wait(), 2)

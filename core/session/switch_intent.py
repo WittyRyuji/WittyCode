@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -34,6 +34,37 @@ def _text(value: Any, limit: int, *, empty: bool = False) -> bool:
 
 def _project(value: Any) -> bool:
     return _text(value, 32767) and Path(value).is_absolute()
+
+
+def _source(data: dict, row: str, project: str) -> str:
+    previous = data.get("previousRow")
+    if (
+        _text(previous, 4096)
+        and previous != row
+        and not data["turns"]
+        and _project(folder := data.get("project"))
+        and same_folder(project, folder)
+    ):
+        return previous
+    return ""
+
+
+def staged_sources(
+    history: ConversationHistory, project: str, rows: Iterable[str]
+) -> dict[str, str]:
+    """Inspect only bounded selection receipts for the listed IDs, never transcript bodies."""
+    if not history.folder.is_dir():
+        return {}
+    sources = {}
+    for row in rows:
+        try:
+            data = history.load("pending-switch:" + row)
+            if data and (source := _source(data, row, project)):
+                sources[row] = source
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+            # An unreadable selection blocks dispatch on restore, but is not proof of an orphan.
+            continue
+    return sources
 
 
 class SwitchIntent:
@@ -85,33 +116,35 @@ class SwitchIntent:
             and type(target.get("overLimit")) is bool
         )
 
-    def restore(self, row: str, *, aliases: tuple[str, ...] = ()) -> None:
-        """Read before publishing the browse tab; unreadable intent must not hide its history."""
+    def restore(self, row: str, *, aliases: tuple[str, ...] = ()) -> str:
+        """Read without writing. Return the staged predecessor for the caller's publication check."""
+        source = ""
         self._choice = object()
         self._target, self._previous, self._receipt, self._read_error = None, "", "", False
         try:
             data = self._history.load("pending-switch:" + row)
             if data is None:
-                return
+                return ""
             if not _project(project := data.get("project")) or data["turns"]:
                 raise ValueError("Missing project on stored selection")
             if not same_folder(project, self.project):
-                return
+                return ""
+            if "previousRow" in data:
+                source = _source(data, row, self.project)
+                if not source or source not in aliases:
+                    raise ValueError("No committed binding for the staged model choice")
             if (target := data["target"]) is None:
-                return
+                return source
             if not self._valid(target):
                 raise ValueError("Invalid pending model selection")
             if "receipt" in data and not _text(data["receipt"], 64):
                 raise ValueError("Invalid model selection receipt")
             self._receipt = data.get("receipt", "")
-            if "previousRow" in data:
-                previous = data["previousRow"]
-                if not _text(previous, 4096) or previous == row or previous not in aliases:
-                    raise ValueError("No committed binding for the staged model choice")
-                self._previous = previous
+            self._previous = source
             self._target = self._persistent(target)
         except (OSError, ValueError, TypeError, KeyError, RuntimeError):
             self._read_error = True
+        return source
 
     @staticmethod
     def _persistent(target: dict) -> dict:
@@ -136,7 +169,7 @@ class SwitchIntent:
 
     def stage(self, old: str, new: str) -> None:
         """The destination must already be restorable before its binding can replace the source."""
-        if self._target is not None and old != new:
+        if old and new and old != new:
             self._write(new, self._target, receipt=self._receipt, previous=old)
 
     def _finish_move(self, row: str) -> None:

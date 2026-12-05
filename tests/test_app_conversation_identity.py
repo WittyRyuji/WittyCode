@@ -85,6 +85,63 @@ def test_engine_segments_stay_one_row_after_close_refresh_restart_and_archive(tm
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("committed", [False, True])
+@pytest.mark.parametrize("pending", [False, True])
+def test_cold_cache_and_fresh_index_agree_on_staged_candidate(tmp_path, committed, pending):
+    from core.session.switch_intent import SwitchIntent
+    from desktop.core.cache import Cache
+    from tests.app_support import save_conversation
+
+    async def scenario():
+        cache = Cache(tmp_path / "cache")
+        core, service, _, _, engine = make_core(tmp_path, cache=cache)
+        try:
+            project = tmp_path / "proj"
+            old, new = (
+                save_conversation(engine, project, native, native)
+                for native in ("source", "candidate")
+            )
+            rows = [
+                {"id": row, "native": row[3:], "engine": "chatgpt", "title": row[3:], "modified": 1}
+                for row in (old, new)
+            ]
+            cache.save_index({"rows": {str(project): rows}})
+            selection = SwitchIntent(str(project), core.history)
+            if pending:
+                selection.select(
+                    old,
+                    {
+                        "model": MODEL,
+                        "settings": {"model": MODEL},
+                        "attachments": [],
+                        "overLimit": False,
+                    },
+                )
+            selection.stage(old, new)
+            if committed:
+                core.settings.session_links[old] = new
+            expected = [new if committed else old]
+            receipt = core.history.load("pending-switch:" + new)
+            first = await core.call("app.init")
+            assert first["projects"][0]["sessionIds"] == expected
+            await core.call("project.refresh")
+            assert core.sidebar.snapshot()["projects"][0]["sessionIds"] == expected
+            request = {"id": new, "projectId": str(project)}
+            if committed:
+                result = await core.call("session.openSaved", request)
+                assert core._row_of(core.sessions[result["id"]]) == new
+            else:
+                with pytest.raises(AppError, match="不是已提交"):
+                    await core.call("session.openSaved", request)
+                assert not core.order
+            assert not service.requests and not engine.controllers
+            assert core.history.load("pending-switch:" + new) == receipt
+        finally:
+            await core.shutdown()
+
+    asyncio.run(scenario())
+
+
 def test_switching_back_without_sending_cancels_intent_without_a_handoff_after_restart(tmp_path):
     async def scenario():
         core, plan, events, _, _ = await devin_core(tmp_path)

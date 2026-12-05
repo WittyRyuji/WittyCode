@@ -41,11 +41,13 @@ class SidebarListings:
         model: Callable[[str, str], str],
         include_devin: Callable[[str, bool], bool],
         cache: Callable[[str, Sequence[SavedRow]], None],
+        staged_sources: Callable[[str, Sequence[str]], dict[str, str]],
     ) -> None:
         self.sidebar = sidebar
         self._factory, self._devin, self._own = factory, devin, own
         self._has_api, self._model = has_api, model
         self._include_devin, self._cache = include_devin, cache
+        self._staged_sources = staged_sources
         self._spoken: dict[str, float] = {}
         self._loading: dict[str, asyncio.Future[None]] = {}
         self._closed = False
@@ -71,7 +73,7 @@ class SidebarListings:
         while latest := self._loading.get(key):
             await asyncio.shield(latest)
 
-    async def reload(self, folder: str) -> None:
+    async def reload(self, folder: str, *, cached: Sequence[SavedRow] | None = None) -> None:
         root = self.sidebar.workspace.find(folder)
         if root is None or self._closed:
             return
@@ -82,6 +84,11 @@ class SidebarListings:
             return self._loading.get(key) is ticket and self.sidebar.workspace.contains(root)
 
         try:
+            if cached is not None:
+                visible = await self._published(root, cached)
+                if current():
+                    self.sidebar.replace_saved(root, visible)
+                return
             rows: list[SavedRow] = []
             native_prompts: dict[str, bool] = {}
             prefs = self.sidebar.settings
@@ -144,6 +151,9 @@ class SidebarListings:
                         )
             if not current():
                 return
+            rows = await self._published(root, rows)
+            if not current():
+                return
             rows = [
                 row
                 for row in rows
@@ -167,6 +177,18 @@ class SidebarListings:
             if self._loading.get(key) is ticket:
                 del self._loading[key]
             ticket.set_result(None)
+
+    async def _published(self, root: str, rows: Sequence[SavedRow]) -> list[SavedRow]:
+        if not rows:
+            return []
+        sources = await asyncio.to_thread(self._staged_sources, root, [row.id for row in rows])
+        # Read the live aliases after I/O. A staged checkpoint is not a second conversation.
+        return [
+            row
+            for row in rows
+            if row.id not in sources
+            or self.sidebar.resolve(sources[row.id]) == self.sidebar.resolve(row.id)
+        ]
 
     def _include_linked(self, root: str, rows: list[SavedRow]) -> None:
         # A committed replacement may not yet have messages in its native index.
