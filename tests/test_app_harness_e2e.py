@@ -36,16 +36,14 @@ def test_large_evidence_stays_visible_after_the_answer(tmp_path):
             model.next(call("read_file", {"file_path": "evidence.txt"}), hold=False)
             model.next(say("Verified the retained evidence."))
             await rig.send("Inspect evidence.txt")
-            # The tool block auto-collapses when its result settles. Open the settled group.
+            # The second request can arrive before React removes the running label from the button.
             await model.asked(2)
-            await rig.wait_for(
-                ".block.activity .item.st-done, .block.activity .gsum[aria-expanded='false']"
-            )
-            await rig.wait_text(".block.activity .gtext", "1")
-            if not await rig.exists(".block.activity .gbody"):
-                await rig.click(".block.activity .gsum")
-            await rig.wait_for(".block.activity .irow")
-            await rig.click(".block.activity .irow")
+            settled = ".block.activity:not(.live)"
+            await rig.wait_text(settled + " .gtext", "1")
+            if not await rig.exists(settled + " .gbody"):
+                await rig.click(settled + " .gsum")
+            await rig.wait_for(settled + " .item.st-done .irow")
+            await rig.click(settled + " .item.st-done .irow")
             await rig.wait_text(".idetail", "MIDDLE EVIDENCE")
             model.go()
             await rig.wait_text(".transcript .text-block", "Verified the retained evidence.")
