@@ -42,7 +42,8 @@ class Handle:
 
 
 @pytest.mark.parametrize(
-    "outcome", ["success", "open", "configure", "cancel", "stale", "disconnect", "already-owned"]
+    "outcome",
+    ["success", "open", "configure", "cancel", "stale", "disconnect", "already-owned", "identity"],
 )
 def test_switch_does_not_publish_or_adopt_a_failed_candidate(tmp_path, outcome):
     async def scenario():
@@ -83,9 +84,12 @@ def test_switch_does_not_publish_or_adopt_a_failed_candidate(tmp_path, outcome):
                 candidate.state = SessionState.DEAD
             return "checkpoint"
 
-        def publish(candidate, ledger):
+        def publish(candidate, ledger, enter_native):
             nonlocal current
             assert current is source and saved == [candidate]
+            if outcome == "identity":
+                raise OSError("binding persistence failed")
+            enter_native()
             published.append(candidate)
             current = candidate
 
@@ -117,6 +121,7 @@ def test_switch_does_not_publish_or_adopt_a_failed_candidate(tmp_path, outcome):
         else:
             expected = {
                 "open": OSError,
+                "identity": OSError,
                 "configure": ValueError,
                 "cancel": asyncio.CancelledError,
             }.get(outcome, SwitchError)

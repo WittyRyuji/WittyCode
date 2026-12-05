@@ -44,7 +44,7 @@ from desktop.setting.preferences import Preferences
 from desktop.ui.audio import DesktopAudio
 from desktop.ui.display_cache import DisplayCache
 from desktop.setting.storage import StorageSettings
-from desktop.sidebar import row_id
+from core.session.identity import row_id
 from core.memory.launch import MemoryLaunch
 from desktop.setting.data_layout import DataPaths, active_paths, layout
 from desktop.setting.profile import (

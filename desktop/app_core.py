@@ -132,13 +132,8 @@ from desktop.ui.expert_roster import ExpertRoster
 from desktop.ui.turn_projection import TurnProjection
 from desktop.ui.sidebar_listings import SidebarListings, aware
 from desktop.ui.browse_session import BrowseSession, history_page
-from desktop.sidebar import (
-    ROW_PREFIXES,
-    LiveRow,
-    SavedRow,
-    Sidebar,
-    row_id,
-)
+from core.session.identity import ROW_PREFIXES, aliases, row_id
+from desktop.sidebar import LiveRow, SavedRow, Sidebar
 
 log = logging.getLogger("desktop.app")
 
@@ -1718,10 +1713,9 @@ class AppCore:
             )
             if disk is not None:
                 conv.cached_meta, conv.ledger = view.attach(disk, self.catalog, self.display.index)
-            aliases = tuple(
-                key for key in self.settings.session_links if self.sidebar.resolve(key) == row
+            await asyncio.to_thread(
+                conv.selection.restore, row, aliases=aliases(self.settings.session_links, row)
             )
-            await asyncio.to_thread(conv.selection.restore, row, aliases=aliases)
             self.sessions.register(conv)
         self.order.append(conv)
         self.emit("tabs", {"tabs": [c.cid for c in self.order], "select": conv.cid})
@@ -3832,15 +3826,24 @@ class AppCore:
                     candidate._checkpoint_written = True
             return history
 
-        def publish(candidate: Any, ledger: UsageLedger) -> None:
-            if not self.sessions.bind(
-                conv,
-                old,
-                candidate,
-                prepare=lambda: transcript.adopt_binding_draft(
-                    candidate.transcript, candidate.model
-                ),
-            ):
+        def publish(candidate: Any, ledger: UsageLedger, enter_native: Callable[[], None]) -> None:
+            def prepare() -> None:
+                identity = (
+                    self.preferences.rebind(
+                        old_row,
+                        row_id(candidate.engine, candidate.session_id),
+                        conv.sidebar_key,
+                        conv.created_at,
+                    )
+                    if conv.in_history
+                    else contextlib.nullcontext()
+                )
+                with identity:
+                    transcript.adopt_binding_draft(
+                        candidate.transcript, candidate.model, commit=enter_native
+                    )
+
+            if not self.sessions.bind(conv, old, candidate, prepare=prepare):
                 raise SwitchError("会话绑定已改变，不能接管另一个会话。")
             candidate.transcript, candidate.active_at = transcript, old.active_at
             conv.queue.retire(old)
@@ -3873,22 +3876,11 @@ class AppCore:
             conv.switching = False
             conv.dirty = True
             self._schedule_flush()
-        new_row = row_id(controller.engine, controller.session_id)
         if conv.in_history:
             if old.session_id:
                 conv.hidden.add(old.session_id)
-            aliases = [
-                key for key in self.settings.session_links if self.sidebar.resolve(key) == old_row
-            ]
-            for key in [*aliases, old_row]:
-                if key and key != new_row:
-                    self.settings.session_links[key] = new_row
-            for names in (self.settings.session_titles, self.settings.session_auto_titles):
-                if old_row in names:
-                    names[new_row] = names.pop(old_row)
+            conv.sidebar_key = row_id(controller.engine, controller.session_id)
             conv.history = history
-            self._sync_sidebar_key(conv)
-            self.preferences.save()
         self.sidebar.publish()
         conv.meta = {}
         conv.dirty = True

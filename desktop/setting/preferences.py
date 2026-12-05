@@ -12,12 +12,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from core.limits import MAX_STEPS_RANGE, RECONNECT_INTERVAL_RANGE, RECONNECT_LIMIT_RANGE
 from desktop.setting import fusion_preferences
+from desktop.setting.session_rows import binding_keys
 from desktop.setting.profile import (
     AppSettings,
     save_settings,
@@ -98,6 +101,21 @@ class Preferences:
             except OSError as error:
                 log.warning("could not save settings: %s", error)
                 self._emit("notice", {"text": f"无法保存设置：{error}"})
+
+    @contextmanager
+    def rebind(self, old: str, new: str, displayed: str, created_at: float) -> Iterator[None]:
+        """Write the next identity before publication. No event-loop yield inside this scope."""
+        fields = binding_keys(self.settings, old, new, displayed, created_at)
+        if self.persist:
+            save_settings(replace(self.settings, **fields), self.path)
+        try:
+            yield
+        except BaseException:
+            if self.persist:
+                save_settings(self.settings, self.path)
+            raise
+        for key, value in fields.items():
+            setattr(self.settings, key, value)
 
     def view(self) -> dict[str, Any]:
         return {

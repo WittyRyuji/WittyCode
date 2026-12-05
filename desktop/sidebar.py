@@ -17,6 +17,8 @@ from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Any, Protocol, TypedDict
 
+from core.session.identity import ROW_PREFIXES, resolve
+from desktop.setting.session_rows import display_keys
 from desktop.core.sidebar_order import move_relative, pin_mirror
 from desktop.core.timefmt import format_relative
 from desktop.setting.profile import AppSettings, MAX_REMEMBERED_SESSIONS
@@ -24,11 +26,6 @@ from desktop.ui.platform import AppError
 from workspace.project import folder_key, normalize_folder, same_folder
 
 SIDEBAR_SECONDS = 0.4
-DEVIN_ROW_PREFIX = "dv:"
-"""Row ids of saved Devin sessions in the sidebar."""
-CHATGPT_ROW_PREFIX = "cg:"
-"""Row ids of saved conversations of WittyCode's own loop (ChatGPT Plan and the API providers) in the sidebar."""
-ROW_PREFIXES = {"devin": DEVIN_ROW_PREFIX, "chatgpt": CHATGPT_ROW_PREFIX, "factory": "fy:"}
 
 
 class SessionRow(TypedDict):
@@ -77,11 +74,6 @@ def order_sessions(
     return [
         {"id": ident, "key": key, "pinned": key in pins} for key, _, ident in sorted(rows, key=rank)
     ]
-
-
-def row_id(engine: str, native: str) -> str:
-    """The sidebar row id of a saved session: the engine's own id behind the engine's prefix."""
-    return ROW_PREFIXES.get(engine, "") + native
 
 
 @dataclass(frozen=True, slots=True)
@@ -184,11 +176,7 @@ class Sidebar:
         return any(item.id == ident for rows in self._saved.values() for item in rows)
 
     def resolve(self, row: str) -> str:
-        seen = set()
-        while row in self.settings.session_links and row not in seen:
-            seen.add(row)
-            row = self.settings.session_links[row]
-        return row
+        return resolve(self.settings.session_links, row)
 
     def _visible_saved(self, folder: str) -> list[SavedRow]:
         return [row for row in self.saved_for(folder) if self.resolve(row.id) == row.id]
@@ -244,24 +232,8 @@ class Sidebar:
         )
 
     def replace_key(self, previous: str, key: str, created_at: float) -> None:
-        if previous in self.settings.session_order:
-            self.settings.session_order = list(
-                dict.fromkeys(
-                    key if item == previous else item for item in self.settings.session_order
-                )
-            )
-        if previous in self.settings.pinned_sessions:
-            self.settings.pinned_sessions = list(
-                dict.fromkeys(
-                    key if item == previous else item for item in self.settings.pinned_sessions
-                )
-            )
-        for mirror in self.settings.session_pins.values():
-            if previous in mirror:
-                mirror[:] = dict.fromkeys(key if item == previous else item for item in mirror)
-        if previous:
-            self.settings.session_created.pop(previous, None)
-        self.settings.session_created[key] = created_at
+        for field, value in display_keys(self.settings, previous, key, created_at).items():
+            setattr(self.settings, field, value)
         self._save()
 
     def _remember_session_order(self, keys: list[str]) -> None:

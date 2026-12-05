@@ -483,10 +483,14 @@ class Transcript:
         draft._counter = self._counter
         return draft
 
-    def adopt_binding_draft(self, draft: Transcript, model: str) -> None:
-        """Make a detached opening visible, including its object lookups, only on commit."""
+    def adopt_binding_draft(
+        self, draft: Transcript, model: str, *, commit: Callable[[], None] | None = None
+    ) -> None:
+        """Validate before committing, then expose the detached turns and their object lookups."""
         if draft is self or draft._counter is not self._counter:
             raise ValueError("Opening transcript belongs to another session")
+        if commit is not None:
+            commit()
         self.turns.extend(draft.turns)
         self.version += bool(draft.turns)
         self.usage, self.title, self.model = draft.usage, draft.title, model

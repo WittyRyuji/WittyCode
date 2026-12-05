@@ -23,6 +23,9 @@ from core.session import archive_manifest
 from core.session import archive_index
 from core.session import archive_io
 from desktop.app_core import AppError
+from desktop.setting import preferences
+from desktop.setting.profile import load_settings
+from core.session.archive import SessionArchive
 from core.session.archive_binding import ARCHIVE_ORIGIN
 from core.session.state import SessionState
 from tests.app_support import ready_core
@@ -178,6 +181,64 @@ def test_closing_during_native_archive_lookup_cannot_open_a_replacement(
                 await switch
             assert cid not in core.sessions
             assert {id(ctl) for ctl in engine.controllers} <= existing
+        finally:
+            await core.shutdown()
+
+    run(scenario())
+
+
+@pytest.mark.parametrize("failure", ["settings", "archive", None])
+def test_binding_and_row_preferences_commit_together(tmp_path, monkeypatch, failure):
+    async def scenario():
+        harness = make_devin(tmp_path)
+        core, plan, events, _, _ = await ready_core(tmp_path, devin_engine=harness.engine)
+        harness.engine.settings = core.settings
+        try:
+            plan.script(say("answer"), say("summary"))
+            cid = await new_session(core, events, tmp_path / "proj")
+            await say_and_wait(core, events, cid, "first")
+            conv = core.sessions[cid]
+            source, old = conv.controller, conv.sidebar_key
+            sid = source.saved.origin[ARCHIVE_ORIGIN]
+            timeline = manifest_of(tmp_path, sid)["timeline"]
+            prefs = core.preferences
+            prefs.path, prefs.persist = tmp_path / "preferences.json", True
+            prefs.settings.session_titles[old] = "Inventory"
+            prefs.settings.session_links["cg:earlier"] = old
+            prefs.settings.pinned_sessions = [old]
+            prefs.settings.session_pins[conv.project] = [old]
+            prefs.save()
+            saved = preferences.save_settings
+
+            def save(settings, path):
+                if failure == "settings" and old in settings.session_links:
+                    raise OSError("binding write refused")
+                return saved(settings, path)
+
+            def refuse_entry(*args, **kwargs):
+                assert old in load_settings(prefs.path).session_links
+                assert old not in prefs.settings.session_links
+                raise OSError("native entry refused")
+
+            monkeypatch.setattr(preferences, "save_settings", save)
+            if failure == "archive":
+                monkeypatch.setattr(SessionArchive, "enter", refuse_entry)
+            switch = core._switch_engine(conv, "devin:swe-2-high")
+            if failure:
+                with pytest.raises(AppError, match="refused"):
+                    await switch
+                assert conv.controller is source and conv.sidebar_key == old
+                assert manifest_of(tmp_path, sid)["timeline"] == timeline
+            else:
+                assert (await switch)["switched"] and conv.controller is not source
+            head = conv.sidebar_key
+            for settings in (prefs.settings, load_settings(prefs.path)):
+                assert settings.session_links == (
+                    {"cg:earlier": old} if failure else {"cg:earlier": head, old: head}
+                )
+                assert settings.pinned_sessions == [head]
+                assert settings.session_titles == {head: "Inventory"}
+                assert list(settings.session_pins.values()) == [[head]]
         finally:
             await core.shutdown()
 

@@ -14,7 +14,8 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any
 
-from desktop.sidebar import ROW_PREFIXES, SavedRow, Sidebar, row_id
+from core.session.identity import ROW_PREFIXES, row_id
+from desktop.sidebar import SavedRow, Sidebar
 from workspace.project import folder_key
 
 Summaries = Callable[[str, None], Awaitable[Sequence[Any]]]

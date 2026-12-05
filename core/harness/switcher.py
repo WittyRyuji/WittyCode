@@ -116,7 +116,7 @@ class BackendSwitcher:
         archive_meter: ArchiveMeter,
         sid: str | None,
         checkpoint: Callable[[Any, UsageLedger, Handoff | None], Awaitable[Any]],
-        publish: Callable[[Any, UsageLedger], None],
+        publish: Callable[[Any, UsageLedger, Callable[[], None]], None],
     ) -> tuple[Any, Handoff | None, Any]:
         def require_source() -> None:
             if current() is not source:
@@ -152,10 +152,13 @@ class BackendSwitcher:
             saved = await checkpoint(candidate, next_ledger, handoff)
             require_source()
             require_ready(candidate)
-            if candidate.engine == "devin":
-                # Enter writes the timeline: last, with no suspend point before publication.
-                adopt_archive(archive_meter, sid, candidate)
-            publish(candidate, next_ledger)
+
+            def enter_native() -> None:
+                if candidate.engine == "devin":
+                    adopt_archive(archive_meter, sid, candidate)
+
+            # The session commits the native entry only inside its final binding guard.
+            publish(candidate, next_ledger, enter_native)
         except BaseException:
             if opening.candidate is not None and not self._bound(opening.candidate):
                 self._release(opening.candidate)

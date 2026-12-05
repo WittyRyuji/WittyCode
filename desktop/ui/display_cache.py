@@ -20,7 +20,8 @@ from core.provider.grok import PREFIX as GROK_PREFIX
 from desktop.core.cache import Cache
 from desktop.core.catalog import Catalog
 from desktop.core.turn_window import DiskView
-from desktop.sidebar import CHATGPT_ROW_PREFIX, SavedRow, row_from_cache, row_to_cache
+from core.session.identity import CHATGPT_ROW_PREFIX
+from desktop.sidebar import SavedRow, row_from_cache, row_to_cache
 from workspace.project import normalize_folder
 
 INDEX_SECONDS = 1.0
