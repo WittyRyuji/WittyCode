@@ -26,6 +26,8 @@ from core.session import turn as tr
 from core.session.transcript import Transcript
 from core.prompt.attachment import Attachment
 from core.session.archive_io import atomic_write_text
+from core.session.native_handoff import NativeHandoff
+from workspace.project import same_folder
 from core.tool.diffs import DiffLine, FileDiff
 from core.prompt.handoff import Handoff
 from core.prompt.interaction import ActionView, OptionView, QuestionView
@@ -120,9 +122,27 @@ def _unpack(value: Any) -> Any:
 _INTENT_LIMIT = 1 << 20
 
 
+class HistoryUnavailable(RuntimeError):
+    pass
+
+
 class ConversationHistory:
-    def __init__(self, folder: Path) -> None:
-        self.folder = folder
+    def __init__(self, folder: Path, *, archive_root: Path | None = None) -> None:
+        self.folder, self._archive_root = folder, archive_root
+
+    def require_linked(self, row: str, project: str) -> dict:
+        """Validate the durable prefix before connecting for execution or explicit native import."""
+        try:
+            history = self.load(row)
+            if not history or not same_folder(history["project"], project):
+                raise ValueError("Missing linked history for this project")
+            if "nativeHandoff" in history:
+                if self._archive_root is None:
+                    raise ValueError("No archive configured for the native handoff")
+                NativeHandoff.require_entry(self._archive_root, row, history["nativeHandoff"])
+            return history
+        except (ValueError, TypeError, KeyError, OSError, RuntimeError) as error:
+            raise HistoryUnavailable("跨引擎记录或归档提交凭据不可读，未恢复执行。") from error
 
     def _path(self, row: str) -> Path:
         return self.folder / (hashlib.sha256(row.encode("utf-8")).hexdigest() + ".json")

@@ -308,6 +308,7 @@ class SessionArchive:
         native_id: str,
         *,
         id_source: Callable[[], str] | None = None,
+        handoff: str | None = None,
     ) -> Instance:
         """Bind a backend instance to this session: re-entering the same ``(connection, native session id)``
         resumes its ``iid``; only a newly established native session claims a new ``iid``.
@@ -359,6 +360,8 @@ class SessionArchive:
                 "native": native_id,
                 "result": result,
             }
+            if handoff is not None:
+                entry["handoff"] = handoff
             updated = {
                 **self._manifest,
                 "identities": identities,

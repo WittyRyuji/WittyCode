@@ -49,7 +49,11 @@ from desktop.ui.history_pages import HistoryPages
 from desktop.setting.preferences import Preferences
 from desktop.setting.model_menu import ModelMenu
 from desktop.setting.fusion_preferences import session_policy
-from core.session.conversation_history import ConversationHistory, prepend as prepend_history
+from core.session.conversation_history import (
+    ConversationHistory,
+    HistoryUnavailable,
+    prepend as prepend_history,
+)
 from core.fusion.backends import PREFIXES
 from core.session.engines import EngineUnavailable, SessionEngines
 from desktop.core.fusion.preferences import fusion_light_pool
@@ -411,7 +415,13 @@ class AppCore:
                 if not self._shutting_down
                 else "应用正在退出，未打开会话。"
             ) from error
-        except (ProjectError, SelectionError, DeliveryUncertain, ResumeError) as error:
+        except (
+            ProjectError,
+            SelectionError,
+            DeliveryUncertain,
+            ResumeError,
+            HistoryUnavailable,
+        ) as error:
             raise AppError(str(error)) from error
 
     # ------------------------------------------------------------------ settings and payloads
@@ -1126,9 +1136,9 @@ class AppCore:
             history = None
             row = self._row_of(conv)
             if row in self.settings.session_links.values():
-                history = await asyncio.to_thread(self.history.load, row)
-                if not history or not same_folder(history["project"], conv.project):
-                    raise AppError("跨引擎记录不可读，未恢复执行。")
+                history = await asyncio.to_thread(self.history.require_linked, row, conv.project)
+                if self.sidebar.resolve(row) != row:
+                    raise AppError("会话绑定已改变，未恢复执行。")
             try:
                 controller = await self.sessions.resume(
                     conv, view, partial(self.engines.open_saved, view.engine), self.switcher.forget
@@ -2971,7 +2981,9 @@ class AppCore:
                 ledger.seen.update(seen)
                 ledger.model_seen.update(model_seen)
 
-        async def checkpoint(candidate: Any, ledger: UsageLedger, final_handoff: Any) -> dict:
+        async def checkpoint(
+            candidate: Any, ledger: UsageLedger, final_handoff: Any, native
+        ) -> dict:
             history = {
                 "project": conv.project,
                 "title": previous_title,
@@ -2981,6 +2993,8 @@ class AppCore:
                 "ledger": ledger.to_json(),
                 "handoff": final_handoff,
             }
+            if native is not None:
+                history["nativeHandoff"] = native.evidence()
             if retained is not None:
                 history["fusion"] = retained
             if conv.in_history:

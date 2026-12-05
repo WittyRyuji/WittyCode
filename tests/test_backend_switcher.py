@@ -14,6 +14,8 @@ import pytest
 
 from core.harness.switcher import BackendSwitcher, SwitchError, Transfer
 from core.session.archive import SessionArchive
+from core.session.native_handoff import NativeHandoff
+from core.session.archive_manifest import ArchiveError
 from core.session.state import SessionState
 from core.session.storage_meter import ArchiveMeter
 from core.session.transcript import Transcript
@@ -39,6 +41,21 @@ class Handle:
 
     def __init__(self, transcript, session_id):
         self.transcript, self.session_id = transcript, session_id
+
+
+def test_reentering_the_same_native_id_needs_its_own_handoff_evidence(tmp_path):
+    meter = ArchiveMeter(tmp_path / "session")
+    archive = SessionArchive.create(meter.root, meter=meter)
+    first, second = (NativeHandoff(archive.sid, "saved") for _ in range(2))
+    row = "dv:saved"
+    for proposal, pending in ((first, second), (second, first)):
+        archive.enter("devin", "devin", "saved", handoff=proposal.receipt)
+        NativeHandoff.require_entry(meter.root, row, proposal.evidence())
+        with pytest.raises(ArchiveError):
+            NativeHandoff.require_entry(meter.root, row, pending.evidence())
+        with pytest.raises(ArchiveError):
+            NativeHandoff.require_entry(meter.root, "dv:different", proposal.evidence())
+    assert len(archive.timeline()) == 2
 
 
 @pytest.mark.parametrize(
@@ -71,8 +88,9 @@ def test_switch_does_not_publish_or_adopt_a_failed_candidate(tmp_path, outcome):
             if outcome == "configure":
                 raise ValueError("activation refused")
 
-        async def checkpoint(candidate, ledger, handoff):
+        async def checkpoint(candidate, ledger, handoff, native):
             nonlocal current
+            assert native.sid == archive.sid and native.native == candidate.session_id
             assert candidate.transcript is not source.transcript
             assert SessionArchive.open(meter.root, archive.sid).current() == first
             saved.append(candidate)

@@ -245,6 +245,83 @@ def test_binding_and_row_preferences_commit_together(tmp_path, monkeypatch, fail
     run(scenario())
 
 
+@pytest.mark.parametrize("committed", [False, True])
+def test_cold_resume_requires_the_native_entry_not_just_the_settings_alias(
+    tmp_path, monkeypatch, committed
+):
+    async def scenario():
+        project = tmp_path / "proj"
+        profile = tmp_path / "preferences.json"
+        peer = make_devin(tmp_path)
+        core, plan, events, _, _ = await ready_core(tmp_path, devin_engine=peer.engine)
+        peer.engine.settings = core.settings
+        try:
+            plan.script(say("answer"), say("summary"))
+            cid = await new_session(core, events, project)
+            await say_and_wait(core, events, cid, "first")
+            conv = core.sessions[cid]
+            old = conv.sidebar_key
+            core.preferences.path, core.preferences.persist = profile, True
+            core.preferences.save()
+            with monkeypatch.context() as patch:
+                if committed:
+                    await core._switch_engine(conv, "devin:swe-2-high")
+                else:
+                    save = preferences.save_settings
+
+                    def save_only_candidate(settings, path):
+                        if old not in settings.session_links:
+                            raise OSError("settings rollback refused")
+                        return save(settings, path)
+
+                    def refuse_entry(*args, **kwargs):
+                        raise OSError("archive entry refused")
+
+                    patch.setattr(preferences, "save_settings", save_only_candidate)
+                    patch.setattr(SessionArchive, "enter", refuse_entry)
+                    with pytest.raises(AppError, match="rollback refused"):
+                        await core._switch_engine(conv, "devin:swe-2-high")
+                    assert conv.sidebar_key == old and old not in core.settings.session_links
+            # A graceful shutdown must not repair the crash image used by the new app.
+            core.preferences.persist = False
+            restored = load_settings(profile)
+            head = restored.session_links[old]
+            assert (
+                head.startswith("dv:")
+                and core.history.load(head)["nativeHandoff"]["native"] == head[3:]
+            )
+        finally:
+            await core.shutdown()
+
+        peer = make_devin(tmp_path)
+        core, _, _, _, _ = await ready_core(tmp_path, devin_engine=peer.engine, settings=restored)
+        peer.engine.settings = restored
+        try:
+            await core.call("project.refresh")
+            loads, prompts = (
+                len(peer.requests("session/load")),
+                len(peer.requests("session/prompt")),
+            )
+            cid = (await core.call("session.openSaved", {"id": old, "projectId": str(project)}))[
+                "id"
+            ]
+            assert not peer.engine.controllers and len(peer.requests("session/load")) == loads
+            if committed:
+                await core.call("session.send", {"id": cid, "text": "continue"})
+                await until(lambda: len(peer.requests("session/prompt")) == prompts + 1)
+                assert len(peer.requests("session/load")) == loads + 1
+            else:
+                with pytest.raises(AppError, match="归档提交凭据"):
+                    await core.call("session.send", {"id": cid, "text": "do not send"})
+                assert not peer.engine.controllers
+                assert len(peer.requests("session/load")) == loads
+                assert len(peer.requests("session/prompt")) == prompts
+        finally:
+            await core.shutdown()
+
+    run(scenario())
+
+
 def test_a_failed_switch_checkpoint_never_enters_the_archive(tmp_path):
     """``history.save`` failing rolls the switch back: the GPT controller stays the conversation's, and the
     archive's timeline and current never point at a Devin segment that never took over."""

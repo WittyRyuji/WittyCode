@@ -239,7 +239,7 @@ def assemble_desktop(
     def linked(row: str) -> bool:
         return row in settings.session_links.values()
 
-    history = ConversationHistory(history_dir)
+    history = ConversationHistory(history_dir, archive_root=archive_root)
     display = DisplayCache(
         cache, cache if cache.enabled else Cache(history_dir / "pages"), linked=linked
     )

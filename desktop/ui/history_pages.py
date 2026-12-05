@@ -18,7 +18,6 @@ from desktop.core.turn_window import DiskView
 from desktop.ui.browse_session import BrowseSession
 from desktop.ui.display_cache import DisplayCache
 from desktop.ui.platform import AppError
-from workspace.project import same_folder
 
 
 class HistoryPages:
@@ -100,11 +99,9 @@ class HistoryPages:
             raise AppError(unavailable)
         prefix = None
         if self._linked(row):
-            prefix = await asyncio.to_thread(self._history.load, row)
+            prefix = await asyncio.to_thread(self._history.require_linked, row, view.project)
             if not current():
                 return None
-            if not prefix or not same_folder(prefix["project"], view.project):
-                raise AppError("无法读取跨引擎历史；没有更改记录。")
         if view.engine == "chatgpt":
             segment = await self._own_turns(view, current)
             if not current():

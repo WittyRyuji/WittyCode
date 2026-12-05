@@ -22,6 +22,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 from core.session.storage_meter import ArchiveMeter
 from core.session.archive_manifest import ArchiveError
+from core.session.native_handoff import NativeHandoff
 from core.session.archive_manifest import Instance, PreparedDump
 from core.session.archive import SessionArchive
 
@@ -174,7 +175,9 @@ async def archive_sid_of(root: Path, controller: Any) -> str | None:
     return owner["sid"] if owner is not None and owner["backend"] == "devin" else None
 
 
-def adopt_archive(meter: ArchiveMeter, sid: str | None, new: Any) -> None:
+def adopt_archive(
+    meter: ArchiveMeter, sid: str | None, new: Any, *, handoff: NativeHandoff | None = None
+) -> None:
     """Hand the trusted logical-session sid to the freshly opened controller, so an engine switch stays one
     archive: a GPT/harness segment rebinds through ``ArchiveBinding.restore``; a native Devin session enters
     with the session id its endpoint actually returned (re-entering the same native id resumes its ``iid``).
@@ -182,9 +185,15 @@ def adopt_archive(meter: ArchiveMeter, sid: str | None, new: Any) -> None:
     wrong identity or invent a second sid beside the trusted one."""
     if sid is None:
         return
-    if new.engine == "devin":
+    if handoff is not None or new.engine == "devin":
+        if handoff is None or (new.engine, sid, new.session_id) != (
+            "devin",
+            handoff.sid,
+            handoff.native,
+        ):
+            raise ArchiveError("Native handoff does not match the proposed session")
         archive = SessionArchive.open(meter.root, sid, meter=meter)
-        archive.enter("devin", "devin", new.session_id)
+        archive.enter("devin", "devin", new.session_id, handoff=handoff.receipt)
         new._archive, new._archive_sid = archive, sid
         return
     if new.engine != "chatgpt":

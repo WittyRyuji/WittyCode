@@ -18,6 +18,7 @@ from weakref import WeakSet
 from core.prompt.attachment import Attachment
 from core.prompt.handoff import Handoff, build_handoff
 from core.session.archive_binding import adopt_archive
+from core.session.native_handoff import NativeHandoff
 from core.session.state import SessionState
 from core.session.storage_meter import ArchiveMeter
 from core.session.transcript import Transcript
@@ -115,7 +116,9 @@ class BackendSwitcher:
         window_of: Callable[[Any], Awaitable[int]],
         archive_meter: ArchiveMeter,
         sid: str | None,
-        checkpoint: Callable[[Any, UsageLedger, Handoff | None], Awaitable[Any]],
+        checkpoint: Callable[
+            [Any, UsageLedger, Handoff | None, NativeHandoff | None], Awaitable[Any]
+        ],
         publish: Callable[[Any, UsageLedger, Callable[[], None]], None],
     ) -> tuple[Any, Handoff | None, Any]:
         def require_source() -> None:
@@ -149,13 +152,18 @@ class BackendSwitcher:
             handoff = await transfer.finish(candidate, window_of)
             require_source()
             require_ready(candidate)
-            saved = await checkpoint(candidate, next_ledger, handoff)
+            native = (
+                NativeHandoff(sid, candidate.session_id)
+                if sid is not None and candidate.engine == "devin"
+                else None
+            )
+            saved = await checkpoint(candidate, next_ledger, handoff, native)
             require_source()
             require_ready(candidate)
 
             def enter_native() -> None:
-                if candidate.engine == "devin":
-                    adopt_archive(archive_meter, sid, candidate)
+                if native is not None:
+                    adopt_archive(archive_meter, sid, candidate, handoff=native)
 
             # The session commits the native entry only inside its final binding guard.
             publish(candidate, next_ledger, enter_native)
