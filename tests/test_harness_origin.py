@@ -14,7 +14,7 @@ import json
 from dataclasses import replace
 
 from core.session.record import SavedSession, SavedTurn
-from desktop.core.harness.store import SessionStore
+from core.session.store import SessionStore
 
 
 def conversation(**fields) -> SavedSession:

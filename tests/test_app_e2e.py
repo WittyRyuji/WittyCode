@@ -2164,9 +2164,9 @@ def test_a_devin_question_is_shown_once_and_names_devin_not_the_app(tmp_path):
 async def chatgpt_rig(tmp_path, fake, *, welcomed: bool = True, **options):
     """The real page on the real core and the real ChatGPT Plan engine (its own agent loop and tools), which talks to the
     loopback fake of OpenAI's Responses API."""
-    from tests.chatgpt_support import make_desktop_engine
+    from tests.chatgpt_support import make_engine
 
-    engine = make_desktop_engine(tmp_path, fake, **options.pop("engine", {}))
+    engine = make_engine(tmp_path, fake, **options.pop("engine", {}))
     return await open_rig(
         tmp_path, chatgpt_engine=engine, chatgpt_welcomed=welcomed, plan=False, **options
     )

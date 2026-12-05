@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from core.session import storage_policy
-from desktop.core.cache import Cache
+from desktop.ui.cache import Cache
 from core.session.storage_meter import ArchiveMeter
 from desktop.setting.profile import AppSettings
 from desktop.ui.platform import AppError

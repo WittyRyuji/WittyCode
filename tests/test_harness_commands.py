@@ -26,7 +26,7 @@ from core.harness.command_call import ALLOW, ASK, DENY, Call
 from core.extension.mcp import McpResult, McpTool
 from core.prompt.instructions import PLAN_RULES, build_instructions
 from core.session.record import SavedSession, SavedTurn
-from desktop.core.harness.store import SessionStore
+from core.session.store import SessionStore
 from core.tool.registry import ToolContext
 from core.harness.toolset import PLAN_REFUSAL, HarnessTools
 from core.session.state import SessionState

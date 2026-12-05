@@ -87,7 +87,7 @@ def test_engine_segments_stay_one_row_after_close_refresh_restart_and_archive(tm
 @pytest.mark.parametrize("pending", [False, True])
 def test_cold_cache_and_fresh_index_agree_on_staged_candidate(tmp_path, committed, pending):
     from core.session.switch_intent import SwitchIntent
-    from desktop.core.cache import Cache
+    from desktop.ui.cache import Cache
     from tests.app_support import save_conversation
 
     async def scenario():

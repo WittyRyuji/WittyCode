@@ -19,7 +19,7 @@ import pytest
 
 from desktop.app_core import AppError
 from desktop.sidebar import SavedRow
-from desktop.core.cache import Cache
+from desktop.ui.cache import Cache
 from core.session.state import SessionState
 from tests.app_support import ready_core, save_conversation
 from tests.devin_support import make_engine as make_devin

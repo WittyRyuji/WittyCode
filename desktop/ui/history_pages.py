@@ -13,9 +13,10 @@ from collections.abc import Callable
 from functools import partial
 
 from core.session.conversation_history import ConversationHistory, prepend
-from desktop.core.cache import CacheProjectMismatch
-from desktop.core.turn_window import DiskView
+from desktop.ui.cache import CacheProjectMismatch
+from desktop.ui.turn_window import DiskView
 from desktop.ui.browse_session import BrowseSession
+from desktop.ui.history_projection import read_projected
 from desktop.ui.display_cache import DisplayCache
 from desktop.ui.platform import AppError
 
@@ -39,6 +40,7 @@ class HistoryPages:
         if read is None:
             return None
         return partial(
+            read_projected,
             read,
             project=project,
             registry=self._registry,

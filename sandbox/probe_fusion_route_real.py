@@ -25,7 +25,7 @@ from desktop.core.provider.openai.engine import ChatGPTEngine  # noqa: E402
 from core.fusion.drive.retention import Retention  # noqa: E402
 from core.fusion.drive.store import Drive  # noqa: E402
 from desktop.core.fusion.runtime import FusionRuntime  # noqa: E402
-from desktop.core.harness.store import SessionStore  # noqa: E402
+from core.session.store import SessionStore  # noqa: E402
 from core.session.state import SessionState  # noqa: E402
 from desktop.setting.profile import AppSettings, default_settings_path  # noqa: E402
 from tests.app_support import make_core  # noqa: E402

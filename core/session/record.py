@@ -95,3 +95,7 @@ class SavedRow:
     """The model the conversation was last on (empty in an index written before it was kept)."""
     created_at: float = 0.0
     fusion: bool = False
+
+
+CANDIDATE = "wc_candidate"
+"""Private flag on an unpublished candidate message: kept for the model, never shown as the answer."""

@@ -11,7 +11,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from desktop.core.cache import Cache
+from desktop.ui.cache import Cache
 from desktop.setting.preferences import Preferences
 from desktop.setting.profile import AppSettings, load_settings
 from desktop.setting.storage import StorageSettings

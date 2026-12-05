@@ -15,11 +15,12 @@ import json
 import re
 
 from core.tool.builtin_tools import builtin_registry
-from desktop.core.session.history import build_turns
+from core.session.replay import build_turns
 from core.provider.openai.responses import build_request
 from core.prompt.items import user_message
 from core.session.record import SavedSession
-from desktop.core.harness.store import SessionStore, _pair, pair_calls, recover
+from core.session.store import SessionStore
+from core.session.checkpoint_repair import _pair, pair_calls, recover
 from core.importer import Message, SessionInfo, session_key
 from core.session.import_target import saved_id, to_saved_session
 from core.session.transcript import Transcript

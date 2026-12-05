@@ -95,7 +95,7 @@ def _legacy_target(saved: SavedSession, start: int, end: int) -> tuple[str, str]
 def resume_targets(
     saved: SavedSession, *, selected_task: str = ""
 ) -> tuple[ResumeTarget | None, tuple[ResumeTarget, ...]]:
-    from desktop.core.session.history import user_parts
+    from core.session.replay import user_parts
 
     # Existing checkpoint metadata wins. Reconstruct only from a bounded suffix of this already-loaded session.
     choices, seen = [], set()

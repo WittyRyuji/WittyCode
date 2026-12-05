@@ -33,8 +33,9 @@ from typing import Any, BinaryIO
 
 from threading import RLock
 
-from desktop.core import turn_window
-from desktop.core.turn_window import PAGE_SIZE, TurnCursor, TurnPage
+from core.session import page_ranges
+from core.session.page_ranges import PAGE_SIZE, TurnCursor
+from desktop.ui.turn_window import TurnPage
 
 log = logging.getLogger("wittycode.cache")
 
@@ -175,7 +176,7 @@ class Cache:
             with path.open("rb", buffering=0) as stream:
                 if not self._same_snapshot(stream, index):
                     return None
-                turns = turn_window.read_array(stream, lo, hi)
+                turns = page_ranges.read_array(stream, lo, hi)
             if len(turns) != end - start or not all(
                 isinstance(t, dict) and isinstance(t.get("id"), str) for t in turns
             ):
@@ -201,7 +202,7 @@ class Cache:
                     size = os.fstat(stream.fileno()).st_size
                     if size > MAX_SESSION_BYTES:
                         return False
-                    snapshot = json.loads(turn_window.read_body(stream, size, phase="prepare"))
+                    snapshot = json.loads(page_ranges.read_body(stream, size, phase="prepare"))
                 if (
                     snapshot.get("v") != CACHE_VERSION
                     or snapshot.get("key") != key

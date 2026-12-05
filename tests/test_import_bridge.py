@@ -13,7 +13,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from desktop.core.harness.store import SessionStore
+from core.session.store import SessionStore
 from core.importer.workflow import ImportWorkflow
 from core.importer import (
     MemoryCandidate,

@@ -12,7 +12,7 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from core.session.turn import Turn
-from desktop.core.turn_window import view_window
+from desktop.ui.turn_window import view_window
 
 
 class TurnProjection:

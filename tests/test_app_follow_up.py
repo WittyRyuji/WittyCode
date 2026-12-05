@@ -19,7 +19,7 @@ import base64
 import pytest
 
 from desktop.app_core import AppError
-from desktop.core.cache import Cache
+from desktop.ui.cache import Cache
 from core.session.state import SessionState, SteerOutcome
 from desktop.setting.profile import FOLLOW_UPS, AppSettings, settings_from_dict
 from tests.app_support import ready_core, without_numbered_reply

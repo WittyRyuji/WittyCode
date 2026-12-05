@@ -18,7 +18,7 @@ from types import SimpleNamespace
 import pytest
 
 from desktop.app_core import AppError
-from desktop.core.harness.store import SessionStore
+from core.session.store import SessionStore
 from core.importer.workflow import ImportWorkflow
 from core.session.import_target import ImportedHistory
 from core.memory.import_target import ImportedNotes

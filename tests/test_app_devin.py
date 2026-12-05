@@ -19,7 +19,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from desktop.app_core import AppError
-from desktop.core.cache import Cache
+from desktop.ui.cache import Cache
 from core.provider.acp.session_options import SessionOptions
 from core.provider.acp.errors import DevinError
 from core.provider.acp.models import DevinModel

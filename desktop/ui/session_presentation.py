@@ -23,9 +23,9 @@ from core.session.state import SessionState
 from core.session.turn import Turn, TurnStatus
 from desktop.core.catalog import Catalog, OWN_ENGINE, SPEED_PREFIX, speed_choice_id
 from desktop.core.speed import speed_of
-from desktop.core.timefmt import format_relative
-from desktop.core.toolinfo import working_label
-from desktop.core.viewmodel import attachment_json, context_json, turn_json, usage_json
+from desktop.ui.timefmt import format_relative
+from desktop.ui.toolinfo import working_label
+from desktop.ui.viewmodel import attachment_json, context_json, turn_json, usage_json
 from desktop.ui.browse_session import BrowseSession, history_page
 from desktop.ui.display_cache import DisplayIndex
 from desktop.ui.expert_roster import ExpertRoster

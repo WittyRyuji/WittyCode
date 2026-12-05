@@ -16,15 +16,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.core.cache import Cache
+from desktop.ui.cache import Cache
 from core.session.record import SavedSession, SavedTurn
-from desktop.core.harness.store import SessionStore
-from desktop.core.session.page_store import DesktopSessionStore
+from core.session.store import SessionStore
+from core.session.indexed_store import IndexedSessionStore
 from tests.app_support import make_core
 from tests.fakes import until
 
-from desktop.core.turn_delta import changed_blocks
-from desktop.core.turn_window import view_window
+from desktop.ui.turn_delta import changed_blocks
+from desktop.ui.turn_window import view_window
 
 
 def test_view_window_only_renders_the_tail_and_explicit_pages():
@@ -176,7 +176,7 @@ def test_expert_index_preparation_checks_the_same_binding_as_reading(tmp_path):
     from core.fusion.expert import ExpertArchive
     from desktop.ui.expert_roster import ExpertRoster
 
-    store = DesktopSessionStore(tmp_path)
+    store = IndexedSessionStore(tmp_path)
     saved = hundred(tmp_path, "physical")
     saved.origin = {"app": "fusion", "parent": "main", "expert": "seat", "generation": 2}
     SessionStore(tmp_path).save(saved)
@@ -198,9 +198,7 @@ def test_expert_index_preparation_checks_the_same_binding_as_reading(tmp_path):
         assert not store.prepare_pages(saved.id, str(tmp_path), binding=binding)
         assert not store._manifest(saved.id).exists()
     assert store.prepare_pages(saved.id, str(tmp_path), binding=right)
-    read = lambda binding: store.read_page(
-        saved.id, project=str(tmp_path), registry=None, binding=binding
-    )
+    read = lambda binding: store.read_page(saved.id, project=str(tmp_path), binding=binding)
     assert all(read(binding) is None for binding in wrong)
     assert len(read(right).turns) == 5 and store._path(saved.id).read_bytes() == archive
 
@@ -220,14 +218,12 @@ def test_legacy_expert_archive_needs_the_logical_id_and_original_owner():
 
 @pytest.mark.parametrize("model", ["gpt-6.1-sol", "api:demo/local"])
 def test_saved_input_ranges_and_explicit_legacy_preparation(tmp_path, monkeypatch, model):
-    store = DesktopSessionStore(tmp_path)
+    store = IndexedSessionStore(tmp_path)
     saved = hundred(tmp_path, model=model)
     SessionStore(tmp_path).save(saved)  # installed before turn indexing existed
     path = store._path(saved.id)
     reads = observe_reads(monkeypatch, {path, store._manifest(saved.id)})
-    read = lambda cursor=None: store.read_page(
-        saved.id, cursor, project=str(tmp_path), registry=None
-    )
+    read = lambda cursor=None: store.read_page(saved.id, cursor, project=str(tmp_path))
     assert read() is None and not reads, "a browse miss must not index the archive"
     assert store.prepare_pages(saved.id, str(tmp_path)) and bodies(reads) == list(range(1, 101))
     reads.clear()
@@ -250,7 +246,7 @@ def test_saved_input_ranges_and_explicit_legacy_preparation(tmp_path, monkeypatc
 def test_browsing_during_publication_gets_a_matching_index_and_checkpoint(tmp_path, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
 
-    store = DesktopSessionStore(tmp_path)
+    store = IndexedSessionStore(tmp_path)
     saved = hundred(tmp_path)
     store.save(saved)
     requested = threading.Event()
@@ -267,7 +263,7 @@ def test_browsing_during_publication_gets_a_matching_index_and_checkpoint(tmp_pa
     monkeypatch.setattr(store, "_index_lock", ObservedLock())
     with ThreadPoolExecutor(max_workers=1) as pool:
         with lock:
-            pending = pool.submit(store.read_page, saved.id, project=str(tmp_path), registry=None)
+            pending = pool.submit(store.read_page, saved.id, project=str(tmp_path))
             assert requested.wait(5), "the page reader never reached the checkpoint lock"
             # Publish while the reader is queued, not before it starts or after it finishes.
             saved.title = "New title in the checkpoint"
@@ -278,7 +274,7 @@ def test_browsing_during_publication_gets_a_matching_index_and_checkpoint(tmp_pa
 
 
 def test_refresh_never_rebuilds_a_legacy_list_from_session_bodies(tmp_path, monkeypatch):
-    store = DesktopSessionStore(tmp_path)
+    store = IndexedSessionStore(tmp_path)
     saved = hundred(tmp_path)
     store.save(saved)
     index = tmp_path / "index.json"
@@ -294,7 +290,7 @@ def test_refresh_never_rebuilds_a_legacy_list_from_session_bodies(tmp_path, monk
 def test_retained_tool_evidence_is_opened_only_for_the_requested_turns(tmp_path, monkeypatch):
     from core.tool.registry import ToolRegistry
 
-    store = DesktopSessionStore(tmp_path)
+    store = IndexedSessionStore(tmp_path)
     saved = hundred(tmp_path)
     outputs = store.outputs(saved.id)
     items, files = [], set()
@@ -325,9 +321,7 @@ def test_retained_tool_evidence_is_opened_only_for_the_requested_turns(tmp_path,
     saved.items = items
     store.save(saved)
     reads = observe_reads(monkeypatch, files | {store._path(saved.id), store._manifest(saved.id)})
-    reader = lambda cursor=None: store.read_page(
-        saved.id, cursor, project=str(tmp_path), registry=ToolRegistry()
-    )
+    reader = lambda cursor=None: store.read_page(saved.id, cursor, project=str(tmp_path))
     tail = reader()
     assert bodies(reads) == bodies(reads, b"evidence") == list(range(96, 101))
     reads.clear()

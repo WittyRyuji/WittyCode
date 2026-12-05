@@ -1,12 +1,12 @@
 # --------------------------------------------------------------------------
-# Info      :   ``core.harness.store``: saved conversations as files, with an index that is only a…
+# Info      :   ``core.session.store``: saved conversations as files, with an index that is only a…
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-11-11
 # Guide     :   Run with the managed test runner; the test creates and owns its data.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""``core.harness.store``: saved conversations as files, with an index that is only a cache of them."""
+"""``core.session.store``: saved conversations as files, with an index that is only a cache of them."""
 
 from __future__ import annotations
 
@@ -19,16 +19,16 @@ import pytest
 
 from core.tool.diffs import diff_from_contents, diff_for_new_file
 from core.tool.diffs import diff_from_json, diff_to_json
-from desktop.core.harness.store import (
+from core.session.checkpoint_repair import (
     CUT_OFF,
     CUT_OFF_UNKNOWN,
     LOST,
-    SessionStore,
     pair_calls,
     pair_in_place,
     paired,
     recover,
 )
+from core.session.store import SessionStore
 from core.session.record import SavedSession, SavedTurn
 
 

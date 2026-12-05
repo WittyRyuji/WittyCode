@@ -19,8 +19,8 @@ from core.session.tokens import Tokens
 from core.session.transcript import Transcript
 from core.session.usage import UsageLedger, checkpoint_usage
 from core.session.context import ContextState
-from desktop.core.turn_window import DiskView
-from desktop.core.viewmodel import usage_json
+from desktop.ui.turn_window import DiskView
+from desktop.ui.viewmodel import usage_json
 
 
 def ledger_from_snapshot(snapshot: Mapping) -> UsageLedger:

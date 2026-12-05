@@ -19,8 +19,8 @@ from typing import Any, Protocol, TypedDict
 
 from core.session.identity import ROW_PREFIXES, resolve
 from desktop.setting.session_rows import display_keys
-from desktop.core.sidebar_order import move_relative, pin_mirror
-from desktop.core.timefmt import format_relative
+from desktop.ui.sidebar_order import move_relative, pin_mirror
+from desktop.ui.timefmt import format_relative
 from desktop.setting.profile import AppSettings, MAX_REMEMBERED_SESSIONS
 from desktop.ui.platform import AppError
 from workspace.project import folder_key, normalize_folder, same_folder

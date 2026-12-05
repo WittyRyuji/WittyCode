@@ -23,7 +23,7 @@ import pytest
 
 from core.fusion.policy import Policy
 from desktop.setting.profile import AppSettings
-from desktop.core.viewmodel import turn_json
+from desktop.ui.viewmodel import turn_json
 from tests.chatgpt_support import make_engine
 from tests.fake_responses import FakeResponses, call, say
 from tests.test_fusion_identity_runtime import (

@@ -13,7 +13,7 @@ from __future__ import annotations
 from core.prompt.attachment import Thumbnail, image_attachment
 from core.prompt.handoff import build_handoff
 from core.session.transcript import Transcript
-from desktop.core.viewmodel import OUTPUT_LIMIT, context_json, turn_json, turns_json, usage_json
+from desktop.ui.viewmodel import OUTPUT_LIMIT, context_json, turn_json, turns_json, usage_json
 from core.session.context import ContextState
 from types import SimpleNamespace
 
@@ -209,7 +209,7 @@ def test_an_image_whose_size_cannot_be_read_sends_no_dimensions():
 
 def test_a_truncated_diff_says_so_in_a_gap_line_the_page_shows():
     from core.tool.diffs import diff_for_new_file
-    from desktop.core.viewmodel import diff_json
+    from desktop.ui.viewmodel import diff_json
 
     diff = diff_for_new_file("big.txt", "\n".join(f"line {n}" for n in range(10)), limit=4)
     assert diff.truncated == 6

@@ -13,7 +13,7 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from core.fusion.expert import ExpertArchive
-from desktop.core.turn_window import DiskView, view_window
+from desktop.ui.turn_window import DiskView, view_window
 
 
 class ExpertHistory:

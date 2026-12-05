@@ -20,7 +20,7 @@ from collections.abc import AsyncIterator, Callable, Sequence
 from functools import partial
 from typing import Any
 from core.prompt.attachment import DEFAULT_PROMPT, Attachment
-from desktop.core.session import history as saved_history
+from core.session import replay as saved_history
 from core.provider.openai.errors import (
     AuthError,
     ChatGPTError,
@@ -49,7 +49,8 @@ from core.prompt.instructions import (
     build_instructions,
     instruction_snapshot,
 )
-from desktop.core.harness.store import FIRST_PROMPT, pair_in_place
+from core.session.store import FIRST_PROMPT
+from core.session.checkpoint_repair import pair_in_place
 from core.session.messages import DeliveryRejected
 from core.session.record import SavedTurn
 from core.extension.hooks import PromptContext, PromptEvent

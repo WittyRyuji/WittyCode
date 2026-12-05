@@ -12,32 +12,13 @@ from __future__ import annotations
 
 import asyncio
 import itertools
-import json
-import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Any, BinaryIO, Generic, TypeVar
+from typing import Any, Generic, TypeVar
 
-from desktop.core.turn_delta import changed_blocks
+from desktop.ui.turn_delta import changed_blocks
 
-log = logging.getLogger("wittycode.turn_reads")
-
-
-def read_body(stream: BinaryIO, size: int, *, phase: str) -> bytes:
-    """Single instrumentable I/O boundary. Never log a session id or user content."""
-    if type(size) is not int or size < 0:
-        raise ValueError("Invalid history read length")
-    start = stream.tell()
-    data = stream.read(size)
-    log.debug("%s: read %d bytes at %d", phase, len(data), start)
-    return data
-
-
-@dataclass(frozen=True)
-class TurnCursor:
-    key: str
-    stamp: str
-    end: int
+from core.session.page_ranges import PAGE_SIZE, TurnCursor
 
 
 @dataclass
@@ -48,12 +29,6 @@ class TurnPage:
     attachments: dict[str, Any] = field(default_factory=dict)
 
 
-def read_array(stream: BinaryIO, lo: int, hi: int) -> list:
-    stream.seek(lo)
-    return json.loads(b"[" + read_body(stream, hi - lo, phase="browse").rstrip(b",") + b"]")
-
-
-PAGE_SIZE = 5
 _GENERATIONS = itertools.count(1)
 T = TypeVar("T")
 View = dict[str, Any]

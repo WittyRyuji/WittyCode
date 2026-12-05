@@ -26,7 +26,7 @@ from core.prompt.attachment import Attachment, Thumbnail
 from desktop.ui.files import FileProblem
 from desktop.setting.profile import AppSettings
 from workspace.project import Workspace, normalize_folder
-from tests.chatgpt_support import make_desktop_engine
+from tests.chatgpt_support import make_engine
 from tests.fake_responses import FakeResponses
 from tests.fakes import until
 
@@ -262,7 +262,7 @@ def make_core(
     engine = chatgpt_engine
     if engine is None and plan:
         fake = FakeResponses(models=models).__enter__()
-        engine = make_desktop_engine(tmp_path, fake, signed_in=signed_in, settings=settings)
+        engine = make_engine(tmp_path, fake, signed_in=signed_in, settings=settings)
     elif engine is not None:
         engine.settings = settings
     service = Plan(fake, engine)

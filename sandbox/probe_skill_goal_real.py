@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT))
 
 from desktop.core.provider.openai.engine import ChatGPTEngine  # noqa: E402
 from desktop.core.harness import skills  # noqa: E402
-from desktop.core.harness.store import SessionStore  # noqa: E402
+from core.session.store import SessionStore  # noqa: E402
 from desktop.core.session_manager import SessionState  # noqa: E402
 from desktop.setting.profile import AppSettings, default_settings_path  # noqa: E402
 from tests.app_support import make_core  # noqa: E402

@@ -20,7 +20,7 @@ from core.fusion.profile_refresh import ProfileRefresh
 from desktop.setting.factory_panel import FactoryPanel
 from desktop.app_core import AppCore
 from desktop.ui.platform import Platform
-from desktop.core.cache import Cache
+from desktop.ui.cache import Cache
 from core.extension import customization
 from core.prompt import language
 from desktop.setting.extension_panel import ExtensionPanel
@@ -41,7 +41,6 @@ from core.memory.turn_capture import ExtractionChannels
 from core.provider.acp import side as devin_side
 from desktop.core.fusion.title import draft_request as harness_title_request
 from desktop.core.provider.openai import side as chatgpt_side
-from desktop.core.session.page_store import DesktopSessionStore
 from core.extension.skill_marketplace import SkillMarketplace
 from core.provider.model_discovery import ModelSources
 from desktop.setting.devin_panel import DevinPanel
@@ -109,7 +108,6 @@ def _make_chatgpt(
     return ChatGPTEngine(
         settings,
         root / "chatgpt",
-        sessions=DesktopSessionStore(root / "chatgpt"),
         profile_root=root,
         open_browser=open_url,
         api=api,

@@ -18,12 +18,12 @@ from dataclasses import replace
 import pytest
 
 from desktop.app_core import AppError
-from desktop.core.cache import Cache
+from desktop.ui.cache import Cache
 from desktop.core.catalog import Catalog
 from desktop.core.provider.openai.engine import MODELS_FRESH_SECONDS
 from core.session.state import SessionState
 from tests.app_support import make_core, ready_core
-from tests.chatgpt_support import ACCESS_TOKEN, make_desktop_engine, record
+from tests.chatgpt_support import ACCESS_TOKEN, make_engine, record
 from tests.fake_responses import DEFAULT_MODELS, FakeResponses, call, say, usage
 from tests.fakes import until
 
@@ -34,7 +34,7 @@ def run(coro):
 
 async def chatgpt_core(tmp_path, fake, **options):
     engine_options = options.pop("engine", {})
-    engine = make_desktop_engine(tmp_path, fake, **engine_options)
+    engine = make_engine(tmp_path, fake, **engine_options)
     core, factory, events, platform, _ = await ready_core(
         tmp_path, chatgpt_engine=engine, **options
     )
@@ -293,7 +293,7 @@ def test_expired_plan_directory_cannot_authorize_a_new_speed_choice(tmp_path):
 def test_the_account_is_told_at_init_with_no_waiting_and_what_it_may_do(tmp_path):
     async def scenario():
         with FakeResponses(token=ACCESS_TOKEN) as fake:
-            engine = make_desktop_engine(tmp_path, fake)
+            engine = make_engine(tmp_path, fake)
             core, _, events, _, _ = make_core(tmp_path, chatgpt_engine=engine)
             init = await core.call("app.init")
             account = init["chatgpt"]

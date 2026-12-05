@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import os
 
-from desktop.core.cache import CACHE_VERSION, MAX_SESSION_BYTES, Cache
+from desktop.ui.cache import CACHE_VERSION, MAX_SESSION_BYTES, Cache
 
 
 def test_a_cache_without_a_folder_keeps_nothing(tmp_path):

@@ -11,28 +11,29 @@ from __future__ import annotations
 import json
 import logging
 import os
+from dataclasses import dataclass
 
 from core.session.checkpoint_index import build_index, encoded
-from desktop.core import turn_window
-from desktop.core.cache import _write_atomic
-from desktop.core.harness.store import (
-    INDEX,
-    SESSIONS,
-    SessionStore,
-    _session_json,
-    _turn_from,
-)
+from core.session import page_ranges
+from core.session.archive_io import atomic_write
+from core.session.store import INDEX, SESSIONS, SessionStore
+from core.session.checkpoint_codec import _turn_from
 from core.session.record import SavedRow, SavedSession, SavedTurn
-from desktop.core.session import history as saved_history
-from core.session.transcript import Transcript
-from desktop.core.viewmodel import turn_json
 from workspace.project import same_folder
 
 log = logging.getLogger("desktop.chatgpt")
 
 
-class DesktopSessionStore(SessionStore):
-    """Add a disposable byte directory to desktop checkpoints, never to model context.
+@dataclass
+class CheckpointPage:
+    turns: list[tuple[SavedTurn, list[dict]]]
+    cursor: page_ranges.TurnCursor
+    meta: dict
+    session: SavedSession
+
+
+class IndexedSessionStore(SessionStore):
+    """Add a disposable byte directory to session checkpoints, never to model context.
 
     The execution store still owns serialization, locking, recovery and durability. Its compact
     UTF-8 encoding gives us offsets at save time without opening or expanding any saved output.
@@ -96,18 +97,18 @@ class DesktopSessionStore(SessionStore):
         index = build_index(sid, raw, stamp)
         if index is None:
             return False
-        _write_atomic(self._manifest(sid), encoded(index))
+        path = self._manifest(sid)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write(path, encoded(index))
         return True
 
     def save(self, session):
         with self._index_lock:
-            super().save(session)
+            raw = self._save_locked(session)
             try:
-                self._publish(
-                    session.id, _session_json(session), self._stamp(self._path(session.id).stat())
-                )
+                self._publish(session.id, raw, self._stamp(self._path(session.id).stat()))
             except (OSError, ValueError, KeyError, TypeError):
-                log.warning("Could not index a desktop history; execution checkpoint retained.")
+                log.warning("Could not index the history; execution checkpoint retained.")
 
     @staticmethod
     def _can_read(key, origin, binding):
@@ -121,7 +122,7 @@ class DesktopSessionStore(SessionStore):
             try:
                 with self._path(sid).open("rb", buffering=0) as stream:
                     stat = os.fstat(stream.fileno())
-                    data = turn_window.read_body(stream, stat.st_size, phase="prepare")
+                    data = page_ranges.read_body(stream, stat.st_size, phase="prepare")
                 raw = json.loads(data)
                 if (
                     raw.get("id") != sid
@@ -140,12 +141,12 @@ class DesktopSessionStore(SessionStore):
             if not self._path(session_id).exists():
                 self._manifest(session_id).unlink(missing_ok=True)
 
-    def read_page(self, key, cursor=None, *, project, registry, binding=None, thumbnail=None):
+    def read_page(self, key, cursor=None, *, project, binding=None):
         """Decode turn metadata, input and referenced tool results only within the requested page."""
         with self._index_lock:
-            return self._read_locked(key, cursor, project, registry, binding, thumbnail)
+            return self._read_locked(key, cursor, project, binding)
 
-    def _read_locked(self, key, cursor, project, registry, binding, thumbnail):
+    def _read_locked(self, key, cursor, project, binding):
         # The publication lock covers both the manifest read and the stamped checkpoint handle.
         try:
             index = json.loads(self._manifest(key).read_bytes())
@@ -162,8 +163,8 @@ class DesktopSessionStore(SessionStore):
             end = cursor.end if cursor else count
             if not 0 <= end <= count:
                 return None
-            start = max(0, end - turn_window.PAGE_SIZE)
-            turns, attachments = [], {}
+            start = max(0, end - page_ranges.PAGE_SIZE)
+            turns = []
             saved = SavedSession(key, project, model=meta["model"])
             outputs = self.outputs(key)
             with self._path(key).open("rb", buffering=0) as stream:
@@ -173,7 +174,7 @@ class DesktopSessionStore(SessionStore):
                 def value(span):
                     lo, hi = span
                     stream.seek(lo)
-                    return json.loads(turn_window.read_body(stream, hi - lo, phase="browse"))
+                    return json.loads(page_ranges.read_body(stream, hi - lo, phase="browse"))
 
                 for i in range(start, end):
                     record = (
@@ -181,25 +182,12 @@ class DesktopSessionStore(SessionStore):
                         if index["turns"]
                         else SavedTurn(0, 0, 0)
                     )
-                    items = turn_window.read_array(stream, *index["bodies"][i])
+                    items = page_ranges.read_array(stream, *index["bodies"][i])
                     for item in items:
                         ident = item.get("call_id")
                         if ident in index["tools"] and ident not in saved.tools:
                             saved.tools[ident] = value(index["tools"][ident])
-                    builder = Transcript()
-                    turn = saved_history.build_turn(
-                        builder, registry, saved, i, record, outputs.expand(items, strict=False)
-                    )
-                    shown = turn_json(turn, thumbnail)
-                    for block in shown["blocks"]:
-                        for chip in block.get("attachments", ()):
-                            original = builder.attachment(chip["id"])
-                            chip["id"] = f"{key}:{i}:{chip['id']}"
-                            attachments[chip["id"]] = original
-                    shown["id"] = f"history-{i + 1}"
-                    turns.append(shown)
-            return turn_window.TurnPage(
-                turns, turn_window.TurnCursor(key, stamp, start), meta, attachments
-            )
+                    turns.append((record, outputs.expand(items, strict=False)))
+            return CheckpointPage(turns, page_ranges.TurnCursor(key, stamp, start), meta, saved)
         except (OSError, ValueError, KeyError, IndexError, TypeError):
             return None

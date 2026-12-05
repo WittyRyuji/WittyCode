@@ -54,7 +54,8 @@ from core.provider.openai.responses import BASE_URL, for_responses, read_events
 from core.provider.inference import Event, Shape
 from core.fusion.expert_catalog import CatalogSource
 from core.session.record import SavedRow
-from desktop.core.harness.store import SessionStore
+from core.session.store import SessionStore
+from core.session.indexed_store import IndexedSessionStore
 from core.prompt.handoff import Handoff
 from core.extension.hooks import Hooks
 from core.provider.api.backend import ApiBackend, model_of
@@ -156,7 +157,7 @@ class ChatGPTEngine:
         self._clock = clock
         self.accounts = AccountStore(self.root)
         self.tokens = TokenProvider(self.accounts, self.http, self.endpoints, clock=clock)
-        self.sessions = sessions if sessions is not None else SessionStore(self.root)
+        self.sessions = sessions if sessions is not None else IndexedSessionStore(self.root)
         self.registry = builtin_registry()
         self.controllers: list[HarnessSession] = []
         self.memory: MemoryLaunch | None = None
@@ -183,7 +184,7 @@ class ChatGPTEngine:
 
     def record_side_usage(self, usage: Any, model: str) -> None:
         """Unowned side requests have a separate durable ledger, never a fake context-window measurement."""
-        from desktop.core.harness.store import _write
+        from core.session.store import _write
         from core.session.tokens import Tokens
 
         path = self.root / "side-usage.json"

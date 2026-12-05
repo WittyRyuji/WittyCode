@@ -17,7 +17,7 @@ from core.session.conversation_history import ConversationHistory
 from core.session.registry import SessionRegistry
 from desktop.ui.expert_history import ExpertHistory
 from desktop.ui.history_panel import HistoryPanel
-from desktop.core.cache import Cache
+from desktop.ui.cache import Cache
 from desktop.ui.browse_session import BrowseSession
 from desktop.ui.display_cache import DisplayCache
 from desktop.ui.history_pages import HistoryPages

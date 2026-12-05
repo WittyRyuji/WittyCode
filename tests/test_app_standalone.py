@@ -18,7 +18,7 @@ import pytest
 from desktop.app_core import AppError
 from desktop.setting.profile import AppSettings
 from tests.app_support import ready_core
-from tests.chatgpt_support import ACCESS_TOKEN, make_desktop_engine
+from tests.chatgpt_support import ACCESS_TOKEN, make_engine
 from tests.fake_responses import FakeResponses, say
 from tests.fakes import until
 from tests.test_app_chatgpt import answer_of, meta
@@ -34,7 +34,7 @@ def notices(events) -> list[str]:
 
 async def fresh_core(tmp_path, fake):
     settings = AppSettings(think_chinese=False)
-    engine = make_desktop_engine(tmp_path, fake, settings=settings)
+    engine = make_engine(tmp_path, fake, settings=settings)
     core, _, events, _, _ = await ready_core(tmp_path, chatgpt_engine=engine, settings=settings)
     return core, events
 
@@ -107,7 +107,7 @@ def test_a_default_model_of_an_engine_that_is_gone_falls_back_to_what_there_is(t
     async def scenario():
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             settings = AppSettings(think_chinese=False, default_model="claude-haiku-5-5")
-            engine = make_desktop_engine(tmp_path, fake, settings=settings)
+            engine = make_engine(tmp_path, fake, settings=settings)
             core, _, events, _, _ = await ready_core(
                 tmp_path, chatgpt_engine=engine, settings=settings
             )

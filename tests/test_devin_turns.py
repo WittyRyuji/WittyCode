@@ -451,7 +451,7 @@ def test_devin_may_ask_questions_and_the_answers_go_back_to_it(tmp_path):
         controller.send_prompt("[ask] pick one")
         prompt = await pending_prompt(controller)
         first, second = prompt.questions
-        from desktop.core.viewmodel import prompt_json
+        from desktop.ui.viewmodel import prompt_json
 
         assert prompt_json(prompt)["who"] == "Devin", (
             "the engine that asked, not the app displaying the card"
@@ -483,7 +483,7 @@ def test_devin_may_ask_questions_and_the_answers_go_back_to_it(tmp_path):
 
 def test_a_devin_form_does_not_repeat_its_description_and_keeps_the_actual_asker(tmp_path):
     async def scenario():
-        from desktop.core.viewmodel import prompt_json
+        from desktop.ui.viewmodel import prompt_json
 
         harness = make_engine(tmp_path)
         controller = await opened(harness, tmp_path, autonomy="code")

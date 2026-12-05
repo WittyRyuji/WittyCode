@@ -18,7 +18,7 @@ import threading
 
 import pytest
 
-from desktop.core.cache import Cache
+from desktop.ui.cache import Cache
 from core.fusion.policy import Policy
 from core.fusion.registry import FusionRegistry
 from core.session.state import SessionState

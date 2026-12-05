@@ -23,7 +23,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, ClassVar
 from core.prompt.attachment import IMAGE, PDF, Attachment
-from desktop.core.session import history as saved_history
+from core.session import replay as saved_history
 from core.session.archive_binding import ARCHIVE_ORIGIN, ArchiveBinding
 from core.provider.openai.errors import ChatGPTError, friendly_failure
 from core.extension.session_hooks import SessionHooks
@@ -39,10 +39,8 @@ from core.harness.result import TurnEnd
 from core.harness.runtime import Steer
 from core.extension.mcp_host import McpHost
 from desktop.core.harness.diagnostics import RequestTrace
-from desktop.core.harness.store import (
-    FIRST_PROMPT,
-    recover,
-)
+from core.session.store import FIRST_PROMPT
+from core.session.checkpoint_repair import recover
 from core.session.record import SavedSession
 from core.tool.shell_watch import ShellStatus
 from core.tool.registry import ToolContext

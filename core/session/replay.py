@@ -8,14 +8,14 @@
 # --------------------------------------------------------------------------
 """A saved ChatGPT Plan conversation as the turns the page shows.
 
-The saved file holds the Responses items the next request will send (``harness.store``) and, per turn, where it starts and
+The saved file holds the Responses items the next request will send (``core.session.store``) and, per turn, where it starts and
 how it ended. A turn is rebuilt from the items between its start and the next one: the user message (its text, pictures and
 attached files in the form the other engines' histories are read in, so a carried-over conversation and the context WittyCode
 added are taken out the same way), the model's messages and reasoning summaries, and each tool call with its output. What the
 items do not hold (a tool's outcome and the diff of an edit) is in ``SavedSession.tools``; without it the outcome is read
-from the output text (a result that never reached the disk, ``store.LOST``, shows as cancelled, never as done). A turn
+from the output text (a result that never reached the disk, ``checkpoint_repair.LOST``, shows as cancelled, never as done). A turn
 that stopped at the step limit or with its answer cut short is a finished turn; the notice it showed (``SavedTurn.note``)
-is shown at its end again, and so is the one ``store.recover`` gives a turn that a crash cut off.
+is shown at its end again, and so is the one ``checkpoint_repair.recover`` gives a turn that a crash cut off.
 """
 
 from __future__ import annotations
@@ -25,11 +25,10 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from core.prompt.native_items import user_message_parts
-from desktop.core.fusion.candidate import CANDIDATE
 from core.harness.command_call import DECLINED, INTERRUPTED
-from desktop.core.harness.store import LOST
+from core.session.checkpoint_repair import LOST
 from core.tool.diffs import diff_from_json
-from core.session.record import SavedSession, SavedTurn
+from core.session.record import CANDIDATE, SavedSession, SavedTurn
 from core.tool.registry import ToolRegistry
 from core.harness.toolset import ui_call
 from core.session.turn import NoticeBlock, ToolStatus, Turn, TurnStatus

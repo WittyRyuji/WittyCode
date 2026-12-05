@@ -11,7 +11,7 @@ import threading
 
 import pytest
 
-from desktop.core.cache import Cache
+from desktop.ui.cache import Cache
 from desktop.ui import display_cache
 from desktop.ui.display_cache import DisplayCache
 

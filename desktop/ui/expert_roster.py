@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from core.fusion.expert import ExpertArchive
-from desktop.core.viewmodel import usage_json
+from desktop.ui.viewmodel import usage_json
 
 
 @dataclass

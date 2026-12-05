@@ -422,7 +422,7 @@ def make_engine(account: Path, root: Path, budget: Path, *, model: str, reasonin
     from desktop.core.provider.openai.engine import ChatGPTEngine
     from core.provider.openai.errors import AuthError
     from core.provider.openai.http import HttpClient
-    from desktop.core.harness.store import SessionStore
+    from core.session.store import SessionStore
     from desktop.setting.profile import AppSettings
 
     class _ReadOnlyStore(AccountStore):

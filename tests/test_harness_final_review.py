@@ -265,7 +265,7 @@ def test_goal_does_not_declare_success_when_stop_hook_rejects_it(tmp_path):
 
 def test_responses_refusal_is_visible_without_empty_response_retries():
     from core.harness.runtime import AgentLoop
-    from desktop.core.session.history import _assistant_text
+    from core.session.replay import _assistant_text
     from tests.test_harness_loop import FakeTools, Recorder, Script
 
     refusal = {

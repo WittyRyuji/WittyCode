@@ -32,8 +32,8 @@ from __future__ import annotations
 
 from typing import Any, Mapping, Sequence
 
-CANDIDATE = "wc_candidate"
-"""Private flag on an unpublished candidate message: kept for the model, never shown as the answer."""
+from core.session.record import CANDIDATE
+
 
 MERGE_CLAUSE = (
     " The answer you just gave is held back as an internal draft; it remains in the history. Then end with one "

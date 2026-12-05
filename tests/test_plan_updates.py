@@ -16,7 +16,7 @@ from core.provider.acp import items
 from core.provider.acp.history import Replay
 from core.session.turn import ToolStatus
 from core.session.transcript import Transcript
-from desktop.core.viewmodel import turn_json
+from desktop.ui.viewmodel import turn_json
 
 
 def steps(first="pending", second="pending"):

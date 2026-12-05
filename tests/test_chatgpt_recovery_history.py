@@ -12,9 +12,9 @@ by a crash, stopped at the step limit, with an answer cut short."""
 from __future__ import annotations
 
 from core.tool.builtin_tools import builtin_registry
-from desktop.core.session.history import build_turns
+from core.session.replay import build_turns
 from core.harness.command_call import INTERRUPTED
-from desktop.core.harness.store import LOST
+from core.session.checkpoint_repair import LOST
 from core.session.record import SavedSession, SavedTurn
 from core.session.turn import ToolStatus, TurnStatus
 from core.session.transcript import Transcript
