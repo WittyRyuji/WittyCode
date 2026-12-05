@@ -657,6 +657,11 @@ class DevinController(DevinEvents, DevinInteraction):
 
     # ------------------------------------------------------------------ turns
 
+    async def summarize_binding(self, window: int, *, current) -> str:
+        from core.harness.native_summary import summarize
+
+        return await summarize(self, window, restricted="ask", current=current)
+
     def attachment_problem(self, attachments: Sequence[Attachment]) -> str | None:
         return items.attachment_problem(attachments, self.manager.model_info(self.model))
 

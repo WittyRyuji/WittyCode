@@ -76,7 +76,7 @@ def test_cancelling_goal_preflight_cannot_send_or_publish_a_late_checkpoint(
             started.set()
             await release.wait()
 
-        monkeypatch.setattr(core, "_refresh_fusion_settings", refresh)
+        monkeypatch.setattr(core.binding_models, "refresh_team", refresh)
         try:
             pending = asyncio.create_task(core.call("session.goal", {"id": cid, "text": "first"}))
             await asyncio.wait_for(started.wait(), 2)

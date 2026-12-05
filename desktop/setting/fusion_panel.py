@@ -9,18 +9,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from core.fusion.backends import native_model
-from core.fusion.continuity import RetainedTeam
-from core.fusion.policy import FusionError, Policy
+from core.fusion.policy import FusionError
 from core.provider.openai.models import split_speed_model
 from core.session.registry import SessionRegistry
 from core.session.state import SessionState
 from desktop.core.catalog import SPEED_PREFIX, settings_for_model
 from desktop.setting.model_menu import ModelMenu
-from desktop.setting.fusion_preferences import session_policy
 from desktop.ui.platform import AppError
 
 
@@ -60,24 +57,6 @@ class FusionPanel:
             "fusion.updateBudget": self.budget,
             "fusion.resumeExpert": self.resume,
         }
-
-    @staticmethod
-    def snapshot(session) -> dict | None:
-        capture = getattr(session.controller, "retained_team", None)
-        live = capture(session.ledger) if capture is not None else None
-        return live if live is not None else (session.history or {}).get("fusion")
-
-    def selection(self, session) -> tuple[Policy, RetainedTeam | None]:
-        try:
-            raw = self.snapshot(session)
-            if raw is None:
-                return session_policy(self._menu.settings), None
-            team = RetainedTeam.decode(Path(session.project), raw)
-            return team.registry.policy, team
-        except FusionError as error:
-            raise AppError(
-                "Fusion 配置不可用；请检查设置或保留的专家配置，原会话未改变。"
-            ) from error
 
     def _team(self, params: dict) -> _Team | None:
         session = self._sessions.get(params["id"])

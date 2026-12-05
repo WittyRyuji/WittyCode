@@ -602,6 +602,11 @@ class FactoryController:
             params["files"] = files
         return params
 
+    async def summarize_binding(self, window: int, *, current) -> str:
+        from core.harness.native_summary import summarize
+
+        return await summarize(self, window, restricted="off", current=current)
+
     def send_prompt(self, text, attachments=()):
         if self.state is not SessionState.READY:
             return False

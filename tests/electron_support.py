@@ -23,7 +23,8 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, TypeVar
 
-from desktop.app_core import AppCore, error_text
+from desktop.app_core import AppCore
+from desktop.errors import error_text
 from desktop.ui.electron_platform import ElectronPlatform
 from desktop.ui.service import MAX_FRAME, Service, write_frame
 from tests.app_support import Plan, make_core, save_conversation

@@ -234,7 +234,11 @@ def continuity_item(text: str) -> dict[str, Any]:
 def synthetic_count(compaction: Mapping[str, Any] | None) -> int:
     """How many items ``view_of`` puts before the log: summary plus any saved context checkpoints."""
     return (
-        (1 + bool(compaction.get("rules")) + bool(compaction.get("continuity")))
+        (
+            1
+            + bool(compaction.get("rules"))
+            + bool(compaction.get("continuity") or compaction.get("switchRecall"))
+        )
         if compaction
         else 0
     )
@@ -254,7 +258,9 @@ def view_of(
         return list(items)
     upto = max(0, min(int(compaction.get("upto") or 0), len(items)))
     rules = str(compaction.get("rules") or "")
-    continuity = str(compaction.get("continuity") or "")
+    continuity = "\n\n".join(
+        str(compaction[key]) for key in ("continuity", "switchRecall") if compaction.get(key)
+    )
     return [
         summary_item(str(compaction.get("summary") or ""), kept_of(compaction)),
         *([context_update(rules)] if rules else []),

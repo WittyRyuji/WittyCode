@@ -234,6 +234,10 @@ class FusionSessionState:
         )
 
     @property
+    def paused_team(self):
+        return self._paused_fusion
+
+    @property
     def active_team(self):
         """Only the active team may accept edits; a paused team is displayable but not editable."""
         return self._fusion

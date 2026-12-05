@@ -29,6 +29,7 @@ from core.prompt.attachment import (
     sniff_image,
 )
 from core.prompt.context_envelope import strip as strip_context
+from core.prompt.handoff import HANDOFF_START, HANDOFF_JSON, HANDOFF_END
 
 
 EXECUTE = "Execute"
@@ -47,15 +48,6 @@ ATTACHMENT_TAG = "attachment"
 
 
 _ATTACHMENT_HEAD = re.compile(r'^<attachment name="([^"\n]*)" type="([^"\n]*)">\n')
-
-
-HANDOFF_START = "WittyCode restored the earlier messages of this same conversation"
-
-
-HANDOFF_JSON = "Earlier conversation (JSON):\n"
-
-
-HANDOFF_END = "\n\nCurrent request:\n"
 
 
 def _text(value: Any) -> str:

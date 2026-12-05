@@ -11,10 +11,12 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
+from pathlib import Path
 from typing import Any
 
 from core.fusion.backends import PREFIXES
-from core.fusion.policy import Policy
+from core.fusion.continuity import RetainedTeam
+from core.fusion.policy import FusionError, Policy
 from desktop.core.fusion.preferences import FUSION_SEAT_MODEL_LIMIT, fusion_light_pool
 from desktop.setting.profile import AppSettings, STEP_BUDGET_RANGE
 from desktop.ui.platform import AppError
@@ -35,6 +37,23 @@ def session_policy(settings: AppSettings) -> Policy:
         reasoning=settings.fusion_reasoning,
         max_seconds_adaptive=settings.fusion_max_seconds_adaptive,
     )
+
+
+def retained_snapshot(session) -> dict | None:
+    capture = getattr(session.controller, "retained_team", None)
+    live = capture(session.ledger) if capture is not None else None
+    return live if live is not None else (session.history or {}).get("fusion")
+
+
+def selected_team(session, settings: AppSettings) -> tuple[Policy, RetainedTeam | None]:
+    try:
+        raw = retained_snapshot(session)
+        if raw is None:
+            return session_policy(settings), None
+        team = RetainedTeam.decode(Path(session.project), raw)
+        return team.registry.policy, team
+    except FusionError as error:
+        raise AppError("Fusion 配置不可用；请检查设置或保留的专家配置，原会话未改变。") from error
 
 
 def view(settings: AppSettings) -> dict:

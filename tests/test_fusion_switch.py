@@ -50,8 +50,8 @@ async def choose(core, cid, model):
     result = await core.call("session.choose", {"id": cid, "field": "model", "value": model})
     conv = core.sessions[cid]
     if result.get("ok") and conv.selection.target is not None:
-        await core._apply_pending_model(conv)
-        core._set_pending_model(conv, None)
+        await core.choices.apply_pending(conv)
+        core.choices.clear(conv)
     return result
 
 

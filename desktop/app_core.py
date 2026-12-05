@@ -48,7 +48,9 @@ from desktop.ui.display_cache import DisplayCache
 from desktop.ui.history_pages import HistoryPages
 from desktop.setting.preferences import Preferences
 from desktop.setting.model_menu import ModelMenu
-from desktop.setting.fusion_preferences import session_policy
+from desktop.setting.binding_models import BindingModels
+from desktop.setting.fusion_preferences import retained_snapshot, session_policy
+from desktop.setting.session_choices import SessionChoices
 from desktop.setting.fusion_panel import FusionPanel
 from core.session.conversation_history import (
     ConversationHistory,
@@ -61,7 +63,6 @@ from desktop.core.fusion.preferences import fusion_light_pool
 from desktop.core.catalog import (
     API_PREFIX,
     SPEED_PREFIX,
-    settings_for_model,
 )
 from core.provider.openai.errors import ChatGPTError
 from core.provider.openai.models import split_speed_model
@@ -80,7 +81,7 @@ from core.session import goal as goals
 from desktop.core import customization
 from core.session import title as session_title
 from core.extension import skills
-from core.provider.api.entries import ProviderError
+from desktop.errors import error_text
 from desktop.setting.provider_panel import ProviderPanel
 from desktop.setting.devin_panel import DevinPanel
 from desktop.setting.grok_panel import GrokPanel
@@ -102,7 +103,7 @@ from core.session.messages import (
     restored_draft,
 )
 from core.prompt.input import InvalidInput, SubmittedInput
-from core.session.state import SessionLimitError, SessionState, eviction_message
+from core.session.state import SessionState, eviction_message
 from core.harness.switcher import BackendSwitcher, SwitchError, Transfer
 from core.fusion.expert_catalog import CatalogSource
 from desktop.setting.expert_panel import ExpertPanel
@@ -263,11 +264,27 @@ class AppCore:
         self.title_sources = title_sources
         self.order: list[Conversation] = []
         self.sessions = SessionRegistry[Conversation]()
+        self.binding_models = BindingModels(
+            self.sessions,
+            menu,
+            prompts=lambda session: self.views.prompts(session),
+            switch_backend=self._switch_engine,
+            changed=self._binding_changed,
+            notice=self.say,
+        )
+        self.choices = SessionChoices(
+            self.binding_models,
+            carry=self._switch_carry,
+            row=self._row_of,
+            flush=self._schedule_flush,
+            closing=lambda: self._shutting_down,
+            opening_timeout=QUEUE_SECONDS,
+        )
         self.fusion_panel = FusionPanel(
             self.sessions,
             menu,
-            check_switch=self._check_fusion_switch,
-            compact=self._compact_model_switch,
+            check_switch=self.binding_models.require_idle,
+            compact=self.binding_models.compact,
             changed=self._binding_changed,
         )
         self.switcher = BackendSwitcher(
@@ -386,6 +403,7 @@ class AppCore:
             panel.commands.get(method)
             if panel is not None
             else self.sidebar.commands.get(method)
+            or self.choices.commands.get(method)
             or getattr(self, "_m_" + method.replace(".", "_"), None)
         )
         if handler is None:
@@ -1049,7 +1067,7 @@ class AppCore:
             try:
                 controller = await self.engines.open_new(launch, folder, transcript)
             except ChatGPTError as error:
-                raise AppError(chatgpt_error_text(error)) from error
+                raise AppError(error_text(error)) from error
             if policy is not None:
                 try:
                     controller.enable_fusion(policy)
@@ -1371,7 +1389,7 @@ class AppCore:
             goal = goals.GoalRun.requested(text, self._goal_store(conv))
             with conv.preparation.current(), conv.goals.preparing() as current:
                 if conv.selection.target is not None:
-                    await self._apply_pending_model(conv)
+                    await self.choices.apply_pending(conv)
                 controller = conv.controller
                 if not current() or self.catalog.binding_settings(conv).get("mode") == "spec":
                     return {"ok": False, "text": "会话或模式已改变，目标没有启动。"}
@@ -1658,7 +1676,7 @@ class AppCore:
 
         if not ready():
             raise AppError("现在不能发送：会话没有就绪。")
-        await self._refresh_fusion_settings(conv)
+        await self.binding_models.refresh_team(conv)
         speed = self._speed_choice(conv)
         if isinstance(speed, str) and ready():
             await self.menu.check_saved_speed(speed)
@@ -1688,7 +1706,7 @@ class AppCore:
     async def _send_ready(self, conv: Conversation, message: SubmittedInput) -> None:
         text, attachments = message.text, message.attachments
         if conv.selection.target is not None:
-            await self._apply_pending_model(conv)
+            await self.choices.apply_pending(conv)
         controller = conv.controller
         pending = conv.selection.target
         await self._prepare_delivery(
@@ -2129,349 +2147,10 @@ class AppCore:
                 return {"url": self.platform.full_picture(found)}
         return {"url": None}
 
-    # ------------------------------------------------------------------ the settings under the message box
-
-    async def _m_session_choose(self, params: dict[str, Any]) -> dict[str, Any]:
-        field_name: str = params["field"]
-        value: str = params["value"]
-        if field_name not in ("model", "reasoning", "autonomy", "mode"):
-            raise AppError("没有这个设置。")
-        cid = params.get("id")
-        if not cid:
-            await self.menu.set_default(field_name, value)
-            return {"ok": True}
-        conv = self._conversation(cid)
-        if conv.switching or conv.preparation.task is not None:
-            raise AppError("模型正在压缩交接，稍后再修改设置。")
-        if (
-            field_name == "model"
-            and value == "fusion"
-            and conv.controller.state is SessionState.OPENING
-        ):
-            raise AppError("会话就绪后才能切换 Fusion。")
-        controller = conv.controller
-        request = (
-            conv.selection.begin_choice() if field_name == "model" else conv.selection.revision
-        )
-
-        def current() -> bool:
-            return (
-                conv.selection.current_choice(request)
-                and conv.preparation.task is None
-                and not conv.switching
-            )
-
-        if controller.state is SessionState.OPENING:
-            # A paid choice is only shown after it has been checked against the live account.
-            if field_name != "model" or not (
-                value.startswith(SPEED_PREFIX) or split_speed_model(value)
-            ):
-                conv.requested[field_name] = value
-                conv.dirty = True
-                self._schedule_flush()
-            if (
-                not await self.sessions.wait_connected(conv, controller, QUEUE_SECONDS)
-                or not current()
-            ):
-                return {"ok": False}
-        if field_name == "model":
-            carry_ids = params.get("attachments")
-            if carry_ids is not None and not (
-                isinstance(carry_ids, list) and all(isinstance(i, str) for i in carry_ids)
-            ):
-                raise AppError("这个设置的值不合法。")
-            over_ok = params.get("overLimit")
-            if over_ok is not None and not isinstance(over_ok, bool):
-                raise AppError("这个设置的值不合法。")
-            target = await self.menu.verified_target(value)
-            if self.sessions.for_handle(controller) is not conv or not current():
-                raise AppError("会话或模型选择已经改变，未应用先前的选择。")
-            active_fusion = getattr(controller, "_fusion", None) is not None
-            if (
-                target.engine == conv.engine == OWN_ENGINE
-                and target.model == controller.model
-                and not active_fusion
-                and controller.state in (SessionState.READY, SessionState.RUNNING)
-                and (target.speed is not None or getattr(controller, "speed", None) is not None)
-            ):
-                # Same native model: this is not a model switch and does not touch reasoning, context or history.
-                if conv.selection.needs_selection:
-                    self._set_pending_model(conv, None)
-                controller.speed = self.menu.selected_speed(value, target)
-                conv.dirty = True
-                self._schedule_flush()
-                return {"ok": True}
-            if conv.controller.transcript.turns or conv.selection.needs_selection:
-                return self._select_model(conv, value, carry_ids, over_ok is True)
-            with conv.preparation.current():
-                try:
-                    return await self._choose_model(conv, value, carry_ids, over_ok is True)
-                except asyncio.CancelledError:
-                    if self._shutting_down:
-                        raise
-                    raise AppError("模型选择已停止，未发送消息。") from None
-                finally:
-                    conv.dirty = True
-                    self._schedule_flush()
-        if conv.selection.target is not None and field_name == "reasoning":
-            model = self.catalog.find(conv.selection.target["settings"]["model"]) or {}
-            if conv.selection.target["model"] == "fusion" or value not in model.get("efforts", ()):
-                raise AppError("所选模型不支持这个推理档位。")
-        else:
-            if not await self._update_live(conv, current=current, **{field_name: value}):
-                return {"ok": False}
-            value = self.catalog.binding_settings(conv).get(field_name, value)
-        row = self._row_of(conv) if conv.in_history else ""
-        ok = conv.selection.update_setting(row, request, field_name, value)
-        conv.dirty = True
-        self._schedule_flush()
-        return {"ok": ok}
-
-    async def _update_live(
-        self, conv: Conversation, *, current: Callable[[], bool] = lambda: True, **changes: str
-    ) -> bool:
-        ok = await self.sessions.update_settings(conv, conv.controller, changes, current=current)
-        if ok is None:
-            return False
-        if not ok:
-            self.say("设置没有生效，已恢复为当前使用的值。")
-        conv.dirty = True
-        self._schedule_flush()
-        return ok
-
-    def _set_pending_model(self, conv: Conversation, target: dict[str, Any] | None) -> None:
-        conv.selection.select(self._row_of(conv) if conv.in_history else "", target)
-        conv.dirty = True
-        self._schedule_flush()
-
-    def _select_model(
-        self,
-        conv: Conversation,
-        page_model: str,
-        carry_ids: Sequence[str] | None,
-        over_ok: bool,
-    ) -> dict[str, Any]:
-        self._check_fusion_switch(conv)
-        active_fusion = getattr(conv.controller, "_fusion", None) is not None
-        if (
-            page_model == "fusion"
-            and active_fusion
-            or page_model != "fusion"
-            and not active_fusion
-            and self.catalog.binding_settings(conv).get("model") == page_model
-        ):
-            self._set_pending_model(conv, None)
-            return {"ok": True}
-        policy = None
-        if page_model == "fusion":
-            policy, _ = self.fusion_panel.selection(conv)
-            destination = policy.main
-        else:
-            destination = page_model
-        chosen = self.catalog.find(destination)
-        if not chosen or chosen.get("disabled"):
-            raise AppError("所选模型当前不可用，原模型和待切换选择保持不变。")
-        target = self.catalog.target(destination)
-        if target.engine != conv.engine or target.engine in ("devin", "factory"):
-            carry = self._switch_carry(conv, destination, carry_ids, over_ok)
-            if isinstance(carry, dict):
-                return carry
-        settings = self.menu.open_settings(destination, self.catalog.binding_settings(conv))
-        if policy is not None:
-            from core.fusion.reasoning import configured_effort
-
-            try:
-                effort = configured_effort(policy.reasoning, policy.main, chosen.get("efforts", ()))
-            except ValueError as error:
-                raise AppError("Fusion 主模型的推理档位不可用。") from error
-            if effort is not None:
-                settings["reasoning"] = effort
-        speed = (
-            {"speed": page_model} if page_model.startswith(SPEED_PREFIX) and target.speed else {}
-        )
-        if speed:
-            page_model = settings["model"] = self.catalog.page_id(target.engine, target.model)
-        self._set_pending_model(
-            conv,
-            {
-                "model": page_model,
-                "settings": settings,
-                "attachments": list(carry_ids or ()),
-                "overLimit": over_ok,
-                **speed,
-            },
-        )
-        return {"ok": True}
-
-    async def _apply_pending_model(self, conv: Conversation) -> dict[str, Any]:
-        pending = conv.selection.target
-        if pending is None:
-            return {"ok": True}
-        self._check_fusion_switch(conv)
-        old_row = self._row_of(conv)
-        with conv.preparation.current():
-            conv.dirty = True
-            self._schedule_flush()
-            try:
-                result = await self._choose_model(
-                    conv,
-                    pending.get("speed", pending["model"]),
-                    pending["attachments"],
-                    pending["overLimit"],
-                )
-                if not result.get("ok"):
-                    raise AppError("所选模型未能接收交接；消息和待切换选择保留，请重试。")
-                # The pending target may have its own reasoning scale. Do not modify the source model at selection time.
-                if pending["model"] != "fusion" and pending["settings"].get(
-                    "reasoning"
-                ) != self.catalog.binding_settings(conv).get("reasoning"):
-                    if not await self._update_live(
-                        conv, reasoning=pending["settings"].get("reasoning", "")
-                    ):
-                        raise AppError("目标模型的推理设置未生效，消息没有发出。")
-                return result
-            except asyncio.CancelledError:
-                raise AppError("模型切换已停止；消息和待切换选择保留，未自动重试。") from None
-            finally:
-                try:
-                    if conv.in_history:
-                        conv.selection.moved(old_row, self._row_of(conv))
-                finally:
-                    conv.queue.ran = False  # A handoff is neither a completed user turn nor a reason to advance goals/queues.
-                    conv.dirty = True
-                    conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
-                    self._schedule_flush()
-
-    async def _compact_model_switch(self, conv: Conversation, page_model: str) -> str:
-        """The old model owns the summary. No destination settings are committed before it succeeds."""
-        if not conv.in_history:
-            return ""  # no prompt was delivered to the source, so there is nothing to summarize
-        from core.provider.openai.errors import ChatGPTError
-        from desktop.core.model_switch import compact_native, recall_for_switch
-
-        old = conv.controller
-        window = int((self.catalog.find(page_model) or {}).get("window") or 0)
-        with conv.preparation.current():
-            try:
-                compact = getattr(old, "compact_for_switch", None)
-                summary = (
-                    await compact(window)
-                    if compact is not None
-                    else await compact_native(old, window)
-                )
-                if summary and getattr(old, "saved", None) is not None and old.saved.compaction:
-                    memory = recall_for_switch(
-                        old.manager.memory, old.engine, old.project, old.transcript
-                    )
-                    if memory:
-                        record = dict(old.saved.compaction)
-                        record["continuity"] = (
-                            record.get("continuity", "") + "\n\n" + memory
-                        ).strip()
-                        old.saved.compaction = record
-                    # A model handoff is a new prompt boundary: rebuild AGENTS.md, mode and Fusion instructions for
-                    # the destination instead of retaining an obsolete top-level instruction snapshot.
-                    old.saved.prompt = {}
-                    old._save_now(required=True)
-                    await old.retire_acp_context()
-                return summary
-            except asyncio.CancelledError:
-                raise AppError("模型切换已停止，原模型和历史保留。") from None
-            except Exception as error:
-                detail = str(error) if isinstance(error, ChatGPTError) else error_text(error)
-                raise AppError(f"切换前压缩未完成，仍使用原模型：{detail}") from error
-
-    async def _choose_model(
-        self,
-        conv: Conversation,
-        page_model: str,
-        carry_ids: Sequence[str] | None = None,
-        over_ok: bool = False,
-    ) -> dict[str, Any]:
-        if page_model == "fusion":
-            return await self._enable_fusion(conv, carry_ids, over_ok)
-        target = await self.menu.verified_target(page_model)
-        active_fusion = getattr(conv.controller, "_fusion", None) is not None
-        if self.catalog.binding_settings(conv).get("model") == page_model and not active_fusion:
-            return {"ok": True}
-        self._check_fusion_switch(conv)
-        chosen = self.catalog.find(page_model)
-        if not chosen or chosen.get("disabled"):
-            raise AppError("所选模型当前不可用，原模型保持不变。")
-        if getattr(conv.controller, "_fusion", None) is not None:
-            self._check_fusion_switch(conv)
-            if target.engine == "chatgpt":
-                settings, _ = settings_for_model(
-                    self.catalog, self.catalog.binding_settings(conv), page_model
-                )
-                conv.switching = True
-                try:
-                    if conv.controller.model != target.model:
-                        await self._compact_model_switch(conv, page_model)
-                    conv.controller.disable_fusion(target.model, settings.get("reasoning", ""))
-                    conv.controller.speed = self.menu.selected_speed(page_model, target)
-                    await conv.controller.release_inactive_acp()
-                except ValueError as error:
-                    raise AppError("无法退出 Fusion：所选模型不可用，原会话保持不变。") from error
-                finally:
-                    conv.switching = False
-                    conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
-                    conv.dirty = True
-                    self._schedule_flush()
-                self.say("已退出 Fusion；历史和专家上下文保留，后续消息使用所选普通模型。")
-                return {"ok": True}
-        if target.engine != conv.engine or (
-            target.engine in ("devin", "factory") and conv.controller.transcript.turns
-        ):
-            plan = getattr(getattr(conv.controller, "saved", None), "plan", {})
-            if isinstance(plan, dict) and plan.get("status") == "pending":
-                raise AppError("计划仍待确认；请先执行或修改计划，再切换引擎。")
-            return await self._switch_engine(conv, page_model, carry_ids, over_ok)
-        current = self.catalog.binding_settings(conv)
-        settings, changed = settings_for_model(self.catalog, current, page_model)
-        changes: dict[str, str] = {"model": target.model}
-        if "reasoning" in changed and settings.get("reasoning"):
-            changes["reasoning"] = settings["reasoning"]
-        conv.switching = True
-        try:
-            await self._compact_model_switch(conv, page_model)
-            ok = await self._update_live(conv, **changes)
-            if ok and target.speed:
-                conv.controller.speed = self.menu.selected_speed(page_model, target)
-        finally:
-            conv.switching = False
-            conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
-            conv.dirty = True
-            self._schedule_flush()
-        if ok:
-            if "reasoning" in changed:
-                model = self.catalog.find(page_model) or {}
-                self.say(
-                    f"{model.get('label', page_model)} 没有推理档位。"
-                    if not settings.get("reasoning")
-                    else f"{model.get('label', page_model)} 不支持「{current.get('reasoning', '')}」推理，已改为「{settings['reasoning']}」。"
-                )
-        return {"ok": ok}
-
     def _binding_changed(self, conv: Conversation) -> None:
         conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
         conv.dirty = True
         self._schedule_flush()
-
-    def _check_fusion_switch(self, conv: Conversation) -> None:
-        controller = conv.controller
-        plan = getattr(getattr(controller, "saved", None), "plan", {})
-        if (
-            conv.switching
-            or conv.queue
-            or conv.goals.active is not None
-            or controller.state is not SessionState.READY
-            or getattr(controller, "_turn", None) is not None
-            or self.views.prompts(conv)
-        ):
-            raise AppError("本轮还在运行或仍有排队消息、目标任务；请先结束，再切换模型或 Fusion。")
-        if isinstance(plan, dict) and plan.get("status") == "pending":
-            raise AppError("计划仍待确认；请先处理计划，再切换 Fusion。")
 
     # ------------------------------------------------------------------ model profiles (public leaderboard)
 
@@ -2514,114 +2193,6 @@ class AppCore:
             )
         else:
             await refresh
-
-    async def _refresh_fusion_settings(self, conv: Conversation) -> None:
-        """Adopt the global preset at a new-turn boundary, never in a running model/tool step."""
-        from core.fusion.reasoning import configured_effort
-        from core.fusion.backends import native_model
-
-        fusion = getattr(conv.controller, "_fusion", None)
-        if fusion is None:
-            return
-        was_switching = conv.switching
-        source = conv.controller
-        try:
-            policy = fusion.pending_settings()
-            if policy is None:
-                return
-            if conv.controller.saved.plan.get("status") == "pending":
-                return  # Revising/approving that plan still belongs to its original main agent.
-            with conv.preparation.current():
-                await self.menu.check_saved_speed(policy.main)
-                if self.sessions.for_handle(source) is not conv:
-                    raise AppError("会话已关闭或更换，配置未应用。")
-                prepared = fusion.prepare_settings(policy)
-                info = self.chatgpt.model_info(native_model(policy.main))
-                settings = self.menu.open_settings(policy.main, self.catalog.binding_settings(conv))
-                effort = configured_effort(policy.reasoning, policy.main, info.efforts)
-                conv.switching = True
-                if native_model(policy.main) != conv.controller.model:
-                    await self._compact_model_switch(conv, policy.main)
-                if self.sessions.for_handle(source) is not conv:
-                    raise AppError("会话已关闭或更换，配置未应用。")
-                fusion.check_budget()  # A source summary may exhaust a legacy limit or make its usage uncertain.
-                fusion.apply_settings(
-                    prepared, effort if effort is not None else settings.get("reasoning", "")
-                )
-                await conv.controller.release_inactive_acp()
-        except ValueError as error:
-            raise AppError(
-                f"Fusion 新配置未应用，消息没有发出；请检查模型和推理设置：{error}"
-            ) from error
-        finally:
-            conv.switching = was_switching
-            conv.dirty = True
-            conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
-            self._schedule_flush()
-
-    async def _enable_fusion(
-        self, conv: Conversation, carry_ids: Sequence[str] | None, over_ok: bool
-    ) -> dict[str, Any]:
-        from core.fusion.policy import FusionError
-        from core.fusion.backends import native_model
-
-        self._check_fusion_switch(conv)
-        if getattr(conv.controller, "_fusion", None) is not None:
-            return {"ok": True}
-        conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
-        policy, retained = self.fusion_panel.selection(conv)
-        paused = getattr(conv.controller, "_paused_fusion", None)
-        prepared = None
-        if paused is not None:
-            latest = paused.pending_settings()
-            if latest is not None:
-                prepared = paused.prepare_settings(latest)
-                policy = latest
-        if split_speed_model(policy.main):
-            await self.menu.verified_target(policy.main)
-        model = native_model(policy.main)
-        if self.chatgpt is None or self.chatgpt.model_info(model) is None:
-            raise AppError("Fusion 主模型当前不可用；不会自动替换模型。")
-        settings = self.menu.open_settings(policy.main, self.catalog.binding_settings(conv))
-        if conv.engine != "chatgpt":
-            return await self._switch_engine(
-                conv,
-                policy.main,
-                carry_ids,
-                over_ok,
-                fusion_policy=policy,
-                fusion_retained=retained,
-            )
-        conv.switching = True
-        try:
-            if conv.controller.model != model:
-                await self._compact_model_switch(conv, policy.main)
-            if prepared is not None:
-                from core.fusion.reasoning import configured_effort
-
-                effort = configured_effort(
-                    policy.reasoning, policy.main, self.chatgpt.model_info(model).efforts
-                )
-                paused.apply_settings(
-                    prepared, effort if effort is not None else settings.get("reasoning", "")
-                )
-            else:
-                conv.controller.enable_fusion(
-                    policy, reasoning=settings.get("reasoning", ""), retained=retained
-                )
-        except FusionError as error:
-            raise AppError(
-                "无法启用 Fusion：模型档位或保留的专家配置不可用，原会话未改变。"
-            ) from error
-        finally:
-            conv.switching = False
-            conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
-            conv.dirty = True
-            self._schedule_flush()
-        if retained is not None:
-            retained.restore_usage(conv.ledger)
-        self.say("已在本会话启用 Fusion；历史和专家上下文保留，不会自动启动任务。")
-        return {"ok": True}
 
     async def _window_of(self, controller: Any, page_model: str) -> int:
         """The context window (tokens) of the model a session was just opened with: the model list's own figure, else what
@@ -2722,13 +2293,13 @@ class AppCore:
                 raise AppError(f"没有切换成功：{error_text(error)}") from error
             if not self.sessions.owns(conv) or conv.controller is not old:
                 raise AppError("会话已关闭或更换，未切换模型。")
-            summary = await self._compact_model_switch(conv, page_model)
+            summary = await self.binding_models.compact(conv, page_model)
         finally:
             conv.switching = False
             conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
             conv.dirty = True
             self._schedule_flush()
-        from desktop.core.model_switch import summary_handoff
+        from core.prompt.continuation import summary_handoff
 
         sent_as_files = any(not attachment_text(item).strip() for item in chosen)
         handoff = (
@@ -2761,7 +2332,7 @@ class AppCore:
             fusion=fusion_policy is not None,
         )
         conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
-        retained = self.fusion_panel.snapshot(conv)
+        retained = retained_snapshot(conv)
         transfer = Transfer(
             handoff,
             window,
@@ -3010,33 +2581,3 @@ class AppCore:
             _, pending = await asyncio.wait(list(self._tasks), timeout=10)
             if pending:
                 log.warning("%d application tasks did not finish during shutdown", len(pending))
-
-
-def chatgpt_error_text(error: BaseException) -> str:
-    """Like ``error_text``, for what the ChatGPT Plan engine raised."""
-    from core.provider.openai.errors import friendly_failure as chatgpt_failure
-
-    return chatgpt_failure(error)
-
-
-def devin_error_text(error: BaseException) -> str:
-    """Like ``error_text``, for what the Devin engine raised (the JSON-RPC client's errors, worded with Devin's name)."""
-    if isinstance(error, (AppError, SessionLimitError)) and error.args:
-        return str(error.args[0])
-    from core.provider.acp.errors import friendly_failure as devin_failure
-
-    return devin_failure(error)
-
-
-def error_text(error: BaseException) -> str:
-    if isinstance(error, (AppError, SessionLimitError)) and error.args:
-        return str(error.args[0])  # already a sentence for the user
-    if isinstance(error, ProviderError):
-        return str(error)
-    if isinstance(error, ChatGPTError):
-        return chatgpt_error_text(error)
-    from core.provider.process_errors import EngineError
-
-    if isinstance(error, EngineError):
-        return devin_error_text(error)
-    return f"{type(error).__name__}: {error}"

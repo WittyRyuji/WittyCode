@@ -41,6 +41,35 @@ MANUAL_WINDOW = 128_000
 class SessionWindow:
     """Prepare and checkpoint compacted Session context."""
 
+    async def summarize_binding(self, window: int, *, current) -> str:
+        from core.harness.switcher import SwitchError
+        from core.prompt.continuation import recall_for_switch
+
+        if not current():
+            raise SwitchError("会话已关闭或更换，未准备交接摘要。")
+        summary = await self.compact_for_switch(window)
+        if not current():
+            raise SwitchError("会话已关闭或更换，未提交交接摘要。")
+        previous, prompt = self.saved.compaction, self.saved.prompt
+        if not summary or not previous:
+            return summary
+        # Refresh recalled notes, not the saved goal/plan. Reusing a summary must not append old notes again.
+        record = dict(previous)
+        memory = recall_for_switch(self.manager.memory, self.engine, self.project, self.transcript)
+        if memory:
+            record["switchRecall"] = memory
+        else:
+            record.pop("switchRecall", None)
+        self.saved.compaction, self.saved.prompt = record, {}
+        try:
+            if not self._save_now(required=True):
+                raise SwitchError("交接摘要未保存，未切换模型。")
+        except BaseException:
+            self.saved.compaction, self.saved.prompt = previous, prompt
+            raise
+        await self.retire_acp_context()
+        return summary
+
     async def compact_for_switch(self, window: int = 0) -> str:
         """Finish a source-model summary before changing model; cancellation/failure never changes the model."""
         if not self.saved.items:

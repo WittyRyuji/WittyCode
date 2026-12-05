@@ -10,30 +10,22 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 from pathlib import Path
 
-from core.provider.openai.errors import ChatGPTError
 from core.prompt.context_envelope import wrap
 from core.prompt.handoff import (
+    HANDOFF_START,
+    HANDOFF_JSON,
+    HANDOFF_END,
     Handoff,
     attachment_text,
     budget_for_window,
     clip_message,
     conversation_messages,
 )
-from core.harness import compact
 from core.prompt.instructions import load_agents
-from core.session.state import SessionState
-from core.session.turn import ActivityBlock, TextBlockView, TurnStatus, UserBlock
-
-
-NATIVE_SUMMARY = (
-    "WittyCode model-switch compaction request. Summarise this conversation for the next model; "
-    "do not continue the task, call tools, ask questions or change files.\n\n"
-    + compact.INSTRUCTIONS
-)
+from core.session.turn import UserBlock
 
 
 def recall_for_switch(memory, engine, project, transcript) -> str:
@@ -46,7 +38,7 @@ def recall_for_switch(memory, engine, project, transcript) -> str:
         block.text
         for turn in transcript.turns
         for block in turn.blocks
-        if isinstance(block, UserBlock) and block.text not in ("/compact", NATIVE_SUMMARY)
+        if isinstance(block, UserBlock) and block.text != "/compact"
     ]
     query = "\n".join(messages[-3:])[-12_000:]
     notes = pick(memory.store.candidates(str(project)), query, threshold=5)
@@ -78,12 +70,10 @@ def summary_handoff(
     summary, transcript, *, project, memory, engine, window=0, carry=(), global_rules: str = ""
 ) -> Handoff:
     """The summary travels as historical data; current rules and relevant memory remain separate context."""
-    from desktop.core.engine_items import HANDOFF_END, HANDOFF_JSON, HANDOFF_START
-
     turns = [
         turn
         for turn in transcript.turns
-        if not turn.user_block or turn.user_block.text not in ("/compact", NATIVE_SUMMARY)
+        if not turn.user_block or turn.user_block.text != "/compact"
     ]
     count = len(conversation_messages(turns))
     text = summary + "\n\n"
@@ -121,62 +111,3 @@ def summary_handoff(
         attachments=tuple(item for item in carry if not attachment_text(item).strip()),
         summary=summary,
     )
-
-
-async def compact_native(controller, window=0) -> str:
-    """Native CLIs summarise their own context, including tool evidence unavailable in the UI transcript."""
-    if not controller.transcript.turns:
-        return ""
-    sent_handoff = any(
-        turn.user_block and turn.user_block.handoff for turn in controller.transcript.turns
-    )
-    if (
-        controller.handoff is not None
-        and controller.handoff.summary
-        and not sent_handoff
-        and not any(tokens.total for tokens in controller.usage_series().values())
-    ):
-        return (
-            controller.handoff.summary
-        )  # Already summarised; this segment has not received a model request yet.
-    if controller.state is not SessionState.READY:
-        raise ChatGPTError("会话尚未就绪，未切换模型。", code="compaction")
-    controller._switch_summary = True
-    before = controller.transcript.snapshot()
-    turn = None
-    autonomy = controller.autonomy
-    safe = "off" if controller.engine == "factory" else "ask"
-    try:
-        if not await controller.update_settings(autonomy=safe):
-            raise ChatGPTError("无法限制摘要请求的执行权限，未发送压缩请求。", code="compaction")
-        if not controller.send_prompt(NATIVE_SUMMARY):
-            raise ChatGPTError("原模型未接受压缩请求。", code="compaction")
-        turn = controller.transcript.active_turn
-        async with asyncio.timeout(180):
-            while controller.state is SessionState.RUNNING:
-                await asyncio.sleep(0.05)
-        if turn is None or turn.status is not TurnStatus.DONE:
-            raise ChatGPTError("原模型的压缩请求失败或已停止。", code="compaction")
-        if any(isinstance(block, ActivityBlock) and block.tools for block in turn.blocks):
-            raise ChatGPTError("压缩请求尝试调用工具，未接受摘要或切换模型。", code="compaction")
-        summary = "\n\n".join(
-            block.text for block in turn.blocks if isinstance(block, TextBlockView)
-        ).strip()
-        if not summary or (window and compact.estimate_text(summary) > compact.budget(window) // 2):
-            raise ChatGPTError("摘要为空或超过目标模型窗口，未切换模型。", code="compaction")
-        return summary
-    except BaseException:
-        if controller.state is SessionState.RUNNING:
-            await controller.interrupt()
-        raise
-    finally:
-        controller.transcript.restore(
-            before
-        )  # Internal summary traffic is not an independent user turn.
-        controller._switch_summary = False
-        if controller.state is SessionState.READY and not await controller.update_settings(
-            autonomy=autonomy
-        ):
-            raise ChatGPTError(
-                "压缩后未能恢复原权限；会话保留在受限权限下，未切换模型。", code="compaction"
-            )

@@ -232,7 +232,7 @@ def test_summary_failure_or_stop_keeps_original_model_history_and_mode(tmp_path,
 def test_native_source_summary_restores_permissions_and_does_not_run_prompt_hooks(
     tmp_path, monkeypatch, engine_name, outcome
 ):
-    from desktop.core import model_switch
+    from core.harness import native_summary
     from core.session.state import SessionState
     from tests.devin_support import make_engine
     from tests.test_factory import engine_for
@@ -268,9 +268,9 @@ def test_native_source_summary_restores_permissions_and_does_not_run_prompt_hook
             }
             if outcome != "success":
                 monkeypatch.setattr(
-                    model_switch,
+                    native_summary,
                     "NATIVE_SUMMARY",
-                    model_switch.NATIVE_SUMMARY + "\n" + marker[engine_name][outcome],
+                    native_summary.NATIVE_SUMMARY + "\n" + marker[engine_name][outcome],
                 )
             assert (await choose(core, cid, SOL))["ok"]
             fake.script(say("Continued from the native summary."))
