@@ -10,7 +10,11 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
 
-from core.fusion.backends import GUARDED
+from core.fusion.backends import GUARDED, native_model
+from core.fusion.policy import FusionError
+from core.fusion.reasoning import configured_effort
+from core.session.lifetime import StartRequest
+from desktop.setting.fusion_preferences import session_policy
 from core.provider.model_discovery import ModelSources
 from core.session.engines import SessionLaunch
 from core.provider.openai.errors import ChatGPTError
@@ -186,6 +190,60 @@ class ModelMenu:
             )
             model = first["id"] if first else ""
         return self._engine_defaults(model)
+
+    async def start_request(self, params: Mapping) -> StartRequest:
+        overrides = params.get("settings")
+        if overrides is not None and (
+            not isinstance(overrides, dict)
+            or set(overrides) - {"model", "reasoning", "autonomy", "mode"}
+            or any(not isinstance(v, str) for v in overrides.values())
+        ):
+            raise AppError("新会话的临时设置不合法。")
+        base = {**self.defaults(), **overrides} if overrides is not None else None
+        fusion = params.get("fusion", False)
+        if not isinstance(fusion, bool):
+            raise AppError("Fusion 模式设置不合法。")
+        policy = None
+        page_model = params.get("modelId") or (base or self.defaults())["model"]
+        if fusion:
+            try:
+                policy = session_policy(self.settings)
+            except FusionError as error:
+                raise AppError("请先在设置中配置 Fusion 的主模型、工作模型和轻量模型。") from error
+            page_model = policy.main
+        if not isinstance(page_model, str):
+            raise AppError("新会话的模型不合法。")
+        if page_model.startswith(SPEED_PREFIX) or split_speed_model(page_model):
+            await self.verified_target(page_model)
+        if policy is not None:
+            if (
+                self.sources.plan is None
+                or self.sources.plan.model_info(native_model(page_model)) is None
+            ):
+                raise AppError("Fusion 主模型当前不可用；不会自动替换成其他模型。")
+        settings = self.open_settings(page_model, base, fusion=policy is not None)
+        if policy is not None:
+            chosen = self.catalog.find(page_model) or {}
+            try:
+                effort = configured_effort(policy.reasoning, page_model, chosen.get("efforts", ()))
+            except ValueError as error:
+                raise AppError("Fusion 主模型的思考等级已不受支持，请在设置中重新选择。") from error
+            if effort is not None:
+                settings["reasoning"] = effort
+        if settings.get("mode") not in ("auto", "spec"):
+            raise AppError("新会话的模式不合法。")
+        launch = self.launch(page_model, settings, fusion=policy is not None)
+
+        def check():
+            if self.launch(page_model, settings, fusion=policy is not None) != launch:
+                raise AppError("所选模型已改变，未打开会话。")
+
+        return StartRequest(
+            launch,
+            settings,
+            check,
+            (lambda target: target.enable_fusion(policy)) if policy is not None else None,
+        )
 
     def session_target(self, page_model: str) -> Target:
         target = self.catalog.target(page_model)

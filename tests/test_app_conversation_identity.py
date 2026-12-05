@@ -30,7 +30,7 @@ def test_engine_segments_stay_one_row_after_close_refresh_restart_and_archive(tm
             project = str(tmp_path / "proj")
             cid = await new_session(core, events, project)
             await talk(core, plan, cid, "检查库存导入流程", "先检查字段映射。")
-            first = core._row_of(core.sessions[cid])
+            first = core.sessions[cid].row
             await core.call("session.rename", {"id": cid, "title": "库存导入检查"})
             await core.call(
                 "session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"}
@@ -40,7 +40,7 @@ def test_engine_segments_stay_one_row_after_close_refresh_restart_and_archive(tm
             await idle(core, cid)
             await core.call("session.choose", {"id": cid, "field": "model", "value": MODEL})
             await talk(core, plan, cid, "汇总修复项", "补充校验与回归测试。")
-            current = core._row_of(core.sessions[cid])
+            current = core.sessions[cid].row
             await core.call("session.close", {"id": cid})
             await core.call("project.refresh")
             assert core.sidebar.snapshot()["projects"][0]["sessionIds"] == [current], (
@@ -63,9 +63,7 @@ def test_engine_segments_stay_one_row_after_close_refresh_restart_and_archive(tm
             ]
             await idle(again, reopened)
             conv = again.sessions[reopened]
-            assert again._row_of(conv) == current, (
-                "old links reopen the current segment, not a fork"
-            )
+            assert conv.row == current, "old links reopen the current segment, not a fork"
             users = [
                 b["text"]
                 for t in conv.controller.disk.page.turns
@@ -129,7 +127,7 @@ def test_cold_cache_and_fresh_index_agree_on_staged_candidate(tmp_path, committe
             request = {"id": new, "projectId": str(project)}
             if committed:
                 result = await core.call("session.openSaved", request)
-                assert core._row_of(core.sessions[result["id"]]) == new
+                assert core.sessions[result["id"]].row == new
             else:
                 with pytest.raises(AppError, match="不是已提交"):
                     await core.call("session.openSaved", request)
@@ -153,7 +151,7 @@ def test_switching_back_without_sending_cancels_intent_without_a_handoff_after_r
                 "session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"}
             )
             await core.call("session.choose", {"id": cid, "field": "model", "value": MODEL})
-            head = core._row_of(core.sessions[cid])
+            head = core.sessions[cid].row
             await core.call("session.close", {"id": cid})
             settings = settings_from_dict(settings_to_dict(core.settings))
         finally:
@@ -213,7 +211,7 @@ def test_history_write_failure_rolls_back_without_hiding_the_source(tmp_path, mo
                 for t in old.transcript.turns
             )
             assert not core.settings.session_links and not conv.hidden
-            assert conv.sidebar_key == core._row_of(conv)
+            assert conv.sidebar_key == conv.row
         finally:
             await core.shutdown()
 
@@ -266,7 +264,7 @@ def test_failed_candidate_never_owns_the_old_tab_while_another_session_opens(tmp
                 await task
             assert conv.controller is old and old.transcript.turns == before
             assert conv.composer.attachments == [attachment] and conv.selection.target is not None
-            assert core._conv_of(candidate) is None
+            assert core.sessions.for_handle(candidate) is None
         finally:
             release.set()
             if task is not None:
@@ -286,7 +284,7 @@ def test_pending_migration_write_failure_releases_switch_and_does_not_send(
             cid = await new_session(core, events, tmp_path / "proj")
             await talk(core, plan, cid, "Prepare a handoff")
             conv = core.sessions[cid]
-            old = "pending-switch:" + core._row_of(conv)
+            old = "pending-switch:" + conv.row
             await core.call(
                 "session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"}
             )
@@ -321,14 +319,14 @@ def test_failed_engine_change_does_not_move_a_manual_title_or_sidebar_identity(t
             cid = await new_session(core, events, tmp_path / "proj")
             await talk(core, plan, cid, "检查库存接口")
             await core.call("session.rename", {"id": cid, "title": "库存接口"})
-            old = core._row_of(core.sessions[cid])
+            old = core.sessions[cid].row
             try:
                 await core.call(
                     "session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"}
                 )
             except Exception:
                 pass
-            assert core._row_of(core.sessions[cid]) == old
+            assert core.sessions[cid].row == old
             assert core._title_of(core.sessions[cid]) == "库存接口"
             assert core.sessions[cid].sidebar_key == old
         finally:

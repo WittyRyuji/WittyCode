@@ -7,6 +7,7 @@
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
 from collections.abc import Mapping
+from dataclasses import dataclass
 
 
 CHATGPT_ROW_PREFIX = "cg:"
@@ -27,6 +28,22 @@ def resolve(links: Mapping[str, str], row: str) -> str:
 
 def aliases(links: Mapping[str, str], head: str) -> tuple[str, ...]:
     return tuple(key for key in links if resolve(links, key) == head)
+
+
+@dataclass(frozen=True)
+class SavedAddress:
+    """The published segments of one saved conversation, independent of unrelated links."""
+
+    row: str
+    predecessors: tuple[str, ...]
+
+    @classmethod
+    def capture(cls, links: Mapping[str, str], ident: str) -> "SavedAddress":
+        row = resolve(links, ident)
+        return cls(row, tuple(sorted(aliases(links, row))))
+
+    def current(self, links: Mapping[str, str]) -> bool:
+        return self == self.capture(links, self.row)
 
 
 def relink(links: Mapping[str, str], old: str, new: str) -> dict[str, str]:

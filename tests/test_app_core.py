@@ -198,7 +198,8 @@ def test_a_turn_streams_to_the_page_in_changed_pieces(tmp_path):
         await until(lambda: sessions_of(events)[cid].get("mark") == "running")
         plan.release("t")
         await until(lambda: sessions_of(events)[cid].get("mark") == "ready")
-        last = last_turn(events)
+        # A status-only patch can refer to text already streamed in the preceding update.
+        last = events.visible_turns(cid)[-1]
         assert last["status"] == "done" and last["blocks"][-1]["markdown"] == "Hi there"
         count = len(events.of("turns"))
         await asyncio.sleep(0.15)

@@ -173,7 +173,7 @@ def test_an_engine_change_preserves_model_shares_and_caches_them_with_the_total(
             expected = {"chatgpt:gpt-6.1-sol": 110, "devin:swe-2-high": 1212}
             assert meta(events, cid)["usageModels"] == expected
             conv = core.sessions[cid]
-            key = core._row_of(conv)
+            key = conv.row
         finally:
             await core.shutdown()
         cached = cache.load_session(key)

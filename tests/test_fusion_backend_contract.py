@@ -207,7 +207,7 @@ def test_factory_disconnect_is_not_a_local_refusal_or_replay(tmp_path, monkeypat
             assert any(r.id == row and r.fusion for r in core.sidebar.saved_for(folder))
             cid = (await core.call("session.openSaved", {"projectId": folder, "id": row}))["id"]
             assert not core.chatgpt.controllers
-            await core._activate_browse(
+            await core.tabs.activate(
                 core.sessions[cid]
             )  # explicit execution restore; reading did not do this
             reopened = core.sessions[cid].controller

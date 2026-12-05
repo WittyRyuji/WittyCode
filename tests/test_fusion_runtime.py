@@ -352,7 +352,7 @@ def test_budget_extension_requires_explicit_acknowledgement_of_unknown_usage(tmp
             )["id"]
             await until(lambda: core.sessions[cid].controller.state.value == "ready")
             assert not core.chatgpt.controllers
-            await core._activate_browse(core.sessions[cid])
+            await core.tabs.activate(core.sessions[cid])
             restored = core.sessions[cid].controller
             assert restored._fusion.registry.had_unknown and not restored._fusion.registry.unmetered
             assert restored._fusion.registry.policy.max_calls == 3

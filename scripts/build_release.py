@@ -52,6 +52,7 @@ HOST_PYTHON = frozenset(
         "service.py",
         "service_entry.py",
         "session_presentation.py",
+        "session_tabs.py",
         "sidebar_listings.py",
         "sounds.py",
         "turn_projection.py",

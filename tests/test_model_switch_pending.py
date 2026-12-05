@@ -232,7 +232,7 @@ def test_setting_receipt_cannot_modify_closed_or_reselected_intent(tmp_path, mon
         try:
             cid, main = await conversation(core, fake, tmp_path)
             conv = core.sessions[cid]
-            row = "pending-switch:" + core._row_of(conv)
+            row = "pending-switch:" + conv.row
             assert (await select(core, cid, LUNA))["ok"]
             monkeypatch.setattr(main, "update_settings", update)
             old = asyncio.create_task(
@@ -288,7 +288,7 @@ def test_pending_selection_survives_close_and_reopen_without_automatic_requests(
         core, fake, _, _, _ = await ready_core(tmp_path)
         try:
             cid, main = await conversation(core, fake, tmp_path)
-            row = core._row_of(core.sessions[cid])
+            row = core.sessions[cid].row
             await select(core, cid, LUNA)
             await core.call("session.close", {"id": cid})
             await until(lambda: main.state.value == "closed")

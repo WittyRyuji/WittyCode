@@ -349,6 +349,7 @@ def test_public_clients_are_injected_into_the_release_copy_only(tmp_path, monkey
         "display_cache",
         "history_pages",
         "session_presentation",
+        "session_tabs",
         "sidebar_listings",
         "expert_history",
         "expert_roster",

@@ -54,7 +54,7 @@ class SessionRegistry(Mapping[str, S]):
         self._closing: dict[int, asyncio.Task] = {}
         self._restores: set[tuple[str, str]] = set()
         self._admission = asyncio.Lock()
-        self._opening: dict[Transcript, dict[str, str] | None] = {}
+        self._opening: dict[Transcript, tuple[dict[str, str], Any]] = {}
 
     def next_id(self) -> str:
         return f"c{next(self._sequence)}"
@@ -85,13 +85,13 @@ class SessionRegistry(Mapping[str, S]):
         limit: int,
         evictable: Callable[[S], bool],
         evict: Callable[[S], Awaitable[None]],
+        check: Callable[[], None] = lambda: None,
     ) -> AsyncIterator[Transcript]:
         """Reserve before a backend can yield; its transcript identifies the first event to register."""
         transcript = Transcript()
         async with self._admission:
-            while (
-                len(self) + sum(request is not None for request in self._opening.values()) >= limit
-            ):
+            check()
+            while len(self) + sum(handle is None for _, handle in self._opening.values()) >= limit:
                 idle = (
                     s
                     for s in self.values()
@@ -103,25 +103,31 @@ class SessionRegistry(Mapping[str, S]):
                 if victim is None:
                     raise SessionLimitError(f"最多同时打开 {limit} 个会话；请先停止或关闭一个。")
                 await evict(victim)
+                check()
                 if self.owns(victim):
                     raise SessionLimitError("空闲会话没有关闭，未占用新的会话名额。")
-            self._opening[transcript] = dict(requested)
+            self._opening[transcript] = dict(requested), None
         try:
             yield transcript
         finally:
             self._opening.pop(transcript, None)
 
+    def admitted(self, transcript: Transcript) -> Any:
+        """The first handle registered for this reservation, even if it has since been closed."""
+        opening = self._opening.get(transcript)
+        return opening[1] if opening else None
+
     def register(self, session: S) -> dict[str, str] | None:
         if session.cid in self._live or not self.available(session.controller):
             raise ValueError("Session or execution handle already registered")
         transcript = getattr(session.controller, "transcript", None)
-        if transcript in self._opening and self._opening[transcript] is None:
+        if self.admitted(transcript) is not None:
             raise ValueError("This opening already has a registered session")
         self._live[session.cid] = self._handles[id(session.controller)] = session
-        if (request := self._opening.get(transcript)) is not None:
-            # Already counted as live; protect it until open returns.
-            self._opening[transcript] = None
-            return request
+        if (opening := self._opening.get(transcript)) is not None:
+            requested, _ = opening
+            self._opening[transcript] = requested, session.controller
+            return requested
         return None
 
     def bind(
@@ -233,9 +239,11 @@ class SessionRegistry(Mapping[str, S]):
         source: Any,
         open_saved: Callable[..., Awaitable[Any]],
         retire: Callable[[Any], None],
+        *,
+        current: Callable[[], bool] = lambda: True,
     ) -> Any:
         """Promote only a ready handle for this saved identity, never adopt a foreign session."""
-        if not self.owns(session) or session.controller is not source:
+        if self.for_handle(source) is not session or not current():
             raise ResumeError("这个会话已经关闭或更换。")
         with self.restore(source.engine, source.session_id) as reserved:
             if not reserved:
@@ -243,12 +251,20 @@ class SessionRegistry(Mapping[str, S]):
             target = await open_saved(
                 source.project, source.session_id, title=source.title, modified=source.active_at
             )
-            if _same_saved_handle(source, target) and self.bind(session, source, target):
-                return target
-            if self.available(target):
-                retire(target)
-                await target.close()
-            raise ResumeError(getattr(target, "last_error", None) or "会话未恢复，消息没有发出。")
+            try:
+                if (
+                    current()
+                    and _same_saved_handle(source, target)
+                    and self.bind(session, source, target)
+                ):
+                    return target
+                raise ResumeError(
+                    getattr(target, "last_error", None) or "会话未恢复，消息没有发出。"
+                )
+            finally:
+                if self.available(target) and target is not source:
+                    retire(target)
+                    await target.close()
 
     @asynccontextmanager
     async def inspect_saved(

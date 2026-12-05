@@ -52,7 +52,7 @@ def test_main_title_precedes_main_and_uses_the_fusion_budget(tmp_path):
             project = tmp_path / "proj"
             cid = await new_session(core, events, project, fusion=True)
             ctl = core.sessions[cid].controller
-            row = core._row_of(core.sessions[cid])
+            row = core.sessions[cid].row
             assert await core.call(
                 "fusion.updateBudget", {"id": cid, "maxCalls": 1, "maxTokens": 200_000}
             ) == {"ok": True}
@@ -120,7 +120,7 @@ def test_optional_title_respects_names_and_budget_without_failing_the_main_turn(
             project = tmp_path / "proj"
             cid = await new_session(core, events, project, fusion=True)
             conv = core.sessions[cid]
-            ctl, row = conv.controller, core._row_of(conv)
+            ctl, row = conv.controller, conv.row
             plan.script(say("Already discussed.", used=usage(0, 0)))
             assert ctl.send_prompt("Previous question without a title.")  # Legacy archive.
             await idle(core, cid)

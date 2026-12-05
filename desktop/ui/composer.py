@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import itertools
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 
 from core.prompt.attachment import (
@@ -23,9 +24,11 @@ from core.prompt.attachment import (
     overage,
 )
 from core.prompt.handoff import carried_attachments
-from core.prompt.input import SubmittedInput
+from core.prompt.input import InvalidInput, SubmittedInput
+from core.session.delivery import InputRefused
 from core.session.messages import EmptyMessage, restored_draft
-from desktop.ui.browse_session import history_page
+from desktop.setting.profile import FOLLOW_UPS
+from desktop.ui.browse_session import BrowseSession, history_page
 from desktop.ui.platform import AppError
 
 
@@ -42,6 +45,102 @@ class ComposerDraft:
     def restore(self, items):
         text, self.attachments = restored_draft(items, self.attachments)
         return text
+
+
+class ComposerSend:
+    """Validate the page request before promoting a saved reader. Do not clear a draft on refusal."""
+
+    def __init__(self, sessions, submission, *, activate, show, changed, restore, notice, closing):
+        self._sessions, self._submission, self._activate = sessions, submission, activate
+        self._show, self._changed, self._restore, self._notice, self._closing = (
+            show,
+            changed,
+            restore,
+            notice,
+            closing,
+        )
+
+    @staticmethod
+    def _over(held):
+        return {
+            "ok": False,
+            "over": {
+                "count": held.count,
+                "total": held.total,
+                "files": held.files,
+                "bytes": held.bytes,
+                "text": held.describe(),
+            },
+        }
+
+    async def __call__(self, params):
+        session = self._sessions.get(params.get("id"))
+        if session is None:
+            raise AppError("这个会话已经关闭。")
+        ids, confirmed, how = (
+            params.get("attachmentIds"),
+            params.get("confirmOver"),
+            params.get("how"),
+        )
+        if ids is not None and not (isinstance(ids, list) and all(isinstance(i, str) for i in ids)):
+            raise AppError("附件列表不合法。")
+        if confirmed is not None and not isinstance(confirmed, bool):
+            raise AppError("确认标记不合法。")
+        if how is not None and how not in FOLLOW_UPS:
+            raise AppError("发送方式不合法。")
+        raw = params.get("text", "")
+        if not isinstance(raw, str):
+            raise AppError("消息文本不合法。")
+        shown = False
+
+        @contextmanager
+        def preview():
+            nonlocal shown
+            shown = True
+            try:
+                self._show(session)
+                yield
+            except (Exception, asyncio.CancelledError):
+                self._restore(session, [(raw, ())])
+                raise
+            finally:
+                session.dirty = True
+                self._changed()
+
+        try:
+            message = session.composer.select(raw, ids)
+            if not message.text and not message.attachments:
+                raise AppError("现在不能发送：没有内容。")
+            if isinstance(session.controller, BrowseSession):
+                session.selection.require_readable()
+                if held := message.confirm_size((), confirmed=bool(confirmed)):
+                    return self._over(held)
+                await self._activate(session)
+                if not self._sessions.owns(session) or message != session.composer.select(raw, ids):
+                    raise AppError("会话或所选附件已改变，请重新确认后发送。")
+            receipt = await self._submission.send(
+                session, message, steer=how == "steer", confirmed=bool(confirmed), preview=preview
+            )
+        except (InvalidInput, InputRefused) as error:
+            raise AppError(str(error)) from error
+        except asyncio.CancelledError:
+            if self._closing():
+                raise
+            raise AppError(
+                "已停止发送准备；消息已放回输入框，未自动重试。"
+                if shown
+                else "已停止发送准备；请核对记录，未自动重试。"
+            ) from None
+        if receipt.over:
+            return self._over(receipt.over)
+        if receipt.consumed:
+            session.composer.accepted(message)
+        if receipt.route in ("queued", "steered"):
+            session.dirty = True
+            self._changed()
+        if receipt.notice:
+            self._notice(receipt.notice)
+        return {"ok": True, **({receipt.route: True} if receipt.route != "sent" else {})}
 
 
 class ComposerPanel:

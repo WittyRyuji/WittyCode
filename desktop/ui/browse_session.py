@@ -13,6 +13,7 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
+from core.session.identity import SavedAddress, row_id
 from core.session.state import SessionState
 from core.session.tokens import Tokens
 from core.session.transcript import Transcript
@@ -44,10 +45,16 @@ class BrowseSession:
     context: ContextState = field(default_factory=ContextState)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     disk: DiskView | None = None
+    predecessors: tuple[str, ...] = ()
+    promoted: object | None = field(default=None, init=False, repr=False)
     state = SessionState.READY
     working_label = "就绪 · 本地历史"
     busy = False
     _history_loaded = False
+
+    @property
+    def address(self) -> SavedAddress:
+        return SavedAddress(row_id(self.engine, self.session_id), self.predecessors)
 
     def attach(self, disk: DiskView, catalog, index) -> tuple[dict, UsageLedger]:
         """Decode display fields and the ledger to carry forward on promotion, never execution inputs."""

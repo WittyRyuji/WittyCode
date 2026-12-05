@@ -16,6 +16,7 @@ from core.prompt.attachment import text_attachment
 from core.session.registry import SessionRegistry
 from core.session.transcript import Transcript
 from desktop.ui import composer
+from desktop.ui.browse_session import BrowseSession
 from desktop.ui.platform import AppError
 
 
@@ -93,5 +94,43 @@ def test_late_picker_does_not_read_or_append_after_losing_its_source(change, mon
         assert not owner.composer.attachments
         read.assert_not_called()
         describe.assert_not_called()
+
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"text": "  "},
+        {"text": 1},
+        {"attachmentIds": ["stale"]},
+        {"confirmOver": 1},
+        {"how": "other"},
+    ],
+)
+def test_rejected_page_input_does_not_promote_a_saved_reader(bad):
+    async def go():
+        sessions = SessionRegistry()
+        source = BrowseSession("project", "devin", "saved", "Record", 1)
+        tab = SimpleNamespace(
+            cid="reader", controller=source, composer=composer.ComposerDraft(), selection=Mock()
+        )
+        sessions.register(tab)
+        activate, submission = AsyncMock(), SimpleNamespace(send=AsyncMock())
+        submit = composer.ComposerSend(
+            sessions,
+            submission,
+            activate=activate,
+            show=Mock(),
+            changed=Mock(),
+            restore=Mock(),
+            notice=Mock(),
+            closing=lambda: False,
+        )
+        with pytest.raises(AppError):
+            await submit({"id": tab.cid, "text": "continue", **bad})
+        activate.assert_not_awaited()
+        submission.send.assert_not_awaited()
+        assert sessions.for_handle(source) is tab
 
     asyncio.run(go())
