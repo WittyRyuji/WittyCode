@@ -10,49 +10,28 @@
 
 from __future__ import annotations
 
-import asyncio
-from collections import deque
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from core.fusion.job_store import JobStore
-from core.fusion.protocol import FusionProtocol
-from desktop.core.fusion.session_driver import SessionDriver
-from desktop.core.fusion.work_policy import RuntimeWorkPolicy, prepare_order
+from core.fusion.main_turn import MainTurnProtocol
+from core.fusion.session_driver import SessionDriver
+from core.fusion.work_policy import RuntimeWorkPolicy
+from desktop.core.fusion.prepare_order import prepare_order
 
 if TYPE_CHECKING:
     from core.harness.turn_operations import TurnOperations
     from desktop.core.fusion.runtime import FusionRuntime
 
 
-class MainTurnProtocol(FusionProtocol):
-    def __init__(self, store: JobStore, driver: SessionDriver, owner: str, turn: str) -> None:
-        self._receipts: deque[dict[str, Any]] = deque()
-        self._waiting: set[tuple[str, int]] = set()
-        self._results = driver.pending_results
-        super().__init__(store, driver, owner=owner, user_turn=turn, notify=self._receive)
-
-    def _receive(self, value: dict[str, Any]) -> None:
-        if value["event"] == "turn_started":
-            self._waiting.add((value["task_id"], value["run_turn"]))
-        elif value["event"] == "turn_ended":
-            self._waiting.discard((value["task_id"], value["run_turn"]))
-            self._receipts.append(value)
-
-    async def next_notice(self) -> dict[str, Any] | None:
-        """Wait for a committed result, not for a Drive copy or a lost native handle."""
-        while not self._receipts:
-            results = self._results({task for task, _ in self._waiting})
-            if not results:
-                return None
-            await asyncio.wait(results, return_when=asyncio.FIRST_COMPLETED)
-        return self._receipts.popleft()
-
-
 class MainOrders:
     def __init__(self, runtime: FusionRuntime) -> None:
         self.driver = SessionDriver(
-            RuntimeWorkPolicy(runtime), prepare=partial(prepare_order, runtime)
+            RuntimeWorkPolicy(
+                lambda: runtime.registry.policy,
+                lambda *args, **kwargs: runtime.parent.manager.stream(*args, **kwargs),
+            ),
+            prepare=partial(prepare_order, runtime),
         )
         self._main = runtime.parent
         self._bound: MainTurnProtocol | None = None

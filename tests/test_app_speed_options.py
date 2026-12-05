@@ -17,7 +17,7 @@ import pytest
 from desktop.app_core import AppError
 from desktop.core.provider.openai import side
 from core.fusion.model_selection import actual_model_id
-from desktop.core.fusion.work_policy import prepare_order
+from desktop.core.fusion.prepare_order import prepare_order
 from desktop.setting.profile import load_settings, save_settings
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, record
 from tests.fake_responses import DEFAULT_MODELS, FakeResponses, call, say

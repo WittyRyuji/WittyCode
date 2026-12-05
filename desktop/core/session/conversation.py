@@ -40,6 +40,7 @@ from core.harness.runtime import Steer
 from core.extension.mcp_host import McpHost
 from desktop.core.harness.diagnostics import RequestTrace
 from core.session.store import FIRST_PROMPT
+from core.session.owned_sessions import require_public
 from core.session.checkpoint_repair import recover
 from core.session.record import SavedSession
 from core.tool.shell_watch import ShellStatus
@@ -314,6 +315,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
         saved = await asyncio.to_thread(self.manager.sessions.load, self.session_id)
         if saved is None:
             raise ChatGPTError("这个会话的存档找不到了。", code="missing_session")
+        require_public(self.project, saved.project, saved.origin)
         recovered = await asyncio.to_thread(recover, saved)
         if saved.origin.pop(FIRST_PROMPT, None) is True:
             # The process died before it could tell whether the first dispatch reached the model. Preserve it.
@@ -506,7 +508,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
             if isinstance(error, ChatGPTError)
             else f"{type(error).__name__}: {error}"
         )
-        self.manager._forget(self)
+        self.manager.owned.release(self)
         self._notify("state")
 
     # ------------------------------------------------------------------ closing
@@ -549,7 +551,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
         finally:
             self._release_session()
         self.state = SessionState.CLOSED
-        self.manager._forget(self)
+        self.manager.owned.release(self)
         self._notify("state")
 
     async def reconnect(self) -> None:

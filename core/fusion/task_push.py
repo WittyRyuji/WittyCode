@@ -97,6 +97,7 @@ class Delivery:
     def __init__(self, api: FusionProtocol, ticket: Ticket) -> None:
         self._api = api
         self.ticket = ticket
+        self.accepted_run: int | None = None
 
     @property
     def owner(self) -> str:
@@ -164,6 +165,7 @@ class Delivery:
         with api.store.transaction(write=True) as db:
             current = task_of(db, api.owner, ticket.task)
             run_turn, activated, started = commit_start(db, current, ticket, binding)
+        self.accepted_run = run_turn
         if activated:
             api._notice("plan_active", current["plan"])
         if started:

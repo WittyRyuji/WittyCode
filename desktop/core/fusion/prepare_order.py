@@ -1,0 +1,142 @@
+# --------------------------------------------------------------------------
+# Info      :   Prepare a private worker and format its settled V1.2 work-order result.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-04
+# Guide     :   Only Session allocates and publishes the worker controller.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""Prepare one private session and publish only its settled work-order evidence."""
+
+from __future__ import annotations
+
+import json
+import time
+from collections.abc import Mapping
+from functools import partial
+from typing import TYPE_CHECKING, Any
+
+from core.fusion.order_evidence import evidence
+from desktop.core.fusion.worker_order import PreparedOrder
+
+if TYPE_CHECKING:
+    from core.fusion.expert import Expert
+    from desktop.core.fusion.runtime import FusionRuntime
+    from core.harness.attempt import Status
+    from core.harness.result import ExecutionFacts
+
+
+def _packet(task: Mapping[str, Any], previous: Mapping[str, Any] | None) -> str:
+    """The expert's first message: the task facts only, with the earlier formal result when resuming."""
+
+    lines = ["Work order task.", "Goal: " + str(task.get("goal", ""))]
+    if task.get("acceptance"):
+        lines.append("Acceptance: " + str(task["acceptance"]))
+    if task.get("paths"):
+        lines.append("Paths: " + ", ".join(task["paths"]))
+    if previous:
+        lines.append("Previous formal result: " + json.dumps(previous, ensure_ascii=False))
+    return "\n".join(lines)
+
+
+def _formal(
+    runtime: FusionRuntime, expert: Expert, child: Any, facts: ExecutionFacts, status: Status
+) -> Mapping[str, Any]:
+    """Settle one attempt into the protocol's formal result; nothing is inferred beyond the facts.
+
+    The result carries the expert's own answer, the writes that went through and any refused action,
+    so Main judges the delivery from evidence; the expert's row in the team bar follows the outcome."""
+
+    code, reason = (
+        (status[0], status[1])
+        if isinstance(status, (list, tuple)) and len(status) > 1
+        else (status, "")
+    )
+    done = code == 0 and facts.committed
+    expert.status = "done" if done else "interrupted" if code == 2 else "failed"
+    expert.finished_at = time.time()
+    runtime._checkpoint()
+    runtime.parent._changed()
+    used = getattr(child, "usage", None)
+    steps = facts.end.steps if facts.end is not None else 0
+    answer, wrote, remaining = evidence(
+        child.saved, child.execution_log_start, child._tools.registry
+    )
+    if not done:
+        remaining.append("Inspect the attempt before retrying")
+    return {
+        "outcome": "completed" if done else "cancelled" if code == 2 else "failed",
+        "reason": (
+            answer[:1000]
+            or str(reason)
+            or ("The expert attempt finished" if done else "The expert attempt did not finish")
+        ),
+        "usage": {"tokens": int(getattr(used, "total", 0) or 0), "steps": int(steps or 0)},
+        "completed": wrote,
+        "remaining": remaining,
+    }
+
+
+WRITING_LEVELS = ("code", "full")
+"""Main permission levels that edit without asking; an expert cannot ask the user, so "ask" grants it nothing."""
+
+
+async def prepare_order(
+    runtime: FusionRuntime, task: Mapping[str, Any], previous: Mapping[str, Any] | None
+) -> PreparedOrder:
+    """Open one private worker session for the task.
+
+    The plan's paths are not a grant by themselves: the expert may write them only when Main itself
+    may edit without asking; otherwise it reads."""
+
+    from core.fusion.backends import native_model
+    from core.provider.openai.models import split_speed_model
+    from desktop.core.fusion.expert_view import ExpertView
+
+    parent = runtime.parent
+    level = (await parent._ensure_tools()).level
+    writes = tuple(task.get("paths") or ()) if level in WRITING_LEVELS else ()
+    model = runtime.registry.policy.seat_model("L2")
+    # One expert per pushed task, shown in the team bar like any Fusion expert and named by the task goal.
+    goal = " ".join(str(task.get("goal", "")).split())
+    label = goal if len(goal) <= 80 else goal[:79] + "…"
+    expert = runtime.registry.assign_workstream(
+        label or task["task_id"],
+        tuple(task.get("paths") or ()),
+        model,
+        "worker",
+        seat="L2",
+        reuse=False,
+    )
+    expert.task, expert.status, expert.started_at = (
+        str(task.get("goal", "")),
+        "running",
+        time.time(),
+    )
+    runtime._checkpoint()
+    view = runtime.agents.setdefault(expert.id, ExpertView(expert))
+    try:
+        child = await parent.manager.owned.worker(
+            parent,
+            session_id=expert.session_id,
+            expert=expert.id,
+            requested_model=native_model(model),
+            reasoning=runtime._expert_effort(expert, None) or "",
+            speed=model if split_speed_model(model) else None,
+            autonomy=parent.autonomy,
+            expert_usage=runtime.record_expert_usage,
+        )
+    except BaseException:
+        expert.status, expert.finished_at = "failed", time.time()
+        runtime._checkpoint()
+        parent._changed()
+        raise
+    view.controller = child
+    parent._changed()
+    return PreparedOrder(
+        expert.id,
+        child,
+        _packet(task, previous),
+        partial(_formal, runtime, expert, child),
+        write_paths=writes,
+    )

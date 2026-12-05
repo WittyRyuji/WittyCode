@@ -9,7 +9,7 @@
 """The ChatGPT Plan engine: the user's ChatGPT plan, run by WittyCode's own agent loop, next to ``CodexEngine`` and ``DevinEngine``.
 
 It owns what is common to all the conversations of this kind: the signed-in accounts (``accounts``, OAuth tokens that renew
-themselves), the model list, the saved conversations (``harness.store``) and the open controllers. There is no process to
+themselves), the model list, the saved conversations (``core.session.store``) and the open controllers. There is no process to
 manage: a request is an HTTPS call made when a message is sent, so opening a conversation is instant and nothing can die.
 
 Sign-in is OpenAI's "Sign in with ChatGPT" for open-source apps (``oauth``): a browser tab, a loopback callback, PKCE, and
@@ -55,12 +55,12 @@ from core.provider.inference import Event, Shape
 from core.fusion.expert_catalog import CatalogSource
 from core.session.record import SavedRow
 from core.session.store import SessionStore
+from core.session.owned_sessions import OwnedSessions, SessionScopeError
 from core.session.indexed_store import IndexedSessionStore
 from core.prompt.handoff import Handoff
 from core.extension.hooks import Hooks
 from core.provider.api.backend import ApiBackend, model_of
 from core.provider.api import is_api_model
-from workspace.project import normalize_folder
 from core.session.transcript import Transcript
 
 if TYPE_CHECKING:
@@ -159,7 +159,7 @@ class ChatGPTEngine:
         self.tokens = TokenProvider(self.accounts, self.http, self.endpoints, clock=clock)
         self.sessions = sessions if sessions is not None else IndexedSessionStore(self.root)
         self.registry = builtin_registry()
-        self.controllers: list[HarnessSession] = []
+        self.owned = OwnedSessions(self.sessions, self._create_session)
         self.memory: MemoryLaunch | None = None
         """The shared memory, when there is one: every conversation is given its MCP server."""
         self.hooks = Hooks()
@@ -424,21 +424,22 @@ class ChatGPTEngine:
 
     # ------------------------------------------------------------------ conversations
 
+    def _create_session(self, **options):
+        from desktop.core.session.conversation import HarnessSession
+
+        return HarnessSession(manager=self, **options)
+
+    @property
+    def controllers(self):
+        return self.owned.all()
+
     async def list_sessions(
         self, project: str | Path, limit: int | None = SESSION_LIST_LIMIT
     ) -> list[SavedRow]:
-        # A live, unresolved first dispatch has a recovery checkpoint, but is not a saved row yet. Once its
-        # owning process is gone the store still lists it, so an interrupted dispatch can be recovered.
-        pending = {c.session_id for c in self.controllers if not c.history_ready}
-        rows = await asyncio.to_thread(self.sessions.rows, str(project))
-        pending.update(c.session_id for c in self.controllers if not c.history_ready)
-        return [row for row in rows if row.id not in pending][:limit]
+        return await self.owned.rows(project, limit)
 
     def find(self, session_id: str) -> HarnessSession | None:
-        return next(
-            (c for c in self.controllers if c.session_id == session_id and not c._close_requested),
-            None,
-        )
+        return self.owned.find(session_id)
 
     def open_controllers(self) -> list[HarnessSession]:
         return [c for c in self.controllers if c.is_open]
@@ -488,7 +489,6 @@ class ChatGPTEngine:
         from desktop.core.session.conversation import (
             DEFAULT_LEVEL,
             PLAN,
-            HarnessSession,
             normalize_level,
         )
 
@@ -509,9 +509,8 @@ class ChatGPTEngine:
                 raise ChatGPTError(
                     "所选速度档当前不可用，请重新选择模型。", code="service_tier_unavailable"
                 )
-        controller = HarnessSession(
-            manager=self,
-            project=Path(normalize_folder(project)),
+        return await self.owned.new(
+            project,
             session_id=uuid.uuid4().hex,
             requested_model=str(model or ""),
             speed=speed,
@@ -523,13 +522,6 @@ class ChatGPTEngine:
             handoff=handoff,
             transcript=Transcript() if transcript is None else transcript,
         )
-        self.controllers.append(controller)
-        try:
-            await controller.open_new()
-        except BaseException as error:
-            controller._abandon(error)
-            raise
-        return controller
 
     async def open_saved(
         self,
@@ -539,31 +531,10 @@ class ChatGPTEngine:
         title: str | None = None,
         modified: float | None = None,
     ) -> HarnessSession:
-        from desktop.core.session.conversation import HarnessSession
-
-        existing = self.find(session_id)
-        if existing is not None:
-            return existing
-        leaving = next(
-            (c for c in self.controllers if c.session_id == session_id and c._close_requested), None
-        )
-        if leaving is not None:
-            await leaving.close()
-        controller = HarnessSession(
-            manager=self,
-            project=Path(normalize_folder(project)),
-            session_id=session_id,
-            saved_title=title or None,
-        )
-        if modified is not None:
-            controller.active_at = modified
-        self.controllers.append(controller)
         try:
-            await controller.open_saved()
-        except BaseException as error:
-            controller._abandon(error)
-            raise
-        return controller
+            return await self.owned.reopen(project, session_id, title=title, modified=modified)
+        except SessionScopeError as error:
+            raise ChatGPTError(str(error), code="session_scope") from error
 
     async def close(self, controller: HarnessSession) -> None:
         await controller.close()
@@ -576,16 +547,11 @@ class ChatGPTEngine:
                     asyncio.gather(*(c.close() for c in controllers), return_exceptions=True),
                     timeout,
                 )
-        self.controllers.clear()
         self.subscription.cancel()
         for task in list(self._tasks):
             task.cancel()
         if self._tasks:
             await asyncio.gather(*list(self._tasks), return_exceptions=True)
-
-    def _forget(self, controller: HarnessSession) -> None:
-        if controller in self.controllers:
-            self.controllers.remove(controller)
 
 
 __all__ = ["APP_NAME", "ChatGPTEngine", "shape_from_env"]

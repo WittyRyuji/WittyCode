@@ -209,11 +209,11 @@ def test_plans_are_drafted_by_the_first_directly_callable_seat() -> None:
 
     from core.fusion.job_store import DomainError
     from core.fusion.policy import Policy
-    from desktop.core.fusion.work_policy import RuntimeWorkPolicy
+    from core.fusion.work_policy import RuntimeWorkPolicy
 
     def planner(main: str, worker: str) -> str:
         policy = Policy(main, (worker,), "chatgpt:light", 0)
-        return RuntimeWorkPolicy(SimpleNamespace(registry=SimpleNamespace(policy=policy))).planner()
+        return RuntimeWorkPolicy(lambda: policy, None).planner()
 
     assert planner("chatgpt:main", "devin:worker") == "chatgpt:main"
     assert planner("devin:main", "chatgpt:worker") == "chatgpt:worker"
@@ -227,7 +227,7 @@ def test_only_the_owning_turn_waits_for_an_unannounced_attempt(tmp_path: Path) -
     from types import SimpleNamespace
 
     from core.fusion.job_store import JobStore
-    from desktop.core.fusion.main_orders import MainTurnProtocol
+    from core.fusion.main_turn import MainTurnProtocol
 
     async def scenario() -> None:
         active = {}
@@ -242,7 +242,7 @@ def test_only_the_owning_turn_waits_for_an_unannounced_attempt(tmp_path: Path) -
         ]
         task = "A" * 16
         for number in range(2):
-            result = active[task] = asyncio.get_running_loop().create_future()
+            result = active[(task, number)] = asyncio.get_running_loop().create_future()
             first._notice("turn_started", "plan", task, number)
             assert await later.next_notice() is None
             waiting = asyncio.create_task(first.next_notice())
@@ -254,6 +254,7 @@ def test_only_the_owning_turn_waits_for_an_unannounced_attempt(tmp_path: Path) -
             assert (notice["task_id"], notice["run_turn"]) == (task, number)
             assert await first.next_notice() is None
         # A lost settlement cannot manufacture a receipt or keep Main waiting indefinitely.
+        active[(task, 3)] = asyncio.get_running_loop().create_future()
         first._notice("turn_started", "plan", task, 2)
         assert await first.next_notice() is None and await later.next_notice() is None
 

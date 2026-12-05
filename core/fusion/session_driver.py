@@ -13,62 +13,37 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import Any, Protocol
 
 from core.fusion.authorize import resolve_write_paths
 from core.fusion.job_store import Binding, DomainError, Observation, Ticket, WorkPolicy
-from desktop.core.fusion.task_assemble import retain_work_order_report, with_work_order_drive
 from core.fusion.task_push import Delivery, StartRefused
 from core.harness.attempt import RunHandle, Status
-from core.extension.hooks import PromptContext
-from core.session.state import PLAN, SessionState
-
-if TYPE_CHECKING:
-    from desktop.core.fusion.runtime import FusionRuntime
-    from desktop.core.session.conversation import HarnessSession
-    from core.harness.result import ExecutionFacts
 
 
 @dataclass(frozen=True, slots=True)
-class PreparedOrder:
-    """A private expert, its frozen packet and a formatter for its settled facts."""
+class Launch:
+    """A prepared session binding; only the driver may open the delivery fence and submit it."""
 
-    professor_id: str
-    session: HarnessSession
-    packet: str
-    formal: Callable[[ExecutionFacts, Status], Mapping[str, Any]]
-    # Derived by trusted preparation from an existing grant, never copied from a plan proposal.
-    write_paths: tuple[str, ...] = ()
+    binding: Binding
+    project: Path
+    proposed: tuple[Path, ...]
+    write_paths: tuple[str, ...]
+    writes: tuple[Path, ...]
+    current: Callable[[], bool]
+    submit: Callable[[int | None, Callable[[], None]], RunHandle[None]]
+    formal: Callable[[RunHandle[None], Status], Mapping[str, Any]]
+    retain: Callable[[int, Mapping[str, Any]], Awaitable[None]]
 
 
-def _main_for(delivery: Delivery, work: PreparedOrder) -> HarnessSession:
-    """Reject stale or mismatched experts before opening the delivery fence."""
-
-    child = work.session
-    parent = child._fusion_parent
-    origin = child.saved.origin
-    if (
-        parent is None
-        or parent is child
-        or parent.session_id != delivery.owner
-        or child.project != parent.project
-        or child.manager is not parent.manager
-        or child.state is not SessionState.READY
-        or parent._close_requested
-        or child._close_requested
-        or child._fusion is not None
-        or (parent._turn_mode or parent.mode) == PLAN
-        or child.mode != "auto"
-        or origin.get("app") != "fusion"
-        or origin.get("parent") != delivery.owner
-        or origin.get("expert") != work.professor_id
-    ):
-        raise StartRefused(409, "The prepared expert is not available to this Main session")
-    return parent
+class Order(Protocol):
+    async def stage(self, owner: str, task: str, requested: tuple[str, ...]) -> Launch: ...
 
 
 @dataclass(frozen=True, slots=True)
 class _LiveOrder:
+    delivery: Delivery
     binding: Binding
     handle: RunHandle[None]
     result_ready: asyncio.Future[None]
@@ -82,7 +57,7 @@ class SessionDriver:
         self,
         policy: WorkPolicy,
         *,
-        prepare: Callable[[Mapping[str, Any], Mapping[str, Any] | None], Awaitable[PreparedOrder]],
+        prepare: Callable[[Mapping[str, Any], Mapping[str, Any] | None], Awaitable[Order]],
     ) -> None:
         """Share the existing workspace, tool permissions and Session supervisor."""
 
@@ -96,11 +71,11 @@ class SessionDriver:
     def busy(self) -> bool:
         return bool(self._starting or self._live)
 
-    def pending_results(self, tasks: set[str]) -> set[asyncio.Future[None]]:
+    def pending_results(self, runs: set[tuple[str, int]]) -> set[asyncio.Future[None]]:
         return {
             order.result_ready
             for ticket, order in self._live.items()
-            if ticket.task in tasks and not order.result_ready.done()
+            if (ticket.task, order.delivery.accepted_run) in runs and not order.result_ready.done()
         }
 
     async def close(self) -> None:
@@ -150,52 +125,27 @@ class SessionDriver:
     async def _start(self, delivery: Delivery, task: Mapping[str, Any]) -> Binding:
         requested = tuple(task["paths"])
         work = await self._prepare(task, delivery.previous())
-        child = work.session
-        parent = _main_for(delivery, work)
-        parent_tools = await parent._ensure_tools()
-        tools = await child._ensure_tools()
-        if _main_for(delivery, work) is not parent:
-            raise StartRefused(409, "The expert's Main session changed during setup")
-        project = parent.project.resolve(strict=True)
+        launch = await work.stage(delivery.owner, delivery.ticket.task, requested)
+        if self._retired or not launch.current():
+            raise StartRefused(409, "The work-order binding changed while assembling its packet")
+        project = launch.project
         proposed = resolve_write_paths(project, requested)
-        writes = resolve_write_paths(project, work.write_paths)
+        writes = resolve_write_paths(project, launch.write_paths)
+        if proposed != launch.proposed or writes != launch.writes:
+            raise StartRefused(409, "The work-order paths changed during preparation")
         if any(not any(path.is_relative_to(root) for root in proposed) for path in writes):
             raise StartRefused(409, "The authorized write paths exceed the proposed task scope")
-        paths = tuple(path.relative_to(project).as_posix() for path in proposed)
-        runtime = parent._fusion
-        task_id = delivery.ticket.task
-        packet = await with_work_order_drive(runtime, child, task_id, paths, work.packet)
-        if (
-            self._retired
-            or _main_for(delivery, work) is not parent
-            or parent._fusion is not runtime
-            or resolve_write_paths(project, requested) != proposed
-            or resolve_write_paths(project, work.write_paths) != writes
-        ):
-            raise StartRefused(409, "The work-order binding changed while assembling its packet")
-        binding = Binding(work.professor_id, child.session_id)
+        binding = launch.binding
         budget = delivery.begin(binding, writes=writes)
-        tools.permission_parent = parent_tools
-        tools.frozen_paths = tuple(path.relative_to(project).as_posix() for path in writes)
-        tools.read_only_commands = True
-        tools.runner_shell = False
-        if not child.send_prompt(
-            packet,
-            packed_context=True,
-            work_order_steps=budget.get("steps"),
-            packed_hooks=PromptContext(),
-            on_provider_accept=lambda: delivery.accept(binding),
-        ):
-            raise StartRefused(409, "The expert session did not submit the work-order prompt")
-        handle = child.execution
-        if handle is None:
-            raise DomainError(409, "The submitted expert did not expose its execution handle")
+        handle = launch.submit(budget.get("steps"), lambda: delivery.accept(binding))
         deadline = asyncio.get_running_loop().time() + budget["seconds"]
         result_ready = asyncio.get_running_loop().create_future()
-        settlement = child._spawn(
-            self._settle(delivery, work, handle, deadline, runtime, paths, result_ready)
+        settlement = asyncio.create_task(
+            self._settle(delivery, launch, handle, deadline, result_ready)
         )
-        self._live[delivery.ticket] = _LiveOrder(binding, handle, result_ready, settlement)
+        self._live[delivery.ticket] = _LiveOrder(
+            delivery, binding, handle, result_ready, settlement
+        )
         if not await handle.wait_for_acceptance():
             raise DomainError(409, "The expert ended without an authoritative start receipt")
         return binding
@@ -216,11 +166,9 @@ class SessionDriver:
     async def _settle(
         self,
         delivery: Delivery,
-        work: PreparedOrder,
+        launch: Launch,
         handle: RunHandle[None],
         deadline: float,
-        runtime: FusionRuntime | None,
-        paths: tuple[str, ...],
         result_ready: asyncio.Future[None],
     ) -> None:
         """Observe the exact attempt after its Session has settled; do not retry failures."""
@@ -233,17 +181,10 @@ class SessionDriver:
                 handle.cancel()
                 status = await handle.wait()
             if handle.accepted:
-                facts = work.session.execution_facts(handle)
-                report = work.formal(facts, status)
+                report = launch.formal(handle, status)
                 run_turn = delivery.finish(report)
                 result_ready.set_result(None)
-                await retain_work_order_report(
-                    runtime,
-                    delivery.ticket.task,
-                    run_turn,
-                    paths,
-                    report,
-                )
+                await launch.retain(run_turn, report)
         except (Exception, asyncio.CancelledError):
             delivery.hold_unsettled()
             raise

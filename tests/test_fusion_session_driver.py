@@ -21,7 +21,8 @@ import pytest
 
 from core.fusion.job_store import Binding, JobStore
 from core.fusion.protocol import FusionProtocol
-from desktop.core.fusion.session_driver import PreparedOrder, SessionDriver
+from core.fusion.session_driver import SessionDriver
+from desktop.core.fusion.worker_order import PreparedOrder
 from core.fusion.task_push import capture
 from core.harness.attempt import Status
 from desktop.core.session.conversation import HarnessSession
@@ -88,7 +89,7 @@ def test_work_order_accepts_and_commits_a_real_harness_attempt_through_the_ledge
                 _fusion_read_only=True,
             )
             child.saved.origin = {"app": "fusion", "parent": main.session_id, "expert": professor}
-            main.manager.controllers.append(child)
+            main.manager.owned.register(child)
             await child.open_new()
             await child._save_durable(required=True)
             policy = _Driver()
@@ -197,7 +198,7 @@ def test_work_order_uses_only_trusted_write_paths(tmp_path: Path, grant: tuple[s
                 autonomy="full",
             )
             child.saved.origin = {"app": "fusion", "parent": main.session_id, "expert": professor}
-            main.manager.controllers.append(child)
+            main.manager.owned.register(child)
             await child.open_new()
             await child._save_durable(required=True)
             (main.project / "inventory").mkdir()
@@ -324,7 +325,7 @@ def test_work_order_packets_use_exact_drive_keys_and_project_paths(
                     "parent": main.session_id,
                     "expert": professor,
                 }
-                main.manager.controllers.append(child)
+                main.manager.owned.register(child)
                 await child.open_new()
                 await child._save_durable(required=True)
                 children[task["task_id"]] = child
@@ -423,7 +424,7 @@ def test_resume_uses_a_real_checkpoint_and_keeps_both_results(tmp_path: Path) ->
                 _fusion_read_only=True,
             )
             child.saved.origin = {"app": "fusion", "parent": main.session_id, "expert": professor}
-            main.manager.controllers.append(child)
+            main.manager.owned.register(child)
             await child.open_new()
             await child._save_durable(required=True)
             previous_inputs: list[Mapping[str, Any] | None] = []
@@ -511,7 +512,7 @@ def test_work_order_steps_bind_only_the_accepted_attempt(tmp_path: Path) -> None
                 main.manager, main.project, requested_model="gpt-6.1-sol", _fusion_parent=main
             )
             child.saved.origin = {"app": "fusion", "parent": main.session_id, "expert": professor}
-            main.manager.controllers.append(child)
+            main.manager.owned.register(child)
             await child.open_new()
             await child._save_durable(required=True)
             settled = []

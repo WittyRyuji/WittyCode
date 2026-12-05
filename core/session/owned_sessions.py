@@ -1,0 +1,114 @@
+# --------------------------------------------------------------------------
+# Info      :   Own live local conversation identities, including private workers.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-05
+# Guide     :   Listing does not open a controller; an explicit reopen is serialized by physical ID.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from weakref import WeakValueDictionary
+
+from workspace.project import normalize_folder, same_folder
+
+
+class SessionScopeError(ValueError):
+    pass
+
+
+def require_public(project, saved_project, origin):
+    if (
+        not saved_project
+        or not same_folder(project, saved_project)
+        or origin.get("app") == "fusion"
+    ):
+        raise SessionScopeError("此会话不属于当前项目，或是不能单独打开的专家会话。")
+
+
+class OwnedSessions:
+    def __init__(self, store, create):
+        self.store, self._create = store, create
+        self._live = {}
+        self._reopens = WeakValueDictionary()
+
+    def all(self):
+        return list(self._live.values())
+
+    def find(self, key):
+        ctl = self._live.get(key)
+        return ctl if ctl is not None and not ctl._close_requested else None
+
+    def register(self, ctl):
+        if ctl.session_id in self._live:
+            raise SessionScopeError("会话仍有其他持有者。")
+        self._live[ctl.session_id] = ctl
+
+    def release(self, ctl):
+        if self._live.get(ctl.session_id) is ctl:
+            del self._live[ctl.session_id]
+
+    async def rows(self, project, limit):
+        def pending():
+            return {key for key, ctl in self._live.items() if not ctl.history_ready}
+
+        hidden = pending()
+        rows = await asyncio.to_thread(self.store.rows, str(project))
+        hidden.update(pending())
+        return [row for row in rows if row.id not in hidden][:limit]
+
+    async def new(self, project, **options):
+        ctl = self._create(project=Path(normalize_folder(project)), **options)
+        self.register(ctl)
+        try:
+            await ctl.open_new()
+        except BaseException as error:
+            ctl._abandon(error)
+            raise
+        return ctl
+
+    async def worker(self, parent, *, session_id, expert, **options):
+        if self.find(parent.session_id) is not parent:
+            raise SessionScopeError("专家所属的主会话已关闭。")
+        ctl = self._create(
+            project=parent.project, session_id=session_id, _fusion_parent=parent, **options
+        )
+        ctl.saved.origin = {"app": "fusion", "parent": parent.session_id, "expert": expert}
+        self.register(ctl)
+        try:
+            await ctl.open_new()
+            if self.store.contains(session_id):
+                raise SessionScopeError("专家会话标识已被使用，未覆盖原存档。")
+            if self.find(parent.session_id) is not parent:
+                raise SessionScopeError("专家准备期间主会话已关闭。")
+        except BaseException as error:
+            try:
+                await ctl.servers.close()
+            finally:
+                ctl._abandon(error)
+            raise
+        return ctl
+
+    async def reopen(self, project, key, *, title, modified):
+        lock = self._reopens.setdefault(key, asyncio.Lock())
+        async with lock:
+            existing = self._live.get(key)
+            if existing is not None:
+                require_public(project, existing.project, existing.saved.origin)
+                if not existing._close_requested:
+                    return existing
+                await existing.close()
+            ctl = self._create(
+                project=Path(normalize_folder(project)), session_id=key, saved_title=title or None
+            )
+            if modified is not None:
+                ctl.active_at = modified
+            self.register(ctl)
+            try:
+                await ctl.open_saved()
+            except BaseException as error:
+                ctl._abandon(error)
+                raise
+            return ctl
