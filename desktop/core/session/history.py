@@ -24,7 +24,7 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from desktop.core.engine_items import user_message_parts
+from core.prompt.native_items import user_message_parts
 from desktop.core.fusion.candidate import CANDIDATE
 from core.harness.command_call import DECLINED, INTERRUPTED
 from desktop.core.harness.store import LOST

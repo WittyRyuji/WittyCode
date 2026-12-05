@@ -24,11 +24,40 @@ from core.session.turn import Turn, TurnStatus
 from desktop.core.catalog import Catalog, OWN_ENGINE, SPEED_PREFIX, speed_choice_id
 from desktop.core.speed import speed_of
 from desktop.core.timefmt import format_relative
+from desktop.core.toolinfo import working_label
 from desktop.core.viewmodel import attachment_json, context_json, turn_json, usage_json
 from desktop.ui.browse_session import BrowseSession, history_page
 from desktop.ui.display_cache import DisplayIndex
 from desktop.ui.expert_roster import ExpertRoster
 from desktop.ui.turn_projection import TurnProjection
+
+SESSION_STATE_LABELS: dict[SessionState, str] = {
+    SessionState.OPENING: "正在连接…",
+    SessionState.READY: "就绪",
+    SessionState.RUNNING: "运行中",
+    SessionState.DEAD: "连接已断开",
+    SessionState.CLOSED: "已关闭",
+}
+
+
+def status_label(controller) -> str:
+    if isinstance(controller, BrowseSession):
+        return "就绪 · 本地历史"
+    if controller.engine == "factory":
+        return (
+            "等待你的确认"
+            if controller.transcript.pending_prompts()
+            else SESSION_STATE_LABELS[controller.state]
+        )
+    if controller.state is not SessionState.RUNNING:
+        return SESSION_STATE_LABELS[controller.state]
+    turn = controller.transcript.active_turn
+    if turn is not None and turn.stopping:
+        return working_label(None, stopping=True)
+    if turn is not None and turn.pending_prompts():
+        return working_label("waiting_for_tool_confirmation")
+    return working_label(turn.working_state if turn is not None else None)
+
 
 _MISSING = object()
 
@@ -343,7 +372,7 @@ class SessionPresentation:
                 "正在生成会话名称…" if conv.first_title.running else "正在压缩并切换模型…"
             )
             if conv.preparation.task is not None
-            else controller.working_label,
+            else status_label(controller),
             "modified": format_relative(active),
             "modifiedAt": int(controller.active_at * 1000),
             "engine": conv.engine,

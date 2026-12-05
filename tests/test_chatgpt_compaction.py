@@ -17,7 +17,7 @@ from typing import Any
 from desktop.core.session import turn_flow
 from desktop.core.session.observe import TurnObserver
 from core.prompt.items import user_message
-from desktop.core.context import format_tokens
+from core.session.context import format_tokens
 from core.harness import compact
 from core.harness.command_call import INTERRUPTED
 from core.prompt.instructions import build_instructions

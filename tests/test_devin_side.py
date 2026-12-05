@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.devin import side
+from core.provider.acp import side
 from core.provider.acp.errors import DevinRpcError
 from core.provider.acp.locate import DevinBinary
 from core.provider.acp.models import DevinModel

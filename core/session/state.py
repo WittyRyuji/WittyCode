@@ -29,15 +29,6 @@ class SessionState(str, Enum):
     CLOSED = "closed"
 
 
-SESSION_STATE_LABELS: dict[SessionState, str] = {
-    SessionState.OPENING: "正在连接…",
-    SessionState.READY: "就绪",
-    SessionState.RUNNING: "运行中",
-    SessionState.DEAD: "连接已断开",
-    SessionState.CLOSED: "已关闭",
-}
-
-
 class SessionLimitError(RuntimeError):
     """Raised when the configured number of open sessions is already reached."""
 

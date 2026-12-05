@@ -6,6 +6,8 @@ Fusion 固定路由的分支交接见 [handoff-fusion-dev.md](handoff-fusion-dev
 
 ## 当前状态
 
+- 2026-12-05（`newgate`，第一阶段，F1.03/06/14）：Devin 的原生会话、历史重放、状态事件和进程管理归 `core/provider/acp/`；待答许可与提问由独立对象在通知观察者前登记，并核对 transcript，换绑不放行旧请求。运行状态标签只由桌面生成，附加评分的隔离席位与浏览器由装配端注入。隔离 Python 用本地合成 ACP 子进程实跑一个原生回合，只发一次 prompt，不导入桌面、Fusion 或本地模型循环；非整机 5379 过、14 跳，无 Qt 整机 183 过，实看断线历史和未发草稿。Ruff 全库及 788 文件格式检查通过。未调用真实模型。第一阶段还剩自有会话、工具装配、Factory 宿主与 Fusion 执行端的依赖清理，再对照 HTML 验整体。
+
 - 2026-12-05（`newgate`，第一阶段，F1.06）：Chat Completions、Anthropic Messages、Bedrock 与 OpenAI Responses 线协议归 `core/provider`；不再由 `desktop/core/llm` 运行。套餐与 API 共用 Responses 解码；各家协议直接产生中立事件，共用 Prompt 的回放视图。隔离进程从 `ApiBackend` 列模型、读合成成功流和只有增量的断流，不导入 Desktop、Harness、Fusion，且每次只向注入的传输发一次请求。非整机 5377 过、14 跳，无 Qt 串行整机 183 过；Ruff 检查、788 个文件格式检查通过。未调用真实模型。还需原生代理与执行/会话装配去桌面依赖，不能据这次流协议验证勾选完整架构或单模型验收。
 
 - 2026-12-05（`newgate`，第一阶段，F1.01/03/05）：命令桥按名绑定唯一处理器，Session 接管停止、重连、执行事件和记账，桌面合并发布增量、缓存与提示音。修正交接摘要漏记用量；验证关闭页面发布仍记账，迟到停止不影响下一轮，格式错误的模型/团队命令不连接历史标签。非整机 5375 过、14 跳；前端和无 Qt 串行整机各 183 过；实看双问题审批卡。`scripts/check_no_qt.py` 可在托管运行器内复验。未调用真实模型。下一步按 F1.06–10 拆 `desktop/core` 遗留 Provider、Harness、Fusion 和会话运行时依赖，仍未通过第一阶段整体架构验收。

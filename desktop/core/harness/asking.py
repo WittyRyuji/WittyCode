@@ -19,7 +19,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from core.prompt.interaction import QuestionView
+from core.prompt.interaction import QuestionView, answer_text
 
 NAME = "ask_user"
 MAX_QUESTIONS = 4
@@ -133,10 +133,6 @@ def questionnaire(args: Mapping[str, Any]) -> str:
             lines.append(f"[topic] {view.topic}")
         lines += [f"[option] {option}" for option in view.options]
     return "\n".join(lines)
-
-
-def answer_text(answer: str | Sequence[str]) -> str:
-    return answer if isinstance(answer, str) else ", ".join(answer)
 
 
 def result(views: Sequence[QuestionView], answers: Sequence[str | Sequence[str]]) -> str:

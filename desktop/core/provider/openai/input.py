@@ -14,7 +14,7 @@ import base64
 from collections.abc import Sequence
 from typing import Any
 from core.prompt.attachment import IMAGE, PDF, TEXT, Attachment, sniff_image
-from desktop.core.engine_items import attachment_block
+from core.prompt.native_items import attachment_block
 
 
 def user_item(text: str, attachments: Sequence[Attachment] = ()) -> dict[str, Any]:

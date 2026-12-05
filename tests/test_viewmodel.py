@@ -14,7 +14,7 @@ from core.prompt.attachment import Thumbnail, image_attachment
 from core.prompt.handoff import build_handoff
 from core.session.transcript import Transcript
 from desktop.core.viewmodel import OUTPUT_LIMIT, context_json, turn_json, turns_json, usage_json
-from desktop.core.context import ContextState
+from core.session.context import ContextState
 from types import SimpleNamespace
 
 from tests.support import tiny_png

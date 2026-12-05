@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from desktop.core.devin.engine import DevinEngine
+from core.provider.acp.engine import DevinEngine
 from core.provider.acp.locate import DevinBinary
 from core.provider.ordered_rpc import OrderedRpcClient
 from desktop.setting.profile import AppSettings, default_settings_path

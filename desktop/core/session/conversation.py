@@ -27,10 +27,11 @@ from desktop.core.session import history as saved_history
 from core.session.archive_binding import ARCHIVE_ORIGIN, ArchiveBinding
 from core.provider.openai.errors import ChatGPTError, friendly_failure
 from core.extension.session_hooks import SessionHooks
-from desktop.core.context import ContextState
+from core.session.context import ContextState
 from desktop.core.fusion import recovery as fusion_recovery
 from core.prompt.handoff import Handoff
-from desktop.core.harness import asking, recall_tool
+from core.prompt.interaction import answer_text
+from desktop.core.harness import recall_tool
 from core.harness.command_call import Call
 from core.harness.attempt import RunHandle
 from core.harness.result import TurnEnd
@@ -47,8 +48,7 @@ from core.tool.registry import ToolContext
 from desktop.core.harness.toolset import HarnessTools
 from core.memory.launch import new_run
 from core.prompt.interaction import APPROVAL_OPTIONS, QuestionView
-from core.session.state import SESSION_STATE_LABELS, LiveSettings, SessionState
-from desktop.core.toolinfo import working_label as label_for_working_state
+from core.session.state import LiveSettings, SessionState
 from core.session.turn import PromptStatus, QuestionPrompt, Turn, TurnStatus
 from core.session.transcript import Transcript
 from core.session.tokens import Tokens
@@ -282,17 +282,6 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
 
     def _output_so_far(self) -> int:
         return self._speed_output
-
-    @property
-    def working_label(self) -> str:
-        if self.state is not SessionState.RUNNING:
-            return SESSION_STATE_LABELS[self.state]
-        turn = self.transcript.active_turn
-        if turn is not None and turn.stopping:
-            return label_for_working_state(None, stopping=True)
-        if turn is not None and turn.pending_prompts():
-            return label_for_working_state("waiting_for_tool_confirmation")
-        return label_for_working_state(turn.working_state if turn is not None else None)
 
     def live_settings(self) -> LiveSettings | None:
         if self.state is SessionState.CLOSED:
@@ -864,7 +853,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
         future = self._pending.get(prompt_id)
         if future is None:
             return False
-        texts = None if answers is None else [asking.answer_text(answer) for answer in answers]
+        texts = None if answers is None else [answer_text(answer) for answer in answers]
         if not self.transcript.answer_question(prompt_id, texts):
             return False
         if not future.done():

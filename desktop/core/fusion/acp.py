@@ -29,7 +29,7 @@ from dataclasses import replace
 from typing import Any
 
 from core.provider.openai.errors import ChatGPTError
-from desktop.core.devin.items import call_status, native_name
+from core.provider.acp.items import call_status, native_name
 from core.provider.acp.models import current_value
 from core.provider.acp.policy import CANCELLED
 from core.provider.process_errors import EngineRpcError
@@ -425,7 +425,7 @@ class AcpRun:
         ):
             return
         if method == "_cognition.ai/turn_stats":
-            from desktop.core.devin.items import stats_tokens
+            from core.provider.acp.items import stats_tokens
 
             key = params.get("turnClientMessageId")
             if isinstance(key, str) and (tokens := stats_tokens(params)) is not None:
@@ -471,7 +471,7 @@ class AcpRun:
                     self._seen.pop(call_id, None)
                     self._pending.pop(call_id, None)
         elif kind == "usage_update":
-            from desktop.core.context import ContextState
+            from core.session.context import ContextState
 
             used, size = update.get("used"), update.get("size")
             if isinstance(used, int) and isinstance(size, int):
@@ -744,7 +744,7 @@ class AcpRun:
         *,
         steps_used: int = 0,
     ) -> TurnEnd:
-        from desktop.core.devin.items import prompt_blocks
+        from core.provider.acp.items import prompt_blocks
         from core.session.tokens import Tokens
         from core.provider.inference import Usage
 

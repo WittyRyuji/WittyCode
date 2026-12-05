@@ -12,8 +12,8 @@ from __future__ import annotations
 
 import pytest
 
-from desktop.core.devin import items
-from desktop.core.devin.history import Replay
+from core.provider.acp import items
+from core.provider.acp.history import Replay
 from core.session.turn import ToolStatus
 from core.session.transcript import Transcript
 from desktop.core.viewmodel import turn_json

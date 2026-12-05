@@ -15,7 +15,7 @@ from pathlib import Path
 
 from desktop.core.catalog import build_catalog
 from core.provider.acp.account import DevinStatus, account_json, parse_status
-from desktop.core.devin.engine import DevinEngine, cwd_variants, saved_session
+from core.provider.acp.engine import DevinEngine, cwd_variants, saved_session
 from core.provider.acp.errors import (
     DevinNotFoundError,
     DevinProcessError,

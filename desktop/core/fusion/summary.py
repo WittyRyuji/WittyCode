@@ -15,7 +15,7 @@ import uuid
 
 from core.provider.openai.errors import ChatGPTError
 from core.provider.inference import Finished, Started, TextDone, Usage
-from desktop.core.devin.items import prompt_blocks, stats_tokens
+from core.provider.acp.items import prompt_blocks, stats_tokens
 from core.provider.acp.models import current_value
 from core.provider.acp.policy import CANCELLED
 from desktop.core.fusion.acp import AcpRun
@@ -138,6 +138,11 @@ class AcpSummary(AcpRun):
         finally:
             self.summary_active = False
             await self.close()
+
+
+def devin_advisory(engine, root, request):
+    """The configured desktop reviewer uses a separate tool-free seat, never the live ACP conversation."""
+    return AcpSummary(SimpleNamespace(devin=engine, root=root), advisory=True).stream(request)
 
 
 def seat_stream(controller, model, *, before_prompt=None):

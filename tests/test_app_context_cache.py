@@ -17,7 +17,7 @@ from dataclasses import replace
 from tests.test_app_chatgpt import chatgpt_core, new_chatgpt
 from tests.chatgpt_support import ACCESS_TOKEN
 from tests.fake_responses import FakeResponses
-from desktop.core.context import ContextState
+from core.session.context import ContextState
 
 CACHED = {"used": 383_000, "window": 272_000, "model": "gpt-6.1-sol", "compacted": False}
 

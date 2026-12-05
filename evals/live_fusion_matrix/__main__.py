@@ -29,7 +29,7 @@ from core.provider.openai.accounts import AccountStore
 from desktop.core.provider.openai.engine import ChatGPTEngine
 from core.provider.openai.http import HttpClient
 from core.provider.openai.models import models_from_result
-from desktop.core.devin.engine import DevinEngine
+from core.provider.acp.engine import DevinEngine
 from desktop.core.fusion.gates import GATES
 from core.fusion.policy import Policy
 from core.fusion.backends import native_model

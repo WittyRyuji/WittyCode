@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from desktop.core.harness.rating import text_of
+from core.harness.rating import text_of
 from core.provider.inference import Finished, TextDone
 from core.session.state import SessionState
 from core.session.turn import NoticeBlock, Turn, TurnStatus
@@ -66,8 +66,12 @@ def test_devin_rating_uses_a_separate_guarded_process_with_no_tools(tmp_path) ->
     async def scenario() -> None:
         """Confirm rating did not run as a second prompt in the writable native session."""
 
+        from functools import partial
+        from desktop.core.fusion.summary import devin_advisory
+
         rig = make_guarded_engine(tmp_path)
         engine = rig.engine
+        engine.rating_stream = partial(devin_advisory, engine, tmp_path)
         session = await engine.open_new(tmp_path, model="swe-2-high")
         try:
             assert session.send_prompt("Rate this inventory response.")

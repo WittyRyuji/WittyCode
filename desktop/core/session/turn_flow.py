@@ -40,7 +40,7 @@ from desktop.core.fusion.turn_start import declaration
 from desktop.core.fusion import recovery as fusion_recovery
 from core.extension import skills
 from core.harness import compact
-from desktop.core.harness import rating
+from core.harness import rating
 from core.harness.command_call import INTERRUPTED
 from core.harness.attempt import RunHandle, start_turn
 from core.harness.result import ExecutionFacts, TurnEnd

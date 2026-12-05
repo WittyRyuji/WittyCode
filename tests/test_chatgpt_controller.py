@@ -24,6 +24,7 @@ from core.memory.launch import MemoryLaunch
 from core.memory.store import MemoryStore
 from core.session.state import SessionState
 from core.session.turn import PromptStatus, ToolStatus, TurnStatus
+from desktop.ui.session_presentation import status_label
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine, until
 from tests.fake_responses import FakeResponses, call, calls, fail, say, usage
 
@@ -272,7 +273,7 @@ def test_at_code_level_an_edit_in_the_project_runs_but_a_command_waits_for_the_u
                 and prompt.actions[0].command == "python -c \"print('done')\""
             )
             assert [o.value for o in prompt.options] == ["proceed_once", "proceed_always", "cancel"]
-            assert controller.working_label == "等待你的确认"
+            assert status_label(controller) == "等待你的确认"
             assert controller.answer_permission(prompt.id, "proceed_once")
             await finish_turn(controller)
             shell = next(t for t in tools_of(controller) if t.name == "Execute")

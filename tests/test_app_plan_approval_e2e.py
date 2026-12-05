@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from desktop.core.harness.rating import INSTRUCTIONS
+from core.harness.rating import INSTRUCTIONS
 from tests.e2e_models import new_conversation
 from tests.electron_support import open_rig, run
 from tests.fake_responses import call, say

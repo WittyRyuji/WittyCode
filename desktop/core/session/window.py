@@ -21,7 +21,7 @@ from core.session.archive_binding import PendingSnapshot
 from core.provider.openai.errors import ChatGPTError, friendly_failure
 from core.provider.openai.responses import build_request
 from core.provider.inference import Finished, Usage
-from desktop.core.context import ContextState, format_tokens
+from core.session.context import ContextState, format_tokens
 from core.fusion.backends import GUARDED
 from core.harness import compact
 from core.harness.runtime import AgentLoop

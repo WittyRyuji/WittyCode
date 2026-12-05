@@ -66,8 +66,8 @@ def test_the_first_versions_note_in_front_of_a_message_is_taken_out_too():
 
 
 def test_a_saved_conversation_reads_back_as_it_was_typed_in_every_engine():
-    from desktop.core.engine_items import split_handoff, user_message_parts
-    from desktop.core.devin.items import user_text_and_attachments
+    from core.prompt.native_items import split_handoff, user_message_parts
+    from core.provider.acp.items import user_text_and_attachments
 
     block = context_envelope.wrap(
         "[Shared memory of the user's coding agents is available: ...]\nGlobal notes:\n- m-1 T (fact)",
@@ -92,7 +92,7 @@ def test_a_saved_conversation_reads_back_as_it_was_typed_in_every_engine():
 
 
 def test_a_message_that_carried_an_earlier_conversation_and_notes_is_read_back_too():
-    from desktop.core.engine_items import split_handoff
+    from core.prompt.native_items import split_handoff
     from core.prompt.handoff import build_handoff
     from core.session.transcript import Transcript
     from core.session.turn import TurnStatus

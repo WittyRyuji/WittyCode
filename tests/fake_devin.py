@@ -6,7 +6,7 @@
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""A stand-in for the Devin CLI (tests only: no network). It answers what ``desktop.core.devin`` asks of the real one,
+"""A stand-in for the Devin CLI (tests only: no network). It answers what ``core.provider.acp`` asks of the real one,
 with the message shapes of Devin 3000.11 as seen on the real program.
 
 ``python tests/fake_devin.py --version`` / ``auth status|login|logout`` / ``models list --format json`` / ``acp``.

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from desktop.core.elicit import plan_of, reply_for
+from core.prompt.elicitation import plan_of, reply_for
 
 
 def form(message, properties):

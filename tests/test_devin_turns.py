@@ -13,9 +13,9 @@ from __future__ import annotations
 import asyncio
 
 from core.prompt.attachment import image_attachment, pdf_attachment, text_attachment
-from desktop.core.elicit import DENY, OPEN
-from desktop.core.devin import controller as devin_controller
-from desktop.core.devin.controller import DevinController
+from core.prompt.elicitation import DENY, OPEN
+from core.provider.acp import session as devin_controller
+from core.provider.acp.session import DevinController
 from core.prompt.handoff import build_handoff
 from core.session.state import LiveSettings, SessionState
 from core.session.turn import (
@@ -31,6 +31,7 @@ from core.session.turn import (
 )
 from core.session.transcript import Transcript
 from core.session.tokens import Tokens
+from desktop.ui.session_presentation import status_label
 from tests.devin_support import finish_turn, make_engine, run, until
 from tests.support import tiny_png
 
@@ -121,7 +122,7 @@ def test_a_full_turn_becomes_text_thinking_and_tools(tmp_path):
             "new.txt",
         )
         assert controller.title == "[full] fix it"
-        assert controller.working_label == "就绪" and not controller.busy
+        assert status_label(controller) == "就绪" and not controller.busy
         assert ("state", "running") in events and events[-1][1] == "ready"
 
     run(scenario())
@@ -355,7 +356,7 @@ def test_a_command_waits_for_an_answer_and_runs_when_allowed(tmp_path):
         item = controller.transcript.turns[-1].tools[prompt.tool_use_ids[0]]
         assert (
             item.status is ToolStatus.AWAITING_PERMISSION
-            and controller.working_label == "等待你的确认"
+            and status_label(controller) == "等待你的确认"
         )
         assert controller.answer_permission(prompt.id, "allow_once")
         assert not controller.answer_permission(prompt.id, "allow_once")  # (a late second click)

@@ -26,13 +26,13 @@ import time
 from typing import Any
 import uuid
 
-from desktop.core.context import ContextState
+from core.session.context import ContextState
 from core.prompt.context_envelope import strip, wrap
 from core.provider.factory import EXEC_ARGS, FactoryClient, FactoryDirectory
 from core.provider.process_errors import EngineRpcError
-from desktop.core.engine_items import split_handoff
+from core.prompt.native_items import split_handoff
 from desktop.core.factory_guard import guarded_factory_client
-from desktop.core.harness import rating
+from core.harness import rating
 from core.harness.attempt import RunHandle, start_turn
 from core.provider.inference import Event, Usage
 from core.extension.hooks import Hooks, PromptContext, PromptEvent
@@ -43,7 +43,7 @@ from core.prompt.interaction import (
     OPTION_LABELS,
     UNSUPPORTED_OPTIONS,
 )
-from core.session.state import SESSION_STATE_LABELS, LiveSettings, SessionState, SteerOutcome
+from core.session.state import LiveSettings, SessionState, SteerOutcome
 from workspace.project import normalize_folder
 from core.session.transcript import Transcript
 from core.session.turn import Turn, TurnStatus
@@ -268,14 +268,6 @@ class FactoryController:
     @property
     def is_open(self):
         return self.state is not SessionState.CLOSED and not self._close_requested
-
-    @property
-    def working_label(self):
-        return (
-            "等待你的确认"
-            if self.transcript.pending_prompts()
-            else SESSION_STATE_LABELS[self.state]
-        )
 
     def _spawn(self, coroutine):
         task = asyncio.ensure_future(coroutine)

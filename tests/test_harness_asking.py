@@ -23,6 +23,7 @@ from core.tool.registry import ToolContext
 from desktop.core.harness.toolset import HarnessTools, ui_call
 from core.prompt.interaction import QuestionView
 from core.session.turn import PromptStatus, ToolStatus, TurnStatus
+from desktop.ui.session_presentation import status_label
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine, until
 from tests.fake_responses import FakeResponses, call, say
 
@@ -246,7 +247,7 @@ def test_the_model_asks_mid_turn_the_user_answers_on_the_card_and_the_turn_goes_
                 prompt.questions[0].options == ("SQLite", "Postgres", "Files")
                 and prompt.questions[1].multi_select
             )
-            assert controller.working_label == "等待你的确认"
+            assert status_label(controller) == "等待你的确认"
             assert controller.answer_question(prompt.id, ["SQLite", ["lint", "tests"]])
             await finish_turn(controller)
             (tool,) = [t for turn in controller.transcript.turns for t in turn.tools.values()]

@@ -18,7 +18,7 @@ from core.session.state import SessionState
 from core.session.tokens import Tokens
 from core.session.transcript import Transcript
 from core.session.usage import UsageLedger, checkpoint_usage
-from desktop.core.context import ContextState
+from core.session.context import ContextState
 from desktop.core.turn_window import DiskView
 from desktop.core.viewmodel import usage_json
 
@@ -48,7 +48,6 @@ class BrowseSession:
     predecessors: tuple[str, ...] = ()
     promoted: object | None = field(default=None, init=False, repr=False)
     state = SessionState.READY
-    working_label = "就绪 · 本地历史"
     busy = False
     _history_loaded = False
 

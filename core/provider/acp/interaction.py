@@ -13,23 +13,34 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Mapping, Sequence
 from typing import Any
-from desktop.core.elicit import plan_of, reply_for
-from desktop.core.devin import items
+from core.prompt.elicitation import plan_of, reply_for
+from core.provider.acp import items
 from core.provider.acp.errors import DevinRpcError
 from core.provider.acp.policy import CANCELLED, option_views, outcome_for
 from core.prompt.interaction import ActionView
-from desktop.core.harness.asking import answer_text
+from core.prompt.interaction import answer_text
 from core.session.turn import PromptStatus, ToolItem, ToolStatus
-from desktop.core.devin.wire_values import METHOD_NOT_FOUND, _text
+from core.provider.acp.wire_values import METHOD_NOT_FOUND, _text
 
 
-class DevinInteraction:
+class AcpInteraction:
     """Map native questions and permits to Session prompts."""
 
-    async def _on_server_request(
-        self, method: str, params: Mapping[str, Any], request_id: Any
-    ) -> Any:
-        if getattr(self, "_switch_summary", False):
+    def __init__(self, transcript, *, live, quiet, open_url, changed):
+        self._current, self._live, self._quiet = transcript, live, quiet
+        self._open_url, self._changed = open_url, changed
+        self._pending = {}
+
+    @property
+    def transcript(self):
+        return self._current()
+
+    @property
+    def waiting(self):
+        return bool(self._pending)
+
+    async def request(self, method: str, params: Mapping[str, Any], request_id: Any) -> Any:
+        if self._quiet():
             return CANCELLED if method == "session/request_permission" else {"action": "decline"}
         if method == "session/request_permission":
             return await self._permission(params, request_id)
@@ -54,14 +65,16 @@ class DevinInteraction:
         # (a question tied to one of Devin's tool calls sits on that call's row, and Devin reports how the call ended)
         call_id = _text(params.get("toolCallId"))
         item_id = call_id or f"elicitation-{request_id}"
-        prompt = self.transcript.add_question_prompt(item_id, plan.views, who="Devin")
-        self._changed()
+        source = self.transcript
+        prompt = source.add_question_prompt(item_id, plan.views, who="Devin")
         if prompt is None or prompt.status is not PromptStatus.PENDING:
             return {"action": "cancel"}
-        value = await self._wait(prompt.id, request_id)
+        value = await self._wait(prompt.id)
+        if source is not self.transcript or self._live() is not turn:
+            return {"action": "cancel"}
         reply = {key: value for key, value in reply_for(plan, value).items() if value is not None}
         if plan.mode == "url" and reply["action"] == "accept":
-            self.manager.open_external(plan.url)
+            self._open_url(plan.url)
         tool = turn.tools.get(item_id)
         if tool is not None and not call_id and not tool.terminal:
             done = {"accept": "已回答。", "decline": "已拒绝。", "cancel": "已跳过。"}[
@@ -139,76 +152,66 @@ class DevinInteraction:
         prompt = self.transcript.add_permission_prompt(
             [call_id], [self._action(call_id, call, tool)], option_views(options)
         )
-        self._changed()
         if prompt is None or prompt.status is not PromptStatus.PENDING:
             return CANCELLED
-        self._options[prompt.id] = options
-        try:
-            value = await self._wait(prompt.id, request_id)
-        finally:
-            self._options.pop(prompt.id, None)
+        value = await self._wait(prompt.id)
         return outcome_for(value, options)
 
-    async def _wait(self, prompt_id: str, request_id: Any) -> Any:
-        future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
-        self._pending[prompt_id] = future
-        self._requests[request_id] = prompt_id
+    async def _wait(self, prompt_id: str) -> Any:
+        source = self.transcript
+        future = asyncio.get_running_loop().create_future()
+        key = (source, prompt_id)
+        self._pending[key] = future
         try:
-            return await future
+            # A synchronous observer is allowed to answer the instant the card is published.
+            self._changed()
+            value = await future
+            return value if self.transcript is source else None
         except asyncio.CancelledError:
-            self._expire_prompt(prompt_id)
+            source.expire_prompt(prompt_id)
             raise
         finally:
-            self._pending.pop(prompt_id, None)
-            if self._requests.get(request_id) == prompt_id:
-                del self._requests[request_id]
+            self._pending.pop(key, None)
             self._changed()
 
     def answer_permission(self, prompt_id: str, value: str) -> bool:
-        """Answer a pending approval; ``False`` when it is no longer open (late click)."""
-        future = self._pending.get(prompt_id)
-        if future is None or not self.transcript.answer_permission(prompt_id, value):
+        source = self.transcript
+        future = self._pending.get((source, prompt_id))
+        if future is None or future.done() or not source.answer_permission(prompt_id, value):
             return False
-        if not future.done():
-            future.set_result(value)
+        future.set_result(value)
         return True
 
     def answer_question(
         self, prompt_id: str, answers: Sequence[str | Sequence[str]] | None
     ) -> bool:
-        """Answer (or, with ``None``, skip) a question Devin asked (``elicitation/create``); each answer is a string or a list."""
-        future = self._pending.get(prompt_id)
-        if future is None:
+        source = self.transcript
+        future = self._pending.get((source, prompt_id))
+        if future is None or future.done():
             return False
         texts = None if answers is None else [answer_text(answer) for answer in answers]
-        if not self.transcript.answer_question(prompt_id, texts):
+        if not source.answer_question(prompt_id, texts):
             return False
-        if not future.done():
-            future.set_result(
-                None
-                if answers is None
-                else [[answer] if isinstance(answer, str) else list(answer) for answer in answers]
-            )
+        future.set_result(
+            None
+            if answers is None
+            else [[answer] if isinstance(answer, str) else list(answer) for answer in answers]
+        )
         return True
 
-    def _expire_prompt(self, prompt_id: str) -> None:
-        self.transcript.expire_prompt(prompt_id)
-        future = self._pending.pop(prompt_id, None)
-        if future is not None and not future.done():
-            future.set_result(
-                None
-            )  # answered "cancelled": the request handler returns to Devin normally
-
-    def _expire_pending(self) -> None:
-        for prompt_id in list(self._pending):
-            self._expire_prompt(prompt_id)
+    def expire(self) -> None:
+        for (source, prompt_id), future in tuple(self._pending.items()):
+            source.expire_prompt(prompt_id)
+            if not future.done():
+                future.set_result(None)
         self.transcript.expire_prompts()
 
-    def _settle_expired(self) -> None:
-        # The turn ended or the process died while a prompt was open: release the waiting handler.
-        for prompt_id, future in list(self._pending.items()):
-            prompt = self.transcript.prompt(prompt_id)
-            if prompt is None or prompt.status is not PromptStatus.PENDING:
-                self._pending.pop(prompt_id, None)
-                if not future.done():
-                    future.set_result(None)
+    def settle(self) -> None:
+        for (source, prompt_id), future in tuple(self._pending.items()):
+            prompt = source.prompt(prompt_id)
+            if not future.done() and (
+                source is not self.transcript
+                or prompt is None
+                or prompt.status is not PromptStatus.PENDING
+            ):
+                future.set_result(None)

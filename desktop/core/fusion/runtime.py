@@ -47,6 +47,7 @@ from core.fusion.backends import PREFIXES, native_model
 from core.fusion.expert import Expert
 from core.fusion.policy import FusionError, Policy
 from core.fusion.registry import FusionRegistry
+from core.prompt.interaction import answer_text
 from desktop.core.harness import asking
 from core.harness.command_call import Call, Outcome
 from core.session.state import SessionState
@@ -312,7 +313,7 @@ class FusionRuntime:
                 }
             )
             answers = await self.parent._ask_questions(call, questions)
-            return bool(answers and asking.answer_text(answers[0]) == _MAP_PROJECT)
+            return bool(answers and answer_text(answers[0]) == _MAP_PROJECT)
 
         return ProjectMaps(
             self.parent.project,

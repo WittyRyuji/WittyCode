@@ -46,10 +46,10 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 from core.prompt.attachment import DEFAULT_PROMPT, Attachment
-from desktop.core.context import ContextState
-from desktop.core.devin import items
+from core.session.context import ContextState
+from core.provider.acp import items
 from core.provider.acp.errors import DevinError, DevinProcessError, friendly_failure
-from desktop.core.devin.history import Replay
+from core.provider.acp.history import Replay
 from core.provider.acp.prompt_delivery import PromptDelivery
 from core.provider.acp.session_options import SessionOptions
 from core.provider.acp.warm import WarmConnection, close_native
@@ -57,20 +57,19 @@ from core.prompt.context_envelope import wrap as wrap_context
 from core.prompt.handoff import Handoff
 from core.extension.hooks import PromptContext, PromptEvent
 from core.memory.launch import new_run
-from core.session.state import SESSION_STATE_LABELS, LiveSettings, SessionState, SteerOutcome
-from desktop.core.toolinfo import working_label as label_for_working_state
-from desktop.core.harness import rating
+from core.session.state import LiveSettings, SessionState, SteerOutcome
+from core.harness import rating
 from core.harness.attempt import RunHandle, start_turn
 from core.provider.inference import Usage
 from core.session.transcript import Transcript
 from core.session.turn import Turn, TurnStatus, UserBlock
 from core.session.tokens import Tokens, own_output
-from desktop.core.devin.events import DevinEvents
-from desktop.core.devin.interaction import DevinInteraction
-from desktop.core.devin.wire_values import _text
+from core.provider.acp.events import DevinEvents
+from core.provider.acp.interaction import AcpInteraction
+from core.provider.acp.wire_values import _text
 
 if TYPE_CHECKING:
-    from desktop.core.devin.engine import DevinEngine
+    from core.provider.acp.engine import DevinEngine
 
 log = logging.getLogger("desktop.devin")
 
@@ -86,7 +85,7 @@ STOP_NOTES = {
 
 
 @dataclass(eq=False)
-class DevinController(DevinEvents, DevinInteraction):
+class DevinController(DevinEvents):
     """Owns one Devin session: its transcript, the running turn and the pending approvals."""
 
     manager: DevinEngine
@@ -140,9 +139,7 @@ class DevinController(DevinEvents, DevinInteraction):
     _unadopted: list[tuple[str, tuple[Attachment, ...]]] = field(default_factory=list)
     _history_loaded: bool = True
     _replay: Replay | None = None
-    _pending: dict[str, asyncio.Future[Any]] = field(default_factory=dict)
-    _requests: dict[Any, str] = field(default_factory=dict)
-    _options: dict[str, Sequence[Any]] = field(default_factory=dict)
+    interaction: AcpInteraction = field(init=False)
     _listeners: list[Callable[[DevinController, str], None]] = field(default_factory=list)
     _background: set[asyncio.Task[Any]] = field(default_factory=set)
     _close_requested: bool = False
@@ -157,6 +154,13 @@ class DevinController(DevinEvents, DevinInteraction):
     open — the next switch still carries the same identity."""
 
     def __post_init__(self) -> None:
+        self.interaction = AcpInteraction(
+            lambda: self.transcript,
+            live=self._live,
+            quiet=lambda: getattr(self, "_switch_summary", False),
+            open_url=self.manager.open_external,
+            changed=self._changed,
+        )
         self.delivery = PromptDelivery(self.manager._set_new_draft, lambda: self._notify("history"))
         self.transport = WarmConnection(
             quiet=self._idle_ready,
@@ -203,6 +207,15 @@ class DevinController(DevinEvents, DevinInteraction):
         self._background.discard(task)
         self.transport.arm_idle()
 
+    async def _on_server_request(self, method, params, request_id):
+        return await self.interaction.request(method, params, request_id)
+
+    def answer_question(self, prompt_id, answers):
+        return self.interaction.answer_question(prompt_id, answers)
+
+    def answer_permission(self, prompt_id, value):
+        return self.interaction.answer_permission(prompt_id, value)
+
     def _idle_ready(self) -> bool:
         # A UI stop timeout can say READY while its original RPC still waits in _background.
         return (
@@ -210,7 +223,7 @@ class DevinController(DevinEvents, DevinInteraction):
             and not self._close_requested
             and not self.manager._closing
             and not self._background
-            and not self._pending
+            and not self.interaction.waiting
             and self.history_ready
             and self.manager.can_park
         )
@@ -318,17 +331,6 @@ class DevinController(DevinEvents, DevinInteraction):
 
     def _output_so_far(self) -> int | None:
         return own_output(self.usage_series())
-
-    @property
-    def working_label(self) -> str:
-        if self.state is not SessionState.RUNNING:
-            return SESSION_STATE_LABELS[self.state]
-        turn = self.transcript.active_turn
-        if turn is not None and turn.stopping:
-            return label_for_working_state(None, stopping=True)
-        if turn is not None and turn.pending_prompts():
-            return label_for_working_state("waiting_for_tool_confirmation")
-        return label_for_working_state(turn.working_state if turn is not None else None)
 
     def live_settings(self) -> LiveSettings | None:
         """The settings the next turn runs with."""
@@ -496,7 +498,7 @@ class DevinController(DevinEvents, DevinInteraction):
         if not isinstance(error, asyncio.CancelledError):
             self.last_error = friendly_failure(error)
         self.state = SessionState.CLOSED
-        self._expire_pending()
+        self.interaction.expire()
         self._notify("state")
         self.manager._detach(self)
         self.manager._forget(self)
@@ -520,7 +522,7 @@ class DevinController(DevinEvents, DevinInteraction):
             self.session_id,
         )
         running = self._turn is not None
-        self._expire_pending()
+        self.interaction.expire()
         # After an engine handoff the shared transcript may already belong to the destination's first turn.
         if self._turn is not None and self.transcript.active_turn is self._turn:
             self.transcript.abort_turn("本轮已取消。")
@@ -562,7 +564,7 @@ class DevinController(DevinEvents, DevinInteraction):
             self.transcript.fail_turn(message, recoverable=True)
         else:
             self.transcript.add_error(message, recoverable=True)
-        self._expire_pending()
+        self.interaction.expire()
         if turn is not None:
             self._end_turn(turn, quiet=True)
         self._notify("state")
@@ -875,8 +877,11 @@ class DevinController(DevinEvents, DevinInteraction):
             self._turn_usage[key] = usage.tokens()
             self._turn_models[key] = model
 
-        result = await rating.evaluate_stream(
-            self.manager.rating_stream, model=model, delivery=delivery, on_usage=account
+        stream = self.manager.rating_stream
+        result = (
+            await rating.evaluate_stream(stream, model=model, delivery=delivery, on_usage=account)
+            if stream is not None
+            else None
         )
         if not self._close_requested:
             self.transcript.add_turn_notice(turn, rating.render_note(result))
@@ -886,7 +891,7 @@ class DevinController(DevinEvents, DevinInteraction):
         """The running turn is over (finished, failed, stopped or abandoned): back to READY."""
         if self._turn is not turn:
             return
-        self._settle_expired()
+        self.interaction.settle()
         if self._handoff_turn is turn:
             if consumed:
                 self.handoff = None  # the session has the earlier text now; a failed turn keeps it for the retry
@@ -970,7 +975,7 @@ class DevinController(DevinEvents, DevinInteraction):
                 wake.cancel()
                 await asyncio.gather(wake, return_exceptions=True)
             return  # No prompt has been sent on this connection.
-        self._expire_pending()  # a question waiting for the user is answered "cancelled" and the turn can end
+        self.interaction.expire()  # a question waiting for the user is answered "cancelled" and the turn can end
         if client is not None and self.session_id:
             try:
                 await client.notify("session/cancel", {"sessionId": self.session_id})

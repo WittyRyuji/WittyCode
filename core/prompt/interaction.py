@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from core.tool.diffs import FileDiff
@@ -73,3 +74,7 @@ class QuestionView:
     question: str
     options: tuple[str, ...]
     multi_select: bool
+
+
+def answer_text(answer: str | Sequence[str]) -> str:
+    return answer if isinstance(answer, str) else ", ".join(answer)

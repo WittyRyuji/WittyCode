@@ -403,7 +403,7 @@ def test_devin_is_asked_through_its_own_side_channel(tmp_path, monkeypatch):
     """The question goes to the engine of the conversation, over its side channel (core/devin/side)."""
     from types import SimpleNamespace
 
-    from desktop.core.devin import side as devin_side
+    from core.provider.acp import side as devin_side
     from tests.app_support import make_core
 
     async def scenario():

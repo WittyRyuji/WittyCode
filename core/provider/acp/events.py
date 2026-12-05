@@ -14,12 +14,12 @@ import logging
 from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
-from desktop.core.engine_items import command_result
-from desktop.core.context import ContextState
-from desktop.core.devin import items
+from core.prompt.native_items import command_result
+from core.session.context import ContextState
+from core.provider.acp import items
 from core.provider.acp.policy import level_of
 from core.session.turn import PromptStatus, ToolStatus, Turn, TurnStatus
-from desktop.core.devin.wire_values import OUTPUT_KEEP_CHARS, _text
+from core.provider.acp.wire_values import OUTPUT_KEEP_CHARS, _text
 
 log = logging.getLogger("desktop.devin")
 

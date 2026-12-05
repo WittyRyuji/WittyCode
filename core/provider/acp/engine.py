@@ -37,14 +37,13 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, Protocol
 
-from desktop.core.version import __version__
-from desktop.core.devin import items
+from core.version import __version__
+from core.provider.acp import items
 from core.provider.acp.account import DevinAccount, LOGIN_TIMEOUT_SECONDS
 from core.provider.acp.cli import DevinCli, Locate
-from desktop.core.devin.controller import DevinController
+from core.provider.acp.session import DevinController
 from core.provider.acp.errors import (
     DevinError,
     DevinNotFoundError,
@@ -186,6 +185,7 @@ class DevinEngine:
         cli_env: Mapping[str, str] | None = None,
         open_url: Callable[[str], Any] | None = None,
     ) -> None:
+        self.rating_stream: Callable[[dict[str, Any]], AsyncIterator[Event]] | None = None
         self.settings = settings
         self._draft_root = profile_root / "devin-drafts"
         self._client_factory: ClientFactory = (
@@ -268,14 +268,6 @@ class DevinEngine:
             self._retired.append(client)
             await client.close()
         return True
-
-    def rating_stream(self, request: dict[str, Any]) -> AsyncIterator[Event]:
-        """Assess using an isolated, tool-free seat of the same configured Devin engine."""
-
-        from desktop.core.fusion.summary import AcpSummary
-
-        binding = SimpleNamespace(devin=self, root=self._draft_root.parent)
-        return AcpSummary(binding, advisory=True).stream(request)
 
     async def connection(self) -> OrderedRpcClient:
         """``devin acp``, started and initialized on first use (and again after it died)."""

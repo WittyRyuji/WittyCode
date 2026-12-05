@@ -1,0 +1,111 @@
+# --------------------------------------------------------------------------
+# Info      :   Exercise a native ACP session and its approval binding without the desktop or the local model loop.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-05
+# Guide     :   Launch only the Python fake peer, store state in the test directory and never use an installed CLI.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from types import SimpleNamespace
+
+
+def test_native_execution_does_not_import_desktop_fusion_or_the_model_loop(tmp_path):
+    subprocess.run(
+        [sys.executable, "-IB", str(Path(__file__).resolve())], check=True, cwd=tmp_path, timeout=30
+    )
+
+
+async def native():
+    class Isolate:
+        def find_spec(self, fullname, path, target=None):
+            if fullname.partition(".")[0] in {"desktop", "tests"} or fullname.startswith(
+                ("core.fusion", "core.harness.runtime")
+            ):
+                raise AssertionError(fullname)
+
+    sys.meta_path.insert(0, Isolate())
+    root = Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(root))
+    from core.provider.acp.engine import DevinEngine
+    from core.provider.acp.locate import DevinBinary
+    from core.session.state import SessionState
+    from core.session.turn import TurnStatus
+
+    work = Path.cwd()
+    peer = root / "tests/fake_devin.py"
+    os.environ.update(FAKE_DEVIN_HOME=str(work / "peer"), FAKE_DEVIN_ACCOUNT="signed-in")
+    binary = DevinBinary(peer, "3000.11.238", "test", (sys.executable, str(peer)))
+    engine = DevinEngine(
+        SimpleNamespace(devin_path="", devin_autonomy="code"),
+        profile_root=work,
+        locate=lambda _: binary,
+    )
+    try:
+        session = await engine.open_new(work, model="swe-2-high")
+        assert session.state is SessionState.READY and session.send_prompt("Hello inventory")
+        await session.execution.wait()
+        assert session.transcript.turns[-1].status is TurnStatus.DONE
+        messages = [
+            json.loads(line)
+            for line in (work / "peer/received.jsonl").read_text(encoding="utf-8").splitlines()
+        ]
+        assert sum(message.get("method") == "session/prompt" for message in messages) == 1
+    finally:
+        await engine.close_all()
+    assert not engine.running
+
+
+def test_native_permission_can_be_answered_synchronously_but_not_after_a_rebind():
+    from core.provider.acp.interaction import AcpInteraction
+    from core.provider.acp.policy import CANCELLED
+    from core.session.transcript import Transcript
+
+    async def exercise():
+        current = Transcript()
+        current.start_turn("sample")
+        params = {
+            "toolCall": {"toolCallId": "lookup"},
+            "options": [{"optionId": "allow_once", "kind": "allow_once"}],
+        }
+        immediate = True
+
+        def changed():
+            prompts = current.pending_prompts()
+            if immediate and prompts:
+                assert service.answer_permission(prompts[0].id, "allow_once")
+
+        service = AcpInteraction(
+            lambda: current,
+            live=lambda: current.active_turn,
+            quiet=lambda: False,
+            open_url=lambda _: None,
+            changed=changed,
+        )
+        reply = await asyncio.wait_for(service.request("session/request_permission", params, 1), 1)
+        assert reply["outcome"]["optionId"] == "allow_once"
+        immediate = False
+        pending = asyncio.create_task(
+            service.request(
+                "session/request_permission", {**params, "toolCall": {"toolCallId": "other"}}, 2
+            )
+        )
+        await asyncio.sleep(0)
+        (card,) = current.pending_prompts()
+        previous, current = current, Transcript()
+        assert not service.answer_permission(card.id, "allow_once")
+        service.expire()
+        assert await pending == CANCELLED and not previous.pending_prompts()
+
+    asyncio.run(exercise())
+
+
+if __name__ == "__main__":
+    asyncio.run(native())

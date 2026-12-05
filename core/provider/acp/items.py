@@ -34,7 +34,7 @@ from typing import Any
 
 from core.provider.acp.models import DevinModel
 from core.prompt.attachment import IMAGE, PDF, TEXT, Attachment, sniff_image
-from desktop.core.engine_items import (
+from core.prompt.native_items import (
     APPLY_PATCH,
     CREATE,
     EDIT,

@@ -38,7 +38,7 @@ from desktop.import_panel import import_defaults
 from desktop.memory_view import MemoryBridge, explain
 from core.memory.curator import Curator
 from core.memory.turn_capture import ExtractionChannels
-from desktop.core.devin import side as devin_side
+from core.provider.acp import side as devin_side
 from desktop.core.fusion.title import draft_request as harness_title_request
 from desktop.core.provider.openai import side as chatgpt_side
 from desktop.core.session.page_store import DesktopSessionStore
@@ -76,12 +76,16 @@ def load_profile(projects: Sequence[str] = ()) -> AppSettings:
     return settings
 
 
-def _make_devin(settings: AppSettings, root: Path) -> Any:
+def _make_devin(settings: AppSettings, root: Path, open_url) -> Any:
     """Build the native ACP engine; a broken distribution is a startup error."""
 
-    from desktop.core.devin import DevinEngine
+    from core.provider.acp.engine import DevinEngine
 
-    return DevinEngine(settings, profile_root=root)
+    from desktop.core.fusion.summary import devin_advisory
+
+    engine = DevinEngine(settings, profile_root=root, open_url=open_url)
+    engine.rating_stream = partial(devin_advisory, engine, root)
+    return engine
 
 
 def _make_chatgpt(
@@ -344,7 +348,7 @@ def make_core(
         settings,
         platform,
         factory=_make_factory(settings, root),
-        devin=_make_devin(settings, root),
+        devin=_make_devin(settings, root, platform.open_url),
         chatgpt=_make_chatgpt(settings, root, platform.open_url, providers, storage),
         providers=providers,
         cache=Cache(root / "cache"),

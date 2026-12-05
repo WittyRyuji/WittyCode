@@ -18,7 +18,8 @@ import pytest
 from core.fusion.planning import unit_facts
 from desktop.core.fusion.work_policy import PLAN_FORMAT
 from core.harness import planning
-from desktop.core.harness import plan_approval, rating
+from desktop.core.harness import plan_approval
+from core.harness import rating
 
 
 def test_shared_plan_validation_preserves_the_callers_format_and_authority() -> None:

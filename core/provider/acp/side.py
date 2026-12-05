@@ -31,17 +31,17 @@ import logging
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from desktop.core.side_helpers import cheapness, finish, lowest_effort, reason, settle
+from core.provider.acp.side_policy import cheapness, finish, lowest_effort, reason, settle
 from core.provider.acp.session_options import CONFIG_SECONDS
-from desktop.core.devin.controller import NEW_SESSION_SECONDS
+from core.provider.acp.session import NEW_SESSION_SECONDS
 from core.provider.acp.errors import DevinError, DevinRpcError
-from desktop.core.devin.items import prompt_blocks
+from core.provider.acp.items import prompt_blocks
 from core.provider.acp.models import current_value, model_entries, thought_levels
 from core.provider.acp.policy import mode_of, outcome_for
 from core.session import title as session_title
 
 if TYPE_CHECKING:
-    from desktop.core.devin.engine import DevinEngine
+    from core.provider.acp.engine import DevinEngine
     from core.provider.ordered_rpc import OrderedRpcClient
 
 log = logging.getLogger("desktop.devin.side")

@@ -15,8 +15,8 @@ import base64
 import pytest
 
 from core.prompt.attachment import image_attachment, pdf_attachment, text_attachment
-from desktop.core.devin import items
-from desktop.core.devin.history import Replay
+from core.provider.acp import items
+from core.provider.acp.history import Replay
 from core.provider.acp.policy import (
     CANCELLED,
     LEVEL_OF_MODE,
