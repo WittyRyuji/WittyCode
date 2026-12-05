@@ -125,7 +125,9 @@ def test_desktop_removal_keeps_a_reopenable_session_after_restart(
             await again.call("project.add", {"path": str(alpha)})
             await again.call("project.refresh")
             reopened = await again.call("session.openSaved", {"id": row, "projectId": str(alpha)})
-            assert again.sessions[reopened["id"]].disk.page.turns and not engine.controllers
+            assert (
+                again.sessions[reopened["id"]].controller.disk.page.turns and not engine.controllers
+            )
             assert engine.sessions.load("example").title == "Existing conversation"
         finally:
             await again.shutdown()

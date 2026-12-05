@@ -346,7 +346,7 @@ def test_plan_revision_invalidates_the_old_approval_and_survives_reopening(tmp_p
             assert not core.chatgpt.controllers
             assert core._session_meta(session)["settings"][
                 "mode"
-            ] == "spec" and session.disk.page.meta["plan"] == {
+            ] == "spec" and session.controller.disk.page.meta["plan"] == {
                 "id": second,
                 "text": "Revised plan",
                 "status": "pending",

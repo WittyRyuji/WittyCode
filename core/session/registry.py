@@ -8,13 +8,16 @@
 # --------------------------------------------------------------------------
 from __future__ import annotations
 
+import asyncio
 import itertools
-from collections.abc import Awaitable, Callable, Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
+from contextlib import asynccontextmanager, contextmanager
 from typing import Any, Protocol, TypeVar
 
 
-from core.session.state import SessionState
+from core.session.state import SessionLimitError, SessionState
+from core.session.transcript import Transcript
+from workspace.project import same_folder
 
 
 class ResumeError(RuntimeError):
@@ -37,6 +40,8 @@ class SessionRegistry(Mapping[str, S]):
         self._live: dict[str, S] = {}
         self._handles: dict[int, S] = {}
         self._restores: set[tuple[str, str]] = set()
+        self._admission = asyncio.Lock()
+        self._opening: dict[Transcript, dict[str, str] | None] = {}
 
     def next_id(self) -> str:
         return f"c{next(self._sequence)}"
@@ -56,10 +61,52 @@ class SessionRegistry(Mapping[str, S]):
     def for_handle(self, handle: object) -> S | None:
         return self._handles.get(id(handle))
 
-    def register(self, session: S) -> None:
+    @asynccontextmanager
+    async def opening(
+        self,
+        requested: Mapping[str, str],
+        *,
+        limit: int,
+        evictable: Callable[[S], bool],
+        evict: Callable[[S], Awaitable[None]],
+    ) -> AsyncIterator[Transcript]:
+        """Reserve before a backend can yield; its transcript identifies the first event to register."""
+        transcript = Transcript()
+        async with self._admission:
+            while (
+                len(self) + sum(request is not None for request in self._opening.values()) >= limit
+            ):
+                idle = (
+                    s
+                    for s in self.values()
+                    if s.controller.state is SessionState.READY
+                    and s.controller.transcript not in self._opening
+                    and evictable(s)
+                )
+                victim = min(idle, key=lambda s: s.controller.used_at, default=None)
+                if victim is None:
+                    raise SessionLimitError(f"最多同时打开 {limit} 个会话；请先停止或关闭一个。")
+                await evict(victim)
+                if self.owns(victim):
+                    raise SessionLimitError("空闲会话没有关闭，未占用新的会话名额。")
+            self._opening[transcript] = dict(requested)
+        try:
+            yield transcript
+        finally:
+            self._opening.pop(transcript, None)
+
+    def register(self, session: S) -> dict[str, str] | None:
         if session.cid in self._live or self.for_handle(session.controller) is not None:
             raise ValueError("Session or execution handle already registered")
+        transcript = getattr(session.controller, "transcript", None)
+        if transcript in self._opening and self._opening[transcript] is None:
+            raise ValueError("This opening already has a registered session")
         self._live[session.cid] = self._handles[id(session.controller)] = session
+        if (request := self._opening.get(transcript)) is not None:
+            # Already counted as live; protect it until open returns.
+            self._opening[transcript] = None
+            return request
+        return None
 
     def bind(
         self,
@@ -109,6 +156,8 @@ class SessionRegistry(Mapping[str, S]):
                 and target.state is SessionState.READY
                 and target.session_id == source.session_id
                 and getattr(target, "engine", None) == source.engine
+                and getattr(target, "project", None)
+                and same_folder(target.project, source.project)
                 and self.bind(session, source, target)
             ):
                 return target

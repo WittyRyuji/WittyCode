@@ -63,6 +63,7 @@ def test_replacement_is_conditional_and_preserves_other_sessions_and_ids():
         "foreign",
         "wrong-id",
         "wrong-engine",
+        "wrong-project",
         "dead",
     ],
 )
@@ -75,6 +76,7 @@ def test_only_the_requested_live_binding_can_be_resumed(outcome):
         target = SimpleNamespace(
             engine=source.engine,
             session_id=source.session_id,
+            project=source.project,
             state=SessionState.READY,
             close=AsyncMock(),
         )
@@ -88,6 +90,8 @@ def test_only_the_requested_live_binding_can_be_resumed(outcome):
             target.session_id = "other"
         if outcome == "wrong-engine":
             target.engine = "other"
+        if outcome == "wrong-project":
+            target.project = "other-project"
         if outcome == "dead":
             target.state = SessionState.DEAD
 
@@ -106,10 +110,76 @@ def test_only_the_requested_live_binding_can_be_resumed(outcome):
             with pytest.raises(ResumeError):
                 await registry.resume(session, source, open_peer, retired.append)
             assert session.controller is source
-        discard = outcome in {"closed-during-open", "wrong-id", "wrong-engine", "dead"}
+        discard = outcome in {
+            "closed-during-open",
+            "wrong-id",
+            "wrong-engine",
+            "wrong-project",
+            "dead",
+        }
         assert retired == ([target] if discard else []) and target.close.await_count == int(discard)
         assert open_peer.await_count == int(outcome != "already-closed")
         assert not registry.restoring("native", "saved")
+
+    asyncio.run(scenario())
+
+
+def test_openings_count_pending_slots_and_match_settings_by_transcript():
+    from core.session.state import SessionLimitError
+
+    async def scenario():
+        sessions = SessionRegistry()
+        evict = AsyncMock()
+        open_slot = lambda name: sessions.opening(
+            {"model": name}, limit=2, evictable=lambda _: True, evict=evict
+        )
+
+        def register(transcript):
+            return sessions.register(
+                Session(
+                    sessions.next_id(),
+                    SimpleNamespace(transcript=transcript, state=SessionState.READY, used_at=0),
+                )
+            )
+
+        async with open_slot("first") as first, open_slot("second") as second:
+            with pytest.raises(SessionLimitError):
+                async with open_slot("excess"):
+                    pytest.fail("unpublished opens already reserved both slots")
+            assert register(second) == {"model": "second"}
+            with pytest.raises(ValueError):
+                register(second)
+            with pytest.raises(SessionLimitError):
+                async with open_slot("still-full"):
+                    pytest.fail("an opening cannot evict the ready candidate of another opening")
+            assert register(first) == {"model": "first"}
+        assert len(sessions) == 2
+        evict.assert_not_awaited()
+
+    asyncio.run(scenario())
+
+
+def test_cancelling_an_unpublished_open_releases_its_slot():
+    async def scenario():
+        sessions = SessionRegistry()
+        started = asyncio.Event()
+
+        def open_slot():
+            return sessions.opening({}, limit=1, evictable=lambda _: False, evict=AsyncMock())
+
+        async def hold():
+            async with open_slot():
+                started.set()
+                await asyncio.Future()
+
+        pending = asyncio.create_task(hold())
+        await asyncio.wait_for(started.wait(), 2)
+        pending.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await pending
+        async with open_slot() as transcript:
+            assert sessions.register(Session("new", SimpleNamespace(transcript=transcript))) == {}
+        assert len(sessions) == 1
 
     asyncio.run(scenario())
 

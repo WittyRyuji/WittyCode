@@ -649,7 +649,7 @@ def test_inflight_prepend_cannot_publish_after_close_or_to_another_tab(tmp_path,
             assert not (await core.call("session.olderTurns", {"id": second.cid, **params}))[
                 "loaded"
             ]
-            disk = first.disk
+            disk = first.controller.disk
             read = disk.read
             entered = threading.Event()
 

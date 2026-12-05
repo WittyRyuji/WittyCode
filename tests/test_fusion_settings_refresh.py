@@ -215,7 +215,7 @@ def test_changed_settings_survive_reopen_without_starting_work(tmp_path):
                 )
             )["id"]
             assert len(fake.requests) == 1 and not core.chatgpt.controllers
-            assert core.sessions[cid].disk.page.meta["model"] == "gpt-6.1-sol"
+            assert core.sessions[cid].controller.disk.page.meta["model"] == "gpt-6.1-sol"
             fake.script(say("Before summary."), say("After."))
             await core.call("session.send", {"id": cid, "text": "Next"})
             main = core.sessions[cid].controller

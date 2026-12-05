@@ -636,7 +636,9 @@ def test_the_speed_of_the_last_turn_is_in_the_session_and_comes_back_from_the_ca
                 )
             )["id"]
             await until(lambda: meta(events2, cid2).get("mark") == "ready")
-            assert again.sessions[cid2].disk is not None and not again.chatgpt.controllers
+            assert (
+                again.sessions[cid2].controller.disk is not None and not again.chatgpt.controllers
+            )
             assert meta(events2, cid2)["speed"] == speed, (
                 "the last measurement stays until the next turn makes one"
             )

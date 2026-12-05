@@ -67,7 +67,10 @@ def test_engine_segments_stay_one_row_after_close_refresh_restart_and_archive(tm
                 "old links reopen the current segment, not a fork"
             )
             users = [
-                b["text"] for t in conv.disk.page.turns for b in t["blocks"] if b["kind"] == "user"
+                b["text"]
+                for t in conv.controller.disk.page.turns
+                for b in t["blocks"]
+                if b["kind"] == "user"
             ]
             assert users == ["检查库存导入流程", "继续检查重复数据", "汇总修复项"]
             await again.call("session.archive", {"id": reopened})

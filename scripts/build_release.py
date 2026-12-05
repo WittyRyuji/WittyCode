@@ -117,6 +117,7 @@ def copy_app(target: Path) -> None:
             return set(names) - {
                 "__init__.py",
                 "audio.py",
+                "browse_session.py",
                 "display_cache.py",
                 "documents.py",
                 "electron_platform.py",

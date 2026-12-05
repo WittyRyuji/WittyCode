@@ -742,6 +742,40 @@ def test_adding_and_removing_projects(tmp_path):
     run(scenario())
 
 
+def test_parallel_opens_do_not_share_the_requested_settings_or_tab_selection(tmp_path, monkeypatch):
+    async def scenario():
+        core, plan, events, _, engine = await ready_core(tmp_path, max_open=2)
+        started, release = asyncio.Event(), asyncio.Event()
+        open_new = engine.open_new
+
+        async def delayed(project, **options):
+            if options["autonomy"] == "ask":
+                started.set()
+                await release.wait()
+            return await open_new(project, **options)
+
+        monkeypatch.setattr(engine, "open_new", delayed)
+        project = tmp_path / "proj"
+        pending = asyncio.create_task(
+            new_session(core, events, project, settings={"autonomy": "ask"})
+        )
+        try:
+            await asyncio.wait_for(started.wait(), 2)
+            code = await new_session(core, events, project, settings={"autonomy": "code"})
+            release.set()
+            ask = await pending
+            assert core.sessions[ask].requested["autonomy"] == "ask"
+            assert core.sessions[code].requested["autonomy"] == "code"
+            assert [e["select"] for e in events.of("tabs") if e.get("select")] == [code, ask]
+            assert not plan.requests
+        finally:
+            release.set()
+            await asyncio.gather(pending, return_exceptions=True)
+            await core.shutdown()
+
+    run(scenario())
+
+
 def test_idle_sessions_make_room_for_new_ones_and_busy_ones_do_not(tmp_path):
     async def scenario():
         core, plan, events, _, _ = await ready_core(tmp_path, max_open=2)

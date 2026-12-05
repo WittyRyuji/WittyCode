@@ -869,12 +869,12 @@ def test_a_switch_that_fails_does_not_disturb_the_total(tmp_path):
 
 
 def test_a_cache_from_before_ledgers_is_read_as_one_sessions_total(tmp_path):
-    from desktop.app_core import AppCore
+    from desktop.ui.browse_session import ledger_from_snapshot
     from core.session.tokens import Tokens
 
-    ledger = AppCore._ledger_of(
+    ledger = ledger_from_snapshot(
         {"meta": {"usage": {"input": 5, "output": 6, "cacheWrite": 0, "cacheRead": 7}}}
     )
     assert ledger.total == Tokens(5, 6, 0, 7) and ledger.seen == {"self": Tokens(5, 6, 0, 7)}
-    assert AppCore._ledger_of({}).total is None
-    assert AppCore._ledger_of({"meta": {"usage": None}}).seen == {}
+    assert ledger_from_snapshot({}).total is None
+    assert ledger_from_snapshot({"meta": {"usage": None}}).seen == {}

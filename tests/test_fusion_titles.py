@@ -233,7 +233,7 @@ def test_legacy_untitled_fusion_is_only_named_when_a_user_sends_again(tmp_path, 
             assert not plan.fake.title_requests
             assert [
                 b["text"]
-                for b in core.sessions[cid].disk.page.turns[0]["blocks"]
+                for b in core.sessions[cid].controller.disk.page.turns[0]["blocks"]
                 if b["kind"] == "user"
             ] == [first]
             current = "核对导入事务边界"

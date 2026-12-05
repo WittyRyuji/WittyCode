@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from desktop.app_core import BrowseSession
+from desktop.ui.browse_session import BrowseSession
 from desktop.core.cache import Cache
 from core.session.state import SessionState
 from tests.electron_support import open_rig, run

@@ -117,14 +117,13 @@ from desktop.core.timefmt import format_relative
 from core.session.transcript import Transcript
 from core.session.turn import Turn, TurnStatus
 from desktop.core.speed import speed_of
-from core.session.usage import UsageLedger, checkpoint_usage
+from core.session.usage import UsageLedger
 from core.session.tokens import Tokens
 from desktop.core.viewmodel import attachment_json, context_json, turn_json, usage_json
 from desktop.ui.expert_history import ExpertHistory
 from desktop.ui.expert_roster import ExpertRoster
-from desktop.core.turn_window import DiskView
 from desktop.ui.turn_projection import TurnProjection
-from desktop.core.context import ContextState
+from desktop.ui.browse_session import BrowseSession, history_page
 from desktop.sidebar import (
     CHATGPT_ROW_PREFIX,
     DEVIN_ROW_PREFIX,
@@ -191,28 +190,6 @@ WINDOW_WAIT_STEP = 0.05
 
 
 @dataclass(eq=False)
-class BrowseSession:
-    """Display identity only: no writer claim, engine client, MCP or recovery tasks."""
-
-    project: str
-    engine: str
-    session_id: str
-    title: str
-    active_at: float
-    used_at: float = field(default_factory=time.time)
-    transcript: Transcript = field(default_factory=Transcript)
-    context: ContextState = field(default_factory=ContextState)
-    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-    state = SessionState.READY
-    working_label = "就绪 · 本地历史"
-    busy = False
-    _history_loaded = False
-
-    async def close(self):
-        self.state = SessionState.CLOSED
-
-
-@dataclass(eq=False)
 class Conversation:
     cid: str
     controller: Any
@@ -248,7 +225,6 @@ class Conversation:
     """A settled result waiting for the same publication that updates the session's status dot."""
     opening_row: SavedRow | None = None
     """Indexed display metadata until a saved conversation finishes opening; never used to configure the engine."""
-    disk: DiskView | None = None
     cached_meta: dict[str, Any] = field(default_factory=dict)
     """Settings, token use and context size as they were when the session was last cached: shown until the live ones are known."""
     queue: MessageQueue = field(init=False)
@@ -336,8 +312,6 @@ class AppCore:
             bound=lambda handle: self.sessions.for_handle(handle) is not None,
         )
         self._draft_ids = itertools.count(1)
-        self._select_next = False
-        self._opening_meta: dict[str, str] | None = None
         self.sidebar = Sidebar(
             self.workspace,
             settings,
@@ -1067,7 +1041,6 @@ class AppCore:
             cid=self.sessions.next_id(),
             controller=controller,
             project=normalize_folder(controller.project),
-            requested=dict(self._opening_meta or {}),
             sidebar_active_at=controller.active_at,
         )
         key = self._row_of(conv)
@@ -1081,16 +1054,17 @@ class AppCore:
             else conv.created_at
         )
         self._sync_sidebar_key(conv)
-        self.sessions.register(conv)
+        requested = self.sessions.register(conv)
+        if requested is not None:
+            conv.requested = requested
         self.order.append(conv)
         self.emit(
             "tabs",
             {
                 "tabs": [c.cid for c in self.order],
-                "select": conv.cid if self._select_next else None,
+                "select": conv.cid if requested is not None else None,
             },
         )
-        self._select_next = False
         self.sidebar.publish()
         return conv
 
@@ -1384,7 +1358,8 @@ class AppCore:
                 if getattr(controller, "_fusion", None) is not None
                 else None
             ),
-            "historyNeedsPreparation": isinstance(controller, BrowseSession) and conv.disk is None,
+            "historyNeedsPreparation": isinstance(controller, BrowseSession)
+            and controller.disk is None,
             "pendingPlan": (
                 cached.get("pendingPlan")
                 if isinstance(controller, BrowseSession)
@@ -1408,8 +1383,8 @@ class AppCore:
         conv.dirty = False
         controller = conv.controller
         capture = self.display.dirty(conv.cid)
-        if conv.disk is not None:
-            if payload := conv.disk.sync(conv.projection.window):
+        if (disk := history_page(controller)) is not None:
+            if payload := disk.sync(conv.projection.window):
                 self.emit("turns", {"id": conv.cid, **payload})
         elif conv.switch_task is None:
             if payload := conv.projection.sync(controller.transcript.turns, self._encode_turn):
@@ -1452,13 +1427,13 @@ class AppCore:
             if payload:
                 self.emit("agentTurns", {"id": conv.cid, "agentId": agent_id, **payload})
             return {"loaded": payload is not None}
-        disk = conv.disk
+        disk = history_page(conv.controller)
         if disk is not None:
             payload = await disk.older(
                 conv.projection.window,
                 generation,
                 before,
-                lambda: self.sessions.owns(conv) and conv.disk is disk,
+                lambda: self.sessions.owns(conv) and history_page(conv.controller) is disk,
             )
         else:
             payload = conv.projection.window.older(
@@ -1547,9 +1522,6 @@ class AppCore:
 
     # ------------------------------------------------------------------ opening and closing sessions
 
-    def _total_open(self) -> int:
-        return len(self.order)
-
     def _has_api_models(self) -> bool:
         """Whether the model list holds a model of an API provider: it runs in the same engine as the ChatGPT plan's models, so
         that engine's saved conversations are listed for it even when the plan is switched off."""
@@ -1557,29 +1529,31 @@ class AppCore:
             model.get("engine") == "chatgpt" for model in self.catalog.models
         )
 
-    async def _make_room(self, *, keep: Conversation | None = None) -> None:
-        """Close the idle conversation that was used longest ago until there is a free slot, or say there is none."""
-        limit = self.settings.max_open_sessions
-        while self._total_open() >= limit:
-            idle = sorted(
-                (
-                    c
-                    for c in self.order
-                    if c is not keep and c.controller.state is SessionState.READY
-                ),
-                key=lambda c: c.controller.used_at,
+    def _session_opening(self, requested):
+        def evictable(conv):
+            return (
+                conv.switch_task is None
+                and not conv.switching
+                and not conv.queue
+                and conv.goal is None
+                and not getattr(conv.controller, "fusion_resume_waiting", False)
+                and not (
+                    isinstance(conv.controller, BrowseSession) and conv.controller.lock.locked()
+                )
             )
-            if not idle:
-                raise SessionLimitError(f"最多同时打开 {limit} 个会话；请先停止或关闭一个。")
-            victim = idle[0]
-            reopenable = any(
-                turn.user_block is not None for turn in victim.controller.transcript.turns
+
+        async def evict(conv):
+            controller = conv.controller
+            reopenable = conv.in_history or any(
+                turn.user_block is not None for turn in controller.transcript.turns
             )
-            victim.controller.eviction_notice = eviction_message(
-                victim.controller.title, reopenable=reopenable
-            )
-            self.say(victim.controller.eviction_notice)
-            await self._close_conversation(victim)
+            controller.eviction_notice = eviction_message(controller.title, reopenable=reopenable)
+            self.say(controller.eviction_notice)
+            await self._close_conversation(conv)
+
+        return self.sessions.opening(
+            requested, limit=self.settings.max_open_sessions, evictable=evictable, evict=evict
+        )
 
     def _project_for(self, params: Mapping[str, Any]) -> str:
         """Supply the session's inherited folder to the workspace resolver."""
@@ -1758,29 +1732,26 @@ class AppCore:
                 )
         if settings.get("mode") not in ("auto", "spec"):
             raise AppError("新会话的模式不合法。")
-        await self._make_room()
-        self._select_next = True
-        self._opening_meta = settings
-        try:
+        async with self._session_opening(settings) as transcript:
             if policy is not None and page_model.startswith(GUARDED):
                 controller = await self.chatgpt.open_new(
                     folder,
                     model=page_model,
+                    transcript=transcript,
                     reasoning=settings.get("reasoning", ""),
                     autonomy=settings.get("autonomy", "code"),
                     mode=settings.get("mode", "auto"),
                 )
             else:
-                controller = await self._open_controller(folder, page_model, settings)
+                controller = await self._open_controller(
+                    folder, page_model, settings, transcript=transcript
+                )
             if policy is not None:
                 try:
                     controller.enable_fusion(policy)
                 except Exception:
                     await controller.close()
                     raise
-        finally:
-            self._opening_meta = None
-            self._select_next = False
         conv = self._conv_of(controller)
         if controller.state is SessionState.CLOSED:
             raise AppError(controller.last_error or "会话没有启动。")
@@ -1807,39 +1778,6 @@ class AppCore:
     async def _browse_disk(self, row, folder):
         return await self.display.read(row, folder, partial(self._browse_reader, folder))
 
-    def _set_browse_disk(self, conv, disk):
-        conv.disk = disk
-        if disk is None:
-            return
-        meta = disk.page.meta
-        if "meta" in meta:  # desktop snapshot (also carries the cross-engine usage ledger)
-            self.display.index.learn_snapshot(meta, self.catalog)
-            conv.cached_meta = dict(meta["meta"])
-            conv.ledger = self._ledger_of(meta)
-        elif "model" in meta:
-            total, models = checkpoint_usage(
-                meta.get("usage") or {}, meta.get("usage_models") or {}
-            )
-            conv.cached_meta = {
-                "settings": {
-                    "model": self.catalog.page_id(OWN_ENGINE, meta["model"]),
-                    "mode": meta["mode"] or "auto",
-                    "autonomy": meta["autonomy"],
-                    "reasoning": meta["reasoning"],
-                },
-                "usage": usage_json(total),
-                "usageModels": {
-                    self.catalog.page_id(OWN_ENGINE, k): v.total for k, v in models.items()
-                },
-                "speed": meta.get("speed"),
-                "fusion": meta["fusion"],
-                "pendingPlan": meta.get("plan"),
-            }
-            conv.controller.context = ContextState(
-                used=meta["context_used"] or None, model=meta["model"]
-            )
-        conv.controller.title = meta.get("title") or conv.controller.title or "新会话"
-
     async def _open_browse(self, row, folder, title):
         for conv in self.order:
             if same_folder(conv.project, folder) and row in (
@@ -1855,38 +1793,42 @@ class AppCore:
         disk = await self._browse_disk(row, folder)
         if disk is None and saved is None:
             raise AppError("当前项目中没有可读取的会话。")
-        await self._make_room()
-        active = (
-            saved.modified.timestamp()
-            if saved
-            else disk.page.meta.get("activeAt") or disk.page.meta.get("modified_at") or time.time()
-        )
-        view = BrowseSession(
-            folder,
-            engine,
-            row[len(ROW_PREFIXES[engine]) :],
-            title or (saved.title if saved else ""),
-            active,
-        )
-        conv = Conversation(
-            self.sessions.next_id(),
-            view,
-            folder,
-            in_history=True,
-            opening_row=saved,
-            created_at=self.settings.session_created.get(row) or active,
-            sidebar_key=row,
-            sidebar_active_at=active,
-        )
-        self._set_browse_disk(conv, disk)
-        pending = await asyncio.to_thread(self.history.load, "pending-switch:" + row)
-        if (
-            pending
-            and same_folder(pending.get("project", ""), folder)
-            and isinstance(pending.get("target"), dict)
-        ):
-            conv.pending_model = pending["target"]
-        self.sessions.register(conv)
+        async with self._session_opening({}) as transcript:
+            active = (
+                saved.modified.timestamp()
+                if saved
+                else disk.page.meta.get("activeAt")
+                or disk.page.meta.get("modified_at")
+                or time.time()
+            )
+            view = BrowseSession(
+                folder,
+                engine,
+                row[len(ROW_PREFIXES[engine]) :],
+                title or (saved.title if saved else ""),
+                active,
+                transcript=transcript,
+            )
+            conv = Conversation(
+                self.sessions.next_id(),
+                view,
+                folder,
+                in_history=True,
+                opening_row=saved,
+                created_at=self.settings.session_created.get(row) or active,
+                sidebar_key=row,
+                sidebar_active_at=active,
+            )
+            if disk is not None:
+                conv.cached_meta, conv.ledger = view.attach(disk, self.catalog, self.display.index)
+            pending = await asyncio.to_thread(self.history.load, "pending-switch:" + row)
+            if (
+                pending
+                and same_folder(pending.get("project", ""), folder)
+                and isinstance(pending.get("target"), dict)
+            ):
+                conv.pending_model = pending["target"]
+            self.sessions.register(conv)
         self.order.append(conv)
         self.emit("tabs", {"tabs": [c.cid for c in self.order], "select": conv.cid})
         self.sidebar.publish()
@@ -1919,9 +1861,8 @@ class AppCore:
                 raise AppError(str(error)) from error
             if history is not None:
                 conv.history = history
-                if conv.disk is None:
+                if view.disk is None:
                     conv.ledger = UsageLedger.from_json(history["ledger"])
-            conv.disk = None
             conv.projection.window.reset()
             conv.inspector.select(conv.inspector.agent)
             self._handle_event(controller, "state")
@@ -1929,10 +1870,10 @@ class AppCore:
 
     async def _prepare_history(self, conv):
         view = conv.controller
-        if not isinstance(view, BrowseSession) or conv.disk is not None:
+        if not isinstance(view, BrowseSession) or view.disk is not None:
             return {"ok": False}
         async with view.lock:
-            if conv.controller is not view or conv.disk is not None:
+            if conv.controller is not view or view.disk is not None:
                 return {"ok": False}
             row = self._row_of(conv)
             store = getattr(self.chatgpt, "sessions", None)
@@ -1957,7 +1898,7 @@ class AppCore:
                 raise AppError("无法建立分页索引。未改动原存档，也没有发送消息。")
             if not self.sessions.owns(conv):
                 return {"ok": False}
-            self._set_browse_disk(conv, disk)
+            conv.cached_meta, conv.ledger = view.attach(disk, self.catalog, self.display.index)
             self._flush(conv)
             return {"ok": True}
 
@@ -2024,15 +1965,6 @@ class AppCore:
                 "ledger": prefix["ledger"] if prefix else {},
             }
             await self.display.put(row, data)
-
-    @staticmethod
-    def _ledger_of(snapshot: Mapping[str, Any]) -> UsageLedger:
-        """The token ledger a cached session was left with (a copy from before ledgers: its total was the one session's)."""
-        if isinstance(snapshot.get("ledger"), Mapping):
-            return UsageLedger.from_json(snapshot["ledger"])
-        meta = snapshot.get("meta")
-        counted = Tokens.of(meta.get("usage")) if isinstance(meta, Mapping) else None
-        return UsageLedger(counted, {} if counted is None else {"self": counted})
 
     def _conversation(self, cid: str) -> Conversation:
         conv = self.sessions.get(cid)
@@ -2805,8 +2737,8 @@ class AppCore:
 
     @staticmethod
     def _expert_roster(conv: Conversation) -> ExpertRoster:
-        if isinstance(conv.controller, BrowseSession) and conv.disk is not None:
-            return ExpertRoster.archived(conv.disk.page.meta, conv.cached_meta)
+        if (disk := history_page(conv.controller)) is not None:
+            return ExpertRoster.archived(disk.page.meta, conv.cached_meta)
         return ExpertRoster.live(conv.controller)
 
     def _agents_json(self, conv: Conversation) -> list[dict[str, Any]]:
@@ -3222,7 +3154,7 @@ class AppCore:
                 found = next(
                     (
                         disk.page.attachments[wanted]
-                        for disk in (conv.disk, conv.inspector.disk)
+                        for disk in (history_page(conv.controller), conv.inspector.disk)
                         if disk and wanted in disk.page.attachments
                     ),
                     None,
