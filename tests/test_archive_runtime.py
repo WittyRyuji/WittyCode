@@ -297,7 +297,7 @@ def test_the_acp_handoff_binds_the_real_native_session_and_moves_the_store(tmp_p
             await until(lambda: any(m["source"] == "devin" for m in core.catalog.models))
             cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj")}))["id"]
             main = core.sessions[cid].controller
-            main.enable_fusion(
+            main.team.enable(
                 Policy("devin:swe-2-high", ("chatgpt:gpt-6-luna",), "chatgpt:gpt-6-luna", 0)
             )
             assert main.send_prompt("run through the bridge")
@@ -458,7 +458,7 @@ def test_the_archive_segment_uses_only_real_native_ids(tmp_path):
                 identity["native"] == "acp-native-1" and identity["native"] != controller.session_id
             )
 
-            controller.native_seat.acp, controller._fusion = None, object()
+            controller.native_seat.acp, controller.team.active = None, object()
             controller.requested_model = "gpt-6.1-sol"
             assert controller._archive_segment() == ("fusion", "gpt", controller.session_id)
             controller._archive_sync()
@@ -466,7 +466,7 @@ def test_the_archive_segment_uses_only_real_native_ids(tmp_path):
             local = next(item for item in manifest["identities"] if item["connection"] == "gpt")
             assert local["backend"] == "fusion" and local["native"] == controller.session_id
 
-            controller._fusion = None
+            controller.team.active = None
             assert controller._archive_segment() == ("gpt", "gpt:gpt", controller.session_id), (
                 "the plain backend must not reuse the driver key already bound to the Fusion backend"
             )

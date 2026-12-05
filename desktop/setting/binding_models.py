@@ -101,9 +101,9 @@ class BindingModels:
                 try:
                     if source.model != target.model:
                         await self._handoff.compact(session, page_model)
-                    source.disable_fusion(target.model, settings.get("reasoning", ""))
+                    source.team.disable(target.model, settings.get("reasoning", ""))
                     source.speed = self.menu.selected_speed(page_model, target)
-                    await source.release_inactive_acp()
+                    await source.team.release_inactive_acp()
                     self._require_source(session, source)
                 except ValueError as error:
                     raise AppError("无法退出 Fusion：所选模型不可用，原会话保持不变。") from error
@@ -158,7 +158,7 @@ class BindingModels:
                 team.apply_settings(
                     prepared, effort if effort is not None else settings.get("reasoning", "")
                 )
-                await source.release_inactive_acp()
+                await source.team.release_inactive_acp()
                 self._require_source(session, source)
         except ValueError as error:
             raise AppError(
@@ -201,10 +201,12 @@ class BindingModels:
                 if prepared is not None:
                     effort = configured_effort(policy.reasoning, policy.main, info.efforts)
                     paused.apply_settings(
-                        prepared, effort if effort is not None else settings.get("reasoning", "")
+                        prepared,
+                        effort if effort is not None else settings.get("reasoning", ""),
+                        activate_paused=True,
                     )
                 else:
-                    source.enable_fusion(
+                    source.team.enable(
                         policy, reasoning=settings.get("reasoning", ""), retained=retained
                     )
             except FusionError as error:

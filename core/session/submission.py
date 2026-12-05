@@ -41,7 +41,7 @@ class SessionSubmission:
         if session.switching or session.preparation.task is not None:
             raise InputRefused("模型正在切换，稍后再发送。")
         session.selection.require_readable()
-        fusion = getattr(source, "_fusion", None)
+        fusion = getattr(source, "active_team", None)
         changing = session.selection.target is not None or (
             fusion is not None and fusion.pending_settings() is not None
         )

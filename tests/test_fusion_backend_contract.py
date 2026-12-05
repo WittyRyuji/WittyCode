@@ -66,7 +66,9 @@ def test_single_backend_lifecycle(tmp_path, monkeypatch, runner):
                 await core.call("session.send", {"id": cid, "text": "Inspect the second sample"})
             )["ok"]
             reopened = core.sessions[cid].controller
-            assert reopened is not main and reopened._fusion.registry.policy.main == models[runner]
+            assert (
+                reopened is not main and reopened.active_team.registry.policy.main == models[runner]
+            )
             assert reopened.title == titles[runner]
             await finish_turn(reopened)
             assert [turn.status for turn in reopened.saved.turns] == ["done", "done"]
@@ -194,7 +196,7 @@ def test_factory_disconnect_is_not_a_local_refusal_or_replay(tmp_path, monkeypat
                 "done",
                 "failed",
             ] and "[drop-wire]" in str(main.saved.items)
-            assert not main._archive_broken and main._fusion.registry.had_unknown
+            assert not main._archive_broken and main.active_team.registry.had_unknown
             row = "cg:" + main.session_id
             await core.call("session.close", {"id": cid})
             await until(lambda: main.state.value == "closed")
@@ -245,7 +247,9 @@ def test_factory_guard_refuses_title_without_dispatch_or_fallback(tmp_path, monk
             ):
                 await core.call("session.send", {"id": cid, "text": "Never dispatch"})
             main = core.sessions[cid].controller
-            assert main._fusion.registry.policy.main == models["factory"] and not main.saved.turns
+            assert (
+                main.active_team.registry.policy.main == models["factory"] and not main.saved.turns
+            )
             assert not (
                 factory_turns(tmp_path)
                 or api.posts

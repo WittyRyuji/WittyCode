@@ -71,7 +71,7 @@ def enable_fusion(ctl, model):
     ctl.manager.settings.fusion_gates = {
         key: True for key in ("route", "v3", "brief", "report", "inject", "acceptance")
     }
-    ctl.enable_fusion(Policy(main=f"chatgpt:{model}", workers=(worker,), light=worker, max_calls=4))
+    ctl.team.enable(Policy(main=f"chatgpt:{model}", workers=(worker,), light=worker, max_calls=4))
     assert ctl.model == model and not ctl.saved.prompt
 
 
@@ -216,7 +216,7 @@ def test_partial_compaction_keeps_recent_tool_turns_before_the_refresh(tmp_path)
             ]
 
             # Only the old refresh remains in the view, so another rebuild must not add a second one.
-            ctl.disable_fusion(OLDER, "low")
+            ctl.team.disable(OLDER, "low")
             assert not ctl.saved.prompt
             again, _ = await send(ctl, fake, "Continue outside Fusion.")
             assert again["input"].count(developer(REFRESH)) == 1
@@ -236,7 +236,7 @@ def test_a_rule_change_after_a_refresh_is_still_a_context_update(tmp_path):
             await send(ctl, fake, "Continue in Fusion Auto.")
 
             # The original update is still visible, so rebuilding again needs a new refresh.
-            ctl.disable_fusion(OLDER, "low")
+            ctl.team.disable(OLDER, "low")
             rebuilt, reply = await send(ctl, fake, "Continue outside Fusion.")
             assert rebuilt["input"].count(developer(REFRESH)) == 2
             assert rebuilt["input"][-2] == developer(REFRESH)

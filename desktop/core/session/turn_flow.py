@@ -36,8 +36,9 @@ from core.extension.local_sources import ConnectionError as ExtensionError
 from core.prompt.context_envelope import wrap as wrap_context
 from core.extension.customization import global_instructions
 from desktop.core.fusion.turn_finish import finish_binding
-from desktop.core.fusion.turn_start import declaration
-from desktop.core.fusion import recovery as fusion_recovery
+from core.fusion.manual_resume import resume_notice
+from desktop.core.fusion.declare_topic import record_cancellation, sections_for
+from core.fusion import recovery as fusion_recovery
 from core.extension import skills
 from core.harness import compact
 from core.harness import rating
@@ -97,7 +98,9 @@ class SessionTurns:
         attachments = tuple(attachments)
         if attachments and not text:
             text = DEFAULT_PROMPT
-        if resume_target is not None and (self._fusion is None or resume_target.kind != "simple"):
+        if resume_target is not None and (
+            self.active_team is None or resume_target.kind != "simple"
+        ):
             return False
         if work_order_steps is not None and self._fusion_parent is None:
             return False  # Only an expert dispatch can supply this extra budget.
@@ -119,39 +122,23 @@ class SessionTurns:
                 if isinstance(error, ChatGPTError):
                     raise PlanRevisionRejected(error.message, code=error.code) from error
                 raise
-        rt = self._fusion
-        if self._fusion_resume_batch is not None and resume_target is None:
-            if not attachments and fusion_recovery.resume_text(text):
-                return True  # the same explicit request is already pending
-            self._fusion_resume_batch = None  # a new user turn supersedes the pending selection
-        if (
-            rt is not None
-            and self._fusion_parent is None
-            and self.mode != PLAN
-            and not approved_plan
-            and (rt.registry.plans or rt.gate("v3") and rt.gate("inject"))
-            and not attachments
-            and not (self.handoff and not self.handoff.empty)
-            and self.saved.turns
-            and (resume_target is not None or fusion_recovery.resume_text(text))
-        ):
-            if resume_target is not None:
-                resume_target = self._current_resume_target(resume_target)
-                if resume_target is None:
-                    return False
-                candidates = ()
-            else:
-                resume_target, candidates = fusion_recovery.resume_targets(self.saved)
-            if resume_target is None:
-                if self._fusion_resume_question is None:
-                    self._fusion_resume_question = (
-                        "fusion-resume-" + uuid.uuid4().hex,
-                        text,
-                        candidates,
-                    )
+        rt = self.active_team
+        if rt is not None:
+            eligible = (
+                self._fusion_parent is None
+                and self.mode != PLAN
+                and not approved_plan
+                and (rt.registry.plans or rt.gate("v3") and rt.gate("inject"))
+                and not attachments
+                and not (self.handoff and not self.handoff.empty)
+                and self.saved.turns
+            )
+            handled, resume_target = self.team.resume.select(
+                self.saved, text, enabled=eligible, attachments=attachments, target=resume_target
+            )
+            if handled is not None:
                 self._changed()
-                return True
-        self._fusion_resume_question = None
+                return handled
         # A Fusion pack already carries brief-based recall instead of the memory preface.
         preface = "" if packed_context else self.preface
         context = packed_hooks or self.manager.hooks.prompt(
@@ -175,7 +162,7 @@ class SessionTurns:
             if approved_plan
             else ""
         )
-        resume_context = self._resume_notice(resume_target) if resume_target is not None else ""
+        resume_context = resume_notice(resume_target) if resume_target is not None else ""
         sent += wrap_context(
             preface, context.text, approval, resume_context
         )  # (after the message: see core/context_envelope)
@@ -184,7 +171,7 @@ class SessionTurns:
                 False  # Never send an unmetered suffix or attachment as part of a frozen dispatch.
             )
         self._proposed_plan = ""
-        self._pending_fusion_title = None
+        self.team.title.pending = None
         self._first_prompt_retained = False
         self.used_at = self.active_at = time.time()
         self.state = SessionState.RUNNING
@@ -210,16 +197,16 @@ class SessionTurns:
         self._recall_turn, self._recall_ids = turn, context.ids
         self._turn = turn
         if rt is not None:
-            self._declare_receipt = declaration(
+            rt.declarations.begin(
                 turn,
                 target=resume_target,
                 approved=bool(approved_plan),
             )
             if resume_target is not None:
                 self.transcript.add_notice(saved_history.FUSION_RESUMING)
-            self._fusion.metrics.begin(turn, self.session_id, self.usage)
-            self._fusion.start_ratings()
-            self._fusion.begin_main_turn()
+            self.active_team.metrics.begin(turn, self.session_id, self.usage)
+            self.active_team.start_ratings()
+            self.active_team.begin_main_turn()
         self._turn_done = asyncio.Event()
         self.transcript.set_working_state("thinking")
         speed = self.speed_choice()
@@ -242,8 +229,8 @@ class SessionTurns:
         return True
 
     def speed_choice(self) -> tuple[str, str] | str | None:
-        if self._fusion is not None:
-            main = self._fusion.registry.policy.main
+        if self.active_team is not None:
+            main = self.active_team.registry.policy.main
             return main if split_speed_model(main) else None
         return self.speed
 
@@ -321,10 +308,10 @@ class SessionTurns:
                 answer_language=self.manager.settings.answer_language,
                 thinking_language=self.manager.settings.thinking_language,
                 sections=sections,
-                include_project_rules=self._include_project_rules(),
+                include_project_rules=self._fusion_parent is None,
                 global_rules=global_instructions(self.manager.profile_root),
             )
-            for key, value in self._fusion_sections(tools).items():
+            for key, value in sections_for(self.active_team, tools).items():
                 sections[key] = value
                 instructions += "\n\n" + value
             snapshot = self.saved.prompt
@@ -340,7 +327,9 @@ class SessionTurns:
             self.saved.items.append(item)
             if model.startswith("factory:"):
                 self._unsent_prompt = turn.id  # May still be refused by the machine guard.
-            declaration = self._declare_state() or {}
+            declaration = (
+                self.active_team.declarations.state(turn) if self.active_team is not None else None
+            ) or {}
             kind = declaration.get("kind", "") if declaration.get("intent") == "execute" else ""
             source = declaration.get("resume_source", "")
             self.saved.turns.append(
@@ -369,8 +358,8 @@ class SessionTurns:
             self.saved.mode = PLAN if self.mode == PLAN else ""
             if self._checkpoint_written or len(self.saved.turns) > 1:
                 await self._save_durable(required=True)
-            if self._fusion is not None:
-                await self._fusion.sample_metrics(turn, start=True)
+            if self.active_team is not None:
+                await self.active_team.sample_metrics(turn, start=True)
             if tuple(notes) != self._prompt_notes:
                 self._prompt_notes = tuple(notes)
                 for note in notes:
@@ -381,10 +370,10 @@ class SessionTurns:
                 else lambda request: self._stream_turn(request, speed=turn_speed)
             )
             watch = TurnObserver(
-                self, tools, turn, instructions=instructions, candidate=self._fusion is not None
+                self, tools, turn, instructions=instructions, candidate=self.active_team is not None
             )
             native_run = self.native_seat.bind(
-                model, self, active=self._fusion is not None or self._fusion_parent is not None
+                model, self, active=self.active_team is not None or self._fusion_parent is not None
             )
 
             pending_notice = tools.turn_operations.next_notice
@@ -428,7 +417,7 @@ class SessionTurns:
                 native_input=sent,
                 attachments=attachments,
             )
-            fusion = self._fusion
+            fusion = self.active_team
             if fusion is None:
                 watch.release_answer()
             else:
@@ -454,13 +443,13 @@ class SessionTurns:
                     self.transcript.add_notice(
                         "Stop Hook 未通过；模型回合已完成，未自动重做。请检查 Hook 或继续给出要求。"
                     )
-            if self._fusion is not None:
-                await self._fusion.sample_metrics(turn)
+            if self.active_team is not None:
+                await self.active_team.sample_metrics(turn)
         except asyncio.CancelledError:
             if self._turn is turn:
-                if self._fusion is not None:
-                    await self._fusion.sample_metrics(turn)
-                self._record_fusion_cancellation(turn)
+                if self.active_team is not None:
+                    await self.active_team.sample_metrics(turn)
+                record_cancellation(self, turn)
                 self._release_steers()
                 self.transcript.abort_turn("本轮已停止。")
                 self._record_turn("interrupted")
@@ -531,7 +520,7 @@ class SessionTurns:
         advisory = (
             end.reason == "done"
             and not pending
-            and self._fusion is None
+            and self.active_team is None
             and self._fusion_parent is None
             and turn.user_block is not None
             and rating.requested(turn.user_block.text, approved_design=bool(approved_design))
@@ -548,17 +537,18 @@ class SessionTurns:
         )
         try:
             if (
-                self._pending_fusion_title is not None
-                and self._fusion is not None
+                self.team.title.pending is not None
+                and self.active_team is not None
                 and end.reason in ("done", "plan")
             ):
                 self._keep_first_prompt()
-                if self._fusion.registry.policy.max_tokens:
+                if self.active_team.registry.policy.max_tokens:
                     # With a finite budget, keep the original reservation: the next turn waits for title usage.
-                    self._fusion.finish_metrics(turn)
-                    await self._generate_fusion_title(self._pending_fusion_title, model)
+                    self.active_team.finish_metrics(turn)
+                    if task := self.team.title.start(turn, model):
+                        await task
                 else:
-                    self._start_parallel_fusion_title()  # A successful prompt need not emit a progress event.
+                    self._model_progress()  # A successful prompt need not emit a progress event.
         finally:
             await self._end_turn(turn)
             self.refresh_context()
@@ -730,7 +720,7 @@ class SessionTurns:
     async def _end_turn(self, turn: Turn) -> None:
         if self._turn is not turn:
             return
-        self._pending_fusion_title = None
+        self.team.title.pending = None
         self._keep_first_prompt()  # stopped after dispatch, or finished without a separate response event
         if (
             (not self._checkpoint_written or self._unsent_prompt == turn.id)
@@ -742,8 +732,8 @@ class SessionTurns:
             self.saved.turns.pop()
             if not self._checkpoint_written:
                 self.saved.prompt = {}
-        if self._fusion is not None:
-            self._fusion.finish_metrics(turn)
+        if self.active_team is not None:
+            self.active_team.finish_metrics(turn)
         self._settle_expired()
         if self._handoff_turn is turn:
             if turn.status is TurnStatus.DONE:
@@ -771,7 +761,7 @@ class SessionTurns:
                 self.state = SessionState.READY
             if self._turn_done is not None:
                 self._turn_done.set()
-            if self._fusion is not None:
+            if self.active_team is not None:
                 self.native_seat.arm_idle()
             self._notify("state")
             self._changed()
@@ -865,9 +855,9 @@ class SessionTurns:
         turn, task = self._turn, self._turn_task
         if self.state is not SessionState.RUNNING or turn is None:
             return
-        self._fusion_resume_batch = None
+        self.team.resume.clear()
         self.transcript.mark_stopping()
-        self._cancel_fusion_title()
+        self.team.title.cancel()
         self._changed()
         self._expire_pending()
         if self._context is not None:
@@ -885,7 +875,7 @@ class SessionTurns:
             log.warning(
                 "the turn did not end within %.0f s of the stop request", INTERRUPT_GRACE_SECONDS
             )
-            self._record_fusion_cancellation(turn)
+            record_cancellation(self, turn)
             self._release_steers()  # (the loop never took them: back to the user, not into the next turn)
             self.transcript.abort_turn("停止超时：这里先停止显示。")
             self._record_turn("interrupted")

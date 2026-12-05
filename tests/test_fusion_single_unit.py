@@ -33,7 +33,7 @@ def test_missing_execution_gate_never_dispatches_a_legacy_expert(tmp_path, gate)
                 call("delegate_tasks", {"tasks": [args]}),
                 say("No dispatch."),
             )
-            assert not main.agents and not main._fusion.registry.plans
+            assert not main.agents and not main.active_team.registry.plans
             assert not any(
                 t["name"] in ("delegate_task", "delegate_tasks")
                 for r in fake.requests

@@ -21,6 +21,7 @@ from core.fusion import verification_case as ledger
 if TYPE_CHECKING:
     from core.session.record import SavedSession, SavedTurn
 
+TITLE_ATTEMPT = "fusionTitleAttempt"
 _RESUME_TEXTS = frozenset(
     {"继续", "继续原任务", "继续,上次没返回", "继续,上次没有返回", "resume", "continue"}
 )
@@ -166,7 +167,6 @@ def restore_registry(saved: SavedSession, project, model: str, *, expert: bool):
     from core.fusion.backends import native_model
     from core.fusion.policy import FusionError
     from core.fusion.registry import FusionRegistry
-    from desktop.core.fusion.title import ATTEMPT
 
     registry = FusionRegistry.from_json(project, saved.fusion)
     enabled = saved.fusion.get("enabled", True)
@@ -176,7 +176,7 @@ def restore_registry(saved: SavedSession, project, model: str, *, expert: bool):
         or (enabled and native_model(registry.policy.main) != model)
     ):
         raise FusionError("The Fusion mode or fixed main model does not match the saved session.")
-    if saved.origin.get(ATTEMPT) == "pending":
-        saved.origin[ATTEMPT] = "attempted"
+    if saved.origin.get(TITLE_ATTEMPT) == "pending":
+        saved.origin[TITLE_ATTEMPT] = "attempted"
         registry.unmetered = registry.had_unknown = True
     return registry, enabled

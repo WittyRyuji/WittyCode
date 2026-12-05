@@ -68,7 +68,7 @@ def _seat(host, model, reasoning, bridge, observe):
     engine = host.manager.factory
     if engine is None or host.manager.model_info(model) is None:
         raise RequestNotSent("Factory 模型不可用，未使用替代模型。", code="fusion_factory_guard")
-    fusion = host._fusion or getattr(host._fusion_parent, "_fusion", None)
+    fusion = host.active_team or getattr(host._fusion_parent, "active_team", None)
     if fusion is not None and fusion.registry.policy.max_tokens:
         raise RequestNotSent(
             "旧会话的 Token 上限无法约束 Factory 原生回合；未发送请求。",
@@ -119,7 +119,7 @@ async def run(host, tools, watcher, history, sent, attachments, instructions, *,
         raise ChatGPTError(str(error), code="stream") from error
     finally:
         bridge._flush()
-        fusion = host._fusion or getattr(host._fusion_parent, "_fusion", None)
+        fusion = host.active_team or getattr(host._fusion_parent, "active_team", None)
         if requested:
             fusion.metrics.request(host.session_id, usage is not None)
             if usage is None:

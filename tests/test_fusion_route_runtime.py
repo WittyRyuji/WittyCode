@@ -125,7 +125,7 @@ async def _prepare_single(main, fake):
         call("submit_plan", {"plan": "Check the stock file."}),
     )
     assert "validated" in _output(main, "unit-plan")
-    return next(iter(main._fusion.registry.plans.values()))["cases"]["stock"]
+    return next(iter(main.active_team.registry.plans.values()))["cases"]["stock"]
 
 
 def _write(name, call_id):

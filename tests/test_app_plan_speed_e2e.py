@@ -189,7 +189,7 @@ def test_speed_options_in_defaults_fusion_settings_and_an_active_fusion_session(
                     await rig.shot(".menu", Path(evidence) / "plan-speed-fusion-session.png")
                 await rig.click_text(".menu-label", fast)
                 await wait_for(
-                    lambda: controller._fusion.registry.policy.main
+                    lambda: controller.active_team.registry.policy.main
                     == "chatgpt:gpt-6.2-sol@priority"
                 )
                 assert await rig.text(".chip-model .chip-v") == "Fusion"

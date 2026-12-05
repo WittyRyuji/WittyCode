@@ -51,7 +51,7 @@ async def _debating(tmp_path, *, preference=75, active=("v3",)):
     with FakeResponses() as fake:
         engine = make_engine(tmp_path, fake, settings=AppSettings(fusion_gates=_gates(*active)))
         main = await engine.open_new(project, model="gpt-6.1-sol", autonomy="full")
-        main.enable_fusion(
+        main.team.enable(
             Policy(MAIN, (WORKER,), LIGHT, 0, max_seconds=30, preference=preference, reasoning={})
         )
         try:

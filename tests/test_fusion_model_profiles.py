@@ -390,9 +390,9 @@ def test_frontiercode_is_read_only_at_plan_time_and_separate_from_rankings(tmp_p
             registry=FusionRegistry(tmp_path, policy), unit_enabled=True, parent=parent
         )
         fusion.reasoning_for = FusionRuntime.reasoning_for.__get__(fusion)
-        ctl = SimpleNamespace(_fusion=fusion, manager=manager)
-        ctl._frontiercode_reference = HarnessSession._frontiercode_reference.__get__(ctl)
-        plan = await HarnessSession._team_snapshot(ctl)
+        from desktop.core.fusion.declare_topic import team_snapshot
+
+        plan = await team_snapshot(fusion, manager.profile_root)
         assert "plan_init(goal, constraints)" in plan and "Cognition FrontierCode 2.0" in plan
         assert f"L2: {SWE} @ max — 41.3%, $4.44" in plan and "26.1%" not in plan
         assert "not used for automatic ranking" in plan and cognition_benchmark.URL in plan
@@ -400,7 +400,7 @@ def test_frontiercode_is_read_only_at_plan_time_and_separate_from_rankings(tmp_p
             fusion.registry.policy = Policy(
                 MODEL, (SWE,), MODEL, 0, reasoning={f"worker:{SWE}": effort} if effort else {}
             )
-            plan = await HarnessSession._team_snapshot(ctl)
+            plan = await team_snapshot(fusion, manager.profile_root)
             if expected:
                 assert expected in plan
             else:

@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+from desktop.core.fusion.declare_topic import sections_for
+
 import asyncio
 import contextlib
 from collections.abc import Sequence
@@ -288,10 +290,10 @@ class TurnObserver(Observer):
                 elif self._staging.calls:
                     # A request that made calls ends a step that continues: its text is progress, show it.
                     self._release_staged()
-            fusion = self.ctl._fusion or getattr(self.ctl._fusion_parent, "_fusion", None)
+            fusion = self.ctl.active_team or getattr(self.ctl._fusion_parent, "active_team", None)
             if fusion is not None:
                 usage = finished.usage if finished is not None else None
-                if self.ctl._fusion is not None:
+                if self.ctl.active_team is not None:
                     names, mixed = self._planning_outputs
                     fusion.metrics.planning_reply(
                         names, mixed or failed, usage.tokens() if usage is not None else None
@@ -313,7 +315,7 @@ class TurnObserver(Observer):
         if self.current:
             # The own-loop emits the current reply's items immediately before request_done. Never scan the archive
             # or split a shared response bill according to text length. Retain names only, never request content.
-            if self.ctl._fusion is not None and any(
+            if self.ctl.active_team is not None and any(
                 i.get("type") == "function_call" for i in items
             ):
                 self._planning_outputs = (
@@ -369,7 +371,7 @@ class TurnObserver(Observer):
         )
 
     def retry_allowed(self) -> bool:
-        fusion = self.ctl._fusion or getattr(self.ctl._fusion_parent, "_fusion", None)
+        fusion = self.ctl.active_team or getattr(self.ctl._fusion_parent, "active_team", None)
         return (
             fusion is None or not fusion.registry.policy.max_tokens or not fusion.registry.unmetered
         )
@@ -395,16 +397,16 @@ class TurnObserver(Observer):
             answer_language=settings.answer_language,
             thinking_language=settings.thinking_language,
             sections=sections,
-            include_project_rules=ctl._include_project_rules(),
+            include_project_rules=ctl._fusion_parent is None,
             global_rules=global_instructions(ctl.manager.profile_root),
         )
-        for key, value in ctl._fusion_sections(self.tools).items():
+        for key, value in sections_for(ctl.active_team, self.tools).items():
             sections[key] = value
             current += "\n\n" + value
         return current, sections, notes, found
 
     async def before_tools(self) -> bool:
-        fusion = self.ctl._fusion or getattr(self.ctl._fusion_parent, "_fusion", None)
+        fusion = self.ctl.active_team or getattr(self.ctl._fusion_parent, "active_team", None)
         if fusion is None:
             return True
         _, sections, _, _ = await self._fusion_context()
@@ -439,7 +441,7 @@ class TurnObserver(Observer):
     async def prepare(self, history: list[dict[str, Any]], estimate: int, overflow: bool) -> bool:
         if not self.current:
             return False
-        fusion = self.ctl._fusion or getattr(self.ctl._fusion_parent, "_fusion", None)
+        fusion = self.ctl.active_team or getattr(self.ctl._fusion_parent, "active_team", None)
         if self.ctl._save_failed:
             await self.ctl._save_durable(required=True)
         if fusion is not None:

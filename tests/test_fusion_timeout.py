@@ -46,7 +46,7 @@ def test_timeout_setting_validates_atomically_and_new_session_receives_it(tmp_pa
                     "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
                 )
             )["id"]
-            runtime = core.sessions[cid].controller._fusion
+            runtime = core.sessions[cid].controller.active_team
             policy = runtime.registry.policy
             assert policy.max_seconds == 7 and not policy.max_seconds_adaptive
             assert (await save({"seconds": 7, "adaptive": True}))["fusionMaxSecondsAdaptive"]

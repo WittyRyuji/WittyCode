@@ -237,7 +237,7 @@ async def discuss(controller: HarnessSession, topic: str) -> DebateResult:
     Raises ``FusionError`` outside Fusion mode or without a usable seat model; a stopped controller, a seat that
     touches tools or a malformed reply ends the debate in an honest failure (``DebateError``), not a conclusion.
     """
-    fusion = controller._fusion
+    fusion = controller.active_team
     if fusion is None:
         raise FusionError("A debate only runs in Fusion mode.")
     topic = " ".join(topic.split())
@@ -268,7 +268,7 @@ async def discuss(controller: HarnessSession, topic: str) -> DebateResult:
     def alive() -> bool:
         return (
             not controller._close_requested
-            and controller._fusion is fusion
+            and controller.active_team is fusion
             and controller._turn is turn
             and not getattr(turn, "stopping", False)
         )

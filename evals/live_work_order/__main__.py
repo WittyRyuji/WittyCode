@@ -95,7 +95,7 @@ async def trial(profile: Path, work: Path, model: str, budget: int, scenario: st
         page = "chatgpt:" + model
         host = await engine.open_new(project, model=model, reasoning="low")
         host.autonomy = "code"
-        host.enable_fusion(
+        host.team.enable(
             Policy(
                 page,
                 (page,),

@@ -65,7 +65,7 @@ async def _fusion(tmp_path, *, active=("brief",), max_seconds=30):
     with FakeResponses() as fake:
         engine = make_engine(tmp_path, fake, settings=AppSettings(fusion_gates=_gates(*active)))
         main = await engine.open_new(project, model="gpt-6.1-sol", autonomy="full")
-        main.enable_fusion(
+        main.team.enable(
             Policy(
                 MAIN,
                 (WORKER,),
@@ -117,11 +117,13 @@ def test_current_profile_refreshes_text_but_preserves_legacy_limits(tmp_path):
     async def go():
         async with _fusion(tmp_path) as (main, _):
             catalog = ExpertCatalog(default_settings_path().parent / "fusion-experts")
-            assert (await main._fusion._current_profile("Coder")).instructions == "Legacy prompt."
+            assert (
+                await main.active_team._current_profile("Coder")
+            ).instructions == "Legacy prompt."
             for version in (1, 2):
                 text = f"Check inventory using protocol {version}."
                 catalog.update("Coder", name=f"Implementer {version}", markdown="---\n---\n" + text)
-                profile = await main._fusion._current_profile("Coder")
+                profile = await main.active_team._current_profile("Coder")
                 assert (profile.name, profile.display_name, profile.tools) == (
                     "Coder",
                     f"Implementer {version}",

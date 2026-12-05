@@ -75,7 +75,7 @@ def test_fusion_is_first_in_model_menu_and_normal_model_exits_the_selection(tmp_
             rig.plan.script(say("普通模型会话已完成。"))
             await rig.send("Inspect this module")
             await rig.wait_text(".transcript", "普通模型会话已完成")
-            assert len(rig.core.order) == 1 and rig.core.order[0].controller._fusion is None
+            assert len(rig.core.order) == 1 and rig.core.order[0].controller.active_team is None
             main = rig.core.order[0].controller
             await finish_turn(main)
             sidebar = ".srow.open .ssub"
@@ -89,7 +89,9 @@ def test_fusion_is_first_in_model_menu_and_normal_model_exits_the_selection(tmp_
             await rig.click_text(".menu-item", "Fusion")
             await rig.wait_text(".chip-model .chip-v", "Fusion")
             assert (
-                main._fusion is None and rig.core.order[0].cid == cid and main.session_id == native
+                main.active_team is None
+                and rig.core.order[0].cid == cid
+                and main.session_id == native
             )
             await rig.wait_text(sidebar, "WittyFusion")
             assert (await rig.text(sidebar)).split(" · ")[-1] == "WittyFusion", (
@@ -102,7 +104,7 @@ def test_fusion_is_first_in_model_menu_and_normal_model_exits_the_selection(tmp_
             await rig.send("Continue with Fusion")
             await rig.wait_text(".transcript", "Fusion 已继续执行")
             await finish_turn(main)
-            assert main._fusion is not None and len(rig.plan.requests) == count + 2
+            assert main.active_team is not None and len(rig.plan.requests) == count + 2
             assert (await rig.text(sidebar)).split(" · ")[-1] == "WittyFusion"
             assert [r["model"] for r in rig.plan.requests[-2:]] == ["gpt-6-luna", "gpt-6.1-sol"]
             assert "/compact" not in await rig.text(".transcript")
@@ -115,7 +117,7 @@ def test_fusion_is_first_in_model_menu_and_normal_model_exits_the_selection(tmp_
             await rig.capture(tmp_path / "fusion-session-menu.png")
             await rig.click_text(".menu-item", "GPT-6-Luna")
             await rig.wait_text(".chip-model .chip-v", "GPT-6-Luna")
-            assert main._fusion is not None
+            assert main.active_team is not None
             await rig.wait_text(sidebar, "ChatGPT Plan")
             assert (await rig.text(sidebar)).split(" · ")[-1] == "ChatGPT Plan"
             assert (
@@ -128,7 +130,7 @@ def test_fusion_is_first_in_model_menu_and_normal_model_exits_the_selection(tmp_
             await rig.send("Continue without Fusion")
             await rig.wait_text(".transcript", "已回到普通模型")
             await finish_turn(main)
-            assert main._fusion is None and main._paused_fusion is not None
+            assert main.active_team is None and main.paused_team is not None
             assert len(rig.plan.requests) == count + 4
             assert "delegate_task" not in {
                 tool.get("name") for tool in rig.plan.requests[-1]["tools"]

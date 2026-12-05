@@ -232,7 +232,7 @@ class ModelHandoff:
 
             def configure(candidate, ledger):
                 if fusion:
-                    candidate.enable_fusion(
+                    candidate.team.enable(
                         fusion_policy,
                         reasoning=settings.get("reasoning", ""),
                         retained=fusion_retained,

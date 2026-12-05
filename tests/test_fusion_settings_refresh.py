@@ -61,7 +61,7 @@ def test_main_only_change_keeps_all_34_experts_and_session_authorisations(tmp_pa
             await core.call("session.send", {"id": cid, "text": "Start"})
             await finish_turn(main)
             assert (await core.call("fusion.authorizeModel", {"id": cid, "model": SOL}))["ok"]
-            runtime = main._fusion
+            runtime = main.active_team
             for i in range(34):
                 record = runtime.registry.assign_workstream(
                     f"Sample {i}", (), SOL if i < 14 else LUNA, "worker", identity="Coder"
@@ -135,7 +135,7 @@ def test_stopping_preset_cleanup_returns_the_prepared_message_and_settles_send(
                 entered.set()
                 await asyncio.Event().wait()
 
-            monkeypatch.setattr(main, "release_inactive_acp", closing_old_experts)
+            monkeypatch.setattr(main.team, "release_inactive_acp", closing_old_experts)
             text = "  Keep the original draft  "
             task = asyncio.create_task(core.call("session.send", {"id": cid, "text": text}))
             await asyncio.wait_for(entered.wait(), 5)
@@ -174,7 +174,7 @@ def test_refresh_failure_never_sends_message_or_changes_policy(tmp_path, monkeyp
             await core.call("session.send", {"id": cid, "text": "First"})
             await finish_turn(main)
             previous, history, count = (
-                main._fusion.registry.to_json(),
+                main.active_team.registry.to_json(),
                 deepcopy(main.saved.items),
                 len(fake.requests),
             )
@@ -188,7 +188,7 @@ def test_refresh_failure_never_sends_message_or_changes_policy(tmp_path, monkeyp
             monkeypatch.setattr(main, "compact_for_switch", fail)
             with pytest.raises(AppError):
                 await core.call("session.send", {"id": cid, "text": "Must not be sent"})
-            assert main._fusion.registry.to_json() == previous and main.saved.items == history
+            assert main.active_team.registry.to_json() == previous and main.saved.items == history
             assert len(fake.requests) == count and main.model == "gpt-6.1-sol"
             assert core.sessions[cid].preparation.task is None and not core.sessions[cid].switching
         finally:
@@ -237,7 +237,7 @@ def test_explicit_single_model_selection_takes_priority_over_changed_fusion_pres
             fake.script(say("Single-agent reply."))
             await core.call("session.send", {"id": cid, "text": "Continue alone"})
             await finish_turn(main)
-            assert main._fusion is None and len(fake.requests) == 1
+            assert main.active_team is None and len(fake.requests) == 1
             assert fake.requests[0]["model"] == "gpt-6.1-sol"
             assert "delegate_task" not in {tool["name"] for tool in fake.requests[0]["tools"]}
         finally:
@@ -251,10 +251,10 @@ def test_summary_unknown_usage_survives_policy_replacement_and_blocks_legacy_bud
         core, fake, _, _, _ = await ready_core(tmp_path)
         try:
             cid, main = await open_fusion(core, tmp_path)
-            main._fusion.registry.policy = replace(
-                main._fusion.registry.policy, max_tokens=5_000_000
+            main.active_team.registry.policy = replace(
+                main.active_team.registry.policy, max_tokens=5_000_000
             )
-            main._fusion._checkpoint()
+            main.active_team._checkpoint()
             fake.script(say("Initial result."))
             await core.call("session.send", {"id": cid, "text": "Initial"})
             await finish_turn(main)
@@ -264,7 +264,7 @@ def test_summary_unknown_usage_survives_policy_replacement_and_blocks_legacy_bud
             fake.script(summary, say("Must not request the target model."))
             with pytest.raises(AppError, match="Fusion"):
                 await core.call("session.send", {"id": cid, "text": "Next"})
-            assert main._fusion.registry.unmetered and main._fusion.registry.had_unknown
+            assert main.active_team.registry.unmetered and main.active_team.registry.had_unknown
             assert main.saved.fusion["unmetered"] and len(fake.requests) == 2
             assert main.model == "gpt-6.1-sol" and len(main.saved.turns) == 1
         finally:

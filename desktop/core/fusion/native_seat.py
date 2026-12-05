@@ -52,3 +52,21 @@ class NativeSeat:
     async def close(self) -> None:
         if self.acp is not None:
             await self.acp.close()
+
+    async def retire_context(self, host) -> None:
+        """A successful handoff keeps the old native reference as evidence, not as the destination's context."""
+        checkpoint = host.saved.origin.get("fusionAcp")
+        if checkpoint is None:
+            return
+        archives = host.saved.origin.get("fusionAcpHistory", [])
+        if not isinstance(checkpoint, dict) or not isinstance(archives, list):
+            raise ChatGPTError("ACP 上下文检查点损坏，未切换模型。", code="fusion_acp_context")
+        await self.close()
+        before = host.saved.origin
+        host.saved.origin = {key: value for key, value in before.items() if key != "fusionAcp"}
+        host.saved.origin["fusionAcpHistory"] = [*archives, {**checkpoint, "model": host.model}]
+        try:
+            host._save_now(required=True)
+        except BaseException:
+            host.saved.origin = before
+            raise

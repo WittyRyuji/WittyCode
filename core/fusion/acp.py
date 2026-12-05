@@ -769,7 +769,7 @@ class AcpRun:
                 and not self._closing_task.done()
             )
         )
-        fusion = self.host._fusion or getattr(self.host._fusion_parent, "_fusion", None)
+        fusion = self.host.active_team or getattr(self.host._fusion_parent, "active_team", None)
         if fusion is not None and fusion.registry.policy.max_tokens:
             raise ChatGPTError(
                 "旧会话的 Token 上限无法约束 ACP；请新建无固定 Token 上限的 Fusion 会话。",

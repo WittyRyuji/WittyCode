@@ -26,7 +26,11 @@ pytestmark = pytest.mark.fusion_gates(*GATES)
 async def _record(main):
     # No paths and another name: experts of the Inventory workstream are not given it.
     return await asyncio.to_thread(
-        main._fusion.drive.put, "artifact", "notes", "Unrelated sample", body="There are 4 parts."
+        main.active_team.drive.put,
+        "artifact",
+        "notes",
+        "Unrelated sample",
+        body="There are 4 parts.",
     )
 
 
@@ -53,7 +57,7 @@ def _asks(main):
 
 
 async def _stored(main, source):
-    drive = main._fusion.drive
+    drive = main.active_team.drive
     return await asyncio.to_thread(drive.get, source.id), await asyncio.to_thread(
         drive.stats, Retention()
     )
@@ -118,7 +122,7 @@ def test_ratings_follow_the_rules_of_a_report(tmp_path):
         async with _fusion(tmp_path, active=GATES) as (main, fake):
             source = await _record(main)
             other = await asyncio.to_thread(
-                main._fusion.drive.put, "artifact", "other", "Never read", body="Other text."
+                main.active_team.drive.put, "artifact", "other", "Never read", body="Other text."
             )
             await _turn(
                 main,

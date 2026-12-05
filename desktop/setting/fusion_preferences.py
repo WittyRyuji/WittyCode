@@ -40,7 +40,7 @@ def session_policy(settings: AppSettings) -> Policy:
 
 
 def retained_snapshot(session) -> dict | None:
-    capture = getattr(session.controller, "retained_team", None)
+    capture = getattr(getattr(session.controller, "team", None), "snapshot", None)
     live = capture(session.ledger) if capture is not None else None
     return live if live is not None else (session.history or {}).get("fusion")
 

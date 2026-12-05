@@ -165,7 +165,7 @@ def test_entering_fusion_from_native_engine_keeps_attachment_confirmation(tmp_pa
             fake.script(say("Continued with the selected notes."))
             await core.call("session.send", {"id": cid, "text": "Continue"})
             main = core.sessions[cid].controller
-            assert main._fusion is not None and main.handoff.files == 1
+            assert main.active_team is not None and main.handoff.files == 1
             await finish_turn(main)
             assert "Carry these reviewed notes." in str(fake.requests[-1]["input"])
         finally:
@@ -186,7 +186,7 @@ def test_mode_switch_is_blocked_until_idle_with_no_pending_work(tmp_path, active
             conv = core.sessions[cid]
             main = conv.controller
             if active:
-                main.enable_fusion(Policy(SOL, (LUNA,), LUNA, 0))
+                main.team.enable(Policy(SOL, (LUNA,), LUNA, 0))
             if blocked == "running":
                 fake.script(("hold", "busy"))
                 await core.call("session.send", {"id": cid, "text": "Wait"})
@@ -201,7 +201,7 @@ def test_mode_switch_is_blocked_until_idle_with_no_pending_work(tmp_path, active
             with pytest.raises(AppError):
                 await choose(core, cid, LUNA if active else "fusion")
             assert before == (main.session_id, main.model, len(fake.requests))
-            assert (main._fusion is not None) is active
+            assert (main.active_team is not None) is active
         finally:
             if conv is not None:
                 conv.queue.clear()
@@ -235,8 +235,8 @@ def test_mode_save_failure_restores_model_mode_and_retained_configuration(
                 "ok"
             ]
             await finish_turn(main)
-            if conv.controller._fusion_title_task is not None:
-                await conv.controller._fusion_title_task
+            if conv.controller.team.title.task is not None:
+                await conv.controller.team.title.task
             native = main.session_id
             archived = store.load(native)
             assert archived is not None and [turn.status for turn in archived.turns] == ["done"]
@@ -247,7 +247,7 @@ def test_mode_save_failure_restores_model_mode_and_retained_configuration(
                 deepcopy(main.saved.fusion),
                 deepcopy(main.saved.origin),
             )
-            runtimes = (main._fusion, main._paused_fusion)
+            runtimes = (main.active_team, main.paused_team)
             requests = (len(fake.requests), len(fake.fake.title_requests))
             writes = []
             disk_error = OSError("Simulated disk failure")
@@ -271,8 +271,8 @@ def test_mode_save_failure_restores_model_mode_and_retained_configuration(
             assert error.value.code == "checkpoint" and error.value.__cause__ is disk_error
             assert writes == [(native, before[0], True, not active)]
             assert before == (main.model, main.reasoning, main.saved.fusion, main.saved.origin)
-            assert (main._fusion, main._paused_fusion) == runtimes and (
-                main._fusion is not None
+            assert (main.active_team, main.paused_team) == runtimes and (
+                main.active_team is not None
             ) is active
             assert store.load(native) == archived
             assert (len(fake.requests), len(fake.fake.title_requests)) == requests
@@ -307,7 +307,7 @@ def test_empty_draft_can_enter_and_leave_fusion_without_saving(tmp_path, monkeyp
                 assert (await choose(core, cid, selected))["ok"]
                 assert (
                     main.model == model.removeprefix("chatgpt:")
-                    and (main._fusion is not None) is active
+                    and (main.active_team is not None) is active
                 )
                 assert (
                     store.load(native) is None
@@ -339,7 +339,7 @@ def test_fusion_is_not_a_default_model_and_invalid_configuration_does_not_change
             core.settings.fusion_reasoning[SOL] = "max"
             with pytest.raises(AppError):
                 await choose(core, cid, "fusion")
-            assert main._fusion is None and main.model == "gpt-6.1-sol" and not fake.requests
+            assert main.active_team is None and main.model == "gpt-6.1-sol" and not fake.requests
             assert core.menu.defaults() == defaults
         finally:
             await core.shutdown()
@@ -371,12 +371,12 @@ def test_single_turn_after_leaving_fusion_ignores_the_retained_expert_limit(tmp_
                 )
             )["id"]
             main = core.sessions[cid].controller
-            assert main._fusion is not None
+            assert main.active_team is not None
             assert (await choose(core, cid, SOL))["ok"]
             assert (
                 main is core.sessions[cid].controller
-                and main._fusion is None
-                and main._paused_fusion is not None
+                and main.active_team is None
+                and main.paused_team is not None
             )
             assert (
                 not main.send_prompt("not a dispatch", work_order_steps=1)

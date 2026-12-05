@@ -32,7 +32,7 @@ def test_manual_resume_inherits_a_simple_execution(tmp_path):
             await finish_turn(main)
             resumed = main.saved.turns[-1]
             assert resumed.fusion_task == original.fusion_task and resumed.fusion_kind == "simple"
-            assert not resumed.fusion_plan and not main._fusion.registry.plans
+            assert not resumed.fusion_plan and not main.active_team.registry.plans
             assert "continue" in _output(main, "new-declaration").lower()
             fake.script(say("More on the original task."))
             assert main.send_prompt("继续")
@@ -45,7 +45,7 @@ def test_manual_resume_inherits_a_simple_execution(tmp_path):
 def test_reopening_a_frozen_unit_keeps_the_reservation_without_running_it(tmp_path):
     from copy import deepcopy
 
-    from desktop.core.fusion.recovery import resume_targets
+    from core.fusion.recovery import resume_targets
 
     async def scenario():
         async with _fusion(tmp_path, active=UNIT_GATES) as (main, fake):
@@ -64,7 +64,7 @@ def test_reopening_a_frozen_unit_keeps_the_reservation_without_running_it(tmp_pa
                 "activated": True,
             }
             expected = deepcopy(plan)
-            main._fusion.registry.plans[key] = plan
+            main.active_team.registry.plans[key] = plan
             record.fusion_kind, record.fusion_plan, record.fusion_recovery = "complex", key, True
             main.saved.origin["fusionResumeFocus"] = {
                 "task": record.fusion_task,
@@ -72,14 +72,14 @@ def test_reopening_a_frozen_unit_keeps_the_reservation_without_running_it(tmp_pa
                 "after": record.start,
                 "armed": True,
             }
-            main._fusion._checkpoint()
+            main.active_team._checkpoint()
             before = len(fake.requests)
             await main.manager.close(main)
             restored = await main.manager.open_saved(main.project, main.session_id)
             try:
                 await asyncio.sleep(0)
                 assert restored.execution is None and not restored.agents
-                assert restored._fusion.registry.plans[key] == expected
+                assert restored.active_team.registry.plans[key] == expected
                 assert restored.saved.fusion["unitPlans"][key] == expected
                 assert resume_targets(restored.saved) == (None, ())
                 assert restored.send_prompt("continue") and restored.fusion_resume_waiting

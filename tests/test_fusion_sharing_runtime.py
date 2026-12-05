@@ -36,7 +36,9 @@ def test_pointer_sharing_only_allows_facts_and_always_allows_own_and_map(tmp_pat
         async with _fusion(tmp_path, active=_ACTIVE) as (main, fake):
             main.manager.settings.fusion_drive_shared = shared
             peer = _peer(main)
-            own = main._fusion.drive.put("report", "own", "Own report.", body="Own stock report.")
+            own = main.active_team.drive.put(
+                "report", "own", "Own report.", body="Own stock report."
+            )
             run = peer.put(
                 "run",
                 "run",

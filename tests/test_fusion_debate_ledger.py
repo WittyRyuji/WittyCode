@@ -143,7 +143,7 @@ def _controller(text="Is the cache design safe?", *, preference=75, origin=None,
         reasoning={},
     )
     return SimpleNamespace(
-        _fusion=SimpleNamespace(
+        active_team=SimpleNamespace(
             registry=SimpleNamespace(policy=policy),
             check_budget=lambda *a, **k: None,
             record_request=lambda *a, **k: None,

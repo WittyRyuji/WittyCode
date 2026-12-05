@@ -24,6 +24,7 @@ from core.provider.inference import CallBegun, CallDone, Finished, Started, Text
 from core.provider.openai.responses import build_request
 from core.prompt.items import user_message
 from core.fusion.backends import GUARDED
+from core.fusion.recovery import TITLE_ATTEMPT as ATTEMPT
 from desktop.core.fusion.summary import seat_stream
 from core.fusion.policy import FusionError
 from core.harness import compact
@@ -34,7 +35,6 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 LEGACY_TIMEOUT = 12.0
-ATTEMPT = "fusionTitleAttempt"
 
 
 class _FactoryCredentialSnapshot:
@@ -72,6 +72,32 @@ def source(controller: HarnessSession, model: str) -> Any:
     return manager.accounts.active_id()
 
 
+def prepare(controller, question, allowed):
+    turn, model = controller._live(), controller.running_model
+    if turn is None or controller.team.title.running or ATTEMPT in controller.saved.origin:
+        return
+    try:
+        account = source(controller, model)
+    except Exception as error:
+        log.info("Could not identify the Fusion title source: %s", type(error).__name__)
+        return
+    controller.team.title.offer(
+        turn, model, account, lambda: generate(controller, question, model, account, allowed)
+    )
+
+
+def verify(controller, *, native_account=None):
+    if controller.team.title.pending is None:
+        return
+    model = controller.running_model
+    try:
+        account = source(controller, model)
+        controller.team.title.verify(model, account, native_account=native_account)
+    except Exception as error:
+        log.info("Could not verify the Fusion title source: %s", type(error).__name__)
+        controller.team.title.pending = None
+
+
 def draft_request(controller: HarnessSession) -> session_title.TitleRequest:
     model = controller.model
     account = source(controller, model)
@@ -106,13 +132,13 @@ async def generate(
     *,
     draft: bool = False,
 ) -> str | None:
-    fusion = controller._fusion
+    fusion = controller.active_team
     origin = controller.saved.origin
 
     def still_allowed() -> bool:
         return (
             not controller._close_requested
-            and controller._fusion is fusion
+            and controller.active_team is fusion
             and controller.model == model
             and allowed()
             and source(controller, model) == account
@@ -189,8 +215,8 @@ async def generate(
         tokens = usage.tokens() if usage is not None else None
         if requested:
             if usage is not None:
-                if controller._fusion is not None:
-                    controller._fusion.metrics.exclude_side_usage(tokens)
+                if controller.active_team is not None:
+                    controller.active_team.metrics.exclude_side_usage(tokens)
                 controller._add_usage(
                     usage, measures_context=False, counts_speed=False, model=model
                 )
@@ -204,7 +230,7 @@ async def generate(
             del controller.saved.requests[:-MAX_RECORDS]
             if usage is None and fusion is not None:
                 fusion.registry.unmetered = fusion.registry.had_unknown = True
-                if fusion in (controller._fusion, controller._paused_fusion):
+                if fusion in (controller.active_team, controller.paused_team):
                     controller.saved.fusion.update(unmetered=True, hadUnknown=True)
         if not draft:
             before = controller.saved.title

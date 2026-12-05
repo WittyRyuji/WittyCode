@@ -24,7 +24,7 @@ def test_only_a_current_plan_or_permission_can_end_an_observation_early():
         report_runs={"worker": SimpleNamespace(accepted=True)},
         observer_runs={"worker": SimpleNamespace(report="stopped")},
     )
-    ctl.session_id, ctl._fusion_parent = "worker", SimpleNamespace(_fusion=stale)
+    ctl.session_id, ctl._fusion_parent = "worker", SimpleNamespace(active_team=stale)
     assert watch.finish_requested() == ""
     tools.recovery_pause = lambda: True
     assert watch.finish_requested() == "permission"

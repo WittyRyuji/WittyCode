@@ -264,7 +264,7 @@ class ModelMenu:
             launch,
             settings,
             check,
-            (lambda target: target.enable_fusion(policy)) if policy is not None else None,
+            (lambda target: target.team.enable(policy)) if policy is not None else None,
         )
 
     def session_target(self, page_model: str) -> Target:

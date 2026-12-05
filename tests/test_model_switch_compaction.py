@@ -156,7 +156,7 @@ def test_switch_into_fusion_archives_an_unanswered_tail_only_after_saving_summar
                 with pytest.raises(AppError, match="保存失败"):
                     await core.call("session.send", {"id": cid, "text": "New request"})
                 assert main.saved.items == original and not main.saved.compaction
-                assert conv.selection.target["model"] == "fusion" and main._fusion is None
+                assert conv.selection.target["model"] == "fusion" and main.active_team is None
                 assert main.transcript.turns == turns and len(fake.requests) == 2
                 assert not any(
                     isinstance(block, NoticeBlock) and "已为模型切换压缩" in block.text
@@ -168,7 +168,7 @@ def test_switch_into_fusion_archives_an_unanswered_tail_only_after_saving_summar
                 await finish_turn(main)
                 assert main.saved.items[: len(original)] == original
                 assert main.saved.compaction["upto"] == len(original)
-                assert main._fusion is not None and len(main.transcript.turns) == 2
+                assert main.active_team is not None and len(main.transcript.turns) == 2
                 assert [request["model"] for request in fake.requests] == [
                     "gpt-6.1-sol",
                     "gpt-6.1-sol",
@@ -216,7 +216,7 @@ def test_summary_failure_or_stop_keeps_original_model_history_and_mode(tmp_path,
                 await core.call("session.stop", {"id": cid})
             with pytest.raises(AppError):
                 await task
-            assert main.model == "gpt-6.1-sol" and main._fusion is None
+            assert main.model == "gpt-6.1-sol" and main.active_team is None
             assert main.saved.items == before and not main.saved.compaction
             assert main.state.value == "ready" and not core.sessions[cid].switching
             assert all(request["model"] == "gpt-6.1-sol" for request in fake.requests)
@@ -380,7 +380,7 @@ def test_acp_handoff_never_retains_image_payloads_and_respects_summary_boundary(
             ]
             if summarised:
                 main.saved.compaction = {"upto": 1, "summary": "COMPACTED_IMAGE_CONTEXT", "at": 1}
-            main.enable_fusion(Policy("devin:swe-2-high", (LUNA,), LUNA, 0))
+            main.team.enable(Policy("devin:swe-2-high", (LUNA,), LUNA, 0))
             assert main.send_prompt("Continue from the handoff")
             await finish_turn(main, timeout=30)
             assert main.saved.turns[-1].status == "done", main.saved.turns[-1].error

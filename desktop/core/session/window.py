@@ -67,7 +67,7 @@ class SessionWindow:
         except BaseException:
             self.saved.compaction, self.saved.prompt = previous, prompt
             raise
-        await self.retire_acp_context()
+        await self.native_seat.retire_context(self)
         return summary
 
     async def compact_for_switch(self, window: int = 0) -> str:
@@ -373,7 +373,7 @@ class SessionWindow:
             if self._turn is owner:
                 self._add_usage(usage, measures_context=False)
 
-        fusion = self._fusion or getattr(self._fusion_parent, "_fusion", None)
+        fusion = self.active_team or getattr(self._fusion_parent, "active_team", None)
         continuity = (
             fusion.context_snapshot(
                 expert_id=self.session_id if self._fusion_parent is not None else ""
@@ -562,7 +562,7 @@ class SessionWindow:
         if not for_switch and self.saved.prompt.get("current"):
             self.saved.prompt["instructions"] = self.saved.prompt["current"]
         history[:] = result.view
-        fusion = self._fusion or getattr(self._fusion_parent, "_fusion", None)
+        fusion = self.active_team or getattr(self._fusion_parent, "active_team", None)
         if fusion is not None:
             fusion.metrics.compaction(self.session_id)
         self._publish_context(replace(self.context, used=None, compacted=True))

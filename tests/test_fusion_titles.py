@@ -73,7 +73,7 @@ def test_main_title_precedes_main_and_uses_the_fusion_budget(tmp_path):
             )
             assert "重复条目" in str(request["input"]) and "再看事务" not in str(request["input"])
             plan.release("title")
-            assert (await send)["ok"] and ctl._fusion.known_tokens() == 45
+            assert (await send)["ok"] and ctl.active_team.known_tokens() == 45
             await until(lambda: len(plan.requests) == 1)
             assert (
                 await core.call("session.send", {"id": cid, "text": "再看事务", "how": "queue"})
@@ -81,7 +81,7 @@ def test_main_title_precedes_main_and_uses_the_fusion_budget(tmp_path):
             plan.release("main")
             await until(lambda: len(plan.requests) == 2)
             await idle(core, cid)
-            assert ctl._fusion.known_tokens() == 1095
+            assert ctl.active_team.known_tokens() == 1095
             assert ctl.saved.context_used == 620
             assert [entry for entry in ctl.saved.requests if entry.get("kind") == "title"] == [
                 {"kind": "title", "model": "gpt-6.1-sol", "usage": Tokens(40, 5).to_json()}
@@ -181,18 +181,18 @@ def test_slow_title_does_not_block_a_second_turn_or_overwrite_a_later_choice(tmp
             await talk(core, plan, cid, "检查库存导入")
             await until(lambda: bool(plan.fake.title_requests))
             await talk(core, plan, cid, "继续检查")
-            assert ctl.fusion_title_running and all(
+            assert ctl.team.title.running and all(
                 t.status is TurnStatus.DONE for t in ctl.transcript.turns
             )
             if action == "rename":
                 await core.call("session.rename", {"id": cid, "title": "手动名字"})
                 plan.release("title")
-                await until(lambda: not ctl.fusion_title_running)
+                await until(lambda: not ctl.team.title.running)
                 assert core.rows.title(conv) == "手动名字"
             else:
                 await core.call("session.close", {"id": cid})
                 await until(lambda: ctl.state.value == "closed")
-                assert not ctl.fusion_title_running
+                assert not ctl.team.title.running
             assert (
                 not engine.sessions.load(ctl.session_id).title
                 and len(plan.fake.title_requests) == 1
@@ -273,7 +273,7 @@ def test_legacy_devin_question_is_not_resent_to_the_new_main_for_naming(tmp_path
             original = "只交给旧主模型的入库问题"
             assert ctl.send_prompt(original)  # Simulate a legacy turn that did not request a title.
             await idle(core, cid)
-            assert ctl.saved.turns[-1].status == "done" and not ctl.fusion_title_attempted
+            assert ctl.saved.turns[-1].status == "done" and ATTEMPT not in ctl.saved.origin
 
             assert (await core.call("fusion.changeMain", {"id": cid, "model": MODEL}))["ok"]
             assert not plan.fake.title_requests
@@ -413,7 +413,7 @@ def test_api_fusion_main_uses_its_provider_without_a_plan_account(tmp_path):
                     2
                 ].get("tools")
                 assert ctl.saved.usage_models[model] == Tokens(400, 40).to_json()
-                assert ctl._fusion.registry.task_metrics[-1]["main"]["tokens"] == 220
+                assert ctl.active_team.registry.task_metrics[-1]["main"]["tokens"] == 220
             finally:
                 release.set()
                 await core.shutdown()

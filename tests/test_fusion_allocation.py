@@ -491,7 +491,7 @@ async def _seats(tmp_path, *, active=("route", "brief", "v3"), preference=50, re
     with FakeResponses() as fake:
         engine = make_engine(tmp_path, fake, settings=AppSettings(fusion_gates=_gates(*active)))
         main = await engine.open_new(project, model="gpt-6.1-sol", autonomy="full")
-        main.enable_fusion(
+        main.team.enable(
             Policy(
                 MAIN,
                 (WORKER,),

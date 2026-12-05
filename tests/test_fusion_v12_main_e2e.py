@@ -192,7 +192,7 @@ def test_main_runs_one_work_order_through_the_v12_operations(tmp_path: Path, aut
             assert expert._tools.frozen_paths == (("notes",) if autonomy == "code" else ())
             # The expert's tool checks defer to Main's live permissions, including approvals Main grants later.
             assert expert._tools.permission_parent is main._tools
-            assert expert.usage.total > 0 and main._fusion.registry.tokens == expert.usage.total
+            assert expert.usage.total > 0 and main.active_team.registry.tokens == expert.usage.total
             assert (
                 main.manager.sessions.load(main.session_id).fusion["tokens"] == expert.usage.total
             )

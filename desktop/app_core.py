@@ -628,7 +628,7 @@ class AppCore:
     def _start_title(self, conv: SessionTab, question: str) -> None:
         """Only existing, unnamed Fusion sessions use the optional legacy path."""
         controller = conv.controller
-        if not conv.in_history or getattr(controller, "_fusion", None) is None:
+        if not conv.in_history or getattr(controller, "active_team", None) is None:
             return
         row = conv.row
 
@@ -641,8 +641,10 @@ class AppCore:
                 and session_title.is_default(self.rows.title(conv))
             )
 
-        if unnamed() and question.strip() and not controller.fusion_title_attempted:
-            controller.prepare_fusion_title(question, unnamed)
+        if unnamed() and question.strip():
+            from desktop.core.fusion.title import prepare
+
+            prepare(controller, question, unnamed)
 
     def _preview_title(self, conv: SessionTab) -> None:
         self.updates.flush(conv)
@@ -689,7 +691,7 @@ class AppCore:
 
     def _curate(self, conv: SessionTab) -> None:
         """A turn has just ended: show the curator what was said (once per turn, and only a turn that went well)."""
-        if getattr(conv.controller, "_fusion", None) is not None:
+        if getattr(conv.controller, "active_team", None) is not None:
             return  # Do not make an unbudgeted side-model call from a Fusion session.
         curator = self.curator
         turns = conv.controller.transcript.turns

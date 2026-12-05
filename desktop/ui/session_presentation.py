@@ -238,7 +238,7 @@ class SessionPresentation:
     def shows_fusion(conv) -> bool:
         if conv.selection.target is not None:
             return conv.selection.target["model"] == "fusion"
-        if getattr(conv.controller, "_fusion", None) is not None:
+        if getattr(conv.controller, "active_team", None) is not None:
             return True
         if isinstance(conv.controller, BrowseSession):
             return bool(
@@ -397,16 +397,16 @@ class SessionPresentation:
             "fusion": self.shows_fusion(conv),
             "fusionPolicy": (
                 {
-                    "workers": list(controller._fusion.registry.policy.workers),
-                    "light": controller._fusion.registry.policy.light,
-                    "maxCalls": controller._fusion.registry.policy.max_calls,
-                    "calls": controller._fusion.registry.calls,
-                    "maxTokens": controller._fusion.registry.policy.max_tokens,
-                    "knownTokens": controller._fusion.known_tokens(),
-                    "unknown": controller._fusion.registry.unmetered,
-                    "hadUnknown": controller._fusion.registry.had_unknown,
+                    "workers": list(controller.active_team.registry.policy.workers),
+                    "light": controller.active_team.registry.policy.light,
+                    "maxCalls": controller.active_team.registry.policy.max_calls,
+                    "calls": controller.active_team.registry.calls,
+                    "maxTokens": controller.active_team.registry.policy.max_tokens,
+                    "knownTokens": controller.active_team.known_tokens(),
+                    "unknown": controller.active_team.registry.unmetered,
+                    "hadUnknown": controller.active_team.registry.had_unknown,
                 }
-                if getattr(controller, "_fusion", None) is not None
+                if getattr(controller, "active_team", None) is not None
                 else None
             ),
             "historyNeedsPreparation": isinstance(controller, BrowseSession)

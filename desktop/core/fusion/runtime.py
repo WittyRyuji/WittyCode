@@ -33,6 +33,7 @@ from core.fusion import identity, metrics
 from core.fusion import recovery_ledger as recovery
 from core.fusion.team_edits import TeamEdits
 from core.fusion.turn_metrics import TurnMetrics
+from core.fusion.turn_declaration import TurnDeclaration
 from core.fusion.expert_catalog import ExpertCatalog, ExpertCatalogError
 from core.fusion.drive.fingerprint import (
     fingerprint,
@@ -93,6 +94,7 @@ class FusionRuntime:
         self.agents = {key: ExpertView(expert) for key, expert in registry.agents.items()}
         self.orders = MainOrders(self)
         self.metrics = TurnMetrics()
+        self.declarations = TurnDeclaration()
         self.main_used: set[str] = set()
         """Drive records the main agent read in the current user turn; it must rate them before the turn ends."""
         self.main_rated: set[str] = set()
@@ -327,7 +329,7 @@ class FusionRuntime:
 
     def maps_available(self) -> bool:
         return (
-            self.parent._fusion is self
+            self.parent.active_team is self
             and not self.parent._close_requested
             and self.drive_enabled
             and self.gate("map")
@@ -560,7 +562,7 @@ class FusionRuntime:
 
     def _checkpoint(self) -> None:
         self.parent.saved.fusion = self.registry.to_json()
-        if self.parent._fusion is not self:
+        if self.parent.active_team is not self:
             self.parent.saved.fusion["enabled"] = False
         self.parent._save_now(required=True)
 
@@ -613,7 +615,7 @@ class FusionRuntime:
             and self.registry is registry
             and not self._closing
             and self.parent.state is SessionState.READY
-            and self.parent._fusion is self,
+            and self.parent.active_team is self,
             available=lambda model: self.parent.manager.model_info(native_model(model)) is not None,
             load_archive=self._archive,
             known_tokens=self.known_tokens,
@@ -716,7 +718,9 @@ class FusionRuntime:
                 expert.replaced_status, expert.status = expert.status, "retired"
         return prepared
 
-    def apply_settings(self, prepared: FusionRegistry, reasoning: str | None) -> None:
+    def apply_settings(
+        self, prepared: FusionRegistry, reasoning: str | None, *, activate_paused=False
+    ) -> None:
         parent = self.parent
         if parent.state is not SessionState.READY or self.orders.driver.busy or self._closing:
             raise FusionError(
@@ -736,12 +740,12 @@ class FusionRuntime:
             for key, record in prepared.agents.items()
         }
         try:
-            parent._set_fusion_mode(
+            parent.team.apply_prepared(
                 self,
-                None,
                 native_model(prepared.policy.main),
                 reasoning,
                 settings_snapshot=prepared.preset_snapshot,
+                activate_paused=activate_paused,
             )
         except BaseException:
             self.registry, self.agents = before

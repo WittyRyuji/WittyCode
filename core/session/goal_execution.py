@@ -114,7 +114,7 @@ class GoalExecution:
             if not accepted:
                 self._delivery.discard_title(session)
             self._changed(session)
-        if not resuming or getattr(source, "_fusion", None) is None:
+        if not resuming or getattr(source, "active_team", None) is None:
             self._titled(session, goal.text)
         source.transcript.add_notice(
             f"目标已{'恢复' if resuming else '设定'}：{goal.text}\n模型会一轮轮做下去，每轮都把目标交给它对照结果判断，最多 {ROUNDS} 轮；完成或需要你时会停下，点「停止」随时结束。"

@@ -38,7 +38,7 @@ def test_runtime_fences_rebinding_and_drains_its_accepted_attempt(tmp_path: Path
 
     async def scenario() -> None:
         async with _fusion(tmp_path) as (main, fake):
-            runtime = main._fusion
+            runtime = main.active_team
             prepared = runtime.prepare_settings(runtime.registry.policy)
             api = runtime.orders.for_turn("idle")
             proposal = {
@@ -60,7 +60,7 @@ def test_runtime_fences_rebinding_and_drains_its_accepted_attempt(tmp_path: Path
                 with pytest.raises(FusionError, match="current turn"):
                     runtime.apply_settings(prepared, None)
                 with pytest.raises(FusionError, match="idle"):
-                    main.disable_fusion(main.model, "")
+                    main.team.disable(main.model, "")
                 await asyncio.wait_for(main.close(), 5)
                 assert not api.driver.busy
                 code, result = api.task_get_result(task, 0)
@@ -280,7 +280,7 @@ def test_work_order_packets_use_exact_drive_keys_and_project_paths(
 ) -> None:
     async def scenario() -> None:
         async with _fusion(tmp_path, active=("brief", "drive")) as (main, fake):
-            rt = main._fusion
+            rt = main.active_team
             children: dict[str, HarnessSession] = {}
             if unwritable:
                 put = rt._put_record

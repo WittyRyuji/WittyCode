@@ -15,7 +15,7 @@ import json
 from core.fusion import work_order_tools
 from core.harness.command_call import Outcome
 from core.harness.turn_operations import TurnOperations
-from desktop.core.fusion import debate_bridge
+from desktop.core.fusion import debate_bridge, declare_topic
 from core.fusion import tools
 from desktop.core.fusion.turn_finish import next_work_notice
 
@@ -57,7 +57,7 @@ def arguments(handler):
 
 
 def bind_main(main, protocol) -> TurnOperations:
-    runtime = main._fusion
+    runtime = main.active_team
     operations = TurnOperations()
 
     async def work_order(call):
@@ -68,7 +68,7 @@ def bind_main(main, protocol) -> TurnOperations:
     for schema in work_order_tools.declarations():
         operations.add(schema, work_order, allow_plan=schema["name"] not in ("task_push", "resume"))
     operations.next_notice = partial(next_work_notice, protocol.next_notice)
-    operations.guard = partial(intent_guard, main._declare_state)
+    operations.guard = partial(intent_guard, lambda: runtime.declarations.state(main._turn))
 
     if runtime.drive_enabled:
         used = runtime.main_used if runtime.rating_enabled else None
@@ -93,7 +93,7 @@ def bind_main(main, protocol) -> TurnOperations:
             values, problem = debate_bridge.parse_topic(call.args)
             if problem or values is None:
                 return Outcome(problem, True)
-            return await main._declare_topic(*values)
+            return await declare_topic.declare(main, runtime, *values)
 
         operations.add(debate_bridge.DECLARE_TOPIC_DECLARATION, declare)
     return operations

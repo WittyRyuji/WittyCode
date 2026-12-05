@@ -40,7 +40,7 @@ class PreparedOrder:
     async def stage(self, owner: str, task: str, requested: tuple[str, ...]) -> Launch:
         child = self.session
         parent = _main_for(owner, self)
-        runtime = parent._fusion
+        runtime = parent.active_team
         binding = Binding(self.professor_id, child.session_id)
         project = parent.project.resolve(strict=True)
 
@@ -48,7 +48,7 @@ class PreparedOrder:
             return (
                 _main_for(owner, self) is parent
                 and child.session_id == binding.session_id
-                and parent._fusion is runtime
+                and parent.active_team is runtime
                 and parent.project.resolve(strict=True) == project
             )
 
@@ -112,7 +112,7 @@ def _main_for(owner: str, work: PreparedOrder) -> HarnessSession:
         or child.state is not SessionState.READY
         or parent._close_requested
         or child._close_requested
-        or child._fusion is not None
+        or child.active_team is not None
         or (parent._turn_mode or parent.mode) == PLAN
         or child.mode != "auto"
         or origin.get("app") != "fusion"

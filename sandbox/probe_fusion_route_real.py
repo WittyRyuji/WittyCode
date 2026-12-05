@@ -178,7 +178,7 @@ async def main() -> None:
         mains.append(controller)
         await core.call("session.send", {"id": cid, "text": request})
         ended = await run_turn(core, cid, mains)
-        fusion = controller._fusion
+        fusion = controller.active_team
         records = await asyncio.to_thread(lambda: [c.record for c in fusion.drive.candidates(shared=False, retention=Retention())])
         traces = await asyncio.to_thread(lambda: fusion.drive.stats(Retention()))
         after = digest(project)

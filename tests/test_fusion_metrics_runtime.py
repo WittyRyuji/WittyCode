@@ -33,7 +33,7 @@ DRIVE_COUNTS = {
 
 
 def _tasks(main):
-    return main._fusion.registry.task_metrics
+    return main.active_team.registry.task_metrics
 
 
 def _delegate(identity="Coder", *, call_id="delegate"):
@@ -45,7 +45,7 @@ def test_a_stopped_turn_still_closes_its_record(tmp_path):
         with FakeResponses() as fake:
             engine = make_engine(tmp_path, fake)
             main = await engine.open_new(tmp_path / "project", model="gpt-6.1-sol")
-            main.enable_fusion(POLICY)
+            main.team.enable(POLICY)
             fake.script([("hold", "main"), *say("Never shown.")])
             try:
                 assert main.send_prompt("Inspect")
@@ -56,7 +56,7 @@ def test_a_stopped_turn_still_closes_its_record(tmp_path):
                 assert (
                     task["main"]["runs"] == 1
                     and not task["experts"]
-                    and main._fusion.metrics.active is None
+                    and main.active_team.metrics.active is None
                 )
                 fake.release("main")
                 fake.script(say("Second turn."))

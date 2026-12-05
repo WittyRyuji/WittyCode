@@ -132,12 +132,14 @@ def test_enabling_fusion_with_an_accelerated_main_preserves_the_pending_mode(tmp
                 ]
                 await finish_turn(ctrl)
                 assert (await set_model(core, "fusion", id=cid))["ok"]
-                assert core.order[0].selection.target["model"] == "fusion" and ctrl._fusion is None
+                assert (
+                    core.order[0].selection.target["model"] == "fusion" and ctrl.active_team is None
+                )
                 assert (
                     await core.call("session.send", {"id": cid, "text": "Continue in Fusion."})
                 )["ok"]
                 await finish_turn(ctrl)
-                assert ctrl._fusion.registry.policy.main == FAST and not ctrl.saved.compaction
+                assert ctrl.active_team.registry.policy.main == FAST and not ctrl.saved.compaction
                 assert [r.get("service_tier") for r in fake.requests] == [None, "priority"]
             finally:
                 await core.shutdown()
@@ -167,7 +169,7 @@ def test_fusion_main_worker_and_light_choices_keep_native_models_and_selected_ti
                 assert core.settings.fusion_main == ULTRA
                 (tmp_path / "proj" / "sample.txt").write_text("Example.", encoding="utf-8")
                 cid, ctrl = await open_session(core, events, tmp_path, fusion=True)
-                runtime = ctrl._fusion
+                runtime = ctrl.active_team
                 assert meta(events, cid)["settings"]["model"] == ULTRA
                 assert actual_model_id(ULTRA) == ctrl.model == "gpt-6.1-sol"
                 assert runtime._actual_model(LIGHT) == "gpt-6-luna"

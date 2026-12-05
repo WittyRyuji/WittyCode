@@ -168,7 +168,7 @@ async def trial(cell, profile, work, evidence):
         host = await engine.open_new(
             folder, model=native_model(ids[0]), reasoning=TARGET[names[0]][1]
         )
-        host.enable_fusion(policy)
+        host.team.enable(policy)
         args = {
             "tasks": [
                 {
@@ -204,7 +204,7 @@ async def trial(cell, profile, work, evidence):
             if role not in roles[1:] or c is None:
                 continue
             i = roles.index(role)
-            answer = host._fusion._final_text(c).strip()
+            answer = host.active_team._final_text(c).strip()
             checks = {
                 "finished": bool(
                     v.record.status == "done"

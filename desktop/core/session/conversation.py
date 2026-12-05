@@ -28,7 +28,6 @@ from core.session.archive_binding import ARCHIVE_ORIGIN, ArchiveBinding
 from core.provider.openai.errors import ChatGPTError, friendly_failure
 from core.extension.session_hooks import SessionHooks
 from core.session.context import ContextState
-from desktop.core.fusion import recovery as fusion_recovery
 from core.prompt.handoff import Handoff
 from core.prompt.interaction import answer_text
 from core.harness import recall_tool
@@ -49,7 +48,7 @@ from core.harness.toolset import HarnessTools
 from core.memory.launch import new_run
 from core.prompt.interaction import APPROVAL_OPTIONS, QuestionView
 from core.session.state import LiveSettings, SessionState
-from core.session.turn import PromptStatus, QuestionPrompt, Turn, TurnStatus
+from core.session.turn import PromptStatus, Turn, TurnStatus
 from core.session.transcript import Transcript
 from core.session.tokens import Tokens
 from core.session.usage import checkpoint_usage
@@ -58,7 +57,7 @@ from desktop.core.session.window import SessionWindow
 from desktop.core.session.checkpoint import SessionCheckpoints, _Checkpoint
 from core.session.state import PLAN
 from desktop.core.fusion.native_seat import NativeSeat
-from desktop.core.fusion.session_state import FusionSessionState, _ResumeBatch
+from core.fusion.team_binding import TeamBinding
 from core.tool.permissions import normalize_level
 from typing import TYPE_CHECKING
 
@@ -72,8 +71,14 @@ DEFAULT_LEVEL = "code"
 MODES = ("auto", PLAN)
 
 
+def _create_team(session, registry, **options):
+    from desktop.core.fusion.runtime import FusionRuntime
+
+    return FusionRuntime(session, registry, **options)
+
+
 @dataclass(eq=False)
-class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSessionState):
+class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints):
     """Owns one conversation: its transcript, the running turn and the pending approvals."""
 
     manager: ChatGPTEngine
@@ -150,15 +155,10 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
     stop_hook_blocked: bool = False
     last_turn_end: TurnEnd | None = None
     check_retry_reason: str = ""
-    _fusion_resume_question: tuple[str, str, tuple[fusion_recovery.ResumeTarget, ...]] | None = None
-    _fusion_resume_batch: _ResumeBatch | None = None
     _save_failed: bool = False
     _checkpoint_written: bool = False
     _first_prompt_retained: bool = False
-    _fusion: Any = None
-    _pending_fusion_title: tuple[str, Any, Callable[[], bool]] | None = None
-    _fusion_title_task: asyncio.Task[None] | None = None
-    _paused_fusion: Any = None
+    team: TeamBinding = field(init=False)
     _fusion_parent: Any = None
     _fusion_identity: Identity | None = None
     _fusion_read_only: bool = False
@@ -175,6 +175,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
 
     def __post_init__(self) -> None:
         self.saved = SavedSession(id=self.session_id, project=str(self.project))
+        self.team = TeamBinding(self, _create_team)
         self._outputs = self.manager.sessions.outputs(self.session_id)
         self.servers = McpHost(self.project, self.transcript.add_notice, self._changed)
 
@@ -199,28 +200,84 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
             self.manager._notify(self, kind)
 
     def _changed(self) -> None:
-        prompts = []
-        if self._fusion_resume_question is not None:
-            ident, _, targets = self._fusion_resume_question
-            question = (
-                "请选择要继续的原任务。选择只确认任务，不增加授权。"
-                if targets
-                else "找不到可可靠接回的原任务。请取消并说明要继续哪项工作。"
-            )
-            if len(targets) > 1:
-                question += " 全部续作会逐项推进，等待授权的任务仍需确认。"
-            options = self._resume_options(targets)
-            prompts.append(
-                QuestionPrompt(
-                    ident,
-                    ident,
-                    (QuestionView(0, "继续原任务", question, options, False),),
-                    who="Fusion",
-                    options_only=True,
-                )
-            )
-        self.transcript.set_recovery_prompts(prompts)
+        self.transcript.set_recovery_prompts(self.team.resume.prompts())
         self._notify("changed")
+
+    @property
+    def active_team(self):
+        return self.team.active
+
+    @property
+    def paused_team(self):
+        return self.team.paused
+
+    @property
+    def agents(self):
+        return self.team.agents
+
+    def agent_prompts(self):
+        return self.team.agent_prompts()
+
+    def answer_agent_permission(self, agent_id, prompt_id, value):
+        return self.team.answer_agent_permission(agent_id, prompt_id, value)
+
+    def answer_agent_question(self, agent_id, prompt_id, answers):
+        return self.team.answer_agent_question(agent_id, prompt_id, answers)
+
+    @property
+    def fusion_resume_waiting(self) -> bool:
+        return self.team.resume.waiting(self.state is SessionState.READY)
+
+    def _schedule_fusion_recovery(self) -> None:
+        self.team.resume.schedule(self._service_fusion_recovery)
+
+    def _service_fusion_recovery(self) -> None:
+        if (
+            self.active_team is None
+            or self.state is not SessionState.READY
+            or self._close_requested
+        ):
+            return
+        if self.mode == PLAN or self.stop_hook_blocked:
+            self.team.resume.clear()
+            self.transcript.add_notice("Fusion：已停止启动其余续作，原任务仍保留。")
+        else:
+            try:
+                self.team.resume.advance(self.saved, self.send_prompt)
+            except ChatGPTError:
+                self.team.resume.clear()
+                self.transcript.add_notice("Fusion：续作未能启动，已保留原任务。")
+        self._changed()
+
+    def cancel_waiting_fusion(self) -> bool:
+        if (
+            self.active_team is None
+            or self.state is not SessionState.READY
+            or not self.team.resume.clear()
+        ):
+            return False
+        self._changed()
+        return True
+
+    def _model_progress(self):
+        self._keep_first_prompt()
+        fusion = self.active_team
+        if (
+            self.team.title.pending is not None
+            and fusion is not None
+            and not fusion.registry.policy.max_tokens
+            and self.history_ready
+            and not self._close_requested
+            and self._turn is not None
+            and not self._turn.stopping
+        ):
+            self.team.title.start(self._turn, self.running_model)
+
+    def _check_fusion_title_source(self, *, native_account=None):
+        if self.team.title.pending is not None:
+            from desktop.core.fusion.title import verify
+
+            verify(self, native_account=native_account)
 
     def _spawn(self, coroutine: Any) -> asyncio.Task[Any]:
         task = asyncio.ensure_future(coroutine)
@@ -268,14 +325,14 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
         """One cumulative series for the whole conversation: a figure never goes down, and the file keeps it, so a reopened
         conversation reports where it was and adds nothing twice."""
         series = {"self": self._usage_total} if self._usage_total is not None else {}
-        runtime = self._fusion or self._paused_fusion
+        runtime = self.active_team or self.paused_team
         if runtime is not None:
             series.update(runtime.usage_series())
         return series
 
     def usage_model_series(self) -> dict[str, tuple[str, Tokens]]:
         series = {f"model:{model}": (model, tokens) for model, tokens in self._usage_models.items()}
-        runtime = self._fusion or self._paused_fusion
+        runtime = self.active_team or self.paused_team
         if runtime is not None:
             series.update(runtime.usage_model_series())
         return series
@@ -374,15 +431,9 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
         )
         if saved.fusion:
             from core.fusion.policy import FusionError
-            from desktop.core.fusion.runtime import FusionRuntime
 
             try:
-                registry, enabled = fusion_recovery.restore_registry(
-                    saved, self.project, self.model, expert=self._fusion_parent is not None
-                )
-                runtime = FusionRuntime(self, registry)
-                self._fusion, self._paused_fusion = (runtime, None) if enabled else (None, runtime)
-                runtime._checkpoint()
+                self.team.restore(saved)
             except FusionError as error:
                 raise ChatGPTError(
                     "Fusion 状态损坏或主模型不一致，已暂停恢复，原始存档未被覆盖。", code="fusion"
@@ -476,11 +527,11 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
         # The offered manifest is fixed for this open session. A first-time server that misses startup can be used
         # after reopening (its contract is cached), rather than invalidating every previous request's cache prefix.
         self._tools.level = self.autonomy
-        self._tools.strict_context = self._fusion is not None or self._fusion_parent is not None
+        self._tools.strict_context = self.active_team is not None or self._fusion_parent is not None
         self._tools.read_only_brief = self._fusion_read_only
         self._tools.turn_operations = (
-            self._fusion.orders.tools_for(self._turn.id if self._turn else "idle")
-            if self._fusion is not None and self._fusion_parent is None
+            self.active_team.orders.tools_for(self._turn.id if self._turn else "idle")
+            if self.active_team is not None and self._fusion_parent is None
             else TurnOperations()
         )
         return self._tools
@@ -521,7 +572,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
         await asyncio.shield(self._close_task)
 
     async def _do_close(self) -> None:
-        title_task = self._cancel_fusion_title()
+        title_task = self.team.title.cancel()
         task = self._turn_task
         if task is not None and not task.done():
             self._expire_pending()
@@ -537,7 +588,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
         if auxiliary:
             # Settle usage and release independent transports before releasing the archive lock.
             await asyncio.gather(*auxiliary, return_exceptions=True)
-        runtime = self._fusion or self._paused_fusion
+        runtime = self.active_team or self.paused_team
         if runtime is not None:
             await runtime.close()
         await self.native_seat.close()
@@ -573,12 +624,12 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
     ) -> bool:
         if self.state not in (SessionState.READY, SessionState.RUNNING):
             return False
-        if self._fusion is not None and model and str(model) != self.model:
+        if self.active_team is not None and model and str(model) != self.model:
             self.transcript.add_notice("Fusion 主模型只能通过「更换主模型」明确确认。")
             self._changed()
             return False
         if (
-            self._fusion is not None
+            self.active_team is not None
             and autonomy is not None
             and any(view.record.status == "running" for view in self.agents.values())
         ):
@@ -594,7 +645,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
                 self._changed()
                 return False
             if level != self.autonomy:
-                if self._fusion is not None:
+                if self.active_team is not None:
                     for view in self.agents.values():
                         if view.controller is not None and view.controller._tools is not None:
                             view.controller._tools.remembered.clear()
@@ -668,7 +719,11 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
             return False
         previous = plan
         bound = self.saved.origin.get("fusionWorkPlan")
-        if self._fusion is not None and isinstance(bound, Mapping) and bound.get("plan") == plan_id:
+        if (
+            self.active_team is not None
+            and isinstance(bound, Mapping)
+            and bound.get("plan") == plan_id
+        ):
             self.transcript.add_notice(
                 "旧版冻结计划仅供查阅，不能授权新工单。请修改方案或新建计划。"
             )
@@ -796,34 +851,18 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
         """Answer (or, with ``None``, skip) the question the model asked with ``ask_user``; each answer is a string or a list of
         strings."""
         if isinstance(prompt_id, str) and prompt_id.startswith("fusion-resume-"):
-            question = self._fusion_resume_question
             if (
-                question is None
-                or question[0] != prompt_id
-                or self._fusion is None
+                self.active_team is None
                 or self.state is not SessionState.READY
                 or self.mode == PLAN
                 or self._close_requested
             ):
                 return False
-            _, text, targets = question
-            options = self._resume_options(targets)
-            if answers is None:
-                self._fusion_resume_question = None
-                self._changed()
-                return True
-            if len(answers) != 1 or answers[0] not in options:
-                return False
-            self._fusion_resume_question = None
-            if answers[0] == "全部续作":
-                self._fusion_resume_batch = _ResumeBatch(text, list(targets))
-                self._changed()
-                self._schedule_fusion_recovery()
-                return True
-            if not self.send_prompt(text, resume_target=targets[options.index(answers[0])]):
-                self._changed()
-                return False
-            return True
+            accepted = self.team.resume.answer(
+                prompt_id, answers, send=self.send_prompt, schedule=self._schedule_fusion_recovery
+            )
+            self._changed()
+            return accepted
         future = self._pending.get(prompt_id)
         if future is None:
             return False

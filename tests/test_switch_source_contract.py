@@ -77,7 +77,7 @@ def test_source_refreshes_recall_without_overwriting_the_plan_or_publishing_a_re
             project="demo",
             transcript=None,
             _save_now=Mock(return_value=True),
-            retire_acp_context=AsyncMock(),
+            native_seat=SimpleNamespace(retire_context=AsyncMock()),
         )
         for _ in range(2):
             assert (
@@ -94,7 +94,7 @@ def test_source_refreshes_recall_without_overwriting_the_plan_or_publishing_a_re
         with pytest.raises(SwitchError):
             await SessionWindow.summarize_binding(source, 0, current=lambda: True)
         assert source.saved.compaction is original and source.saved.prompt is previous_prompt
-        assert source.retire_acp_context.await_count == 2
+        assert source.native_seat.retire_context.await_count == 2
         source._save_now.return_value = True
         note = ""
         await SessionWindow.summarize_binding(source, 0, current=lambda: True)

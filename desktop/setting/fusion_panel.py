@@ -127,7 +127,7 @@ class FusionPanel:
                 raise AppError("会话已关闭或更换，主模型未改变。")
             changed_main = team.runtime.change_main(model, reasoning)
             if changed_main:
-                await team.handle.release_inactive_acp()
+                await team.handle.team.release_inactive_acp()
             return {"ok": changed_main}
         except FusionError as error:
             raise AppError("无法更换主模型：请先处理待审批计划，并确认所选模型可用。") from error
@@ -157,7 +157,7 @@ class FusionPanel:
         )
         if team is None:
             raise AppError("会话未就绪，暂时不能调整 Fusion 预算。")
-        if team.session.first_title.running or team.handle.fusion_title_running:
+        if team.session.first_title.running or team.handle.team.title.running:
             raise AppError("正在记录会话标题的用量，请稍后再调整预算。")
         try:
             team.runtime.team_edits(team.ready).update_budget(

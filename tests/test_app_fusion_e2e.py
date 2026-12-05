@@ -480,7 +480,7 @@ def test_configure_and_start_fusion_with_a_local_fake(tmp_path, monkeypatch):
             assert [
                 r["reasoning"]["effort"] for r in rig.plan.requests if r["model"] == "gpt-6-luna"
             ] == ["low"]
-            assert rig.core.order[0].controller._fusion.registry.policy.reasoning == levels
+            assert rig.core.order[0].controller.active_team.registry.policy.reasoning == levels
             await rig.click_text(".agent-chip", "Inspect the module.")
             await rig.wait_text(".agentpanel", "专家检查完成")
             await rig.capture(tmp_path / "fusion-expert.png")
@@ -498,18 +498,18 @@ def test_configure_and_start_fusion_with_a_local_fake(tmp_path, monkeypatch):
             await until(lambda: rig.core.settings.fusion_main == "chatgpt:gpt-6-luna")
             assert (
                 main.model == "gpt-6.1-sol"
-                and main._fusion.registry.policy.main == "chatgpt:gpt-6.1-sol"
+                and main.active_team.registry.policy.main == "chatgpt:gpt-6.1-sol"
             )
-            assert "chatgpt:gpt-6.1-sol" not in main._fusion.registry.policy.workers
+            assert "chatgpt:gpt-6.1-sol" not in main.active_team.registry.policy.workers
             await rig.capture(tmp_path / "fusion-settings-shortcut.png")
             await rig.click('.settings-body button[aria-label="关闭"]')
             assert len(rig.plan.requests) == 10 and len(main.agents) == 1
             assert all(view.record.status == "done" for view in main.agents.values())
             assert not await rig.exists(".fusion-budget")
             assert (
-                main._fusion.registry.policy.max_calls,
-                main._fusion.registry.policy.max_tokens,
-                main._fusion.registry.policy.preference,
+                main.active_team.registry.policy.max_calls,
+                main.active_team.registry.policy.max_tokens,
+                main.active_team.registry.policy.preference,
             ) == (0, 0, 100)
             assert "Work order task." in str(rig.plan.requests[6]["input"])
             await rig.click(".tab.current .tab-x")

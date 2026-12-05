@@ -27,7 +27,9 @@ class ExpertRoster:
 
     @classmethod
     def live(cls, controller):
-        fusion = getattr(controller, "_fusion", None) or getattr(controller, "_paused_fusion", None)
+        fusion = getattr(controller, "active_team", None) or getattr(
+            controller, "paused_team", None
+        )
         return cls(getattr(controller, "agents", None) or {}, fusion.owner if fusion else "")
 
     def binding(self, ident):

@@ -289,7 +289,9 @@ class SessionCheckpoints:
             )  # The guarded session is host-owned, never resumed by CLI id.
         driver = "api" if model.startswith("api:") else "gpt"
         backend = (
-            "fusion" if self._fusion is not None else ("wittyharness" if driver == "api" else "gpt")
+            "fusion"
+            if self.active_team is not None
+            else ("wittyharness" if driver == "api" else "gpt")
         )
         binding = self._archive_binding
         connection = binding.local_connection(backend, driver) if binding is not None else driver

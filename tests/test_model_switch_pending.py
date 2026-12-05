@@ -78,7 +78,7 @@ def test_fusion_selection_waits_for_send_and_does_not_create_a_compact_turn(tmp_
             )
             assert (await select(core, cid, "fusion"))["ok"]
             assert len(fake.requests) == 1, "selecting a model must not send a summary request"
-            assert main._fusion is None and main.model == "gpt-6.1-sol"
+            assert main.active_team is None and main.model == "gpt-6.1-sol"
             meta = core.views.metadata(core.sessions[cid])
             assert meta["fusion"] and meta["settings"]["model"] == SOL
             # The Fusion preset is resolved at send time, including changes after selecting the Fusion item.
@@ -87,7 +87,7 @@ def test_fusion_selection_waits_for_send_and_does_not_create_a_compact_turn(tmp_
                 await core.call("session.send", {"id": cid, "text": "Continue with inventory"})
             )["ok"]
             await finish_turn(main)
-            assert main._fusion.registry.policy.main == LUNA
+            assert main.active_team.registry.policy.main == LUNA
             assert [r["model"] for r in fake.requests] == [
                 "gpt-6.1-sol",
                 "gpt-6.1-sol",

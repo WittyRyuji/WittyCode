@@ -54,7 +54,7 @@ def test_location_is_asked_once_and_skip_defaults_to_local(tmp_path, selection, 
     async def go():
         async with _fusion(tmp_path, active=_ACTIVE) as (main, fake):
             await _choose_turn(main, fake, selection, _choose("again"))
-            assert main._fusion.drive.meta("map_location") == location
+            assert main.active_team.drive.meta("map_location") == location
             assert location in _output(main, "again") and "update_map_entry" in _output(
                 main, "choose"
             )
@@ -71,7 +71,7 @@ def test_location_is_asked_once_and_skip_defaults_to_local(tmp_path, selection, 
 
 
 def _records(main):
-    fusion = main._fusion
+    fusion = main.active_team
     return {
         item.record.key: item.record
         for item in fusion.drive.candidates(shared=False, retention=fusion.retention())

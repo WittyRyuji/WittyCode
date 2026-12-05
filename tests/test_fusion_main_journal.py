@@ -139,7 +139,7 @@ class Parent:
         self.session_id = "main-session"
         self._outputs = outputs
         self.saved = SimpleNamespace(origin={}, fusion=None)
-        self._fusion = None
+        self.active_team = None
         self._tools = None
         self.manager = SimpleNamespace(settings=None)
         self.checkpoints = 0
