@@ -301,7 +301,7 @@ class SessionPresentation:
                 and (cached.get("pendingPlan") or {}).get("status", "pending") == "pending"
                 else pending_plan
             ),
-            "goal": conv.goal.text if conv.goal is not None else "",
+            "goal": conv.goals.active.text if conv.goals.active is not None else "",
             "handoff": (
                 {
                     "carried": handoff.carried,

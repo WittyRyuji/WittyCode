@@ -37,7 +37,7 @@ def test_lost_renderer_frame_replays_full_state_without_promoting_a_browse_tab(l
         ledger=UsageLedger(),
         queue=MessageQueue("tab"),
         sidebar_key="cg:native",
-        goal=None,
+        goals=SimpleNamespace(active=None),
         first_title=SimpleNamespace(running=False),
     )
     view = SessionPresentation(

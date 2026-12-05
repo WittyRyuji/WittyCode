@@ -252,7 +252,7 @@ def test_goal_does_not_declare_success_when_stop_hook_rejects_it(tmp_path):
         try:
             plan.script(say("Verified.\nGOAL: DONE"))
             assert (await core.call("session.goal", {"id": cid, "text": "finish demo"}))["ok"]
-            await until(lambda: core.sessions[cid].goal is None)
+            await until(lambda: core.sessions[cid].goals.active is None)
             assert ctl.saved.turns[-1].status == "done", (
                 "do not misclassify completed model output as failed"
             )

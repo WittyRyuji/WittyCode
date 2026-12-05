@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import asyncio
 
-from desktop.core.harness.goal import Goal
+import pytest
+
+from core.session.goal import Goal
 from core.session.state import SessionState
 from tests.app_support import ready_core
 from tests.fake_responses import say
@@ -28,7 +30,7 @@ def test_goal_is_saved_paused_and_only_resumes_when_explicitly_requested(tmp_pat
             plan.script(say("Need a decision.\nGOAL: BLOCKED choose a target"))
             assert (await core.call("session.goal", {"id": cid, "text": "finish the demo"}))["ok"]
             conv = core.sessions[cid]
-            await until(lambda: conv.goal is None and bool(conv.controller.saved.goal))
+            await until(lambda: conv.goals.active is None and bool(conv.controller.saved.goal))
             native = conv.controller.session_id
             assert Goal.from_json(engine.sessions.load(native).goal) == Goal(
                 "finish the demo", 1, 0
@@ -45,17 +47,54 @@ def test_goal_is_saved_paused_and_only_resumes_when_explicitly_requested(tmp_pat
             conv = again.sessions[reopened]
             await until(lambda: conv.controller.state is SessionState.READY)
             await asyncio.sleep(0.1)
-            assert conv.goal is None and next_plan.requests == [], (
+            assert conv.goals.active is None and next_plan.requests == [], (
                 "opening must not run a saved goal"
             )
             next_plan.script(say("Verified.\nGOAL: DONE"))
             assert (await again.call("session.goal", {"id": reopened, "text": "resume"}))["ok"]
-            await until(lambda: conv.goal is None and not conv.controller.saved.goal)
+            await until(lambda: conv.goals.active is None and not conv.controller.saved.goal)
             assert "finish the demo" in str(next_plan.requests[0]["input"])
             assert "第 2/20 轮" in str(next_plan.requests[0]["input"])
             assert not next_engine.sessions.load(native).goal
         finally:
             await again.shutdown()
+
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("cancel", ["off", "close"])
+def test_cancelling_goal_preflight_cannot_send_or_publish_a_late_checkpoint(
+    tmp_path, monkeypatch, cancel
+):
+    async def go():
+        core, plan, events, _, _ = await ready_core(tmp_path)
+        cid = await new(core, events, tmp_path)
+        conv = core.sessions[cid]
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def refresh(_conv):
+            started.set()
+            await release.wait()
+
+        monkeypatch.setattr(core, "_refresh_fusion_settings", refresh)
+        try:
+            pending = asyncio.create_task(core.call("session.goal", {"id": cid, "text": "first"}))
+            await asyncio.wait_for(started.wait(), 2)
+            assert not (await core.call("session.goal", {"id": cid, "text": "second"}))["ok"]
+            if cancel == "close":
+                await core.call("session.close", {"id": cid})
+            else:
+                assert (await core.call("session.goal", {"id": cid, "text": "off"}))[
+                    "text"
+                ] == "目标已取消。"
+            release.set()
+            assert not (await pending)["ok"]
+            assert (
+                conv.goals.active is None and not conv.controller.saved.goal and not plan.requests
+            )
+        finally:
+            release.set()
+            await core.shutdown()
 
     asyncio.run(go())
 

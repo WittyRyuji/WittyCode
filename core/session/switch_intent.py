@@ -151,6 +151,8 @@ class SwitchIntent:
             if pending is not None:
                 self.select(row, pending)
             raise
+        except DeliveryUncertain:
+            raise  # The sender already knows which receipt was lost; never rearm this intent.
         except (Exception, asyncio.CancelledError) as error:
             raise DeliveryUncertain("消息投递状态不明，请先核对记录；未自动重发。") from error
         if not accepted and pending is not None:

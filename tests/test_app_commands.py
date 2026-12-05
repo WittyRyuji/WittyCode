@@ -19,7 +19,7 @@ import pytest
 
 from core.extension import skills
 from core.harness import compact
-from desktop.core.harness import goal as goals
+from core.session import goal as goals
 from core.session.turn import TurnStatus
 from tests.app_support import ready_core, without_numbered_reply
 from tests.fake_responses import say
@@ -151,7 +151,7 @@ def test_compact_waits_behind_messages_that_are_still_queued_and_behind_a_goal(t
             refused = await core.call("session.compact", {"id": cid})
             assert refused["ok"] is False and "排队" in refused["text"]
             conv.queue.clear()
-            conv.goal = goals.Goal("not finished")
+            conv.goals.active = goals.Goal("not finished")
             refused = await core.call("session.compact", {"id": cid})
             assert (
                 refused["ok"] is False
@@ -194,7 +194,7 @@ def test_a_goal_goes_on_by_itself_until_the_model_says_it_is_done_and_each_round
                 b["kind"] == "notice" and b["text"].startswith("目标已设定：make the tests pass")
                 for b in all_blocks(events, cid)
             )
-            assert core.sessions[cid].goal is None
+            assert core.sessions[cid].goals.active is None
             assert meta(events, cid)["goal"] == "", "done: the page shows no goal any more"
             await core.shutdown()
 
@@ -207,7 +207,7 @@ def test_the_page_knows_a_goal_is_in_progress_and_when_it_is_called_off(tmp_path
             core, _, events, _, _ = await api_core(tmp_path, api)
             cid = await new_session(core, events, tmp_path, api_model_id(events))
             conv = core.sessions[cid]
-            conv.goal = goals.Goal(
+            conv.goals.active = goals.Goal(
                 "ship it"
             )  # (between two rounds: the session is idle and the goal goes on)
             conv.dirty = True
@@ -243,13 +243,13 @@ def test_a_goal_stops_when_the_model_needs_the_user_or_only_talks_or_runs_out_of
                     for b in blocks(events, cid)
                 )
             )
-            assert len(api.posts) == 1 and core.sessions[cid].goal is None
+            assert len(api.posts) == 1 and core.sessions[cid].goals.active is None
 
             await core.call("session.goal", {"id": cid, "text": "do the thing"})
             await until(
                 lambda: any("连续 2 轮没有动手" in b.get("text", "") for b in blocks(events, cid))
             )
-            assert len(api.posts) == 3 and core.sessions[cid].goal is None
+            assert len(api.posts) == 3 and core.sessions[cid].goals.active is None
             await core.shutdown()
 
     run(scenario())
@@ -270,7 +270,7 @@ def test_a_goal_reads_the_last_message_of_a_turn_not_the_first(tmp_path):
                 )
             )
             await asyncio.sleep(0.2)
-            assert len(api.posts) == 2 and core.sessions[cid].goal is None, (
+            assert len(api.posts) == 2 and core.sessions[cid].goals.active is None, (
                 "the first message of the turn (Let me look.) is not its end"
             )
             await core.shutdown()
@@ -327,7 +327,7 @@ def test_a_goal_stops_when_the_next_round_cannot_be_sent(tmp_path, monkeypatch):
             await until(
                 lambda: any("下一轮没能发出" in b.get("text", "") for b in blocks(events, cid))
             )
-            assert core.sessions[cid].goal is None
+            assert core.sessions[cid].goals.active is None
             await core.shutdown()
 
     run(scenario())
@@ -348,7 +348,7 @@ def test_stopping_or_a_failed_turn_ends_a_goal(tmp_path):
                     for b in blocks(events, cid)
                 )
             )
-            assert core.sessions[cid].goal is None
+            assert core.sessions[cid].goals.active is None
             await core.shutdown()
 
         held, plan, held_events, held_cid = await plan_core(tmp_path)
@@ -363,7 +363,7 @@ def test_stopping_or_a_failed_turn_ends_a_goal(tmp_path):
                 for b in blocks(held_events, held_cid)
             )
         )
-        assert held.sessions[held_cid].goal is None and len(plan.requests) == 1
+        assert held.sessions[held_cid].goals.active is None and len(plan.requests) == 1
         await held.shutdown()
 
     run(scenario())
@@ -420,16 +420,16 @@ def test_a_goal_that_cannot_start_or_is_cancelled_says_so(tmp_path):
         await until(lambda: plan.requests)
         running = await held.call("session.goal", {"id": held_cid, "text": "second"})
         assert running["ok"] is False and "还在运行" in running["text"]
-        assert held.sessions[held_cid].goal.text == "first", (
+        assert held.sessions[held_cid].goals.active.text == "first", (
             "a refused goal leaves the one in force"
         )
         for word in ("off", "STOP", "取消"):
-            held.sessions[held_cid].goal = goals.Goal("again")
+            held.sessions[held_cid].goals.active = goals.Goal("again")
             assert await held.call("session.goal", {"id": held_cid, "text": word}) == {
                 "ok": True,
                 "text": "目标已取消。",
             }
-            assert held.sessions[held_cid].goal is None
+            assert held.sessions[held_cid].goals.active is None
         await held.call("session.stop", {"id": held_cid})
         plan.release("slow")
         await held.shutdown()

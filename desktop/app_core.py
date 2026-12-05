@@ -70,7 +70,7 @@ from core.prompt.handoff import (
     resolve_carry,
     conversation_messages,
 )
-from desktop.core.harness import goal as goals
+from core.session import goal as goals
 from desktop.core import customization
 from core.session import title as session_title
 from core.extension import skills
@@ -214,8 +214,7 @@ class Conversation:
     queue: MessageQueue = field(init=False)
     """Messages typed while the session was connecting or a turn was running: each goes out as a turn of its own, in
     order, once the one before it is over."""
-    goal: goals.Goal | None = None
-    """What the conversation works toward turn after turn. The own harness checkpoints it; reopening requires /goal resume."""
+    goals: goals.GoalRun = field(default_factory=goals.GoalRun)
     memory_capture: TurnCapture = field(default_factory=TurnCapture)
     ledger: UsageLedger = field(default_factory=UsageLedger)
     """The conversation's token total over all its sessions (see ``core/usage``)."""
@@ -445,7 +444,11 @@ class AppCore:
                 "fusion.resumeExpert",
             }:
                 conv = self.sessions.get(args.get("id"))
-                if conv is not None and method in {"session.send", "session.goal"}:
+                if conv is not None and (
+                    method == "session.send"
+                    or method == "session.goal"
+                    and str(args.get("text", "")).strip().lower() not in goals.STOP_WORDS
+                ):
                     conv.selection.require_readable()
                 if conv is not None and isinstance(conv.controller, BrowseSession):
                     await self._activate_browse(conv)
@@ -862,7 +865,7 @@ class AppCore:
             or conv.switching
             or controller.state is not SessionState.READY
             or conv.queue
-            or conv.goal is not None
+            or conv.goals.active is not None
         ):
             return
         if (
@@ -1116,7 +1119,7 @@ class AppCore:
                 conv.preparation.task is None
                 and not conv.switching
                 and not conv.queue
-                and conv.goal is None
+                and conv.goals.active is None
                 and not getattr(conv.controller, "fusion_resume_waiting", False)
                 and not (
                     isinstance(conv.controller, BrowseSession) and conv.controller.lock.locked()
@@ -1634,7 +1637,7 @@ class AppCore:
         if conv.controller.busy:
             self._spawn(conv.controller.interrupt())
         elif cancel := getattr(conv.controller, "cancel_waiting_fusion", None):
-            if cancel() and conv.goal is not None:
+            if cancel() and conv.goals.active is not None:
                 self._stop_goal(conv, "目标已取消，未标记完成。")
 
     async def _m_session_reconnect(self, params: dict[str, Any]) -> None:
@@ -1682,7 +1685,7 @@ class AppCore:
             return {"ok": False, "text": "还没有对话可以压缩。"}
         if conv.queue:
             return {"ok": False, "text": "还有排队的消息没有发出：它们发完后再压缩。"}
-        if conv.goal is not None:
+        if conv.goals.active is not None:
             return {
                 "ok": False,
                 "text": "目标还在进行：先用「/goal off」取消它，或等它结束，再压缩。",
@@ -1699,16 +1702,14 @@ class AppCore:
         conv = self._conversation(params["id"])
         text = str(params.get("text", "")).strip()
         if text.lower() in goals.STOP_WORDS:
-            checkpoint = getattr(getattr(conv.controller, "saved", None), "goal", {})
-            if conv.goal is None and not checkpoint:
-                return {"ok": True, "text": "现在没有进行中的目标。"}
-            conv.goal = None
-            self._checkpoint_goal(conv, None)
-            conv.dirty = (
-                True  # (the page shows no goal any more: closing the window need not warn about it)
-            )
-            self._schedule_flush()
-            return {"ok": True, "text": "目标已取消。"}
+            try:
+                changed = conv.goals.clear(self._goal_store(conv))
+            except goals.GoalRefused as error:
+                return {"ok": False, "text": str(error)}
+            finally:
+                conv.dirty = True
+                self._schedule_flush()
+            return {"ok": True, "text": "目标已取消。" if changed else "现在没有进行中的目标。"}
         controller = conv.controller
         if not text:
             return {"ok": False, "text": "用法：/goal 目标，例如 /goal 让所有测试通过。"}
@@ -1722,57 +1723,36 @@ class AppCore:
                 "text": "Plan 模式只出方案、不动手，做不了目标：先用 /plan 回到 Auto。",
             }
         resuming = text.lower() == "resume"
-        goal = (
-            goals.Goal.from_json(getattr(getattr(controller, "saved", None), "goal", {}))
-            if resuming
-            else goals.Goal(text)
-        )
-        if goal is None:
-            return {"ok": False, "text": "没有已保存的目标可以恢复：用 /goal 目标 设置一个新目标。"}
-        if resuming and goal.rounds >= goals.ROUNDS:
-            return {
-                "ok": False,
-                "text": "已保存目标已用完轮数：检查结果后，用 /goal 目标 明确开始新一批。",
-            }
-        await self._refresh_fusion_settings(conv)
-        controller = conv.controller
-        if isinstance(speed := self._speed_choice(conv), str):
-            await self._check_saved_speed(speed)
-        if self._needs_first_title(conv):
-            with conv.preparation.current():
-                try:
-                    await self._prepare_first_title(conv, goal.text)
-                except AppError as error:
-                    return {"ok": False, "text": str(error)}
-                except asyncio.CancelledError:
-                    if self._shutting_down:
-                        raise
-                    return {"ok": False, "text": "命名已停止，目标没有启动。"}
-                finally:
-                    conv.dirty = True
-                    self._schedule_flush()
-        if (
-            self.sessions.for_handle(controller) is not conv
-            or controller.state is not SessionState.READY
-        ):
-            return {"ok": False, "text": "会话已关闭或更换，目标没有启动。"}
-        previous = dict(getattr(getattr(controller, "saved", None), "goal", {}))
-        if not self._checkpoint_goal(conv, goal):
-            controller.saved.goal = previous
-            return {"ok": False, "text": "目标未启动：会话保存失败，请先检查存储空间和权限。"}
-        conv.goal = goal
         try:
-            accepted = controller.send_prompt(
-                goal.next_message() if resuming else goals.opening(text)
-            )
-        except BaseException:
-            conv.goal = None
-            self._checkpoint_goal(conv, goals.Goal.from_json(previous))
-            raise
-        if not accepted:
-            conv.goal = None
-            self._checkpoint_goal(conv, goals.Goal.from_json(previous))
-            return {"ok": False, "text": "现在不能发送：会话没有就绪。"}
+            goal = goals.GoalRun.requested(text, self._goal_store(conv))
+            with conv.preparation.current(), conv.goals.preparing() as current:
+                if conv.selection.target is not None:
+                    await self._apply_pending_model(conv)
+                controller = conv.controller
+                if not current() or self.catalog.binding_settings(conv).get("mode") == "spec":
+                    return {"ok": False, "text": "会话或模式已改变，目标没有启动。"}
+                await self._prepare_delivery(
+                    conv, controller, SubmittedInput.select(goal.text, (), None), current
+                )
+                prompt = goal.next_message() if resuming else goals.opening(goal.text)
+                accepted = conv.selection.dispatch(
+                    self._row_of(conv) if conv.in_history else "",
+                    lambda: conv.goals.dispatch(
+                        goal, self._goal_store(conv), lambda: controller.send_prompt(prompt)
+                    ),
+                )
+                if not accepted:
+                    self._discard_draft_title(conv)
+                    return {"ok": False, "text": "现在不能发送：会话没有就绪。"}
+        except (goals.GoalRefused, AppError) as error:
+            return {"ok": False, "text": str(error)}
+        except asyncio.CancelledError:
+            if self._shutting_down:
+                raise
+            return {"ok": False, "text": "准备已停止，目标没有启动。"}
+        finally:
+            conv.dirty = True
+            self._schedule_flush()
         if not resuming or getattr(controller, "_fusion", None) is None:
             self._start_title(conv, goal.text)
         controller.transcript.add_notice(
@@ -1782,16 +1762,18 @@ class AppCore:
         self._schedule_flush()
         return {"ok": True, "text": ""}
 
-    def _checkpoint_goal(self, conv: Conversation, goal: goals.Goal | None) -> bool:
-        saved = getattr(conv.controller, "saved", None)
-        if conv.engine == OWN_ENGINE and saved is not None:
-            saved.goal = goal.to_json() if goal is not None else {}
-            return not conv.in_history or conv.controller._save_now()
-        return True
+    @staticmethod
+    def _goal_store(conv: Conversation) -> goals.GoalCheckpoint:
+        controller = conv.controller
+        record = getattr(controller, "saved", None) if conv.engine == OWN_ENGINE else None
+        return goals.GoalCheckpoint(record, lambda: not conv.in_history or controller._save_now())
 
     def _stop_goal(self, conv: Conversation, notice: str, *, finished: bool = False) -> None:
-        self._checkpoint_goal(conv, None if finished else conv.goal)
-        conv.goal = None
+        try:
+            conv.goals.pause(self._goal_store(conv), finished=finished)
+        except goals.GoalRefused as error:
+            conv.sound_complete_pending = False
+            notice = f"目标已暂停，未确认完成：{error}"
         conv.controller.transcript.add_notice(notice)
         conv.dirty = True
         self._schedule_flush()
@@ -1799,68 +1781,53 @@ class AppCore:
     def _advance_goal(self, conv: Conversation) -> None:
         """A turn has just ended and no message of the user waits: look at how it went. The goal is met, blocked or given up
         (a notice says which), or the next turn starts with the goal put to the model again."""
-        goal = conv.goal
+        goal = conv.goals.active
         if goal is None:
             return
         controller = conv.controller
-        turns = controller.transcript.turns
-        turn = turns[-1] if turns else None
-        if getattr(controller, "stop_hook_blocked", False):
-            self._stop_goal(
-                conv, "目标先停下了：Stop Hook 未通过；模型回合已保留，但目标未标记完成。"
-            )
-            return
-        fusion_outcome = getattr(turn, "fusion_outcome", "")
-        if fusion_outcome in ("waiting_user", "unverified"):
-            return  # Checkpoint recovery owns the next turn. An engine finish is not acceptance.
-        if turn is None or turn.status is not TurnStatus.DONE or fusion_outcome == "cancelled":
-            why = (
-                "这一轮出错了。"
-                if turn is not None and turn.status is TurnStatus.FAILED
-                else "这一轮被停止了。"
-            )
-            self._stop_goal(conv, "目标先停下了：" + why)
-            return
-        end = getattr(controller, "last_turn_end", None)
-        if conv.engine == OWN_ENGINE and (
-            end is None or end.reason != "done" or getattr(controller, "_save_failed", False)
-        ):
-            goal.rounds += 1
-            self._stop_goal(
-                conv,
-                "目标先停下了：这一轮未正常完成或未成功保存，未接受完成标记，也不会自动续跑。检查结果后可用 /goal resume 继续。",
-            )
-            return
-        texts = [block.text for block in turn.blocks if block.kind == "text" and block.text]
-        outcome = goals.step(goal, texts[-1] if texts else "", bool(turn.tools))
-        if not outcome.prompt:
-            self._stop_goal(
-                conv,
-                outcome.notice,
-                finished=goals.mark_of(texts[-1] if texts else "")[0] == "done",
-            )
-        else:
+        outcome = conv.goals.after_turn(controller, require_receipt=conv.engine == OWN_ENGINE)
+        if outcome.notice:
+            self._stop_goal(conv, outcome.notice, finished=outcome.finished)
+        elif outcome.prompt:
+
+            def current() -> bool:
+                return conv.goals.active is goal and self.sessions.for_handle(controller) is conv
 
             def send() -> None:
-                if conv.goal is not goal or not self.sessions.owns(conv):
+                if not current():
                     return
-                if controller.send_prompt(outcome.prompt):
-                    self._checkpoint_goal(conv, goal)
-                    conv.dirty = True
-                    self._schedule_flush()
+                try:
+                    accepted = conv.goals.dispatch(
+                        goal, self._goal_store(conv), lambda: controller.send_prompt(outcome.prompt)
+                    )
+                except DeliveryUncertain as error:
+                    controller.transcript.add_notice(str(error))
+                except DeliveryRejected as error:
+                    self._stop_goal(conv, f"目标先停下了：{error}")
+                    return
                 else:
-                    self._stop_goal(conv, "目标先停下了：下一轮没能发出（会话不能接收消息）。")
+                    if not accepted:
+                        self._stop_goal(conv, "目标先停下了：下一轮没能发出（会话不能接收消息）。")
+                        return
+                conv.dirty = True
+                self._schedule_flush()
 
             fusion = getattr(controller, "_fusion", None)
-            if fusion is not None and fusion.pending_settings() is not None:
+            if isinstance(self._speed_choice(conv), str) or (
+                fusion is not None and fusion.pending_settings() is not None
+            ):
 
                 async def refresh_then_send() -> None:
                     try:
-                        await self._refresh_fusion_settings(conv)
-                    except (asyncio.CancelledError, Exception):
+                        await self._prepare_delivery(
+                            conv, controller, SubmittedInput.select(goal.text, (), None), current
+                        )
+                    except (asyncio.CancelledError, Exception) as error:
+                        if not current():
+                            return
                         self._stop_goal(
                             conv,
-                            "目标先停下了：Fusion 配置未能更新，下一轮没有发出；检查设置后可恢复目标。",
+                            f"目标先停下了：下一轮没有发出；检查设置后可恢复目标。{error_text(error)}",
                         )
                         return
                     send()
@@ -2479,7 +2446,7 @@ class AppCore:
         if state is SessionState.RUNNING:
             conv.queue.ran = True
         elif state is SessionState.READY:
-            previous_goal = conv.goal
+            previous_goal = conv.goals.active
             failed = conv.queue.failed_tail(controller.state, controller.transcript.turns)
             ended = conv.queue.ran
             if ended:
@@ -3065,7 +3032,7 @@ class AppCore:
         if (
             conv.switching
             or conv.queue
-            or conv.goal is not None
+            or conv.goals.active is not None
             or controller.state is not SessionState.READY
             or getattr(controller, "_turn", None) is not None
             or self.views.prompts(conv)

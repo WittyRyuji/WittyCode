@@ -80,7 +80,7 @@ def test_goal_never_accepts_a_marker_from_an_abnormal_turn(tmp_path, ending):
             plan.script(answer)
             assert (await core.call("session.goal", {"id": cid, "text": "Verify demo"}))["ok"]
             conv = core.sessions[cid]
-            await until(lambda: conv.goal is None)
+            await until(lambda: conv.goals.active is None)
             assert conv.controller.saved.goal["rounds"] == 1
             assert conv.controller.saved.turns[-1].status in ("limit", "incomplete")
             assert len(plan.requests) == 1
@@ -102,7 +102,7 @@ def test_content_filter_does_not_restart_the_goal(tmp_path):
             plan.script(cut("Filtered.", reason="content_filter"))
             await core.call("session.goal", {"id": cid, "text": "Verify demo"})
             conv = core.sessions[cid]
-            await until(lambda: conv.goal is None)
+            await until(lambda: conv.goals.active is None)
             assert len(plan.requests) == 1 and conv.controller.saved.goal
         finally:
             await core.shutdown()

@@ -84,10 +84,10 @@ def test_goal_rounds_do_not_sound_until_the_whole_goal_is_done(tmp_path, ending,
                 )
             )["ok"]
             await until(lambda: len(plan.requests) == 2)
-            assert core.sessions[cid].goal is not None
+            assert core.sessions[cid].goals.active is not None
             assert played(platform) == [], "the first goal round is not the end of the user's run"
             plan.release("goal-final")
-            await until(lambda: core.sessions[cid].goal is None)
+            await until(lambda: core.sessions[cid].goals.active is None)
             await idle(core, cid)
             await until(lambda: not core.sessions[cid].queue.ran and not core.sessions[cid].dirty)
             assert played(platform) == expected

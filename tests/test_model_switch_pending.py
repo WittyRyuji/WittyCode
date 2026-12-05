@@ -38,6 +38,29 @@ async def conversation(core, fake, tmp_path):
     return cid, main
 
 
+def test_explicit_goal_uses_selected_backend_and_does_not_rearm_it(tmp_path):
+    async def go():
+        core, fake, _, _, _ = await ready_core(tmp_path)
+        try:
+            cid, main = await conversation(core, fake, tmp_path)
+            assert (await select(core, cid, LUNA))["ok"]
+            fake.script(say("Summary for the next model."), say("Checked.\nGOAL: DONE"))
+            assert (await core.call("session.goal", {"id": cid, "text": "Check inventory"}))["ok"]
+            await finish_turn(main)
+            conv = core.sessions[cid]
+            await until(lambda: conv.goals.active is None)
+            assert [r["model"] for r in fake.requests] == [
+                "gpt-6.1-sol",
+                "gpt-6.1-sol",
+                "gpt-6-luna",
+            ]
+            assert conv.selection.target is None and not main.saved.goal
+        finally:
+            await core.shutdown()
+
+    asyncio.run(go())
+
+
 def test_fusion_selection_waits_for_send_and_does_not_create_a_compact_turn(tmp_path):
     async def go():
         core, fake, events, _, _ = await ready_core(tmp_path)

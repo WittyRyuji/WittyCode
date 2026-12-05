@@ -159,7 +159,7 @@ def test_mode_switch_is_blocked_until_idle_with_no_pending_work(tmp_path, active
             elif blocked == "pending-plan":
                 main.saved.plan = {"status": "pending", "id": "demo-plan", "text": "Inspect"}
             else:
-                conv.goal = SimpleNamespace(text="Demo goal")
+                conv.goals.active = SimpleNamespace(text="Demo goal")
             before = (main.session_id, main.model, len(fake.requests))
             with pytest.raises(AppError):
                 await choose(core, cid, LUNA if active else "fusion")
@@ -168,7 +168,7 @@ def test_mode_switch_is_blocked_until_idle_with_no_pending_work(tmp_path, active
         finally:
             if conv is not None:
                 conv.queue.clear()
-                conv.goal = None
+                conv.goals.active = None
                 conv.controller.saved.plan = {}
             fake.release("busy")
             await core.shutdown()
