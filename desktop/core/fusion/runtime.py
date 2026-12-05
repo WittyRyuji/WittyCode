@@ -65,6 +65,7 @@ from core.harness.command_call import Call, Outcome
 from desktop.core.plugin_http import PluginError
 from core.session.state import SessionState
 from core.session.turn import TextBlockView
+from desktop.core.fusion.main_orders import MainOrders
 from desktop.core.fusion.expert_view import ExpertView
 from core.session.tokens import Tokens
 
@@ -286,7 +287,7 @@ class FusionRuntime:
         ):
             raise FusionError("The retained Fusion owner or usage checkpoint is invalid.")
         self.agents = {key: ExpertView(expert) for key, expert in registry.agents.items()}
-        self._active: dict[str, tuple[HarnessSession, Tokens | None]] = {}
+        self.orders = MainOrders(self)
         self.decisions = RecoveryDecisions(
             current=self.recovery_plan,
             closing=lambda: self._closing or self.parent._close_requested,
@@ -302,7 +303,6 @@ class FusionRuntime:
         self.main_used: set[str] = set()
         """Drive records the main agent read in the current user turn; it must rate them before the turn ends."""
         self.main_rated: set[str] = set()
-        self._delegations: set[asyncio.Task[Any]] = set()
         self._closing = False
         self._drive_warned = False
         self._drive_check_lock = asyncio.Lock()
@@ -1271,18 +1271,16 @@ class FusionRuntime:
         )
 
     def known_tokens(self) -> int:
-        used = (
+        return (
             self.main_tokens
             + (self.parent.usage.total if self.parent.usage is not None else 0)
             + self.registry.tokens
         )
-        for child, before in self._active.values():
-            if child.usage is not None:
-                delta = child.usage if before is None else child.usage.since(before)
-                if delta is None:
-                    raise FusionError("The expert usage counter is no longer reliable.")
-                used += delta.total
-        return used
+
+    def record_expert_usage(self, tokens: Tokens) -> None:
+        """Count each provider usage event once, before another request or a handoff."""
+        self.registry.tokens += tokens.total
+        self._checkpoint()
 
     def check_budget(self, estimate: int = 0) -> None:
         limit = self.registry.policy.max_tokens
@@ -1474,7 +1472,7 @@ class FusionRuntime:
         return Policy.from_json({**current.to_json(), **delta}) if delta else None
 
     def prepare_settings(self, policy: Policy) -> FusionRegistry:
-        if self.parent.state is not SessionState.READY or self._active or self._delegations:
+        if self.parent.state is not SessionState.READY or self.orders.driver.busy or self._closing:
             raise FusionError(
                 "Wait for the current turn and experts before applying Fusion settings."
             )
@@ -1519,6 +1517,10 @@ class FusionRuntime:
 
     def apply_settings(self, prepared: FusionRegistry, reasoning: str | None) -> None:
         parent = self.parent
+        if parent.state is not SessionState.READY or self.orders.driver.busy or self._closing:
+            raise FusionError(
+                "Wait for the current turn and experts before applying Fusion settings."
+            )
         before = self.registry, self.agents
         # The source-model summary may report usage (or uncertainty) after preparation. Never roll that evidence back.
         prepared.calls, prepared.tokens = self.registry.calls, self.registry.tokens
@@ -1546,7 +1548,7 @@ class FusionRuntime:
 
     def change_main(self, model: str, reasoning: str | None = None) -> bool:
         parent = self.parent
-        if parent.state is not SessionState.READY or self._active or self._delegations:
+        if parent.state is not SessionState.READY or self.orders.driver.busy or self._closing:
             raise FusionError("The main agent must be idle before its model can be changed.")
         if (
             not isinstance(model, str)
@@ -1841,15 +1843,7 @@ class FusionRuntime:
     async def close(self) -> None:
         self._closing = True
         try:
-            tasks = [
-                task
-                for task in self._delegations
-                if task is not asyncio.current_task() and not task.done()
-            ]
-            for task in tasks:
-                task.cancel()
-            if tasks:
-                await asyncio.gather(*tasks, return_exceptions=True)
+            await self.orders.driver.close()
             await asyncio.gather(
                 *(
                     view.controller.close()
@@ -1859,6 +1853,7 @@ class FusionRuntime:
                 return_exceptions=True,
             )
         finally:
+            self.orders = MainOrders(self)
             self._closing = (
                 False  # Pausing Fusion releases processes but may resume this same runtime later.
             )

@@ -192,6 +192,10 @@ def test_main_runs_one_work_order_through_the_v12_operations(tmp_path: Path, aut
             assert expert._tools.frozen_paths == (("notes",) if autonomy == "code" else ())
             # The expert's tool checks defer to Main's live permissions, including approvals Main grants later.
             assert expert._tools.permission_parent is main._tools
+            assert expert.usage.total > 0 and main._fusion.registry.tokens == expert.usage.total
+            assert (
+                main.manager.sessions.load(main.session_id).fusion["tokens"] == expert.usage.total
+            )
         finally:
             await core.shutdown()
 
@@ -219,38 +223,39 @@ def test_plans_are_drafted_by_the_first_directly_callable_seat() -> None:
     assert refused.value.code == 409
 
 
-def test_main_does_not_wait_for_a_task_that_already_announced_its_end(monkeypatch) -> None:
-    """A settling task stays live while it retains its record; an announced or silently ended one is not awaited."""
-
-    from functools import partial
+def test_only_the_owning_turn_waits_for_an_unannounced_attempt(tmp_path: Path) -> None:
     from types import SimpleNamespace
 
-    from core.fusion.job_store import Ticket
-    from desktop.core.session import conversation
-    from desktop.core.session.conversation import HarnessSession
+    from core.fusion.job_store import JobStore
+    from desktop.core.fusion.main_orders import MainTurnProtocol
 
     async def scenario() -> None:
-        monkeypatch.setattr(conversation, "WORK_ORDER_POLL", 0.05)
-        driver = SimpleNamespace(_live={Ticket("A" * 16, 1): object()})
-        main = SimpleNamespace(_work_orders=(None, "t1", driver, None))
-        main._work_order_queue = partial(HarnessSession._work_order_queue, main)
-        main._work_order_ended = partial(HarnessSession._work_order_ended, main)
-        wait = partial(HarnessSession._await_work_orders, main)
-
-        waiting = asyncio.create_task(wait())
-        await asyncio.sleep(0.12)
-        assert not waiting.done()  # running and not announced: Main waits
-        notice = {"event": "turn_ended", "plan_id": "P" * 16, "task_id": "A" * 16, "run_turn": 0}
-        HarnessSession._work_order_notice(main, notice)
-        assert await asyncio.wait_for(waiting, 1) == notice
-        # Still live while it retains its record, but announced: the final answer must not hang.
-        assert await asyncio.wait_for(wait(), 1) is None
-
-        driver._live = {Ticket("B" * 16, 1): object()}
-        silent = asyncio.create_task(wait())
-        await asyncio.sleep(0.12)
-        driver._live = {}  # it ended without a notice (could not settle)
-        assert await asyncio.wait_for(silent, 1) is None
+        active = {}
+        driver = SimpleNamespace(
+            pending_results=lambda tasks: {
+                active[t] for t in tasks if t in active and not active[t].done()
+            }
+        )
+        store = JobStore(tmp_path / "orders.sqlite")
+        first, later = [
+            MainTurnProtocol(store, driver, "main", turn) for turn in ("first", "later")
+        ]
+        task = "A" * 16
+        for number in range(2):
+            result = active[task] = asyncio.get_running_loop().create_future()
+            first._notice("turn_started", "plan", task, number)
+            assert await later.next_notice() is None
+            waiting = asyncio.create_task(first.next_notice())
+            await asyncio.sleep(0)
+            assert not waiting.done()
+            first._notice("turn_ended", "plan", task, number)
+            result.set_result(None)
+            notice = await asyncio.wait_for(waiting, 1)
+            assert (notice["task_id"], notice["run_turn"]) == (task, number)
+            assert await first.next_notice() is None
+        # A lost settlement cannot manufacture a receipt or keep Main waiting indefinitely.
+        first._notice("turn_started", "plan", task, 2)
+        assert await first.next_notice() is None and await later.next_notice() is None
 
     asyncio.run(scenario())
 

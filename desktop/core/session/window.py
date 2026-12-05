@@ -243,6 +243,8 @@ class SessionWindow:
             }
         total = self._usage_total
         self.saved.usage = total.to_json()
+        if self.expert_usage is not None:
+            self.expert_usage(tokens)
         if (
             not measures_context
         ):  # Summary and title requests say nothing about the conversation's context size.

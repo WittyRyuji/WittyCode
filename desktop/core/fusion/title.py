@@ -105,7 +105,7 @@ async def generate(
         or not still_allowed()
         or fusion is not None
         and fusion.registry.policy.max_tokens
-        and (fusion._active or fusion._delegations)
+        and fusion.orders.driver.busy
     ):
         return None
     instructions = session_title.FIRST_SYSTEM if draft else session_title.SYSTEM

@@ -50,6 +50,8 @@ class FusionSessionState:
             self._fusion_parent is not None
             or self.state is not SessionState.READY
             or self._turn is not None
+            or self._fusion is not None
+            and self._fusion.orders.driver.busy
         ):
             raise FusionError("The conversation must be idle before switching Fusion mode.")
         if self.saved.plan.get("status") == "pending":

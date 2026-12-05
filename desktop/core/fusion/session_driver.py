@@ -71,6 +71,8 @@ def _main_for(delivery: Delivery, work: PreparedOrder) -> HarnessSession:
 class _LiveOrder:
     binding: Binding
     handle: RunHandle[None]
+    result_ready: asyncio.Future[None]
+    settlement: asyncio.Task[None]
 
 
 class SessionDriver:
@@ -87,8 +89,36 @@ class SessionDriver:
         self._policy = policy
         self._prepare = prepare
         self._live: dict[Ticket, _LiveOrder] = {}
+        self._starting: set[asyncio.Task[Binding]] = set()
+        self._retired = False
+
+    @property
+    def busy(self) -> bool:
+        return bool(self._starting or self._live)
+
+    def pending_results(self, tasks: set[str]) -> set[asyncio.Future[None]]:
+        return {
+            order.result_ready
+            for ticket, order in self._live.items()
+            if ticket.task in tasks and not order.result_ready.done()
+        }
+
+    async def close(self) -> None:
+        """Fence stale manifests, cancel only our attempts and drain their formal result writers."""
+        self._retired = True
+        starting = tuple(self._starting)
+        live = tuple(self._live.values())
+        for task in starting:
+            task.cancel()
+        for order in live:
+            order.handle.cancel()
+        await asyncio.gather(
+            *starting, *(order.settlement for order in live), return_exceptions=True
+        )
 
     async def draft(self, goal: str, constraints: Any) -> object:
+        if self._retired:
+            raise DomainError(409, "The work-order driver has been closed")
         return await self._policy.draft(goal, constraints)
 
     def estimate(
@@ -107,8 +137,17 @@ class SessionDriver:
         return self._policy.checkpoint_valid(result)
 
     async def start(self, delivery: Delivery, task: Mapping[str, Any]) -> Binding:
-        """Tie the native acknowledgement to this exact persistent enqueue generation."""
+        """Own setup before its first await, even if Main stops waiting for acknowledgement."""
+        if self._retired:
+            raise StartRefused(409, "The work-order driver has been closed")
+        setup = asyncio.create_task(self._start(delivery, task))
+        self._starting.add(setup)
+        try:
+            return await setup
+        finally:
+            self._starting.discard(setup)
 
+    async def _start(self, delivery: Delivery, task: Mapping[str, Any]) -> Binding:
         requested = tuple(task["paths"])
         work = await self._prepare(task, delivery.previous())
         child = work.session
@@ -127,7 +166,8 @@ class SessionDriver:
         task_id = delivery.ticket.task
         packet = await with_work_order_drive(runtime, child, task_id, paths, work.packet)
         if (
-            _main_for(delivery, work) is not parent
+            self._retired
+            or _main_for(delivery, work) is not parent
             or parent._fusion is not runtime
             or resolve_write_paths(project, requested) != proposed
             or resolve_write_paths(project, work.write_paths) != writes
@@ -151,8 +191,11 @@ class SessionDriver:
         if handle is None:
             raise DomainError(409, "The submitted expert did not expose its execution handle")
         deadline = asyncio.get_running_loop().time() + budget["seconds"]
-        self._live[delivery.ticket] = _LiveOrder(binding, handle)
-        child._spawn(self._settle(delivery, work, handle, deadline, runtime, paths))
+        result_ready = asyncio.get_running_loop().create_future()
+        settlement = child._spawn(
+            self._settle(delivery, work, handle, deadline, runtime, paths, result_ready)
+        )
+        self._live[delivery.ticket] = _LiveOrder(binding, handle, result_ready, settlement)
         if not await handle.wait_for_acceptance():
             raise DomainError(409, "The expert ended without an authoritative start receipt")
         return binding
@@ -178,6 +221,7 @@ class SessionDriver:
         deadline: float,
         runtime: FusionRuntime | None,
         paths: tuple[str, ...],
+        result_ready: asyncio.Future[None],
     ) -> None:
         """Observe the exact attempt after its Session has settled; do not retry failures."""
 
@@ -192,6 +236,7 @@ class SessionDriver:
                 facts = work.session.execution_facts(handle)
                 report = work.formal(facts, status)
                 run_turn = delivery.finish(report)
+                result_ready.set_result(None)
                 await retain_work_order_report(
                     runtime,
                     delivery.ticket.task,
@@ -203,4 +248,6 @@ class SessionDriver:
             delivery.hold_unsettled()
             raise
         finally:
+            if not result_ready.done():
+                result_ready.set_result(None)
             self._live.pop(delivery.ticket, None)

@@ -32,6 +32,48 @@ from tests.test_fusion_identity_runtime import _fusion
 from tests.test_fusion_v12_contract import _Driver, _error, _get_plan, _queue
 
 
+def test_runtime_fences_rebinding_and_drains_its_accepted_attempt(tmp_path: Path) -> None:
+    from core.fusion.policy import FusionError
+
+    async def scenario() -> None:
+        async with _fusion(tmp_path) as (main, fake):
+            runtime = main._fusion
+            prepared = runtime.prepare_settings(runtime.registry.policy)
+            api = (await main._ensure_tools()).work_orders
+            proposal = {
+                "tasks": [
+                    {"id": "a", "goal": "Count parts", "acceptance": "State the count", "paths": []}
+                ]
+            }
+            fake.script(say(json.dumps(proposal)))
+            code, plan = await api.plan_init("Count parts")
+            assert code == 0
+            task = plan["tasks"][0]["task_id"]
+            _queue(api, task)
+            first, *rest = say("Two parts")
+            fake.script([first, ("hold", "answer"), *rest])
+            try:
+                assert await api.task_push(task) == 0 and runtime.orders.driver.busy
+                with pytest.raises(FusionError, match="idle"):
+                    runtime.change_main(runtime.registry.policy.main)
+                with pytest.raises(FusionError, match="current turn"):
+                    runtime.apply_settings(prepared, None)
+                with pytest.raises(FusionError, match="idle"):
+                    main.disable_fusion(main.model, "")
+                await asyncio.wait_for(main.close(), 5)
+                assert not api.driver.busy
+                code, result = api.task_get_result(task, 0)
+                assert code == 0 and result["outcome"] == "cancelled"
+                assert (await api.next_notice())["run_turn"] == 0
+                assert await api.next_notice() is None
+                _error(await api.plan_init("Stale turn"), 409)
+                assert len(fake.requests) == 2
+            finally:
+                fake.release("answer")
+
+    asyncio.run(scenario())
+
+
 def test_work_order_accepts_and_commits_a_real_harness_attempt_through_the_ledger(
     tmp_path: Path,
 ) -> None:

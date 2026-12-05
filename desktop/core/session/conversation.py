@@ -72,10 +72,6 @@ DEFAULT_LEVEL = "code"
 MODES = ("auto", PLAN)
 
 
-WORK_ORDER_POLL = 1.0
-"""Seconds between re-reads of the running work orders while a Main turn waits for one to end."""
-
-
 @dataclass(eq=False)
 class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSessionState):
     """Owns one conversation: its transcript, the running turn and the pending approvals."""
@@ -104,6 +100,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
     mode: str = "auto"
     """``auto`` | ``spec`` (Plan: ``HarnessTools.plan``). A change reaches the next turn, not the one that runs."""
     saved_settings: LiveSettings | None = None
+    expert_usage: Callable[[Tokens], None] | None = None
     engine: ClassVar[str] = "chatgpt"
     run: str = field(default_factory=new_run)
     """Tells the shared memory which conversation a note comes from (it is in the command of the memory server)."""
@@ -448,71 +445,6 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
         self._changed()
         self._schedule_fusion_recovery()
 
-    def _work_order_api(self) -> Any:
-        """The V1.2 work-order protocol of a Fusion Main, bound to the current user turn.
-
-        One ledger per Main session lives beside its retained outputs; the driver, which holds live
-        expert handles, is kept for as long as the Fusion runtime is, so later turns can observe them."""
-        from core.fusion.job_store import JobStore
-        from core.fusion.protocol import FusionProtocol
-        from desktop.core.fusion.session_driver import SessionDriver
-        from desktop.core.fusion.work_policy import RuntimeWorkPolicy, prepare_order
-
-        runtime = self._fusion
-        turn = self._turn.id if getattr(self, "_turn", None) is not None else "idle"
-        cached = getattr(self, "_work_orders", None)
-        if cached is not None and cached[0] is runtime and cached[1] == turn:
-            return cached[3]
-        driver = (
-            cached[2]
-            if cached is not None and cached[0] is runtime
-            else SessionDriver(RuntimeWorkPolicy(runtime), prepare=partial(prepare_order, runtime))
-        )
-        root = self.manager.sessions.outputs(self.session_id).root.parent
-        root.mkdir(parents=True, exist_ok=True)
-        api = FusionProtocol(
-            JobStore(root / "work_orders.sqlite"),
-            driver,
-            owner=self.session_id,
-            user_turn=turn,
-            notify=self._work_order_notice,
-        )
-        self._work_orders = (runtime, turn, driver, api)
-        return api
-
-    def _work_order_notice(self, value: dict[str, Any]) -> None:
-        """Keep the end of a task turn for the Main turn that waits for it; other events are in the receipts."""
-        if value.get("event") == "turn_ended":
-            self._work_order_ended().add((value.get("task_id"), value.get("run_turn")))
-            self._work_order_queue().put_nowait(value)
-
-    def _work_order_ended(self) -> set[tuple[Any, Any]]:
-        ended = getattr(self, "_work_orders_ended", None)
-        if ended is None:
-            ended = self._work_orders_ended = set()
-        return ended
-
-    def _work_order_queue(self) -> asyncio.Queue[dict[str, Any]]:
-        queue = getattr(self, "_work_order_notices", None)
-        if queue is None:
-            queue = self._work_order_notices = asyncio.Queue()
-        return queue
-
-    async def _await_work_orders(self) -> dict[str, Any] | None:
-        """The next ended task turn; None once no pushed task is still running unannounced.
-
-        A settling task announces its end before it leaves the driver's live set, and one that fails
-        to settle may never announce it: so the live set is re-read while waiting, not only once."""
-        queue = self._work_order_queue()
-        while queue.empty():
-            cached = getattr(self, "_work_orders", None)
-            ended = {task for task, _ in self._work_order_ended()}
-            if cached is None or all(ticket.task in ended for ticket in cached[2]._live):
-                return None
-            with contextlib.suppress(TimeoutError):
-                return await asyncio.wait_for(queue.get(), WORK_ORDER_POLL)
-        return queue.get_nowait()
-
     async def _ensure_tools(self) -> HarnessTools:
         await self.servers.prepare()
         providers = getattr(getattr(self.manager, "api", None), "providers", None)
@@ -575,7 +507,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
         )
         self._tools.rating_submitter = rating.rate_records if rating is not None else None
         self._tools.work_orders = (
-            self._work_order_api()
+            self._fusion.orders.for_turn(self._turn.id if self._turn else "idle")
             if self._fusion is not None and self._fusion_parent is None
             else None
         )

@@ -176,7 +176,8 @@ def _formal(
         else (status, "")
     )
     done = code == 0 and facts.committed
-    expert.status, expert.finished_at = ("done" if done else "failed"), time.time()
+    expert.status = "done" if done else "interrupted" if code == 2 else "failed"
+    expert.finished_at = time.time()
     runtime._checkpoint()
     runtime.parent._changed()
     used = getattr(child, "usage", None)
@@ -186,7 +187,7 @@ def _formal(
     if not done:
         remaining.append("Inspect the attempt before retrying")
     return {
-        "outcome": "completed" if done else "failed",
+        "outcome": "completed" if done else "cancelled" if code == 2 else "failed",
         "reason": (
             answer[:1000]
             or str(reason)
@@ -246,6 +247,7 @@ async def prepare_order(
         speed=model if split_speed_model(model) else None,
         autonomy=parent.autonomy,
         _fusion_parent=parent,
+        expert_usage=runtime.record_expert_usage,
     )
     child.saved.origin = {"app": "fusion", "parent": parent.session_id, "expert": expert.id}
     parent.manager.controllers.append(child)

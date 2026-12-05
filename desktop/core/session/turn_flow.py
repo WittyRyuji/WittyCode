@@ -414,7 +414,7 @@ class SessionTurns:
             )
 
             pending_notice = (
-                partial(next_work_notice, self._await_work_orders)
+                partial(next_work_notice, tools.work_orders.next_notice)
                 if self._fusion is not None and getattr(tools, "work_orders", None) is not None
                 else None
             )
