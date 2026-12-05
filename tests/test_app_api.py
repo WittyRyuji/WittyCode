@@ -394,7 +394,7 @@ def test_the_conversation_is_in_the_sidebar_even_when_the_chatgpt_plan_is_switch
                 lambda: answer_of(events, cid) == "Hi." and meta(events, cid).get("mark") == "ready"
             )
             await core.call("session.close", {"id": cid})
-            await core._reload_project(str((tmp_path / "proj").resolve()))
+            await core.listings.reload(str((tmp_path / "proj").resolve()))
             rows = core.sidebar.saved_for(tmp_path / "proj")
             assert [row.engine for row in rows] == ["chatgpt"], (
                 "the saved conversation is listed: it belongs to the own loop, not to the plan"

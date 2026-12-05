@@ -148,7 +148,7 @@ def test_stopping_preset_cleanup_returns_the_prepared_message_and_settles_send(
             with pytest.raises(AppError, match="已停止"):
                 await task
             conv = core.sessions[cid]
-            assert conv.queue.preparing is None and conv.switch_task is None
+            assert conv.queue.preparing is None and conv.preparation.task is None
             assert events.last("restore")["text"] == text
             assert not main.transcript.turns and not fake.requests
             fake.script(say("A new explicit send succeeded."))
@@ -190,7 +190,7 @@ def test_refresh_failure_never_sends_message_or_changes_policy(tmp_path, monkeyp
                 await core.call("session.send", {"id": cid, "text": "Must not be sent"})
             assert main._fusion.registry.to_json() == previous and main.saved.items == history
             assert len(fake.requests) == count and main.model == "gpt-6.1-sol"
-            assert core.sessions[cid].switch_task is None and not core.sessions[cid].switching
+            assert core.sessions[cid].preparation.task is None and not core.sessions[cid].switching
         finally:
             await core.shutdown()
 

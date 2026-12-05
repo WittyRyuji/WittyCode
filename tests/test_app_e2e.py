@@ -471,12 +471,11 @@ def test_the_conversation_can_move_to_devin_and_back(tmp_path):
         model.next(say("first answer"), hold=False)
         await rig.send("first question")
         await rig.wait_text(".text-block", "first answer")
-        await wait_for(
-            lambda: rig.core.order[0].controller.state is SessionState.READY, message="ready again"
-        )
+        # The menu is built from the page projection, not from the controller's earlier READY event.
+        await rig.wait_text(".statusbar .st-left", "就绪")
         await rig.click(".controls .chip", 0)
         await rig.wait_text(".menu-head", "DEVIN")
-        await rig.click_text(".menu-item", "SWE-2")
+        await rig.click_text(".menu-item:not(:disabled)", "SWE-2")
         await rig.wait_text(".chip-model .chip-v", "SWE-2")
         assert await rig.count(".block.engine-switch") == 0 and len(model.requests) == 1
         await rig.send("Continue on Devin")

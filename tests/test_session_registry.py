@@ -124,6 +124,99 @@ def test_only_the_requested_live_binding_can_be_resumed(outcome):
     asyncio.run(scenario())
 
 
+def test_close_revokes_before_cancelling_preparation_and_survives_a_cancelled_client():
+    async def scenario():
+        registry = SessionRegistry()
+        started, cancelled, proceed, closed = (asyncio.Event() for _ in range(4))
+        target = Handle()
+        source = SimpleNamespace(close=AsyncMock(side_effect=closed.set))
+        session = Session("closing", source)
+        other = Session("other", Handle())
+        registry.register(session)
+        registry.register(other)
+
+        async def prepare():
+            started.set()
+            try:
+                await asyncio.Future()
+            finally:
+                cancelled.set()
+                await proceed.wait()
+                assert not registry.bind(session, source, target)
+
+        preparing = asyncio.create_task(prepare())
+        await started.wait()
+        detached = []
+        request = asyncio.create_task(
+            registry.close(
+                session, preparing=preparing, detached=lambda: detached.append(session.cid)
+            )
+        )
+        await asyncio.wait_for(cancelled.wait(), 2)
+        assert not registry.owns(session) and not registry.available(source)
+        with pytest.raises(ValueError):
+            registry.register(Session("recycled", source))
+        assert not registry.bind(other, other.controller, source)
+        assert not await registry.close(
+            session, preparing=None, detached=lambda: pytest.fail("double detach")
+        )
+        request.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await request
+        source.close.assert_not_awaited()
+        proceed.set()
+        await asyncio.wait_for(closed.wait(), 2)
+        source.close.assert_awaited_once_with()
+        assert registry.available(source) and detached == [session.cid] and registry.owns(other)
+
+    asyncio.run(scenario())
+
+
+def test_close_cannot_cancel_its_own_request_and_releases_even_if_the_view_fails():
+    async def scenario():
+        registry = SessionRegistry()
+        source = SimpleNamespace(close=AsyncMock())
+        session = Session("tab", source)
+        registry.register(session)
+
+        def broken_view():
+            raise ValueError("view detached")
+
+        with pytest.raises(ValueError, match="view detached"):
+            await registry.close(session, preparing=asyncio.current_task(), detached=broken_view)
+        source.close.assert_awaited_once_with()
+        assert registry.available(source) and not registry
+
+    asyncio.run(scenario())
+
+
+def test_preparation_cannot_be_stolen_and_cancel_before_start_releases_it():
+    from core.session.preparation import Preparation, PreparationBusy
+
+    async def scenario():
+        preparation = Preparation()
+        done = []
+        with preparation.current():
+            with preparation.current():
+                assert preparation.task is asyncio.current_task()
+
+            async def competing():
+                with preparation.current():
+                    pytest.fail("another command captured the active send")
+
+            with pytest.raises(PreparationBusy):
+                await asyncio.create_task(competing())
+            with pytest.raises(PreparationBusy):
+                preparation.start(lambda: pytest.fail("must not schedule a second task"))
+        pending = asyncio.get_running_loop().create_future()
+        preparation.start(lambda: pending, done.append)
+        assert preparation.cancel()
+        await asyncio.sleep(0)
+        assert done == [pending] and pending.cancelled() and preparation.task is None
+
+    asyncio.run(scenario())
+
+
 def test_opening_time_wait_does_not_follow_a_replacement_to_ready():
     async def go():
         registry = SessionRegistry()

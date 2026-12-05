@@ -28,7 +28,6 @@ def test_pin_uses_live_display_id_but_persists_only_the_saved_key(tmp_path):
         Workspace(settings),
         settings,
         open_rows=lambda _: [LiveRow("tab", "cg:a", "a", "cg:a", frozenset(), True, 4)],
-        head=lambda key: key,
         save=lambda: commits.append(True),
         emit=lambda event, payload: sent.append((event, payload)),
         reload=lambda _: pytest.fail("changing display order must not load native history"),
@@ -50,6 +49,87 @@ def test_pin_uses_live_display_id_but_persists_only_the_saved_key(tmp_path):
     assert settings.pinned_sessions == ["cg:a"] and commits == [True] and len(sent) == 2
 
 
+@pytest.mark.parametrize("invalidate", ["newer", "remove-and-add", "shutdown"])
+def test_late_native_summary_cannot_admit_a_draft_or_repopulate_the_index(tmp_path, invalidate):
+    from types import SimpleNamespace
+    from desktop.ui.sidebar_listings import SidebarListings
+
+    async def scenario():
+        root = str(tmp_path)
+        settings = AppSettings(projects=[root], devin_enabled=True)
+        workspace = Workspace(settings)
+        view = Sidebar(
+            workspace,
+            settings,
+            open_rows=lambda _: (),
+            save=lambda: None,
+            emit=lambda *_: None,
+            reload=lambda _: None,
+        )
+        started, unblock = asyncio.Event(), asyncio.Event()
+        replacing, complete = asyncio.Event(), asyncio.Event()
+        admitted, cached = [], []
+
+        def include(row, confirmed):
+            admitted.append(row)
+            return confirmed
+
+        async def list_native(project, limit):
+            assert project == root and limit is None
+            late = not started.is_set()
+            started.set()
+            if late:
+                await unblock.wait()
+            else:
+                replacing.set()
+                await complete.wait()
+            return [
+                SimpleNamespace(
+                    id="old" if late else "new",
+                    title="Summary",
+                    modified_at=None,
+                    message_count=1,
+                    created_at=None,
+                    has_user_messages=True,
+                )
+            ]
+
+        listings = SidebarListings(
+            view,
+            factory=None,
+            own=None,
+            devin=list_native,
+            has_api=lambda: False,
+            model=lambda *_: "",
+            include_devin=include,
+            cache=lambda _, rows: cached.extend(row.id for row in rows),
+        )
+        slow = asyncio.create_task(listings.refresh(root))
+        await asyncio.wait_for(started.wait(), 2)
+        if invalidate == "newer":
+            latest = asyncio.create_task(listings.reload(root))
+            await asyncio.wait_for(replacing.wait(), 2)
+            unblock.set()
+            await asyncio.sleep(0)
+            assert not slow.done() and cached == []
+            complete.set()
+            await latest
+        elif invalidate == "remove-and-add":
+            assert workspace.remove(root)
+            listings.forget(root)
+            workspace.register(root)
+        else:
+            listings.close()
+        unblock.set()
+        await asyncio.wait_for(slow, 2)
+        expected = ["dv:new"] if invalidate == "newer" else []
+        assert cached == admitted == expected
+        assert [row.id for row in view.saved_for(root)] == expected
+        view.close()
+
+    asyncio.run(scenario())
+
+
 def test_refresh_is_coalesced_and_cannot_outlive_the_sidebar(tmp_path, monkeypatch):
     a, b = str(tmp_path / "a"), str(tmp_path / "b")
     settings = AppSettings(projects=[a, b])
@@ -68,7 +148,6 @@ def test_refresh_is_coalesced_and_cannot_outlive_the_sidebar(tmp_path, monkeypat
             projects,
             settings,
             open_rows=lambda _: (),
-            head=lambda r: r,
             emit=emit,
             save=lambda: None,
             reload=reloads.append,

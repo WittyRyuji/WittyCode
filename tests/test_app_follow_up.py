@@ -187,7 +187,7 @@ def test_queue_rechecks_saved_speed_and_never_sends_after_refusal_or_withdrawal(
             elif action == "stop":
                 await core.call("session.stop", {"id": cid})
             resume.set()
-            await until(lambda: not conv.queue and conv.switch_task is None)
+            await until(lambda: not conv.queue and conv.preparation.task is None)
             assert turns.prompts == ["first"]
             assert [e["text"] for e in events.of("restore")] == ["queued"]
             if action == "deny":

@@ -191,7 +191,7 @@ def test_stopping_first_title_does_not_start_the_turn(tmp_path):
             assert (
                 not plan.requests and not conv.in_history and not conv.controller.transcript.turns
             )
-            assert conv.queue.preparing is None and conv.switch_task is None
+            assert conv.queue.preparing is None and conv.preparation.task is None
         finally:
             plan.release("title")
             await core.shutdown()

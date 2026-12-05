@@ -158,13 +158,12 @@ class Sidebar:
         settings: AppSettings,
         *,
         open_rows: Callable[[str], Sequence[LiveRow]],
-        head: Callable[[str], str],
         emit: Callable[[str, dict[str, Any]], None],
         save: Callable[[], None],
         reload: Callable[[str], object],
     ) -> None:
         self.workspace, self.settings = workspace, settings
-        self._open_rows, self._head = open_rows, head
+        self._open_rows = open_rows
         self.emit, self._save, self._reload = emit, save, reload
         self._saved: dict[str, tuple[SavedRow, ...]] = {}
         self._pending_reload: set[str] = set()
@@ -184,8 +183,15 @@ class Sidebar:
     def has_saved(self, ident: str) -> bool:
         return any(item.id == ident for rows in self._saved.values() for item in rows)
 
+    def resolve(self, row: str) -> str:
+        seen = set()
+        while row in self.settings.session_links and row not in seen:
+            seen.add(row)
+            row = self.settings.session_links[row]
+        return row
+
     def _visible_saved(self, folder: str) -> list[SavedRow]:
-        return [row for row in self.saved_for(folder) if self._head(row.id) == row.id]
+        return [row for row in self.saved_for(folder) if self.resolve(row.id) == row.id]
 
     def _mirror_pins(self, folder: str, *, add: str = "", drop: str = "") -> None:
         """Keep this project's legacy ``session_pins`` a mirror of the global pin list, in its order."""

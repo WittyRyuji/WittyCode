@@ -203,7 +203,7 @@ def test_factory_disconnect_is_not_a_local_refusal_or_replay(tmp_path, monkeypat
             core.catalog = Catalog.from_items(
                 [r for r in core.catalog.models if r["source"] == "factory"]
             )
-            await core._reload_project(folder)
+            await core.listings.reload(folder)
             assert any(r.id == row and r.fusion for r in core.sidebar.saved_for(folder))
             cid = (await core.call("session.openSaved", {"projectId": folder, "id": row}))["id"]
             assert not core.chatgpt.controllers

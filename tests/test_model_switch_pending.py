@@ -119,7 +119,7 @@ def test_failed_send_keeps_pending_target_draft_attachments_and_history_without_
             assert [t.user_block.text for t in main.transcript.turns if t.user_block] == [
                 "Inspect inventory constraints"
             ]
-            assert len(fake.requests) == 2 and not conv.switching and conv.switch_task is None
+            assert len(fake.requests) == 2 and not conv.switching and conv.preparation.task is None
             # No background continuation is allowed after the failure/stop.
             await asyncio.sleep(0.05)
             assert len(fake.requests) == 2
@@ -128,6 +128,33 @@ def test_failed_send_keeps_pending_target_draft_attachments_and_history_without_
             await core.shutdown()
 
     asyncio.run(go())
+
+
+def test_closing_during_handoff_retires_the_binding_without_restoring_to_a_dead_tab(tmp_path):
+    async def scenario():
+        core, fake, events, _, _ = await ready_core(tmp_path)
+        try:
+            cid, main = await conversation(core, fake, tmp_path)
+            await select(core, cid, LUNA)
+            fake.script([("hold", "summary"), *say("Summary")])
+            send = asyncio.create_task(
+                core.call("session.send", {"id": cid, "text": "Unsent during handoff"})
+            )
+            await until(lambda: len(fake.requests) == 2)
+            events.clear()
+            await core.call("session.close", {"id": cid})
+            with pytest.raises(AppError):
+                await send
+            assert cid not in core.sessions and not events.of("restore")
+            assert main.state.value == "closed" and len(fake.requests) == 2
+            assert main.model == "gpt-6.1-sol" and "Unsent during handoff" not in str(
+                main.saved.items
+            )
+        finally:
+            fake.release("summary")
+            await core.shutdown()
+
+    asyncio.run(scenario())
 
 
 def test_reselection_replaces_or_cancels_pending_target_without_requests(tmp_path):

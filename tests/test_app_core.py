@@ -411,7 +411,7 @@ def test_a_session_is_archived_listed_apart_and_brought_back(tmp_path, monkeypat
         assert [row["id"] for row in events.last("sidebar")["archived"]] == ["cg:old", "cg:mid"], (
             "the one archived last first"
         )
-        await core._reload_project(str(proj.resolve()))
+        await core.listings.reload(str(proj.resolve()))
         core.sidebar.publish()
         assert listed(events) == ["cg:new"], (
             "a fresh listing from the engine does not bring archived ones back"

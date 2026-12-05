@@ -39,6 +39,7 @@ class SessionRegistry(Mapping[str, S]):
         self._sequence = itertools.count(1)
         self._live: dict[str, S] = {}
         self._handles: dict[int, S] = {}
+        self._closing: dict[int, asyncio.Task] = {}
         self._restores: set[tuple[str, str]] = set()
         self._admission = asyncio.Lock()
         self._opening: dict[Transcript, dict[str, str] | None] = {}
@@ -60,6 +61,9 @@ class SessionRegistry(Mapping[str, S]):
 
     def for_handle(self, handle: object) -> S | None:
         return self._handles.get(id(handle))
+
+    def available(self, handle: object) -> bool:
+        return self.for_handle(handle) is None and id(handle) not in self._closing
 
     @asynccontextmanager
     async def opening(
@@ -96,7 +100,7 @@ class SessionRegistry(Mapping[str, S]):
             self._opening.pop(transcript, None)
 
     def register(self, session: S) -> dict[str, str] | None:
-        if session.cid in self._live or self.for_handle(session.controller) is not None:
+        if session.cid in self._live or not self.available(session.controller):
             raise ValueError("Session or execution handle already registered")
         transcript = getattr(session.controller, "transcript", None)
         if transcript in self._opening and self._opening[transcript] is None:
@@ -120,7 +124,7 @@ class SessionRegistry(Mapping[str, S]):
             return False
         if target is source:
             return True
-        if self.for_handle(target) is not None:
+        if not self.available(target):
             return False
         if prepare is not None:
             prepare()
@@ -133,6 +137,39 @@ class SessionRegistry(Mapping[str, S]):
         if not self.owns(session):
             return False
         del self._live[session.cid], self._handles[id(session.controller)]
+        return True
+
+    async def close(
+        self,
+        session: S,
+        *,
+        preparing: asyncio.Future | None,
+        detached: Callable[[], None],
+    ) -> bool:
+        """Revoke the binding before yielding. A cancelled page request cannot abandon cleanup."""
+        if not self.release(session):
+            return False
+        handle = session.controller
+        if preparing is asyncio.current_task():
+            preparing = None  # An eviction can be requested by the command doing the opening.
+        if preparing is not None:
+            preparing.cancel()
+
+        async def finish() -> None:
+            try:
+                if preparing is not None:
+                    await asyncio.gather(preparing, return_exceptions=True)
+            finally:
+                try:
+                    await handle.close()
+                finally:
+                    del self._closing[id(handle)]
+
+        cleanup = self._closing[id(handle)] = asyncio.create_task(finish())
+        try:
+            detached()
+        finally:
+            await asyncio.shield(cleanup)
         return True
 
     async def wait_connected(self, session: S, handle: Any, timeout: float) -> bool:
@@ -174,7 +211,7 @@ class SessionRegistry(Mapping[str, S]):
                 and self.bind(session, source, target)
             ):
                 return target
-            if self.for_handle(target) is None:
+            if self.available(target):
                 retire(target)
                 await target.close()
             raise ResumeError(getattr(target, "last_error", None) or "会话未恢复，消息没有发出。")

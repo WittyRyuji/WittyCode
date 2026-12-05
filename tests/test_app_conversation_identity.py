@@ -243,7 +243,7 @@ def test_pending_migration_write_failure_releases_switch_and_does_not_send(
             monkeypatch.setattr(core.history, "save", denied)
             with pytest.raises(AppError, match="消息没有发出"):
                 await core.call("session.send", {"id": cid, "text": "Continue exactly once"})
-            assert conv.switch_task is None and conv.pending_model is not None
+            assert conv.preparation.task is None and conv.pending_model is not None
             assert not harness.requests("session/prompt")
             monkeypatch.setattr(core.history, "save", save)
             await core.call("session.send", {"id": cid, "text": "Continue exactly once"})
