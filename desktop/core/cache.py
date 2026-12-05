@@ -59,6 +59,10 @@ def _write_atomic(path: Path, text: str | bytes) -> None:
         raise
 
 
+class CacheProjectMismatch(RuntimeError):
+    """An explicit import cannot replace an existing snapshot belonging to another project."""
+
+
 class Cache:
     """``Cache(None)`` caches nothing (tests, the offline replay)."""
 
@@ -184,8 +188,10 @@ class Cache:
         page = self.read_page(key, TurnCursor(key, stamp, end))
         return page.turns if page else None
 
-    def prepare_session(self, key: str) -> bool:
+    def prepare_session(self, key: str, *, project: str | None = None) -> bool:
         """Explicit migration only. A browse miss must never invoke this full read."""
+        from workspace.project import same_folder
+
         path = self.session_path(key)
         if path is None:
             return False
@@ -202,6 +208,12 @@ class Cache:
                     or not isinstance(snapshot.get("turns"), list)
                 ):
                     return False
+                if project is not None and (
+                    not isinstance(owner := snapshot.get("project"), str)
+                    or not owner
+                    or not same_folder(owner, project)
+                ):
+                    raise CacheProjectMismatch("历史快照不属于当前项目，未改动记录。")
                 snapshot.pop("stamp", None)
                 return self.save_session(key, snapshot)
             except (OSError, ValueError, AttributeError):

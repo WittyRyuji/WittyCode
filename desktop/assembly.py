@@ -59,6 +59,7 @@ from desktop.setting.profile import (
     load_settings,
     migrate_legacy_settings,
 )
+from desktop.ui.history_pages import HistoryPages
 from workspace.project import Workspace
 
 
@@ -234,6 +235,15 @@ def assemble_desktop(
         catalog=menu.schedule,
         reload_projects=lambda: core.reload_projects(),
     )
+
+    def linked(row: str) -> bool:
+        return row in settings.session_links.values()
+
+    history = ConversationHistory(history_dir)
+    display = DisplayCache(
+        cache, cache if cache.enabled else Cache(history_dir / "pages"), linked=linked
+    )
+    history_store = getattr(chatgpt, "sessions", None)
     core = AppCore(
         preferences,
         platform,
@@ -256,11 +266,15 @@ def assemble_desktop(
             SkillMarketplace(connections),
             hooks,
         ),
-        history=ConversationHistory(history_dir),
-        display=DisplayCache(
-            cache,
-            cache if cache.enabled else Cache(history_dir / "pages"),
-            linked=lambda row: row in settings.session_links.values(),
+        history=history,
+        display=display,
+        pages=HistoryPages(
+            display,
+            history,
+            history_store,
+            registry=getattr(chatgpt, "registry", None),
+            thumbnail=platform.thumbnail,
+            linked=linked,
         ),
         memory=bridge,
         offline=offline,
@@ -285,7 +299,6 @@ def assemble_desktop(
             and extraction.supports(engine),
             changed=core.memory_panel.changed,
         )
-        history_store = getattr(chatgpt, "sessions", None)
         core.import_panel.workflow = ImportWorkflow(
             ImportedNotes(bridge.store, rejection_text=explain),
             ImportedHistory(history_store, lambda: import_defaults(menu.catalog, settings))

@@ -45,6 +45,7 @@ from core.prompt.attachment import (
 )
 from desktop.setting.extension_panel import ExtensionPanel
 from desktop.ui.display_cache import DisplayCache
+from desktop.ui.history_pages import HistoryPages
 from desktop.setting.preferences import Preferences
 from desktop.setting.model_menu import ModelMenu
 from desktop.setting.fusion_preferences import session_policy
@@ -215,6 +216,7 @@ class AppCore:
         grok: GrokSubscription | None,
         experts: CatalogSource,
         display: DisplayCache,
+        pages: HistoryPages,
         history: ConversationHistory,
         extensions: ExtensionPanel,
         memory: MemoryBridge | None,
@@ -236,7 +238,7 @@ class AppCore:
         self.curator: Curator | None = None
         self.providers = providers
         self.offline = offline
-        self.display = display
+        self.display, self.pages = display, pages
         self.expert_panel = ExpertPanel(experts)
         page = emit or (lambda event, payload: None)
 
@@ -409,7 +411,7 @@ class AppCore:
                 if not self._shutting_down
                 else "应用正在退出，未打开会话。"
             ) from error
-        except (ProjectError, SelectionError, DeliveryUncertain) as error:
+        except (ProjectError, SelectionError, DeliveryUncertain, ResumeError) as error:
             raise AppError(str(error)) from error
 
     # ------------------------------------------------------------------ settings and payloads
@@ -1046,21 +1048,6 @@ class AppCore:
         async with self._browse_open:
             return await self._open_browse(row_id, folder, params.get("title"))
 
-    def _browse_reader(self, project, *, binding=None):
-        store = getattr(self.chatgpt, "sessions", None)
-        if not hasattr(store, "read_page"):
-            return None
-        return partial(
-            store.read_page,
-            project=project,
-            registry=self.chatgpt.registry,
-            binding=binding,
-            thumbnail=self.platform.thumbnail,
-        )
-
-    async def _browse_disk(self, row, folder):
-        return await self.display.read(row, folder, partial(self._browse_reader, folder))
-
     async def _open_browse(self, row, folder, title):
         for conv in self.order:
             if same_folder(conv.project, folder) and row in (
@@ -1083,7 +1070,7 @@ class AppCore:
 
         require_published()
         saved = next((r for r in self.sidebar.saved_for(folder) if r.id == row), None)
-        disk = await self._browse_disk(row, folder)
+        disk = await self.pages.read(row, folder)
         require_published()
         if disk is None and saved is None:
             raise AppError("当前项目中没有可读取的会话。")
@@ -1165,101 +1152,31 @@ class AppCore:
             if conv.controller is not view or view.disk is not None:
                 return {"ok": False}
             row = self._row_of(conv)
-            store = getattr(self.chatgpt, "sessions", None)
-            native = (
-                view.engine == OWN_ENGINE
-                and row not in self.settings.session_links.values()
-                and hasattr(store, "prepare_pages")
+
+            def current() -> bool:
+                return self.sessions.for_handle(view) is conv and self.sidebar.resolve(row) == row
+
+            disk = await self.pages.prepare(
+                row,
+                view,
+                meta=conv.frame.cached,
+                current=current,
+                encode=self.views.encode,
+                inspect=None
+                if self.offline
+                else partial(
+                    self.sessions.inspect_saved,
+                    conv,
+                    view,
+                    partial(self.engines.open_for_import, view.engine),
+                    self.switcher.forget,
+                ),
             )
-            if not native or not await asyncio.to_thread(
-                store.prepare_pages, view.session_id, conv.project
-            ):
-                await asyncio.to_thread(self.display.store(row).prepare_session, row)
-            disk = await self._browse_disk(row, conv.project)
-            if not self.sessions.owns(conv):
-                return {"ok": False}
-            if not disk and not native:
-                await self._import_browse_snapshot(conv, row)
-                if not self.sessions.owns(conv):
-                    return {"ok": False}
-                disk = await self._browse_disk(row, conv.project)
-            if not disk:
-                raise AppError("无法建立分页索引。未改动原存档，也没有发送消息。")
-            if not self.sessions.owns(conv):
+            if disk is None or not current():
                 return {"ok": False}
             conv.frame.cached, conv.ledger = view.attach(disk, self.catalog, self.display.index)
             self._flush(conv)
             return {"ok": True}
-
-    async def _import_browse_snapshot(self, conv, row):
-        """Explicit import only. Never leave a live execution controller behind the inspector."""
-        view = conv.controller
-        prefix = None
-        if row in self.settings.session_links.values():
-            prefix = await asyncio.to_thread(self.history.load, row)
-            if not prefix or not same_folder(prefix["project"], conv.project):
-                raise AppError("无法读取跨引擎历史；没有更改记录。")
-        engine = self.engines.get(view.engine)
-        if engine is None:
-            raise AppError("原引擎不可用，无法导入历史记录。")
-        if view.engine == OWN_ENGINE:
-            # A linked own-loop segment can be combined locally; never run recovery just to index it.
-            reader = self._browse_reader(conv.project)
-            if reader is None or not await asyncio.to_thread(
-                engine.sessions.prepare_pages, view.session_id, conv.project
-            ):
-                return
-            pages = []
-            page = await asyncio.to_thread(reader, view.session_id)
-            while page is not None:
-                pages.append(page.turns)
-                if not page.cursor.end:
-                    break
-                page = await asyncio.to_thread(reader, view.session_id, page.cursor)
-            if page is None:
-                return
-            turns = [turn_json(t, self.views.thumbnail) for t in prefix["turns"]] if prefix else []
-            turns.extend(t for chunk in reversed(pages) for t in chunk)
-        else:
-            if self.offline or any(c.session_id == view.session_id for c in engine.controllers):
-                raise AppError("原会话离线或正在使用，未导入记录。")
-            key = view.engine, view.session_id
-            with self.sessions.restore(*key) as reserved:
-                if not reserved:
-                    raise AppError("会话正在恢复，请稍后再试。")
-                controller = None
-                try:
-                    controller = await self.engines.open_saved(
-                        view.engine,
-                        view.project,
-                        view.session_id,
-                        title=view.title,
-                        modified=view.active_at,
-                    )
-                    if self.sessions.for_handle(controller) is not None:
-                        raise AppError("原会话正在使用，未导入记录。")
-                    if controller.state is not SessionState.READY:
-                        raise AppError(controller.last_error or "原引擎未能提供会话记录。")
-                    if prefix:
-                        prepend_history(controller.transcript, prefix["turns"], row)
-                    turns = [
-                        turn_json(t, self.views.thumbnail) for t in controller.transcript.turns
-                    ]
-                finally:
-                    if controller is not None and self.sessions.for_handle(controller) is None:
-                        self.switcher.forget(controller)
-                        await controller.close()
-        if self.sessions.owns(conv):
-            data = {
-                "project": conv.project,
-                "title": view.title,
-                "activeAt": view.active_at,
-                "turns": turns,
-                "engine": conv.engine,
-                "meta": conv.frame.cached,
-                "ledger": prefix["ledger"] if prefix else {},
-            }
-            await self.display.put(row, data)
 
     def _conversation(self, cid: str) -> Conversation:
         conv = self.sessions.get(cid)
@@ -1359,12 +1276,7 @@ class AppCore:
             if conv.inspector.agent == agent_id and (
                 bound := self.views.roster(conv).binding(agent_id)
             ):
-                if not await asyncio.to_thread(
-                    self.chatgpt.sessions.prepare_pages,
-                    bound.session_id,
-                    conv.project,
-                    binding=bound,
-                ):
+                if not await self.pages.prepare_own(bound.session_id, conv.project, binding=bound):
                     raise AppError("无法建立专家记录的本地索引，原记录未改动。")
                 if (
                     self.sessions.owns(conv)
@@ -1962,7 +1874,7 @@ class AppCore:
         if bound := self.views.roster(conv).binding(agent_id):
             result = await inspector.read(
                 bound,
-                self._browse_reader(conv.project, binding=bound),
+                self.pages.reader(conv.project, binding=bound),
                 lambda: self.sessions.owns(conv)
                 and self.views.roster(conv).binding(agent_id) == bound,
             )

@@ -24,6 +24,17 @@ class ResumeError(RuntimeError):
     """The read-only binding was not promoted to an execution handle."""
 
 
+def _same_saved_handle(source: Any, target: Any) -> bool:
+    return (
+        target is not source
+        and target.state is SessionState.READY
+        and target.session_id == source.session_id
+        and getattr(target, "engine", None) == source.engine
+        and bool(getattr(target, "project", None))
+        and same_folder(target.project, source.project)
+    )
+
+
 class BoundSession(Protocol):
     cid: str
     controller: Any
@@ -232,20 +243,42 @@ class SessionRegistry(Mapping[str, S]):
             target = await open_saved(
                 source.project, source.session_id, title=source.title, modified=source.active_at
             )
-            if (
-                target is not source
-                and target.state is SessionState.READY
-                and target.session_id == source.session_id
-                and getattr(target, "engine", None) == source.engine
-                and getattr(target, "project", None)
-                and same_folder(target.project, source.project)
-                and self.bind(session, source, target)
-            ):
+            if _same_saved_handle(source, target) and self.bind(session, source, target):
                 return target
             if self.available(target):
                 retire(target)
                 await target.close()
             raise ResumeError(getattr(target, "last_error", None) or "会话未恢复，消息没有发出。")
+
+    @asynccontextmanager
+    async def inspect_saved(
+        self,
+        session: S,
+        source: Any,
+        open_saved: Callable[..., Awaitable[Any]],
+        retire: Callable[[Any], None],
+    ) -> AsyncIterator[Transcript]:
+        """Explicit native import borrows a transcript; it never promotes the browsing session."""
+        if self.for_handle(source) is not session:
+            raise ResumeError("这个会话已经关闭或更换。")
+        with self.restore(source.engine, source.session_id) as reserved:
+            if not reserved:
+                raise ResumeError("会话正在恢复，请稍后再试。")
+            target = await open_saved(
+                source.project, source.session_id, title=source.title, modified=source.active_at
+            )
+            if not self.available(target):
+                raise ResumeError("原会话正在使用，未导入记录。")
+            try:
+                if self.for_handle(source) is not session or not _same_saved_handle(source, target):
+                    raise ResumeError(
+                        getattr(target, "last_error", None) or "原引擎未能提供此会话的记录。"
+                    )
+                yield target.transcript
+            finally:
+                if self.available(target):
+                    retire(target)
+                    await target.close()
 
     def restoring(self, engine: str, native_id: str | None) -> bool:
         return (engine, native_id) in self._restores

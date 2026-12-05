@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from core.session.engines import EngineUnavailable, SessionEngines, SessionLaunch
+from core.session.registry import ResumeError
 from core.session.state import SessionState
 
 
@@ -41,6 +42,16 @@ def test_launch_uses_only_the_selected_engine_and_its_options():
         native.open_saved.assert_not_called()
 
     asyncio.run(scenario())
+
+
+def test_explicit_import_will_not_take_an_existing_native_handle():
+    handle = SimpleNamespace(session_id="saved", close=AsyncMock())
+    engine = SimpleNamespace(controllers=[handle], open_saved=AsyncMock())
+    engines = SessionEngines({"native": engine})
+    with pytest.raises(ResumeError, match="正在使用"):
+        asyncio.run(engines.open_for_import("native", "project", "saved", title="one", modified=1))
+    engine.open_saved.assert_not_called()
+    handle.close.assert_not_called()
 
 
 @pytest.mark.parametrize("resume", [True, False])

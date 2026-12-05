@@ -67,7 +67,8 @@ def test_replacement_is_conditional_and_preserves_other_sessions_and_ids():
         "dead",
     ],
 )
-def test_only_the_requested_live_binding_can_be_resumed(outcome):
+@pytest.mark.parametrize("browse", [False, True])
+def test_only_the_requested_live_binding_can_be_resumed_or_inspected(outcome, browse):
     async def scenario():
         registry = SessionRegistry()
         source = SimpleNamespace(
@@ -77,6 +78,7 @@ def test_only_the_requested_live_binding_can_be_resumed(outcome):
             engine=source.engine,
             session_id=source.session_id,
             project=source.project,
+            transcript=object(),
             state=SessionState.READY,
             close=AsyncMock(),
         )
@@ -103,14 +105,26 @@ def test_only_the_requested_live_binding_can_be_resumed(outcome):
             return target
 
         open_peer, retired = AsyncMock(side_effect=open_saved), []
+
+        async def request():
+            if browse:
+                async with registry.inspect_saved(
+                    session, source, open_peer, retired.append
+                ) as transcript:
+                    assert outcome == "ready" and transcript is target.transcript
+                    assert registry.restoring("native", "saved")
+                    assert registry.for_handle(target) is None and session.controller is source
+            else:
+                assert await registry.resume(session, source, open_peer, retired.append) is target
+                assert registry.for_handle(target) is session
+
         if outcome == "ready":
-            assert await registry.resume(session, source, open_peer, retired.append) is target
-            assert registry.for_handle(target) is session
+            await request()
         else:
             with pytest.raises(ResumeError):
-                await registry.resume(session, source, open_peer, retired.append)
+                await request()
             assert session.controller is source
-        discard = outcome in {
+        discard = (browse and outcome == "ready") or outcome in {
             "closed-during-open",
             "wrong-id",
             "wrong-engine",

@@ -14,6 +14,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from core.session.registry import ResumeError
 from core.session.state import SessionState
 
 log = logging.getLogger(__name__)
@@ -96,6 +97,13 @@ class SessionEngines:
     async def open_saved(self, name: str, project, native, *, title, modified) -> Any:
         opening = self.require(name).open_saved(project, native, title=title, modified=modified)
         return await self._admit(name, opening)
+
+    async def open_for_import(self, name: str, project, native, *, title, modified) -> Any:
+        """A temporary reader must not borrow a controller already in use by the native engine."""
+        engine = self.require(name)
+        if any(controller.session_id == native for controller in engine.controllers):
+            raise ResumeError("原会话正在使用，未导入记录。")
+        return await self.open_saved(name, project, native, title=title, modified=modified)
 
     def stop(self) -> None:
         if self._stopped:
