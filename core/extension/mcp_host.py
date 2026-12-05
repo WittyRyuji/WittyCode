@@ -16,9 +16,9 @@ from pathlib import Path
 from typing import Protocol
 
 from core.extension.local_sources import ConnectionError
-from core.extension.mcp import McpClient, McpError, McpTool, parse_tools
+from core.extension.mcp import McpClient, McpError, parse_tools
 from core.fingerprint import fingerprint
-from core.memory.launch import MemoryLaunch, McpCommand
+from core.extension.stdio import HostedServer, McpCommand
 
 log = logging.getLogger(__name__)
 MCP_WAIT_SECONDS = 20.0
@@ -34,29 +34,23 @@ class McpHost:
     ) -> None:
         self.project, self.notice, self.changed = project, notice, changed
         self.clients: list[McpClient] = []
-        self._restarted: set[str] = set()
+        self._retry: tuple[McpClient, str] | None = None
         self.startup: asyncio.Task | None = None
         self._closing = False
 
     def begin(
         self,
-        memory: MemoryLaunch | None,
+        builtin: Callable[[Path, str], HostedServer | None] | None,
         connections: CommandSource | None,
         run: str,
         contracts: dict,
     ) -> None:
         if not self._closing and self.startup is None:
-            self.startup = asyncio.create_task(self._start(memory, connections, run, contracts))
+            self.startup = asyncio.create_task(self._start(builtin, connections, run, contracts))
 
-    async def _start(self, memory, connections, run, contracts) -> None:
-        from core.memory.server import INSTRUCTIONS, SERVER_NAME, TOOLS
-
-        builtin = (
-            await asyncio.to_thread(memory.server_for, "chatgpt", self.project, run)
-            if memory is not None
-            else None
-        )
-        commands = [builtin] if builtin is not None else []
+    async def _start(self, builtin, connections, run, contracts) -> None:
+        known = await asyncio.to_thread(builtin, self.project, run) if builtin is not None else None
+        commands = [known.command] if known is not None else []
         if connections is not None:
             try:
                 commands += await asyncio.to_thread(connections.mcp_commands, self.project)
@@ -74,18 +68,9 @@ class McpHost:
             client.trusted_annotations = getattr(command, "trusted_annotations", False)
             key = fingerprint([command.name, command.command, command.args, command.env])
             cached = contracts.get(key, {})
-            if client.trusted_annotations and command.name == SERVER_NAME:
-                client.instructions = INSTRUCTIONS
-                client.tools = [
-                    McpTool(
-                        SERVER_NAME,
-                        tool["name"],
-                        tool["description"],
-                        tool["inputSchema"],
-                        tool["annotations"],
-                    )
-                    for tool in TOOLS
-                ]
+            if known is not None and command is known.command:
+                client.instructions, client.tools = known.instructions, list(known.tools)
+                self._retry = client, known.retry_label
             elif cached:
                 try:
                     if not isinstance(cached, dict) or not isinstance(
@@ -139,23 +124,24 @@ class McpHost:
         if self.startup is not None and not self.startup.done():
             with contextlib.suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(asyncio.shield(self.startup), MCP_WAIT_SECONDS)
-        if not self._closing and (self.startup is None or self.startup.done()):
-            for client in self.clients:
-                if (
-                    client.name == "wittycode-memory"
-                    and not client.running
-                    and client.name not in self._restarted
-                ):
-                    self._restarted.add(client.name)
-                    self.notice("共享记忆连接已断开，正在尝试重启一次；工具声明保持不变。")
-                    try:
-                        await client.start()
-                    except McpError:
-                        self.notice("共享记忆重启失败，本会话的记忆工具暂不可用。")
-                    self.changed()
+        if (
+            not self._closing
+            and self._retry is not None
+            and (self.startup is None or self.startup.done())
+        ):
+            client, label = self._retry
+            if not client.running:
+                self._retry = None
+                self.notice(f"{label}连接已断开，正在尝试重启一次；工具声明保持不变。")
+                try:
+                    await client.start()
+                except McpError:
+                    self.notice(f"{label}重启失败，本会话的工具暂不可用。")
+                self.changed()
 
     def retire(self) -> None:
         self._closing = True
+        self._retry = None
 
     async def close(self) -> None:
         self.retire()

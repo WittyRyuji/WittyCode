@@ -27,7 +27,6 @@ import time
 from collections.abc import Awaitable, Callable, Mapping
 from operator import attrgetter
 from functools import cached_property, partial
-from pathlib import Path
 from typing import Any
 
 from desktop.setting.extension_panel import ExtensionPanel
@@ -56,9 +55,8 @@ from core.provider.grok import GrokSubscription
 from desktop.ui.file_panel import FilePanel, PreviewScope
 from desktop.ui.platform import AppError, Platform
 from core.session import goal as goals
-from desktop.core import customization
+from core.extension import customization
 from core.session import title as session_title
-from core.extension import skills
 from desktop.errors import error_text
 from desktop.setting.provider_panel import ProviderPanel
 from desktop.setting.devin_panel import DevinPanel
@@ -419,7 +417,8 @@ class AppCore:
             "experts": self.expert_panel,
             "fusion": self.fusion_panel,
             **dict.fromkeys(
-                ("connections", "connectors", "marketplace", "customization"), self.extensions
+                ("connections", "connectors", "marketplace", "customization", "skills"),
+                self.extensions,
             ),
         }
         panel = panels.get(method.partition(".")[0])
@@ -780,21 +779,6 @@ class AppCore:
                 raise
             return {"ok": False, "text": "准备已停止，目标没有启动。"}
         return {"ok": True, "text": ""}
-
-    async def _m_skills_list(self, params: dict[str, Any]) -> dict[str, Any]:
-        """The skills and custom commands the message box offers after a slash, for the project of a conversation (``id``) or a
-        project (``projectId``); read from the files every time, so a skill made a moment ago is there."""
-        project = ""
-        if params.get("id"):
-            project = self._conversation(params["id"]).project
-        elif params.get("projectId"):
-            project = str(params["projectId"])
-        if not project:
-            project = self.workspace.recent or str(Path.home())
-        items = await asyncio.to_thread(
-            skills.listing, project, connections=self.extensions.connections
-        )
-        return {"items": items}
 
     # ------------------------------------------------------------------ messages
 

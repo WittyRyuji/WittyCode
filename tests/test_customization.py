@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core import customization
+from core.extension import customization
 from core.prompt import language
 from desktop.app_core import AppError
 from core.prompt.instructions import build_instructions, changed_context

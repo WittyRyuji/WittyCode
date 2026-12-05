@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING
 from core.extension.hooks import PromptContext, PromptEvent, PromptHook
 
 if TYPE_CHECKING:
-    from desktop.core.connections import ConnectionStore
+    from core.extension.connections import ConnectionStore
 
 NAME = "numbered-reply"
 DIR = Path(__file__).resolve().parents[2] / "assets" / "skills"

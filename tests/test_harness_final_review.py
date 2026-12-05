@@ -25,7 +25,7 @@ from core.provider.openai.errors import ChatGPTError
 from core.provider.openai.http import HttpClient, _StreamHTTPSHandler
 from core.prompt.items import user_message
 from desktop.core.harness.diagnostics import fingerprint
-from desktop.core.connections import ConnectionStore
+from core.extension.connections import ConnectionStore
 from core.extension.mcp import McpClient, McpError
 from desktop.core.harness.toolset import mcp_name
 from desktop.core.llm.chat import chat_messages
@@ -147,7 +147,7 @@ def test_corrupt_cached_mcp_contract_does_not_poison_the_conversation(
     tmp_path, monkeypatch, cached
 ):
     async def go():
-        from core.memory.launch import McpCommand
+        from core.extension.stdio import McpCommand
 
         async def start(client, *args, **kwargs):
             pass

@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from core.importer import zstd
-from core.memory.safety import find_secret
+from core.sensitive_text import find_secret
 from core.memory.note_policy import MAX_TITLE
 
 APPS = ("claude", "codex", "devin", "factory")

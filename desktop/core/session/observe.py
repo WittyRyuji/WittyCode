@@ -16,7 +16,7 @@ from collections.abc import Sequence
 from typing import Any
 from core.provider.openai.errors import ChatGPTError
 from core.provider.inference import Finished, Usage
-from desktop.core.customization import global_instructions
+from core.extension.customization import global_instructions
 from desktop.core.fusion.candidate import Staging, mark_candidates, unflag
 from core.extension import skills
 from core.harness import compact

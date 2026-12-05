@@ -18,9 +18,10 @@ from __future__ import annotations
 import logging
 import os
 import secrets
-import sys
 from collections.abc import Callable
-from dataclasses import dataclass
+from core.extension.mcp import parse_tools
+from core.extension.stdio import HostedServer, McpCommand
+from core.python_process import console_python
 from pathlib import Path
 
 from core.extension.hooks import PromptContext, PromptEvent
@@ -38,30 +39,6 @@ BRIEF_GLOBAL = 8
 BRIEF_PROJECT = 12
 BRIEF_CHARS = 4000
 """About 1200 tokens: the note before a new conversation never grows beyond this."""
-PACKAGE_ROOT = Path(__file__).resolve().parents[2]
-"""The folder that holds the ``core`` package: the server must be able to import it from any working folder."""
-
-
-@dataclass(frozen=True, slots=True)
-class McpCommand:
-    """A stdio MCP server as an engine is told to start it."""
-
-    name: str
-    command: str
-    args: tuple[str, ...]
-    env: dict[str, str]
-    trusted_annotations: bool = False
-    """Only the bundled server has a locally known permission contract; a name is not proof of trust."""
-
-
-def console_python() -> str:
-    """This program's Python with a console (the server talks over stdin / stdout, which ``pythonw`` does not have)."""
-    executable = Path(sys.executable)
-    if executable.name.lower() == "pythonw.exe":
-        sibling = executable.with_name("python.exe")
-        if sibling.is_file():
-            return str(sibling)
-    return str(executable)
 
 
 def new_run() -> str:
@@ -110,28 +87,35 @@ class MemoryLaunch:
         """The server to start for a conversation of ``engine`` (``None``: the memory is off for that engine)."""
         if not self.enabled(engine):
             return None
-        env = {"PYTHONPATH": str(PACKAGE_ROOT), "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
+        env = {}
         if os.environ.get(
             "WITTYCODE_MEMORY_LOG"
         ):  # (for looking at what an engine says to the server)
             env["WITTYCODE_MEMORY_LOG"] = os.environ["WITTYCODE_MEMORY_LOG"]
-        return McpCommand(
+        return McpCommand.bundled(
             SERVER_NAME,
-            self.python,
-            (
-                "-m",
-                "core.memory",
-                "--store",
-                str(self.root),
-                "--engine",
-                engine,
-                "--project",
-                project_path(project),
-                "--run",
-                run,
-            ),
-            env,
+            "core.memory",
+            "--store",
+            str(self.root),
+            "--engine",
+            engine,
+            "--project",
+            project_path(project),
+            "--run",
+            run,
+            executable=self.python,
+            env=env,
             trusted_annotations=True,
+        )
+
+    def hosted_server(self, engine: str, project: Path, run: str) -> HostedServer | None:
+        from core.memory.server import INSTRUCTIONS, TOOLS
+
+        command = self.server_for(engine, project, run)
+        if command is None:
+            return None
+        return HostedServer(
+            command, INSTRUCTIONS, tuple(parse_tools(command.name, list(TOOLS))), "共享记忆"
         )
 
     def brief_for(self, engine: str, project: str | os.PathLike[str]) -> str:

@@ -18,10 +18,10 @@ import urllib.parse
 
 import pytest
 
-from core.provider.openai.http import HttpResponse
-from desktop.core import connector_auth, connector_clients
-from desktop.core.connector_auth import ConnectorStore
-from desktop.core.plugin_http import PluginError
+from core.http_response import HttpResponse
+from core.extension import connector_auth, connector_clients
+from core.extension.connector_auth import ConnectorStore
+from core.extension.plugin_http import PluginError
 from tests.test_connector_auth import FakeHttp, callback
 
 
@@ -381,12 +381,12 @@ def test_public_clients_are_injected_into_the_release_copy_only(tmp_path, monkey
     assert (target / "core/config.toml").read_bytes() == (root / "core/config.toml").read_bytes()
     assert (target / "config/agents/professors/coder.md").is_file()
     assert {p.name for p in (target / "desktop/ui").iterdir()} == {f"{m}.py" for m in host_modules}
-    bundled = target / "desktop/core/connector-clients.json"
+    bundled = target / "core/extension/connector-clients.json"
     assert json.loads(bundled.read_text(encoding="utf-8")) == {
         "github": "demo-client",
         "google-workspace": "demo.apps.googleusercontent.com",
     }
-    assert not (root / "desktop/core/connector-clients.json").exists()
+    assert not (root / "core/extension/connector-clients.json").exists()
     monkeypatch.setattr(connector_clients, "BUNDLED", bundled)
     for variable in connector_clients.CLIENT_ENV.values():
         monkeypatch.delenv(variable)

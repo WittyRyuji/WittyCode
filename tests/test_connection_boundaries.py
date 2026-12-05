@@ -12,12 +12,47 @@ import asyncio
 import json
 from pathlib import Path
 import sys
+import subprocess
+import textwrap
 
 import pytest
 
 from core.extension import local_sources
 from core.extension.local_sources import ConnectionError
 from tests.test_connections import rig, mcp_script, trust, write_json
+
+
+def test_extension_entry_points_run_without_a_desktop_memory_or_model_adapter(tmp_path):
+    code = textwrap.dedent("""
+        import sys
+        from pathlib import Path
+        sys.path.insert(0, sys.argv[1])
+        from core.extension.connections import ConnectionStore
+        from core.extension.connector_auth import ConnectorStore
+        from core.extension.local_sources import ConnectionError
+        from core.extension.mcp_host import McpHost
+        from core.extension.skill_marketplace import SkillMarketplace
+        from core.extension import plugin_server
+        root = Path.cwd()
+        store = ConnectionStore(root / 'profile' / 'connections.json', home=root / 'home')
+        config = {'url': 'https://tools.example.invalid/mcp'}
+        try:
+            store.create_mcp('local', config, confirmed=False)
+        except ConnectionError:
+            assert not store.file.exists()
+        else:
+            raise AssertionError('unconfirmed registration was accepted')
+        store.create_mcp('local', config, confirmed=True)
+        command, = store.mcp_commands(root)
+        assert command.args[:2] == ('-m', plugin_server.__name__)
+        assert not command.trusted_annotations
+        forbidden = ('desktop', 'core.memory', 'core.provider.openai', 'core.provider.acp')
+        assert not any(name == p or name.startswith(p + '.') for name in sys.modules for p in forbidden)
+    """)
+    root = Path(__file__).resolve().parents[1]
+    subprocess.run(
+        [sys.executable, "-I", "-c", code, str(root)], cwd=tmp_path, check=True, timeout=20
+    )
 
 
 def test_a_relative_stdio_command_runs_in_the_selected_project(rig):

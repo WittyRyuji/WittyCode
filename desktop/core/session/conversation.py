@@ -423,8 +423,9 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
         self._ready()
 
     def _ready(self) -> None:
+        memory = self.manager.memory
         self.servers.begin(
-            self.manager.memory,
+            partial(memory.hosted_server, "chatgpt") if memory is not None else None,
             getattr(self.manager, "connections", None),
             self.run,
             self.saved.prompt.setdefault("mcp", {}),

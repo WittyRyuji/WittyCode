@@ -22,10 +22,10 @@ from core.provider.openai.errors import ChatGPTError
 from desktop.core.provider.openai.responses import ItemDone, Started
 from core.prompt.items import user_message
 from core.harness.command_call import Call
-from desktop.core.connections import ConnectionStore
+from core.extension.connections import ConnectionStore
 from core.extension.mcp import McpClient, McpTool
 from desktop.core.harness.toolset import mcp_name
-from core.memory.launch import McpCommand
+from core.extension.stdio import McpCommand
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import FakeResponses, say
 

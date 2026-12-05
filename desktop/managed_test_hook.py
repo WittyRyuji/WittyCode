@@ -14,7 +14,7 @@ from core.extension.hooks import BuiltinPromptHook, PromptContext, PromptEvent
 
 
 def managed_test_prompt(_event: PromptEvent) -> PromptContext:
-    from core.memory.launch import console_python
+    from core.python_process import console_python
     from desktop.core import test_runs
 
     def quote(value: str) -> str:

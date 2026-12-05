@@ -15,11 +15,11 @@ from collections.abc import Callable
 
 from core.extension.hooks import Hooks
 from core.extension.local_sources import ConnectionError
-from desktop.core import customization
-from desktop.core.connections import ConnectionStore
-from desktop.core.connector_auth import ConnectorStore
-from desktop.core.plugin_http import PluginError
-from desktop.core.skill_marketplace import SkillMarketplace
+from core.extension import customization, skills
+from core.extension.connections import ConnectionStore
+from core.extension.connector_auth import ConnectorStore
+from core.extension.plugin_http import PluginError
+from core.extension.skill_marketplace import SkillMarketplace
 from desktop.ui.platform import AppError
 from workspace.project import Workspace, normalize_folder
 
@@ -34,7 +34,10 @@ class ExtensionPanel:
         connectors: ConnectorStore,
         marketplace: SkillMarketplace,
         hooks: Hooks,
+        *,
+        session_project: Callable[[str], str],
     ):
+        self._session_project = session_project
         self.workspace = workspace
         self.profile_root = profile_root
         self.open_url = open_url
@@ -60,6 +63,16 @@ class ExtensionPanel:
             "connections.import": self.connections_import,
             "connections.update": self.connections_update,
             "connections.test": self.connections_test,
+            "skills.list": self.list_skills,
+        }
+
+    async def list_skills(self, params: dict[str, Any]) -> dict:
+        project = (
+            self._session_project(params["id"]) if params.get("id") else params.get("projectId")
+        )
+        root = str(project or self.workspace.recent or Path.home())
+        return {
+            "items": await asyncio.to_thread(skills.listing, root, connections=self.connections)
         }
 
     async def close(self) -> None:

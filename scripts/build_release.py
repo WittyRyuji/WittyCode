@@ -133,7 +133,7 @@ def copy_app(target: Path) -> None:
         raise SystemExit("the page is not built: cd frontend; npm run build:app")
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
-    from desktop.core.connector_clients import from_environment
+    from core.extension.connector_clients import from_environment
 
     try:
         clients = from_environment()
@@ -151,7 +151,7 @@ def copy_app(target: Path) -> None:
     for name in ("desktop", "workspace", "core", "config"):
         shutil.copytree(ROOT / name, target / name, ignore=exclude)
     if clients:
-        file = target / "desktop" / "core" / "connector-clients.json"
+        file = target / "core" / "extension" / "connector-clients.json"
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(json.dumps(clients), encoding="utf-8")
 

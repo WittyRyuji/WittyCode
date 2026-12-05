@@ -16,11 +16,11 @@ import zipfile
 
 import pytest
 
-from core.provider.openai.http import HttpResponse
-from desktop.core.connections import ConnectionStore
+from core.http_response import HttpResponse
+from core.extension.connections import ConnectionStore
 from core.extension import skills
-from desktop.core.plugin_http import PluginError
-from desktop.core.skill_marketplace import SkillMarketplace, SOURCES
+from core.extension.plugin_http import PluginError
+from core.extension.skill_marketplace import SkillMarketplace, SOURCES
 
 COMMIT = "a" * 40
 TREE = "b" * 40
@@ -339,7 +339,7 @@ def test_abandoned_previews_are_bounded_and_shutdown_reclaims_only_downloads(tmp
 
 def test_shutdown_while_unpacking_cannot_register_a_late_preview(tmp_path, monkeypatch):
     import threading
-    from desktop.core import skill_marketplace
+    from core.extension import skill_marketplace
 
     async def scenario():
         market, store, _, _ = setup_market(tmp_path)

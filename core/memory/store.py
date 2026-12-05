@@ -52,7 +52,7 @@ from core.memory.note_policy import (
     normalize_title,
     same_subject,
 )
-from core.memory.safety import find_secret
+from core.sensitive_text import find_secret
 
 try:  # Windows; the other branch is for running the tests elsewhere
     import msvcrt

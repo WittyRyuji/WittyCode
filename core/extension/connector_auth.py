@@ -24,10 +24,10 @@ import tempfile
 import time
 import urllib.parse
 
-from desktop.core import connector_clients
+from core.extension import connector_clients
 from core.provider import protection as secret_protection
-from desktop.core.plugin_http import PluginError, PluginHttp, checked_json
-from desktop.core.plugin_lock import lock_file as _credential_lock
+from core.extension.plugin_http import PluginError, PluginHttp, checked_json
+from core.extension.plugin_lock import lock_file as _credential_lock
 
 PROVIDERS = {
     "github": {
@@ -601,7 +601,7 @@ class ConnectorStore:
         return self.views()
 
     def commands(self):
-        from core.memory.launch import McpCommand, PACKAGE_ROOT, console_python
+        from core.extension.stdio import McpCommand
 
         commands = []
         for provider in PROVIDERS:
@@ -611,23 +611,19 @@ class ConnectorStore:
                     continue
             except PluginError:
                 continue  # an optional account must not suppress existing local MCP servers
-            env = {"PYTHONPATH": str(PACKAGE_ROOT), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+            env = {}
             variable = config["clientSecretEnv"]
             if variable and variable in os.environ:
                 env[variable] = os.environ[variable]
             commands.append(
-                McpCommand(
+                McpCommand.bundled(
                     "wittycode-" + provider,
-                    console_python(),
-                    (
-                        "-m",
-                        "desktop.core.plugin_server",
-                        "--provider",
-                        provider,
-                        "--settings",
-                        str(self.root / "settings.json"),
-                    ),
-                    env,
+                    "core.extension.plugin_server",
+                    "--provider",
+                    provider,
+                    "--settings",
+                    str(self.root / "settings.json"),
+                    env=env,
                     trusted_annotations=True,
                 )
             )

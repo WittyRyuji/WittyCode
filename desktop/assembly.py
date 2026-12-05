@@ -21,11 +21,11 @@ from desktop.setting.factory_panel import FactoryPanel
 from desktop.app_core import AppCore
 from desktop.ui.platform import Platform
 from desktop.core.cache import Cache
-from desktop.core import customization
+from core.extension import customization
 from core.prompt import language
 from desktop.setting.extension_panel import ExtensionPanel
-from desktop.core.connections import ConnectionStore
-from desktop.core.connector_auth import ConnectorStore
+from core.extension.connections import ConnectionStore
+from core.extension.connector_auth import ConnectorStore
 from core.session.conversation_history import ConversationHistory
 from core.extension import skills
 from desktop.core.harness import official_skill
@@ -42,7 +42,7 @@ from desktop.core.devin import side as devin_side
 from desktop.core.fusion.title import draft_request as harness_title_request
 from desktop.core.provider.openai import side as chatgpt_side
 from desktop.core.session.page_store import DesktopSessionStore
-from desktop.core.skill_marketplace import SkillMarketplace
+from core.extension.skill_marketplace import SkillMarketplace
 from core.provider.model_discovery import ModelSources
 from desktop.setting.devin_panel import DevinPanel
 from desktop.setting.model_menu import ModelMenu
@@ -275,6 +275,7 @@ def assemble_desktop(
             ConnectorStore(root),
             SkillMarketplace(connections),
             hooks,
+            session_project=lambda cid: core._conversation(cid).project,
         ),
         history=history,
         display=display,

@@ -22,7 +22,7 @@ from core.prompt.attachment import Attachment
 from core.provider.factory import EXEC_ARGS, FactoryClient
 from desktop.core.factory import FactoryEngine
 from core.prompt.handoff import Handoff
-from core.memory.launch import McpCommand
+from core.extension.stdio import McpCommand
 from core.session.state import SessionState
 from core.session.turn import TurnStatus
 from tests.fakes import until

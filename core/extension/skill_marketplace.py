@@ -25,10 +25,10 @@ from contextlib import suppress
 import zipfile
 
 from core.extension.local_sources import ConnectionError, local_path, source_hash
-from desktop.core.connections import ConnectionStore
+from core.extension.connections import ConnectionStore
 from core.extension.skill_sources import Source
 from core.extension.skills import _skill_of, split_front_matter
-from desktop.core.plugin_http import PluginError, PluginHttp, checked_json
+from core.extension.plugin_http import PluginError, PluginHttp, checked_json
 
 SOURCES = {
     "openai": ("openai/skills", "skills/.curated"),

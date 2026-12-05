@@ -34,7 +34,7 @@ from core.provider.inference import Event, Started, Usage
 from core.provider.process_errors import EngineRpcError
 from core.extension.local_sources import ConnectionError as ExtensionError
 from core.prompt.context_envelope import wrap as wrap_context
-from desktop.core.customization import global_instructions
+from core.extension.customization import global_instructions
 from desktop.core.fusion.turn_finish import finish_binding, next_work_notice
 from desktop.core.fusion.turn_start import declaration
 from desktop.core.fusion import recovery as fusion_recovery

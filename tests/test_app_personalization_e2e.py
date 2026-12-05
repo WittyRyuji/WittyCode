@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core import customization
+from core.extension import customization
 from core.extension import skills
 from tests.app_support import MODEL, OTHER_MODEL
 from tests.electron_support import open_rig, run
@@ -218,7 +218,7 @@ def test_landing_and_live_choices_never_overwrite_persistent_defaults_even_after
 
 
 def test_native_connector_oauth_and_custom_mcp_work_in_the_real_window(tmp_path, monkeypatch):
-    from desktop.core import connector_auth, connector_clients
+    from core.extension import connector_auth, connector_clients
 
     monkeypatch.setattr(connector_clients, "BUNDLED", tmp_path / "no-clients.json")
     monkeypatch.setenv(connector_clients.CLIENT_ENV["github"], "demo-client")

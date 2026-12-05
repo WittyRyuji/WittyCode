@@ -33,7 +33,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import AsyncIterator, Mapping
-from dataclasses import dataclass
+from core.http_response import HttpResponse
 from functools import partial
 from typing import Any
 
@@ -49,19 +49,6 @@ STREAM_QUEUE_LINES = 256
 reading (and so the server stops being drained) instead of buffering the rest of the answer."""
 CANCEL_POLL_SECONDS = 0.05
 """How long a worker that is waiting for room in the queue waits before it looks again at the cancelled flag and the loop."""
-
-
-@dataclass(slots=True)
-class HttpResponse:
-    status: int
-    headers: dict[str, str]
-    body: bytes
-
-    def text(self) -> str:
-        return self.body.decode("utf-8", "replace")
-
-    def json(self) -> Any:
-        return json.loads(self.body.decode("utf-8")) if self.body.strip() else None
 
 
 def _headers_of(message: Any) -> dict[str, str]:

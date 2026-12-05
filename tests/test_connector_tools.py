@@ -15,11 +15,11 @@ import sys
 
 import pytest
 
-from core.provider.openai.http import HttpResponse
-from desktop.core.connector_auth import ConnectorStore
-from desktop.core.connector_tools import ConnectorTools, TOOLS
-from desktop.core.plugin_http import PluginError
-from desktop.core.plugin_server import handle
+from core.http_response import HttpResponse
+from core.extension.connector_auth import ConnectorStore
+from core.extension.connector_tools import ConnectorTools, TOOLS
+from core.extension.plugin_http import PluginError
+from core.extension.plugin_server import handle
 
 
 class ApiFake:

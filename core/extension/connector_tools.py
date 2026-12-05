@@ -15,8 +15,8 @@ import json
 import urllib.parse
 from html.parser import HTMLParser
 
-from desktop.core.connector_auth import ConnectorStore
-from desktop.core.plugin_http import PluginError, checked_json
+from core.extension.connector_auth import ConnectorStore
+from core.extension.plugin_http import PluginError, checked_json
 
 
 def _tool(name, description, properties, required=()):

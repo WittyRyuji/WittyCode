@@ -15,7 +15,7 @@ import os
 import re
 import urllib.parse
 
-from desktop.core.plugin_http import PluginError, PluginHttp, validate_url
+from core.extension.plugin_http import PluginError, PluginHttp, validate_url
 
 VARIABLE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 HEADER = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")

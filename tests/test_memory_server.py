@@ -18,11 +18,11 @@ import subprocess
 import pytest
 
 from core.memory import server as server_module
+from core.python_process import console_python
 from core.memory.launch import (
     BRIEF_CHARS,
     MemoryLaunch,
     build_brief,
-    console_python,
     new_run,
 )
 from core.memory.server import TOOLS, MemoryServer, serve

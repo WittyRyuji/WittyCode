@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from core.memory.safety import _PATTERNS
+from core.sensitive_text import secret_spans
 
 _ROLE = re.compile(
     r"</?(?:system|user|assistant|developer)>|\[/?(?:system|user|assistant|developer|inst)\]"
@@ -50,11 +50,9 @@ def scrub(text: str) -> Scrubbed:
     """Mask all matches and flag suspect patterns without rewriting instructions."""
     spans: list[tuple[int, int]] = []
     kinds = []
-    for kind, pattern in _PATTERNS:
-        matches = [match.span() for match in pattern.finditer(text)]
-        if matches:
-            kinds.append(kind)
-            spans.extend(matches)
+    for kind, matches in secret_spans(text):
+        kinds.append(kind)
+        spans.extend(matches)
     suspect = tuple(reason for reason, pattern in _SUSPECT if pattern.search(text))
     if not spans:
         return Scrubbed(text, (), suspect)

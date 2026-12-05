@@ -42,7 +42,7 @@ from typing import Any
 from core.memory.learn import Learner, Sample, terms
 from core.memory.proposals import Proposal, ProposalStore, digest_of, make
 from core.memory.review import DAY, MAX_PENDING, ReviewStore, combined
-from core.memory.safety import find_secret
+from core.sensitive_text import find_secret
 from core.memory.note_policy import normalize_title, same_subject
 from core.memory.store import (
     APP,

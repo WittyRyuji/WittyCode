@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from core.memory import store as store_module
-from core.memory.launch import PACKAGE_ROOT
+from core.python_process import PACKAGE_ROOT
 from core.memory.store import (
     Entry,
     MemoryRejected,

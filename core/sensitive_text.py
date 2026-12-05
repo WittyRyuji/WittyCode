@@ -6,12 +6,7 @@
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""What must never be written into the shared memory: secrets.
-
-The memory is read back into the context of other conversations (other engines, other projects for the global part), so
-a key that got into it once would be handed to every model afterwards. The check is a net with wide meshes: it looks
-for the shapes keys, tokens and passwords usually have. A hit is refused with a sentence the model can pass on.
-"""
+"""Recognize credential shapes before text is persisted or shared. Each caller decides whether to reject or redact."""
 
 from __future__ import annotations
 
@@ -50,6 +45,14 @@ _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
 )
+
+
+def secret_spans(text: str):
+    """Report matches on the original text so overlapping kinds can be redacted together."""
+    for kind, pattern in _PATTERNS:
+        spans = [match.span() for match in pattern.finditer(text)]
+        if spans:
+            yield kind, spans
 
 
 def find_secret(*texts: str) -> str | None:

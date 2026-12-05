@@ -207,7 +207,7 @@ def test_mcp_tool_names_cannot_collide(left, right):
 def test_stop_hook_failure_does_not_fail_completed_turn(tmp_path):
     async def go():
         from core.extension.local_sources import ConnectionError
-        from desktop.core.connections import ConnectionStore
+        from core.extension.connections import ConnectionStore
 
         class Hooks(ConnectionStore):
             async def hooks(self, event, *args):

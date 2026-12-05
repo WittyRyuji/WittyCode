@@ -23,7 +23,7 @@ from core.importer.split import (
     split_markdown,
     tidy,
 )
-from core.memory.safety import find_secret
+from core.sensitive_text import find_secret
 from core.memory.store import MAX_TAG, MAX_TAGS, MAX_TEXT, MAX_TITLE, MemoryStore, agent
 from tests.importer_support import BEARER, FAKE_KEY
 

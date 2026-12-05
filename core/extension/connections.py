@@ -27,10 +27,10 @@ import tomllib
 from core.extension import local_sources as sources, manifest
 from core.extension.local_sources import ConnectionError
 from core.extension.mcp import McpClient
-from core.memory.launch import McpCommand
-from core.memory.safety import find_secret
-from desktop.core.plugin_lock import lock_file
-from desktop.core.plugin_http import PluginError
+from core.extension.stdio import McpCommand
+from core.sensitive_text import find_secret
+from core.extension.plugin_lock import lock_file
+from core.extension.plugin_http import PluginError
 from core.winproc import CREATE_NO_WINDOW
 
 KINDS = ("skill", "plugin", "hook", "mcp")
@@ -161,7 +161,7 @@ class ConnectionStore:
                     + "。未忽略它们或启用服务器。"
                 )
             if config.get("url"):
-                from desktop.core.http_mcp import validate_http_config
+                from core.extension.http_mcp import validate_http_config
 
                 try:
                     validate_http_config(config)
@@ -632,7 +632,7 @@ class ConnectionStore:
                 or not selected[entry["name"]].get("project")
             ):
                 selected[entry["name"]] = entry
-        from desktop.core.connector_auth import ConnectorStore
+        from core.extension.connector_auth import ConnectorStore
 
         return [self._mcp_command(entry) for entry in selected.values()] + ConnectorStore(
             self.file.parent
@@ -650,8 +650,6 @@ class ConnectionStore:
             if name in os.environ:
                 env[name] = os.environ[name]
         if config.get("url"):
-            from core.memory.launch import PACKAGE_ROOT, console_python
-
             for variable in [
                 config.get("bearer_token_env_var"),
                 *config.get("env_http_headers", {}).values(),
@@ -660,21 +658,16 @@ class ConnectionStore:
                     if variable not in os.environ:
                         raise ConnectionError(f"MCP 环境变量 {variable} 尚未设置。")
                     env[variable] = os.environ[variable]
-            env.update(PYTHONPATH=str(PACKAGE_ROOT), PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
-            return McpCommand(
+            return McpCommand.bundled(
                 entry["name"],
-                console_python(),
-                (
-                    "-m",
-                    "desktop.core.plugin_server",
-                    "--registry",
-                    str(self.file),
-                    "--mcp",
-                    entry["id"],
-                    "--project",
-                    entry["project"],
-                ),
-                env,
+                "core.extension.plugin_server",
+                "--registry",
+                str(self.file),
+                "--mcp",
+                entry["id"],
+                "--project",
+                entry["project"],
+                env=env,
             )
         return McpCommand(entry["name"], config["command"], tuple(config.get("args", [])), env)
 

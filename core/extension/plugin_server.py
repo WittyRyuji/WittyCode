@@ -16,9 +16,9 @@ import json
 from pathlib import Path
 import sys
 
-from desktop.core.connector_auth import ConnectorStore, PROVIDERS
-from desktop.core.connector_tools import ConnectorTools, TOOLS
-from desktop.core.plugin_http import PluginError
+from core.extension.connector_auth import ConnectorStore, PROVIDERS
+from core.extension.connector_tools import ConnectorTools, TOOLS
+from core.extension.plugin_http import PluginError
 
 
 async def handle(message, tools=None, remote=None):
@@ -99,8 +99,8 @@ def main():
     if args.provider and args.settings:
         tools = ConnectorTools(args.provider, ConnectorStore(Path(args.settings).parent))
     elif args.registry and args.mcp:
-        from desktop.core.connections import ConnectionStore
-        from desktop.core.http_mcp import HttpMcp
+        from core.extension.connections import ConnectionStore
+        from core.extension.http_mcp import HttpMcp
 
         entry = next(
             (

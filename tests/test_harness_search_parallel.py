@@ -98,7 +98,7 @@ def test_allowed_file_reads_start_together_but_results_stay_ordered_and_stops_ar
         )
         registry.register(spec, read, ui_input=dict, is_async=True)
         tools = HarnessTools(registry, ToolContext(tmp_path), "code")
-        from desktop.core.connections import ConnectionStore
+        from core.extension.connections import ConnectionStore
 
         tools.connections = ConnectionStore(tmp_path / "connections.json", home=tmp_path / "home")
         script = Script(

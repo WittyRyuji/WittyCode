@@ -20,7 +20,8 @@ import pytest
 
 from core.extension.mcp import McpClient, McpError
 from core.extension.mcp_host import McpHost
-from core.memory.launch import McpCommand, MemoryLaunch
+from core.memory.launch import MemoryLaunch
+from core.extension.stdio import McpCommand
 
 
 def test_retired_host_never_launches_a_late_discovery(tmp_path, monkeypatch):
@@ -50,6 +51,37 @@ def test_retired_host_never_launches_a_late_discovery(tmp_path, monkeypatch):
 
     monkeypatch.setattr(McpClient, "start", start)
     asyncio.run(run())
+
+
+def test_only_the_bundled_client_has_a_preloaded_contract_and_one_retry(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    async def scenario():
+        memory = MemoryLaunch(tmp_path / "notes")
+        local = memory.hosted_server("chatgpt", tmp_path, "test")
+        configured = McpCommand(local.command.name, "other", (), {})
+        started = []
+
+        async def start(client):
+            started.append(client)
+
+        monkeypatch.setattr(McpClient, "start", start)
+        host = McpHost(tmp_path, lambda _: None, lambda: None)
+        source = Mock()
+        source.mcp_commands.return_value = [configured]
+        host.begin(lambda *_: local, source, "test", {})
+        try:
+            await host.startup
+            bundled, other = host.clients
+            assert bundled.tools and bundled.instructions
+            assert not other.tools and not other.trusted_annotations
+            await host.prepare()
+            await host.prepare()
+            assert started == [bundled, other, bundled]
+        finally:
+            await host.close()
+
+    asyncio.run(scenario())
 
 
 def memory_client(tmp_path, run: str = "run1") -> McpClient:

@@ -17,14 +17,14 @@ import urllib.parse
 
 import pytest
 
-from core.provider.openai.http import HttpResponse
-from desktop.core.connector_auth import ConnectorStore, PROVIDERS, _token_response
-from desktop.core.plugin_http import PluginError
+from core.http_response import HttpResponse
+from core.extension.connector_auth import ConnectorStore, PROVIDERS, _token_response
+from core.extension.plugin_http import PluginError
 
 
 @pytest.fixture(autouse=True)
 def no_publisher_client(monkeypatch):
-    from desktop.core import connector_clients
+    from core.extension import connector_clients
 
     monkeypatch.setattr(connector_clients, "client_id", lambda provider: "")
 

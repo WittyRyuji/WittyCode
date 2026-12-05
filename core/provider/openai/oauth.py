@@ -55,7 +55,8 @@ from core.provider.openai.errors import (
     ChatGPTError,
     error_from_body,
 )
-from core.provider.openai.http import HttpClient, HttpResponse
+from core.provider.openai.http import HttpClient
+from core.http_response import HttpResponse
 
 if TYPE_CHECKING:
     from core.provider.openai.accounts import AccountRecord, AccountStore

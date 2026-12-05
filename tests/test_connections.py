@@ -16,7 +16,7 @@ import sys
 import pytest
 
 from core.extension.local_sources import ConnectionError
-from desktop.core.connections import ConnectionStore
+from core.extension.connections import ConnectionStore
 from core.extension import skills
 from core.session.state import SessionState
 from tests.app_support import ready_core

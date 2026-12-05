@@ -16,10 +16,10 @@ import threading
 import pytest
 
 from core.extension.local_sources import ConnectionError
-from desktop.core.connections import ConnectionStore
+from core.extension.connections import ConnectionStore
 from core.extension.mcp import McpClient
-from desktop.core.http_mcp import HttpMcp, validate_http_config
-from desktop.core.plugin_http import PluginError, PluginHttp
+from core.extension.http_mcp import HttpMcp, validate_http_config
+from core.extension.plugin_http import PluginError, PluginHttp
 from tests.test_connections import mcp_script
 
 
