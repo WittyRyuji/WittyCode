@@ -17,7 +17,7 @@ from core.harness.switcher import SwitchError
 from core.session.preparation import Preparation
 from core.session.registry import SessionRegistry
 from core.session.state import SessionState
-from desktop.core.session.window import SessionWindow
+from desktop.core.session.summary_commands import summarize_binding
 from desktop.setting.binding_models import BindingModels
 from desktop.setting.session_choices import SessionChoices
 from desktop.ui.platform import AppError
@@ -80,9 +80,7 @@ def test_source_refreshes_recall_without_overwriting_the_plan_or_publishing_a_re
             native_seat=SimpleNamespace(retire_context=AsyncMock()),
         )
         for _ in range(2):
-            assert (
-                await SessionWindow.summarize_binding(source, 0, current=lambda: True) == "summary"
-            )
+            assert await summarize_binding(source, 0, current=lambda: True) == "summary"
             record = source.saved.compaction
             view = compact.view_of([], record)
             assert len(view) == compact.synthetic_count(record) == 2
@@ -92,17 +90,17 @@ def test_source_refreshes_recall_without_overwriting_the_plan_or_publishing_a_re
         note = "changed note"
         source.checkpoints.now.return_value = False
         with pytest.raises(SwitchError):
-            await SessionWindow.summarize_binding(source, 0, current=lambda: True)
+            await summarize_binding(source, 0, current=lambda: True)
         assert source.saved.compaction is original and source.saved.prompt is previous_prompt
         assert source.native_seat.retire_context.await_count == 2
         source.checkpoints.now.return_value = True
         note = ""
-        await SessionWindow.summarize_binding(source, 0, current=lambda: True)
+        await summarize_binding(source, 0, current=lambda: True)
         assert "switchRecall" not in source.saved.compaction and "approved plan" in str(
             compact.view_of([], source.saved.compaction)
         )
         with pytest.raises(SwitchError):
-            await SessionWindow.summarize_binding(source, 0, current=lambda: False)
+            await summarize_binding(source, 0, current=lambda: False)
         assert source.compact_for_switch.await_count == 4
 
     asyncio.run(go())

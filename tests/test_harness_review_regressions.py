@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+from desktop.core.session.summary_source import compact_turn
 import copy
 import os
 
@@ -143,7 +144,7 @@ def test_a_prefix_summary_keeps_the_running_turns_empty_reasoning_choice(tmp_pat
                     return None
 
                 monkeypatch.setattr(compact, "compact", fake_compact)
-                await ctl._compact(owner, history, compact.estimate_items(history), False)
+                await compact_turn(ctl, owner, history, compact.estimate_items(history), False)
                 assert not received[0].get("reasoning", {}).get("effort")
             finally:
                 ctl._turn = None
@@ -173,7 +174,7 @@ def test_an_expired_summary_does_not_charge_or_change_the_next_turn(tmp_path, mo
                     return None
 
                 monkeypatch.setattr(compact, "compact", fake_compact)
-                await ctl._compact(owner, history, compact.estimate_items(history), False)
+                await compact_turn(ctl, owner, history, compact.estimate_items(history), False)
                 assert ctl.usage == before
                 assert ctl.transcript.working_state == "executing_tool"
             finally:

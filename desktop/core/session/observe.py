@@ -13,6 +13,7 @@ from __future__ import annotations
 from desktop.core.fusion.declare_topic import sections_for
 
 import asyncio
+from desktop.core.session.summary_source import compact_turn
 import contextlib
 from collections.abc import Sequence
 from typing import Any
@@ -201,7 +202,7 @@ class TurnObserver(Observer):
             answer = self.tools.recovery_ask(call, verdict)
             if answer is not None:
                 return answer
-        return await self.ctl._ask(call)
+        return await self.ctl.prompts.permission(call, self.tools)
 
     async def call_running(self, call: Call) -> None:
         if not self.current:
@@ -471,8 +472,8 @@ class TurnObserver(Observer):
             ):
                 return False
         fixed = self.fixed()
-        done = await self.ctl._compact(
-            self.owner, history, estimate, overflow, fixed, must_fit=overflow or over
+        done = await compact_turn(
+            self.ctl, self.owner, history, estimate, overflow, fixed, must_fit=overflow or over
         )
         if done:
             self.instructions = self.ctl.saved.prompt.get("instructions", self.instructions)

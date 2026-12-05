@@ -399,7 +399,11 @@ def test_the_exact_figure_of_the_same_model_and_view_is_the_start_of_the_next_es
         try:
             ctl.send_prompt("\u6587" * 40_000)
             await finish_turn(ctl)
-            assert ctl._measure is not None and ctl._measure[0] == SOL and ctl._measure[2] > 0
+            assert (
+                ctl.meter.measure is not None
+                and ctl.meter.measure[0] == SOL
+                and ctl.meter.measure[2] > 0
+            )
             before = len(model.log)
             ctl.send_prompt("continue")
             await finish_turn(ctl)
@@ -426,7 +430,7 @@ def test_a_figure_measured_before_a_restart_is_a_floor_for_the_first_request_aft
         again.stream = model = Model(say("second"))
         try:
             reopened = await again.open_saved(tmp_path / "project", session_id)
-            assert reopened.context.used == 105_100 and reopened._measure is None
+            assert reopened.context.used == 105_100 and reopened.meter.measure is None
             reopened.send_prompt("continue")
             await finish_turn(reopened)
             assert model.kinds()[0] == "summary", (
@@ -470,21 +474,23 @@ def test_the_carried_figure_is_used_only_for_the_view_and_the_model_it_belongs_t
     async def go() -> None:
         engine, ctl = await opened(tmp_path, None)
         try:
-            ctl._measure = (SOL, (), 5, 1_000)
-            assert ctl._carried_measure(SOL) == {"measured": (5, 1_000)}
-            assert ctl._carried_measure(ASTRA) == {}, (
+            ctl.meter.measure = (SOL, (), 5, 1_000)
+            assert ctl.meter.carry(SOL, ctl.saved.compaction, ctl.context) == {
+                "measured": (5, 1_000)
+            }
+            assert ctl.meter.carry(ASTRA, ctl.saved.compaction, ctl.context) == {}, (
                 "another model counts differently: no exact figure, and nothing known to floor"
             )
             ctl.saved.compaction = {"at": 1.0, "upto": 3, "summary": "s"}
-            assert ctl._carried_measure(SOL) == {}, (
+            assert ctl.meter.carry(SOL, ctl.saved.compaction, ctl.context) == {}, (
                 "the view changed since: the figure describes another one"
             )
             ctl.context = ctl.context.__class__(used=7_000, window=100_000, model=SOL)
-            assert ctl._carried_measure(ASTRA) == {"floor": 7_000}
+            assert ctl.meter.carry(ASTRA, ctl.saved.compaction, ctl.context) == {"floor": 7_000}
             ctl.context = ctl.context.__class__(
                 used=7_000, window=100_000, model=SOL, compacted=True
             )
-            assert ctl._carried_measure(SOL) == {}, (
+            assert ctl.meter.carry(SOL, ctl.saved.compaction, ctl.context) == {}, (
                 "the conversation was shortened after that figure, so it floors nothing"
             )
 
@@ -492,13 +498,15 @@ def test_the_carried_figure_is_used_only_for_the_view_and_the_model_it_belongs_t
                 measured = (9, 4_000)
 
             ctl.saved.compaction = {"at": 2.0, "upto": 4, "summary": "s"}
-            ctl._keep_measure(Measured(), SOL)
-            assert ctl._measure == (SOL, (2.0, 4), 9, 4_000), (
+            ctl.meter.keep(SOL, ctl.saved.compaction, Measured.measured)
+            assert ctl.meter.measure == (SOL, (2.0, 4), 9, 4_000), (
                 "a figure is kept with the record that says which view it describes"
             )
-            assert ctl._carried_measure(SOL) == {"measured": (9, 4_000)}
+            assert ctl.meter.carry(SOL, ctl.saved.compaction, ctl.context) == {
+                "measured": (9, 4_000)
+            }
             ctl.saved.compaction = {"at": 5.0, "upto": 8, "summary": "s"}
-            assert ctl._carried_measure(SOL) == {}, (
+            assert ctl.meter.carry(SOL, ctl.saved.compaction, ctl.context) == {}, (
                 "a later summary: that figure describes the view before it"
             )
         finally:

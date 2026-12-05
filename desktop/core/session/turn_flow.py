@@ -395,7 +395,7 @@ class SessionTurns:
                     reconnect_limit=self.manager.settings.reconnect_limit,
                     max_continuations=2,
                     prepare_request=build_request,
-                    **self._carried_measure(model),
+                    **self.meter.carry(model, self.saved.compaction, self.context),
                 )
                 loop.pending_input = pending_notice
                 return loop
@@ -460,9 +460,9 @@ class SessionTurns:
         finally:
             if self._turn is None or self._turn is turn:  # A later turn owns its own estimate.
                 if loop is not None:
-                    self._keep_measure(loop, model)
+                    self.meter.keep(model, self.saved.compaction, loop.measured)
                 elif watch is not None:
-                    self._measure = None  # Native execution has no own-loop measurement.
+                    self.meter.measure = None  # Native execution has no own-loop measurement.
         if self._turn is not turn:
             return
         if failure is not None:
@@ -747,7 +747,7 @@ class SessionTurns:
                 self.saved.prompt = {}
         if self.active_team is not None:
             self.active_team.finish_metrics(turn)
-        self._settle_expired()
+        self.prompts.settle()
         if self._handoff_turn is turn:
             if turn.status is TurnStatus.DONE:
                 self.handoff = None
@@ -872,7 +872,7 @@ class SessionTurns:
         self.transcript.mark_stopping()
         self.team.title.cancel()
         self._changed()
-        self._expire_pending()
+        self.prompts.expire()
         if self._context is not None:
             self._context.abort.set()  # (a running command is killed at once)
         if task is not None and not task.done():

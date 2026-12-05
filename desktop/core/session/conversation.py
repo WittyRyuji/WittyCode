@@ -29,7 +29,7 @@ from core.provider.openai.errors import ChatGPTError, friendly_failure
 from core.extension.session_hooks import SessionHooks
 from core.session.context import ContextState
 from core.prompt.handoff import Handoff
-from core.prompt.interaction import answer_text
+from core.session.turn_prompts import TurnPrompts
 from core.harness import recall_tool
 from core.harness.command_call import Call
 from core.harness.turn_operations import TurnOperations
@@ -46,14 +46,16 @@ from core.tool.shell_watch import ShellStatus
 from core.tool.registry import ToolContext
 from core.harness.toolset import HarnessTools
 from core.memory.launch import new_run
-from core.prompt.interaction import APPROVAL_OPTIONS, QuestionView
+from core.prompt.interaction import QuestionView
 from core.session.state import LiveSettings, SessionState
-from core.session.turn import PromptStatus, Turn, TurnStatus
+from core.session.turn import Turn, TurnStatus
 from core.session.transcript import Transcript
 from core.session.tokens import Tokens
-from core.session.usage import checkpoint_usage
+from core.session.turn_meter import TurnMeter
 from desktop.core.session.turn_flow import SessionTurns, INTERRUPT_GRACE_SECONDS
-from desktop.core.session.window import SessionWindow
+from desktop.core.session import summary_commands
+from core.harness.context_limits import economic_window, summary_effort
+from core.provider.inference import Usage
 from core.session.archive_mirror import ArchiveMirror, archive_segment
 from core.session.checkpoint_writer import CheckpointWriter, WriteState
 from core.session.goal import GoalCheckpoint
@@ -80,7 +82,7 @@ def _create_team(session, registry, **options):
 
 
 @dataclass(eq=False)
-class HarnessSession(SessionTurns, SessionWindow):
+class HarnessSession(SessionTurns):
     """Owns one conversation: its transcript, the running turn and the pending approvals."""
 
     manager: ChatGPTEngine
@@ -114,10 +116,7 @@ class HarnessSession(SessionTurns, SessionWindow):
     preface: str = ""
     recalled: set[str] = field(default_factory=set)
     saved: SavedSession = field(init=False)
-    _usage_total: Tokens | None = None
-    _speed_output: int = 0
-    """Output since opening from model requests on the turn's path, excluding concurrent title requests."""
-    _usage_models: dict[str, Tokens] = field(default_factory=dict)
+    meter: TurnMeter = field(default_factory=TurnMeter)
     _trace: RequestTrace = field(default_factory=RequestTrace)
     _hook_context: SessionHooks = field(default_factory=SessionHooks)
     _turn: Turn | None = None
@@ -131,9 +130,6 @@ class HarnessSession(SessionTurns, SessionWindow):
     and the figure on the page all belong to it, so a model chosen meanwhile cannot split them (it is the next turn's)."""
     _proposed_plan: str = ""
     """A plan submitted in the current turn; durable only after its call is paired and the turn ends."""
-    _measure: tuple[str, tuple[Any, ...], int, int] | None = None
-    """``(model, record, length, tokens)`` of the last response of the last turn: the size of the first ``length`` items of the
-    conversation's view as the model counted it, valid while the model and the compaction record are the same."""
     _prompt_notes: tuple[str, ...] = ()
     """What the conversation last told the user about the instruction files (told again only when it changes)."""
     _handoff_turn: Turn | None = None
@@ -145,7 +141,7 @@ class HarnessSession(SessionTurns, SessionWindow):
     servers: McpHost = field(init=False)
     _tools: HarnessTools | None = None
     _context: ToolContext | None = None
-    _pending: dict[str, asyncio.Future[Any]] = field(default_factory=dict)
+    prompts: TurnPrompts = field(init=False)
     _listeners: list[Callable[[HarnessSession, str], None]] = field(default_factory=list)
     _background: set[asyncio.Task[Any]] = field(default_factory=set)
     _rating_tasks: set[asyncio.Task[Any]] = field(default_factory=set)
@@ -167,6 +163,7 @@ class HarnessSession(SessionTurns, SessionWindow):
     def __post_init__(self) -> None:
         self.saved = SavedSession(id=self.session_id, project=str(self.project))
         self.team = TeamBinding(self, _create_team)
+        self.prompts = TurnPrompts(self.transcript, self._live, self._changed)
         self._outputs = self.manager.sessions.outputs(self.session_id)
         self.archive_mirror = ArchiveMirror(
             record=lambda: self.saved,
@@ -374,26 +371,135 @@ class HarnessSession(SessionTurns, SessionWindow):
 
     @property
     def usage(self) -> Tokens | None:
-        return self._usage_total
+        return self.meter.total
 
     def usage_series(self) -> dict[str, Tokens]:
         """One cumulative series for the whole conversation: a figure never goes down, and the file keeps it, so a reopened
         conversation reports where it was and adds nothing twice."""
-        series = {"self": self._usage_total} if self._usage_total is not None else {}
+        series = {"self": self.meter.total} if self.meter.total is not None else {}
         runtime = self.active_team or self.paused_team
         if runtime is not None:
             series.update(runtime.usage_series())
         return series
 
     def usage_model_series(self) -> dict[str, tuple[str, Tokens]]:
-        series = {f"model:{model}": (model, tokens) for model, tokens in self._usage_models.items()}
+        series = {f"model:{model}": (model, tokens) for model, tokens in self.meter.models.items()}
         runtime = self.active_team or self.paused_team
         if runtime is not None:
             series.update(runtime.usage_model_series())
         return series
 
+    def refresh_context(self) -> None:
+        model = self.running_model
+        window = self.manager.model_window(model) or (
+            self.context.window if self.context.model in ("", model) else None
+        )
+        if window != self.context.window or model != self.context.model:
+            self._publish_context(replace(self.context, window=window, model=model))
+
+    def _publish_context(self, state: ContextState) -> None:
+        if state != self.context:
+            self.context = state
+            self._notify("context")
+
+    def _add_usage(
+        self,
+        usage: Usage,
+        *,
+        measures_context: bool = True,
+        counts_speed: bool = True,
+        model: str = "",
+    ) -> None:
+        tokens = usage.tokens()
+        self.meter.record(
+            self.saved, model or self.running_model, tokens, counts_speed=counts_speed
+        )
+        if self.expert_usage is not None:
+            self.expert_usage(tokens)
+        if (
+            not measures_context
+        ):  # Summary and title requests say nothing about the conversation's context size.
+            self._changed()
+            return
+        self.saved.context_used = usage.context
+        model = self.running_model
+        window = self.manager.model_window(model) or self.context.window
+        self._publish_context(
+            replace(self.context, used=usage.context, window=window, model=model, compacted=False)
+        )
+        self._changed()
+
+    def _economic_window(self, window):
+        registry = getattr(self.manager, "api", None)
+        spec = getattr(registry, "spec", lambda _: None)(self.running_model)
+        return economic_window(spec, window)
+
+    def _summary_effort(self):
+        return summary_effort(self.manager.model_info(self.running_model))
+
+    @contextlib.contextmanager
+    def _switch_turn(self):
+        # A handoff is part of sending, not a synthetic user command. Keep the ownership needed by _compact without
+        # creating, completing or saving an independent /compact turn (or invoking prompt/stop hooks).
+        turn = Turn(id=self.transcript.new_id("switch"))
+        previous_task = self._turn_task
+        self._turn, self._turn_task = turn, asyncio.current_task()
+        self._turn_model, self._turn_reasoning, self._turn_mode = (
+            self.model,
+            self.reasoning,
+            self.mode,
+        )
+        self._turn_start = len(self.saved.items)
+        self.state = SessionState.RUNNING
+        self._notify("state")
+        try:
+            yield turn
+        finally:
+            self._turn, self._turn_task = None, previous_task
+            self._turn_model = self._turn_reasoning = self._turn_mode = ""
+            if self.state is SessionState.RUNNING:
+                self.state = SessionState.READY
+            self.transcript.set_working_state(None)
+            self._notify("state")
+            self._changed()
+
+    def _start_summary_turn(self, for_switch, window):
+        self.used_at = time.time()
+        self.state = SessionState.RUNNING
+        self.stop_hook_blocked = False
+        self.last_turn_end = None
+        self.check_retry_reason = ""
+        self._turn_model, self._turn_reasoning, self._turn_mode = (
+            self.model,
+            self.reasoning,
+            self.mode,
+        )
+        self._turn_start = len(
+            self.saved.items
+        )  # even setup failures belong to a new boundary, never the previous turn
+        self.transcript.output_probe = self._output_so_far
+        turn = self.transcript.start_turn("/compact")
+        self._turn = turn
+        self._turn_done = asyncio.Event()
+        self.transcript.set_working_state("compacting_conversation")
+        self._turn_task = self._spawn(
+            summary_commands.run_manual(self, turn, for_switch=for_switch, window=window)
+        )
+        self._notify("state")
+        self._changed()
+        return None
+
+    async def summarize_binding(self, window, *, current):
+        return await summary_commands.summarize_binding(self, window, current=current)
+
+    async def compact_for_switch(self, window=0):
+        return await summary_commands.compact_for_switch(self, window)
+
+    def start_compaction(self, *, for_switch=False, window=0):
+        return summary_commands.start_compaction(self, for_switch=for_switch, window=window)
+
     def _output_so_far(self) -> int:
-        return self._speed_output
+        return self.meter.speed_output
 
     def live_settings(self) -> LiveSettings | None:
         if self.state is SessionState.CLOSED:
@@ -463,9 +569,7 @@ class HarnessSession(SessionTurns, SessionWindow):
             return saved_history.build_turns(builder, registry, replace(saved, items=shown_items))
 
         self.transcript.adopt_history(builder, await asyncio.to_thread(replay))
-        self._usage_total, self._usage_models = checkpoint_usage(saved.usage, saved.usage_models)
-        if self._usage_total is not None and "cacheWrite" not in saved.usage:
-            saved.usage = self._usage_total.to_json()
+        self.meter.restore(saved)
         self.context = ContextState(
             used=saved.context_used or None,
             window=self.manager.model_window(self.model),
@@ -620,7 +724,7 @@ class HarnessSession(SessionTurns, SessionWindow):
         title_task = self.team.title.cancel()
         task = self._turn_task
         if task is not None and not task.done():
-            self._expire_pending()
+            self.prompts.expire()
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 settlement = task.wait() if isinstance(task, RunHandle) else asyncio.shield(task)
@@ -826,69 +930,16 @@ class HarnessSession(SessionTurns, SessionWindow):
                 return f"ChatGPT 只能读 PDF 里的文字，「{item.name}」里没有提取到文字：请换成图片或文本文件再发送。"
         return None
 
-    # ------------------------------------------------------------------ steering and stopping
-
-    # ------------------------------------------------------------------ command: /compact
-
-    # ------------------------------------------------------------------ context and usage
-
-    # ------------------------------------------------------------------ keeping inside the window
-
-    # ------------------------------------------------------------------ saving
-
-    # ------------------------------------------------------------------ approvals
-
     def _live(self) -> Turn | None:
         turn = self._turn
         return turn if turn is not None and turn.status is TurnStatus.RUNNING else None
 
-    async def _ask(self, call: Call) -> str:
-        turn = self._live()
-        tools = self._tools
-        if turn is None or tools is None:
-            return "cancel"
-        prompt = self.transcript.add_permission_prompt(
-            [call.call_id], [tools.action(call)], APPROVAL_OPTIONS
-        )
-        self._changed()
-        if prompt is None or prompt.status is not PromptStatus.PENDING:
-            return "cancel"
-        value = await self._wait(prompt.id)
-        return value or "cancel"
-
-    async def _ask_questions(
-        self, call: Call, views: tuple[QuestionView, ...]
-    ) -> list[str | list[str]] | None:
-        """The model's ``ask_user``: the question card of the page, answered by the user (``None``: skipped, or the turn went on
-        without them)."""
-        if self._live() is None:
-            return None
+    async def _ask_questions(self, call: Call, views: tuple[QuestionView, ...]):
         who = "API 模型" if self.running_model.startswith("api:") else "ChatGPT Plan"
-        prompt = self.transcript.add_question_prompt(call.call_id, views, who=who)
-        self._changed()
-        if prompt is None or prompt.status is not PromptStatus.PENDING:
-            return None
-        return await self._wait(prompt.id)
-
-    async def _wait(self, prompt_id: str) -> Any:
-        future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
-        self._pending[prompt_id] = future
-        try:
-            return await future
-        except asyncio.CancelledError:
-            self._expire_prompt(prompt_id)
-            raise
-        finally:
-            self._pending.pop(prompt_id, None)
-            self._changed()
+        return await self.prompts.question(call, views, who)
 
     def answer_permission(self, prompt_id: str, value: str) -> bool:
-        future = self._pending.get(prompt_id)
-        if future is None or not self.transcript.answer_permission(prompt_id, value):
-            return False
-        if not future.done():
-            future.set_result(value)
-        return True
+        return self.prompts.answer_permission(prompt_id, value)
 
     def answer_question(
         self, prompt_id: str, answers: Sequence[str | Sequence[str]] | None
@@ -908,38 +959,7 @@ class HarnessSession(SessionTurns, SessionWindow):
             )
             self._changed()
             return accepted
-        future = self._pending.get(prompt_id)
-        if future is None:
-            return False
-        texts = None if answers is None else [answer_text(answer) for answer in answers]
-        if not self.transcript.answer_question(prompt_id, texts):
-            return False
-        if not future.done():
-            future.set_result(
-                None
-                if answers is None
-                else [answer if isinstance(answer, str) else list(answer) for answer in answers]
-            )
-        return True
-
-    def _expire_prompt(self, prompt_id: str) -> None:
-        self.transcript.expire_prompt(prompt_id)
-        future = self._pending.pop(prompt_id, None)
-        if future is not None and not future.done():
-            future.set_result(None)
-
-    def _expire_pending(self) -> None:
-        for prompt_id in list(self._pending):
-            self._expire_prompt(prompt_id)
-        self.transcript.expire_prompts()
-
-    def _settle_expired(self) -> None:
-        for prompt_id, future in list(self._pending.items()):
-            prompt = self.transcript.prompt(prompt_id)
-            if prompt is None or prompt.status is not PromptStatus.PENDING:
-                self._pending.pop(prompt_id, None)
-                if not future.done():
-                    future.set_result(None)
+        return self.prompts.answer_question(prompt_id, answers)
 
 
 __all__ = ["DEFAULT_LEVEL", "HarnessSession", "normalize_level"]

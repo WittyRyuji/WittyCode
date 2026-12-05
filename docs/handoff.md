@@ -6,6 +6,8 @@ Fusion 固定路由的分支交接见 [handoff-fusion-dev.md](handoff-fusion-dev
 
 ## 当前状态
 
+- 2026-12-05（`newgate`，第一阶段）：已移除 `SessionWindow` 继承。Harness 只生成摘要候选，Session 在原回合与归档仍匹配时才提交；先排空旧写入再进归档锁，提交失败保留原文。用量和跨轮测量由 `TurnMeter` 持有，交互应答由 `TurnPrompts` 在通知前登记，只接受原活动回合的应答。最终托管非整机 5401 过、14 跳；无 Qt Electron 183 过；前端单测 183 过；Ruff 及格式检查通过。未调用真实模型。仍需拆 `SessionTurns` 和剩余 Fusion 桌面适配器，核对 HTML 的目录与依赖，再验收第一阶段。
+
 - 2026-12-05（`newgate`，第一阶段）：已移除 `SessionCheckpoints` 继承。`core/session/checkpoint_writer.py` 按物理会话串行落盘，`archive_mirror.py` 在启动写入前固定归档身份；重复取消候选切换也要等实际写入结束，旧回执不能写进新归档。修正模拟 Main 的检查点计数与新接口同名后，托管非整机 5394 过、14 跳（已有 PIL 警告）；无 Qt Electron 183 过，实看历史窗口。未调用真实模型。接下来拆 `SessionWindow` 的摘要候选、提交和用量职责，以及 `SessionTurns` 的执行装配；架构阶段仍未验完。
 
 - 2026-12-05（`newgate`，第一阶段）：已移除 `HarnessSession` 的 `FusionSessionState` 继承。团队启停和持久化回滚由独立绑定负责，续作选择、回合声明和命名候选各持有自己的状态；旧声明迟到不解锁新回合，排队的旧续作不推进后来的批次。托管非整机 5391 过、14 跳；无 Qt Electron 183 过；Ruff 及 812 文件格式检查通过。未调用真实模型。仍需拆自有会话的检查点、上下文和工具循环装配，并对照 HTML 收拢余下旧目录，未进入下一阶段。
