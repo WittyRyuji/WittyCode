@@ -200,8 +200,8 @@ def test_factory_disconnect_is_not_a_local_refusal_or_replay(tmp_path, monkeypat
             await until(lambda: main.state.value == "closed")
             # A native-only installation still lists the host-owned Fusion record, without a Plan login or API models.
             core.settings.chatgpt_enabled = core.settings.devin_enabled = False
-            core.catalog = Catalog.from_items(
-                [r for r in core.catalog.models if r["source"] == "factory"]
+            core.catalog.replace(
+                Catalog.from_items([r for r in core.catalog.models if r["source"] == "factory"])
             )
             await core.listings.reload(folder)
             assert any(r.id == row and r.fusion for r in core.sidebar.saved_for(folder))

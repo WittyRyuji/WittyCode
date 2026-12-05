@@ -1890,7 +1890,7 @@ def test_factory_program_path_matches_devin_and_is_separate_from_models(tmp_path
         engine.list_models = list_models
         rig = await open_rig(tmp_path, factory_engine=engine)
         try:
-            await wait_for(lambda: rig.core._models_loaded, 10, "the initial model catalog")
+            await wait_for(lambda: rig.core.menu.loaded, 10, "the initial model catalog")
             rig.core.emit(
                 "accounts",
                 {
@@ -1966,7 +1966,7 @@ def test_factory_redetect_puts_newly_discovered_models_in_the_menu(tmp_path, mon
         monkeypatch.setattr(engine, "list_models", list_models)
         rig = await open_rig(tmp_path, factory_engine=engine)
         try:
-            await wait_for(lambda: rig.core._models_loaded, 10, "the initial model catalog")
+            await wait_for(lambda: rig.core.menu.loaded, 10, "the initial model catalog")
             assert rig.core.catalog.find("factory:demo-model") is None
             await rig.press(",", modifiers=2)
             await rig.wait_for(".settings")

@@ -193,8 +193,8 @@ def test_redetect_refreshes_the_catalog_only_when_enabled(tmp_path, monkeypatch,
             assert core.catalog.find("factory:demo-model") is None
             if not enabled:
                 monkeypatch.setattr(
-                    core,
-                    "_schedule_models",
+                    core.menu,
+                    "schedule",
                     lambda: pytest.fail("disabled Factory should not refresh models"),
                 )
             assert await core.call("factory.account", {"refresh": True}) == {

@@ -182,7 +182,7 @@ def test_temporary_session_options_do_not_change_the_saved_defaults(tmp_path):
     async def scenario():
         core, _, events, _, _ = await ready_core(tmp_path)
         try:
-            initial = dict(core.defaults())
+            initial = dict(core.menu.defaults())
             cid = await new_session(
                 core,
                 events,
@@ -194,7 +194,7 @@ def test_temporary_session_options_do_not_change_the_saved_defaults(tmp_path):
                     "mode": "spec",
                 },
             )
-            assert core.defaults() == initial
+            assert core.menu.defaults() == initial
             assert core.catalog.binding_settings(core.sessions[cid]) == {
                 "model": OTHER_MODEL,
                 "reasoning": "low",
@@ -208,7 +208,7 @@ def test_temporary_session_options_do_not_change_the_saved_defaults(tmp_path):
                 ("mode", "auto"),
             ):
                 await core.call("session.choose", {"id": cid, "field": field, "value": value})
-                assert core.defaults() == initial
+                assert core.menu.defaults() == initial
             next_id = await new_session(core, events, tmp_path / "proj")
             assert core.catalog.binding_settings(core.sessions[next_id]) == initial
             for value in (True, [], {"model": False}, {"mode": "unknown"}, {"other": "value"}):

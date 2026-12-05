@@ -40,6 +40,10 @@ from desktop.core.devin import side as devin_side
 from desktop.core.provider.openai import side as chatgpt_side
 from desktop.core.session.page_store import DesktopSessionStore
 from desktop.core.skill_marketplace import SkillMarketplace
+from core.provider.model_discovery import ModelSources
+from desktop.setting.devin_panel import DevinPanel
+from desktop.setting.model_menu import ModelMenu
+from desktop.setting.plan_panel import PlanPanel
 from desktop.setting.preferences import Preferences
 from desktop.ui.audio import DesktopAudio
 from desktop.ui.display_cache import DisplayCache
@@ -176,6 +180,19 @@ def assemble_desktop(
         chatgpt.factory, chatgpt.devin = factory, devin
         chatgpt.archive_meter = storage.meter
     workspace = Workspace(settings)
+    plan = getattr(chatgpt, "subscription", None)
+    grok = getattr(getattr(chatgpt, "api", None), "grok", None)
+    menu = ModelMenu(
+        settings,
+        ModelSources(factory, devin, chatgpt, providers, grok),
+        devin_account=lambda: devin_panel.account({}),
+        plan_account=lambda: plan_panel.account({}),
+        plan_snapshot=lambda: plan_panel.snapshot(),
+        save=lambda: preferences.save(),
+        spawn=lambda work: core._spawn(work, quiet=True),
+        emit=lambda name, data: core.emit(name, data),
+        changed=lambda profiles: core._models_changed(profiles),
+    )
     preferences = Preferences(
         settings,
         path,
@@ -189,20 +206,40 @@ def assemble_desktop(
         ),
         persist=persist,
         recent=lambda: workspace.recent,
-        check_speed=lambda model: core._check_saved_speed(model),
-        find_model=lambda model: core.catalog.find(model),
+        check_speed=menu.check_saved_speed,
+        find_model=menu.catalog.find,
         path_changed=(lambda: core._spawn(core._devin_path_changed(), quiet=True))
         if devin is not None
         else None,
-        defaults=lambda: core.defaults(),
+        defaults=menu.defaults,
         emit=lambda name, data: core.emit(name, data),
+    )
+    plan_panel = PlanPanel(
+        plan,
+        settings,
+        emit=lambda view: core.emit("accounts", {"chatgpt": view}),
+        save=preferences.save,
+        catalog=menu.schedule,
+        invalidate=chatgpt.invalidate_models if plan is not None else lambda: None,
+        prune=menu.prune,
+        reload_projects=lambda: core.reload_projects(),
+    )
+    devin_panel = DevinPanel(
+        getattr(devin, "account_service", None),
+        settings,
+        emit=lambda view: core.emit("accounts", {"devin": view}),
+        save=preferences.save,
+        catalog=menu.schedule,
+        reload_projects=lambda: core.reload_projects(),
     )
     core = AppCore(
         preferences,
         platform,
         workspace=workspace,
-        plan=getattr(chatgpt, "subscription", None),
-        grok=getattr(getattr(chatgpt, "api", None), "grok", None),
+        menu=menu,
+        plan_panel=plan_panel,
+        devin_panel=devin_panel,
+        grok=grok,
         experts=getattr(chatgpt, "professors", None)
         or CatalogSource(active_paths(root).professors),
         factory=factory,
@@ -250,7 +287,7 @@ def assemble_desktop(
         history_store = getattr(chatgpt, "sessions", None)
         core.import_panel.workflow = ImportWorkflow(
             ImportedNotes(bridge.store, rejection_text=explain),
-            ImportedHistory(history_store, lambda: import_defaults(core.catalog, settings))
+            ImportedHistory(history_store, lambda: import_defaults(menu.catalog, settings))
             if history_store is not None
             else None,
         )

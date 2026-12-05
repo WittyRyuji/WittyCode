@@ -1089,7 +1089,7 @@ def test_a_hidden_default_model_is_not_what_new_sessions_start_with(tmp_path):
         assert (await core.call("session.choose", {"field": "model", "value": OTHER_MODEL})) == {
             "ok": True
         }
-        assert core.defaults()["model"] == OTHER_MODEL
+        assert core.menu.defaults()["model"] == OTHER_MODEL
         await core.call("models.setVisible", {"ids": [OTHER_MODEL], "visible": False})
         assert events.last("defaults")["defaults"]["model"] == MODEL, (
             "the first model that is shown"

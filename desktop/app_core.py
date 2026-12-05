@@ -46,21 +46,20 @@ from core.prompt.attachment import (
 from desktop.setting.extension_panel import ExtensionPanel
 from desktop.ui.display_cache import DisplayCache
 from desktop.setting.preferences import Preferences
+from desktop.setting.model_menu import ModelMenu
 from core.session.conversation_history import ConversationHistory, prepend as prepend_history
 from core.fusion.backends import GUARDED, PREFIXES
 from desktop.core.fusion.preferences import fusion_light_pool
 from desktop.core.catalog import (
     API_PREFIX,
     SPEED_PREFIX,
-    Catalog,
     Target,
-    build_catalog,
     settings_for_model,
 )
 from core.provider.openai.errors import ChatGPTError
 from core.provider.openai.models import split_speed_model
 from desktop.core.llm.backend import is_api_model
-from core.provider.grok import GrokSubscription, PREFIX as GROK_PREFIX
+from core.provider.grok import GrokSubscription
 from desktop.ui.file_panel import FilePanel, PreviewScope
 from desktop.ui.platform import AppError, Platform
 from core.prompt.handoff import (
@@ -79,7 +78,6 @@ from desktop.setting.provider_panel import ProviderPanel
 from desktop.setting.devin_panel import DevinPanel
 from desktop.setting.grok_panel import GrokPanel
 from desktop.setting.plan_panel import PlanPanel
-from core.provider.openai.subscription import PlanSubscription
 from desktop.import_panel import ImportPanel
 from desktop.core.devin import side as devin_side
 from desktop.memory_panel import MemoryPanel
@@ -103,8 +101,6 @@ from core.harness.switcher import BackendSwitcher, SwitchError, Transfer
 from core.fusion.expert_catalog import CatalogSource
 from desktop.setting.expert_panel import ExpertPanel
 from desktop.setting.profile import (
-    CHATGPT_PERMISSIONS,
-    DEVIN_PERMISSIONS,
     FOLLOW_UPS,
     MAX_SESSION_TITLE,
     AppSettings,
@@ -241,7 +237,9 @@ class AppCore:
         emit: Callable[[str, dict[str, Any]], None] | None = None,
         offline: bool = False,
         workspace: Workspace,
-        plan: PlanSubscription | None,
+        menu: ModelMenu,
+        plan_panel: PlanPanel,
+        devin_panel: DevinPanel,
         grok: GrokSubscription | None,
         experts: CatalogSource,
         display: DisplayCache,
@@ -281,7 +279,7 @@ class AppCore:
             lambda state: self.emit("memory", state),
             lambda work: self._spawn(work, quiet=True),
         )
-        self.catalog = Catalog()
+        self.menu, self.catalog = menu, menu.catalog
         self.order: list[Conversation] = []
         self.sessions = SessionRegistry[Conversation]()
         self.switcher = BackendSwitcher(
@@ -325,7 +323,7 @@ class AppCore:
             settings,
             offline=offline,
             save_preferences=self.preferences.save,
-            catalog_changed=self._schedule_models,
+            catalog_changed=self.menu.schedule,
             new_models=lambda added: self._spawn(
                 self._refresh_profiles(list(added), added=added), quiet=True
             ),
@@ -339,31 +337,9 @@ class AppCore:
             title=self._title_of,
             pinned=lambda key: key in settings.pinned_sessions,
         )
-        self._models_loaded = False
         self._shutting_down = False
 
-        def reload_projects() -> None:
-            for folder in self.workspace.projects:
-                self._spawn(self.listings.reload(folder), quiet=True)
-
-        self.plan_panel = PlanPanel(
-            plan,
-            settings,
-            emit=lambda view: self.emit("accounts", {"chatgpt": view}),
-            save=self.preferences.save,
-            catalog=self._schedule_models,
-            invalidate=chatgpt.invalidate_models if plan is not None else lambda: None,
-            prune=self._prune_chatgpt_speeds,
-            reload_projects=reload_projects,
-        )
-        self.devin_panel = DevinPanel(
-            devin.account_service if devin is not None else None,
-            settings,
-            emit=lambda view: self.emit("accounts", {"devin": view}),
-            save=self.preferences.save,
-            catalog=self._schedule_models,
-            reload_projects=reload_projects,
-        )
+        self.plan_panel, self.devin_panel = plan_panel, devin_panel
         if factory is not None:
             factory.add_listener(self._on_event)
         if devin is not None:
@@ -371,7 +347,7 @@ class AppCore:
         if chatgpt is not None:
             chatgpt.add_listener(self._on_event)
         if self.grok is not None:
-            self.grok.on_models_changed = self._schedule_models
+            self.grok.on_models_changed = self.menu.schedule
 
     # ------------------------------------------------------------------ plumbing
 
@@ -458,53 +434,6 @@ class AppCore:
 
     # ------------------------------------------------------------------ settings and payloads
 
-    def _levels_of(self, engine: str) -> tuple[str, ...]:
-        """The permission scale of an engine."""
-        if engine == "factory":
-            return ("off", "low", "medium", "high")
-        return DEVIN_PERMISSIONS if engine == "devin" else CHATGPT_PERMISSIONS
-
-    def _autonomy_of(self, engine: str) -> str:
-        """The permission level new sessions of an engine start with."""
-        s = self.settings
-        if engine == "factory":
-            return s.factory_autonomy
-        return s.devin_autonomy if engine == "devin" else s.chatgpt_autonomy
-
-    def _engine_defaults(self, page_model: str) -> dict[str, str]:
-        engine = self.catalog.engine_of(page_model)
-        autonomy = self._autonomy_of(engine)
-        return {
-            "model": page_model,
-            "reasoning": self.settings.reasoning_effort,
-            "autonomy": autonomy,
-            "mode": self.settings.mode,
-        }
-
-    def defaults(self) -> dict[str, str]:
-        model = self.settings.default_model
-        hidden = set(self.settings.hidden_models)
-        speed = split_speed_model(model)
-        if speed and (model in hidden or self.catalog.page_id(OWN_ENGINE, speed[0]) in hidden):
-            model = ""
-        if (
-            model
-            and not speed
-            and self.catalog.models
-            and (self.catalog.find(model) is None or model in hidden)
-        ):
-            # removed (an API provider), of an engine that is not available now, or hidden by the user from the model
-            # menu: not a model to start with (the setting stays, so unhiding it brings it back)
-            model = ""
-        if not model:
-            # the first model of whatever there is, in the menu's order
-            first = next(
-                (m for m in self.catalog.models if not m.get("disabled") and m["id"] not in hidden),
-                None,
-            )
-            model = first["id"] if first else ""
-        return self._engine_defaults(model)
-
     def _sidebar_open_rows(self, folder: str) -> list[LiveRow]:
         return [
             LiveRow(
@@ -556,80 +485,8 @@ class AppCore:
 
     # ------------------------------------------------------------------ models and accounts
 
-    async def _load_models(self, *, startup: bool = False, refresh_profiles: bool = False) -> None:
-        async def from_factory() -> list[Any]:
-            if self.factory is None or not self.settings.factory_enabled:
-                return []
-            with contextlib.suppress(Exception):
-                return list(await self.factory.list_models())
-            return []
-
-        async def from_devin() -> list[Any]:
-            try:
-                # The startup account event and catalog must use the same sign-in check.
-                account = await self._refresh_accounts() if startup else None
-                if self.devin is None or not self.settings.devin_enabled:
-                    return []
-                if account is None:
-                    account = await self.devin_panel.account({})
-                if account.get("auth") == "signed-in":
-                    # app.init also runs on page reload, when the engine may have an old in-memory catalog.
-                    return list(await self.devin.list_models(refresh=startup))
-            except Exception as error:
-                log.warning("could not refresh the Devin models: %s", error)
-            return []
-
-        async def from_chatgpt() -> tuple[list[Any], str]:
-            if self.chatgpt is None or not self.settings.chatgpt_enabled:
-                return [], ""
-            with contextlib.suppress(Exception):
-                account = await self.plan_panel.account({})
-                if account.get("auth") == "signed-in" and account.get("planEnabled"):
-                    models = await self.chatgpt.list_models()
-                    scope = getattr(self.chatgpt, "service_tier_scope", None)
-                    return list(models), scope() if scope is not None else ""
-            return [], ""
-
-        async def from_providers() -> list[Any]:
-            """The API providers' models: read from the application's own file, which takes no program to start. They are
-            run by the application's own loop, so without it (and without a provider store) there are none."""
-            lister = getattr(self.providers, "api_models", None)
-            if self.chatgpt is None or lister is None:
-                return []
-            try:
-                return [
-                    spec
-                    for spec in await asyncio.to_thread(lister)
-                    if not spec.id.startswith(GROK_PREFIX)
-                ]
-            except Exception as error:
-                log.warning("could not read the API providers' models: %s", error)
-                return []
-
-        # Some take seconds (the Devin account and its process): asked together, not one after the other.
-        (
-            factory_models,
-            devin_models,
-            (chatgpt_models, speed_scope),
-            api_models,
-        ) = await asyncio.gather(from_factory(), from_devin(), from_chatgpt(), from_providers())
-        if self.grok is not None:
-            api_models.extend(self.grok.specs())
-        provider_of = getattr(self.providers, "provider_of", None)
-        window_of = getattr(self.providers, "window_of", None)
-        self.catalog = build_catalog(
-            factory_models=factory_models,
-            devin_models=devin_models,
-            chatgpt_models=chatgpt_models,
-            speed_scope=speed_scope,
-            speed_available=getattr(self.chatgpt, "supports_service_tier", None),
-            api_models=api_models,
-            provider_of=provider_of,
-            window_of=window_of,
-        )
-        self._models_loaded = True
+    def _models_changed(self, refresh_profiles: bool) -> None:
         self.display.index.remember_models(self.catalog)
-        self.emit("models", {"models": self.catalog.models, "defaults": self.defaults()})
         for conv in self.order:
             conv.dirty = True
         self._schedule_flush()
@@ -641,25 +498,9 @@ class AppCore:
             )
             self._spawn(self._refresh_profiles(models), quiet=True)
 
-    def _schedule_models(self, *, startup: bool = False, refresh_profiles: bool = False) -> None:
-        self._spawn(
-            self._load_models(startup=startup, refresh_profiles=refresh_profiles), quiet=True
-        )
-
-    def _prune_chatgpt_speeds(self) -> None:
-        if self.catalog.prune_speed_choices():
-            self.emit("models", {"models": self.catalog.models, "defaults": self.defaults()})
-            for conv in self.order:
-                conv.dirty = True
-            self._schedule_flush()
-
-    async def _refresh_accounts(self) -> dict[str, Any]:
-        """Publish the accounts once the page is up and return the Devin status for model discovery."""
-        devin = await self.devin_panel.account({})
-        # Read when it is sent, not while the slow one was awaited: the user may have dismissed the one-time note or
-        # signed in meanwhile, and a late event with the old values would bring it all back.
-        self.emit("accounts", {"devin": devin, "chatgpt": self.plan_panel.snapshot()})
-        return devin
+    def reload_projects(self) -> None:
+        for folder in self.workspace.projects:
+            self._spawn(self.listings.reload(folder), quiet=True)
 
     # ------------------------------------------------------------------ the cache
 
@@ -685,7 +526,7 @@ class AppCore:
                 grok_ids = (
                     {spec.id for spec in self.grok.specs()} if self.grok is not None else set()
                 )
-                self.catalog = index.cached_models(grok_ids) or self.catalog
+                self.menu.restore(index.cached_models(grok_ids))
         for conv in (
             self.order
         ):  # a page that has just (re)started knows nothing of the open conversations yet
@@ -695,7 +536,7 @@ class AppCore:
         self._schedule_flush()
         for folder in list(self.workspace.projects):
             self._spawn(self.listings.reload(folder), quiet=True)
-        self._schedule_models(startup=True, refresh_profiles=first_init and not self.offline)
+        self.menu.schedule(startup=True, refresh_profiles=first_init and not self.offline)
         devin = (
             index.cached_devin(self.settings.devin_enabled) if self.devin is not None else None
         ) or {
@@ -710,7 +551,7 @@ class AppCore:
             **self.sidebar.snapshot(),
             "tabs": [c.cid for c in self.order],
             "models": self.catalog.models,
-            "defaults": self.defaults(),
+            "defaults": self.menu.defaults(),
             "settings": self.preferences.view(),
             "devin": devin,
             "chatgpt": self.plan_panel.snapshot(),
@@ -1146,18 +987,6 @@ class AppCore:
         origin = self.sessions.get(params.get("fromId")) if not explicit else None
         return str(self.workspace.cwd(explicit, inherited=origin.project if origin else None))
 
-    def _target(self, page_model: str) -> Target:
-        """Which engine opens a page model, and under which id (an API provider's model is run by the own loop)."""
-        return self.catalog.target(page_model)
-
-    def _session_target(self, page_model: str) -> Target:
-        target = self._target(page_model)
-        if (
-            page_model.startswith(SPEED_PREFIX) or split_speed_model(page_model)
-        ) and target.speed is None:
-            raise AppError("所选 ChatGPT 速度档已不可用，请重新选择模型。")
-        return target
-
     @staticmethod
     def _speed_choice(conv: Conversation) -> tuple[str, str] | str | None:
         choice = getattr(conv.controller, "speed_choice", None)
@@ -1166,42 +995,6 @@ class AppCore:
     @staticmethod
     def _selected_speed(page_model: str, target: Target) -> tuple[str, str] | str | None:
         return page_model if split_speed_model(page_model) else target.speed
-
-    async def _check_saved_speed(self, page_model: str) -> None:
-        if split_speed_model(page_model):
-            lookup = getattr(self.chatgpt, "configured_service_tier", None)
-            if lookup is None:
-                raise AppError("当前 ChatGPT 账号不支持所选速度档，请重新选择模型。")
-            try:
-                await lookup(page_model)
-            except ChatGPTError as error:
-                raise AppError(str(error)) from error
-
-    async def _verified_session_target(self, page_model: str) -> Target:
-        if split_speed_model(page_model):
-            await self._check_saved_speed(page_model)
-            if self.catalog.target(page_model).speed is None:
-                await self._load_models()
-        target = self._session_target(page_model)
-        if target.speed and (
-            self.chatgpt is None
-            or await self.chatgpt.turn_service_tier(target.model, *target.speed) is None
-        ):
-            raise AppError("所选 ChatGPT 速度档已不可用，请重新选择模型。")
-        return target
-
-    def _open_settings(
-        self, page_model: str, base: Mapping[str, str] | None = None
-    ) -> dict[str, str]:
-        start = dict(base) if base is not None else self.defaults()
-        engine = self._target(page_model).engine
-        # The defaults carry the level of the default model's engine; the scales share names (``code``, ``full``), so a
-        # session of another engine starts from that engine's own level, not from a same-named one.
-        other = base is None and self._target(start.get("model", "")).engine != engine
-        if other or start.get("autonomy") not in self._levels_of(engine):
-            start["autonomy"] = self._autonomy_of(engine)
-        settings, _ = settings_for_model(self.catalog, start, page_model)
-        return settings
 
     async def _open_controller(
         self,
@@ -1215,7 +1008,7 @@ class AppCore:
     ) -> Any:
         """``replacing``: the session takes the place of another one in the same tab (an engine change): the limit on
         open sessions does not apply to it (the tab was counted already), so it closes no other conversation."""
-        target = self._session_target(page_model)
+        target = self.menu.session_target(page_model)
         if not target.model:
             raise AppError(
                 "还没有可用的模型：先在「设置 → 账号与模型」里登录 ChatGPT、添加一个 API Provider，或登录 Devin。"
@@ -1274,12 +1067,12 @@ class AppCore:
             or any(not isinstance(v, str) for v in overrides.values())
         ):
             raise AppError("新会话的临时设置不合法。")
-        base = {**self.defaults(), **overrides} if overrides is not None else None
+        base = {**self.menu.defaults(), **overrides} if overrides is not None else None
         fusion = params.get("fusion", False)
         if not isinstance(fusion, bool):
             raise AppError("Fusion 模式设置不合法。")
         policy = None
-        page_model = params.get("modelId") or (base or self.defaults())["model"]
+        page_model = params.get("modelId") or (base or self.menu.defaults())["model"]
         if fusion:
             from core.fusion.policy import FusionError
 
@@ -1289,13 +1082,13 @@ class AppCore:
                 raise AppError("请先在设置中配置 Fusion 的主模型、工作模型和轻量模型。") from error
             page_model = policy.main
         if page_model.startswith(SPEED_PREFIX) or split_speed_model(page_model):
-            await self._verified_session_target(page_model)
+            await self.menu.verified_target(page_model)
         if policy is not None:
             from core.fusion.backends import native_model
 
             if self.chatgpt is None or self.chatgpt.model_info(native_model(page_model)) is None:
                 raise AppError("Fusion 主模型当前不可用；不会自动替换成其他模型。")
-        settings = self._open_settings(page_model, base)
+        settings = self.menu.open_settings(page_model, base)
         if policy is not None:
             from core.fusion.reasoning import configured_effort
 
@@ -2084,7 +1877,7 @@ class AppCore:
         await self._refresh_fusion_settings(conv)
         speed = self._speed_choice(conv)
         if isinstance(speed, str) and ready():
-            await self._check_saved_speed(speed)
+            await self.menu.check_saved_speed(speed)
         if not ready():
             raise AppError("会话或待发消息已改变，消息没有发出。")
         problem = controller.attachment_problem(
@@ -2160,7 +1953,7 @@ class AppCore:
             or not all(isinstance(item, str) for item in (agent_id, model, role))
         ):
             raise AppError("会话未就绪，暂时不能转交专家。")
-        await self._check_saved_speed(model)
+        await self.menu.check_saved_speed(model)
         try:
             replacement = await fusion.transfer(agent_id, model, role)
         except FusionError as error:
@@ -2184,7 +1977,7 @@ class AppCore:
         ):
             raise AppError("会话未就绪，暂时不能更换 Fusion 主模型。")
         if split_speed_model(model):
-            await self._verified_session_target(model)
+            await self.menu.verified_target(model)
         chosen = self.catalog.find(model)
         target = self.catalog.target(model)
         if (
@@ -2230,7 +2023,7 @@ class AppCore:
             or not isinstance(model, str)
         ):
             raise AppError("会话未就绪，暂时不能授权模型。")
-        await self._check_saved_speed(model)
+        await self.menu.check_saved_speed(model)
         try:
             return {"ok": fusion.authorize_worker(model)}
         except FusionError as error:
@@ -2684,11 +2477,7 @@ class AppCore:
             raise AppError("没有这个设置。")
         cid = params.get("id")
         if not cid:
-            if field_name == "model":
-                if value == "fusion":
-                    raise AppError("Fusion 是会话模式，不能保存为默认模型。")
-                await self._check_saved_speed(value)
-            self._set_default(field_name, value)
+            await self.menu.set_default(field_name, value)
             return {"ok": True}
         conv = self._conversation(cid)
         if conv.switching or conv.preparation.task is not None:
@@ -2720,7 +2509,7 @@ class AppCore:
                 raise AppError("这个设置的值不合法。")
             controller = conv.controller
             request = conv.selection.begin_choice()
-            target = await self._verified_session_target(value)
+            target = await self.menu.verified_target(value)
             if (
                 self.sessions.for_handle(controller) is not conv
                 or not conv.selection.current_choice(request)
@@ -2776,30 +2565,6 @@ class AppCore:
             self._set_pending_model(conv, pending)
         return {"ok": ok}
 
-    def _set_default(self, field_name: str, value: str, *, engine: str | None = None) -> None:
-        settings = self.settings
-        if field_name == "model":
-            if value.startswith(SPEED_PREFIX):
-                raise AppError("ChatGPT 速度档仅可在会话中选择，不能保存为默认模型。")
-            settings.default_model = value
-            # The level and permission that go with the new model's engine.
-            fixed, _ = settings_for_model(self.catalog, self._engine_defaults(value), value)
-            settings.reasoning_effort = fixed.get("reasoning", "")
-        elif field_name == "reasoning":
-            settings.reasoning_effort = value
-        elif field_name == "autonomy":
-            current = engine or self.catalog.engine_of(settings.default_model)
-            if current == "factory" and value in ("off", "low", "medium", "high"):
-                settings.factory_autonomy = value
-            elif current == "devin" and value in DEVIN_PERMISSIONS:
-                settings.devin_autonomy = value
-            elif current == "chatgpt" and value in CHATGPT_PERMISSIONS:
-                settings.chatgpt_autonomy = value
-        elif field_name == "mode" and value in ("auto", "spec"):
-            settings.mode = value
-        self.preferences.save()
-        self.emit("defaults", {"defaults": self.defaults()})
-
     async def _update_live(self, conv: Conversation, **changes: str) -> bool:
         controller = conv.controller
         if controller.state not in (SessionState.READY, SessionState.RUNNING):
@@ -2848,7 +2613,7 @@ class AppCore:
             carry = self._switch_carry(conv, destination, carry_ids, over_ok)
             if isinstance(carry, dict):
                 return carry
-        settings = self._open_settings(destination, self.catalog.binding_settings(conv))
+        settings = self.menu.open_settings(destination, self.catalog.binding_settings(conv))
         if policy is not None:
             from core.fusion.reasoning import configured_effort
 
@@ -2963,7 +2728,7 @@ class AppCore:
     ) -> dict[str, Any]:
         if page_model == "fusion":
             return await self._enable_fusion(conv, carry_ids, over_ok)
-        target = await self._verified_session_target(page_model)
+        target = await self.menu.verified_target(page_model)
         active_fusion = getattr(conv.controller, "_fusion", None) is not None
         if self.catalog.binding_settings(conv).get("model") == page_model and not active_fusion:
             return {"ok": True}
@@ -3170,12 +2935,12 @@ class AppCore:
             if conv.controller.saved.plan.get("status") == "pending":
                 return  # Revising/approving that plan still belongs to its original main agent.
             with conv.preparation.current():
-                await self._check_saved_speed(policy.main)
+                await self.menu.check_saved_speed(policy.main)
                 if self.sessions.for_handle(source) is not conv:
                     raise AppError("会话已关闭或更换，配置未应用。")
                 prepared = fusion.prepare_settings(policy)
                 info = self.chatgpt.model_info(native_model(policy.main))
-                settings = self._open_settings(policy.main, self.catalog.binding_settings(conv))
+                settings = self.menu.open_settings(policy.main, self.catalog.binding_settings(conv))
                 effort = configured_effort(policy.reasoning, policy.main, info.efforts)
                 conv.switching = True
                 if native_model(policy.main) != conv.controller.model:
@@ -3216,11 +2981,11 @@ class AppCore:
                 prepared = paused.prepare_settings(latest)
                 policy = latest
         if split_speed_model(policy.main):
-            await self._verified_session_target(policy.main)
+            await self.menu.verified_target(policy.main)
         model = native_model(policy.main)
         if self.chatgpt is None or self.chatgpt.model_info(model) is None:
             raise AppError("Fusion 主模型当前不可用；不会自动替换模型。")
-        settings = self._open_settings(policy.main, self.catalog.binding_settings(conv))
+        settings = self.menu.open_settings(policy.main, self.catalog.binding_settings(conv))
         if conv.engine != "chatgpt":
             return await self._switch_engine(
                 conv,
@@ -3386,7 +3151,7 @@ class AppCore:
             or conversation_messages(prior_turns, carry={item.id for item in chosen})
             else None
         )
-        settings = self._open_settings(
+        settings = self.menu.open_settings(
             page_model,
             {
                 **self.catalog.binding_settings(conv),
@@ -3588,7 +3353,7 @@ class AppCore:
                 "Devin 的路径已改：已打开的 Devin 会话还在用原来的程序，把它们关掉之后新路径才会生效。"
             )
         self.emit("accounts", {"devin": await self.devin_panel.account({})})
-        self._schedule_models()
+        self.menu.schedule()
 
     # ------------------------------------------------------------------ accounts and providers
 
@@ -3602,7 +3367,7 @@ class AppCore:
             }
         account = await self.factory.account()
         if params.get("refresh") is True and account["enabled"]:
-            self._schedule_models()
+            self.menu.schedule()
         return {**account, "path": self.settings.factory_path}
 
     async def _m_factory_configure(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -3618,7 +3383,7 @@ class AppCore:
         self.preferences.save()
         if self.factory is not None:
             await self.factory.path_changed()
-        self._schedule_models()
+        self.menu.schedule()
         for folder in self.workspace.projects:
             self._spawn(self.listings.reload(folder), quiet=True)
         return await self._m_factory_account({})

@@ -390,7 +390,7 @@ def test_a_slow_account_refresh_does_not_bring_back_what_the_user_just_did(tmp_p
                 return await real(params)
 
             core.devin_panel.account = slow
-            refresh = asyncio.ensure_future(core._refresh_accounts())
+            refresh = asyncio.ensure_future(core.menu.refresh(startup=True))
             await asyncio.sleep(0.1)
             await core.call("chatgpt.welcomed", {})
             await core.call("chatgpt.setEnabled", {"on": False})
@@ -481,7 +481,7 @@ def test_a_new_session_starts_with_the_default_permission_of_this_engine_and_rem
             assert meta(events, cid2)["settings"]["autonomy"] == "code"
             # a level of another engine's scale is not a level of this one
             assert (
-                core._open_settings(
+                core.menu.open_settings(
                     "chatgpt:gpt-6.1-sol", {"autonomy": "readonly", "reasoning": "high"}
                 )["autonomy"]
                 == "code"

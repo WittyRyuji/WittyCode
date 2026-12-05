@@ -55,7 +55,7 @@ def test_saved_default_follows_the_active_account_only_after_live_confirmation(t
             config = tmp_path / "settings.json"
             try:
                 await set_model(core, FAST)
-                assert core.defaults()["model"] == FAST
+                assert core.menu.defaults()["model"] == FAST
                 save_settings(core.settings, config)
                 await set_model(core, SOL)
                 assert load_settings(config).default_model == FAST
@@ -70,7 +70,7 @@ def test_saved_default_follows_the_active_account_only_after_live_confirmation(t
                     FAST,
                     ULTRA,
                 ]
-                assert core.defaults()["model"] == FAST
+                assert core.menu.defaults()["model"] == FAST
                 first, ctrl = await open_session(core, events, tmp_path)
                 assert meta(events, first)["settings"]["model"] == FAST
                 fake.script(say("First account."), say("Second account."))
@@ -98,7 +98,7 @@ def test_saved_default_follows_the_active_account_only_after_live_confirmation(t
                 fake.models = directory()
                 await core.call("chatgpt.use", {"clientId": third.client_id})
                 assert (
-                    core.defaults()["model"] == FAST
+                    core.menu.defaults()["model"] == FAST
                 )  # Do not silently replace the saved selection.
                 with pytest.raises(AppError, match="请重新选择"):
                     await open_session(core, events, tmp_path)
@@ -106,7 +106,7 @@ def test_saved_default_follows_the_active_account_only_after_live_confirmation(t
                     await core.call("session.send", {"id": first, "text": "Do not send."})
                 assert len(fake.requests) == 2
                 await set_model(core, SOL)
-                assert core.defaults()["model"] == SOL
+                assert core.menu.defaults()["model"] == SOL
             finally:
                 await core.shutdown()
 

@@ -79,6 +79,15 @@ class Catalog:
     _speed_items: dict[str, dict[str, Any]] = field(default_factory=dict)
     _speed_available: Callable[[str, str, str], bool] | None = None
 
+    def replace(self, snapshot: Catalog) -> None:
+        """Give all consumers the same complete menu, including its account-scoped lookup tables."""
+        self.models, self._targets, self._page_ids = (
+            snapshot.models,
+            snapshot._targets,
+            snapshot._page_ids,
+        )
+        self._speed_items, self._speed_available = snapshot._speed_items, snapshot._speed_available
+
     def settings_of(self, engine: str, reported: Any) -> dict[str, str]:
         return {
             "model": self.page_id(engine, reported.model),
@@ -201,13 +210,8 @@ def build_catalog(
     speed_scope: str = "",
     speed_available: Callable[[str, str, str], bool] | None = None,
     api_models: Sequence[Any] = (),
-    provider_of: Callable[[str, str], str | None] | None = None,
-    window_of: Callable[[str], int | None] | None = None,
 ) -> Catalog:
-    """``devin_models``: ``core.devin.DevinModel`` objects. ``chatgpt_models``: ``core.chatgpt.models.ChatGPTModel`` objects
-    (the ChatGPT plan, run by the application's own loop). ``api_models``: ``providers.ApiModelSpec`` objects (the API
-    providers' models, run by the same loop). ``provider_of`` / ``window_of`` are accepted for the callers' convenience and
-    not needed: an API model's spec names its provider and window."""
+    """Project native descriptors into the page menu. API specs already carry their provider and window."""
     catalog = Catalog(_speed_available=speed_available)
 
     def add(item: dict[str, Any], target: Target, native: str) -> None:

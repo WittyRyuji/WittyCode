@@ -564,9 +564,9 @@ def test_a_new_session_starts_with_the_default_permission_of_devin_and_remembers
         )
         # a level of another engine's scale is not a level of this one
         assert (
-            core._open_settings("devin:swe-2-high", {"autonomy": "readonly", "reasoning": "high"})[
-                "autonomy"
-            ]
+            core.menu.open_settings(
+                "devin:swe-2-high", {"autonomy": "readonly", "reasoning": "high"}
+            )["autonomy"]
             == "code"
         )
         await core.shutdown()

@@ -188,7 +188,7 @@ def test_late_model_check_cannot_reinstate_a_superseded_selection(tmp_path, monk
         try:
             cid, main = await conversation(core, fake, tmp_path)
             conv = core.sessions[cid]
-            verify = core._verified_session_target
+            verify = core.menu.verified_target
 
             async def delayed(model):
                 if model == LUNA:
@@ -196,7 +196,7 @@ def test_late_model_check_cannot_reinstate_a_superseded_selection(tmp_path, monk
                     await finish.wait()
                 return await verify(model)
 
-            monkeypatch.setattr(core, "_verified_session_target", delayed)
+            monkeypatch.setattr(core.menu, "verified_target", delayed)
             pending = asyncio.create_task(select(core, cid, LUNA))
             await asyncio.wait_for(started.wait(), 2)
             if later == "close":

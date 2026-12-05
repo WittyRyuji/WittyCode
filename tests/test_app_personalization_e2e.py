@@ -168,19 +168,19 @@ def test_landing_and_live_choices_never_overwrite_persistent_defaults_even_after
             await rig.click(".sessions-columns > section:first-child .field-ctl button", 1)
             await rig.click_text(".menu-item", "High")
             await wait_for(lambda: rig.core.settings.reasoning_effort == "high")
-            expected = dict(rig.core.defaults())
+            expected = dict(rig.core.menu.defaults())
             await rig.press("Escape")
             await rig.click(".controls .chip", 0)
             await rig.click_text(".menu-item", rig.core.catalog.find(OTHER_MODEL)["label"])
             await rig.wait_text(".controls .chip-v", rig.core.catalog.find(OTHER_MODEL)["label"])
-            assert not rig.core.order and rig.core.defaults() == expected
+            assert not rig.core.order and rig.core.menu.defaults() == expected
             rig.plan.script(say("demo answer"))
             await rig.send("check temporary defaults")
             await rig.wait_for(".tab", 1)
             await rig.wait_text(".transcript", "demo answer")
             await rig.wait_for(".send.stop", 0)
             assert rig.core.catalog.binding_settings(rig.core.order[0])["model"] == OTHER_MODEL
-            assert rig.core.defaults() == expected
+            assert rig.core.menu.defaults() == expected
             await rig.click(".controls .chip", 0)
             await rig.click_text(".menu-item", rig.core.catalog.find(MODEL)["label"])
             await rig.wait_text(".controls .chip-v", rig.core.catalog.find(MODEL)["label"])
@@ -198,7 +198,7 @@ def test_landing_and_live_choices_never_overwrite_persistent_defaults_even_after
             await rig.wait_text(".transcript", "Changed for this conversation only.")
             await rig.wait_for(".send.stop", 0)
             assert rig.core.catalog.binding_settings(rig.core.order[0])["reasoning"] == "medium"
-            assert rig.core.defaults() == expected
+            assert rig.core.menu.defaults() == expected
             await rig.click(".newbtn")
             await rig.wait_text(".controls .chip-v", "High")
             await rig.reload()
@@ -206,7 +206,7 @@ def test_landing_and_live_choices_never_overwrite_persistent_defaults_even_after
             await rig.wait_for(".sidebar")
             await rig.click(".newbtn")
             await rig.wait_text(".controls .chip-v", "High")
-            assert rig.core.defaults() == expected
+            assert rig.core.menu.defaults() == expected
             from desktop.setting.profile import default_settings_path
 
             stored = json.loads(default_settings_path().read_text(encoding="utf-8"))

@@ -291,7 +291,7 @@ def test_fusion_is_not_a_default_model_and_invalid_configuration_does_not_change
     async def go():
         core, fake, _, _, _ = await ready_core(tmp_path)
         try:
-            defaults = core.defaults()
+            defaults = core.menu.defaults()
             with pytest.raises(AppError):
                 await core.call("session.choose", {"field": "model", "value": "fusion"})
             cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj")}))["id"]
@@ -303,7 +303,7 @@ def test_fusion_is_not_a_default_model_and_invalid_configuration_does_not_change
             with pytest.raises(AppError):
                 await choose(core, cid, "fusion")
             assert main._fusion is None and main.model == "gpt-6.1-sol" and not fake.requests
-            assert core.defaults() == defaults
+            assert core.menu.defaults() == defaults
         finally:
             await core.shutdown()
 
