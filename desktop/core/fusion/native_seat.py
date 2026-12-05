@@ -19,7 +19,7 @@ from core.harness.result import TurnEnd
 from core.provider.openai.errors import ChatGPTError
 
 if TYPE_CHECKING:
-    from desktop.core.fusion.acp import AcpRun
+    from core.fusion.acp import AcpRun
     from desktop.core.session.conversation import HarnessSession
 
 
@@ -37,10 +37,10 @@ class NativeSeat:
         if not active:
             raise ChatGPTError("ACP 工具桥只用于 Fusion 会话。", code="fusion_acp")
         if model.startswith("factory:"):
-            from desktop.core.fusion.factory_seat import run
+            from core.fusion.factory_seat import run
 
             return partial(run, host)
-        from desktop.core.fusion.acp import AcpRun
+        from core.fusion.acp import AcpRun
 
         self.acp = self.acp or AcpRun(host)
         return self.acp.run

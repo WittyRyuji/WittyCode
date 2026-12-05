@@ -20,8 +20,8 @@ def serve():
     if sys.argv[1:] == ["--version"]:
         print("1.18.0")
         return
-    from desktop.core import factory_guard
-    from desktop.core.fusion.acp_server import SERVER
+    from core.fusion import factory_guard
+    from core.fusion.acp_server import SERVER
     from core.session.title import FIRST_SYSTEM, SYSTEM
 
     root = Path(sys.argv[0]).parent

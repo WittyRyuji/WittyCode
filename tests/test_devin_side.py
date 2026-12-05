@@ -125,7 +125,9 @@ def test_the_answer_comes_back_from_a_free_model_in_ask_mode_and_the_session_is_
             harness, engine._scratch()
         )
         assert await engine.list_sessions(engine._scratch()) == []
-        assert engine._sessions == {} and engine.controllers == [] and not engine.running
+        assert (
+            not engine.endpoints.session_ids() and engine.controllers == [] and not engine.running
+        )
 
     run(scenario())
 
@@ -395,11 +397,29 @@ def test_an_error_answer_gives_none_and_what_was_made_is_deleted(tmp_path):
         assert (
             deleted(harness) == [asked(since)]
             and sessions(harness) == set()
-            and harness.engine._sessions == {}
+            and not harness.engine.endpoints.session_ids()
         )
 
     for scenario in (failed_new, failed_mode, failed_prompt):
         run(scenario())
+
+
+def test_partial_side_answer_without_end_turn_is_discarded(tmp_path, monkeypatch):
+    async def scenario():
+        harness = await connected(tmp_path, models=False)
+        client = await harness.engine.connection()
+        request = client.request
+
+        async def incomplete(method, *args, **kwargs):
+            reply = await request(method, *args, **kwargs)
+            return {} if method == "session/prompt" else reply
+
+        monkeypatch.setattr(client, "request", incomplete)
+        assert await side.ask(harness.engine, str(tmp_path), PROMPT) is None
+        assert len(harness.requests("session/prompt")) == len(deleted(harness)) == 1
+        assert not harness.engine.endpoints.session_ids()
+
+    run(scenario())
 
 
 def test_a_turn_that_was_stopped_gives_none(tmp_path):
@@ -443,7 +463,7 @@ def test_a_hung_question_ends_after_its_timeout_and_its_session_is_stopped_and_d
         assert (
             deleted(harness) == [session]
             and sessions(harness) == set()
-            and harness.engine._sessions == {}
+            and not harness.engine.endpoints.session_ids()
         )
         assert harness.clients[-1]._pending == {}, (
             "a prompt that would not end is dropped, not left waiting"
@@ -485,7 +505,7 @@ def test_a_cancelled_question_raises_and_is_cleaned_up_first(tmp_path):
         assert since.requests("session/cancel") == [{"sessionId": session}] and deleted(
             harness
         ) == [session]
-        assert sessions(harness) == set() and harness.engine._sessions == {}
+        assert sessions(harness) == set() and not harness.engine.endpoints.session_ids()
 
     run(scenario())
 
@@ -498,7 +518,7 @@ def test_the_process_ending_mid_question_gives_none_at_once(tmp_path):
             await side.ask(harness.engine, str(tmp_path), "[crash] " + PROMPT, timeout=30) is None
         )
         assert time.monotonic() - began < 5.0, "not after the timeout"
-        assert harness.engine._sessions == {}
+        assert not harness.engine.endpoints.session_ids()
 
     run(scenario())
 
@@ -519,7 +539,7 @@ def test_two_questions_in_a_row_each_get_their_own_session_and_delete_it(tmp_pat
             len(set(made)) == 2
             and [p["sessionId"] for p in since.requests("session/delete")] == made
         )
-        assert sessions(harness) == set() and harness.engine._sessions == {}
+        assert sessions(harness) == set() and not harness.engine.endpoints.session_ids()
 
     run(scenario())
 
@@ -561,7 +581,7 @@ def test_a_question_while_a_conversation_runs_leaves_the_conversation_alone(tmp_
             == [asked(since)]
             != [controller.session_id]
         )
-        assert list(engine._sessions) == [controller.session_id] and sessions(harness) == {
+        assert engine.endpoints.session_ids() == (controller.session_id,) and sessions(harness) == {
             controller.session_id
         }
         await controller.interrupt()

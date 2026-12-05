@@ -60,7 +60,7 @@ class AcpInteraction:
             self._changed()
             return {"action": "decline"}
         turn = self._live()
-        if turn is None:
+        if turn is None or (plan.mode == "url" and self._open_url is None):
             return {"action": "decline"}
         # (a question tied to one of Devin's tool calls sits on that call's row, and Devin reports how the call ended)
         call_id = _text(params.get("toolCallId"))

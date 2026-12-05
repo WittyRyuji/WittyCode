@@ -12,7 +12,8 @@ from contextlib import aclosing
 
 from core.provider.openai.errors import ChatGPTError, RequestNotSent
 from core.provider.inference import Finished, Started, TextDone, Usage
-from desktop.core.factory_guard import (
+from core.fusion.factory_guard import (
+    guarded_factory_client,
     FactoryGuardUnavailable,
     FactoryTurnDisconnected,
     factory_bridge,
@@ -73,7 +74,8 @@ def _seat(host, model, reasoning, bridge, observe):
             "旧会话的 Token 上限无法约束 Factory 原生回合；未发送请求。",
             code="fusion_factory_guard",
         )
-    return engine.guarded_client(
+    return guarded_factory_client(
+        engine,
         host.project,
         model=model.removeprefix("factory:"),
         reasoning=reasoning,
@@ -125,6 +127,18 @@ async def run(host, tools, watcher, history, sent, attachments, instructions, *,
                 fusion._checkpoint()
             else:
                 host._add_usage(usage, measures_context=False)
+
+
+def advisory(engine, project, request):
+    """Rate the delivered answer in a separate tool-free seat, not the writable conversation."""
+    model = str(request["model"]).removeprefix("factory:")
+
+    def bind(bridge, observe):
+        return guarded_factory_client(
+            engine, project, model=model, bridge=bridge, on_notification=_Output(observe)
+        )
+
+    return tool_free_stream(None, request, bind=bind)
 
 
 async def summary(host, request, before_prompt):

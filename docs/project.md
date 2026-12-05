@@ -10,7 +10,7 @@
 
 WittyCode 是 Windows 上的编程代理桌面应用。Electron 承载 React 页面，通过受限桥连接 Python 服务。同一套界面和记忆供各绑定使用。自有代理循环跑 ChatGPT 订阅或配置的 API Provider，不依赖其他代理程序；Devin 和 Factory 是可选原生后端。README、Roadmap 各有中英版本，演示不用真实对话。
 
-执行入口在 `core/harness/runtime.py`：每次尝试绑定一个任务，走模型流或委托原生整轮执行。OpenAI 传输、登录与线格式在 `desktop/core/provider/openai/`；Session 保有历史、换绑和持久化检查点，Fusion 在 Harness 外处理派工与验收。换引擎保留同一逻辑会话，通过 `core/prompt/handoff.py` 交接文字。
+执行入口在 `core/harness/runtime.py`：每次尝试绑定一个任务，走模型流或委托原生整轮执行。OpenAI 传输、登录与线格式在 `core/provider/openai/`；Session 保有历史、换绑和持久化检查点，Fusion 在 Harness 外处理派工与验收。换引擎保留同一逻辑会话，通过 `core/prompt/handoff.py` 交接文字。
 
 应用名是 **WittyCode**（窗口标题、设置目录 `%APPDATA%\WittyCode\`、`WittyCode.log`、`WittyCode.pyw`、AppUserModelID `WittyCode.app`）；Python 包是 `desktop/`。应用原名 droid-desk，改名前的设置在 `%APPDATA%\droid-desk\settings.json`，第一次启动时复制（不移动、不删除）到新位置（`desktop/setting/profile.py` 的 `LEGACY_APP_DIR`）。
 
@@ -27,6 +27,7 @@ WittyCode 是 Windows 上的编程代理桌面应用。Electron 承载 React 页
 | `core/session/{registry,messages,title}.py`、`core/prompt/input.py` | Session 在连接前预留打开名额，按本次 transcript 交付请求的设置；恢复时核对项目、引擎和原生 ID，按原句柄提交替换。`desktop/ui/browse_session.py` 只持有本地阅读页，不连接引擎。Session 管理每个会话的排队、引导回执和首轮命名。`preparation.py` 只允许同一任务嵌套准备；关闭先撤销绑定，再等准备退出并关闭句柄。`desktop/ui/sidebar_listings.py` 把各来源的摘要合并为侧栏显示行，不因被覆盖的旧读取重建缓存。出队时只发送经过复核的原消息版本；等待中编辑、撤回或换绑不会误发，回执不明不重发。`conversation_history.py` 用原格式保存跨引擎分段；`switch_intent.py` 在候选发布前保存待选模型。读取不执行，旧选择的核对和清理只在明确提交时发生。跨引擎携带附件由 Prompt 按当前记录、目标能力和草稿总量核对。Prompt 固定用户原文和提交的附件；桌面显示排队状态、归还草稿，不因切换引擎重建逻辑身份。 |
 | `desktop/core/session/` | `conversation.py` 管自有循环会话；`turn_flow.py` 连接 Harness 句柄，`observe.py` 只接本次观察，`checkpoint.py` 有序提交，`window.py` 管上下文视图。不依赖窗口、不改存档格式。 |
 | `core/provider/acp/` | `engine.py` 管 Devin CLI、账号、模型与原生会话，`session.py` 提交整轮、追加和停止。`events.py` 解码线上事件，`interaction.py` 只用当前记录的待答问题处理提问与审批，`history.py` 重放历史。`warm.py` 串行化休眠、恢复和设置变更，`prompt_delivery.py` 区分可恢复草稿与不明投递。桌面接入可选的隔离评分通道、外部浏览器和账号设置按钮；原生轮本身不需要这些组件。 |
+| `core/provider/factory*.py` | Factory 的原生回合只用 stream-jsonrpc。`factory_index.py` 离线列举本地索引，`factory_history.py` 回放记录，`factory_session.py` 处理当前进程的消息和审批。普通会话不导入受控 Fusion 席位；`core/fusion/{acp,factory_seat,factory_guard}.py` 负责席位的工具桥、权限边界和隔离执行。 |
 | `desktop/setting/preferences.py`、`fusion_preferences.py`、`desktop/ui/audio.py` | 桌面设置命令在偏好服务内校验、写盘并发布；单轮上限与工单步数分开。设置与通知共用宿主播放器，退出后不再播放迟到的试听。 |
 | `core/provider/grok.py`、`desktop/setting/grok_panel.py` | Provider 持有设备登录与订阅模型资格；请求只能用该账号发现的地址与模型，不能改走 API Key。设置页只读状态，提供登录、重新打开、取消、退出按钮。 |
 | `core/provider/openai/`、`desktop/setting/plan_panel.py` | `PlanSubscription` 管 ChatGPT Plan 登录、取消、切换和注销。`accounts.py`、`oauth.py`、`jwt.py`、`http.py` 管凭据存储、校验、刷新和传输。设置面板消费状态和回执，只保存启用与欢迎提示偏好。 |

@@ -18,7 +18,7 @@ from core.provider.inference import Finished, Started, TextDone, Usage
 from core.provider.acp.items import prompt_blocks, stats_tokens
 from core.provider.acp.models import current_value
 from core.provider.acp.policy import CANCELLED
-from desktop.core.fusion.acp import AcpRun
+from core.fusion.acp import AcpRun
 from core.harness.compact import render_parts
 from core.session.tokens import Tokens
 
@@ -148,7 +148,7 @@ def devin_advisory(engine, root, request):
 def seat_stream(controller, model, *, before_prompt=None):
     """Tool-free requests belong to the selected seat even when it has no Responses transport."""
     if model.startswith("factory:"):
-        from desktop.core.fusion.factory_seat import summary
+        from core.fusion.factory_seat import summary
 
         return lambda request: summary(controller, request, before_prompt)
     if model.startswith("devin:"):

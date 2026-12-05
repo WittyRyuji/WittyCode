@@ -33,7 +33,7 @@ from core.provider.acp.items import call_status, native_name
 from core.provider.acp.models import current_value
 from core.provider.acp.policy import CANCELLED
 from core.provider.process_errors import EngineRpcError
-from desktop.core.fusion.acp_server import (
+from core.fusion.acp_server import (
     ADDRESS,
     AUTH,
     MCP_CALL,
@@ -45,7 +45,7 @@ from desktop.core.fusion.acp_server import (
     private_mcp_name,
     tool_label,
 )
-from desktop.core.fusion.tools import (
+from core.fusion.tools import (
     CHOOSE_MAP,
     RATE_RECORDS,
     READ_MAP,
@@ -79,7 +79,7 @@ IMPORTS = (
 def guard_config(*, tool_free: bool = False) -> dict[str, Any]:
     # Devin runs command hooks through a POSIX shell, including on Windows.
     command = shlex.join(
-        [console_python().replace("\\", "/"), "-m", "desktop.core.fusion.acp_server", "--hook"]
+        [console_python().replace("\\", "/"), "-m", "core.fusion.acp_server", "--hook"]
     )
     # Devin exposes third-party MCP tools through these two native wrappers. Never blanket-allow them:
     # both the permission callback and the execution hook require an exact target on the private bridge.
@@ -667,7 +667,7 @@ class AcpRun:
             {
                 "name": SERVER,
                 "command": console_python(),
-                "args": ["-m", "desktop.core.fusion.acp_server", "--generation", uuid.uuid4().hex],
+                "args": ["-m", "core.fusion.acp_server", "--generation", uuid.uuid4().hex],
                 "env": [{"name": key, "value": value} for key, value in bridge_env.items()],
             }
         ]

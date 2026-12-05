@@ -158,7 +158,7 @@ class DevinController(DevinEvents):
             lambda: self.transcript,
             live=self._live,
             quiet=lambda: getattr(self, "_switch_summary", False),
-            open_url=self.manager.open_external,
+            open_url=self.manager.open_url,
             changed=self._changed,
         )
         self.delivery = PromptDelivery(self.manager._set_new_draft, lambda: self._notify("history"))
@@ -166,7 +166,7 @@ class DevinController(DevinEvents):
             quiet=self._idle_ready,
             session_id=lambda: self.session_id,
             schedule=self.manager._spawn,
-            detach=lambda: self.manager._detach(self),
+            detach=lambda: self.manager.endpoints.detach(self),
             release=self.manager.release_idle,
         )
 
@@ -247,7 +247,7 @@ class DevinController(DevinEvents):
                 if not client.running or self._close_requested:
                     raise DevinError("Devin 连接未就绪。")
             except BaseException:
-                self.manager._detach(self)
+                self.manager.endpoints.detach(self)
                 self.transport.client = None
                 if self.session_id and client.running:
                     await close_native(client, self.session_id)
@@ -378,7 +378,7 @@ class DevinController(DevinEvents):
                 raise DevinError("session/new returned no session id")
             self.session_id, self.transport.client = session_id, client
             self.manager._set_new_draft(session_id, True)
-            self.manager._attach(self)
+            self.manager.endpoints.attach(self)
             options = await self.selection.configure(
                 client, session_id, result.get("configOptions"), self.transcript.add_notice
             )
@@ -429,7 +429,7 @@ class DevinController(DevinEvents):
         transcript has the history already). ``None``: it failed (the session is DEAD, with the reason)."""
         replay = Replay(self.transcript if show else Transcript())
         self.transport.client = client
-        self.manager._attach(self)
+        self.manager.endpoints.attach(self)
         self._replay = replay
         try:
             result = await client.request(
@@ -500,7 +500,7 @@ class DevinController(DevinEvents):
         self.state = SessionState.CLOSED
         self.interaction.expire()
         self._notify("state")
-        self.manager._detach(self)
+        self.manager.endpoints.detach(self)
         self.manager._forget(self)
 
     # ------------------------------------------------------------------ closing and reconnecting
@@ -540,7 +540,7 @@ class DevinController(DevinEvents):
             for task in others:
                 task.cancel()
             await asyncio.gather(*others, return_exceptions=True)
-        self.manager._detach(self)
+        self.manager.endpoints.detach(self)
         self.state = SessionState.CLOSED
         self._notify("state")
         self.manager._forget(self)

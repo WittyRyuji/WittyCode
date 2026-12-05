@@ -58,6 +58,10 @@ async def native():
             for line in (work / "peer/received.jsonl").read_text(encoding="utf-8").splitlines()
         ]
         assert sum(message.get("method") == "session/prompt" for message in messages) == 1
+        init = next(
+            message["params"] for message in messages if message.get("method") == "initialize"
+        )
+        assert init["clientCapabilities"]["elicitation"] == {"form": {}}
     finally:
         await engine.close_all()
     assert not engine.running
@@ -103,6 +107,45 @@ def test_native_permission_can_be_answered_synchronously_but_not_after_a_rebind(
         assert not service.answer_permission(card.id, "allow_once")
         service.expire()
         assert await pending == CANCELLED and not previous.pending_prompts()
+
+    asyncio.run(exercise())
+
+
+def test_router_never_releases_a_grant_from_a_retired_binding():
+    from core.provider.acp.policy import CANCELLED, selected
+    from core.provider.acp.routing import Endpoints
+
+    async def exercise():
+        peers = Endpoints()
+        client = object()
+        release = asyncio.Event()
+        seen = []
+
+        async def grant(*_):
+            await release.wait()
+            return selected("allow_once")
+
+        endpoint = SimpleNamespace(
+            session_id="sample",
+            rpc_client=client,
+            _on_server_request=grant,
+            _on_notification=lambda *args: seen.append(args),
+        )
+        peers.attach(endpoint)
+        params = {"sessionId": endpoint.session_id}
+        peers.notification(object(), "session/update", params)
+        assert not seen
+        peers.notification(client, "session/update", params)
+        assert len(seen) == 1
+        late = asyncio.create_task(peers.request(client, "session/request_permission", params, 1))
+        await asyncio.sleep(0)
+        peers.detach(endpoint)
+        peers.attach(endpoint)  # Neither the session id nor the Python client has to change.
+        release.set()
+        assert await late == CANCELLED
+        assert await peers.request(client, "session/request_permission", params, 2) == selected(
+            "allow_once"
+        )
 
     asyncio.run(exercise())
 

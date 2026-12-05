@@ -508,7 +508,7 @@ def test_a_devin_form_does_not_repeat_its_description_and_keeps_the_actual_asker
                 },
             }
             waiting = asyncio.ensure_future(
-                harness.engine._route_request(
+                harness.engine.endpoints.request(
                     harness.clients[0], "elicitation/create", request, "form1"
                 )
             )
@@ -552,7 +552,7 @@ def test_a_page_devin_asks_to_open_is_opened_only_with_consent_and_an_unknown_re
             "elicitationId": "e1",
         }
         agreed = asyncio.ensure_future(
-            engine._route_request(client, "elicitation/create", request, "x1")
+            engine.endpoints.request(client, "elicitation/create", request, "x1")
         )
         prompt = await pending_prompt(controller)
         assert "https://example.com/connect" in prompt.questions[0].question, (
@@ -563,14 +563,14 @@ def test_a_page_devin_asks_to_open_is_opened_only_with_consent_and_an_unknown_re
             "https://example.com/connect"
         ]
         refused = asyncio.ensure_future(
-            engine._route_request(
+            engine.endpoints.request(
                 client, "elicitation/create", {**request, "elicitationId": "e2"}, "x2"
             )
         )
         prompt = await pending_prompt(controller)
         assert controller.answer_question(prompt.id, [DENY])
         assert await refused == {"action": "decline"} and len(harness.opened) == 1
-        odd = await engine._route_request(
+        odd = await engine.endpoints.request(
             client,
             "elicitation/create",
             {"sessionId": controller.session_id, "mode": "telepathy", "message": "?"},
@@ -584,7 +584,7 @@ def test_a_page_devin_asks_to_open_is_opened_only_with_consent_and_an_unknown_re
         )
         await controller.interrupt()
         await until(lambda: controller.state is SessionState.READY)
-        late = await engine._route_request(
+        late = await engine.endpoints.request(
             client, "elicitation/create", {**request, "elicitationId": "e3"}, "x4"
         )
         assert late == {"action": "decline"}, "no turn to show it in"
@@ -599,11 +599,11 @@ def test_an_approval_for_a_session_nobody_shows_is_cancelled(tmp_path):
         controller = await opened(harness, tmp_path)
         engine = harness.engine
         client = harness.clients[0]
-        assert await engine._route_request(
+        assert await engine.endpoints.request(
             client, "session/request_permission", {"sessionId": "unknown"}, 1
         ) == {"outcome": {"outcome": "cancelled"}}
         try:
-            await engine._route_request(
+            await engine.endpoints.request(
                 client, "fs/read_text_file", {"sessionId": controller.session_id}, 2
             )
         except Exception as error:

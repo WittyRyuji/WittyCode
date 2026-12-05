@@ -121,9 +121,13 @@ def _make_chatgpt(
 def _make_factory(settings: AppSettings, root: Path) -> Any:
     """Build the native Factory binding using the existing settings root."""
 
-    from desktop.core.factory import FactoryEngine
+    from core.provider.factory_engine import FactoryEngine
 
-    return FactoryEngine(settings, root / "factory")
+    from core.fusion.factory_seat import advisory
+
+    engine = FactoryEngine(settings, root / "factory")
+    engine.rating_stream = partial(advisory, engine)
+    return engine
 
 
 def _prompt_hooks(

@@ -30,7 +30,6 @@ import json
 import logging
 import tempfile
 import time
-import webbrowser
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
@@ -50,6 +49,7 @@ from core.provider.acp.errors import (
     DevinProcessError,
     DevinRpcError,
 )
+from core.provider.acp.routing import ClientRoute, Endpoints
 from core.provider.acp.locate import DevinBinary
 from core.provider.acp.models import (
     DevinModel,
@@ -59,7 +59,7 @@ from core.provider.acp.models import (
     thought_levels,
 )
 from core.provider.acp.session_options import SessionOptions
-from core.provider.acp.policy import CANCELLED, DEFAULT_LEVEL, normalize_level
+from core.provider.acp.policy import DEFAULT_LEVEL, normalize_level
 from core.provider.ordered_rpc import OrderedRpcClient
 from core.prompt.handoff import Handoff
 from core.extension.hooks import Hooks
@@ -77,21 +77,6 @@ REQUEST_SECONDS = 30.0
 NEW_SESSION_SECONDS = 120.0
 SESSION_LIST_LIMIT = 50
 ClientFactory = Callable[..., OrderedRpcClient]
-
-
-class SessionEndpoint(Protocol):
-    """A chat controller or private question attached to this particular ACP connection."""
-
-    session_id: str | None
-
-    @property
-    def rpc_client(self) -> OrderedRpcClient | None: ...
-
-    def _on_notification(self, method: str, params: Mapping[str, Any]) -> None: ...
-
-    async def _on_server_request(
-        self, method: str, params: Mapping[str, Any], request_id: Any
-    ) -> Any: ...
 
 
 def default_client_factory(
@@ -146,23 +131,6 @@ def cwd_variants(folder: str) -> list[str]:
     return variants
 
 
-class _Route:
-    """Ties the handlers of one client to it, so that a dead client's late messages are told apart."""
-
-    def __init__(self, engine: DevinEngine) -> None:
-        self.engine = engine
-        self.client: OrderedRpcClient | None = None
-
-    def notification(self, method: str, params: Any) -> None:
-        self.engine._route_notification(self.client, method, params)
-
-    async def request(self, method: str, params: Any, request_id: Any) -> Any:
-        return await self.engine._route_request(self.client, method, params, request_id)
-
-    def exit(self, error: Any) -> None:
-        self.engine._lost(self.client, error)
-
-
 class EnginePreferences(Protocol):
     """Native process values supplied by the caller without desktop profile I/O."""
 
@@ -191,7 +159,7 @@ class DevinEngine:
         self._client_factory: ClientFactory = (
             client_factory if client_factory is not None else default_client_factory
         )
-        self._open_url = open_url if open_url is not None else webbrowser.open
+        self.open_url = open_url
         self.cli = DevinCli(lambda: self.settings.devin_path, locate=locate, env=cli_env)
         self.account_service = DevinAccount(
             self.cli,
@@ -206,7 +174,7 @@ class DevinEngine:
         self.hooks = Hooks()
         """The application's hooks (``core/hooks``): consulted before each message of every session."""
         self._listeners: list[Callable[[DevinController, str], None]] = []
-        self._sessions: dict[str, SessionEndpoint] = {}
+        self.endpoints = Endpoints()
         self._client: OrderedRpcClient | None = None
         self._retired: list[OrderedRpcClient] = []
         """Processes that were let go (the path changed, they died): ``close_all`` sees to it that each is really gone."""
@@ -281,7 +249,7 @@ class DevinEngine:
             binary = await self.cli.binary()
             if binary is None:
                 raise DevinNotFoundError()
-            route = _Route(self)
+            route = ClientRoute(self.endpoints, self._lost)
             client = self._client_factory(
                 binary,
                 on_notification=route.notification,
@@ -300,7 +268,9 @@ class DevinEngine:
                         "clientCapabilities": {
                             "fs": {"readTextFile": False, "writeTextFile": False},
                             "terminal": False,
-                            "elicitation": {"form": {}, "url": {}},
+                            "elicitation": {"form": {}, "url": {}}
+                            if self.open_url is not None
+                            else {"form": {}},
                         },
                         "clientInfo": dict(CLIENT_INFO),
                     },
@@ -363,38 +333,12 @@ class DevinEngine:
             self._retired.append(client)
             self._spawn(client.close())  # releases the dead process's pipes and tasks
 
-    def _route_notification(
-        self, client: OrderedRpcClient | None, method: str, params: Any
-    ) -> None:
-        params = params if isinstance(params, Mapping) else {}
-        controller = self._sessions.get(str(params.get("sessionId") or ""))
-        if client is not None and controller is not None and controller.rpc_client is client:
-            controller._on_notification(method, params)
-
-    async def _route_request(
-        self, client: OrderedRpcClient | None, method: str, params: Any, request_id: Any
-    ) -> Any:
-        params = params if isinstance(params, Mapping) else {}
-        controller = self._sessions.get(str(params.get("sessionId") or ""))
-        if client is not None and controller is not None and controller.rpc_client is client:
-            return await controller._on_server_request(method, params, request_id)
-        if method == "session/request_permission":
-            return CANCELLED  # a session nobody shows (any more)
-        raise DevinRpcError(-32601, f"no open WittyCode session for {method}")
-
-    # ------------------------------------------------------------------ the command line
-
     # ------------------------------------------------------------------ models
 
     def _scratch(self) -> str:
         folder = Path(tempfile.gettempdir()) / "WittyCode" / "devin-scratch"
         folder.mkdir(parents=True, exist_ok=True)
         return str(folder)
-
-    def open_external(self, url: str) -> None:
-        """Open a page in the user's browser, after the user agreed to (a URL-mode elicitation: a sign-in Devin asks for)."""
-        if url.lower().startswith(("http://", "https://")):
-            self._open_url(url)
 
     async def list_models(self, *, refresh: bool = False) -> list[DevinModel]:
         """The account's models, with the thought levels each offers (cached; ``refresh`` asks again).
@@ -640,7 +584,7 @@ class DevinEngine:
                     timeout,
                 )
         self.controllers.clear()
-        self._sessions.clear()
+        self.endpoints.clear()
         await self.account_service.close()
         if self._tasks:
             for task in list(self._tasks):
@@ -655,15 +599,6 @@ class DevinEngine:
             await asyncio.gather(*(old.close() for old in retired), return_exceptions=True)
 
     # ------------------------------------------------------------------ bookkeeping (controllers call these)
-
-    def _attach(self, controller: SessionEndpoint) -> None:
-        if controller.session_id:
-            self._sessions[controller.session_id] = controller
-
-    def _detach(self, controller: SessionEndpoint) -> None:
-        for session_id, owner in list(self._sessions.items()):
-            if owner is controller:
-                del self._sessions[session_id]
 
     def _forget(self, controller: DevinController) -> None:
         if controller in self.controllers:

@@ -15,7 +15,8 @@ import json
 from core.fusion import work_order_tools
 from core.harness.command_call import Outcome
 from core.harness.turn_operations import TurnOperations
-from desktop.core.fusion import debate_bridge, tools
+from desktop.core.fusion import debate_bridge
+from core.fusion import tools
 from desktop.core.fusion.turn_finish import next_work_notice
 
 

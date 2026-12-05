@@ -1876,7 +1876,7 @@ def test_the_devin_program_path_is_set_from_the_settings(tmp_path):
 
 
 def test_factory_program_path_matches_devin_and_is_separate_from_models(tmp_path):
-    from desktop.core.factory import FactoryEngine
+    from core.provider.factory_engine import FactoryEngine
 
     async def scenario():
         detected = r"C:\Demo\Factory\resources\bin\droid.exe"
@@ -1953,7 +1953,7 @@ def test_factory_program_path_matches_devin_and_is_separate_from_models(tmp_path
 
 
 def test_factory_redetect_puts_newly_discovered_models_in_the_menu(tmp_path, monkeypatch):
-    from desktop.core.factory import FactoryEngine
+    from core.provider.factory_engine import FactoryEngine
 
     async def scenario():
         detected = None
@@ -2141,7 +2141,7 @@ def test_a_devin_question_is_shown_once_and_names_devin_not_the_app(tmp_path):
                 },
             }
             waiting = asyncio.ensure_future(
-                harness.engine._route_request(
+                harness.engine.endpoints.request(
                     controller.rpc_client, "elicitation/create", request, "form1"
                 )
             )

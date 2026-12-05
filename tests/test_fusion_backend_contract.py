@@ -14,7 +14,7 @@ import json
 
 import pytest
 
-from desktop.core import factory_guard
+from core.fusion import factory_guard
 from desktop.app_core import AppError
 from tests.chatgpt_support import finish_turn, until
 from tests.fake_responses import say

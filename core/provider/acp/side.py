@@ -83,8 +83,7 @@ def _session_id(result: Any) -> str:
 
 
 class _Question:
-    """The side session, in the engine's session table where a controller would be: ``DevinEngine._route_notification``
-    and ``_route_request`` hand it what comes for its ``sessionId`` on ``rpc_client``."""
+    """The side session, in the shared ACP router, receiving traffic only for its own session and connection."""
 
     def __init__(self, engine: DevinEngine, client: OrderedRpcClient) -> None:
         self.engine = engine
@@ -111,7 +110,7 @@ class _Question:
         self.session_id = _session_id(created) or None
         if self.session_id is None:
             raise DevinError("session/new returned no session id")
-        engine._attach(self)
+        engine.endpoints.attach(self)
         options = created.get("configOptions")
         model = side_model([entry[0] for entry in model_entries(options)], engine)
         if model and model != current_value(options, "model"):
@@ -150,7 +149,7 @@ class _Question:
         if result is None:
             return None
         stop = _text(result.get("stopReason")) if isinstance(result, Mapping) else ""
-        if stop not in ("", "end_turn"):
+        if stop != "end_turn":
             log.info("the side question's turn ended: %s", stop)
             return None
         return self.answer() or None
@@ -210,7 +209,7 @@ class _Question:
             except DevinError as error:
                 log.info("the side question's session could not be deleted: %s", error)
         finally:
-            self.engine._detach(self)
+            self.engine.endpoints.detach(self)
 
 
 async def ask(

@@ -18,7 +18,7 @@ import pytest
 
 from desktop.assembly import assemble_desktop
 from core.provider.factory import EXEC_ARGS, FactoryClient
-from desktop.core.factory import FactoryEngine
+from core.provider.factory_engine import FactoryEngine
 from core.session.state import SessionState
 from desktop.setting.profile import AppSettings, settings_from_dict
 from core.session.turn import TextBlockView, TurnStatus

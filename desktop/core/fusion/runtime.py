@@ -39,7 +39,7 @@ from core.fusion.drive.fingerprint import (
 )
 from core.fusion.drive.retention import Retention
 from core.fusion.drive.store import Drive, DriveError, Record
-from desktop.core.fusion.tool_contract import (
+from core.fusion.tool_contract import (
     parse_ratings,
 )
 from core.fusion.reasoning import configured_effort
@@ -213,7 +213,7 @@ class FusionRuntime:
                     "Devin guarded seat has no usable account, budget or fixed native model"
                 )
         elif backend == "factory":
-            from desktop.core.factory_guard import FactoryGuardUnavailable, _check_site
+            from core.fusion.factory_guard import FactoryGuardUnavailable, _check_site
 
             if native.startswith("custom:"):
                 # A guarded Factory seat uses a private home. Its catalog cannot inherit the

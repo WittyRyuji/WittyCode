@@ -21,8 +21,8 @@ from types import SimpleNamespace
 import pytest
 
 from core.provider.acp.policy import CANCELLED
-from desktop.core.fusion.acp import AcpRun
-from desktop.core.fusion.acp_server import MCP_CALL, MCP_LIST, PREFIX, SERVER, hook, tool_label
+from core.fusion.acp import AcpRun
+from core.fusion.acp_server import MCP_CALL, MCP_LIST, PREFIX, SERVER, hook, tool_label
 
 ONCE = {"outcome": {"outcome": "selected", "optionId": "once"}}
 

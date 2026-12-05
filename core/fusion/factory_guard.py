@@ -9,7 +9,7 @@
 """One-turn Factory JSON-RPC transport for a fresh Fusion tool bridge.
 
     bridge = factory_bridge(host, tools, watcher, history, instructions, steps_used=spent)
-    async with engine.guarded_client(project, model=native_id, reasoning=effort, bridge=bridge,
+    async with guarded_factory_client(engine, project, model=native_id, reasoning=effort, bridge=bridge,
                                      on_notification=observe, scratch_base=private_temp_base) as seat:
         terminal = await seat.prompt(prompt_with_context)
 
@@ -46,13 +46,14 @@ if (
 ):  # The pinned, isolated Python interpreter executes only this application hook.
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from desktop.core.fusion import acp_server
+from core.fusion import acp_server
 
 _VERSION = "1.18.0"
 _STARTUP_SECONDS = 15
 # Only consume existing IT-managed policy. Never install a file here to supersede an organization's remote policy.
 # Factory's authoritative Windows path is hardcoded, not relative to the child's private profile.
 _SYSTEM_POLICY = Path(r"C:\Program Files\Factory\settings.json")
+# This exact allowlist is an external deployment contract, not a Python module to import.
 _MATCHER = "desktop.core.fusion.acp_server"
 _SERVER = acp_server.SERVER
 
@@ -277,7 +278,7 @@ class _EmptyManifest:
 
 def factory_bridge(host, tools, watcher, history, instructions, *, steps_used=0, tool_free=False):
     """Prepare the same host permission, budget, evidence and tool dispatch used by Fusion ACP."""
-    from desktop.core.fusion.acp import AcpRun
+    from core.fusion.acp import AcpRun
     from core.harness.command_call import ToolDispatcher
 
     bridge = AcpRun(host)
@@ -296,7 +297,7 @@ def guarded_factory_client(
         raise FactoryGuardUnavailable(
             "Factory 隔离席位需要通过 FACTORY_API_KEY 鉴权；不复制桌面登录凭据，未启动 CLI。"
         )
-    from desktop.core.fusion.acp import AcpRun
+    from core.fusion.acp import AcpRun
 
     if not engine.settings.factory_enabled or not model or not isinstance(bridge, AcpRun):
         raise FactoryGuardUnavailable(

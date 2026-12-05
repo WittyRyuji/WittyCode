@@ -16,7 +16,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.core.fusion.acp import AcpRun
+from core.fusion.acp import AcpRun
 from core.session.record import SavedTurn
 from core.session.turn import ErrorBlock
 from tests.app_support import ready_core
@@ -71,7 +71,7 @@ def test_missing_empty_session_is_recreated_without_replaying_any_prior_request(
                 return client
 
             monkeypatch.setattr(harness.engine, "_client_factory", checked_factory)
-            monkeypatch.setattr("desktop.core.fusion.acp.GUARD_SECONDS", 0.2)
+            monkeypatch.setattr("core.fusion.acp.GUARD_SECONDS", 0.2)
             assert main.send_prompt("Check Fusion")
             await finish_turn(main)
             old = main.saved.origin["fusionAcp"]["session"]
@@ -88,7 +88,7 @@ def test_missing_empty_session_is_recreated_without_replaying_any_prior_request(
                 main._save_now(required=True)
             harness.engine.cli.env.pop("FAKE_FUSION_NO_GUARD")
             harness.engine.cli.env["FAKE_FUSION_MISSING_SESSION"] = "1"
-            monkeypatch.setattr("desktop.core.fusion.acp.GUARD_SECONDS", 15.0)
+            monkeypatch.setattr("core.fusion.acp.GUARD_SECONDS", 15.0)
             assert main.send_prompt("Try the previously unstarted task")
             await finish_turn(main)
             assert main.saved.turns[-1].status == "done", main.saved.turns[-1].error

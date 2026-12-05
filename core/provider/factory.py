@@ -75,6 +75,35 @@ def _find_factory_cli(name):
     return None
 
 
+class FactoryLink:
+    """Callbacks for one process generation; pending grants cannot cross a reconnect."""
+
+    def __init__(self, *, current, notify, request, lost):
+        self.current = current
+        self._notify, self._request, self._lost = notify, request, lost
+
+    def notification(self, method, params):
+        if self.current():
+            self._notify(method, params)
+
+    async def request(self, method, params, request_id):
+        if self.current():
+            result = await self._request(method, params, request_id)
+            if self.current():
+                return result
+        if method == "droid.request_permission":
+            return {"selectedOption": "cancel"}
+        if method == "droid.ask_user":
+            return {"cancelled": True, "answers": []}
+        from core.provider.process_errors import EngineRpcError
+
+        raise EngineRpcError(-32601, "No active Factory session for this request")
+
+    def exit(self, error):
+        if self.current():
+            self._lost(error)
+
+
 class FactoryClient(OrderedRpcClient):
     """Ordered JSONL replies/notifications, with Factory's versioned JSON-RPC envelope."""
 

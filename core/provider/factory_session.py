@@ -6,36 +6,24 @@
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""Optional Factory CLI integration, using its documented stream-jsonrpc wire protocol, never the Factory SDK.
-
-One process owns one native session. The CLI owns authentication and its own files; WittyCode keeps only an index of
-sessions opened here. No Factory settings are imported into the application's API-provider configuration.
-"""
-
 from __future__ import annotations
 
 import asyncio
 import base64
-from collections.abc import AsyncIterator, Mapping
-from types import SimpleNamespace
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-import json
 from pathlib import Path
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 import uuid
 
 from core.session.context import ContextState
-from core.prompt.context_envelope import strip, wrap
-from core.provider.factory import EXEC_ARGS, FactoryClient, FactoryDirectory
+from core.prompt.context_envelope import wrap
 from core.provider.process_errors import EngineRpcError
-from core.prompt.native_items import split_handoff
-from desktop.core.factory_guard import guarded_factory_client
 from core.harness import rating
 from core.harness.attempt import RunHandle, start_turn
-from core.provider.inference import Event, Usage
-from core.extension.hooks import Hooks, PromptContext, PromptEvent
+from core.provider.inference import Usage
+from core.extension.hooks import PromptContext, PromptEvent
 from core.prompt.interaction import (
     ActionView,
     OptionView,
@@ -44,177 +32,15 @@ from core.prompt.interaction import (
     UNSUPPORTED_OPTIONS,
 )
 from core.session.state import LiveSettings, SessionState, SteerOutcome
-from workspace.project import normalize_folder
 from core.session.transcript import Transcript
 from core.session.turn import Turn, TurnStatus
 from core.session.tokens import Tokens
 
-FACTORY_PERMISSIONS = ("off", "low", "medium", "high")
+from core.provider.factory import FactoryLink
+from core.provider.factory_history import _mapping, _text, apply_content, replay
 
-
-def _mapping(value):
-    return value if isinstance(value, Mapping) else {}
-
-
-def _text(value):
-    return value if isinstance(value, str) else ""
-
-
-class FactoryEngine:
-    def __init__(self, settings, root: Path, *, client_factory=None, locate=None):
-        self.settings, self.root = settings, Path(root)
-        self._client_factory = client_factory
-        self.directory = FactoryDirectory(locate)
-        self.controllers = []
-        self._listeners, self._account_listeners = [], []
-        self.memory = None
-        self.connections = None
-        self.hooks = Hooks()
-        self._index = self._read_index()
-
-    def _read_index(self):
-        try:
-            raw = json.loads((self.root / "index.json").read_text(encoding="utf-8"))
-            return raw if isinstance(raw, dict) else {}
-        except (OSError, ValueError):
-            return {}
-
-    def _remember(self, controller):
-        if (
-            not controller.session_id
-            or not controller.history_ready
-            or not controller._history_loaded
-        ):
-            return
-        self._index[controller.session_id] = {
-            "title": controller.title,
-            "project": str(controller.project),
-            "modified": controller.active_at,
-            "created": controller.created_at,
-            "model": controller.model,
-            "usage": controller._usage.to_json() if controller._usage else None,
-            "models": {k: v.to_json() for k, v in controller._usage_models.items()},
-        }
-        self.root.mkdir(parents=True, exist_ok=True)
-        target = self.root / "index.json"
-        temporary = target.with_suffix(".tmp")
-        temporary.write_text(json.dumps(self._index, ensure_ascii=False), encoding="utf-8")
-        temporary.replace(target)
-
-    def binary(self):
-        return self.directory.binary(self.settings.factory_path)
-
-    async def account(self):
-        return await self.directory.account(
-            self.settings.factory_path, self.settings.factory_enabled
-        )
-
-    def add_listener(self, callback):
-        self._listeners.append(callback)
-
-    def remove_listener(self, callback):
-        if callback in self._listeners:
-            self._listeners.remove(callback)
-
-    def add_account_listener(self, callback):
-        self._account_listeners.append(callback)
-
-    def _notify(self, controller, kind="transcript"):
-        for callback in list(self._listeners):
-            callback(controller, kind)
-
-    def guarded_client(self, project, **handlers):
-        """Open a guarded seat without retrying through the ordinary client on refusal."""
-
-        return guarded_factory_client(self, project, **handlers)
-
-    def rating_stream(self, project: Path, request: dict[str, Any]) -> AsyncIterator[Event]:
-        """Use the selected Factory model in a separate guarded tool-free seat."""
-
-        from desktop.core.fusion.factory_seat import _Output, tool_free_stream
-
-        model = str(request["model"]).removeprefix("factory:")
-
-        def bind(bridge: Any, observe: Any) -> Any:
-            """Connect the empty manifest, not the user's live Factory session."""
-
-            return self.guarded_client(
-                project, model=model, bridge=bridge, on_notification=_Output(observe)
-            )
-
-        return tool_free_stream(SimpleNamespace(), request, bind=bind)
-
-    def client(self, project, **handlers):
-        if self._client_factory is not None:
-            return self._client_factory(project, **handlers)
-        binary = self.binary()
-        if not binary:
-            raise RuntimeError(
-                "没有找到 Factory CLI：在外部程序中指定 droid，使用前先在终端登录 Factory。"
-            )
-        return FactoryClient([binary, *EXEC_ARGS], cwd=project, name="Factory CLI", **handlers)
-
-    async def list_models(self, **_):
-        return await self.directory.refresh(self.root, self.client)
-
-    def model_info(self, model):
-        return self.directory.model_info(model)
-
-    def model_window(self, model):
-        return self.model_info(model).get("contextWindow") or 0
-
-    async def list_sessions(self, project, limit=50):
-        from types import SimpleNamespace
-
-        rows = []
-        for native, raw in self._index.items():
-            if _mapping(raw).get("project") == normalize_folder(project):
-                rows.append(
-                    SimpleNamespace(
-                        id=native,
-                        title=raw.get("title", ""),
-                        model=raw.get("model", ""),
-                        message_count=None,
-                        modified_at=datetime.fromtimestamp(raw.get("modified", 0), timezone.utc),
-                        created_at=datetime.fromtimestamp(raw.get("created", 0), timezone.utc),
-                    )
-                )
-        return sorted(rows, key=lambda row: row.modified_at, reverse=True)[:limit]
-
-    async def open_new(self, project, **options):
-        controller = FactoryController(self, Path(normalize_folder(project)), **options)
-        self.controllers.append(controller)
-        await controller.open()
-        return controller
-
-    async def open_saved(self, project, native, *, title=None, modified=None):
-        raw = _mapping(self._index.get(native))
-        controller = FactoryController(
-            self,
-            Path(normalize_folder(project)),
-            session_id=native,
-            saved_title=title or raw.get("title", ""),
-            created_at=raw.get("created", time.time()),
-        )
-        controller.history_ready = native in self._index
-        controller._usage = Tokens.of(raw.get("usage"))
-        controller._usage_models = {
-            k: v
-            for k, item in _mapping(raw.get("models")).items()
-            if (v := Tokens.of(item)) is not None
-        }
-        self.controllers.append(controller)
-        if modified is not None:
-            controller.active_at = modified
-        await controller.open(resume=True)
-        return controller
-
-    async def close_all(self):
-        await asyncio.gather(*(c.close() for c in list(self.controllers)))
-
-    async def path_changed(self):
-        self.directory.invalidate()
-        return not any(c.is_open for c in self.controllers)
+if TYPE_CHECKING:
+    from core.provider.factory_engine import FactoryEngine
 
 
 @dataclass(eq=False)
@@ -245,6 +71,7 @@ class FactoryController:
     _pending: dict = field(default_factory=dict)
     _tasks: set = field(default_factory=set)
     _client: Any = None
+    _link: FactoryLink | None = None
     _history_loaded: bool = False
     _close_requested: bool = False
     _turn_model: str = ""
@@ -274,6 +101,22 @@ class FactoryController:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
         return task
+
+    def _remember(self):
+        if not self.session_id or not self.history_ready or not self._history_loaded:
+            return
+        self.manager.index.save(
+            self.session_id,
+            {
+                "title": self.title,
+                "project": str(self.project),
+                "modified": self.active_at,
+                "created": self.created_at,
+                "model": self.model,
+                "usage": self._usage.to_json() if self._usage else None,
+                "models": {k: v.to_json() for k, v in self._usage_models.items()},
+            },
+        )
 
     def _changed(self, kind="transcript"):
         if self._terminal is not None and not self.busy:
@@ -311,12 +154,20 @@ class FactoryController:
         self._history_loaded = False
         self.state = SessionState.OPENING
         self._changed("state")
+        link = self._link = FactoryLink(
+            current=lambda: self._link is link
+            and self.is_open
+            and self.state is not SessionState.DEAD,
+            notify=self._notification,
+            request=self._request,
+            lost=self._lost,
+        )
         try:
             client = self.manager.client(
                 str(self.project),
-                on_notification=self._notification,
-                on_request=self._request,
-                on_exit=self._lost,
+                on_notification=link.notification,
+                on_request=link.request,
+                on_exit=link.exit,
             )
             self._client = client
             await client.start()
@@ -339,22 +190,31 @@ class FactoryController:
                 if self.reasoning:
                     params["reasoningEffort"] = self.reasoning
                 result = await client.request("droid.initialize_session", params, timeout=60)
+            if not link.current():
+                await client.close()
+                return
+            result = _mapping(result)
+            if not resume:
                 self.session_id = _text(result.get("sessionId"))
                 if not self.session_id:
                     raise RuntimeError("Factory 没有返回会话 ID。")
-            result = _mapping(result)
+            elif result.get("sessionId", self.session_id) != self.session_id:
+                raise RuntimeError("Factory 返回的会话 ID 与恢复目标不符。")
             self._learn(_mapping(result.get("settings")))
             self.transcript.title = (
                 _text(_mapping(result.get("session")).get("title")) or self.saved_title
             )
             if resume:
-                self._history(_mapping(result.get("session")).get("messages", []))
+                self.history_ready = (
+                    replay(self.transcript, _mapping(result.get("session")).get("messages", []))
+                    or self.history_ready
+                )
             self._usage = (
                 Tokens.of(_mapping(result.get("session")).get("tokenUsage")) or self._usage
             )
             self._history_loaded = True
             self.state = SessionState.READY
-            self.manager._remember(self)
+            self._remember()
         except asyncio.CancelledError:
             raise
         except Exception as error:
@@ -377,57 +237,6 @@ class FactoryController:
         self.mode = _text(settings.get("interactionMode")) or self.mode
         self.transcript.model = self.model
 
-    def _history(self, messages):
-        turn = None
-        for raw in messages:
-            raw = _mapping(raw)
-            message = _mapping(raw.get("message")) or raw
-            content = message.get("content", [])
-            if message.get("role") == "user":
-                self.history_ready = True
-                text = "\n".join(
-                    _text(block.get("text"))
-                    for block in content
-                    if isinstance(block, Mapping) and block.get("type") == "text"
-                )
-                if text:
-                    typed, handoff = split_handoff(strip(text))
-                    turn = self.transcript.new_history_turn(
-                        typed.lstrip("\r\n") if handoff is not None else typed
-                    )
-                    if turn.user_block is not None:
-                        turn.user_block.handoff = handoff
-                    self.transcript.turns.append(turn)
-            if turn is not None:
-                if message.get("role") == "user":
-                    content = [
-                        block
-                        for block in content
-                        if isinstance(block, Mapping) and block.get("type") == "tool_result"
-                    ]
-                self._content(turn, _text(raw.get("id")) or uuid.uuid4().hex, content)
-        for turn in self.transcript.turns:
-            if turn.from_history:
-                self.transcript.finish_turn(turn, TurnStatus.DONE)
-
-    def _content(self, turn, message_id, content):
-        for index, block in enumerate(content if isinstance(content, list) else []):
-            if not isinstance(block, Mapping):
-                continue
-            kind = block.get("type")
-            if kind == "text":
-                self.transcript.end_text(turn, message_id, index, _text(block.get("text")))
-            elif kind == "tool_use":
-                item = self.transcript.ensure_tool(
-                    turn, str(block.get("id", "")), _text(block.get("name"))
-                )
-                self.transcript.set_tool_input(turn, item, _mapping(block.get("input")), final=True)
-            elif kind == "tool_result":
-                item = self.transcript.ensure_tool(turn, _text(block.get("tool_use_id")), "")
-                self.transcript.record_result(
-                    turn, item, block.get("content", ""), bool(block.get("is_error"))
-                )
-
     def _notification(self, method, params):
         if self._close_requested or method != "droid.session_notification":
             return
@@ -438,7 +247,7 @@ class FactoryController:
         kind = event.get("type")
         if kind == "session_title_updated":
             self.transcript.title = " ".join(_text(event.get("title")).split())[:200]
-            self.manager._remember(self)
+            self._remember()
         elif kind == "settings_updated":
             self._learn(_mapping(event.get("settings")))
         elif kind == "session_token_usage_changed":
@@ -482,13 +291,16 @@ class FactoryController:
                     self.execution.emit(
                         "tool_started", (_text(tool.get("id")), _text(tool.get("name")))
                     )
-                self._content(turn, message, [tool])
+                apply_content(self.transcript, turn, message, [tool])
             elif kind == "create_message":
                 raw = _mapping(event.get("message"))
                 message_body = _mapping(raw.get("message")) or raw
                 if message_body.get("role") == "assistant":
-                    self._content(
-                        turn, _text(raw.get("id")) or message, message_body.get("content", [])
+                    apply_content(
+                        self.transcript,
+                        turn,
+                        _text(raw.get("id")) or message,
+                        message_body.get("content", []),
                     )
             elif kind == "tool_result":
                 item = self.transcript.ensure_tool(turn, _text(event.get("toolUseId")), "")
@@ -528,7 +340,7 @@ class FactoryController:
                 self.state = SessionState.READY
                 self.active_at = time.time()
                 self._expire()
-                self.manager._remember(self)
+                self._remember()
         self._changed("state" if kind == "agent_turn_completed" else "transcript")
 
     def attachment_problem(self, attachments):
@@ -678,11 +490,16 @@ class FactoryController:
             self._rating_usage = (self._rating_usage or Tokens()).plus(tokens)
             self._usage_models[model] = self._usage_models.get(model, Tokens()).plus(tokens)
 
-        result = await rating.evaluate_stream(
-            lambda request: self.manager.rating_stream(self.project, request),
-            model=model,
-            delivery=delivery,
-            on_usage=account,
+        stream = self.manager.rating_stream
+        result = (
+            await rating.evaluate_stream(
+                lambda request: stream(self.project, request),
+                model=model,
+                delivery=delivery,
+                on_usage=account,
+            )
+            if stream is not None
+            else None
         )
         if not self._close_requested:
             self.transcript.add_turn_notice(turn, rating.render_note(result))
@@ -697,7 +514,7 @@ class FactoryController:
         self._submitted_turn = turn
         if not self.history_ready:
             self.history_ready = True
-            self.manager._remember(self)
+            self._remember()
             self._changed("history")
 
     def _reject_submission(self, turn, error):
@@ -774,7 +591,12 @@ class FactoryController:
 
     async def _request(self, method, params, request_id):
         params = _mapping(params)
-        if self._close_requested or not self.busy or getattr(self, "_switch_summary", False):
+        if (
+            self._close_requested
+            or not self.busy
+            or getattr(self, "_switch_summary", False)
+            or params.get("sessionId", self.session_id) != self.session_id
+        ):
             return (
                 {"selectedOption": "cancel"}
                 if method == "droid.request_permission"
@@ -954,7 +776,7 @@ class FactoryController:
             task.cancel()
         if self._tasks:
             await asyncio.gather(*list(self._tasks), return_exceptions=True)
-        self.manager._remember(self)
+        self._remember()
         if self._client is not None:
             await self._client.close()
         self.state = SessionState.CLOSED

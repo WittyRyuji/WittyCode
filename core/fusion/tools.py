@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from desktop.core.fusion.tool_contract import (
+from core.fusion.tool_contract import (
     CHOOSE_MAP_DECLARATION,
     RATE_DECLARATION,
     REPORT_DECLARATION,

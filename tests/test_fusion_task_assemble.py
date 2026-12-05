@@ -19,7 +19,7 @@ from core.fusion.drive.store import Drive
 from core.fusion.identity import load
 from desktop.core.fusion.runtime import FusionRuntime
 from desktop.core.fusion.task_assemble import build_packet
-from desktop.core.fusion.tool_contract import Brief
+from core.fusion.tool_contract import Brief
 from core.session.output_store import OutputStore
 
 

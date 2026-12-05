@@ -10,7 +10,7 @@
 
 import pytest
 
-from desktop.core.fusion.tool_contract import (
+from core.fusion.tool_contract import (
     RATE_DECLARATION,
     REPORT_DECLARATION,
     REPORT_PARAMETERS,
@@ -621,7 +621,7 @@ def test_declarations_validate_with_harness(declaration, name, parameters, args)
 
 
 def test_route_self_allows_two_edits_and_sends_the_rest_to_a_coder():
-    from desktop.core.fusion.tool_contract import SELF_EDITS
+    from core.fusion.tool_contract import SELF_EDITS
 
     own = Route("self", "Small.", "self_check")
     assert SELF_EDITS == 2

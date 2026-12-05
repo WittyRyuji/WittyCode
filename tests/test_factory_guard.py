@@ -15,9 +15,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.core import factory_guard as guard
-from desktop.core.factory import FactoryEngine
-from desktop.core.fusion.acp import AcpRun
+from core.fusion import factory_guard as guard
+from core.provider.factory_engine import FactoryEngine
+from core.fusion.acp import AcpRun
 
 
 def site_policy():
@@ -66,7 +66,7 @@ def test_fusion_refuses_before_creating_a_client_or_starting_mcp(tmp_path, monke
         engine, "binary", lambda: pytest.fail("must reject unsafe configuration before discovery")
     )
     with pytest.raises(guard.FactoryGuardUnavailable, match="机器托管策略"):
-        engine.guarded_client(project, model="demo", bridge=AcpRun(None))
+        guard.guarded_factory_client(engine, project, model="demo", bridge=AcpRun(None))
     assert not (tmp_path / "peer").exists()
 
 

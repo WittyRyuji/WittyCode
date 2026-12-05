@@ -24,7 +24,7 @@ import pytest
 
 from core.fusion import allocation
 from core.fusion import identity
-from desktop.core.fusion.tool_contract import ROUTE_DECLARATION, parse_route
+from core.fusion.tool_contract import ROUTE_DECLARATION, parse_route
 from core.fusion.policy import FusionError, Policy
 from core.fusion.registry import FusionRegistry
 from core.tool.registry import validate_arguments

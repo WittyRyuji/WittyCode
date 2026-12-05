@@ -131,7 +131,8 @@ def test_native_rating_runs_after_delivery_without_occupying_the_live_session(
             session = await engine.open_new(project, model="demo-model")
 
             @asynccontextmanager
-            async def guarded(project, *, model, bridge, on_notification):
+            async def guarded(owner, project, *, model, bridge, on_notification):
+                assert owner is engine
                 assert model == "demo-model" and bridge.tool_free and bridge.dispatcher is None
 
                 class Seat:
@@ -153,7 +154,11 @@ def test_native_rating_runs_after_delivery_without_occupying_the_live_session(
 
                 yield Seat()
 
-            monkeypatch.setattr(engine, "guarded_client", guarded)
+            from functools import partial
+            from core.fusion import factory_seat
+
+            engine.rating_stream = partial(factory_seat.advisory, engine)
+            monkeypatch.setattr(factory_seat, "guarded_factory_client", guarded)
         try:
             assert session.state is SessionState.READY
             if approved:

@@ -291,7 +291,9 @@ def test_a_devin_startup_failure_after_allocation_leaves_no_project_row(tmp_path
             await core.call("project.refresh", {"id": project})
             assert core.sidebar.snapshot()["projects"][0]["sessionIds"] == []
             assert not await harness.engine.list_sessions(project)
-            assert not harness.engine.open_controllers() and not harness.engine._sessions
+            assert (
+                not harness.engine.open_controllers() and not harness.engine.endpoints.session_ids()
+            )
             (native,) = allocated
             assert all(item["sessionId"] != native for item in harness.requests("session/delete"))
         finally:

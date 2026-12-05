@@ -25,7 +25,7 @@ from core.fusion import first_pack
 from core.fusion.identity import Identity
 from core.fusion.job_store import DomainError
 from core.fusion.policy import FusionError
-from desktop.core.fusion.tool_contract import Brief
+from core.fusion.tool_contract import Brief
 from core.prompt.estimate import estimate_text
 from core.prompt.instructions import load_agents
 from core.tool.registry import ToolError

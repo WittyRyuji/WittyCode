@@ -20,7 +20,7 @@ import pytest
 
 from core.prompt.attachment import Attachment
 from core.provider.factory import EXEC_ARGS, FactoryClient
-from desktop.core.factory import FactoryEngine
+from core.provider.factory_engine import FactoryEngine
 from core.prompt.handoff import Handoff
 from core.extension.stdio import McpCommand
 from core.session.state import SessionState
@@ -159,7 +159,7 @@ for line in sys.stdin:
 
 
 def _require_unmanaged_probe_machine():
-    from desktop.core import factory_guard as guard
+    from core.fusion import factory_guard as guard
 
     if guard._SYSTEM_POLICY.exists() or any(
         os.environ.get(k)
@@ -184,8 +184,8 @@ def _require_unmanaged_probe_machine():
 def test_private_profile_real_wire_handshake_without_user_or_project_mcp(
     tmp_path, monkeypatch, tool_free, missing
 ):
-    from desktop.core import factory_guard as guard
-    from desktop.core.fusion.acp import AcpRun
+    from core.fusion import factory_guard as guard
+    from core.fusion.acp import AcpRun
     from tests.test_factory_guard import site_policy, tool_manifest
 
     _require_unmanaged_probe_machine()

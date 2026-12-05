@@ -18,8 +18,8 @@ from types import SimpleNamespace
 import pytest
 
 from core.provider.acp.policy import CANCELLED
-from desktop.core.fusion.acp import AcpRun, guard_config
-from desktop.core.fusion.acp_server import MCP_CALL, MCP_LIST, MCP_WRAPPERS, PREFIX, SERVER, hook
+from core.fusion.acp import AcpRun, guard_config
+from core.fusion.acp_server import MCP_CALL, MCP_LIST, MCP_WRAPPERS, PREFIX, SERVER, hook
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import call, say
@@ -93,7 +93,7 @@ def test_acp_wrappers_require_an_exact_private_target_at_every_check(
     expected = {"outcome": {"outcome": "selected", "optionId": "once"}} if allowed else CANCELLED
     assert asyncio.run(run._request("session/request_permission", params, 1)) == expected
     monkeypatch.setattr(
-        "desktop.core.fusion.acp_server.request",
+        "core.fusion.acp_server.request",
         lambda method, payload: asyncio.run(run.dispatch(method, payload)),
     )
     payload = {"hook_event_name": "PreToolUse", "tool_name": name, "tool_input": arguments}
@@ -133,13 +133,13 @@ def test_acp_wrappers_require_an_exact_private_target_at_every_check(
     ],
 )
 def test_guard_command_uses_posix_quoting_even_for_windows_paths(monkeypatch, python):
-    monkeypatch.setattr("desktop.core.fusion.acp.console_python", lambda: python)
+    monkeypatch.setattr("core.fusion.acp.console_python", lambda: python)
     config = guard_config()
     for hooks in config["hooks"].values():
         assert shlex.split(hooks[0]["hooks"][0]["command"]) == [
             python.replace("\\", "/"),
             "-m",
-            "desktop.core.fusion.acp_server",
+            "core.fusion.acp_server",
             "--hook",
         ]
     assert config["read_config_from"]["cloud"] is False
@@ -302,7 +302,7 @@ def test_missing_guard_or_bridge_stops_before_model_request_and_does_not_persist
 ):
     from tests.fusion_acp_support import make_guarded_engine
 
-    monkeypatch.setattr("desktop.core.fusion.acp.GUARD_SECONDS", 1.0)
+    monkeypatch.setattr("core.fusion.acp.GUARD_SECONDS", 1.0)
 
     async def go():
         harness = make_guarded_engine(tmp_path, **{"FAKE_FUSION_NO_" + missing: "1"})
@@ -546,7 +546,7 @@ def test_picture_tool_reply_reaches_the_fake_cli_and_replays_unchanged(tmp_path,
 
 
 def test_acp_startup_keeps_the_turns_reasoning_snapshot(tmp_path, monkeypatch):
-    from desktop.core.fusion.acp import AcpRun
+    from core.fusion.acp import AcpRun
     from tests.fusion_acp_support import make_guarded_engine
 
     async def go():
