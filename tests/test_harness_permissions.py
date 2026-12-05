@@ -17,9 +17,9 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.harness.builtin_tools import builtin_registry
+from core.tool.builtin_tools import builtin_registry
 from core.tool import files
-from desktop.core.harness.permissions import (
+from core.tool.permissions import (
     LEVELS,
     Decision,
     action_view,
@@ -28,7 +28,7 @@ from desktop.core.harness.permissions import (
     permission_options,
     remember_key,
 )
-from desktop.core.harness.shell import SHELL
+from core.tool.shell import SHELL
 from core.tool.registry import ToolContext, ToolSpec
 from core.prompt.interaction import ActionView
 

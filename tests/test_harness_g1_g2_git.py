@@ -40,15 +40,15 @@ from typing import Any, Callable
 
 import pytest
 
-from desktop.core.harness.builtin_tools import builtin_registry
+from core.tool.builtin_tools import builtin_registry
 from core.tool import git_metadata
 from core.tool.git_metadata import _STATUS_HOOK, git_runs_own_programs
-from desktop.core.harness import permissions, shell
-from desktop.core.harness.permissions import (
+from core.tool import permissions, shell
+from core.tool.permissions import (
     decide,
     is_readonly_command,
 )
-from desktop.core.harness.shell import SHELL
+from core.tool.shell import SHELL
 from core.tool.registry import ToolContext
 
 windows_only = pytest.mark.skipif(sys.platform != "win32", reason="runs Windows PowerShell")

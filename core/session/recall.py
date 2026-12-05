@@ -62,7 +62,7 @@ from typing import Any
 
 from core.harness import compact
 from core.prompt import history
-from desktop.core.session.recall_budget import RecallLedger, utf8_bound
+from core.session.recall_budget import RecallLedger, utf8_bound
 
 EXCERPT_PAD = 160
 """Context characters kept either side of the matched terms in an excerpt."""

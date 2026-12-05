@@ -16,11 +16,11 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.harness.builtin_tools import builtin_registry
+from core.tool.builtin_tools import builtin_registry
 from core.harness.command_call import ASK, REPEAT_AFTER, Verdict
-from desktop.core.harness.permissions import LEVELS, decide
-from desktop.core.harness.todo import MAX_ITEMS, NAME, read_todos, todo_write
-from desktop.core.harness.toolset import HarnessTools, ui_call
+from core.tool.permissions import LEVELS, decide
+from core.tool.todo import MAX_ITEMS, NAME, read_todos, todo_write
+from core.harness.toolset import HarnessTools, ui_call
 from core.tool.registry import ToolContext
 from core.tool.description import parse_todos
 from tests.fake_responses import call, say

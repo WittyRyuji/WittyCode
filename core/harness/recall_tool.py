@@ -42,8 +42,8 @@ from pathlib import Path
 from typing import Any
 
 from core.harness import compact
-from desktop.core.session.recall_budget import FILENAME, RecallLedger
-from desktop.core.session.recall import (
+from core.session.recall_budget import FILENAME, RecallLedger
+from core.session.recall import (
     _asks_verbatim,
     _content_terms,
     _declines_verbatim,

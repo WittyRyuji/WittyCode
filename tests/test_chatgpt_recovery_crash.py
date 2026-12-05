@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from desktop.core.session import checkpoint as controller_module
-from desktop.core.harness import toolset
+from core.harness import toolset
 from core.harness.command_call import DECLINED
 from desktop.core.harness.store import LOST
 from core.session.turn import ToolStatus, TurnStatus

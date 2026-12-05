@@ -47,7 +47,7 @@ from core.tool.git_metadata import git_runs_own_programs
 from core.tool.paths import is_remote_path
 from core.tool.diffs import diff_for_new_file, diff_from_fragments
 from core.tool import file_access, file_patterns, file_write
-from desktop.core.harness.shell import (
+from core.tool.shell import (
     argument_pieces,
     argument_targets,
     command_tokens,

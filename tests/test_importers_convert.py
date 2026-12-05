@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import re
 
-from desktop.core.harness.builtin_tools import builtin_registry
+from core.tool.builtin_tools import builtin_registry
 from desktop.core.session.history import build_turns
 from core.provider.openai.responses import build_request
 from core.prompt.items import user_message

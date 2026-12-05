@@ -110,7 +110,7 @@ def test_installs_both_official_sources_with_resources_licenses_and_explicit_con
 def test_installed_skill_is_immediately_callable_and_uses_its_declared_name(
     tmp_path, monkeypatch, source
 ):
-    from desktop.core.harness import skill_tool
+    from core.tool import skill_tool
     from core.tool.registry import ToolContext
     from core.extension.hooks import PromptEvent
 

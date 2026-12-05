@@ -6,6 +6,8 @@ Fusion 固定路由的分支交接见 [handoff-fusion-dev.md](handoff-fusion-dev
 
 ## 当前状态
 
+- 2026-12-05（`newgate`，第一阶段，F1.04/08/09）：内置工具及权限策略归 `core/tool`；`core/harness/toolset.py` 运行普通工具，不导入桌面或 Fusion。Main 每轮绑定操作与通知，旧回合的处理函数不会在钩子等待后执行。拒写不改文件，扩展不能覆盖内置工具。托管非整机 5380 过、14 跳，无 Qt Electron 整机 183 过，Ruff 和 791 文件格式检查通过。未调用真实模型。继续清理原生与自有会话的边界、Fusion 与 Desktop 的依赖，再逐项验收整体设计。
+
 - 2026-12-05（`newgate`，第一阶段，F1.03/06/14）：Devin 的原生会话、历史重放、状态事件和进程管理归 `core/provider/acp/`；待答许可与提问由独立对象在通知观察者前登记，并核对 transcript，换绑不放行旧请求。运行状态标签只由桌面生成，附加评分的隔离席位与浏览器由装配端注入。隔离 Python 用本地合成 ACP 子进程实跑一个原生回合，只发一次 prompt，不导入桌面、Fusion 或本地模型循环；非整机 5379 过、14 跳，无 Qt 整机 183 过，实看断线历史和未发草稿。Ruff 全库及 788 文件格式检查通过。未调用真实模型。第一阶段还剩自有会话、工具装配、Factory 宿主与 Fusion 执行端的依赖清理，再对照 HTML 验整体。
 
 - 2026-12-05（`newgate`，第一阶段，F1.06）：Chat Completions、Anthropic Messages、Bedrock 与 OpenAI Responses 线协议归 `core/provider`；不再由 `desktop/core/llm` 运行。套餐与 API 共用 Responses 解码；各家协议直接产生中立事件，共用 Prompt 的回放视图。隔离进程从 `ApiBackend` 列模型、读合成成功流和只有增量的断流，不导入 Desktop、Harness、Fusion，且每次只向注入的传输发一次请求。非整机 5377 过、14 跳，无 Qt 串行整机 183 过；Ruff 检查、788 个文件格式检查通过。未调用真实模型。还需原生代理与执行/会话装配去桌面依赖，不能据这次流协议验证勾选完整架构或单模型验收。

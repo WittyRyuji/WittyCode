@@ -16,7 +16,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.core.harness.builtin_tools import builtin_registry
+from core.tool.builtin_tools import builtin_registry
 from desktop.core.session.observe import TurnObserver as _Watch
 from core.provider.openai.errors import ChatGPTError
 from core.provider.inference import ItemDone, Started
@@ -24,7 +24,7 @@ from core.prompt.items import user_message
 from core.harness.command_call import Call
 from core.extension.connections import ConnectionStore
 from core.extension.mcp import McpClient, McpTool
-from desktop.core.harness.toolset import mcp_name
+from core.harness.toolset import mcp_name
 from core.extension.stdio import McpCommand
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import FakeResponses, say

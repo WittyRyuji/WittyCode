@@ -13,11 +13,11 @@ from __future__ import annotations
 import asyncio
 
 
-from desktop.core.harness.builtin_tools import builtin_registry
+from core.tool.builtin_tools import builtin_registry
 from core.harness.command_call import Call
 from core.harness.runtime import AgentLoop, Observer
 from core.tool.registry import ToolContext
-from desktop.core.harness.toolset import HarnessTools
+from core.harness.toolset import HarnessTools
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import call, say
 from tests.fakes import until

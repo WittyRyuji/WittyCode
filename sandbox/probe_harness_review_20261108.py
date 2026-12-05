@@ -25,8 +25,8 @@ from core.provider.openai.errors import ChatGPTError
 from core.provider.inference import call_output
 from core.prompt.items import user_message
 from desktop.core.harness import compact
-from desktop.core.harness.permissions import decide, git_runs_own_programs
-from desktop.core.harness.shell import SHELL
+from core.tool.permissions import decide, git_runs_own_programs
+from core.tool.shell import SHELL
 from core.session.record import SavedTurn
 from desktop.core.harness.tools import ToolContext, ToolRegistry
 from tests.chatgpt_support import finish_turn, until

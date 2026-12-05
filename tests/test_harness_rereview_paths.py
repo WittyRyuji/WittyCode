@@ -21,12 +21,12 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.harness.builtin_tools import builtin_registry
+from core.tool.builtin_tools import builtin_registry
 from core.tool.paths import is_remote_path
 import os
 from core.tool import file_access, files
-from desktop.core.harness.permissions import LEVELS, decide
-from desktop.core.harness.shell import SHELL
+from core.tool.permissions import LEVELS, decide
+from core.tool.shell import SHELL
 from core.tool.registry import ToolContext, ToolError, ToolSpec
 
 HOST = r"\\review.invalid\share"

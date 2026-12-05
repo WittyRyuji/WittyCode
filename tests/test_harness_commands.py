@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from desktop.core.harness.builtin_tools import builtin_registry
+from core.tool.builtin_tools import builtin_registry
 from core.provider.openai.errors import ChatGPTError
 from core.prompt.items import user_message
 from core.harness import compact
@@ -28,7 +28,7 @@ from core.prompt.instructions import PLAN_RULES, build_instructions
 from core.session.record import SavedSession, SavedTurn
 from desktop.core.harness.store import SessionStore
 from core.tool.registry import ToolContext
-from desktop.core.harness.toolset import PLAN_REFUSAL, HarnessTools
+from core.harness.toolset import PLAN_REFUSAL, HarnessTools
 from core.session.state import SessionState
 from core.session.turn import TurnStatus
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, until

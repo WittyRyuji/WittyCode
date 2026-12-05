@@ -35,7 +35,7 @@ from core.provider.process_errors import EngineRpcError
 from core.extension.local_sources import ConnectionError as ExtensionError
 from core.prompt.context_envelope import wrap as wrap_context
 from core.extension.customization import global_instructions
-from desktop.core.fusion.turn_finish import finish_binding, next_work_notice
+from desktop.core.fusion.turn_finish import finish_binding
 from desktop.core.fusion.turn_start import declaration
 from desktop.core.fusion import recovery as fusion_recovery
 from core.extension import skills
@@ -386,11 +386,7 @@ class SessionTurns:
                 model, self, active=self._fusion is not None or self._fusion_parent is not None
             )
 
-            pending_notice = (
-                partial(next_work_notice, tools.work_orders.next_notice)
-                if self._fusion is not None and getattr(tools, "work_orders", None) is not None
-                else None
-            )
+            pending_notice = tools.turn_operations.next_notice
 
             def local_loop() -> AgentLoop:
                 """Configure the selected model stream without instantiating it for native turns."""

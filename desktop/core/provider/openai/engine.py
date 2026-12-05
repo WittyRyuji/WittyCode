@@ -37,7 +37,7 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
-from desktop.core.harness.builtin_tools import builtin_registry
+from core.tool.builtin_tools import builtin_registry
 from core.provider.openai.accounts import AccountStore, TokenProvider
 from core.provider.openai.errors import ChatGPTError
 from core.provider.openai.http import HttpClient, stream_idle_timeout

@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.harness.builtin_tools import builtin_registry
+from core.tool.builtin_tools import builtin_registry
 from core.provider.openai.errors import ChatGPTError
 from core.provider.inference import (
     Finished,
@@ -30,9 +30,9 @@ from core.prompt.items import user_message
 from core.harness import compact
 from core.harness.command_call import Outcome
 from core.harness.runtime import AgentLoop, Observer
-from desktop.core.harness.permissions import decide
+from core.tool.permissions import decide
 from core.tool.registry import ToolContext
-from desktop.core.harness.toolset import HarnessTools
+from core.harness.toolset import HarnessTools
 from tests.test_harness_loop import FakeTools, Recorder, Script, assert_paired
 from tests.fake_responses import say
 

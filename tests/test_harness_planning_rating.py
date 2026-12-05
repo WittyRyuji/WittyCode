@@ -18,7 +18,7 @@ import pytest
 from core.fusion.planning import unit_facts
 from desktop.core.fusion.work_policy import PLAN_FORMAT
 from core.harness import planning
-from desktop.core.harness import plan_approval
+from core.harness import plan_approval
 from core.harness import rating
 
 

@@ -497,7 +497,7 @@ def test_an_oversized_previous_summary_sends_no_request():
 
 
 def test_shell_retention_keeps_the_middle_before_model_clipping(tmp_path):
-    from desktop.core.harness.shell import run_shell
+    from core.tool.shell import run_shell
 
     async def go():
         output, code, timed_out, aborted = await run_shell(

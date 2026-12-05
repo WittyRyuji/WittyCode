@@ -17,11 +17,11 @@ import subprocess
 
 import pytest
 
-from desktop.core.harness.builtin_tools import builtin_registry
+from core.tool.builtin_tools import builtin_registry
 from core.tool import file_search
 from core.harness.runtime import AgentLoop, Observer
 from core.tool.registry import ToolContext, ToolRegistry, ToolResult, ToolSpec
-from desktop.core.harness.toolset import HarnessTools
+from core.harness.toolset import HarnessTools
 from tests.fake_responses import calls, say
 from tests.test_harness_loop import Script, assert_paired
 

@@ -24,7 +24,7 @@ from desktop.core.fusion.runtime import FusionRuntime
 from core.harness.command_call import Call, Outcome
 from core.session.output_store import OutputStore
 from core.tool.registry import ToolContext, ToolRegistry
-from desktop.core.harness.toolset import HarnessTools
+from core.harness.toolset import HarnessTools
 
 PLAN = "p" * 64
 
@@ -196,7 +196,7 @@ def test_runtime_migrates_inline_rows_binds_reader_and_clears_it_next_turn(tmp_p
         assert db.execute("SELECT count(*) FROM operations").fetchone()[0] == 257
 
     rt.begin_main_turn()
-    assert tools.journal_reader is None
+    assert not tools.known(READ_JOURNAL["name"])
     assert READ_JOURNAL["name"] not in {item["name"] for item in tools.declarations()}
 
 

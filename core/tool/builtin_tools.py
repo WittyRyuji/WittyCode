@@ -8,9 +8,8 @@
 # --------------------------------------------------------------------------
 from __future__ import annotations
 
-from core.tool import files, read_output
+from core.tool import files, read_output, shell, skill_tool, todo
 from core.tool.registry import ToolRegistry
-from desktop.core.harness import shell, skill_tool, todo
 
 
 def builtin_registry() -> ToolRegistry:

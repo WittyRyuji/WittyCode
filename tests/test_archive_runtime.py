@@ -23,7 +23,7 @@ from core.session.archive_binding import ArchiveBinding
 from core.session.archive_binding import ARCHIVE_ORIGIN
 from core.prompt.items import user_message
 from core.harness import compact
-from desktop.core.harness import recall_tool
+from core.harness import recall_tool
 from core.harness.command_call import Call
 from core.session.record import SavedTurn
 from core.session.archive_manifest import ArchiveError

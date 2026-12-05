@@ -19,9 +19,9 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.harness.builtin_tools import builtin_registry
-from desktop.core.harness import shell as shell_module
-from desktop.core.harness.shell import MAX_OUTPUT_CHARS, cap_output, mentioned_protected, run_shell
+from core.tool.builtin_tools import builtin_registry
+from core.tool import shell as shell_module
+from core.tool.shell import MAX_OUTPUT_CHARS, cap_output, mentioned_protected, run_shell
 from core.tool.registry import ToolContext, ToolResult
 from core.winproc import CREATE_NO_WINDOW
 

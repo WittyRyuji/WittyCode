@@ -27,27 +27,24 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import json
 import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
-from desktop.core.fusion import debate_bridge
-from desktop.core.fusion import tools as fusion_tools
-from desktop.core.fusion.main_journal import READ_JOURNAL
-from desktop.core.harness import asking, plan_approval, recall_tool
+from core.harness.turn_operations import TurnOperations
+from core.harness import asking, plan_approval, recall_tool
 from core.session import output_store as outputs
 from core.harness.command_call import ALLOW, ASK, DENY, Call, Outcome, Verdict
 from core.extension.mcp import McpClient, McpTool
-from desktop.core.harness.permissions import (
+from core.tool.permissions import (
     _rememberable_command,
     action_view,
     decide,
     remember_key,
 )
 from core.tool.shell_watch import ShellStatus, ShellWatch
-from desktop.core.harness.shell import RUNNER_SHELL_DESCRIPTION
+from core.tool.shell import RUNNER_SHELL_DESCRIPTION
 from core.tool.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
 from core.prompt.interaction import ActionView, QuestionView
 
@@ -89,12 +86,6 @@ def ui_call(
     return name, dict(args)
 
 
-def _work_order_names() -> frozenset[str]:
-    from core.fusion import work_order_tools
-
-    return work_order_tools.NAMES
-
-
 class HarnessTools:
     def __init__(
         self,
@@ -118,22 +109,11 @@ class HarnessTools:
         self.tool_recorded: Callable[[Call, Outcome, str], Awaitable[None]] | None = None
         self.tool_finished: Callable[[Call, Outcome, str], Awaitable[None]] | None = None
         self.plan_submitter: Callable[[str], None] | None = None
-        self.work_orders: Any = (
-            None  # A Fusion Main's FusionProtocol: the V1.2 operations replace delegation.
-        )
+        self.turn_operations = TurnOperations()
         self.identity_tools: frozenset[str] | None = None
         self.read_only_brief = False
         self.frozen_paths: tuple[str, ...] | None = None
         self.read_only_commands = False
-        self.record_reader: Callable[[str], Awaitable[Outcome]] | None = None
-        self.journal_reader: Callable[[Mapping[str, Any]], Awaitable[Outcome]] | None = None
-        self.map_reader: Callable[[Mapping[str, Any]], Awaitable[Outcome]] | None = None
-        self.map_chooser: Callable[[Call], Awaitable[Outcome]] | None = None
-        self.map_updater: Callable[[Mapping[str, Any]], Awaitable[Outcome]] | None = None
-        self.topic_declarer: Callable[[str, str, str, str], Awaitable[Outcome]] | None = None
-        self.declare_state: Callable[[], Mapping[str, Any] | None] | None = None
-        """The main session's V3 turn declaration receipt (``intent``, ``failed``), or ``None`` while undeclared."""
-        self.rating_submitter: Callable[[Mapping[str, Any]], Awaitable[Outcome]] | None = None
         self.strict_context = False
         self.runner_shell = (
             False  # Enabled only by the Fusion delegation that owns the hard deadline.
@@ -187,24 +167,10 @@ class HarnessTools:
             declared.append(dict(asking.DECLARATION))
         if self.plan_submitter is not None:
             declared.append(dict(plan_approval.DECLARATION))
-        if self.work_orders is not None:
-            from core.fusion import work_order_tools
-
-            declared.extend(work_order_tools.declarations())
-        if self.record_reader is not None:
-            declared.append(dict(fusion_tools.READ_RECORD_DECLARATION))
-        if self.journal_reader is not None:
-            declared.append(dict(READ_JOURNAL))
-        if self.rating_submitter is not None:
-            declared.append(dict(fusion_tools.RATE_DECLARATION))
-        if self.map_reader is not None:
-            declared.append(dict(fusion_tools.READ_MAP_DECLARATION))
-        if self.map_chooser is not None:
-            declared.append(dict(fusion_tools.CHOOSE_MAP_DECLARATION))
-        if self.map_updater is not None:
-            declared.append(dict(fusion_tools.UPDATE_MAP_DECLARATION))
-        if self.topic_declarer is not None:
-            declared.append(dict(debate_bridge.DECLARE_TOPIC_DECLARATION))
+        for item in self.turn_operations.declarations():
+            if self._reserved(item["name"]):
+                raise ValueError(f"Turn operation conflicts with a reserved tool: {item['name']}")
+            declared.append(item)
         if self._history_declared():
             declared.append(dict(recall_tool.DECLARATION))
         for name, (_, tool) in self._mcp.items():
@@ -236,14 +202,11 @@ class HarnessTools:
                 kind = "read" if tool.read_only else "edit"
         elif spec is not None:
             kind = spec.kind
-        elif name == fusion_tools.READ_RECORD:
-            kind = "read"
-        elif name in (
-            asking.NAME,
-            plan_approval.NAME,
-            debate_bridge.DECLARE_TOPIC,
-            recall_tool.NAME,
-        ):
+        elif (operation := self.turn_operations.get(name)) is not None:
+            if operation.expert_kind is None:
+                return IDENTITY_REFUSAL
+            kind = operation.expert_kind
+        elif name in (asking.NAME, plan_approval.NAME, recall_tool.NAME):
             return IDENTITY_REFUSAL
         else:
             return ""  # Unknown names still go through the usual unknown-tool handling.
@@ -257,14 +220,7 @@ class HarnessTools:
             or name in self._mcp
             or (name == asking.NAME and self.asker is not None)
             or (name == plan_approval.NAME and self.plan_submitter is not None)
-            or (name == fusion_tools.READ_RECORD and self.record_reader is not None)
-            or (name == READ_JOURNAL["name"] and self.journal_reader is not None)
-            or (self.work_orders is not None and name in _work_order_names())
-            or (name == fusion_tools.RATE_RECORDS and self.rating_submitter is not None)
-            or (name == fusion_tools.READ_MAP and self.map_reader is not None)
-            or (name == fusion_tools.CHOOSE_MAP and self.map_chooser is not None)
-            or (name == fusion_tools.UPDATE_MAP and self.map_updater is not None)
-            or (name == debate_bridge.DECLARE_TOPIC and self.topic_declarer is not None)
+            or self.turn_operations.get(name) is not None
             or (name == recall_tool.NAME and self._history_declared())
         )
 
@@ -302,52 +258,35 @@ class HarnessTools:
         return None
 
     def _intent_check(self, call: Call) -> str:
-        """Guard direct workspace changes, independently of the work-order protocol's own grants."""
-        if call.name == debate_bridge.DECLARE_TOPIC:
+        guard = self.turn_operations.guard
+        if guard is None:
             return ""
-        plan_only = call.name == plan_approval.NAME
-        if not plan_only:
-            gated = call.name in (fusion_tools.CHOOSE_MAP, fusion_tools.UPDATE_MAP)
-            spec = self.registry.get(call.name)
-            if not gated and spec is not None:
-                gated = (
-                    spec.kind == "edit"
-                    or spec.kind == "exec"
-                    and self._planned(spec, call).verdict != ALLOW
-                )
-            if not gated and spec is None:
-                mcp = self._mcp.get(call.name)
-                gated = mcp is not None and not (
-                    mcp[1].read_only and getattr(mcp[0], "trusted_annotations", False)
-                )
-            if not gated:
-                return ""
-        receipt = self.declare_state()
-        if isinstance(receipt, Mapping) and receipt.get("failed"):
-            return "The turn's declaration failed, so it may not plan, route, delegate or change anything."
-        intent = receipt.get("intent") if isinstance(receipt, Mapping) else None
-        kind = receipt.get("kind") if isinstance(receipt, Mapping) else None
-        if intent == "execute":
-            if plan_only:
-                return ""
-            if kind == "complex" and not receipt.get("approved") and not receipt.get("workplan"):
-                return "No approved work plan for direct changes. Use the work-order protocol for expert tasks; a proposal does not authorize execution."
-            return ""
-        if intent == "plan" and plan_only:
-            if receipt.get("workplan"):
-                return ""
-            return "No validated work plan is bound to this turn. A proposed work order does not authorize execution."
-        if intent == "plan":
-            return "This turn was declared for planning: workspace changes are not allowed."
-        if intent == "discussion":
-            return "This turn was declared a discussion: it may not plan, route, delegate or change anything."
-        return "Call declare_topic first: without a declared intent this turn may not plan, route, delegate or change anything."
+        spec = self.registry.get(call.name)
+        mcp = self._mcp.get(call.name)
+        changes = bool(
+            spec
+            and (
+                spec.kind == "edit"
+                or spec.kind == "exec"
+                and self._planned(spec, call).verdict != ALLOW
+            )
+        ) or bool(mcp and not (mcp[1].read_only and getattr(mcp[0], "trusted_annotations", False)))
+        return guard(call, call.name == plan_approval.NAME, changes)
+
+    def _reserved(self, name: str) -> bool:
+        return (
+            self.registry.get(name) is not None
+            or name.startswith(MCP_PREFIX)
+            or name in (asking.NAME, plan_approval.NAME, recall_tool.NAME, "read_output")
+        )
 
     def check(self, call: Call) -> Verdict:
+        if self.turn_operations.get(call.name) is not None and self._reserved(call.name):
+            return Verdict(DENY, "Turn operations cannot replace built-in or server tools.")
         identity = self._identity_check(call)
         if identity is not None:
             return identity
-        if self.declare_state is not None and (refusal := self._intent_check(call)):
+        if refusal := self._intent_check(call):
             return Verdict(DENY, refusal)
         parent = self.permission_parent
         plan = self.plan or parent is not None and parent.plan
@@ -372,56 +311,8 @@ class HarnessTools:
                 if getattr(self.context.history_recall, "enabled", False)
                 else Verdict(DENY, recall_tool.UNAVAILABLE)
             )
-        if call.name == fusion_tools.READ_RECORD:
-            return (
-                Verdict(ALLOW)
-                if self.record_reader is not None
-                else Verdict(DENY, "Fusion Drive is unavailable.")
-            )
-        if call.name == READ_JOURNAL["name"]:
-            return (
-                Verdict(ALLOW)
-                if self.journal_reader is not None
-                else Verdict(DENY, "No active Main recovery journal.")
-            )
-        if call.name == fusion_tools.READ_MAP:
-            return (
-                Verdict(ALLOW)
-                if self.map_reader is not None
-                else Verdict(DENY, "No active Fusion project map.")
-            )
-        if (
-            call.name == fusion_tools.RATE_RECORDS
-        ):  # (a judgement on retained data: nothing in the workspace changes)
-            return (
-                Verdict(ALLOW)
-                if self.rating_submitter is not None
-                else Verdict(DENY, "Fusion Drive is unavailable.")
-            )
-        if call.name in (fusion_tools.CHOOSE_MAP, fusion_tools.UPDATE_MAP):
-            if plan:
-                return Verdict(DENY, PLAN_REFUSAL)
-            enabled = self.map_chooser if call.name == fusion_tools.CHOOSE_MAP else self.map_updater
-            return (
-                Verdict(ALLOW)
-                if enabled is not None
-                else Verdict(DENY, "No active Fusion project map.")
-            )
-        if (
-            call.name == debate_bridge.DECLARE_TOPIC
-        ):  # (read-only: the debate never changes the workspace)
-            return (
-                Verdict(ALLOW)
-                if self.topic_declarer is not None
-                else Verdict(DENY, "Fusion debate is unavailable.")
-            )
-        if self.work_orders is not None and call.name in _work_order_names():
-            # The protocol authorizes each start itself; planning mode may plan, estimate and read, not start.
-            return (
-                Verdict(DENY, PLAN_REFUSAL)
-                if plan and call.name in ("task_push", "resume")
-                else Verdict(ALLOW)
-            )
+        if (op := self.turn_operations.get(call.name)) is not None:
+            return Verdict(DENY, PLAN_REFUSAL) if plan and not op.allow_plan else Verdict(ALLOW)
         spec = self.registry.get(call.name)
         if spec is not None:
             if plan:
@@ -509,18 +400,15 @@ class HarnessTools:
             self.remembered.add(f"mcp:{call.name}")
 
     async def run(self, call: Call) -> Outcome:
-        identity = self._identity_check(call)
-        if identity is not None and identity.verdict == DENY:
-            return Outcome(f"Refused: {identity.reason}", True)
-        if not self.known(call.name):
-            reason = self.check(call).reason or f"There is no tool named {call.name!r}."
+        before = self.check(call)
+        if before.verdict == DENY or not self.known(call.name):
+            reason = before.reason or f"There is no tool named {call.name!r}."
             return Outcome(f"Refused: {reason}", True)
-        if self.declare_state is not None and (refusal := self._intent_check(call)):
-            return Outcome(f"Refused: {refusal}", True)
         if self.recovery_guard is not None and (refusal := self.recovery_guard(call)):
             return Outcome(f"Refused: {refusal}", True)
         spec = self.registry.get(call.name)
         kind = spec.kind if spec is not None else "external" if call.name in self._mcp else "read"
+        operation = self.turn_operations.get(call.name)
         if self.tool_started is not None:
             self.tool_started(call, kind)
         if self.connections is not None:
@@ -537,7 +425,19 @@ class HarnessTools:
                 if self.tool_recorded is not None:
                     await self.tool_recorded(call, outcome, kind)
                 return outcome
-        outcome = await self._run(call)
+        current = (
+            self.check(call)
+            if self.connections is not None or self.tool_started is not None
+            else before
+        )
+        if operation is not self.turn_operations.get(call.name):
+            outcome = Outcome("Refused: the turn operation changed before execution.", True)
+        elif current.verdict == DENY or (current.verdict == ASK and before.verdict == ALLOW):
+            outcome = Outcome(f"Refused: {current.reason}", True)
+        elif operation is not None:
+            outcome = await operation.invoke(call)
+        else:
+            outcome = await self._run(call)
         if self.tool_recorded is not None:
             await self.tool_recorded(call, outcome, kind)
         if self.connections is not None:
@@ -560,49 +460,6 @@ class HarnessTools:
         return outcome
 
     async def _run(self, call: Call) -> Outcome:
-        if self.work_orders is not None and call.name in _work_order_names():
-            from core.fusion import work_order_tools
-
-            receipt = await work_order_tools.dispatch(self.work_orders, call.name, call.args)
-            ok = receipt == 0 or isinstance(receipt, list) and bool(receipt) and receipt[0] == 0
-            return Outcome(json.dumps(receipt, ensure_ascii=False), not ok)
-        if call.name == debate_bridge.DECLARE_TOPIC:
-            verdict = self.check(call)
-            if verdict.verdict != ALLOW or self.topic_declarer is None:
-                return Outcome(verdict.reason, True)
-            values, problem = debate_bridge.parse_topic(call.args)
-            if problem or values is None:
-                return Outcome(problem, True)
-            return await self.topic_declarer(*values)
-        if call.name == fusion_tools.READ_MAP:
-            if self.map_reader is None:
-                return Outcome("No active Fusion project map.", True)
-            return await self.map_reader(call.args)
-        if call.name == fusion_tools.CHOOSE_MAP:
-            verdict = self.check(call)
-            if verdict.verdict != ALLOW or self.map_chooser is None:
-                return Outcome(verdict.reason, True)
-            return await self.map_chooser(call)
-        if call.name == fusion_tools.UPDATE_MAP:
-            verdict = self.check(call)
-            if verdict.verdict != ALLOW or self.map_updater is None:
-                return Outcome(verdict.reason, True)
-            return await self.map_updater(call.args)
-        if call.name == fusion_tools.RATE_RECORDS:
-            if self.rating_submitter is None:
-                return Outcome("Fusion Drive is unavailable.", True)
-            return await self.rating_submitter(call.args)
-        if call.name == READ_JOURNAL["name"]:
-            if self.journal_reader is None:
-                return Outcome("No active Main recovery journal.", True)
-            return await self.journal_reader(call.args)
-        if call.name == fusion_tools.READ_RECORD:
-            if self.record_reader is None:
-                return Outcome("Fusion Drive is unavailable.", True)
-            pointer = call.args.get("pointer")
-            if not isinstance(pointer, str):
-                return Outcome("Provide a Fusion Drive page pointer.", True)
-            return await self.record_reader(pointer)
         if call.name == plan_approval.NAME and self.plan and self.plan_submitter is not None:
             text, problem = plan_approval.parse(call.args)
             if problem:

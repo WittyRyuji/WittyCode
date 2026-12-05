@@ -22,14 +22,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from desktop.core.harness.builtin_tools import builtin_registry
-from desktop.core.harness import recall_tool
+from core.tool.builtin_tools import builtin_registry
+from core.harness import recall_tool
 from core.session import output_store as outputs
 from core.tool.read_output import read_output
 from core.harness.command_call import ALLOW, DENY, Call
-from desktop.core.session.recall_budget import FILENAME, RecallLedger
+from core.session.recall_budget import FILENAME, RecallLedger
 from core.tool.registry import ToolContext
-from desktop.core.harness.toolset import IDENTITY_REFUSAL, HarnessTools
+from core.harness.toolset import IDENTITY_REFUSAL, HarnessTools
 
 run = asyncio.run
 

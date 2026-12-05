@@ -168,7 +168,10 @@ def test_the_gate_covers_map_tools_and_untrusted_mcp_reads(tmp_path):
     )
     trusty.trusted_annotations = True
     tools = make(tmp_path, clients=[rogue, trusty])
-    tools.declare_state = lambda: None
+    from functools import partial
+    from desktop.core.fusion.turn_tools import intent_guard
+
+    tools.turn_operations.guard = partial(intent_guard, lambda: None)
     denied = tools.check(tool_call("update_map_entry"))
     assert denied.verdict == "deny" and "declare_topic" in denied.reason
     denied = tools.check(tool_call("choose_map_location"))
@@ -179,6 +182,6 @@ def test_the_gate_covers_map_tools_and_untrusted_mcp_reads(tmp_path):
     assert tools.check(tool_call("mcp__trusty__peek")).verdict == "allow", (
         "a trusted read stays a read"
     )
-    tools.declare_state = lambda: {"intent": "discussion"}
+    tools.turn_operations.guard = partial(intent_guard, lambda: {"intent": "discussion"})
     assert tools.check(tool_call("mcp__trusty__peek")).verdict == "allow"
     assert tools.check(tool_call("update_map_entry")).verdict == "deny"

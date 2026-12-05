@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.core.harness.builtin_tools import builtin_registry
+from core.tool.builtin_tools import builtin_registry
 from core.provider.openai.errors import ChatGPTError
 from core.provider.inference import Finished, ItemDone, Started
 from core.provider.openai.responses import for_responses
@@ -26,11 +26,11 @@ from core.harness import compact
 from core.harness.command_call import Call
 from core.harness.runtime import AgentLoop, Observer
 from core.extension.mcp import McpTool
-from desktop.core.harness.permissions import decide, remember_key
+from core.tool.permissions import decide, remember_key
 from core.session.record import SavedSession, SavedTurn
 from desktop.core.harness.store import recover
 from core.tool.registry import ToolContext
-from desktop.core.harness.toolset import HarnessTools, mcp_name
+from core.harness.toolset import HarnessTools, mcp_name
 from core.provider.api.anthropic_messages import anthropic_messages
 from core.provider.api.bedrock_converse import converse_messages
 from core.provider.api.chat_completions import chat_messages

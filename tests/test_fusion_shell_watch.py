@@ -16,11 +16,11 @@ import sys
 
 import pytest
 
-from desktop.core.harness.builtin_tools import builtin_registry
-from desktop.core.harness import shell
+from core.tool.builtin_tools import builtin_registry
+from core.tool import shell
 from core.harness.command_call import Call
 from core.tool.registry import ToolContext
-from desktop.core.harness.toolset import HarnessTools
+from core.harness.toolset import HarnessTools
 
 pytestmark = pytest.mark.fusion_gates
 

@@ -31,7 +31,7 @@ from desktop.core.harness.store import LOST
 from core.tool.diffs import diff_from_json
 from core.session.record import SavedSession, SavedTurn
 from core.tool.registry import ToolRegistry
-from desktop.core.harness.toolset import ui_call
+from core.harness.toolset import ui_call
 from core.session.turn import NoticeBlock, ToolStatus, Turn, TurnStatus
 from core.session.transcript import Transcript
 

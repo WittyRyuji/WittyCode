@@ -85,7 +85,7 @@ def test_app_settings_start_fusion_explicitly_and_pin_the_main(tmp_path):
 
 def test_fusion_injects_changed_project_rules_before_the_next_request(tmp_path, monkeypatch):
     async def go():
-        from desktop.core.harness.toolset import HarnessTools
+        from core.harness.toolset import HarnessTools
 
         project = tmp_path / "project"
         project.mkdir()
@@ -119,7 +119,7 @@ def test_fusion_injects_changed_project_rules_before_the_next_request(tmp_path, 
 
 def test_rule_change_stops_remaining_tools_before_injecting_the_new_rule(tmp_path, monkeypatch):
     async def go():
-        from desktop.core.harness.toolset import HarnessTools
+        from core.harness.toolset import HarnessTools
 
         project = tmp_path / "project"
         project.mkdir()

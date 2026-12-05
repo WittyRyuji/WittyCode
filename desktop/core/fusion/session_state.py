@@ -444,7 +444,7 @@ class FusionSessionState:
         if self._fusion is None:
             return {}
         extra = {"fusion": self._fusion.instructions()}
-        if tools.topic_declarer is not None:
+        if tools.known("declare_topic"):
             from desktop.core.fusion import debate_bridge
 
             extra["debate"] = debate_bridge.DECLARE_TOPIC_GUIDANCE

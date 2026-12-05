@@ -24,16 +24,16 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.harness.builtin_tools import builtin_registry
+from core.tool.builtin_tools import builtin_registry
 from core.tool.git_metadata import git_runs_own_programs
 from core.tool import files
-from desktop.core.harness import shell
-from desktop.core.harness.permissions import (
+from core.tool import shell
+from core.tool.permissions import (
     decide,
     is_readonly_command,
     remember_key,
 )
-from desktop.core.harness.shell import SHELL
+from core.tool.shell import SHELL
 from core.tool.registry import ToolContext
 
 windows_only = pytest.mark.skipif(sys.platform != "win32", reason="runs Windows PowerShell")

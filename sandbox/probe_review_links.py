@@ -6,8 +6,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from desktop.core.harness.permissions import decide
-from desktop.core.harness.shell import SHELL
+from core.tool.permissions import decide
+from core.tool.shell import SHELL
 from desktop.core.harness.tools import ToolContext
 
 root = Path(tempfile.mkdtemp(prefix="wc-r1-"))

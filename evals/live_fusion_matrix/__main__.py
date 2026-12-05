@@ -33,7 +33,7 @@ from core.provider.acp.engine import DevinEngine
 from desktop.core.fusion.gates import GATES
 from core.fusion.policy import Policy
 from core.fusion.backends import native_model
-from desktop.core.harness import todo
+from core.tool import todo
 from core.tool.registry import ToolRegistry
 from core.provider.api.backend import ApiBackend
 from core.provider.api.store import ProviderStore

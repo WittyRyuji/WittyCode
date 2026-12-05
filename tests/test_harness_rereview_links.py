@@ -24,10 +24,10 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.harness.builtin_tools import builtin_registry
-from desktop.core.harness import shell
-from desktop.core.harness.permissions import LEVELS, decide, is_readonly_command, remember_key
-from desktop.core.harness.shell import SHELL, argument_targets
+from core.tool.builtin_tools import builtin_registry
+from core.tool import shell
+from core.tool.permissions import LEVELS, decide, is_readonly_command, remember_key
+from core.tool.shell import SHELL, argument_targets
 from core.tool.registry import ToolContext, ToolResult
 
 windows_only = pytest.mark.skipif(sys.platform != "win32", reason="runs Windows PowerShell")

@@ -39,7 +39,7 @@ def test_runtime_fences_rebinding_and_drains_its_accepted_attempt(tmp_path: Path
         async with _fusion(tmp_path) as (main, fake):
             runtime = main._fusion
             prepared = runtime.prepare_settings(runtime.registry.policy)
-            api = (await main._ensure_tools()).work_orders
+            api = runtime.orders.for_turn("idle")
             proposal = {
                 "tasks": [
                     {"id": "a", "goal": "Count parts", "acceptance": "State the count", "paths": []}

@@ -13,7 +13,7 @@ import base64
 
 import pytest
 
-from desktop.core.harness.builtin_tools import builtin_registry
+from core.tool.builtin_tools import builtin_registry
 from core.tool.registry import ToolContext
 from tests.tool_image_support import gif, jpeg, png, webp
 

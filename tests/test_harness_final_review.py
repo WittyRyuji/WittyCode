@@ -20,14 +20,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.core.harness.builtin_tools import builtin_registry
+from core.tool.builtin_tools import builtin_registry
 from core.provider.openai.errors import ChatGPTError
 from core.provider.openai.http import HttpClient, _StreamHTTPSHandler
 from core.prompt.items import user_message
 from desktop.core.harness.diagnostics import fingerprint
 from core.extension.connections import ConnectionStore
 from core.extension.mcp import McpClient, McpError
-from desktop.core.harness.toolset import mcp_name
+from core.harness.toolset import mcp_name
 from core.provider.api.chat_completions import chat_messages
 from core.provider.api.entries import ProviderError
 from tests.chatgpt_support import finish_turn, make_engine
@@ -200,7 +200,7 @@ def test_mcp_delimiter_cannot_alias_two_server_tool_pairs():
 
 
 def test_remembered_cwd_is_bound_to_resolved_target_not_the_alias(tmp_path, monkeypatch):
-    from desktop.core.harness import permissions
+    from core.tool import permissions
     from core.tool.registry import ToolContext, ToolRegistry
 
     ctx = ToolContext(tmp_path)

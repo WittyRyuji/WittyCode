@@ -21,6 +21,7 @@ from desktop.core.fusion.session_driver import SessionDriver
 from desktop.core.fusion.work_policy import RuntimeWorkPolicy, prepare_order
 
 if TYPE_CHECKING:
+    from core.harness.turn_operations import TurnOperations
     from desktop.core.fusion.runtime import FusionRuntime
 
 
@@ -55,9 +56,19 @@ class MainOrders:
         )
         self._main = runtime.parent
         self._bound: MainTurnProtocol | None = None
+        self._operations: TurnOperations | None = None
+
+    def tools_for(self, turn: str) -> TurnOperations:
+        from desktop.core.fusion.turn_tools import bind_main
+
+        protocol = self.for_turn(turn)
+        if self._operations is None or turn == "idle":
+            self._operations = bind_main(self._main, protocol)
+        return self._operations
 
     def for_turn(self, turn: str) -> MainTurnProtocol:
         if self._bound is None or self._bound.user_turn != turn:
+            self._operations = None
             root = self._main.manager.sessions.outputs(self._main.session_id).root.parent
             root.mkdir(parents=True, exist_ok=True)
             self._bound = MainTurnProtocol(

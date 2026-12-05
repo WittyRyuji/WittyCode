@@ -15,12 +15,12 @@ import json
 from pathlib import Path
 from typing import Any
 
-from desktop.core.harness.builtin_tools import builtin_registry
-from desktop.core.harness import asking
+from core.tool.builtin_tools import builtin_registry
+from core.harness import asking
 from core.harness.command_call import ALLOW, Call
 from core.prompt.instructions import BASE
 from core.tool.registry import ToolContext
-from desktop.core.harness.toolset import HarnessTools, ui_call
+from core.harness.toolset import HarnessTools, ui_call
 from core.prompt.interaction import QuestionView
 from core.session.turn import PromptStatus, ToolStatus, TurnStatus
 from desktop.ui.session_presentation import status_label

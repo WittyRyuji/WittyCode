@@ -22,7 +22,7 @@ from core.harness import compact
 from core.harness.command_call import INTERRUPTED
 from core.prompt.instructions import build_instructions
 from core.session.record import SavedTurn
-from desktop.core.harness.toolset import HarnessTools
+from core.harness.toolset import HarnessTools
 from core.session.state import SessionState
 from core.session.turn import TurnStatus
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine, until

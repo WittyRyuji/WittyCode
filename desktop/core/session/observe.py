@@ -27,7 +27,7 @@ from desktop.core.harness.diagnostics import MAX_RECORDS
 from core.prompt.instructions import build_instructions, changed_context
 from core.tool.diffs import diff_to_json
 from core.tool.registry import ToolError
-from desktop.core.harness.toolset import HarnessTools
+from core.harness.toolset import HarnessTools
 from core.session.turn import ToolStatus, Turn
 from core.session.state import PLAN
 from typing import TYPE_CHECKING

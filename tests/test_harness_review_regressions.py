@@ -16,12 +16,12 @@ import os
 
 import pytest
 
-from desktop.core.harness.builtin_tools import builtin_registry
+from core.tool.builtin_tools import builtin_registry
 from desktop.core.session import turn_flow as controller_module
 from core.provider.inference import Usage
 from core.prompt.items import user_message
 from core.harness import compact
-from desktop.core.harness.permissions import decide
+from core.tool.permissions import decide
 from core.session.record import SavedTurn
 from core.tool.registry import ToolContext
 from tests.chatgpt_support import finish_turn

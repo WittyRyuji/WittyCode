@@ -13,11 +13,11 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from desktop.core.harness.builtin_tools import builtin_registry
+from core.tool.builtin_tools import builtin_registry
 from core.harness.command_call import ALLOW, ASK, Call
 from core.extension.mcp import McpResult, McpTool
 from core.tool.registry import ToolContext
-from desktop.core.harness.toolset import NAME_LIMIT, HarnessTools, mcp_name, ui_call
+from core.harness.toolset import NAME_LIMIT, HarnessTools, mcp_name, ui_call
 
 HARMLESS = {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False}
 

@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.harness.builtin_tools import builtin_registry
+from core.tool.builtin_tools import builtin_registry
 from core.tool import description as toolinfo
 from core.tool import file_access, file_patterns, file_read, file_write, files
 from core.tool.registry import (

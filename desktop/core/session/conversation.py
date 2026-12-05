@@ -31,8 +31,9 @@ from core.session.context import ContextState
 from desktop.core.fusion import recovery as fusion_recovery
 from core.prompt.handoff import Handoff
 from core.prompt.interaction import answer_text
-from desktop.core.harness import recall_tool
+from core.harness import recall_tool
 from core.harness.command_call import Call
+from core.harness.turn_operations import TurnOperations
 from core.harness.attempt import RunHandle
 from core.harness.result import TurnEnd
 from core.harness.runtime import Steer
@@ -45,7 +46,7 @@ from desktop.core.harness.store import (
 from core.session.record import SavedSession
 from core.tool.shell_watch import ShellStatus
 from core.tool.registry import ToolContext
-from desktop.core.harness.toolset import HarnessTools
+from core.harness.toolset import HarnessTools
 from core.memory.launch import new_run
 from core.prompt.interaction import APPROVAL_OPTIONS, QuestionView
 from core.session.state import LiveSettings, SessionState
@@ -59,7 +60,7 @@ from desktop.core.session.checkpoint import SessionCheckpoints, _Checkpoint
 from core.session.state import PLAN
 from desktop.core.fusion.native_seat import NativeSeat
 from desktop.core.fusion.session_state import FusionSessionState, _ResumeBatch
-from desktop.core.harness.permissions import normalize_level
+from core.tool.permissions import normalize_level
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -476,39 +477,12 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
         # after reopening (its contract is cached), rather than invalidating every previous request's cache prefix.
         self._tools.level = self.autonomy
         self._tools.strict_context = self._fusion is not None or self._fusion_parent is not None
-        fusion = self._fusion or getattr(self._fusion_parent, "_fusion", None)
-        reader = fusion.read_record if fusion is not None and fusion.drive_enabled else None
-        rating = self._fusion if self._fusion is not None and self._fusion.rating_enabled else None
-        if self._fusion_parent is not None:
-            reader = None  # Frozen experts expand only pages projected into their own output store.
-        used = rating.main_used if rating is not None else None
-        self._tools.record_reader = (
-            partial(reader, used=used) if reader is not None and used is not None else reader
-        )
-        self._tools.rating_submitter = rating.rate_records if rating is not None else None
-        self._tools.work_orders = (
-            self._fusion.orders.for_turn(self._turn.id if self._turn else "idle")
-            if self._fusion is not None and self._fusion_parent is None
-            else None
-        )
-        maps = (
-            self._fusion.project_maps
-            if self._fusion is not None and self._fusion.maps_available()
-            else None
-        )
-        self._tools.map_reader = maps.read if maps else None
-        self._tools.map_chooser = maps.choose if maps else None
-        self._tools.map_updater = maps.update if maps else None
         self._tools.read_only_brief = self._fusion_read_only
-        debating = (
-            self._fusion
-            if self._fusion is not None
-            and self._fusion_identity is None
-            and self._fusion.gate("v3")
-            else None
+        self._tools.turn_operations = (
+            self._fusion.orders.tools_for(self._turn.id if self._turn else "idle")
+            if self._fusion is not None and self._fusion_parent is None
+            else TurnOperations()
         )
-        self._tools.topic_declarer = self._declare_topic if debating is not None else None
-        self._tools.declare_state = self._declare_state if self._fusion is not None else None
         return self._tools
 
     def _shell_progress(self, call: Call, status: ShellStatus) -> None:

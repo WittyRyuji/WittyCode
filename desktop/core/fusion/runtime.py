@@ -48,7 +48,7 @@ from core.fusion.expert import Expert
 from core.fusion.policy import FusionError, Policy
 from core.fusion.registry import FusionRegistry
 from core.prompt.interaction import answer_text
-from desktop.core.harness import asking
+from core.harness import asking
 from core.harness.command_call import Call, Outcome
 from core.session.state import SessionState
 from core.session.turn import TextBlockView
@@ -245,7 +245,9 @@ class FusionRuntime:
         if tools := self.parent._tools:
             tools.recovery_ask = tools.recovery_guard = tools.recovery_pause = None
             tools.tool_started = tools.tool_recorded = None
-            tools.journal_reader = None
+            from desktop.core.fusion.main_journal import READ_JOURNAL
+
+            tools.turn_operations.remove(READ_JOURNAL["name"])
 
     @property
     def brief_enabled(self) -> bool:
@@ -843,7 +845,7 @@ class FusionRuntime:
                 raise
 
     def bind_main_journal(self, tools, key, owner):
-        from desktop.core.fusion.main_journal import MainJournal
+        from desktop.core.fusion.main_journal import MainJournal, READ_JOURNAL
 
         effects = ("edit", "exec", "external")
         token = owner.get("journalToken")
@@ -881,7 +883,8 @@ class FusionRuntime:
             return Outcome(json.dumps(data, ensure_ascii=False))
 
         tools.tool_started, tools.tool_recorded = started, recorded
-        tools.journal_reader = read
+        tools.turn_operations.remove(READ_JOURNAL["name"])
+        tools.turn_operations.add(READ_JOURNAL, lambda call: read(call.args))
 
     async def close(self) -> None:
         self._closing = True

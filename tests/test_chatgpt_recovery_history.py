@@ -11,7 +11,7 @@ by a crash, stopped at the step limit, with an answer cut short."""
 
 from __future__ import annotations
 
-from desktop.core.harness.builtin_tools import builtin_registry
+from core.tool.builtin_tools import builtin_registry
 from desktop.core.session.history import build_turns
 from core.harness.command_call import INTERRUPTED
 from desktop.core.harness.store import LOST

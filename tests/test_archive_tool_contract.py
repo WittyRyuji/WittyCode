@@ -14,7 +14,7 @@ import asyncio
 
 import pytest
 
-from desktop.core.harness import recall_tool
+from core.harness import recall_tool
 from core.harness.command_call import DENY, Call
 from core.session.archive import SessionArchive
 from tests.app_support import ready_core
