@@ -195,14 +195,14 @@ async def painted_media(
     rig: Rig, expected: dict[str, tuple[int, int, int]], filename: str = ""
 ) -> None:
     selectors = json.dumps(list(expected))
-    points = await rig.js(f"""{selectors}.map(selector => {{
-        const r = document.querySelector(selector).getBoundingClientRect();
-        return [r.x + r.width * 0.2, r.y + r.height / 2];
-    }})""")
-    width = await rig.js("innerWidth")
     evidence = os.environ.get("WITTYCODE_TEST_EVIDENCE")
 
     async def painted() -> bool:
+        # A sibling poster can finish loading and reflow the transcript between captures.
+        width, points = await rig.js(f"""[innerWidth, {selectors}.map(selector => {{
+            const r = document.querySelector(selector).getBoundingClientRect();
+            return [r.x + r.width * 0.2, r.y + r.height / 2];
+        }})]""")
         shot = await rig.capture_png()
         with Image.open(BytesIO(shot)) as png_image:
             image = png_image.convert("RGB")
