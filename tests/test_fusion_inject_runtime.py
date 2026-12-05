@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from desktop.core.fusion.drive.fingerprint import fingerprint
+from core.fusion.drive.fingerprint import fingerprint
 from tests.fake_responses import call
 from tests.test_fusion_identity_runtime import _brief
 

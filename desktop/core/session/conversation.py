@@ -150,12 +150,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
     stop_hook_blocked: bool = False
     last_turn_end: TurnEnd | None = None
     check_retry_reason: str = ""
-    _recovery_delay: float | None = None
-    _recovery_timer: asyncio.TimerHandle | None = (
-        None  # Current expert turn only; no parsing of localized error text.
-    )
     _fusion_resume_question: tuple[str, str, tuple[fusion_recovery.ResumeTarget, ...]] | None = None
-    _fusion_resume_focus: fusion_recovery.ResumeTarget | None = None
     _fusion_resume_batch: _ResumeBatch | None = None
     _save_failed: bool = False
     _checkpoint_written: bool = False
@@ -204,7 +199,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
             self.manager._notify(self, kind)
 
     def _changed(self) -> None:
-        prompts = self._fusion.decisions.questions() if self._fusion is not None else []
+        prompts = []
         if self._fusion_resume_question is not None:
             ident, _, targets = self._fusion_resume_question
             question = (
@@ -397,11 +392,6 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
                 )
                 runtime = FusionRuntime(self, registry)
                 self._fusion, self._paused_fusion = (runtime, None) if enabled else (None, runtime)
-                if enabled:
-                    self._fusion_resume_focus = fusion_recovery.restored_focus(
-                        saved, registry.plans
-                    )
-                    await runtime.reconcile_checkpoints()
                 runtime._checkpoint()
             except FusionError as error:
                 raise ChatGPTError(
@@ -511,11 +501,14 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
             if self._fusion is not None and self._fusion_parent is None
             else None
         )
-        mapping = self._fusion if self._fusion is not None and self._fusion.map_available else None
-        self._tools.map_reader = mapping.read_project_map if mapping is not None else None
-        mapping = mapping if mapping is not None and mapping.map_enabled else None
-        self._tools.map_chooser = mapping.choose_map_location if mapping is not None else None
-        self._tools.map_updater = mapping.update_map_entry if mapping is not None else None
+        maps = (
+            self._fusion.project_maps
+            if self._fusion is not None and self._fusion.maps_available()
+            else None
+        )
+        self._tools.map_reader = maps.read if maps else None
+        self._tools.map_chooser = maps.choose if maps else None
+        self._tools.map_updater = maps.update if maps else None
         self._tools.read_only_brief = self._fusion_read_only
         debating = (
             self._fusion
@@ -560,9 +553,6 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
         if self._close_task is None:
             self._close_requested = True
             self.servers.retire()
-            if self._recovery_timer is not None:
-                self._recovery_timer.cancel()
-                self._recovery_timer = None
             self._close_task = asyncio.ensure_future(self._do_close())
         await asyncio.shield(self._close_task)
 
@@ -701,8 +691,6 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
         if self._proposed_plan:
             raise ValueError("This turn already submitted a plan.")
         self._proposed_plan = text
-        if self._fusion is not None:
-            self._fusion.metric_plan_proposal()
 
     def approve_plan(self, plan_id: str) -> bool:
         plan = self.saved.plan
@@ -716,11 +704,12 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
             return False
         previous = plan
         bound = self.saved.origin.get("fusionWorkPlan")
-        workplan = (
-            bound.get("workplan")
-            if isinstance(bound, Mapping) and bound.get("plan") == plan["id"]
-            else None
-        )
+        if self._fusion is not None and isinstance(bound, Mapping) and bound.get("plan") == plan_id:
+            self.transcript.add_notice(
+                "旧版冻结计划仅供查阅，不能授权新工单。请修改方案或新建计划。"
+            )
+            self._changed()
+            return False
         self.saved.plan = {
             "id": plan["id"],
             "text": plan["text"],
@@ -736,9 +725,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
             raise
         old_task = self._turn_task
         try:
-            if self.send_prompt(
-                "请执行我刚批准的方案。", approved_plan=plan["text"], approved_workplan=workplan
-            ):
+            if self.send_prompt("请执行我刚批准的方案。", approved_plan=plan["text"]):
                 return True
         except BaseException:
             self._restore_unstarted_plan(previous, old_task)
@@ -832,15 +819,6 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
             self._changed()
 
     def answer_permission(self, prompt_id: str, value: str) -> bool:
-        if (
-            self._fusion is not None
-            and isinstance(prompt_id, str)
-            and prompt_id.startswith("fusion-tool-")
-        ):
-            if not self._fusion.decisions.answer_permission(prompt_id, value):
-                return False
-            self._schedule_fusion_recovery()
-            return True
         future = self._pending.get(prompt_id)
         if future is None or not self.transcript.answer_permission(prompt_id, value):
             return False
@@ -874,7 +852,6 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
                 return False
             self._fusion_resume_question = None
             if answers[0] == "全部续作":
-                self._fusion_resume_focus = None
                 self._fusion_resume_batch = _ResumeBatch(text, list(targets))
                 self._changed()
                 self._schedule_fusion_recovery()
@@ -882,15 +859,6 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints, FusionSess
             if not self.send_prompt(text, resume_target=targets[options.index(answers[0])]):
                 self._changed()
                 return False
-            return True
-        if (
-            self._fusion is not None
-            and isinstance(prompt_id, str)
-            and prompt_id.startswith("fusion-")
-        ):
-            if not self._fusion.decisions.answer_question(prompt_id, answers):
-                return False
-            self._schedule_fusion_recovery()
             return True
         future = self._pending.get(prompt_id)
         if future is None:

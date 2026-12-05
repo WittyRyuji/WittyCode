@@ -10,7 +10,7 @@
 
 import pytest
 
-from desktop.core.fusion.drive.filter import scrub
+from core.fusion.drive.filter import scrub
 
 
 def test_masks_every_occurrence_and_reports_overlapping_kinds():

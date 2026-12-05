@@ -13,7 +13,7 @@ import threading
 
 import pytest
 
-from desktop.core.fusion import map as project_map
+from core.fusion import map as project_map
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import call, say
 from tests.fakes import until
@@ -193,62 +193,101 @@ def test_existing_file_wins_then_updates_one_entry_and_imports_hand_edit(tmp_pat
     asyncio.run(go())
 
 
+def test_map_choice_cannot_write_after_the_binding_is_retired(tmp_path):
+    from core.fusion.drive.store import Drive
+    from core.fusion.project_maps import ProjectMaps
+    from core.harness.command_call import Call
+
+    async def scenario():
+        project = tmp_path / "project"
+        project.mkdir()
+        drive = Drive(tmp_path / "profile", project, "main")
+        active = True
+
+        async def choose(_):
+            nonlocal active
+            active = False
+            return True
+
+        maps = ProjectMaps(
+            project,
+            lambda: drive,
+            available=lambda: active,
+            choose_project=choose,
+            warn=lambda: None,
+        )
+        assert (await maps.choose(Call("item", "choice", "choose_map_location", "{}", {}))).is_error
+        assert (await maps.update({"module": "one", "paths": ["one.py"]})).is_error
+        assert drive.meta("map_location") is None and not (project / ".witty_map.md").exists()
+
+    asyncio.run(scenario())
+
+
 def test_two_writers_in_separate_profiles_serialize_the_portable_map(tmp_path, monkeypatch):
-    from copy import copy
-    from types import SimpleNamespace
+    from core.fusion.drive.store import Drive
+    from core.fusion.project_maps import ProjectMaps
+    from core.harness.command_call import Call
 
     async def go():
-        async with _fusion(tmp_path, active=_ACTIVE) as (main, fake):
-            await _choose_turn(main, fake, 0)
-            first = main._fusion
-            second = copy(first)
-            second.__dict__.pop("drive", None)
-            second.parent = SimpleNamespace(
-                project=main.project,
-                manager=SimpleNamespace(
-                    root=tmp_path / "second-profile" / "chatgpt", settings=main.manager.settings
-                ),
+        project = tmp_path / "project"
+        project.mkdir()
+        question = Call("item", "choice", "choose_map_location", "{}", {})
+
+        async def portable(call):
+            assert call is question
+            return True
+
+        def maps(profile):
+            drive = Drive(tmp_path / profile, project, profile)
+            return ProjectMaps(
+                project,
+                lambda: drive,
+                available=lambda: True,
+                choose_project=portable,
+                warn=lambda: None,
             )
-            assert second.drive.map_lock_target != first.drive.map_lock_target
-            await asyncio.to_thread(second._edit_map, lambda current: current, selection="project")
-            writing, attempted, finish = threading.Event(), threading.Event(), threading.Event()
-            write, file_lock = project_map.write, project_map.portable_lock
 
-            def hold(project, data):
-                if not writing.is_set():
-                    writing.set()
-                    assert finish.wait(15)
-                return write(project, data)
+        first, second = maps("first"), maps("second")
+        assert not (await first.choose(question)).is_error
+        assert not (await second.choose(question)).is_error
+        writing, attempted, finish = threading.Event(), threading.Event(), threading.Event()
+        write, file_lock = project_map.write, project_map.portable_lock
 
-            def track(project):
-                if writing.is_set():
-                    attempted.set()
-                return file_lock(project)
+        def hold(project, data):
+            if not writing.is_set():
+                writing.set()
+                assert finish.wait(15)
+            return write(project, data)
 
-            monkeypatch.setattr(project_map, "write", hold)
-            monkeypatch.setattr(project_map, "portable_lock", track)
-            tasks = [
+        def track(project):
+            if writing.is_set():
+                attempted.set()
+            return file_lock(project)
+
+        monkeypatch.setattr(project_map, "write", hold)
+        monkeypatch.setattr(project_map, "portable_lock", track)
+        tasks = [
+            asyncio.create_task(
+                first.update({"module": "first", "paths": ["first.py"], "role": "First job"})
+            )
+        ]
+        try:
+            await until(writing.is_set)
+            tasks.append(
                 asyncio.create_task(
-                    first._map_delivery(("first.py",), "First job", "Writes the first result.")
-                )
-            ]
-            try:
-                await until(writing.is_set)
-                tasks.append(
-                    asyncio.create_task(
-                        second._map_delivery(
-                            ("second.py",), "Second job", "Writes the second result."
-                        )
+                    second.update(
+                        {"module": "second", "paths": ["second.py"], "role": "Second job"}
                     )
                 )
-                await until(attempted.is_set)
-                assert not project_map.read(main.project).entries
-            finally:
-                finish.set()
-                await asyncio.gather(*tasks)
-            assert {entry.paths for entry in project_map.read(main.project).entries} == {
-                ("first.py",),
-                ("second.py",),
-            }
+            )
+            await until(attempted.is_set)
+            assert not project_map.read(project).entries
+        finally:
+            finish.set()
+            await asyncio.gather(*tasks)
+        assert {entry.paths for entry in project_map.read(project).entries} == {
+            ("first.py",),
+            ("second.py",),
+        }
 
     asyncio.run(go())

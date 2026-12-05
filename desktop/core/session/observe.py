@@ -283,14 +283,8 @@ class TurnObserver(Observer):
         if self.current:
             if self._staging is not None:
                 if failed:
-                    fusion_main = self.ctl._fusion
-                    if fusion_main is not None and (
-                        fusion_main._unit_key() or fusion_main.acceptance_verdict() is not None
-                    ):
-                        self.preserve_answer()  # The request failed, but the received body belongs to this recovery.
-                    else:
-                        self._staging.drop()
-                        self._flagged.clear()
+                    self._staging.drop()
+                    self._flagged.clear()
                 elif self._staging.calls:
                     # A request that made calls ends a step that continues: its text is progress, show it.
                     self._release_staged()
@@ -490,11 +484,7 @@ class TurnObserver(Observer):
             self.current
             and isinstance(error, ChatGPTError)
             and error.retry_after is not None
-            and (
-                self.tools.recovery_pause is not None
-                or self.ctl._fusion is not None
-                and bool(self.ctl._fusion._unit_key())
-            )
+            and self.tools.recovery_pause is not None
         )
 
     def finish_requested(self) -> str:

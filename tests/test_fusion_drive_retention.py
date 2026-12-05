@@ -12,7 +12,7 @@ import math
 
 import pytest
 
-from desktop.core.fusion.drive.retention import (
+from core.fusion.drive.retention import (
     Retention,
     exit_age_days,
     in_use,

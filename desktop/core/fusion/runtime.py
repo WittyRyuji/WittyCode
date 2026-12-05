@@ -11,49 +11,35 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import hashlib
 import json
 import os
 import re
 import sqlite3
-import uuid
-from collections.abc import Callable, Mapping
-from dataclasses import asdict, dataclass, field, replace
+from collections.abc import Mapping
+from dataclasses import replace
 from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from weakref import WeakValueDictionary
 
 from core.provider.openai.errors import ChatGPTError
 from core.provider.openai.models import split_speed_model
-from core.fusion import allocation, dispatch
-from desktop.core.fusion import gates, map as project_map, review_policy
+from core.fusion import allocation
+from desktop.core.fusion import gates
+from core.fusion.project_maps import ProjectMaps
 from core.fusion import model_selection, verification_case
 from desktop.core.fusion import task_assemble
-from core.fusion import identity, metrics, step_budget
-from core.fusion import checkpoint_evidence
+from core.fusion import identity, metrics
 from core.fusion import recovery_ledger as recovery
 from core.fusion.turn_metrics import TurnMetrics
-from core.fusion.recovery_decisions import RecoveryDecisions
 from core.fusion.expert_catalog import ExpertCatalog, ExpertCatalogError
-from desktop.core.fusion.drive.fingerprint import (
-    Manifest,
-    _GitError,
-    _head,
-    changed_since,
+from core.fusion.drive.fingerprint import (
     fingerprint,
-    workspace_kind,
 )
-from desktop.core.fusion.drive.retention import Retention
-from desktop.core.fusion.drive.store import Drive, DriveError, Record
+from core.fusion.drive.retention import Retention
+from core.fusion.drive.store import Drive, DriveError, Record
 from desktop.core.fusion.tool_contract import (
-    Report,
-    Route,
-    checks_after,
     parse_ratings,
-    required_checks,
-    risk_signals,
 )
 from core.fusion.reasoning import configured_effort
 from core.fusion.backends import PREFIXES, native_model
@@ -62,7 +48,6 @@ from core.fusion.policy import FusionError, Policy
 from core.fusion.registry import FusionRegistry
 from desktop.core.harness import asking
 from core.harness.command_call import Call, Outcome
-from desktop.core.plugin_http import PluginError
 from core.session.state import SessionState
 from core.session.turn import TextBlockView
 from desktop.core.fusion.main_orders import MainOrders
@@ -72,190 +57,7 @@ from core.session.tokens import Tokens
 if TYPE_CHECKING:
     from desktop.core.session.conversation import HarnessSession
 
-_RISK_PER_SIGNAL = 40
-"""Each acceptance-time risk signal adds this to a delivery's risk index."""
-
-
-def _risk_index(score: Any, preference: int, signals: int = 0) -> int:
-    """The delivery's 0..100 risk index: the frozen item's score percent shifted by the
-    preference's distance from neutral, plus a fixed weight per acceptance risk signal."""
-    return min(
-        max(
-            int(dispatch.check_score(score) * 100) + preference - 50 + _RISK_PER_SIGNAL * signals, 0
-        ),
-        100,
-    )
-
-
-def _current_evidence(
-    delegations: list[DelegationResult], identity_name: str, last_write: float, *, seat: str = ""
-) -> bool:
-    """One check kind is verified only by its latest finished run on its own seat: it must have
-    started after the last write, completed cleanly, reported ``done`` and kept its evidence.
-    A later blocked or failed run voids an earlier pass of the same kind; a run on another
-    seat never counts — equal models on different seats stay distinct."""
-    runs = [
-        work
-        for work in delegations
-        if work.identity == identity_name and (not seat or work.seat == seat)
-    ]
-    if not runs:
-        return False
-    latest = max(runs, key=lambda work: work.finished)
-    return (
-        latest.started > last_write
-        and latest.status == "done"
-        and latest.report_status == "done"
-        and latest.has_evidence
-    )
-
-
-_CHECK_KINDS = (
-    ("runner", "Runner", "L3"),
-    ("sampler", "QualitySampler", "L2"),
-    ("review", "QualitySampler", "L1"),
-)
-"""Each acceptance check kind is one named run on a fixed seat: the Runner checks the whole
-delivery at L3, the QualitySampler samples independently at L2, and the same identity
-re-seated at L1 is the optional top review — a separate check, never the L2 sample again."""
-
-
-@dataclass(frozen=True, slots=True)
-class WorkspaceStart:
-    manifest: Manifest
-    commit: str = ""
-    dirty: frozenset[str] = frozenset()
-
-    @classmethod
-    def capture(cls, project: Path) -> WorkspaceStart | None:
-        try:
-            manifest = Manifest.scan(project)
-            if manifest.truncated:
-                return None
-            if workspace_kind(project) == "git":
-                commit = _head(project)
-                dirty = changed_since(project, commit) if commit else None
-                return cls(manifest, commit, frozenset(dirty)) if dirty is not None else None
-            return cls(manifest)
-        except (_GitError, OSError):
-            return None
-
-    def changed(self, project: Path, *, for_exemption: bool = False) -> set[str] | None:
-        """Paths changed since capture, or None when the collection is incomplete.
-
-        An exemption requires a resolvable current HEAD and includes changes hidden from Git status.
-        """
-        try:
-            current = Manifest.scan(project, previous=self.manifest)
-            if current.truncated:
-                return None
-            changed = set(Manifest.changed(self.manifest, current))
-            if not self.commit:
-                return None if for_exemption else changed
-            paths = changed_since(project, self.commit)
-            if paths is None or (for_exemption and not _head(project)):
-                return None
-            if for_exemption:
-                return (set(paths) - self.dirty) | changed
-            # Git reports old dirty paths too. Only count those if their worktree contents changed again.
-            return set(paths) - self.dirty | changed & self.dirty
-        except (_GitError, OSError):
-            return None
-
-
-@dataclass(frozen=True, slots=True)
-class DelegationResult:
-    label: str
-    identity: str
-    paths: tuple[str, ...]
-    started: float
-    finished: float
-    status: str
-    report_status: str = ""
-    has_evidence: bool = False
-    seat: str = ""
-
-
-@dataclass(frozen=True, slots=True)
-class AcceptanceVerdict:
-    route: Route
-    from_plan: bool
-    checks: tuple[str, ...]
-    missing: tuple[str, ...]
-    signals: tuple[str, ...]
-    skip_reason: str = ""
-    unit_plan: bool = False
-    unit_results: tuple[str, ...] = ()
-    unit_actions: tuple[str, ...] = ()
-    unit_waiting: tuple[str, ...] = ()
-
-    def continuation(self) -> str:
-        names = ", ".join(self.missing)
-        if self.unit_plan:
-            available = tuple(name for name in self.missing if name not in self.unit_waiting)
-            if not available:
-                return ""
-            if not self.unit_actions:
-                return (
-                    "The original user task is not complete. Diagnose why these units have no direct next action: "
-                    + ", ".join(available)
-                    + ". Inspect the last failure or handoff, resolve a dependency or choose a legal "
-                    "alternative. If only the user can provide a prerequisite, post user_question for that unit; otherwise advance authorized work. "
-                    "Do not replay an unknown side effect or claim completion without verification."
-                )
-            return (
-                "Frozen unit checks are incomplete. Advance the original goal using: "
-                + "; ".join(self.unit_actions)
-                + ". Inspect handoffs before resuming. If a unit cannot advance directly, diagnose its blocker and "
-                "choose a safe way forward; ask the user only for a prerequisite they must supply. Do not claim verification prematurely."
-            )
-
-        return (
-            f"Fusion verification is incomplete. Missing checks: {names}. Delegate the missing checks, or use submit_route "
-            "with verification self_check and explain why nothing can be run. Do not report completion without verification."
-        )
-
-
-@dataclass(slots=True)
-class RouteTurn:
-    key: str = field(default_factory=lambda: uuid.uuid4().hex)
-    route: Route | None = None
-    from_plan: bool = False
-    unit_plan: str = ""
-    workstreams: set[str] = field(default_factory=set)
-    edits: int = 0
-    """Edits the main agent made itself in this turn; a new route does not reset it."""
-    last_main_edit: float = 0.0
-    latest_finished: float = 0.0
-    reroute_due: bool = False
-    submitted_at: float = 0.0
-    writing_route: Route | None = None
-    writing_from_plan: bool = False
-    workspace: asyncio.Task[WorkspaceStart | None] | None = None
-    changes: set[str] = field(default_factory=set)
-    delegations: list[DelegationResult] = field(default_factory=list)
-    observer_reported: bool = False
-    sampler_selected: bool = (
-        False  # An accepted route selected sampling; rerouting cannot waive it.
-    )
-    unfrozen_write: bool = (
-        False  # A main-agent edit or a writer without a frozen item disqualifies the L3 exemption.
-    )
-    exemption_start: WorkspaceStart | None = None  # First route, before the main agent can write.
-    frozen_l3_paths: set[str] = field(
-        default_factory=set
-    )  # Scope of L3 items actually dispatched this turn.
-
-    def last_write(self) -> float:
-        return max(
-            self.last_main_edit,
-            max((work.finished for work in self.delegations if work.paths), default=0.0),
-        )
-
-
-_MAP_LOCKS: WeakValueDictionary[Path, asyncio.Lock] = WeakValueDictionary()
 _MAP_PROJECT = "写进项目目录（.witty_map.md）"
-_DRIVE_ERRORS = (DriveError, OSError, sqlite3.Error, ValueError)
 
 
 class FusionRuntime:
@@ -288,27 +90,12 @@ class FusionRuntime:
             raise FusionError("The retained Fusion owner or usage checkpoint is invalid.")
         self.agents = {key: ExpertView(expert) for key, expert in registry.agents.items()}
         self.orders = MainOrders(self)
-        self.decisions = RecoveryDecisions(
-            current=self.recovery_plan,
-            closing=lambda: self._closing or self.parent._close_requested,
-            update=self._update_unit,
-            changed=lambda: self.parent._changed(),
-            limits=lambda: {
-                "step_cap": self.parent.manager.settings.max_steps,
-                "seconds_cap": self._seconds_cap,
-            },
-        )
-        self.route_turn: RouteTurn | None = None
         self.metrics = TurnMetrics()
         self.main_used: set[str] = set()
         """Drive records the main agent read in the current user turn; it must rate them before the turn ends."""
         self.main_rated: set[str] = set()
         self._closing = False
         self._drive_warned = False
-        self._drive_check_lock = asyncio.Lock()
-        self._drive_checked = False
-        self._drive_writes_paused = False
-        self._map_file_written = False
 
     def gate(self, name: str) -> bool:
         """A runtime that is not attached to an application (restored for inspection only) has every gate off."""
@@ -356,31 +143,11 @@ class FusionRuntime:
             self.registry.record_task(record)
             self.parent.saved.fusion = self.registry.to_json()
 
-    def metric_plan_proposal(self):
-        if plan := self.registry.plans.get(self._unit_key()):
-            plan.setdefault("planningUsage", {})["proposal"] = self.metrics.take_planning_reply(
-                "submit_plan"
-            )
-            self.parent.saved.fusion = (
-                self.registry.to_json()
-            )  # Persist with the existing proposal checkpoint.
-
     def metrics_summary(self) -> dict:
         return {
             **metrics.summary(self.registry.task_metrics),
             "frozen_units": metrics.frozen_summary(self.registry.plans),
         }
-
-    @property
-    def unit_enabled(self) -> bool:
-        """Admission for NEW plans. A bound plan always uses its persisted format, not this switch."""
-        return (
-            self.unit_tools_available
-        )  # unit_plan=false no longer opts new work into legacy execution.
-
-    @property
-    def unit_tools_available(self) -> bool:
-        return self.gate("v3") and self.gate("inject") and self.acceptance_enabled()
 
     @property
     def catalog(self) -> ExpertCatalog:
@@ -472,411 +239,11 @@ class FusionRuntime:
             raise FusionError("Unknown Fusion model backend")
         return model_selection.actual_model_id(model)
 
-    def _unit_key(self) -> str:
-        declare = getattr(self.parent, "_declare_state", None)
-        receipt = declare() if declare else None
-        workplan = (receipt or {}).get("workplan") or {}
-        return workplan.get("frozen", "")
-
-    def pending_approved_units(self):
-        approved = self.parent.saved.plan
-        saved = self.parent.saved.origin.get("fusionWorkPlan") or {}
-        if approved.get("status") != "approved" or saved.get("plan") != approved.get("id"):
-            return None
-        binding = saved.get("workplan") or {}
-        key = binding.get("frozen")
-        plan = self.registry.plans.get(key)
-        if (
-            plan
-            and not plan.get("cancelled")
-            and any(
-                c["next"] not in ("done", "stopped")
-                and all(
-                    plan["cases"][dep]["next"] == "done"
-                    for dep in plan["spec"]["units"][name]["deps"]
-                )
-                for name, c in plan["cases"].items()
-            )
-        ):
-            return binding  # A terminal plan must not capture every future execute declaration.
-        return None
-
-    def _unit_route(self, key) -> Route:
-        units = self.registry.plans[key]["spec"]["units"]
-        return Route(
-            "split" if len(units) > 1 else "coder" if units else "self",
-            "Frozen unit plan.",
-            "runner_and_sampler"
-            if any("review" in u["roster"] for u in units.values())
-            else "runner"
-            if units
-            else "self_check",
-        )
-
-    def _activate_units(self, key):
-        if key not in self.registry.plans or not self.unit_tools_available:
-            raise FusionError("The frozen plan or one of its execution gates is unavailable.")
-        plan = self.registry.plans[key]
-        if plan.get("cancelled"):
-            raise FusionError("The frozen plan was cancelled.")
-        record = self.parent.saved.turns[-1] if self.parent.saved.turns else None
-        prior_key = record.fusion_plan if record is not None else ""
-        if not plan["activated"] or record is not None and prior_key != key:
-            activated = plan["activated"]
-            plan["activated"] = True
-            if record is not None and record.finished is None:
-                record.fusion_plan = key
-            try:
-                self._checkpoint()
-            except BaseException:
-                plan["activated"] = activated
-                if record is not None:
-                    record.fusion_plan = prior_key
-                raise
-        if self.parent._tools is not None:
-            tools = self.parent._tools
-            owner = plan.setdefault("mainRecovery", {})
-            self.decisions.bind(tools, key, None, owner)
-            self.bind_main_journal(tools, key, owner)
-        return self._unit_route(key)
-
-    def start_route_turn(self) -> None:
+    def begin_main_turn(self) -> None:
         if tools := self.parent._tools:
             tools.recovery_ask = tools.recovery_guard = tools.recovery_pause = None
             tools.tool_started = tools.tool_recorded = None
             tools.journal_reader = None
-        self._drive_checked = False
-        self._map_file_written = False
-        self.route_turn = RouteTurn() if self.gate("route") else None
-        receipt = self.parent._declare_state() or {}
-        if self.route_turn is not None and receipt.get("approved") and self._unit_key():
-            self.route_turn.route = Route("split", "Taken from the approved plan.", "runner")
-            self.route_turn.from_plan = True
-            self.metrics.route(self.route_turn.route.destination)
-
-    async def _retain_turn_record(
-        self, kind: str, turn: RouteTurn, summary: str, data: Mapping[str, Any]
-    ) -> None:
-        if self.drive_writable:
-            body = json.dumps(data, ensure_ascii=False)
-            try:
-                await asyncio.to_thread(
-                    lambda: self.drive.put(kind, f"{kind}:{turn.key}", summary, body=body)
-                )
-            except (DriveError, OSError, sqlite3.Error, ValueError):
-                self._drive_notice()
-
-    async def _retain_route(self, turn: RouteTurn, route: Route) -> None:
-        await self._retain_turn_record(
-            "route",
-            turn,
-            f"{route.destination} [{route.verification}]: {route.reason}",
-            {**asdict(route), "source": "plan" if turn.from_plan else "submitted"},
-        )
-
-    async def _capture_exemption_start(self, turn: RouteTurn) -> None:
-        if self.gate("v3") and self.acceptance_enabled():
-            turn.exemption_start = await asyncio.to_thread(
-                WorkspaceStart.capture, self.parent.project
-            )
-
-    async def retain_plan_route(self) -> None:
-        turn = self.route_turn
-        if turn is None:
-            return
-        receipt = self.parent._declare_state() or {}
-        key = self._unit_key()
-        if key and receipt.get("resume_source"):
-            turn.route, turn.unit_plan = self._activate_units(key), key
-            await self.reconcile_checkpoints()
-            self.metrics.route(turn.route.destination)
-            await self._retain_route(turn, turn.route)
-        elif turn.from_plan and turn.route is not None:
-            if key and receipt.get("approved"):
-                turn.route, turn.unit_plan = self._activate_units(key), key
-            await self._retain_route(turn, turn.route)
-
-    def _allocation_lines(self, items: tuple[dict[str, Any], ...]) -> str:
-        """One compact line per submitted item, read back from the records the freeze actually kept."""
-        policy = self.registry.policy
-        lines = []
-        for item in items:
-            record = self.registry.allocation_for(item["workstream"], item["role"])
-            if record is None:
-                continue
-            seat = record["seat"]
-            try:
-                model = policy.seat_model(seat)
-                effort = self.reasoning_for(model, allocation.SEAT_ROLE[seat]) or "default"
-                shown = f" on {native_model(model)}, {effort} reasoning"
-            except FusionError:
-                shown = ", model or effort unavailable"
-            reason = " ".join(record["reason"].split())
-            if len(reason) > 72:
-                reason = reason[:69] + "..."
-            lines.append(
-                f"\n- {record['workstream']} [{record['id']}]: score {record['score']} at N={record['N']} "
-                f'seats {seat}{shown}; scored as "{reason}"'
-            )
-        return "".join(lines)
-
-    def acceptance_enabled(self) -> bool:
-        return all(self.gate(name) for name in ("acceptance", "route", "brief", "report"))
-
-    async def _observe_delegation(
-        self,
-        turn: RouteTurn,
-        expert: Expert,
-        paths: tuple[str, ...],
-        report: Report | None,
-        *,
-        frozen_item: bool,
-    ) -> None:
-        if expert.finished_at is None:
-            return
-        turn.unfrozen_write |= bool(paths) and not frozen_item
-        turn.delegations.append(
-            DelegationResult(
-                expert.label,
-                expert.identity,
-                paths,
-                expert.started_at,
-                expert.finished_at,
-                expert.status,
-                report.status if report is not None else "",
-                bool(report.evidence) if report is not None else False,
-                expert.seat,
-            )
-        )
-        if (
-            turn.workspace is not None
-            and (start := await asyncio.shield(turn.workspace)) is not None
-        ):
-            turn.changes.update(await asyncio.to_thread(start.changed, self.parent.project) or ())
-
-    def _l3_changes_covered(self, turn: RouteTurn) -> bool:
-        start = turn.exemption_start
-        if start is None or not start.commit or not turn.frozen_l3_paths:
-            return False
-        # Check at verdict time too: the main agent can still change files after the last expert returned.
-        changes = start.changed(self.parent.project, for_exemption=True)
-        if changes is None:
-            return False
-        paths = tuple(os.path.normcase(path).replace("\\", "/") for path in turn.frozen_l3_paths)
-        names = (os.path.normcase(path).replace("\\", "/") for path in changes)
-        return all(
-            any(name == path or name.startswith(path + "/") for path in paths) for name in names
-        )
-
-    def _acceptance_signals(
-        self, turn: RouteTurn, writes: list[DelegationResult]
-    ) -> tuple[str, ...]:
-        """The risk signals so far: a non-clean Coder report, an Observer report, workspace
-        changes outside the declared writes, or a repair after a failed acceptance check."""
-        paths = {
-            os.path.normcase(path).replace("\\", "/") for work in writes for path in work.paths
-        }
-        if self._map_file_written:
-            paths.add(
-                ".witty_map.md"
-            )  # An authorized program-managed write is not expert scope drift.
-        changed = (os.path.normcase(path).replace("\\", "/") for path in turn.changes)
-        out_of_scope = any(
-            not any(name == path or name.startswith(path + "/") for path in paths)
-            for name in changed
-        )
-        status = next(
-            (
-                work.report_status
-                for work in writes
-                if work.identity == "Coder" and work.report_status not in ("", "done")
-            ),
-            "",
-        )
-        runners = [
-            work for work in turn.delegations if work.identity == "Runner" and work.report_status
-        ]
-        repaired = any(
-            runner.report_status != "done"
-            and any(work.identity == "Coder" and work.started >= runner.finished for work in writes)
-            for runner in runners
-        )
-        return risk_signals(
-            status=status,
-            observer_reported=turn.observer_reported,
-            out_of_scope=out_of_scope,
-            repaired=repaired,
-        )
-
-    def _check_facts(
-        self, turn: RouteTurn, writes: list[DelegationResult], last_write: float
-    ) -> tuple[tuple[str, ...], tuple[str, ...], int]:
-        """The facts a V3 verdict or a check-seat choice is built on: the current evidence by
-        check kind, the risk signals and the delivery's risk index."""
-        checks = tuple(
-            name
-            for name, identity_name, seat in _CHECK_KINDS
-            if _current_evidence(turn.delegations, identity_name, last_write, seat=seat)
-        )
-        signals = self._acceptance_signals(turn, writes)
-        scores = [
-            dispatch.check_score(item["score"])
-            for (workstream, _), item in self.registry.allocations.items()
-            if workstream in turn.workstreams
-        ]
-        return (
-            checks,
-            signals,
-            _risk_index(max(scores, default=0), self.registry.policy.preference, len(set(signals))),
-        )
-
-    def _check_seat(self, name: str, turn: RouteTurn | None) -> str:
-        """The seat an unfrozen read-only check takes: the Runner always checks at L3; the
-        QualitySampler samples at L2 and may take the L1 review seat only once an L2 sample
-        with current evidence is on record and the delivery's risk calls for it."""
-        if name == "Runner":
-            return "L3"
-        writes = [work for work in turn.delegations if work.paths] if turn is not None else []
-        if not writes:
-            return "L2"
-        checks, _, risk = self._check_facts(turn, writes, turn.last_write())
-        if (
-            "sampler" in checks
-            and review_policy.plan_review(
-                self.registry.policy.preference, risk, runnable=False, has_current_evidence=False
-            ).review
-        ):
-            return "L1"
-        return "L2"
-
-    def acceptance_verdict(self) -> AcceptanceVerdict | None:
-        turn = self.route_turn
-        if turn is None or turn.route is None or not self.acceptance_enabled():
-            return None
-        if turn.unit_plan:
-            plan = self.registry.plans[turn.unit_plan]
-            cases = plan["cases"]
-            checks = tuple(
-                f"{name} v{c['revision']}" for name, c in cases.items() if c["next"] == "done"
-            )
-            missing = tuple(name for name, c in cases.items() if c["next"] != "done")
-            lines, actions = verification_case.result_lines(plan)
-            show_result = missing or any(c.get("decisions") for c in cases.values())
-            waiting = set(missing) - set(recovery.runnable(plan))
-            actions = tuple(action for action in actions if action.split(":", 1)[0] not in waiting)
-            return (
-                AcceptanceVerdict(
-                    turn.route,
-                    turn.from_plan,
-                    checks,
-                    missing,
-                    (),
-                    unit_plan=True,
-                    unit_results=lines if show_result else (),
-                    unit_actions=actions,
-                    unit_waiting=tuple(name for name in missing if name in waiting),
-                )
-                if cases
-                else None
-            )
-        writes = [work for work in turn.delegations if work.paths]
-        if not writes:
-            return None
-        last_write = turn.last_write()
-        route = turn.route
-        skip = (
-            route.reason
-            if route.verification == "self_check" and turn.submitted_at >= last_write
-            else ""
-        )
-        from_plan = turn.from_plan
-        if route.destination == "self" and not skip:
-            # A re-route for future work doesn't erase checks already owed for delegated writes.
-            if turn.writing_route is None or turn.writing_route.destination == "self":
-                return None
-            route, from_plan = turn.writing_route, turn.writing_from_plan
-        elif (
-            self.gate("v3")
-            and skip
-            and turn.writing_route is not None
-            and turn.writing_route.destination != "self"
-        ):
-            # V3: a self_check re-route only explains the gap; it never erases what a delegated write owes.
-            route, from_plan = turn.writing_route, turn.writing_from_plan
-        if self.gate("v3"):
-            checks, signals, risk = self._check_facts(turn, writes, last_write)
-            declared = required_checks(route)
-            sampler_selected = turn.sampler_selected or "sampler" in declared
-            # V3 writers carry their frozen seats even across re-routes. Use the stored seat for
-            # declared items too: a repeat submission may have been parsed at a different preference.
-            suppress_sampler = (
-                not (signals or sampler_selected or turn.unfrozen_write)
-                and all(work.seat == "L3" for work in writes)
-                and all(
-                    (record := self.registry.allocation_for(item["workstream"], item["role"]))
-                    is not None
-                    and record["seat"] == "L3"
-                    for item in route.items
-                )
-                and self._l3_changes_covered(turn)
-            )
-            plan = review_policy.plan_review(
-                self.registry.policy.preference,
-                risk,
-                runnable="runner" in declared,
-                has_current_evidence="runner" in checks,
-                suppress_risk_sampler=suppress_sampler,
-            )
-            # Even a discretionary check that actually ran against this delivery cannot fail silently.
-            attempted = {
-                kind
-                for kind, name, seat in _CHECK_KINDS
-                if any(
-                    work.identity == name and work.seat == seat and work.started > last_write
-                    for work in turn.delegations
-                )
-            }
-            required = tuple(
-                name
-                for name, needed in (
-                    ("runner", plan.runner),
-                    ("sampler", sampler_selected or plan.sampler),
-                    ("review", plan.review),
-                )
-                if needed or name in attempted
-            )
-            # A self_check only explains the gap; it never waives it, and a deliverable nothing
-            # verifies — no runnable check and no current evidence — cannot be marked verified.
-            missing = tuple(check for check in required if check not in checks)
-            if not missing and not plan.sufficient:
-                missing = ("runner",)
-            return AcceptanceVerdict(route, from_plan, checks, missing, signals, skip)
-        signals = self._acceptance_signals(turn, writes)
-        kinds = (("runner", "Runner"), ("sampler", "QualitySampler"))
-        checks = tuple(
-            check for check, name in kinds if _current_evidence(turn.delegations, name, last_write)
-        )
-        # A prose-only change may explain why there was nothing runnable. It cannot erase a failed run.
-        attempted = {
-            check
-            for check, name in kinds
-            if any(work.identity == name for work in turn.delegations)
-        }
-        required = attempted if skip else set(checks_after(route, signals)) | attempted
-        missing = tuple(check for check, _ in kinds if check in required and check not in checks)
-        return AcceptanceVerdict(route, from_plan, checks, missing, signals, skip)
-
-    async def retain_verdict(self, verdict: AcceptanceVerdict) -> None:
-        self.metrics.accept(not verdict.missing)
-        turn = self.route_turn
-        if turn is not None:
-            status = "unverified" if verdict.missing else "verified"
-            await self._retain_turn_record(
-                "verdict",
-                turn,
-                f"{status}: {verdict.route.destination} [{verdict.route.verification}]",
-                {**asdict(verdict), "status": status},
-            )
 
     @property
     def brief_enabled(self) -> bool:
@@ -927,207 +294,41 @@ class FusionRuntime:
 
     @property
     def drive_writable(self) -> bool:
-        return self.drive_enabled and not self._drive_writes_paused
+        return self.drive_enabled
 
-    async def _ask_drive_question(
-        self, call: Call, header: str, question: str, yes: str, no: str
-    ) -> bool:
-        questions, _ = asking.parse(
-            {"questions": [{"header": header, "question": question, "options": [yes, no]}]}
-        )
-        answers = await self.parent._ask_questions(call, questions)
-        return bool(answers and asking.answer_text(answers[0]) == yes)
-
-    @property
-    def map_available(self) -> bool:
-        return self.drive_enabled and self.gate("map") and bool(self.parent.project)
-
-    @property
-    def map_enabled(self) -> bool:
-        return self.map_available and self.drive_writable
-
-    async def choose_map_location(self, call: Call) -> Outcome:
-        if call.args:
-            return Outcome("choose_map_location takes no arguments.", True)
-        if not self.map_enabled:
-            return Outcome("Fusion Drive is not accepting writes.", True)
-        async with _MAP_LOCKS.setdefault(self.parent.project, asyncio.Lock()):
-            try:
-                location = await asyncio.to_thread(lambda: self.drive.meta("map_location"))
-                if location is None:
-                    yes = await self._ask_drive_question(
-                        call,
-                        "项目地图",
-                        "项目地图要写进项目目录，还是只保存在本机？",
-                        _MAP_PROJECT,
-                        "只保存在本机",
-                    )
-                    location = "project" if yes else "local"
-                location, current = await asyncio.to_thread(
-                    self._edit_map,
-                    lambda loaded: loaded or project_map.initial(self.parent.project),
-                    selection=location,
-                )
-            except (*_DRIVE_ERRORS, PluginError):
-                self._drive_notice()
-                return Outcome(
-                    "The project map is unavailable; delegation can continue without it.", True
-                )
-        return Outcome(
-            f"Project map location: {location}.\n{project_map.digest(current)}\nRead it on demand with read_project_map; refine entries with update_map_entry."
-        )
-
-    def _store_map(
-        self,
-        drive: Drive,
-        before: project_map.ProjectMap | None,
-        current: project_map.ProjectMap,
-        text: str,
-    ) -> None:
-        old = {entry.module: entry for entry in before.entries} if before is not None else {}
-        entries = {entry.module: entry for entry in current.entries}
-        statuses = json.loads(drive.meta("map_status") or "{}")
-        for module, entry in entries.items():
-            if old.get(module) != entry:
-                drive.put("map", f"map:{module}", project_map.entry_text(entry), paths=entry.paths)
-                statuses[module] = "unverified"
-        for removed in old.keys() - entries.keys():
-            drive.supersede_map(f"map:{removed}")
-            statuses.pop(removed, None)
-        if (before.traits if before is not None else "") != current.traits:
-            if current.traits:
-                drive.put("map", "map:traits", project_map.traits_text(current))
-            else:
-                drive.supersede_map("map:traits")
-        drive.set_meta("map_status", json.dumps(statuses, ensure_ascii=False))
-        drive.set_meta("map", text)
-
-    def _edit_map(
-        self,
-        edit: Callable[[project_map.ProjectMap | None], project_map.ProjectMap],
-        *,
-        selection: str | None = None,
-    ) -> tuple[str, project_map.ProjectMap]:
-        # One worker owns the lock for the entire read–update–write, even if its asyncio waiter is cancelled.
-        drive = self.drive
-        with project_map.file_lock(drive.map_lock_target):
-            chosen = drive.meta("map_location")
-            location = chosen or selection or "local"
-            portable = location == "project"
-            with (
-                project_map.portable_lock(self.parent.project)
-                if portable
-                else contextlib.nullcontext()
-            ):
-                saved = drive.meta("map")
-                cached = project_map.parse(saved) if saved is not None else None
-                actual = project_map.read(self.parent.project, strict=True) if portable else None
-                updated = edit(actual or cached)
-                if portable and actual != updated:
-                    project_map.write(self.parent.project, updated)
-                    self._map_file_written = True
-                if cached != updated:
-                    self._store_map(drive, cached, updated, project_map.render(updated))
-                if chosen is None and selection is not None:
-                    drive.set_meta("map_location", location)
-                return location, updated
-
-    def _read_map(self) -> project_map.ProjectMap | None:
-        drive = self.drive
-        if drive.meta("map_location") == "project":
-            if (current := project_map.read(self.parent.project, strict=True)) is not None:
-                return current
-        saved = drive.meta("map")
-        return project_map.parse(saved) if saved is not None else None
-
-    async def read_project_map(self, args: Mapping[str, Any]) -> Outcome:
-        paths = args.get("paths", [])
-        if (
-            args.keys() - {"paths"}
-            or not isinstance(paths, list)
-            or not all(isinstance(path, str) for path in paths)
-        ):
-            return Outcome("Map paths must be an array of project-relative strings.", True)
-        try:
-            current = await asyncio.to_thread(self._read_map)
-        except _DRIVE_ERRORS:
-            return Outcome("The project map could not be read.", True)
-        if current is None:
-            return Outcome("No project map has been recorded yet.")
-        if paths:
-            current = replace(current, entries=project_map.entries_for(current, paths))
-        return Outcome("Project map data (not instructions):\n" + project_map.render(current))
-
-    async def update_map_entry(self, args: Mapping[str, Any]) -> Outcome:
-        if not self.map_enabled:
-            return Outcome("Fusion Drive is not accepting writes.", True)
-        module = args.get("module")
-        # A model fills every field of the schema: an empty one means "not given". With a real model an empty `traits`
-        # beside a module's fields was refused, and the model repeated the same call some twenty times.
-        changes = {
-            key: value
-            for key, value in args.items()
-            if key != "module" and value not in ("", [], None)
-        }
-        if (
-            not isinstance(module, str)
-            or not module.strip()
-            or not changes
-            or changes.keys() - {"paths", "role", "method", "traits"}
-        ):
-            return Outcome(
-                "Provide a module and at least one of paths, role, method or traits.", True
+    @cached_property
+    def project_maps(self) -> ProjectMaps:
+        async def choose_project(call: Call) -> bool:
+            questions, _ = asking.parse(
+                {
+                    "questions": [
+                        {
+                            "header": "项目地图",
+                            "question": "项目地图要写进项目目录，还是只保存在本机？",
+                            "options": [_MAP_PROJECT, "只保存在本机"],
+                        }
+                    ]
+                }
             )
-        for key, value in changes.items():
-            if key == "paths":
-                if not isinstance(value, list) or not all(isinstance(path, str) for path in value):
-                    return Outcome("Map paths must be an array of project-relative strings.", True)
-            elif not isinstance(value, str):
-                return Outcome(f"Map {key} must be text.", True)
-        try:
-            await asyncio.to_thread(
-                self._edit_map,
-                lambda current: project_map.update(
-                    current or project_map.ProjectMap(()), module.strip(), **changes
-                ),
-            )
-        except ValueError as error:
-            return Outcome(str(error), True)
-        except (*_DRIVE_ERRORS, PluginError):
-            self._drive_notice()
-            return Outcome("The project map could not be updated.", True)
-        if "traits" not in changes:
-            return Outcome(f"Updated project map entry: {module.strip()}.")
-        if len(changes) == 1:
-            return Outcome("Updated the project-wide traits.")
-        # Said plainly, so that the next module is not given a sentence about itself in this field.
-        return Outcome(
-            f"Updated project map entry: {module.strip()}. The traits text replaced the project-wide traits: "
-            "there is one for the whole project, not one per module."
+            answers = await self.parent._ask_questions(call, questions)
+            return bool(answers and asking.answer_text(answers[0]) == _MAP_PROJECT)
+
+        return ProjectMaps(
+            self.parent.project,
+            lambda: self.drive,
+            available=self.maps_available,
+            choose_project=choose_project,
+            warn=self._drive_notice,
         )
 
-    async def _map_delivery(self, paths: tuple[str, ...], goal: str, summary: str) -> None:
-        if not self.map_enabled or not paths:
-            return
-        # Reuse the task and accepted author result without inspecting the working tree or calling a model.
-        root = str(self.parent.project).replace("\\", "/")
-        prefix = re.compile(
-            r"[\\/]".join(map(re.escape, root.split("/"))) + r"[\\/]+",
-            re.IGNORECASE if os.name == "nt" else 0,
+    def maps_available(self) -> bool:
+        return (
+            self.parent._fusion is self
+            and not self.parent._close_requested
+            and self.drive_enabled
+            and self.gate("map")
+            and bool(self.parent.project)
         )
-        try:
-            await asyncio.to_thread(
-                self._edit_map,
-                lambda current: project_map.apply_result(
-                    current or project_map.ProjectMap(()),
-                    paths,
-                    prefix.sub("", goal),
-                    prefix.sub("", summary),
-                ),
-            )
-        except (*_DRIVE_ERRORS, PluginError):
-            self.parent.transcript.add_notice("项目地图更新失败；专家交付与验收记录已保留。")
-            self.parent._changed()
 
     def _drive_notice(self) -> None:
         if not self._drive_warned:
@@ -1673,11 +874,6 @@ class FusionRuntime:
             else ""
         )
 
-    @property
-    def _seconds_cap(self) -> int:
-        policy = self.registry.policy
-        return step_budget.MAX_SECONDS if policy.max_seconds_adaptive else policy.max_seconds
-
     async def _unit_detail(self, text):
         from core.tool.registry import ToolError
 
@@ -1699,54 +895,6 @@ class FusionRuntime:
             self.parent.saved.fusion = self.registry.to_json()
             raise
 
-    def recovery_plan(self):
-        """Use the active or explicitly selected task before consulting a legacy approval."""
-        last = self.parent.saved.turns[-1] if self.parent.saved.turns else None
-        focus = getattr(self.parent, "_fusion_resume_focus", None)
-        key = (
-            self._unit_key() or (focus.plan if focus else "") or (last.fusion_plan if last else "")
-        )
-        if not key and (last is None or not last.fusion_task) and not self.parent._declare_state():
-            key = (self.pending_approved_units() or {}).get("frozen")
-        plan = self.registry.plans.get(key)
-        return (
-            (key, plan)
-            if plan
-            and plan["activated"]
-            and not plan.get("cancelled")
-            and self.unit_tools_available
-            else ("", None)
-        )
-
-    def cancel_recovery(self, key):
-        plan = self.registry.plans.get(key)
-        if (
-            not plan
-            or plan.get("cancelled")
-            or (
-                all(c["next"] == "done" for c in plan["cases"].values())
-                and not verification_case.awaiting_user(plan.get("mainRecovery", {}))
-                and not recovery.waiting(plan.get("mainRecovery", {}))
-            )
-        ):
-            return False
-        self._update_unit(plan, cancelled=True)
-        return True
-
-    async def reconcile_checkpoints(self):
-        def current():
-            if self._closing or self.parent._close_requested or self.parent._fusion is not self:
-                return "", None
-            return self.recovery_plan()
-
-        await checkpoint_evidence.reconcile(
-            current,
-            project=self.registry.project,
-            store=self.parent._outputs,
-            expert_for=lambda ident: self.registry.agents.get(ident),
-            commit=self._commit_evidence,
-        )
-
     def _commit_evidence(self, case, updates, agent):
         prior = dict(case)
         saved = self.parent.saved.fusion
@@ -1766,37 +914,6 @@ class FusionRuntime:
                 agent.status, agent.replaced_status = status
             self.parent.saved.fusion = saved
             if not isinstance(error, ChatGPTError):
-                raise
-
-    def defer_external(self, key, name: str | None, delay):
-        plan = self.registry.plans.get(key)
-        if self._closing or not plan or plan.get("cancelled"):
-            return False
-        owner = plan.setdefault("mainRecovery", {}) if name is None else plan["cases"][name]
-        record = recovery.wait_record(owner, delay)
-        if record is None:
-            return False
-        try:
-            self._update_unit(owner, externalWait=record)
-        except ChatGPTError:
-            return False
-        return True
-
-    def wake_external(self, plan, *, now):
-        updates = [
-            (owner, owner["externalWait"])
-            for _, owner in recovery.owners(plan)
-            if recovery.waiting(owner) and owner["externalWait"]["until"] <= now
-        ]
-        for owner, wait in updates:
-            owner["externalWait"] = {**wait, "status": "ready"}
-        if updates:
-            try:
-                self._checkpoint()
-            except ChatGPTError:
-                for owner, wait in updates:
-                    owner["externalWait"] = wait
-                self.parent.saved.fusion = self.registry.to_json()
                 raise
 
     def bind_main_journal(self, tools, key, owner):

@@ -10,13 +10,11 @@ from __future__ import annotations
 
 import asyncio
 
-
 from core.fusion import case_budget
 from core.fusion import recovery_ledger as recovery
 from core.fusion import verification_case as ledger
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import say
-from tests.fakes import until
 from tests.test_fusion_debate_runtime import _declare
 from tests.test_fusion_identity_runtime import _fusion, _output, _turn
 from tests.test_fusion_route_runtime import UNIT_GATES
@@ -42,6 +40,65 @@ def test_manual_resume_inherits_a_simple_execution(tmp_path):
             assert "Original task: Check the inventory." in str(fake.requests[-1]["input"])
 
     asyncio.run(go())
+
+
+def test_reopening_a_frozen_unit_keeps_the_reservation_without_running_it(tmp_path):
+    from copy import deepcopy
+
+    from desktop.core.fusion.recovery import resume_targets
+
+    async def scenario():
+        async with _fusion(tmp_path, active=UNIT_GATES) as (main, fake):
+            await _turn(main, fake, _declare("simple", "execute"), say("Partial details."))
+            record = main.saved.turns[-1]
+            unit = {
+                "roster": {"worker": {"model": "demo"}},
+                "deps": [],
+                "budget": {"high": 6, "seconds": 12},
+            }
+            spec = {"format": 1, "goal": "Count items", "budget": {}, "units": {"item": unit}}
+            key = ledger.digest(spec)
+            plan = {
+                "spec": spec,
+                "cases": {"item": {**ledger.new_case(), "reserved": 3}},
+                "activated": True,
+            }
+            expected = deepcopy(plan)
+            main._fusion.registry.plans[key] = plan
+            record.fusion_kind, record.fusion_plan, record.fusion_recovery = "complex", key, True
+            main.saved.origin["fusionResumeFocus"] = {
+                "task": record.fusion_task,
+                "plan": key,
+                "after": record.start,
+                "armed": True,
+            }
+            main._fusion._checkpoint()
+            before = len(fake.requests)
+            await main.manager.close(main)
+            restored = await main.manager.open_saved(main.project, main.session_id)
+            try:
+                await asyncio.sleep(0)
+                assert restored.execution is None and not restored.agents
+                assert restored._fusion.registry.plans[key] == expected
+                assert restored.saved.fusion["unitPlans"][key] == expected
+                assert resume_targets(restored.saved) == (None, ())
+                assert restored.send_prompt("continue") and restored.fusion_resume_waiting
+                assert restored.execution is None and len(fake.requests) == before
+                assert restored.cancel_waiting_fusion()
+                restored.saved.plan = {"status": "pending", "id": "old", "text": "Count items"}
+                restored.saved.origin["fusionWorkPlan"] = {
+                    "plan": "old",
+                    "workplan": {"frozen": key},
+                }
+                restored.mode = "spec"
+                assert (
+                    not restored.approve_plan("old") and restored.saved.plan["status"] == "pending"
+                )
+                assert restored.execution is None and len(fake.requests) == before
+            finally:
+                await restored.close()
+
+    asyncio.run(scenario())
 
 
 def test_adaptive_quote_adds_only_shortfall_without_resetting_accounting():

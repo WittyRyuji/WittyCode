@@ -17,7 +17,6 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import time
 import uuid
 from dataclasses import asdict
 
@@ -776,8 +775,8 @@ def restore(key, plan):
             ):
                 raise ValueError("Invalid frozen budget question.")
         if "reserved" in case:
-            # The process may have sent work before dying. Charge the reservation, never replay it.
-            reserved = case.pop("reserved")
+            # Archives record what was reserved, not what was run. Validate without settling it.
+            reserved = case["reserved"]
             stage = case["next"]
             grant = case.get("grant", {})
             if grant.get("stage", stage) != stage:
@@ -788,18 +787,16 @@ def restore(key, plan):
                 or not 0 < reserved <= max(unit["budget"]["high"], grant.get("steps", 0))
             ):
                 raise ValueError("Invalid frozen stage reservation.")
-            case["spent"][stage] = case["spent"].get(stage, 0) + reserved
-            case["paused"] = "interrupted; inspect before resuming"
-            seconds = case.pop("reserved_seconds", 0)
+            seconds = case.get("reserved_seconds", 0)
             if type(seconds) is not int or not 0 <= seconds <= max(
                 unit["budget"]["seconds"], grant.get("seconds", 0)
             ):
                 raise ValueError("Invalid frozen time reservation.")
-            elapsed = time.time() - case.pop("reserved_at", 0)
-            if math.isfinite(elapsed) and elapsed >= 0:
-                seconds = min(seconds, math.ceil(elapsed))
-            owner = case.pop("reserved_expert", "")
-            journal = case.pop("journal", {})
+            reserved_at = case.get("reserved_at", 0)
+            if type(reserved_at) not in (int, float) or not math.isfinite(reserved_at):
+                raise ValueError("Invalid frozen reservation time.")
+            owner = case.get("reserved_expert", "")
+            journal = case.get("journal", {})
             if journal and (
                 journal.get("expert") != owner
                 or journal.get("revision") != case["revision"]
@@ -807,32 +804,7 @@ def restore(key, plan):
                 or journal.get("attempt") != case["attempts"].get(stage)
             ):
                 raise ValueError("The saved tool checkpoints belong to a different attempt.")
-            facts = journal_facts(journal)
-            case.setdefault("history", []).append(
-                {
-                    "revision": case["revision"],
-                    "stage": stage,
-                    "reason": case["paused"],
-                    "seconds": seconds,
-                    "steps": reserved,
-                    "stepsReserved": True,
-                    "tokens": None,
-                    "journal": journal,
-                    "facts": facts,
-                    "progressIds": [f["id"] for f in facts],
-                }
-            )
-            limits = settle_budget(key, case, unit, stage, "process interrupted")
-            case["handoff"] = handoff(
-                case,
-                unit,
-                stage,
-                cause="process interrupted",
-                limits=limits or (),
-                progress=journal.get("progress", ()),
-                expert=owner,
-            )
-            case["history"][-1]["handoff"] = case["handoff"]
+            journal_facts(journal)  # Validate the references, never synthesize an execution result.
     return plan
 
 

@@ -16,7 +16,7 @@ import contextlib
 import threading
 import time
 import uuid
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from functools import partial
 from typing import Any
 from core.prompt.attachment import DEFAULT_PROMPT, Attachment
@@ -81,11 +81,9 @@ class SessionTurns:
         attachments: Sequence[Attachment] = (),
         *,
         approved_plan: str = "",
-        approved_workplan: Mapping[str, Any] | None = None,
         packed_context: bool = False,
         packed_hooks: PromptContext | None = None,
         work_order_steps: int | None = None,
-        recovery: bool = False,
         resume_target: fusion_recovery.ResumeTarget | None = None,
         on_provider_accept: Callable[[], None] | None = None,
     ) -> bool:
@@ -93,7 +91,7 @@ class SessionTurns:
         attachments = tuple(attachments)
         if attachments and not text:
             text = DEFAULT_PROMPT
-        if (recovery or resume_target is not None) and self._fusion is None:
+        if resume_target is not None and (self._fusion is None or resume_target.kind != "simple"):
             return False
         if work_order_steps is not None and self._fusion_parent is None:
             return False  # Only an expert dispatch can supply this extra budget.
@@ -114,7 +112,7 @@ class SessionTurns:
                 self.saved.plan = previous
                 raise
         rt = self._fusion
-        if self._fusion_resume_batch is not None and not recovery and resume_target is None:
+        if self._fusion_resume_batch is not None and resume_target is None:
             if not attachments and fusion_recovery.resume_text(text):
                 return True  # the same explicit request is already pending
             self._fusion_resume_batch = None  # a new user turn supersedes the pending selection
@@ -123,7 +121,6 @@ class SessionTurns:
             and self._fusion_parent is None
             and self.mode != PLAN
             and not approved_plan
-            and not recovery
             and (rt.registry.plans or rt.gate("v3") and rt.gate("inject"))
             and not attachments
             and not (self.handoff and not self.handoff.empty)
@@ -136,9 +133,7 @@ class SessionTurns:
                     return False
                 candidates = ()
             else:
-                resume_target, candidates = fusion_recovery.resume_targets(
-                    self.saved, rt.registry.plans
-                )
+                resume_target, candidates = fusion_recovery.resume_targets(self.saved)
             if resume_target is None:
                 if self._fusion_resume_question is None:
                     self._fusion_resume_question = (
@@ -148,24 +143,7 @@ class SessionTurns:
                     )
                 self._changed()
                 return True
-            if resume_target.plan:
-                plan = rt.registry.plans[resume_target.plan]
-                if not rt.unit_tools_available:
-                    self.transcript.add_notice("原冻结工单当前不可用；没有改走旧式派工。")
-                    if self._fusion_resume_question is None:
-                        self._fusion_resume_question = (
-                            "fusion-resume-" + uuid.uuid4().hex,
-                            text,
-                            (),
-                        )
-                    self._changed()
-                    return True
-                if not fusion_recovery.can_start_manual(plan):
-                    self._focus_fusion_resume(resume_target)
-                    self._schedule_fusion_recovery()
-                    return True
         self._fusion_resume_question = None
-        self._fusion_resume_focus = None
         # A Fusion pack already carries brief-based recall instead of the memory preface.
         preface = "" if packed_context else self.preface
         context = packed_hooks or self.manager.hooks.prompt(
@@ -189,9 +167,7 @@ class SessionTurns:
             if approved_plan
             else ""
         )
-        resume_context = (
-            self._resume_notice(resume_target) if resume_target is not None and not recovery else ""
-        )
+        resume_context = self._resume_notice(resume_target) if resume_target is not None else ""
         sent += wrap_context(
             preface, context.text, approval, resume_context
         )  # (after the message: see core/context_envelope)
@@ -207,7 +183,6 @@ class SessionTurns:
         self.stop_hook_blocked = False
         self.last_turn_end = None
         self.check_retry_reason = ""
-        self._recovery_delay = None
         self._turn_model, self._turn_reasoning, self._turn_mode = (
             self.model,
             self.reasoning,
@@ -216,10 +191,9 @@ class SessionTurns:
         self._turn_start = len(self.saved.items)  # setup failures never belong to the previous turn
         self.transcript.output_probe = self._output_so_far
         turn = self.transcript.start_turn(
-            saved_history.FUSION_RESUMING if recovery else text,
+            text,
             attachments,
             handoff=carried,
-            system_notice=recovery,
         )
         if context.notice:
             self.transcript.add_notice(context.notice)
@@ -227,22 +201,17 @@ class SessionTurns:
         self._preface_turn = turn if self.preface else None
         self._recall_turn, self._recall_ids = turn, context.ids
         self._turn = turn
-        if recovery or resume_target is not None and resume_target.plan:
-            turn.fusion_outcome = "continuing"
         if rt is not None:
             self._declare_receipt = declaration(
-                rt,
                 turn,
                 target=resume_target,
-                recovery=recovery,
                 approved=bool(approved_plan),
-                workplan=approved_workplan,
             )
-            if resume_target is not None and not recovery:
+            if resume_target is not None:
                 self.transcript.add_notice(saved_history.FUSION_RESUMING)
             self._fusion.metrics.begin(turn, self.session_id, self.usage)
             self._fusion.start_ratings()
-            self._fusion.start_route_turn()
+            self._fusion.begin_main_turn()
         self._turn_done = asyncio.Event()
         self.transcript.set_working_state("thinking")
         speed = self.speed_choice()
@@ -374,8 +343,6 @@ class SessionTurns:
                     "running",
                     "",
                     model,
-                    fusion_plan=self._fusion._unit_key() if source else "",
-                    fusion_resumed=source == "automatic",
                     fusion_task=(declaration.get("task_id") or uuid.uuid4().hex) if kind else "",
                     fusion_kind=kind,
                     fusion_resume_source=source,
@@ -396,7 +363,6 @@ class SessionTurns:
                 await self._save_durable(required=True)
             if self._fusion is not None:
                 await self._fusion.sample_metrics(turn, start=True)
-                await self._fusion.retain_plan_route()
             if tuple(notes) != self._prompt_notes:
                 self._prompt_notes = tuple(notes)
                 for note in notes:
@@ -459,15 +425,12 @@ class SessionTurns:
                 attachments=attachments,
             )
             fusion = self._fusion
-            verdict = None
             if fusion is None:
                 watch.release_answer()
             else:
-                end, verdict = await finish_binding(
+                end = await finish_binding(
                     fusion,
                     end,
-                    planning=plan,
-                    step_limit=self.turn_step_limit,
                     binding=binding,
                     watcher=watch,
                     save=partial(self._save_durable, required=True),
@@ -493,20 +456,10 @@ class SessionTurns:
             if self._turn is turn:
                 if self._fusion is not None:
                     await self._fusion.sample_metrics(turn)
-                if (
-                    watch is not None
-                    and self._fusion is not None
-                    and self._fusion.acceptance_verdict() is not None
-                ):
-                    watch.release_answer()
-                note = self._fusion_turn_receipt(
-                    turn, "interrupted" if self._close_requested else "cancelled"
-                )
-                if note:
-                    self.transcript.add_notice(note)
+                self._record_fusion_cancellation(turn)
                 self._release_steers()
                 self.transcript.abort_turn("本轮已停止。")
-                self._record_turn("interrupted", note=note)
+                self._record_turn("interrupted")
                 await self._end_turn(turn)
             raise
         except Exception as error:  # the session must survive anything
@@ -526,12 +479,6 @@ class SessionTurns:
                 and hasattr(loop, "completed_steps")
             ):
                 self.last_turn_end = TurnEnd("retry_after", steps=loop.completed_steps)
-            if (
-                watch is not None
-                and self._fusion is not None
-                and self._fusion.acceptance_verdict() is not None
-            ):
-                watch.release_answer()
             await self._turn_failed(turn, failure)
             return
         assert end is not None
@@ -550,22 +497,6 @@ class SessionTurns:
                 "text": self._proposed_plan,
                 "status": "pending",
             }
-            # Bind the turn's validated work plan to this version id; approving it carries the same work plan.
-            receipt, workplan = self._declare_state(), None
-            if isinstance(receipt, dict):
-                workplan = receipt.get("workplan")
-            before_origin = self.saved.origin
-            if isinstance(workplan, Mapping):
-                self.saved.origin = {
-                    **self.saved.origin,
-                    "fusionWorkPlan": {"plan": self.saved.plan["id"], "workplan": dict(workplan)},
-                }
-            elif "fusionWorkPlan" in self.saved.origin:
-                self.saved.origin = {
-                    key: value
-                    for key, value in self.saved.origin.items()
-                    if key != "fusionWorkPlan"
-                }
             record = self.saved.turns[-1] if self.saved.turns else None
             before = (
                 (record.finished, record.status, record.error, record.note)
@@ -577,32 +508,11 @@ class SessionTurns:
                 await self._save_durable(required=True)
             except ChatGPTError as error:
                 self.saved.plan = previous
-                self.saved.origin = before_origin
                 if record is not None and before is not None:
                     record.finished, record.status, record.error, record.note = before
                 await self._turn_failed(turn, error)
                 return
         note = stop_note(end, self.execution.step_ceiling if self.execution else None)
-        receipt_note = self._fusion_turn_receipt(turn, end.reason)
-        if receipt_note:
-            note = receipt_note + ("\n" + note if note and end.reason != "step_limit" else "")
-        elif verdict is not None and (verdict.missing or verdict.unit_results):
-            # Persist the program verdict like other stop notes, so a reopened chat shows it once.
-            if verdict.unit_results:
-                heading = (
-                    "Fusion：本轮工作未验证。" if verdict.missing else "Fusion：本轮工作已验证。"
-                )
-                result = "\n".join((heading, *verdict.unit_results))
-            else:
-                result = (
-                    "Fusion：本轮工作未验证；缺少检查："
-                    + ", ".join(verdict.missing)
-                    + "。本轮已结束；须继续补齐检查后才能结案。"
-                )
-                turn.fusion_outcome = "unverified"
-                if self.saved.turns:
-                    self.saved.turns[-1].fusion_outcome = turn.fusion_outcome
-            note = result + ("\n" + note if note else "")
         if note:
             self.transcript.add_notice(note)
         self._release_steers()
@@ -755,10 +665,6 @@ class SessionTurns:
             self._notify("history")
 
     async def _turn_failed(self, turn: Turn, error: BaseException) -> None:
-        if isinstance(error, ChatGPTError):
-            self._recovery_delay = error.retry_after
-            if self._fusion is not None and (key := self._fusion._unit_key()):
-                self._fusion.defer_external(key, None, self._recovery_delay)
         if self._fusion_parent is not None:
             if isinstance(error, TimeoutError):
                 self.check_retry_reason = "timeout"
@@ -798,12 +704,8 @@ class SessionTurns:
             self._discard_first_prompt()
             acp["promptAttempted"] = False
         self._keep_first_prompt()  # an ACP dispatch may have reached the native agent even when it did not answer
-        note = self._fusion_turn_receipt(turn, "failed")
-        if note:
-            self.transcript.add_notice(note)
         if (
-            not note
-            and not self._first_prompt_retained
+            not self._first_prompt_retained
             and (not self.running_model.startswith("factory:") or self._unsent_prompt == turn.id)
             and len(self.saved.items) == self._turn_start + 1
             and self.saved.turns
@@ -816,7 +718,7 @@ class SessionTurns:
             if not self._checkpoint_written:
                 self.saved.prompt = {}
         else:
-            self._record_turn("failed", message, note=note)
+            self._record_turn("failed", message)
         self._release_steers()
         self.transcript.fail_turn(message)
         await self._end_turn(turn)
@@ -966,14 +868,10 @@ class SessionTurns:
             log.warning(
                 "the turn did not end within %.0f s of the stop request", INTERRUPT_GRACE_SECONDS
             )
-            note = self._fusion_turn_receipt(
-                turn, "interrupted" if self._close_requested else "cancelled"
-            )
-            if note:
-                self.transcript.add_notice(note)
+            self._record_fusion_cancellation(turn)
             self._release_steers()  # (the loop never took them: back to the user, not into the next turn)
             self.transcript.abort_turn("停止超时：这里先停止显示。")
-            self._record_turn("interrupted", note=note)
+            self._record_turn("interrupted")
             # The loop of this turn is still winding down but no longer owns the conversation (``TurnObserver`` drops what it
             # reports). Its calls get their outputs here: the next turn must not send a history with a call that has none.
             pair_in_place(self.saved, INTERRUPTED)

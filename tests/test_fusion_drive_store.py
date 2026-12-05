@@ -18,10 +18,10 @@ from contextlib import closing
 
 import pytest
 
-from desktop.core.fusion.drive import store
-from desktop.core.fusion.drive.filter import scrub
-from desktop.core.fusion.drive.retention import Retention, temperature
-from desktop.core.fusion.drive.store import L0_TOKENS, L1_TOKENS, Drive, DriveError
+from core.fusion.drive import store
+from core.fusion.drive.filter import scrub
+from core.fusion.drive.retention import Retention, temperature
+from core.fusion.drive.store import L0_TOKENS, L1_TOKENS, Drive, DriveError
 from core.prompt.estimate import estimate_text
 
 _DAY = 86400
@@ -407,7 +407,7 @@ def test_four_processes_concurrently_initialize_and_write_400_records(tmp_path):
     script = """
 import sys
 from pathlib import Path
-from desktop.core.fusion.drive.store import Drive
+from core.fusion.drive.store import Drive
 
 root, project, session = sys.argv[1:]
 sys.stdin.readline()

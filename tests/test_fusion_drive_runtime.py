@@ -13,9 +13,9 @@ import asyncio
 import pytest
 
 from desktop.core.fusion.acp import AcpRun
-from desktop.core.fusion.drive.fingerprint import fingerprint
-from desktop.core.fusion.drive.retention import Retention
-from desktop.core.fusion.drive.store import Drive
+from core.fusion.drive.fingerprint import fingerprint
+from core.fusion.drive.retention import Retention
+from core.fusion.drive.store import Drive
 from core.harness.command_call import DENY, Call
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn, make_engine

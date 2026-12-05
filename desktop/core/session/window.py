@@ -118,7 +118,6 @@ class SessionWindow:
         self.stop_hook_blocked = False
         self.last_turn_end = None
         self.check_retry_reason = ""
-        self._recovery_delay = None
         self._turn_model, self._turn_reasoning, self._turn_mode = (
             self.model,
             self.reasoning,

@@ -14,7 +14,7 @@ import asyncio
 
 import pytest
 
-from desktop.core.fusion.drive.retention import Retention
+from core.fusion.drive.retention import Retention
 from desktop.core.fusion.tool_contract import RATE_DECLARATION, parse_ratings
 from tests.fake_responses import call, say
 from tests.test_fusion_identity_runtime import _fusion, _output, _turn

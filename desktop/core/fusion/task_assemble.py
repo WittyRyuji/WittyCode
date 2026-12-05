@@ -17,10 +17,10 @@ import sqlite3
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
-from desktop.core.fusion import inject
+from core.fusion import inject
 from core.fusion import verification_case
-from desktop.core.fusion.drive.fingerprint import fingerprint
-from desktop.core.fusion.drive.store import Candidate, DriveError, Record
+from core.fusion.drive.fingerprint import fingerprint
+from core.fusion.drive.store import Candidate, DriveError, Record
 from core.fusion import first_pack
 from core.fusion.identity import Identity
 from core.fusion.job_store import DomainError

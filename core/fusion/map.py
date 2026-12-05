@@ -27,7 +27,7 @@ from pathlib import Path
 from weakref import WeakValueDictionary
 
 from core.harness.command_call import clip_tokens
-from desktop.core.plugin_lock import lock_file
+from core.file_lock import transaction_lock
 
 from .drive.filter import scrub
 from .inject import ENTRY_TOKENS
@@ -458,7 +458,7 @@ def file_lock(target: Path) -> Iterator[None]:
         else:
             if _linked(info) or not stat.S_ISREG(info.st_mode):
                 raise OSError("The project map lock is not a regular file.")
-        with lock_file(target, busy_message="项目地图正在写入，稍后再试。"):
+        with transaction_lock(target, busy_message="项目地图正在写入，稍后再试。"):
             yield
 
 

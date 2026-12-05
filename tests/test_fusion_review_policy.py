@@ -14,9 +14,9 @@ from __future__ import annotations
 
 import pytest
 
-from desktop.core.fusion import review_policy
+from core.fusion import review_policy
 from core.fusion import step_budget
-from desktop.core.fusion.review_policy import OptionalCheck, plan_review
+from core.fusion.review_policy import OptionalCheck, plan_review
 from core.fusion.step_budget import Side
 
 

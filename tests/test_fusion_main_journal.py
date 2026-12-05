@@ -195,7 +195,7 @@ def test_runtime_migrates_inline_rows_binds_reader_and_clears_it_next_turn(tmp_p
     with sqlite3.connect((outputs.root / f"fusion-journal-{token}.sqlite3")) as db:
         assert db.execute("SELECT count(*) FROM operations").fetchone()[0] == 257
 
-    rt.start_route_turn()
+    rt.begin_main_turn()
     assert tools.journal_reader is None
     assert READ_JOURNAL["name"] not in {item["name"] for item in tools.declarations()}
 

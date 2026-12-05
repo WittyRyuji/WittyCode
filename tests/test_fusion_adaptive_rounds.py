@@ -12,53 +12,6 @@ from __future__ import annotations
 import pytest
 
 from core.fusion import verification_case as ledger
-from tests.fake_responses import call
-from tests.test_fusion_debate_runtime import _declare
-from tests.test_fusion_identity_runtime import _fusion, _manual_steps, _output, _turn
-
-
-def _run(ident, unit="stock", **kwargs):
-    return call("delegate_task", {"unit": unit, **kwargs}, call_id=ident)
-
-
-def _decision(ident, review, action, **kwargs):
-    return _run(ident, budget_decision={"review": review["id"], "action": action, **kwargs})
-
-
-def _one_step_adaptive(main):
-    _manual_steps(main, 1, 5)
-    main.manager.settings.fusion_steps_max_adaptive = True
-
-
-async def _plan(main, fake, *units, budget=None):
-    main.mode = "spec"
-    data = {"units": list(units)}
-    if budget:
-        data["budget"] = budget
-    await _turn(
-        main,
-        fake,
-        _declare("simple", "plan"),
-        call("submit_work_plan", {"data": data}, call_id="build"),
-        call("submit_plan", {"plan": "Check and repair stock before updating the count notes."}),
-    )
-    assert "Work plan validated" in _output(main, "build")
-    (key,) = main._fusion.registry.plans
-    return key, main._fusion.registry.plans[key]
-
-
-async def _continue(main, fake, *responses):
-    await _turn(main, fake, _declare("simple", "execute"), call("submit_route", {}), *responses)
-
-
-def _approve(main):
-    assert main.approve_plan(main.saved.plan["id"])
-
-
-async def _reopen(main):
-    manager, project, session = main.manager, main.project, main.session_id
-    await manager.close(main)
-    return await manager.open_saved(project, session)
 
 
 @pytest.mark.parametrize("adaptive", [True, False])

@@ -22,7 +22,7 @@ from core.fusion.first_pack import (
     build_first_pack,
     utf8_token_upper_bound,
 )
-from desktop.core.fusion.inject import (
+from core.fusion.inject import (
     ENTRY_TOKENS,
     MEMORY_NOTES,
     PACK_TOKENS,

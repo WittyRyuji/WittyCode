@@ -14,8 +14,8 @@ import json
 import re
 from types import MethodType, SimpleNamespace
 
-from desktop.core.fusion.drive.retention import Retention
-from desktop.core.fusion.drive.store import Drive
+from core.fusion.drive.retention import Retention
+from core.fusion.drive.store import Drive
 from core.fusion.identity import load
 from desktop.core.fusion.runtime import FusionRuntime
 from desktop.core.fusion.task_assemble import build_packet

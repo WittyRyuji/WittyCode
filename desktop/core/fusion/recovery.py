@@ -1,12 +1,12 @@
 # --------------------------------------------------------------------------
-# Info      :   Durable recovery records for a frozen plan.
+# Info      :   Identify original simple tasks without turning archived routes into work orders.
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-11-27
 # Guide     :   See the module docstring for its contract and its callers.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""Durable recovery records for a frozen plan. None of these records execute an action."""
+"""Identify original simple tasks without turning archived routes into work orders. None of these records execute an action."""
 
 from __future__ import annotations
 
@@ -17,12 +17,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from core.fusion import verification_case as ledger
-from core.fusion.recovery_ledger import runnable, waiting
 
 if TYPE_CHECKING:
     from core.session.record import SavedSession, SavedTurn
 
-RESUME_FOCUS = "fusionResumeFocus"
 _RESUME_TEXTS = frozenset(
     {"继续", "继续原任务", "继续,上次没返回", "继续,上次没有返回", "resume", "continue"}
 )
@@ -37,7 +35,6 @@ _ROUTE_RECEIPTS = frozenset(
 class ResumeTarget:
     task: str
     kind: str
-    plan: str = ""
     label: str = ""
 
 
@@ -47,33 +44,6 @@ def resume_text(text: str) -> bool:
 
 def task_id(turn: SavedTurn) -> str:
     return turn.fusion_task or ledger.digest(["fusion-task", turn.at, turn.start])
-
-
-def resumable_plan(plan: dict) -> bool:
-    """A completed/cancelled plan, or one with only hard-stopped dependency chains, is not a target."""
-    if not plan.get("activated") or plan.get("cancelled"):
-        return False
-    cases = plan["cases"]
-    main = plan.get("mainRecovery", {})
-    return bool(
-        ledger.awaiting_user(main)
-        or waiting(main)
-        or main.get("resumeSignal")
-        or any(
-            case["next"] in ledger.STAGES
-            and all(cases[dep]["next"] == "done" for dep in plan["spec"]["units"][name]["deps"])
-            for name, case in cases.items()
-        )
-    )
-
-
-def can_start_manual(plan: dict) -> bool:
-    main = plan.get("mainRecovery", {})
-    return not (waiting(main) or ledger.awaiting_user(main)) and any(
-        plan["cases"][name]["next"] in ledger.STAGES
-        and all(plan["cases"][dep]["next"] == "done" for dep in plan["spec"]["units"][name]["deps"])
-        for name in runnable(plan)
-    )
 
 
 def _legacy_target(saved: SavedSession, start: int, end: int) -> tuple[str, str]:
@@ -123,7 +93,7 @@ def _legacy_target(saved: SavedSession, start: int, end: int) -> tuple[str, str]
 
 
 def resume_targets(
-    saved: SavedSession, plans: dict, *, selected_task: str = ""
+    saved: SavedSession, *, selected_task: str = ""
 ) -> tuple[ResumeTarget | None, tuple[ResumeTarget, ...]]:
     from desktop.core.session.history import user_parts
 
@@ -161,12 +131,8 @@ def resume_targets(
         seen.add(ident)
         if turn.fusion_outcome in ("cancelled", "verified"):
             continue
-        if key or kind == "complex":
-            plan = plans.get(key)
-            if not plan or not resumable_plan(plan):
-                continue
-            text = plan["spec"]["goal"] or text
-        elif (
+        # Frozen-unit archives remain readable; only the V1.2 ledger can resume an expert.
+        if (
             kind != "simple"
             or key
             or not latest
@@ -187,8 +153,8 @@ def resume_targets(
                 None,
             )
             text = user_parts(saved.items[origin.start])[0] if origin else ""
-        label = " ".join(text.split())[:80] or ("冻结工单" if key else "简单任务")
-        target = ResumeTarget(task, kind, key, label)
+        label = " ".join(text.split())[:80] or "简单任务"
+        target = ResumeTarget(task, kind, label)
         choices.append(target)
         if latest:
             direct = target
@@ -214,18 +180,3 @@ def restore_registry(saved: SavedSession, project, model: str, *, expert: bool):
         saved.origin[ATTEMPT] = "attempted"
         registry.unmetered = registry.had_unknown = True
     return registry, enabled
-
-
-def restored_focus(saved: SavedSession, plans: dict) -> ResumeTarget | None:
-    row = saved.origin.get(RESUME_FOCUS)
-    if not isinstance(row, dict) or not saved.turns or row.get("after") != saved.turns[-1].start:
-        return None
-    _, choices = resume_targets(saved, plans)
-    return next(
-        (
-            target
-            for target in choices
-            if target.plan and (target.plan, target.task) == (row.get("plan"), row.get("task"))
-        ),
-        None,
-    )

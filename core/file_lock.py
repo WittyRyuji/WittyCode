@@ -10,6 +10,10 @@
 
 from __future__ import annotations
 
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
 
@@ -40,3 +44,23 @@ except ImportError:  # pragma: no cover
         """Release the lock on an open file."""
 
         fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+@contextmanager
+def transaction_lock(path: Path, *, busy_message: str, timeout: float = 65) -> Iterator[None]:
+    """Serialize a short file transaction on its existing .lock name; call off the UI thread."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.with_suffix(".lock").open("a+b") as stream:
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                try_lock(stream)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(busy_message) from None
+                time.sleep(0.05)
+        try:
+            yield
+        finally:
+            unlock(stream)

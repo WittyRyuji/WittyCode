@@ -17,8 +17,8 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.fusion.drive import fingerprint as stamps
-from desktop.core.fusion.drive.fingerprint import (
+from core.fusion.drive import fingerprint as stamps
+from core.fusion.drive.fingerprint import (
     Manifest,
     changed_since,
     fingerprint,
