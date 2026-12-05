@@ -21,6 +21,36 @@ from tests.fakes import until
 from tests.test_app_core import idle, new_session, sessions_of
 
 
+def test_staged_notification_belongs_to_the_same_turn_and_handle():
+    from types import SimpleNamespace
+
+    from core.session.state import SessionState
+    from core.session.turn import Turn, TurnStatus
+    from desktop.ui.session_presentation import PageActivity
+
+    activity = PageActivity()
+    turn = Turn("t1", status=TurnStatus.DONE)
+    source = SimpleNamespace(
+        state=SessionState.RUNNING, transcript=SimpleNamespace(turns=[turn], active_turn=None)
+    )
+    session = SimpleNamespace(
+        controller=source, switching=False, queue=[], goals=SimpleNamespace(active=None)
+    )
+    assert activity.observe(source, awaiting_plan=False)
+    source.state = SessionState.READY
+    assert activity.observe(source, awaiting_plan=False)
+    source.transcript.turns[-1] = Turn("t1", status=TurnStatus.DONE)
+    assert not activity.settled(session, had_goal=False)
+    source.state = SessionState.RUNNING
+    activity.observe(source, awaiting_plan=False)
+    source.state = SessionState.READY
+    activity.observe(source, awaiting_plan=False)
+    assert activity.settled(session, had_goal=False)
+    assert not activity.published(object(), "ready", (), muted=False)
+    assert activity.published(source, "ready", (), muted=False) == "complete"
+    assert not activity.published(source, "ready", (), muted=False)
+
+
 @pytest.mark.parametrize("ending", ["complete", "error", "question", "permission"])
 def test_notifications_follow_the_published_status_dot(tmp_path, ending):
     async def scenario():
@@ -164,7 +194,7 @@ def test_unpublished_completion_cannot_ring_late_after_continuation_or_muting(
             await core.call("session.send", {"id": cid, "text": "First part"})
             core._flush(conv)
             assert sessions_of(events)[cid]["mark"] == "running"
-            await until(lambda: conv.sound_result == "complete")
+            await until(lambda: conv.frame.activity.result == "complete")
             assert platform.played_sounds == []
             if followup == "continue":
                 await core.call("session.send", {"id": cid, "text": "Continue the task"})
@@ -173,7 +203,7 @@ def test_unpublished_completion_cannot_ring_late_after_continuation_or_muting(
                 assert sessions_of(events)[cid]["mark"] == "running"
                 assert platform.played_sounds == []
                 plan.release("final-answer")
-                await until(lambda: conv.sound_result == "complete")
+                await until(lambda: conv.frame.activity.result == "complete")
                 core._flush(conv)
                 assert [Path(path).stem for path in platform.played_sounds] == ["complete"]
             else:

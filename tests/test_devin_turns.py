@@ -155,6 +155,35 @@ def test_the_cost_of_a_prompt_is_its_turn_stats_keyed_by_the_user_message(tmp_pa
     run(scenario())
 
 
+def test_nonterminal_acp_receipts_never_complete_the_turn_or_repeat_its_preface(
+    tmp_path, monkeypatch
+):
+    async def scenario():
+        controller = await opened(make_engine(tmp_path), tmp_path)
+        submit = controller.delivery.submit
+        receipts = iter(
+            (
+                {"stopReason": "max_tokens"},
+                {"stopReason": "refusal"},
+                {},
+                {"stopReason": "end_turn"},
+            )
+        )
+
+        async def finish_with_receipt(client, sid, prompt):
+            await submit(client, sid, prompt)
+            return next(receipts)
+
+        monkeypatch.setattr(controller.delivery, "submit", finish_with_receipt)
+        for expected in (TurnStatus.INTERRUPTED,) * 3 + (TurnStatus.DONE,):
+            controller.preface = "One-use context."
+            turn = await finish_turn(controller, "Inspect the sample.")
+            assert turn.status is expected and not controller.preface
+            assert controller.state is SessionState.READY
+
+    run(scenario())
+
+
 def test_an_answer_and_a_title_come_back_in_pieces(tmp_path):
     async def scenario():
         harness = make_engine(tmp_path)

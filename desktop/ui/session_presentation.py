@@ -17,9 +17,10 @@ from weakref import WeakKeyDictionary
 
 from core.prompt.attachment import Attachment, Thumbnail
 from core.provider.openai.models import split_speed_model
+from core.session.goal import mark_of
 from core.session.identity import row_id
 from core.session.state import SessionState
-from core.session.turn import Turn
+from core.session.turn import Turn, TurnStatus
 from desktop.core.catalog import Catalog, OWN_ENGINE, SPEED_PREFIX, speed_choice_id
 from desktop.core.speed import speed_of
 from desktop.core.timefmt import format_relative
@@ -33,7 +34,93 @@ _MISSING = object()
 
 
 @dataclass
+class PageActivity:
+    """Only a transition on the same source and turn may ring with the published status dot."""
+
+    _source: object | None = None
+    _state: SessionState | None = None
+    _pending: Turn | None = None
+    _prompts: set[str] = field(default_factory=set)
+    result: str = ""
+
+    def observe(self, source, *, awaiting_plan: bool) -> bool:
+        if self._source is not source:
+            self._source, self._state, self._pending, self.result = source, None, None, ""
+            self._prompts.clear()
+        previous, self._state = self._state, source.state
+        if self._state is previous:
+            return False
+        if self._state is SessionState.RUNNING:
+            self._prompts.clear()
+            self._pending, self.result = None, ""
+            return True
+        if self._state not in (SessionState.READY, SessionState.DEAD):
+            return False
+        if self._state is SessionState.DEAD:
+            self._pending, self.result = None, "error"
+        if previous is not SessionState.RUNNING or not source.transcript.turns:
+            return False
+        turn = source.transcript.turns[-1]
+        if turn.status is TurnStatus.FAILED:
+            self.result = "error"
+        elif turn.status is TurnStatus.DONE and self._state is SessionState.READY:
+            if awaiting_plan:
+                self.result = "question"
+            else:
+                self._pending = turn
+        return turn.status in (TurnStatus.DONE, TurnStatus.FAILED)
+
+    def discard_completion(self) -> None:
+        self._pending = None
+
+    def settled(self, session, *, had_goal: bool) -> bool:
+        turn, self._pending = self._pending, None
+        source = session.controller
+        if (
+            turn is None
+            or source is not self._source
+            or session.switching
+            or session.queue
+            or session.goals.active is not None
+            or source.state is not SessionState.READY
+            or source.transcript.active_turn is not None
+            or not source.transcript.turns
+            or source.transcript.turns[-1] is not turn
+            or turn.status is not TurnStatus.DONE
+            or turn.fusion_outcome not in ("", "verified")
+        ):
+            return False
+        committed = getattr(source, "reply_committed", None)
+        if committed is not None and not committed(turn):
+            return False
+        if had_goal:
+            answer = next(
+                (b.text for b in reversed(turn.blocks) if b.kind == "text" and b.text), ""
+            )
+            if mark_of(answer)[0] != "done":
+                return False
+        self.result = "complete"
+        return True
+
+    def published(self, source, mark: str, prompt_ids, *, muted: bool) -> str:
+        if source is not self._source:
+            return ""
+        result, self.result = self.result, ""
+        if muted:
+            return ""
+        if mark == "attention":
+            ids = set(prompt_ids)
+            if ids - self._prompts:
+                self._prompts.update(ids)
+                return "question"
+        if mark == "ready" or mark == "dead" and result == "error":
+            return result
+        return ""
+
+
+@dataclass
 class PageFrame:
+    activity: PageActivity = field(default_factory=PageActivity)
     turns: TurnProjection = field(default_factory=TurnProjection)
     cached: dict = field(default_factory=dict)
     _published: dict = field(default_factory=dict)

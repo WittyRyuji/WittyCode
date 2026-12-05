@@ -117,6 +117,63 @@ def test_queued_input_cannot_send_on_a_stale_speed_receipt(change):
     asyncio.run(go())
 
 
+@pytest.mark.parametrize("close", [False, True])
+def test_steer_receipt_only_wakes_the_same_still_ready_binding(close):
+    from core.session.state import SteerOutcome
+
+    async def go():
+        registry, session, delivery, _ = setup()
+        session.queue = MessageQueue(session.cid)
+        head = session.queue.enqueue("first", (), raw_text="first")
+        source = session.controller
+        source.state = SessionState.RUNNING
+
+        async def ended(*_):
+            source.state = SessionState.READY
+            return SteerOutcome(False, over=True)
+
+        source.steer = ended
+        wake = Mock()
+        receipt = await delivery.expedite(session, head, wake=wake)
+        assert receipt.status == "first" and session.queue[0] is head
+        if close:
+            assert registry.release(session)
+        await asyncio.sleep(0)
+        if close:
+            wake.assert_not_called()
+        else:
+            wake.assert_called_once_with(session)
+        source.send_prompt.assert_not_called()
+
+    asyncio.run(go())
+
+
+def test_disconnect_settles_unsent_and_waiting_inputs_once_in_order_only_for_the_owner():
+    from core.session.turn import Turn, TurnStatus
+
+    registry, session, delivery, _ = setup()
+    source = session.controller
+    session.queue, session.switching = MessageQueue(session.cid), False
+    session.preparation = SimpleNamespace(task=None)
+    turn = Turn("t1", status=TurnStatus.FAILED)
+    source.state, source.transcript, source._unsent_prompt = (
+        SessionState.DEAD,
+        SimpleNamespace(turns=[turn]),
+        turn.id,
+    )
+    session.queue.ran = True
+    session.queue.track(source, turn, "first", ())
+    session.queue.enqueue("second", (), raw_text="second")
+    stale = SimpleNamespace(state=SessionState.DEAD)
+    assert registry.for_handle(stale) is None and delivery.follow(session, stale) is None
+    result = delivery.follow(session, source)
+    assert result.disconnected and result.was_running and not result.ended
+    assert result.items == (("first", ()), ("second", ()))
+    assert not delivery.follow(session, source).items
+    source.state = SessionState.READY
+    assert not delivery.follow(session, source).ended
+
+
 def test_unknown_prompt_receipt_cannot_reuse_even_a_current_permit():
     async def go():
         _, session, delivery, _ = setup()

@@ -8,12 +8,13 @@
 # --------------------------------------------------------------------------
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from core.prompt.handoff import carried_attachments
 from core.prompt.input import SubmittedInput
-from core.session.messages import DeliveryRejected, DeliveryUncertain
+from core.session.messages import Delivery, DeliveryRejected, DeliveryUncertain
 from core.session.state import SessionState
 from core.session.switch_intent import SelectionError
 from core.session.title import TitleRefused
@@ -112,6 +113,44 @@ class SessionDelivery:
     def awaiting_plan(source):
         plan = getattr(getattr(source, "saved", None), "plan", {})
         return isinstance(plan, dict) and plan.get("status") == "pending"
+
+    def follow(self, session, source):
+        """Consume one transition for this binding only, after pending input preparation releases it."""
+        if (
+            self._sessions.for_handle(source) is not session
+            or session.switching
+            or session.preparation.task is not None
+        ):
+            return None
+        if source.state is SessionState.RUNNING:
+            session.queue.ran = True
+        elif source.state in (SessionState.READY, SessionState.DEAD):
+            return session.queue.reconcile(source, terminal=True)
+        return None
+
+    async def expedite(self, session, item, *, wake) -> Delivery:
+        source, queue = session.controller, session.queue
+
+        def current():
+            return self._sessions.for_handle(source) is session
+
+        def wake_if_ready():
+            if current() and queue and source.state is SessionState.READY:
+                wake(session)
+
+        if not current() or queue.find(item.id) is not item:
+            return Delivery("missing")
+        if source.state is SessionState.RUNNING:
+            try:
+                return await queue.steer(item.id, getattr(source, "steer", None), current=current)
+            finally:
+                # READY may precede the steer receipt. Recheck ownership when the scheduled callback runs.
+                if queue and source.state is SessionState.READY:
+                    asyncio.get_running_loop().call_soon(wake_if_ready)
+        if source.state is SessionState.READY and queue.prioritize(item.id):
+            wake_if_ready()
+            return Delivery("first")
+        return Delivery("offline")
 
     async def send_queued(self, session, source, head, *, settle):
         """A queued input cannot select a model, authorize a plan, or take over a resumed turn."""

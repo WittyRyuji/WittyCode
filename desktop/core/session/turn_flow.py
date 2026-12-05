@@ -834,21 +834,34 @@ class SessionTurns:
 
         return self._turn_start
 
-    def execution_facts(self, handle: RunHandle[None]) -> ExecutionFacts:
-        """Expose only the settled checkpoint for the requested attempt, not a prior turn."""
-
-        if self.execution is not handle or not handle.done():
-            raise ValueError("Execution has not settled in this session")
+    def _committed_record(self) -> bool:
         record = self.saved.turns[-1] if self.saved.turns else None
-        committed = (
+        return (
             record is not None
             and record.start == self._turn_start
             and record.status == "done"
             and not self.stop_hook_blocked
             and not self._save_failed
         )
+
+    def reply_committed(self, turn: Turn) -> bool:
+        return (
+            bool(self.transcript.turns)
+            and self.transcript.turns[-1] is turn
+            and self.last_turn_end is not None
+            and self.last_turn_end.reason == "done"
+            and self._committed_record()
+        )
+
+    def execution_facts(self, handle: RunHandle[None]) -> ExecutionFacts:
+        """Expose only the settled checkpoint for the requested attempt, not a prior turn."""
+        if self.execution is not handle or not handle.done():
+            raise ValueError("Execution has not settled in this session")
         return ExecutionFacts(
-            committed, self.last_turn_end, handle.step_ceiling, self.check_retry_reason
+            self._committed_record(),
+            self.last_turn_end,
+            handle.step_ceiling,
+            self.check_retry_reason,
         )
 
     async def interrupt(self) -> None:

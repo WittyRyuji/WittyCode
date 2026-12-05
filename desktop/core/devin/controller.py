@@ -848,16 +848,18 @@ class DevinController(DevinEvents, DevinInteraction):
 
     def _complete(self, turn: Turn) -> None:
         """Every prompt of the turn has been answered."""
-        reason = _text(self._stop.get("stopReason")) if self._stop else "end_turn"
+        reason = _text(self._stop.get("stopReason")) if self._stop else ""
         note = STOP_NOTES.get(reason)
+        if not note and reason not in ("end_turn", "cancelled"):
+            note = "未收到正常结束的回执；请检查记录，本轮未标记完成。"
         if note:
             self.transcript.add_notice(note)
         # (a turn that was stopped reports no figures of its own: what its model calls said is all there is)
         self.transcript.finish_turn(
-            turn, TurnStatus.INTERRUPTED if reason == "cancelled" else TurnStatus.DONE
+            turn, TurnStatus.DONE if reason == "end_turn" else TurnStatus.INTERRUPTED
         )
         model, design = self._usage_model, self._approved_design
-        self._end_turn(turn)
+        self._end_turn(turn, consumed=reason != "cancelled")
         self.refresh_context()
         if reason == "end_turn" and model and not self._close_requested:
             if delivery := rating.native_deliverable(turn, approved_design=design):
@@ -880,21 +882,21 @@ class DevinController(DevinEvents, DevinInteraction):
             self.transcript.add_turn_notice(turn, rating.render_note(result))
             self._changed()
 
-    def _end_turn(self, turn: Turn, *, quiet: bool = False) -> None:
+    def _end_turn(self, turn: Turn, *, quiet: bool = False, consumed: bool = False) -> None:
         """The running turn is over (finished, failed, stopped or abandoned): back to READY."""
         if self._turn is not turn:
             return
         self._settle_expired()
         if self._handoff_turn is turn:
-            if turn.status is TurnStatus.DONE:
+            if consumed:
                 self.handoff = None  # the session has the earlier text now; a failed turn keeps it for the retry
             self._handoff_turn = None
         if self._preface_turn is turn:
-            if turn.status is TurnStatus.DONE:
+            if consumed:
                 self.preface = ""  # (likewise: it is in the session now)
             self._preface_turn = None
         if self._recall_turn is turn:
-            if turn.status is TurnStatus.DONE:
+            if consumed:
                 self.recalled |= self._recall_ids  # (a failed turn gives them again with the retry)
             self._recall_turn, self._recall_ids = None, frozenset()
         self._turn = None

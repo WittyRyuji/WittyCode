@@ -57,10 +57,34 @@ class Submission:
 @dataclass(frozen=True)
 class Delivery:
     status: Literal[
-        "missing", "accepted", "first", "waiting", "detached", "unknown", "busy", "withdrawn"
+        "missing",
+        "accepted",
+        "first",
+        "waiting",
+        "detached",
+        "unknown",
+        "busy",
+        "withdrawn",
+        "offline",
     ]
     message: QueuedMessage | None = None
     reason: str = ""
+
+
+DraftInput = tuple[str, Sequence[Attachment]]
+
+
+@dataclass(frozen=True)
+class Settlement:
+    pending: DraftInput | None
+    waiting: tuple[DraftInput, ...]
+    ended: bool
+    disconnected: bool
+    was_running: bool
+
+    @property
+    def items(self) -> tuple[DraftInput, ...]:
+        return ((self.pending,) if self.pending is not None else ()) + self.waiting
 
 
 class MessageQueue:
@@ -123,6 +147,23 @@ class MessageQueue:
                     if turn in self.unsent or (attachments and turn.status is TurnStatus.FAILED):
                         pending = text, attachments
         return pending, self.drain() if failed is not None and self else []
+
+    def reconcile(self, source, *, terminal: bool = False) -> Settlement:
+        """Consume receipts before any page update. A disconnect is never a completed turn."""
+        state, ran = source.state, self.ran
+        pending, waiting = self.settle(
+            source,
+            self.failed_tail(state, source.transcript.turns),
+            submitted=getattr(source, "prompt_submitted", None),
+            unsent_id=getattr(source, "_unsent_prompt", None),
+        )
+        disconnected = terminal and state is SessionState.DEAD
+        ended = terminal and ran and state is SessionState.READY
+        if disconnected:
+            waiting.extend(self.drain())
+        if disconnected or ended:
+            self.ran = False
+        return Settlement(pending, tuple(waiting), ended, disconnected, ran)
 
     def _new(
         self, text: str, attachments: Sequence[Attachment], raw_text: str | None

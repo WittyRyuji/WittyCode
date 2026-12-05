@@ -39,7 +39,13 @@ def test_closed_or_unknown_tab_never_resolves_the_other_tabs_attachment():
         item = text_attachment("notes.txt", "only in the first tab")
         owner.composer.attachments.append(item)
         panel = composer.ComposerPanel(
-            sessions, platform, describe=Mock(), emit=Mock(), flush=Mock(), notice=Mock()
+            sessions,
+            platform,
+            describe=Mock(),
+            emit=Mock(),
+            flush=Mock(),
+            notice=Mock(),
+            expedite=AsyncMock(),
         )
         platform.full_picture.return_value = "synthetic-picture"
         for cid in (None, other.cid, "closed"):
@@ -74,7 +80,13 @@ def test_late_picker_does_not_read_or_append_after_losing_its_source(change, mon
         read, describe = Mock(), Mock()
         monkeypatch.setattr(composer, "load_path", read)
         panel = composer.ComposerPanel(
-            sessions, platform, describe=describe, emit=Mock(), flush=Mock(), notice=Mock()
+            sessions,
+            platform,
+            describe=describe,
+            emit=Mock(),
+            flush=Mock(),
+            notice=Mock(),
+            expedite=AsyncMock(),
         )
         with pytest.raises(AppError):
             await panel.pick({"id": owner.cid})

@@ -2049,11 +2049,13 @@ def test_while_a_devin_turn_runs_ctrl_enter_gives_the_message_to_the_turn(tmp_pa
             await rig.wait_for(".tab", 1)
             await rig.wait_text(".statusbar .st-left", "就绪")
             await rig.send("[slow] long job")
-            await rig.wait_for(".send.stop")
             turns = rig.core.sessions[cid].controller.transcript.turns
             await wait_for(lambda: turns and turns[-1].tools, 10, "the command to start")
+            # Stop is already available during naming. Send the gesture only when the page offers steering.
+            await rig.wait_for('.input[placeholder*="Ctrl+Enter"]')
             await rig.focus_composer()
             await rig.type("actually, stop at the docs")
+            await rig.wait_for(".send.how.alt")
             await rig.press("Enter", modifiers=2)
             await rig.wait_for(".block.user.steer", 1)
             assert not await rig.exists(".block.user.steer.pending"), (

@@ -24,7 +24,7 @@ from core.prompt.attachment import (
 )
 from core.prompt.handoff import carried_attachments
 from core.prompt.input import SubmittedInput
-from core.session.messages import restored_draft
+from core.session.messages import EmptyMessage, restored_draft
 from desktop.ui.browse_session import history_page
 from desktop.ui.platform import AppError
 
@@ -45,7 +45,8 @@ class ComposerDraft:
 
 
 class ComposerPanel:
-    def __init__(self, sessions, platform, *, describe, emit, flush, notice):
+    def __init__(self, sessions, platform, *, describe, emit, flush, notice, expedite):
+        self._expedite = expedite
         self._sessions, self._platform, self._describe = sessions, platform, describe
         self._emit, self._flush, self._notice = emit, flush, notice
         self._ids = itertools.count(1)
@@ -54,6 +55,9 @@ class ComposerPanel:
             "attachments.pick": self.pick,
             "attachments.remove": self.remove,
             "attachments.full": self.full,
+            "session.unqueue": self.withdraw,
+            "session.editQueued": self.edit,
+            "session.sendQueued": self.send_queued,
         }
 
     def _session(self, params):
@@ -131,6 +135,103 @@ class ComposerPanel:
                 None,
             )
         return {"url": self._platform.full_picture(found) if found is not None else None}
+
+    def withdraw_all(self, session, notice=""):
+        if items := session.queue.drain():
+            self.restore(session, items, notice)
+
+    async def withdraw(self, params):
+        session, wanted = self._session(params), params.get("queueId")
+        if wanted is not None and not isinstance(wanted, str):
+            raise AppError("撤回的消息编号不合法。")
+        if wanted is None and session.queue:
+            self.withdraw_all(session)
+        elif wanted is not None and (item := session.queue.withdraw(wanted)) is not None:
+            self.restore(session, [(item.text, item.attachments)])
+        else:
+            return {"ok": False}
+        return {"ok": True}
+
+    async def edit(self, params):
+        session = self._session(params)
+        wanted, text = params.get("queueId"), params.get("text")
+        if not isinstance(wanted, str) or not isinstance(text, str):
+            raise AppError("排队的消息或它的内容不合法。")
+        try:
+            changed = session.queue.edit(wanted, text)
+        except EmptyMessage:
+            raise AppError("消息不能是空的：不想发这条，请点取消。") from None
+        if changed:
+            session.dirty = True
+            self._flush()
+        return {"ok": changed}
+
+    async def send_queued(self, params):
+        session, wanted = self._session(params), params.get("queueId")
+        if not isinstance(wanted, str):
+            raise AppError("排队的消息编号不合法。")
+        item = session.queue.find(wanted)
+        if item is None:
+            return {"ok": False}
+        draft = [(item.text, item.attachments)]
+        try:
+            receipt = await self._expedite(session, item)
+        except asyncio.CancelledError:
+            self.restore(session, draft, "引导已中断，投递状态不明；请先核对记录，未自动重发。")
+            raise
+        if not self._sessions.owns(session) or receipt.status == "missing":
+            return {"ok": False}
+        session.dirty = True
+        self._flush()
+        if receipt.status == "accepted":
+            return {"ok": True, "steered": True}
+        if receipt.status == "first":
+            return {"ok": True}
+        if receipt.status in ("unknown", "detached", "withdrawn"):
+            self.restore(
+                session,
+                draft,
+                {
+                    "unknown": "引导投递状态不明，请先核对记录；内容已放回输入框，未自动重发。",
+                    "detached": "会话绑定已改变，引导未被采纳；内容已放回输入框。",
+                    "withdrawn": "",
+                }[receipt.status],
+            )
+        elif receipt.status == "busy":
+            self._notice("另一条引导正在投递，这条仍在排队。")
+        elif receipt.status == "offline":
+            self._notice("会话还没连上：连上之后这条会自动发出。")
+        else:
+            self._notice(f"没能引导本轮：{receipt.reason}。这条还在排队，本轮结束后发出。")
+        return {"ok": False}
+
+    def returned(self, session, settlement):
+        items = settlement.items
+        if not items or not self._sessions.owns(session):
+            return
+        if settlement.disconnected and settlement.waiting:
+            notice = (
+                "连接断开了：排队的消息没有发出，已放回输入框，重新连接后可以再发。"
+                if settlement.was_running
+                else "没有连上：消息已放回输入框，可以重试。"
+            )
+        elif settlement.waiting:
+            notice = "上一轮没有成功：排队的消息没有发出，已放回输入框。"
+        elif not settlement.pending[1]:
+            notice = "这条消息没有发出，已放回输入框，可以重试。"
+        else:
+            notice = ""
+        self.restore(session, items, notice)
+        if any(attachments for _, attachments in items):
+            held = overage(
+                [*carried_attachments(session.controller), *session.composer.attachments]
+            )
+            if held.over:
+                self._notice(
+                    f"这条消息没有发送成功：附件已放回输入框。加上输入框里原有的附件，{held.describe()}，重试时会让你确认。"
+                )
+            elif settlement.pending and settlement.pending[1] and not settlement.waiting:
+                self._notice("这条消息没有发送成功：附件已放回输入框，可以直接重试。")
 
     def restore(self, session, items, notice=""):
         if not self._sessions.owns(session):

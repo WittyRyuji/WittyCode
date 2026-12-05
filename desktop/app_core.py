@@ -32,7 +32,6 @@ from typing import Any
 
 from core.prompt.attachment import (
     Attachment,
-    overage,
 )
 from desktop.setting.extension_panel import ExtensionPanel
 from desktop.ui.display_cache import DisplayCache
@@ -84,7 +83,6 @@ from core.session.registry import ResumeError, SessionRegistry
 from core.session.messages import (
     DeliveryRejected,
     DeliveryUncertain,
-    EmptyMessage,
     MessageQueue,
 )
 from core.prompt.input import InvalidInput, SubmittedInput
@@ -99,7 +97,7 @@ from desktop.setting.profile import (
     MAX_SESSION_TITLE,
 )
 from workspace.project import ProjectError, Workspace, normalize_folder, same_folder
-from core.session.turn import Turn, TurnStatus
+from core.session.turn import TurnStatus
 from core.session.usage import UsageLedger
 from desktop.core.viewmodel import (
     turn_json,
@@ -119,8 +117,6 @@ QUEUE_SECONDS = 180.0
 ACTIVITY_STEP = 10.0
 """A running turn updates its displayed activity age at most this often, in seconds. Activity never changes row order."""
 EVICTION_NOTICE = "已自动关闭最久未使用的会话"
-RETRY_NOTICE = "这条消息没有发送成功：附件已放回输入框，可以直接重试。"
-RETRY_OVER_NOTICE = "这条消息没有发送成功：附件已放回输入框。"
 OWN_ENGINE = "chatgpt"
 """WittyCode's own agent loop: ChatGPT Plan's models and the API providers' (``core/chatgpt``, ``core/harness``)."""
 
@@ -150,11 +146,6 @@ class Conversation:
     """Stable sidebar identity, migrated to the native row id once it is known (also across engine changes)."""
     sidebar_active_at: float = 0.0
     """Ordering activity, unlike the displayed age, never advances on streaming updates."""
-    activity_running: bool = False
-    activity_state: SessionState | None = None
-    sound_prompts: set[str] = field(default_factory=set)
-    sound_complete_pending: bool = False
-    sound_result: str = ""
     """A settled result waiting for the same publication that updates the session's status dot."""
     opening_row: SavedRow | None = None
     """Indexed display metadata until a saved conversation finishes opening; never used to configure the engine."""
@@ -324,14 +315,6 @@ class AppCore:
             title=self._title_of,
             pinned=lambda key: key in settings.pinned_sessions,
         )
-        self.composer = ComposerPanel(
-            self.sessions,
-            platform,
-            describe=self.views.attachment,
-            emit=lambda event, payload: self.emit(event, payload),
-            flush=self._schedule_flush,
-            notice=self.say,
-        )
         self.delivery = SessionDelivery(
             self.sessions,
             title_sources,
@@ -340,6 +323,15 @@ class AppCore:
             title_started=self._flush,
             title_ready=self._preview_title,
             title_discarded=lambda session: self.sidebar.schedule(session.project),
+        )
+        self.composer = ComposerPanel(
+            self.sessions,
+            platform,
+            describe=self.views.attachment,
+            emit=lambda event, payload: self.emit(event, payload),
+            flush=self._schedule_flush,
+            notice=self.say,
+            expedite=partial(self.delivery.expedite, wake=self._pump),
         )
         self._shutting_down = False
 
@@ -402,6 +394,7 @@ class AppCore:
             panel.commands.get(method)
             if panel is not None
             else self.sidebar.commands.get(method)
+            or self.composer.commands.get(method)
             or self.choices.commands.get(method)
             or getattr(self, "_m_" + method.replace(".", "_"), None)
         )
@@ -655,7 +648,10 @@ class AppCore:
                     controller.handoff = conv.history.get("handoff")
                 prepend_history(controller.transcript, prefix, self._row_of(conv))
         conv.dirty = True
-        self._session_activity(conv)
+        if conv.frame.activity.observe(
+            controller, awaiting_plan=self.delivery.awaiting_plan(controller)
+        ):
+            self._promote_session(conv)
         if kind == "fusion_title":
             self._remember_auto_title(conv, self._row_of(conv), controller.title)
         elif kind == "state":
@@ -673,92 +669,6 @@ class AppCore:
             conv.queue.ran = True
         elif conv.queue or conv.queue.ran:
             asyncio.get_running_loop().call_soon(self._follow_queue, conv, controller)
-        self._schedule_flush()
-
-    def _session_activity(self, conv: Conversation) -> None:
-        controller = conv.controller
-        state = controller.state
-        running = state is SessionState.RUNNING
-        if running and not conv.activity_running:
-            conv.sound_prompts.clear()
-            conv.sound_complete_pending = False
-            conv.sound_result = ""
-            self._promote_session(conv)
-        elif conv.activity_running and state in (SessionState.READY, SessionState.DEAD):
-            turns = controller.transcript.turns
-            status = turns[-1].status if turns else None
-            if status in (TurnStatus.DONE, TurnStatus.FAILED):
-                self._promote_session(conv)
-                if status is TurnStatus.DONE and state is SessionState.READY:
-                    plan = getattr(getattr(controller, "saved", None), "plan", {})
-                    if isinstance(plan, dict) and plan.get("status") == "pending":
-                        self.preferences.audio.notify("question")
-                    else:
-                        conv.sound_complete_pending = True
-                else:
-                    conv.sound_result = "error"
-            elif state is SessionState.DEAD:
-                conv.sound_result = "error"
-        elif state is SessionState.DEAD and conv.activity_state is not state:
-            conv.sound_result = "error"
-        conv.activity_running, conv.activity_state = running, state
-
-    def _notify_session(self, conv: Conversation, mark: str) -> None:
-        """Publish sounds with the status dot, never from intermediate engine events."""
-        result, conv.sound_result = conv.sound_result, ""
-        if self._shutting_down or conv.switching:
-            return
-        if mark == "attention":
-            ids = {p.id for p in self.views.prompts(conv)}
-            if ids - conv.sound_prompts:
-                conv.sound_prompts.update(ids)
-                self.preferences.audio.notify("question")
-        elif mark == "ready" and result == "complete":
-            self.preferences.audio.notify("complete")
-        elif mark in ("ready", "dead") and result == "error":
-            self.preferences.audio.notify("error")
-
-    def _notify_complete(self, conv: Conversation, previous_goal: goals.Goal | None) -> None:
-        """Stage completion only for the settled conversation, never a tool step or an intermediate goal/queued turn."""
-        pending, conv.sound_complete_pending = conv.sound_complete_pending, False
-        controller = conv.controller
-        if (
-            not pending
-            or self._shutting_down
-            or conv.switching
-            or controller.state is not SessionState.READY
-            or conv.queue
-            or conv.goals.active is not None
-        ):
-            return
-        if (
-            controller.transcript.active_turn is not None
-            or getattr(controller, "stop_hook_blocked", False)
-            or getattr(controller, "_save_failed", False)
-        ):
-            return
-        turns = controller.transcript.turns
-        turn = turns[-1] if turns else None
-        if (
-            turn is None
-            or turn.status is not TurnStatus.DONE
-            or getattr(turn, "fusion_outcome", "") not in ("", "verified")
-        ):
-            return
-        if previous_goal is not None:
-            texts = [block.text for block in turn.blocks if block.kind == "text" and block.text]
-            if goals.mark_of(texts[-1] if texts else "")[0] != "done":
-                return
-        if conv.engine == OWN_ENGINE:
-            records = getattr(getattr(controller, "saved", None), "turns", ())
-            if not records or records[-1].status != "done":
-                return
-        elif conv.engine == "devin":
-            stop = getattr(controller, "_stop", None)
-            if stop and stop.get("stopReason", "end_turn") != "end_turn":
-                return
-        conv.sound_result = "complete"
-        conv.dirty = True
         self._schedule_flush()
 
     def _adopt_or_create(self, controller: Any) -> Conversation:
@@ -869,7 +779,13 @@ class AppCore:
         except Exception:
             conv.dirty = True
             raise
-        self._notify_session(conv, mark)
+        if sound := conv.frame.activity.published(
+            conv.controller,
+            mark,
+            (p.id for p in self.views.prompts(conv)) if mark == "attention" else (),
+            muted=self._shutting_down or conv.switching,
+        ):
+            self.preferences.audio.notify(sound)
         if capture or self.display.dirty(conv.cid):
             self._mark_cache_dirty(conv)
         self._flush_agent(conv)
@@ -897,35 +813,8 @@ class AppCore:
             self.emit("turns", {"id": conv.cid, **payload})
         return {"loaded": payload is not None}
 
-    def _settle_inflight(self, conv: Conversation, *, failed: Turn | None = None) -> None:
-        # Consume the rejected turn and its waiting inputs before emitting one ordered restore.
-        controller = conv.controller
-        failed = failed or conv.queue.failed_tail(controller.state, controller.transcript.turns)
-        pending, queued = conv.queue.settle(
-            controller,
-            failed,
-            submitted=getattr(controller, "prompt_submitted", None),
-            unsent_id=getattr(controller, "_unsent_prompt", None),
-        )
-        items = ([pending] if pending is not None else []) + queued
-        if not items:
-            return
-        notice = (
-            "上一轮没有成功：排队的消息没有发出，已放回输入框。"
-            if queued
-            else "这条消息没有发出，已放回输入框，可以重试。"
-            if not pending[1]
-            else ""
-        )
-        self.composer.restore(conv, items, notice)
-        if any(attached for _, attached in items):
-            over = overage([*carried_attachments(conv.controller), *conv.composer.attachments])
-            if over.over:
-                self.say(
-                    f"{RETRY_OVER_NOTICE}加上输入框里原有的附件，{over.describe()}，重试时会让你确认。"
-                )
-            elif pending is not None and pending[1] and not queued:
-                self.say(RETRY_NOTICE)
+    def _settle_inflight(self, conv: Conversation) -> None:
+        self.composer.returned(conv, conv.queue.reconcile(conv.controller))
 
     # ------------------------------------------------------------------ projects
 
@@ -1432,7 +1321,7 @@ class AppCore:
         try:
             conv.goals.pause(self._goal_store(conv), finished=finished)
         except goals.GoalRefused as error:
-            conv.sound_complete_pending = False
+            conv.frame.activity.discard_completion()
             notice = f"目标已暂停，未确认完成：{error}"
         conv.controller.transcript.add_notice(notice)
         conv.dirty = True
@@ -1727,11 +1616,6 @@ class AppCore:
         self._conversation(params["id"]).inspector.select(None)
         return {"ok": True}
 
-    def _unqueue_all(self, conv: Conversation, notice: str = "") -> None:
-        """The queued messages go back into the composer (withdrawn, or the session never got ready / could not go on)."""
-        if items := conv.queue.drain():
-            self.composer.restore(conv, items, notice)
-
     def _return_steers(self, conv: Conversation) -> None:
         """What the user said to a running turn that the engine did not take in (the turn was stopped, or ended first)."""
         take = getattr(conv.controller, "take_unadopted", None)
@@ -1753,14 +1637,14 @@ class AppCore:
             or not self.sessions.owns(conv)
         ):
             return
-        if failed := conv.queue.failed_tail(controller.state, controller.transcript.turns):
-            self._settle_inflight(conv, failed=failed)
+        if conv.queue.failed_tail(controller.state, controller.transcript.turns):
+            self._settle_inflight(conv)
             return
         if getattr(controller, "fusion_resume_waiting", False):
             return
 
         if self.delivery.awaiting_plan(controller):
-            self._unqueue_all(
+            self.composer.withdraw_all(
                 conv, "计划等待确认：排队的消息没有发出，已放回输入框；请明确执行或修改计划。"
             )
             return
@@ -1784,7 +1668,9 @@ class AppCore:
             except Exception as error:
                 if bound() and conv.queue and conv.queue[0] is head:
                     self.delivery.discard_title(conv)
-                    self._unqueue_all(conv, f"消息没有发出，已放回输入框：{error_text(error)}")
+                    self.composer.withdraw_all(
+                        conv, f"消息没有发出，已放回输入框：{error_text(error)}"
+                    )
                 return
             if accepted:
                 self._record_dispatch(conv, head.text, head.attachments)
@@ -1794,7 +1680,7 @@ class AppCore:
             if not bound():
                 return
             if task.cancelled():
-                self._unqueue_all(conv, "发送准备已停止，排队消息已放回输入框。")
+                self.composer.withdraw_all(conv, "发送准备已停止，排队消息已放回输入框。")
             conv.dirty = True
             self._schedule_flush()
             if not self._shutting_down and (conv.queue or conv.queue.ran):
@@ -1804,38 +1690,24 @@ class AppCore:
 
     def _follow_queue(self, conv: Conversation, controller) -> None:
         """The state of the conversation changed with messages waiting (or a turn that has just ended)."""
-        if (
-            self.sessions.for_handle(controller) is not conv
-            or conv.switching
-            or conv.preparation.task is not None
-        ):
+        settled = self.delivery.follow(conv, controller)
+        if settled is None:
             return
-        state = controller.state
-        if state is SessionState.RUNNING:
-            conv.queue.ran = True
-        elif state is SessionState.READY:
-            previous_goal = conv.goals.active
-            failed = conv.queue.failed_tail(controller.state, controller.transcript.turns)
-            ended = conv.queue.ran
-            if ended:
-                self._curate(conv)
-            self._settle_inflight(conv, failed=failed)
-            conv.queue.ran = False
-            if conv.queue:
-                self._pump(conv)
-            elif ended:
-                self._advance_goal(conv)
-            self._notify_complete(conv, previous_goal)
-        elif state is SessionState.DEAD:
-            self._settle_inflight(conv)
-            if conv.queue:
-                if conv.queue.ran:
-                    self._unqueue_all(
-                        conv, "连接断开了：排队的消息没有发出，已放回输入框，重新连接后可以再发。"
-                    )
-                else:
-                    self._unqueue_all(conv, "没有连上：消息已放回输入框，可以重试。")
-            conv.queue.ran = False
+        previous_goal = conv.goals.active
+        self.composer.returned(conv, settled)
+        if settled.disconnected:
+            return
+        if settled.ended:
+            self._curate(conv)
+        if conv.queue:
+            self._pump(conv)
+        elif settled.ended:
+            self._advance_goal(conv)
+        if not self._shutting_down and conv.frame.activity.settled(
+            conv, had_goal=previous_goal is not None
+        ):
+            conv.dirty = True
+            self._schedule_flush()
 
     async def _send_when_ready(self, conv: Conversation, controller) -> None:
         """Release the queue only for the binding on which the user was waiting."""
@@ -1845,104 +1717,7 @@ class AppCore:
         if ready:
             self._pump(conv)
             return
-        self._unqueue_all(conv, "没有连上：消息已放回输入框，可以重试。")
-
-    async def _m_session_unqueue(self, params: dict[str, Any]) -> dict[str, Any]:
-        """Take queued messages back into the composer: the one named by ``queueId``, or all of them."""
-        conv = self._conversation(params["id"])
-        wanted = params.get("queueId")
-        if wanted is not None and not isinstance(wanted, str):
-            raise AppError("撤回的消息编号不合法。")
-        if not conv.queue:
-            return {"ok": False}
-        if wanted is None:
-            self._unqueue_all(conv)
-            return {"ok": True}
-        taken = conv.queue.withdraw(wanted)
-        if taken is None:
-            return {"ok": False}
-        self.composer.restore(conv, [(taken.text, taken.attachments)])
-        return {"ok": True}
-
-    async def _m_session_editQueued(self, params: dict[str, Any]) -> dict[str, Any]:
-        """Change the words of a waiting message; it keeps its place in the queue and its attachments."""
-        conv = self._conversation(params["id"])
-        wanted, text = params.get("queueId"), params.get("text")
-        if not isinstance(wanted, str) or not isinstance(text, str):
-            raise AppError("排队的消息或它的内容不合法。")
-        try:
-            changed = conv.queue.edit(wanted, text)
-        except EmptyMessage:
-            raise AppError("消息不能是空的：不想发这条，请点取消。") from None
-        if not changed:
-            return {"ok": False}  # It went out, or was taken back, while the user was typing.
-        conv.dirty = True
-        self._schedule_flush()
-        return {"ok": True}
-
-    async def _m_session_sendQueued(self, params: dict[str, Any]) -> dict[str, Any]:
-        """Send a waiting message now: to the turn that is running (it reads it at its next step), or, when no turn is
-        running any more, as the message that goes next."""
-        conv = self._conversation(params["id"])
-        wanted = params.get("queueId")
-        if not isinstance(wanted, str):
-            raise AppError("排队的消息编号不合法。")
-        item = conv.queue.find(wanted)
-        if item is None:
-            return {"ok": False}
-        controller = conv.controller
-        state = controller.state
-        if state is SessionState.RUNNING:
-
-            def current() -> bool:
-                return self.sessions.owns(conv) and conv.controller is controller
-
-            try:
-                delivery = await conv.queue.steer(
-                    wanted, getattr(controller, "steer", None), current=current
-                )
-            except asyncio.CancelledError:
-                if self.sessions.owns(conv):
-                    self.composer.restore(
-                        conv,
-                        [(item.text, item.attachments)],
-                        "引导已中断，投递状态不明；请先核对记录，未自动重发。",
-                    )
-                raise
-            finally:
-                # READY can arrive before the steer receipt. Resume only after its queue claim settles.
-                if conv.queue and current() and controller.state is SessionState.READY:
-                    asyncio.get_running_loop().call_soon(self._pump, conv)
-            if not self.sessions.owns(conv) or delivery.status == "missing":
-                return {"ok": False}
-            conv.dirty = True
-            self._schedule_flush()
-            if delivery.status == "accepted":
-                return {"ok": True, "steered": True}
-            if delivery.status == "busy":
-                self.say("另一条引导正在投递，这条仍在排队。")
-                return {"ok": False}
-            if delivery.status == "withdrawn":
-                self.composer.restore(conv, [(item.text, item.attachments)])
-                return {"ok": False}
-            if delivery.status in ("unknown", "detached"):
-                notice = (
-                    "引导投递状态不明，请先核对记录；内容已放回输入框，未自动重发。"
-                    if delivery.status == "unknown"
-                    else "会话绑定已改变，引导未被采纳；内容已放回输入框。"
-                )
-                self.composer.restore(conv, [(item.text, item.attachments)], notice)
-                return {"ok": False}
-            if delivery.status == "first":
-                return {"ok": True}
-            self.say(f"没能引导本轮：{delivery.reason}。这条还在排队，本轮结束后发出。")
-            return {"ok": False}
-        if state is SessionState.READY:
-            conv.queue.prioritize(wanted)
-            self._pump(conv)
-            return {"ok": True}
-        self.say("会话还没连上：连上之后这条会自动发出。")
-        return {"ok": False}
+        self.composer.withdraw_all(conv, "没有连上：消息已放回输入框，可以重试。")
 
     async def _m_session_answerPermission(self, params: dict[str, Any]) -> dict[str, Any]:
         conv = self._conversation(params["id"])
