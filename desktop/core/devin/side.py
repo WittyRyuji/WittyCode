@@ -28,7 +28,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from desktop.core.side_helpers import cheapness, finish, lowest_effort, reason, settle
@@ -38,6 +38,7 @@ from core.provider.acp.errors import DevinError, DevinRpcError
 from desktop.core.devin.items import prompt_blocks
 from core.provider.acp.models import current_value, model_entries, thought_levels
 from core.provider.acp.policy import mode_of, outcome_for
+from core.session import title as session_title
 
 if TYPE_CHECKING:
     from desktop.core.devin.engine import DevinEngine
@@ -94,9 +95,11 @@ class _Question:
         self._said: list[str] = [""]
         """The words of the turn, a new piece after each tool call: the last piece is the answer."""
 
-    async def run(self, prompt: str) -> str | None:
+    async def run(self, prompt: str, allowed: Callable[[], bool]) -> str | None:
         engine, client = self.engine, self.rpc_client
         await engine.account_service.ensure_signed_in()
+        if not allowed():
+            return None
         self.creating = asyncio.ensure_future(
             client.request(
                 "session/new",
@@ -132,14 +135,20 @@ class _Question:
                 {"sessionId": self.session_id, "modeId": mode},
                 timeout=CONFIG_SECONDS,
             )
-        self.asking = asyncio.ensure_future(
-            client.request(
+
+        async def send():
+            if not allowed():
+                return None  # The source changed during side-session setup; no prompt was sent.
+            return await client.request(
                 "session/prompt",
                 {"sessionId": self.session_id, "prompt": prompt_blocks(prompt)},
                 timeout=None,
             )
-        )
+
+        self.asking = asyncio.ensure_future(send())
         result = await asyncio.shield(self.asking)
+        if result is None:
+            return None
         stop = _text(result.get("stopReason")) if isinstance(result, Mapping) else ""
         if stop not in ("", "end_turn"):
             log.info("the side question's turn ended: %s", stop)
@@ -205,7 +214,12 @@ class _Question:
 
 
 async def ask(
-    engine: DevinEngine, project: str, prompt: str, *, timeout: float = SECONDS
+    engine: DevinEngine,
+    project: str,
+    prompt: str,
+    *,
+    timeout: float = SECONDS,
+    allowed: Callable[[], bool] = lambda: True,
 ) -> str | None:
     """The model's answer to ``prompt``, or ``None`` when Devin cannot be asked now: switched off, ``devin acp`` not
     running, signed out, an error, a turn that was stopped or refused, no answer within ``timeout`` seconds (the reason
@@ -225,7 +239,7 @@ async def ask(
         question = _Question(engine, client)
         try:
             async with asyncio.timeout(timeout):
-                return await question.run(prompt)
+                return await question.run(prompt, allowed)
         except asyncio.CancelledError:
             raise
         except Exception as error:
@@ -235,4 +249,30 @@ async def ask(
             await finish(engine, question.clean_up())
 
 
-__all__ = ["ask", "side_model"]
+def draft_request(controller) -> session_title.TitleRequest:
+    engine, model = controller.manager, controller.model
+    account = engine.account_service.snapshot().get("email")
+
+    def current() -> bool:
+        view = engine.account_service.snapshot()
+        return (
+            engine.settings.devin_enabled
+            and controller.model == model
+            and view.get("auth") == "signed-in"
+            and view.get("email") == account
+        )
+
+    async def question(raw: str, allowed: Callable[[], bool]) -> str | None:
+        prompt = session_title.FIRST_SYSTEM + "\n\n" + session_title.prompt(raw, first=True)
+        return await ask(
+            engine,
+            str(controller.project),
+            prompt,
+            timeout=session_title.FIRST_TIMEOUT,
+            allowed=allowed,
+        )
+
+    return session_title.TitleRequest(current, question)
+
+
+__all__ = ["ask", "side_model", "draft_request"]

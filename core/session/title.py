@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 FIRST_MAX_CHARS = 10
 FIRST_TIMEOUT = 30.0
@@ -63,10 +63,58 @@ class AttemptFailed(ValueError):
     """A retryable provider error with a user-facing reason."""
 
 
+@dataclass(frozen=True)
+class TitleRequest:
+    """A tool-free side request tied to one source; preparing a draft must not create history."""
+
+    current: Callable[[], bool]
+    ask: Callable[[str, Callable[[], bool]], Awaitable[str | None]]
+    preview: Callable[[str], None] = lambda title: None
+    discard: Callable[[str], None] = lambda title: None
+
+
 @dataclass
 class FirstTitle:
     draft: str = ""
     running: bool = False
+    _request: TitleRequest | None = field(default=None, repr=False)
+
+    def needed(self, *, retained: bool, native_title: bool) -> bool:
+        return not retained and not native_title and not self.draft
+
+    async def resolve(
+        self,
+        raw: str,
+        request: TitleRequest,
+        *,
+        current: Callable[[], bool],
+        started: Callable[[], None],
+    ) -> None:
+        def allowed() -> bool:
+            return current() and request.current()
+
+        title = await self.prepare(
+            raw, lambda question: request.ask(question, allowed), current=allowed, started=started
+        )
+        self._request = request
+        try:
+            request.preview(title)
+        except BaseException:
+            self.discard()
+            raise
+
+    def current(self) -> bool:
+        return self._request is None or self._request.current()
+
+    def admit(self) -> None:
+        self.draft, self._request = "", None
+
+    def discard(self) -> bool:
+        title, request = self.draft, self._request
+        self.admit()
+        if title and request is not None:
+            request.discard(title)
+        return bool(title)
 
     async def prepare(
         self,

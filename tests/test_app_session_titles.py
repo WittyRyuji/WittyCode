@@ -42,6 +42,39 @@ def test_title_received_after_binding_change_is_not_published_or_retried():
     asyncio.run(scenario())
 
 
+def test_account_revoked_at_title_preview_keeps_the_question_unsent(tmp_path, monkeypatch):
+    from desktop.ui.platform import AppError
+    from desktop.core.fusion import title
+
+    async def scenario():
+        core, plan, events, _, _ = await ready_core(tmp_path)
+        try:
+            cid = await new_session(core, events, tmp_path / "project")
+            conv = core.sessions[cid]
+            publish = core.sidebar.publish
+
+            def revoke():
+                publish()
+                if conv.first_title.draft:
+                    monkeypatch.setattr(title, "source", lambda *_: None)
+
+            monkeypatch.setattr(core.sidebar, "publish", revoke)
+            with pytest.raises(AppError, match="消息没有发出"):
+                await core.call("session.send", {"id": cid, "text": "Check stock"})
+            assert len(plan.fake.title_requests) == 1 and not plan.requests
+            assert (
+                not conv.in_history
+                and not conv.first_title.draft
+                and not conv.controller.saved.title
+            )
+            assert not core.settings.session_auto_titles
+            assert events.last("restore")["text"] == "Check stock"
+        finally:
+            await core.shutdown()
+
+    asyncio.run(scenario())
+
+
 def test_first_question_is_summarized_once_without_polluting_the_turn_history(tmp_path):
     async def scenario():
         core, plan, events, _, _ = await ready_core(tmp_path)

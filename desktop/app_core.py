@@ -79,7 +79,6 @@ from desktop.setting.devin_panel import DevinPanel
 from desktop.setting.grok_panel import GrokPanel
 from desktop.setting.plan_panel import PlanPanel
 from desktop.import_panel import ImportPanel
-from desktop.core.devin import side as devin_side
 from desktop.memory_panel import MemoryPanel
 from desktop.memory_view import MemoryBridge
 from core.memory.curator import Curator
@@ -238,6 +237,7 @@ class AppCore:
         offline: bool = False,
         workspace: Workspace,
         menu: ModelMenu,
+        title_sources: Mapping[str, Callable[[Any], session_title.TitleRequest]],
         plan_panel: PlanPanel,
         devin_panel: DevinPanel,
         grok: GrokSubscription | None,
@@ -280,6 +280,7 @@ class AppCore:
             lambda work: self._spawn(work, quiet=True),
         )
         self.menu, self.catalog = menu, menu.catalog
+        self.title_sources = title_sources
         self.order: list[Conversation] = []
         self.sessions = SessionRegistry[Conversation]()
         self.switcher = BackendSwitcher(
@@ -466,7 +467,7 @@ class AppCore:
         self._sync_sidebar_key(conv)
         if conv.first_title.draft:
             self._remember_auto_title(conv, conv.sidebar_key, conv.first_title.draft)
-            conv.first_title.draft = ""
+            conv.first_title.admit()
         self._promote_session(conv)
         self.sidebar.schedule(conv.project, reload=True)
 
@@ -1516,6 +1517,7 @@ class AppCore:
                 "text": "Plan 模式只出方案、不动手，做不了目标：先用 /plan 回到 Auto。",
             }
         resuming = text.lower() == "resume"
+        accepted = False
         try:
             goal = goals.GoalRun.requested(text, self._goal_store(conv))
             with conv.preparation.current(), conv.goals.preparing() as current:
@@ -1535,7 +1537,6 @@ class AppCore:
                     ),
                 )
                 if not accepted:
-                    self._discard_draft_title(conv)
                     return {"ok": False, "text": "现在不能发送：会话没有就绪。"}
         except (goals.GoalRefused, AppError) as error:
             return {"ok": False, "text": str(error)}
@@ -1544,6 +1545,8 @@ class AppCore:
                 raise
             return {"ok": False, "text": "准备已停止，目标没有启动。"}
         finally:
+            if not accepted:
+                self._discard_draft_title(conv)
             conv.dirty = True
             self._schedule_flush()
         if not resuming or getattr(controller, "_fusion", None) is None:
@@ -1666,81 +1669,13 @@ class AppCore:
             controller.prepare_fusion_title(question, unnamed)
 
     def _discard_draft_title(self, conv: Conversation) -> None:
-        if not conv.in_history and conv.first_title.draft:
-            if conv.engine == OWN_ENGINE and conv.controller.saved.title == conv.first_title.draft:
-                conv.controller.saved.title = ""
-            conv.first_title.draft = ""
-            self.sidebar.schedule(
-                conv.project
-            )  # its row leaves again with the title it only borrowed
+        if not conv.in_history and conv.first_title.discard():
+            self.sidebar.schedule(conv.project)
 
     def _needs_first_title(self, conv: Conversation) -> bool:
-        # Factory's title is provided by the native conversation, never by another account.
-        return (
-            not conv.in_history
-            and conv.engine in (OWN_ENGINE, "devin")
-            and not conv.first_title.draft
+        return conv.first_title.needed(
+            retained=conv.in_history, native_title=conv.engine not in self.title_sources
         )
-
-    async def _prepare_first_title(
-        self, conv: Conversation, text: str, *, current: Callable[[], bool] = lambda: True
-    ) -> None:
-        if not self._needs_first_title(conv):
-            return
-        from desktop.core.fusion.title import generate, source
-
-        controller = conv.controller
-        own = conv.engine == OWN_ENGINE
-        model = controller.model
-        account = (
-            source(controller, model) if own else self.devin.account_service.snapshot().get("email")
-        )
-
-        def allowed() -> bool:
-            return (
-                not self._shutting_down
-                and current()
-                and self.sessions.owns(conv)
-                and conv.controller is controller
-                and controller.state is SessionState.READY
-                and controller.model == model
-                and (
-                    source(controller, model)
-                    if own
-                    else self.devin.account_service.snapshot().get("email")
-                )
-                == account
-            )
-
-        async def ask(question: str) -> str | None:
-            try:
-                if own:
-                    return (
-                        await generate(controller, question, model, account, allowed, draft=True)
-                        if account is not None
-                        else None
-                    )
-                prompt = (
-                    session_title.FIRST_SYSTEM + "\n\n" + session_title.prompt(question, first=True)
-                )
-                return await devin_side.ask(
-                    self.devin, conv.project, prompt, timeout=session_title.FIRST_TIMEOUT
-                )
-            except ChatGPTError as error:
-                raise session_title.AttemptFailed(chatgpt_error_text(error)) from error
-
-        try:
-            title = await conv.first_title.prepare(
-                text, ask, current=allowed, started=lambda: self._flush(conv)
-            )
-        except session_title.TitleRefused as error:
-            raise AppError(str(error)) from error
-        if own:
-            controller.saved.title = (
-                title  # Persist with the first main dispatch, not in a draft archive.
-            )
-        self._flush(conv)
-        self.sidebar.publish()
 
     def _remember_auto_title(self, conv: Conversation, row: str, title: str) -> None:
         self.settings.session_auto_titles[row] = title
@@ -1885,8 +1820,20 @@ class AppCore:
         )
         if problem:
             raise AppError(problem)
-        await self._prepare_first_title(conv, message.raw, current=ready)
-        if not ready() or self._speed_choice(conv) != speed:
+        if self._needs_first_title(conv):
+            try:
+                await conv.first_title.resolve(
+                    message.raw,
+                    self.title_sources[conv.engine](controller),
+                    current=ready,
+                    started=lambda: self._flush(conv),
+                )
+            except session_title.TitleRefused as error:
+                raise AppError(str(error)) from error
+            self._flush(conv)
+            self.sidebar.publish()
+        if not ready() or not conv.first_title.current() or self._speed_choice(conv) != speed:
+            self._discard_draft_title(conv)
             raise AppError("会话或所选速度档已改变，消息没有发出。")
 
     async def _send_ready(self, conv: Conversation, message: SubmittedInput) -> None:

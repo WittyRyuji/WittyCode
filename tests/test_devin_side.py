@@ -130,6 +130,20 @@ def test_the_answer_comes_back_from_a_free_model_in_ask_mode_and_the_session_is_
     run(scenario())
 
 
+def test_revoked_title_source_never_receives_a_prompt_after_creating_the_side_session(tmp_path):
+    async def scenario():
+        harness = await connected(tmp_path)
+        since = Since(harness)
+        answer = await side.ask(
+            harness.engine, str(tmp_path), PROMPT, allowed=lambda: not since.requests("session/new")
+        )
+        assert answer is None and not since.requests("session/prompt")
+        assert len(since.requests("session/new")) == len(since.requests("session/delete")) == 1
+        assert not sessions(harness) and not harness.engine.running
+
+    run(scenario())
+
+
 def test_the_shared_memory_and_the_hooks_are_not_given_to_the_question(tmp_path):
     async def scenario():
         harness = await connected(tmp_path)

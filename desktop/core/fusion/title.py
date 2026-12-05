@@ -19,7 +19,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from core.session import title as session_title
-from core.provider.openai.errors import ChatGPTError, RequestNotSent
+from core.provider.openai.errors import ChatGPTError, RequestNotSent, friendly_failure
 from desktop.core.provider.openai.responses import (
     CallBegun,
     CallDone,
@@ -77,6 +77,31 @@ def source(controller: HarnessSession, model: str) -> Any:
     if model.startswith("api:"):
         return manager.api.spec(model) if manager.api is not None else None
     return manager.accounts.active_id()
+
+
+def draft_request(controller: HarnessSession) -> session_title.TitleRequest:
+    model = controller.model
+    account = source(controller, model)
+
+    def current() -> bool:
+        return controller.model == model and source(controller, model) == account
+
+    async def ask(raw: str, allowed: Callable[[], bool]) -> str | None:
+        if account is None:
+            return None
+        try:
+            return await generate(controller, raw, model, account, allowed, draft=True)
+        except ChatGPTError as error:
+            raise session_title.AttemptFailed(friendly_failure(error)) from error
+
+    def preview(title: str) -> None:
+        controller.saved.title = title  # Written with the main dispatch, never merely for naming.
+
+    def discard(title: str) -> None:
+        if controller.saved.title == title:
+            controller.saved.title = ""
+
+    return session_title.TitleRequest(current, ask, preview, discard)
 
 
 async def generate(

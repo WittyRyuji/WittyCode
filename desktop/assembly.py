@@ -37,6 +37,7 @@ from desktop.memory_view import MemoryBridge, explain
 from core.memory.curator import Curator
 from core.memory.turn_capture import ExtractionChannels
 from desktop.core.devin import side as devin_side
+from desktop.core.fusion.title import draft_request as harness_title_request
 from desktop.core.provider.openai import side as chatgpt_side
 from desktop.core.session.page_store import DesktopSessionStore
 from desktop.core.skill_marketplace import SkillMarketplace
@@ -237,6 +238,7 @@ def assemble_desktop(
         platform,
         workspace=workspace,
         menu=menu,
+        title_sources={"chatgpt": harness_title_request, "devin": devin_side.draft_request},
         plan_panel=plan_panel,
         devin_panel=devin_panel,
         grok=grok,
