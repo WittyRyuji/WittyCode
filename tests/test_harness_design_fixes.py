@@ -19,12 +19,8 @@ import pytest
 
 from desktop.core.harness.builtin_tools import builtin_registry
 from core.provider.openai.errors import ChatGPTError
-from desktop.core.provider.openai.responses import (
-    Finished,
-    ItemDone,
-    Started,
-    for_responses,
-)
+from core.provider.inference import Finished, ItemDone, Started
+from core.provider.openai.responses import for_responses
 from core.prompt.items import user_message
 from core.harness import compact
 from core.harness.command_call import Call
@@ -35,9 +31,9 @@ from core.session.record import SavedSession, SavedTurn
 from desktop.core.harness.store import recover
 from core.tool.registry import ToolContext
 from desktop.core.harness.toolset import HarnessTools, mcp_name
-from desktop.core.llm.anthropic import anthropic_messages
-from desktop.core.llm.bedrock import converse_messages
-from desktop.core.llm.chat import chat_messages
+from core.provider.api.anthropic_messages import anthropic_messages
+from core.provider.api.bedrock_converse import converse_messages
+from core.provider.api.chat_completions import chat_messages
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import FakeResponses, say
 from tests.test_harness_loop import FakeTools
@@ -75,7 +71,7 @@ def test_loop_does_not_keep_orphan_reasoning(ending):
                 raise asyncio.CancelledError
             yield Finished(None)
         else:
-            from desktop.core.provider.openai.responses import TextDone
+            from core.provider.inference import TextDone
 
             yield TextDone("a", "answer")
             yield ItemDone(answer())
@@ -235,7 +231,7 @@ def test_stop_hook_failure_does_not_fail_completed_turn(tmp_path):
 
 def test_controller_continues_partial_network_answer_with_a_new_request(tmp_path):
     async def go():
-        from desktop.core.provider.openai.responses import TextDelta, TextDone
+        from core.provider.inference import TextDelta, TextDone
 
         requests = []
 

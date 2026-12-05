@@ -18,7 +18,8 @@ import pytest
 
 from desktop.core.provider.openai import side
 from desktop.core.provider.openai.engine import SHAPE_ENV
-from desktop.core.provider.openai.responses import Finished, Shape, build_request
+from core.provider.inference import Finished, Shape
+from core.provider.openai.responses import build_request
 from core.prompt.items import user_message
 from core.harness.compact import prefix_summary_request
 from core.session.import_target import saved_id

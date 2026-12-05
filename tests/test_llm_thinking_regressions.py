@@ -14,10 +14,10 @@ from dataclasses import replace
 
 import pytest
 
-from desktop.core.provider.openai.responses import history_item
-from desktop.core.llm.anthropic import anthropic_body, anthropic_messages, read_anthropic
-from desktop.core.llm.bedrock import converse_body, converse_messages, invoke_body
-from desktop.core.llm.wire import ANTHROPIC, Route
+from core.provider.inference import history_item
+from core.provider.api.anthropic_messages import anthropic_body, anthropic_messages, read_anthropic
+from core.provider.api.bedrock_converse import converse_body, converse_messages, invoke_body
+from core.provider.api.wire import ANTHROPIC, Route
 from tests.llm_support import collect, lines_of
 
 
@@ -64,7 +64,7 @@ def test_unsupported_adaptive_effort_is_refused_instead_of_silently_changed(mode
 
 
 def test_the_direct_anthropic_route_preserves_explicit_enable_thinking():
-    from desktop.core.llm.backend import route_of
+    from core.provider.api.backend import route_of
     from tests.test_llm_backend import spec_of
 
     route = route_of(spec_of("anthropic", native="claude-opus-4-7", thinking=4096), None, {})
@@ -73,8 +73,8 @@ def test_the_direct_anthropic_route_preserves_explicit_enable_thinking():
 
 
 def test_off_survives_the_internal_request_but_is_not_sent_as_an_openai_parameter():
-    from desktop.core.provider.openai.responses import build_request
-    from desktop.core.llm.responses_api import responses_body
+    from core.provider.openai.responses import build_request
+    from core.provider.openai.api_route import responses_body
 
     request = build_request(
         model="api:demo:model", instructions="", items=[], tools=[], reasoning="off"
@@ -120,7 +120,7 @@ def test_signature_only_thinking_survives_parse_history_and_both_replay_formats(
         {"type": "content_block_stop", "index": 0},
         {"type": "message_stop"},
     ]
-    from desktop.core.provider.openai.responses import ItemDone
+    from core.provider.inference import ItemDone
 
     parsed = collect(read_anthropic(lines_of(events), route.origin))
     item = history_item(next(e.item for e in parsed if isinstance(e, ItemDone)))

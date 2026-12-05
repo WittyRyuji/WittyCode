@@ -23,13 +23,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from desktop.core.provider.openai.responses import (
-    BASE_URL,
-    can_cache_developer_instructions,
-    developer_message,
-    for_responses,
-)
-from desktop.core.llm.wire import RESPONSES, Route, apply_reasoning_args, text_of
+from core.provider.openai.responses import BASE_URL, can_cache_developer_instructions, for_responses
+from core.provider.inference import developer_message
+from core.provider.api.wire import RESPONSES, Route, apply_reasoning_args, text_of
 
 
 def _official(route: Route) -> bool:

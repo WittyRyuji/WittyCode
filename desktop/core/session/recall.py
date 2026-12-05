@@ -60,7 +60,8 @@ import secrets
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from core.harness import compact, history
+from core.harness import compact
+from core.prompt import history
 from desktop.core.session.recall_budget import RecallLedger, utf8_bound
 
 EXCERPT_PAD = 160

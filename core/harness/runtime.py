@@ -71,7 +71,7 @@ from core.harness.command_call import (
     parse_call,
 )
 from core.harness.compact import estimate_items, fixed_tokens, is_overflow
-from core.harness.history import replayable
+from core.prompt.history import replayable
 from core.limits import DEFAULT_MAX_STEPS, DEFAULT_RECONNECT_INTERVAL, DEFAULT_RECONNECT_LIMIT
 
 log = logging.getLogger("desktop.harness")

@@ -17,7 +17,7 @@ import json
 
 import pytest
 
-from desktop.core.provider.openai.responses import Usage, history_item
+from core.provider.inference import Usage, history_item
 from core.prompt import instructions as prompt
 from core.session.usage import UsageLedger
 from tests.chatgpt_support import finish_turn, make_engine

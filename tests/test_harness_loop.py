@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 
 from core.provider.openai.errors import ChatGPTError
-from desktop.core.provider.openai.responses import read_events
+from core.provider.openai.responses import read_events
 from core.harness.command_call import (
     ALLOW,
     ASK,

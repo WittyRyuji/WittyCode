@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from core.prompt.estimate import estimate_text
 from core.harness.compact import estimate_item, estimate_items, fixed_tokens
-from core.harness.history import prune_tool_images
+from core.prompt.history import prune_tool_images
 from core.provider.inference import CallDone, call_output
 
 if TYPE_CHECKING:

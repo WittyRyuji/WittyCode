@@ -20,15 +20,8 @@ from typing import TYPE_CHECKING, Any
 
 from core.session import title as session_title
 from core.provider.openai.errors import ChatGPTError, RequestNotSent, friendly_failure
-from desktop.core.provider.openai.responses import (
-    CallBegun,
-    CallDone,
-    Finished,
-    Started,
-    TextDelta,
-    TextDone,
-    build_request,
-)
+from core.provider.inference import CallBegun, CallDone, Finished, Started, TextDelta, TextDone
+from core.provider.openai.responses import build_request
 from core.prompt.items import user_message
 from core.fusion.backends import GUARDED
 from desktop.core.fusion.summary import seat_stream

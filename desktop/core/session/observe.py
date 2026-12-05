@@ -20,7 +20,7 @@ from core.extension.customization import global_instructions
 from desktop.core.fusion.candidate import Staging, mark_candidates, unflag
 from core.extension import skills
 from core.harness import compact
-from core.harness.history import prune_tool_images
+from core.prompt.history import prune_tool_images
 from core.harness.command_call import Call, Outcome, Verdict
 from core.harness.runtime import Observer, Steer
 from desktop.core.harness.diagnostics import MAX_RECORDS

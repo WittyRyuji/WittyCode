@@ -47,7 +47,7 @@ from core.fusion.profile_refresh import ProfileRefresh
 from core.session.engines import SessionEngines
 from desktop.setting.factory_panel import FactoryPanel
 from desktop.ui.project_panel import ProjectPanel
-from desktop.core.llm.backend import is_api_model
+from core.provider.api import is_api_model
 from core.provider.grok import GrokSubscription
 from desktop.ui.file_panel import FilePanel, PreviewScope
 from desktop.ui.platform import AppError, Platform, open_external

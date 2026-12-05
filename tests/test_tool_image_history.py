@@ -12,10 +12,11 @@ import asyncio
 import base64
 import json
 
-from desktop.core.provider.openai.responses import call_output, for_responses
+from core.provider.inference import call_output
+from core.provider.openai.responses import for_responses
 from core.prompt.items import user_message
 from core.harness import compact
-from core.harness.history import EXPIRED_TOOL_IMAGES, NO_TOOL_IMAGES
+from core.prompt.history import EXPIRED_TOOL_IMAGES, NO_TOOL_IMAGES
 from core.session.record import SavedSession, SavedTurn
 from desktop.core.harness.store import SessionStore
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine

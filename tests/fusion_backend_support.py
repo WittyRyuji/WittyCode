@@ -24,7 +24,7 @@ from desktop.core import factory_guard
 from core.provider.openai.http import HttpClient
 from desktop.core.factory import FactoryEngine
 from core.fusion.backends import BACKENDS
-from desktop.core.llm.backend import ApiBackend
+from core.provider.api.backend import ApiBackend
 from core.provider.api.store import ProviderStore
 from tests.app_support import ready_core
 from tests.chatgpt_support import make_desktop_engine

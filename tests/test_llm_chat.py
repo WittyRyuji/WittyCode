@@ -13,7 +13,7 @@ from __future__ import annotations
 import pytest
 
 from core.provider.openai.errors import ChatGPTError
-from desktop.core.provider.openai.responses import (
+from core.provider.inference import (
     CallBegun,
     CallDone,
     Finished,
@@ -22,12 +22,12 @@ from desktop.core.provider.openai.responses import (
     ReasoningDone,
     TextDelta,
     TextDone,
-    build_request,
     call_output,
 )
+from core.provider.openai.responses import build_request
 from core.prompt.items import user_message
-from desktop.core.llm.chat import ThinkSplitter, chat_body, chat_messages, read_chat
-from desktop.core.llm.wire import CHAT, Route
+from core.provider.api.chat_completions import ThinkSplitter, chat_body, chat_messages, read_chat
+from core.provider.api.wire import CHAT, Route
 from tests.llm_support import collect, kinds, lines_of
 
 ROUTE = Route(CHAT, "https://api.deepseek.com/v1", "deepseek-chat", max_output=8000)

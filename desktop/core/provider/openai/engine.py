@@ -50,19 +50,15 @@ from core.provider.openai.models import (
 )
 from core.provider.openai.oauth import Endpoints
 from core.provider.openai.subscription import PlanSubscription
-from desktop.core.provider.openai.responses import (
-    BASE_URL,
-    Event,
-    Shape,
-    for_responses,
-    read_events,
-)
+from core.provider.openai.responses import BASE_URL, for_responses, read_events
+from core.provider.inference import Event, Shape
 from core.fusion.expert_catalog import CatalogSource
 from core.session.record import SavedRow
 from desktop.core.harness.store import SessionStore
 from core.prompt.handoff import Handoff
 from core.extension.hooks import Hooks
-from desktop.core.llm.backend import ApiBackend, is_api_model, model_of
+from core.provider.api.backend import ApiBackend, model_of
+from core.provider.api import is_api_model
 from workspace.project import normalize_folder
 from core.session.transcript import Transcript
 

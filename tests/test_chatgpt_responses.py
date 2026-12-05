@@ -20,7 +20,7 @@ from core.provider.openai.errors import ChatGPTError, friendly_failure
 from core.provider.openai.http import HttpClient
 from core.provider.openai.models import FALLBACK_MODELS, models_from_result
 from core.provider.inference import declare_tools
-from desktop.core.provider.openai.responses import (
+from core.provider.inference import (
     CallBegun,
     CallDone,
     Finished,
@@ -31,11 +31,10 @@ from desktop.core.provider.openai.responses import (
     TextDelta,
     TextDone,
     Usage,
-    build_request,
     call_output,
     history_item,
-    read_events,
 )
+from core.provider.openai.responses import build_request, read_events
 from core.prompt.items import user_message
 from tests.fake_responses import FakeResponses, call, calls, cut, fail, http_error, say, usage
 

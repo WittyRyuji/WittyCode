@@ -19,8 +19,8 @@ import pytest
 
 from core.provider import protection as secret_protection
 from core.provider.openai.errors import ChatGPTError, RequestNotSent
-from desktop.core.provider.openai.responses import Finished, TextDelta, TextDone
-from desktop.core.llm.backend import ApiBackend
+from core.provider.inference import Finished, TextDelta, TextDone
+from core.provider.api.backend import ApiBackend
 from core.provider.api.keys import PROTECTED_KEY_FIELD, PROTECTED_KEYS_FIELD, seal
 from core.provider.api.store import BACKUP_SUFFIX
 from core.provider.api.entries import ProviderError

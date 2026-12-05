@@ -14,7 +14,7 @@ import pytest
 
 from desktop.core.catalog import build_catalog
 from core.provider.openai.errors import ChatGPTError
-from desktop.core.llm.backend import ApiBackend
+from core.provider.api.backend import ApiBackend
 from core.provider.api.model_specs import known_window
 from core.provider.api.entries import EFFORTS
 from tests.llm_support import FakeApi

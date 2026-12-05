@@ -31,7 +31,7 @@ from collections.abc import AsyncIterator, Mapping, Sequence
 from typing import Any
 
 from core.provider.openai.errors import ChatGPTError
-from desktop.core.provider.openai.responses import (
+from core.provider.inference import (
     CallBegun,
     CallDone,
     Event,
@@ -43,19 +43,19 @@ from desktop.core.provider.openai.responses import (
     TextDone,
     Usage,
 )
-from core.harness.history import with_tool_picture_messages
-from desktop.core.llm.wire import (
+from core.prompt.history import with_tool_picture_messages
+from core.provider.sse import sse_data
+from core.provider.api.wire import (
     Route,
     apply_reasoning_args,
     declared_functions,
     images_of,
     load_json,
-    sse_data,
     text_of,
     usage_of,
 )
 
-log = logging.getLogger("desktop.llm")
+log = logging.getLogger(__name__)
 
 THINK_OPEN = "<think>"
 THINK_CLOSE = "</think>"

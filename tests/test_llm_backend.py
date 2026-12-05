@@ -20,15 +20,12 @@ from typing import Any
 import pytest
 
 from core.provider.openai.errors import ChatGPTError, friendly_failure
-from desktop.core.provider.openai.responses import (
-    Finished,
-    ItemDone,
-    TextDone,
-    build_request,
-)
+from core.provider.inference import Finished, ItemDone, TextDone
+from core.provider.openai.responses import build_request
 from core.prompt.items import user_message
-from desktop.core.llm.backend import ApiBackend, api_failure, is_api_model, route_of
-from desktop.core.llm.wire import ANTHROPIC, CHAT, RESPONSES
+from core.provider.api.backend import ApiBackend, api_failure, route_of
+from core.provider.api import is_api_model
+from core.provider.api.wire import ANTHROPIC, CHAT, RESPONSES
 from core.provider.api.entries import ApiModelSpec, ProviderError, _Key
 from core.provider.api.store import ProviderStore
 from tests.fake_responses import say
@@ -446,7 +443,7 @@ def test_a_compatible_gateway_model_keeps_top_level_instructions_on_the_wire(tmp
 def test_the_thoughts_another_api_wrote_are_not_sent_to_a_responses_endpoint_but_openais_own_are(
     tmp_path,
 ):
-    from desktop.core.provider.openai.responses import for_responses
+    from core.provider.openai.responses import for_responses
 
     foreign = {
         "type": "reasoning",

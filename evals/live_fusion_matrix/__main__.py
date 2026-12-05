@@ -35,7 +35,7 @@ from core.fusion.policy import Policy
 from core.fusion.backends import native_model
 from desktop.core.harness import todo
 from core.tool.registry import ToolRegistry
-from desktop.core.llm.backend import ApiBackend
+from core.provider.api.backend import ApiBackend
 from core.provider.api.store import ProviderStore
 from desktop.setting.profile import AppSettings
 

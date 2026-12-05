@@ -13,24 +13,24 @@ from __future__ import annotations
 import pytest
 
 from core.provider.openai.errors import ChatGPTError
-from desktop.core.provider.openai.responses import (
+from core.provider.inference import (
     CallBegun,
     CallDone,
     ReasoningDelta,
     ReasoningDone,
     TextDelta,
     TextDone,
-    build_request,
     call_output,
 )
+from core.provider.openai.responses import build_request
 from core.prompt.items import user_message
-from desktop.core.llm.anthropic import (
+from core.provider.api.anthropic_messages import (
     anthropic_body,
     anthropic_messages,
     read_anthropic,
     thinking_for,
 )
-from desktop.core.llm.wire import ANTHROPIC, Route
+from core.provider.api.wire import ANTHROPIC, Route
 from tests.llm_support import collect, kinds, lines_of
 
 ROUTE = Route(ANTHROPIC, "https://api.anthropic.com", "claude-x", max_output=16_000)

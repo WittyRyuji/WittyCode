@@ -20,7 +20,7 @@ import pytest
 
 from desktop.core.harness.builtin_tools import builtin_registry
 from core.provider.openai.errors import ChatGPTError
-from desktop.core.provider.openai.responses import (
+from core.provider.inference import (
     Finished,
     ItemDone,
     Started,

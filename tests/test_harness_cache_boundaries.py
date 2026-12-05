@@ -14,7 +14,7 @@ import asyncio
 import copy
 import json
 
-from desktop.core.provider.openai.responses import build_request
+from core.provider.openai.responses import build_request
 from core.prompt.items import user_message
 from core.harness import compact
 from core.extension.mcp import McpClient

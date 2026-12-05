@@ -14,7 +14,7 @@ import json
 
 import pytest
 
-from desktop.core.llm.backend import ApiBackend
+from core.provider.api.backend import ApiBackend
 from tests.electron_support import open_rig, run
 from tests.llm_support import FakeApi
 from tests.test_llm_backend import ask, model_id_of, request_for

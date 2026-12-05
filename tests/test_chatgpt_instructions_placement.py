@@ -17,17 +17,13 @@ import json
 import pytest
 
 from desktop.core.provider.openai.engine import SHAPE_ENV, shape_from_env
-from desktop.core.provider.openai.responses import (
-    Shape,
-    build_request,
-    can_cache_developer_instructions,
-    developer_message,
-)
+from core.provider.inference import Shape, developer_message
+from core.provider.openai.responses import build_request, can_cache_developer_instructions
 from core.prompt.items import user_message
 from core.harness import compact
 from desktop.core.harness.diagnostics import RequestTrace, fingerprint
-from desktop.core.llm.responses_api import responses_body
-from desktop.core.llm.wire import RESPONSES, Route
+from core.provider.openai.api_route import responses_body
+from core.provider.api.wire import RESPONSES, Route
 from evals.metrics import prefix_breaks
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import DEFAULT_MODELS, FakeResponses, say

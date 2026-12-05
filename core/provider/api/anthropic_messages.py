@@ -31,7 +31,7 @@ from collections.abc import AsyncIterator, Mapping, Sequence
 from typing import Any
 
 from core.provider.openai.errors import ChatGPTError
-from desktop.core.provider.openai.responses import (
+from core.provider.inference import (
     CallBegun,
     CallDone,
     Event,
@@ -44,13 +44,14 @@ from desktop.core.provider.openai.responses import (
     TextDone,
     Usage,
 )
-from core.harness.history import (
+from core.prompt.history import (
     bounded_tool_images,
     replayable,
     tool_images_of,
     tool_output_text,
 )
-from desktop.core.llm.wire import (
+from core.provider.sse import sse_data
+from core.provider.api.wire import (
     DEFAULT_MAX_OUTPUT,
     Route,
     apply_reasoning_args,
@@ -59,12 +60,11 @@ from desktop.core.llm.wire import (
     images_of,
     load_json,
     split_data_url,
-    sse_data,
     text_of,
     usage_of,
 )
 
-log = logging.getLogger("desktop.llm")
+log = logging.getLogger(__name__)
 
 VERSION = "2023-06-01"
 EPHEMERAL = {"type": "ephemeral"}

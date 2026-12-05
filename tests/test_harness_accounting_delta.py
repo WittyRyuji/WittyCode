@@ -15,7 +15,7 @@ import threading
 
 from desktop.core.provider.openai import side
 from core.provider.openai import http
-from desktop.core.provider.openai.responses import Usage
+from core.provider.inference import Usage
 from desktop.core.turn_delta import changed_blocks
 from tests.chatgpt_support import make_engine
 from tests.fake_responses import FakeResponses, say, usage

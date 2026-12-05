@@ -27,7 +27,7 @@ from urllib.parse import urlsplit
 from core.provider.openai.errors import ChatGPTError, RequestNotSent
 from core.provider.openai.http import HttpClient, stream_idle_timeout
 from core.provider.openai.models import ChatGPTModel
-from desktop.core.provider.openai.responses import (
+from core.provider.inference import (
     CallBegun,
     CallDone,
     Event,
@@ -37,21 +37,14 @@ from desktop.core.provider.openai.responses import (
     ReasoningDone,
     TextDelta,
     TextDone,
-    read_events,
 )
-from core.provider.api import aws
-from desktop.core.llm import bedrock
+from core.provider.api import aws, is_api_model
 from core.provider import grok
-from desktop.core.llm.anthropic import VERSION, anthropic_body, read_anthropic
-from desktop.core.llm.chat import chat_body, read_chat
-from desktop.core.llm.responses_api import responses_body
-from desktop.core.llm.wire import ANTHROPIC, CHAT, RESPONSES, Route, sse_data
+from core.provider.api.wire import ANTHROPIC, CHAT, RESPONSES, Route
+from core.provider.sse import sse_data
 from core.provider.api.entries import BEDROCK, ApiModelSpec, BedrockPlan, ProviderError
 
-log = logging.getLogger("desktop.llm")
-
-PREFIX = "api:"
-"""What every model id of an API provider starts with (the page's model ids are ``api:<provider id>:<custom id>``)."""
+log = logging.getLogger(__name__)
 
 KIND_OF = {"anthropic": ANTHROPIC, "openai": RESPONSES, "generic-chat-completion-api": CHAT}
 
@@ -62,10 +55,6 @@ class Providers(Protocol):
     def api_key(self, spec: ApiModelSpec) -> str | None: ...
     def api_headers(self, spec: ApiModelSpec) -> dict[str, str]: ...
     def bedrock_plan(self, spec: ApiModelSpec) -> BedrockPlan: ...
-
-
-def is_api_model(model_id: str) -> bool:
-    return model_id.startswith(PREFIX)
 
 
 def model_of(spec: ApiModelSpec) -> ChatGPTModel:
@@ -86,6 +75,8 @@ def route_of(spec: ApiModelSpec, key: str | None, headers: Mapping[str, str]) ->
     kind = KIND_OF[spec.kind]
     sent: dict[str, str] = {"Accept": "text/event-stream"}
     if kind == ANTHROPIC:
+        from core.provider.api.anthropic_messages import VERSION
+
         sent["anthropic-version"] = VERSION
         if key:
             sent["Authorization" if spec.bearer else "x-api-key"] = (
@@ -366,13 +357,20 @@ class ApiBackend:
             return
         route, key = await self._route_and_protected_key(spec)
         if route.kind == CHAT:
+            from core.provider.api.chat_completions import chat_body, read_chat
+
             body, read = chat_body(request, route), lambda lines: read_chat(lines, route.origin)
         elif route.kind == ANTHROPIC:
+            from core.provider.api.anthropic_messages import anthropic_body, read_anthropic
+
             body, read = (
                 anthropic_body(request, route),
                 lambda lines: read_anthropic(lines, route.origin),
             )
         else:
+            from core.provider.openai.responses import read_events
+            from core.provider.openai.api_route import responses_body
+
             body, read = responses_body(request, route), read_events
             if subscription:
                 grok.prepare_responses(body, request, spec)
@@ -420,6 +418,8 @@ class ApiBackend:
     async def _bedrock(self, spec: ApiModelSpec, request: dict[str, Any]) -> AsyncIterator[Event]:
         """A request to a model on Amazon Bedrock: the region, endpoint and credentials looked up now, the body for the API the entry's
         ``provider`` names, signed (or sent with the Bedrock API key), and the answer's event stream read."""
+        from core.provider.api import bedrock_converse as bedrock
+
         try:
             plan = await asyncio.to_thread(self.providers.bedrock_plan, spec)
             user_headers = await asyncio.to_thread(self.providers.api_headers, spec)
@@ -463,6 +463,8 @@ class ApiBackend:
                     plan.metadata, ensure_ascii=False, separators=(",", ":")
                 )
         else:
+            from core.provider.openai.api_route import responses_body
+
             url, body = base + "/responses", responses_body(request, route)
             headers["Accept"] = "text/event-stream"
         data = await asyncio.to_thread(
@@ -486,17 +488,20 @@ class ApiBackend:
             lines = self.http.stream_lines(
                 "POST", url, headers=sent, body=data, timeout=stream_idle_timeout(request)
             )
+            from core.provider.openai.responses import read_events
+
             events = read_events(lines)
             closer = lines
         else:
             chunks = self.http.stream_chunks(
                 "POST", url, headers=sent, body=data, timeout=stream_idle_timeout(request)
             )
-            events = (
-                bedrock.read_converse(chunks, origin)
-                if kind == BEDROCK
-                else read_anthropic(bedrock.invoke_lines(chunks), origin)
-            )
+            if kind == BEDROCK:
+                events = bedrock.read_converse(chunks, origin)
+            else:
+                from core.provider.api.anthropic_messages import read_anthropic
+
+                events = read_anthropic(bedrock.invoke_lines(chunks), origin)
             closer = chunks
         try:
             async for event in events:

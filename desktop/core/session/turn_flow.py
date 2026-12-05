@@ -29,7 +29,7 @@ from core.provider.openai.errors import (
     is_transient,
 )
 from core.provider.openai.models import split_speed_model
-from desktop.core.provider.openai.responses import build_request
+from core.provider.openai.responses import build_request
 from core.provider.inference import Event, Started, Usage
 from core.provider.process_errors import EngineRpcError
 from core.extension.local_sources import ConnectionError as ExtensionError

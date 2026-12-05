@@ -68,7 +68,7 @@ async def main() -> None:
     api = "--api" in sys.argv
     providers = None
     if api:
-        from desktop.core.llm.backend import ApiBackend
+        from core.provider.api.backend import ApiBackend
         from core.provider.api.store import ProviderStore
 
         providers = ProviderStore(profile_root=default_settings_path().parent)

@@ -30,6 +30,8 @@ import re
 from collections.abc import AsyncIterator, Mapping, Sequence
 from typing import Any
 
+from core.prompt.history import message_text, replayable, with_tool_picture_messages
+from core.provider.sse import sse_data
 from core.provider.openai.errors import ChatGPTError
 from core.provider.inference import (
     CallBegun,
@@ -44,13 +46,10 @@ from core.provider.inference import (
     TextDelta,
     TextDone,
     Usage,
-    call_output,  # noqa: F401 (re-exported)
-    developer_message,  # noqa: F401 (re-exported)
-    history_item,  # noqa: F401 (re-exported)
 )
 from core.provider.inference import build_request as inference_request
 
-log = logging.getLogger("desktop.chatgpt")
+log = logging.getLogger(__name__)
 
 BASE_URL = "https://api.openai.com/v1"
 
@@ -97,8 +96,6 @@ def for_responses(
     """The history as the Responses API takes it: a ``reasoning`` item that another API's adapter wrote (``wc_*``, no encrypted
     content) means nothing to it and is left out. The request the loop builds keeps those items (the adapters of the other APIs
     read them from it); whoever sends it to a Responses endpoint passes it through here."""
-    from core.harness.history import replayable, with_tool_picture_messages
-
     sent: list[dict[str, Any]] = []
     for item in with_tool_picture_messages(replayable(items), supports_images):
         if item.get("type") == "reasoning" and not item.get("encrypted_content"):
@@ -108,12 +105,6 @@ def for_responses(
 
 
 # ---------------------------------------------------------------------- the stream
-
-
-def _message_text(item: Mapping[str, Any]) -> str:
-    from core.harness.history import message_text
-
-    return message_text(item)
 
 
 def _summary_text(item: Mapping[str, Any]) -> str:
@@ -140,45 +131,23 @@ def _failure(response: Mapping[str, Any] | None, event: Mapping[str, Any]) -> Ch
 
 async def read_events(lines: AsyncIterator[str]) -> AsyncIterator[Event]:
     """Server-sent events -> neutral events. Raises ``ChatGPTError`` for a failed response or a stream that ends early."""
-    data: list[str] = []
-    finished = False
     reasoning_parts: dict[str, dict[int, str]] = {}
-
-    async def flush() -> list[Event]:
-        nonlocal finished
-        if not data:
-            return []
-        text = "\n".join(data)
-        data.clear()
+    async for text in sse_data(lines):
         if text.strip() == "[DONE]":
-            return []
+            continue
         try:
             event = json.loads(text)
         except ValueError:
-            log.warning("a stream event was not JSON: %.200s", text)
-            return []
-        if not isinstance(event, Mapping):
-            return []
-        out = _translate(event, reasoning_parts)
-        if any(isinstance(item, Finished) for item in out):
-            finished = True
-        return out
-
-    async for line in lines:
-        if line == "":
-            for item in await flush():
+            log.warning("ignoring malformed Responses stream event")
+            continue
+        if isinstance(event, Mapping):
+            for item in _translate(event, reasoning_parts):
                 yield item
-            if finished:
-                return  # The protocol ended; a late EOF/reset is not a failed model response.
-        elif line.startswith("data:"):
-            data.append(line[5:].lstrip(" "))
-        # (``event:``, ``id:``, ``retry:`` and comments carry nothing the payload does not say itself)
-    for item in await flush():
-        yield item
-    if not finished:
-        raise ChatGPTError(
-            "The stream ended before the response was complete.", code="stream", transient=False
-        )
+                if isinstance(item, Finished):
+                    return  # A late transport reset cannot undo a protocol-confirmed end.
+    raise ChatGPTError(
+        "The stream ended before the response was complete.", code="stream", transient=False
+    )
 
 
 def _translate(event: Mapping[str, Any], reasoning_parts: dict[str, dict[int, str]]) -> list[Event]:
@@ -206,7 +175,7 @@ def _translate(event: Mapping[str, Any], reasoning_parts: dict[str, dict[int, st
         out: list[Event] = []
         item_kind = item.get("type")
         if item_kind == "message":
-            out.append(TextDone(item_id, _message_text(item)))
+            out.append(TextDone(item_id, message_text(item)))
         elif item_kind == "reasoning":
             text = _summary_text(item) or "\n\n".join(reasoning_parts.pop(item_id, {}).values())
             out.append(ReasoningDone(item_id, text))

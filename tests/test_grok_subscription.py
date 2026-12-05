@@ -21,9 +21,10 @@ from desktop.core.catalog import build_catalog
 from core.provider.openai.errors import ChatGPTError, friendly_failure
 from core.provider.openai.http import HttpClient
 from core.http_response import HttpResponse
-from desktop.core.provider.openai.responses import Shape, TextDone, build_request
+from core.provider.inference import Shape, TextDone
+from core.provider.openai.responses import build_request
 from core.provider import grok
-from desktop.core.llm.backend import ApiBackend
+from core.provider.api.backend import ApiBackend
 from core.provider.api.store import ProviderStore
 from tests.fake_responses import say
 

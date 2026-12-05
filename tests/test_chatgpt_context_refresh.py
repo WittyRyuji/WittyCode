@@ -17,7 +17,7 @@ from copy import deepcopy
 import pytest
 
 from desktop.core.session.conversation import PLAN
-from desktop.core.provider.openai.responses import Shape
+from core.provider.inference import Shape
 from core.prompt.items import user_message
 from core.fusion.policy import Policy
 from core.harness.compact import continuity_item, summary_item

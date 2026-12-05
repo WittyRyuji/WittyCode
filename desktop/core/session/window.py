@@ -19,7 +19,7 @@ from dataclasses import replace
 from typing import Any
 from core.session.archive_binding import PendingSnapshot
 from core.provider.openai.errors import ChatGPTError, friendly_failure
-from desktop.core.provider.openai.responses import build_request
+from core.provider.openai.responses import build_request
 from core.provider.inference import Finished, Usage
 from desktop.core.context import ContextState, format_tokens
 from core.fusion.backends import GUARDED

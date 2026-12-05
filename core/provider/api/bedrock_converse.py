@@ -42,7 +42,7 @@ from typing import Any
 from urllib.parse import quote
 
 from core.provider.openai.errors import ChatGPTError
-from desktop.core.provider.openai.responses import (
+from core.provider.inference import (
     CallBegun,
     CallDone,
     Event,
@@ -53,8 +53,8 @@ from desktop.core.provider.openai.responses import (
     TextDelta,
     TextDone,
 )
-from desktop.core.llm.anthropic import anthropic_body, thinking_effort, thinking_fields
-from desktop.core.llm.wire import (
+from core.provider.api.anthropic_messages import anthropic_body, thinking_effort, thinking_fields
+from core.provider.api.wire import (
     DEFAULT_MAX_OUTPUT,
     Route,
     count,
@@ -149,7 +149,7 @@ def converse_messages(
         else:
             messages.append({"role": role, "content": list(blocks)})
 
-    from core.harness.history import replayable, with_tool_picture_messages
+    from core.prompt.history import replayable, with_tool_picture_messages
 
     for item in with_tool_picture_messages(replayable(items), supports_images):
         kind = item.get("type")

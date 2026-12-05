@@ -28,15 +28,8 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from core.provider.openai.errors import RequestNotSent
-from desktop.core.provider.openai.responses import (
-    CallBegun,
-    CallDone,
-    Finished,
-    Started,
-    TextDelta,
-    TextDone,
-    build_request,
-)
+from core.provider.inference import CallBegun, CallDone, Finished, Started, TextDelta, TextDone
+from core.provider.openai.responses import build_request
 from core.prompt.items import user_message
 from core.fusion.allocation import SEAT_ROLE
 from desktop.core.fusion.debate import STATUS_CONCLUDED, DebateError, DebateResult, run_debate

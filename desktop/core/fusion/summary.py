@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import uuid
 
 from core.provider.openai.errors import ChatGPTError
-from desktop.core.provider.openai.responses import Finished, Started, TextDone, Usage
+from core.provider.inference import Finished, Started, TextDone, Usage
 from desktop.core.devin.items import prompt_blocks, stats_tokens
 from core.provider.acp.models import current_value
 from core.provider.acp.policy import CANCELLED

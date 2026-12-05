@@ -18,13 +18,8 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from desktop.core.provider.openai.responses import (
-    Finished,
-    TextDelta,
-    TextDone,
-    Usage,
-    build_request,
-)
+from core.provider.inference import Finished, TextDelta, TextDone, Usage
+from core.provider.openai.responses import build_request
 from core.prompt.items import user_message
 
 if TYPE_CHECKING:
@@ -52,7 +47,7 @@ async def ask(
 ) -> str | None:
     """The model's answer to ``prompt``, or ``None`` when the plan cannot be used now (not signed in, no permission, an
     error: the reason is only logged, it is not the user's turn that failed)."""
-    from desktop.core.llm.backend import is_api_model
+    from core.provider.api import is_api_model
 
     api = is_api_model(model_id)
     if fusion_host is not None and not model_id:

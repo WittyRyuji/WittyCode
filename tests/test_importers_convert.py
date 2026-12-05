@@ -16,7 +16,7 @@ import re
 
 from desktop.core.harness.builtin_tools import builtin_registry
 from desktop.core.session.history import build_turns
-from desktop.core.provider.openai.responses import build_request
+from core.provider.openai.responses import build_request
 from core.prompt.items import user_message
 from core.session.record import SavedSession
 from desktop.core.harness.store import SessionStore, _pair, pair_calls, recover

@@ -23,7 +23,7 @@ import pytest
 
 from desktop.app_core import AppError
 from core.provider.openai.http import HttpClient
-from desktop.core.llm.backend import ApiBackend
+from core.provider.api.backend import ApiBackend
 from core.provider.api.store import ProviderStore
 from tests.app_support import make_core, ready_core, without_numbered_reply
 from tests.chatgpt_support import make_desktop_engine

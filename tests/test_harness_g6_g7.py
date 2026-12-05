@@ -22,7 +22,7 @@ import string
 from typing import Any
 
 from core.provider.openai.models import ChatGPTModel
-from desktop.core.provider.openai.responses import Usage
+from core.provider.inference import Usage
 from core.prompt.items import user_message
 from core.harness import compact
 from core.harness.runtime import AgentLoop

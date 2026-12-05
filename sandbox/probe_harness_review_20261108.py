@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from core.provider.openai.errors import ChatGPTError
-from desktop.core.provider.openai.responses import call_output
+from core.provider.inference import call_output
 from core.prompt.items import user_message
 from desktop.core.harness import compact
 from desktop.core.harness.permissions import decide, git_runs_own_programs

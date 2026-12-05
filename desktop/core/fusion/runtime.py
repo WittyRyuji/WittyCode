@@ -171,7 +171,7 @@ class FusionRuntime:
                 or spec.window < 1
             ):
                 raise FusionError("API alias has no runnable provider model and context window")
-            from desktop.core.llm.backend import KIND_OF
+            from core.provider.api.backend import KIND_OF
 
             if not spec.bedrock and (spec.kind not in KIND_OF or not spec.base_url):
                 raise FusionError("API protocol or endpoint unavailable")

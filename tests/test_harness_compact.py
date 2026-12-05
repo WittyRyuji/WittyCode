@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 
 from core.provider.openai.errors import ChatGPTError
-from desktop.core.provider.openai.responses import call_output
+from core.provider.inference import call_output
 from core.prompt.items import user_message
 from core.harness import compact
 from core.harness.runtime import AgentLoop, Observer

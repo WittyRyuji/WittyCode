@@ -17,8 +17,8 @@ import pytest
 from core.provider.openai.errors import ChatGPTError
 from core.prompt.items import user_message
 from core.harness.runtime import AgentLoop, Observer
-from desktop.core.llm.bedrock import read_converse
-from desktop.core.llm.chat import read_chat
+from core.provider.api.bedrock_converse import read_converse
+from core.provider.api.chat_completions import read_chat
 from tests.llm_support import event_frame, lines_of
 from tests.test_harness_loop import FakeTools
 

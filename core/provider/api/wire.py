@@ -11,12 +11,12 @@
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
-from desktop.core.provider.openai.responses import Usage
+from core.provider.inference import Usage
 
 CHAT = "chat"
 ANTHROPIC = "anthropic"
@@ -72,21 +72,6 @@ def apply_reasoning_args(body: dict[str, Any], request: Mapping[str, Any], route
             body[key] = value
 
 
-async def sse_data(lines: AsyncIterator[str]) -> AsyncIterator[str]:
-    """The ``data:`` payload of each server-sent event (its lines joined), in order. Comments, ``event:``, ``id:`` and ``retry:``
-    carry nothing the payload does not say itself."""
-    data: list[str] = []
-    async for line in lines:
-        if line == "":
-            if data:
-                yield "\n".join(data)
-                data.clear()
-        elif line.startswith("data:"):
-            data.append(line[5:].lstrip(" "))
-    if data:
-        yield "\n".join(data)
-
-
 def load_json(text: str) -> Mapping[str, Any] | None:
     try:
         value = json.loads(text)
@@ -105,7 +90,7 @@ def count(value: Any) -> int:
 
 def text_of(item: Mapping[str, Any]) -> str:
     """The words of a message item (user or assistant)."""
-    from core.harness.history import message_text
+    from core.prompt.history import message_text
 
     return message_text(item)
 

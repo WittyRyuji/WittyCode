@@ -11,7 +11,7 @@
 from contextlib import aclosing
 
 from core.provider.openai.errors import ChatGPTError, RequestNotSent
-from desktop.core.provider.openai.responses import Finished, Started, TextDone, Usage
+from core.provider.inference import Finished, Started, TextDone, Usage
 from desktop.core.factory_guard import (
     FactoryGuardUnavailable,
     FactoryTurnDisconnected,

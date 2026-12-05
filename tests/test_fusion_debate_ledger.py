@@ -23,7 +23,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.core.provider.openai.responses import Finished, Shape, Started, TextDone
+from core.provider.inference import Finished, Shape, Started, TextDone
 from desktop.core.fusion import debate_bridge
 from desktop.core.fusion.debate import DebateError, debate_band, run_debate
 from core.fusion.policy import Policy

@@ -746,7 +746,7 @@ class AcpRun:
     ) -> TurnEnd:
         from desktop.core.devin.items import prompt_blocks
         from core.session.tokens import Tokens
-        from desktop.core.provider.openai.responses import Usage
+        from core.provider.inference import Usage
 
         self.tools, self.watcher, self.history = tools, watcher, history
         self.dispatcher = ToolDispatcher(tools, watcher, instructions=instructions)

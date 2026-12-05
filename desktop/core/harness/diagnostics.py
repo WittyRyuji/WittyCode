@@ -16,7 +16,7 @@ from typing import Any
 
 from core.fingerprint import fingerprint
 from core.provider.inference import Finished
-from core.harness.history import message_text
+from core.prompt.history import message_text
 
 MAX_RECORDS = 128
 _REASONS = frozenset(

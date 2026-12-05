@@ -60,7 +60,7 @@ from core.provider.inference import (
 )
 from core.prompt.estimate import estimate_text
 from core.prompt.items import user_message
-from core.harness.history import tool_images_of
+from core.prompt.history import tool_images_of
 from core.prompt.instructions import context_refresh, context_update
 
 log = logging.getLogger("desktop.harness.compact")
@@ -189,7 +189,7 @@ def keep_tokens(window: int) -> int:
 
 
 def _text_of(item: Mapping[str, Any]) -> str:
-    from core.harness.history import message_text
+    from core.prompt.history import message_text
 
     return message_text(item)
 

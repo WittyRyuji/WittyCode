@@ -10,15 +10,10 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from desktop.core.provider.openai.responses import (  # noqa: E402
-    CallDone,
-    Finished,
-    ReasoningDone,
-    TextDone,
-    build_request,
-)
+from core.provider.inference import CallDone, Finished, ReasoningDone, TextDone  # noqa: E402
+from core.provider.openai.responses import build_request  # noqa: E402
 from core.prompt.items import user_message
-from desktop.core.llm.backend import ApiBackend  # noqa: E402
+from core.provider.api.backend import ApiBackend  # noqa: E402
 from core.provider.api.store import ProviderStore
 
 WANT = next((a for a in sys.argv[1:] if not a.startswith("--")), "")

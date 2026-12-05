@@ -25,16 +25,8 @@ sys.path.insert(0, str(ROOT))
 
 from desktop.core.provider.openai.engine import ChatGPTEngine  # noqa: E402
 from core.provider.openai.errors import ChatGPTError  # noqa: E402
-from desktop.core.provider.openai.responses import (  # noqa: E402
-    CallDone,
-    Finished,
-    ItemDone,
-    ReasoningDone,
-    Shape,
-    TextDone,
-    build_request,
-    call_output,
-)
+from core.provider.inference import CallDone, Finished, ItemDone, ReasoningDone, Shape, TextDone, call_output  # noqa: E402
+from core.provider.openai.responses import build_request  # noqa: E402
 from core.prompt.items import user_message
 from desktop.setting.profile import AppSettings  # noqa: E402
 
@@ -132,7 +124,7 @@ async def main() -> int:
     # the second request of a tool round trip: what the model said (reasoning items included) plus the tool's output
     call = next((e for e in first_events if isinstance(e, CallDone)), None)
     if call is not None:
-        from desktop.core.provider.openai.responses import history_item
+        from core.provider.inference import history_item
 
         items = [user_message(ASK)] + [h for h in (history_item(e.item) for e in first_events if isinstance(e, ItemDone)) if h is not None] + [call_output(call.call_id, "ok")]
         kinds = [i.get("type") for i in items]

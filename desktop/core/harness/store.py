@@ -40,7 +40,7 @@ from typing import Any
 
 from core.session.record import SavedRow, SavedSession, SavedTurn
 from core.harness.compact import mend_boundary
-from core.harness.history import bounded_tool_images, prune_tool_images
+from core.prompt.history import bounded_tool_images, prune_tool_images
 from workspace.project import same_folder
 
 log = logging.getLogger("desktop.harness.store")
@@ -421,7 +421,7 @@ def recover(session: SavedSession) -> bool:
     summary stops inside a step (an earlier version put it one place too early when the conversation began with a
     message that looked like a summary) is moved to the end of that step, so that no tool result is sent without its
     call. Whether anything changed (the caller saves it then, once: a recovered conversation has nothing left to recover)."""
-    from core.harness.history import orphan_reasoning
+    from core.prompt.history import orphan_reasoning
 
     changed = pair_in_place(session)
     dropped = orphan_reasoning(session.items)

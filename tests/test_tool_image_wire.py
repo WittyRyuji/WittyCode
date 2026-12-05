@@ -13,14 +13,15 @@ import json
 
 import pytest
 
-from desktop.core.provider.openai.responses import call_output, for_responses
+from core.provider.inference import call_output
+from core.provider.openai.responses import for_responses
 from core.prompt.items import user_message
-from core.harness.history import NO_TOOL_IMAGES
-from desktop.core.llm.anthropic import anthropic_body
-from desktop.core.llm.bedrock import converse_body
-from desktop.core.llm.chat import chat_body
-from desktop.core.llm.responses_api import responses_body
-from desktop.core.llm.wire import ANTHROPIC, CHAT, RESPONSES, Route
+from core.prompt.history import NO_TOOL_IMAGES
+from core.provider.api.anthropic_messages import anthropic_body
+from core.provider.api.bedrock_converse import converse_body
+from core.provider.api.chat_completions import chat_body
+from core.provider.openai.api_route import responses_body
+from core.provider.api.wire import ANTHROPIC, CHAT, RESPONSES, Route
 from tests.tool_image_support import png
 
 

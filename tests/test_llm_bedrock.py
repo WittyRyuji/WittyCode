@@ -17,7 +17,7 @@ import json
 import pytest
 
 from core.provider.openai.errors import ChatGPTError
-from desktop.core.provider.openai.responses import (
+from core.provider.inference import (
     CallBegun,
     CallDone,
     Finished,
@@ -29,10 +29,10 @@ from desktop.core.provider.openai.responses import (
     call_output,
 )
 from core.prompt.items import user_message
-from desktop.core.provider.openai.responses import build_request as _build_request
-from desktop.core.llm import bedrock
-from desktop.core.llm.anthropic import read_anthropic
-from desktop.core.llm.wire import RESPONSES, Route
+from core.provider.openai.responses import build_request as _build_request
+from core.provider.api import bedrock_converse as bedrock
+from core.provider.api.anthropic_messages import read_anthropic
+from core.provider.api.wire import RESPONSES, Route
 from tests.llm_support import collect, event_frame, kinds
 
 

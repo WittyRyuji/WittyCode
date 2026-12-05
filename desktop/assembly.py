@@ -94,7 +94,7 @@ def _make_chatgpt(
     """Build the existing own-harness engine with its plan and API-backed models."""
 
     from desktop.core.provider.openai.engine import ChatGPTEngine
-    from desktop.core.llm.backend import ApiBackend
+    from core.provider.api.backend import ApiBackend
     from core.provider.grok import GrokSubscription
 
     subscription = GrokSubscription(root / "grok-subscription.bin", open_browser=open_url)

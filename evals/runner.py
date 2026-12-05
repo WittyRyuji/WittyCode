@@ -338,7 +338,8 @@ def real_engine(
     or, for an ``api:`` model, the providers of the ``models.json`` given. The conversations are saved in ``sessions``."""
     from desktop.core.provider.openai.engine import ChatGPTEngine
     from desktop.core.harness.store import SessionStore
-    from desktop.core.llm.backend import ApiBackend, is_api_model
+    from core.provider.api.backend import ApiBackend
+    from core.provider.api import is_api_model
     from core.provider.api.store import ProviderStore
 
     # (the providers' names are kept beside the models file, as the application keeps them: never read from the user's folder)
@@ -356,7 +357,7 @@ def real_engine(
 async def preflight(engine: Any, model: str, reasoning: str = "") -> str:
     """Why a run with this model cannot start (``""``: it can), found without asking a model anything."""
     from core.provider.openai.errors import ChatGPTError
-    from desktop.core.llm.backend import is_api_model
+    from core.provider.api import is_api_model
 
     if is_api_model(model):
         if engine.api is None:

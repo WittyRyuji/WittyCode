@@ -65,7 +65,7 @@ def user_parts(item: Mapping[str, Any]) -> tuple[str, list[Any], tuple[int, bool
 
 
 def _assistant_text(item: Mapping[str, Any]) -> str:
-    from core.harness.history import message_text
+    from core.prompt.history import message_text
 
     return message_text(item)
 
