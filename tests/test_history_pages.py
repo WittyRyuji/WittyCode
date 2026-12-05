@@ -9,11 +9,14 @@
 import asyncio
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 from core.session.conversation_history import ConversationHistory
+from core.session.registry import SessionRegistry
+from desktop.ui.expert_history import ExpertHistory
+from desktop.ui.history_panel import HistoryPanel
 from desktop.core.cache import Cache
 from desktop.ui.browse_session import BrowseSession
 from desktop.ui.display_cache import DisplayCache
@@ -87,5 +90,36 @@ def test_explicit_import_publishes_only_after_reader_closes_and_view_is_current(
             assert result is None and cache.load_session(row) is None
         else:
             assert result.page.turns == [{"id": "first"}, {"id": "second"}]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("change", ["same", "reselect", "rebind", "close"])
+def test_expert_index_receipt_only_reopens_the_requesting_reader(change):
+    async def scenario():
+        sessions, inspector = SessionRegistry(), ExpertHistory()
+        source = BrowseSession("project", "devin", "saved", "Record", 1)
+        tab = SimpleNamespace(
+            cid="tab", project=source.project, controller=source, inspector=inspector
+        )
+        sessions.register(tab)
+        inspector.select("agent")
+        bound = SimpleNamespace(session_id="worker")
+        views = SimpleNamespace(roster=lambda _: SimpleNamespace(binding=lambda _: bound))
+
+        async def prepare(native, folder, *, binding):
+            assert (native, folder, binding) == (bound.session_id, tab.project, bound)
+            if change == "close":
+                sessions.release(tab)
+            elif change == "rebind":
+                sessions.bind(tab, source, object())
+            elif change == "reselect":
+                inspector.select("agent")
+            return True
+
+        panel = HistoryPanel(sessions, views, SimpleNamespace(prepare_own=prepare), Mock())
+        panel.watch = AsyncMock()
+        await panel.prepare_expert(tab, "agent")
+        assert panel.watch.await_count == int(change == "same")
 
     asyncio.run(scenario())

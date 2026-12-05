@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from core.session.archive_binding import ArchiveBinding
 from core.provider.openai.errors import ChatGPTError
 from desktop.core.harness.store import FIRST_PROMPT, paired
+from core.session.goal import GoalCheckpoint
 from core.session.record import SavedSession
 from core.session.state import SessionState
 from core.session.archive_binding import ARCHIVE_ORIGIN
@@ -42,6 +43,9 @@ class _Checkpoint:
 
 class SessionCheckpoints:
     """Persist and archive a Session in write order."""
+
+    def goal_checkpoint(self, retained: Callable[[], bool]) -> GoalCheckpoint:
+        return GoalCheckpoint(self.saved, lambda: not retained() or self._save_now())
 
     def _claim_session(self) -> None:
         try:

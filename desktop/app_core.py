@@ -30,15 +30,13 @@ from functools import cached_property, partial
 from pathlib import Path
 from typing import Any
 
-from core.prompt.attachment import (
-    Attachment,
-)
 from desktop.setting.extension_panel import ExtensionPanel
 from desktop.ui.display_cache import DisplayCache
 from desktop.ui.history_pages import HistoryPages
 from desktop.ui.composer import ComposerPanel, ComposerSend
 from core.session.submission import SessionSubmission
-from core.session.delivery import InputRefused, SessionDelivery, speed_choice
+from core.session.outbox import SessionOutbox
+from core.session.delivery import InputRefused, SessionDelivery
 from desktop.setting.preferences import Preferences
 from desktop.setting.model_menu import ModelMenu
 from desktop.setting.binding_models import BindingModels
@@ -78,7 +76,7 @@ from core.session.messages import (
     DeliveryRejected,
     DeliveryUncertain,
 )
-from core.prompt.input import SubmittedInput
+from core.session.goal_execution import GoalExecution
 from core.session.state import SessionState
 from core.harness.backend_change import BackendChange
 from core.harness.switcher import BackendSwitcher
@@ -90,9 +88,7 @@ from desktop.setting.profile import (
 )
 from workspace.project import ProjectError, Workspace, same_folder
 from core.session.turn import TurnStatus
-from desktop.core.viewmodel import (
-    turn_json,
-)
+from desktop.ui.history_panel import HistoryPanel
 from desktop.ui.session_presentation import SessionPresentation
 from desktop.ui.session_tabs import SessionTabs, SessionTab
 from core.session.saved_execution import SavedExecution
@@ -260,6 +256,12 @@ class AppCore:
             title=self._title_of,
             pinned=lambda key: key in settings.pinned_sessions,
         )
+        self.history_panel = HistoryPanel(
+            self.sessions, self.views, pages, lambda name, data: self.emit(name, data)
+        )
+        self.history_panel = HistoryPanel(
+            self.sessions, self.views, pages, lambda name, data: self.emit(name, data)
+        )
         self.delivery = SessionDelivery(
             self.sessions,
             title_sources,
@@ -276,7 +278,21 @@ class AppCore:
             emit=lambda event, payload: self.emit(event, payload),
             flush=self._schedule_flush,
             notice=self.say,
-            expedite=partial(self.delivery.expedite, wake=self._pump),
+            expedite=lambda session, item: self.delivery.expedite(
+                session, item, wake=self.outbox.pump
+            ),
+        )
+        self.outbox = SessionOutbox(
+            self.sessions,
+            self.delivery,
+            timeout=QUEUE_SECONDS,
+            spawn=lambda work: self._spawn(work, quiet=True),
+            returned=self.composer.undelivered,
+            settled=self.composer.returned,
+            recorded=self._start_title,
+            changed=self._changed_tab,
+            follow=lambda session, source: self._follow_queue(session, source),
+            closing=lambda: self._shutting_down,
         )
         self.lifetime = SessionLifetime(
             self.sessions,
@@ -306,15 +322,26 @@ class AppCore:
             activated=self._handle_event,
             flush=self._flush,
         )
+        self.goal_execution = GoalExecution(
+            self.sessions,
+            self.delivery,
+            apply_pending=self.choices.apply_pending,
+            mode=lambda session: self.catalog.binding_settings(session).get("mode"),
+            spawn=lambda work: self._spawn(work, quiet=True),
+            changed=self._changed_tab,
+            unconfirmed=lambda session: session.frame.activity.discard_completion(),
+            titled=self._start_title,
+            released=self.outbox.released,
+        )
         self.composer.commands["session.send"] = ComposerSend(
             self.sessions,
             SessionSubmission(
                 self.sessions,
                 self.delivery,
                 apply_pending=self.choices.apply_pending,
-                settle=self._settle_inflight,
-                dispatched=self._record_dispatch,
-                queued=self._queued,
+                settle=self.outbox.settle,
+                dispatched=self.outbox.record,
+                queued=self.outbox.queued,
             ),
             activate=self.tabs.activate,
             show=self._flush,
@@ -384,6 +411,8 @@ class AppCore:
             panel.commands.get(method)
             if panel is not None
             else self.sidebar.commands.get(method)
+            or self.history_panel.commands.get(method)
+            or self.history_panel.commands.get(method)
             or self.composer.commands.get(method)
             or self.tabs.commands.get(method)
             or self.choices.commands.get(method)
@@ -395,7 +424,6 @@ class AppCore:
             args = dict(params or {})
             if method in {
                 "session.compact",
-                "session.goal",
                 "session.choose",
                 "session.approvePlan",
                 "fusion.transferExpert",
@@ -405,12 +433,6 @@ class AppCore:
                 "fusion.resumeExpert",
             }:
                 conv = self.sessions.get(args.get("id"))
-                if (
-                    conv is not None
-                    and method == "session.goal"
-                    and str(args.get("text", "")).strip().lower() not in goals.STOP_WORDS
-                ):
-                    conv.selection.require_readable()
                 if conv is not None and isinstance(conv.controller, BrowseSession):
                     await self.tabs.activate(conv)
             return await handler(args)
@@ -613,7 +635,7 @@ class AppCore:
             controller.active_at = time.time()
             self.sidebar.schedule(conv.project)
         if kind == "steer":
-            self._return_steers(conv)
+            self.composer.unadopted(conv)
         if controller.state is SessionState.RUNNING:
             conv.queue.ran = True
         elif conv.queue or conv.queue.ran:
@@ -696,33 +718,7 @@ class AppCore:
             self.preferences.audio.notify(sound)
         if capture or self.display.dirty(conv.cid):
             self._mark_cache_dirty(conv)
-        self._flush_agent(conv)
-
-    async def _m_session_olderTurns(self, params: dict[str, Any]) -> dict[str, bool]:
-        conv = self._conversation(params["id"])
-        generation, before = params.get("generation"), params.get("before")
-        if (agent_id := params.get("agentId")) is not None:
-            agent = (getattr(conv.controller, "agents", None) or {}).get(agent_id)
-            payload = await conv.inspector.older(
-                agent_id,
-                generation,
-                before,
-                agent.transcript.turns if agent else None,
-                lambda turn: turn_json(turn, self.views.thumbnail),
-                lambda: self.views.roster(conv).binding(agent_id)
-                if self.sessions.owns(conv)
-                else None,
-            )
-            if payload:
-                self.emit("agentTurns", {"id": conv.cid, "agentId": agent_id, **payload})
-            return {"loaded": payload is not None}
-        payload = await self.views.older(conv, generation, before, lambda: self.sessions.owns(conv))
-        if payload:
-            self.emit("turns", {"id": conv.cid, **payload})
-        return {"loaded": payload is not None}
-
-    def _settle_inflight(self, conv: SessionTab) -> None:
-        self.composer.returned(conv, conv.queue.reconcile(conv.controller))
+        self.history_panel.flush(conv)
 
     # ------------------------------------------------------------------ projects
 
@@ -877,23 +873,13 @@ class AppCore:
             self._spawn(conv.controller.interrupt())
         elif cancel := getattr(conv.controller, "cancel_waiting_fusion", None):
             if cancel() and conv.goals.active is not None:
-                self._stop_goal(conv, "目标已取消，未标记完成。")
+                self.goal_execution.pause(conv, "目标已取消，未标记完成。")
 
     async def _m_session_reconnect(self, params: dict[str, Any]) -> None:
         cid, _, agent_id = params["id"].partition("::")
         conv = self._conversation(cid)
         if agent_id:
-            if conv.inspector.agent == agent_id and (
-                bound := self.views.roster(conv).binding(agent_id)
-            ):
-                if not await self.pages.prepare_own(bound.session_id, conv.project, binding=bound):
-                    raise AppError("无法建立专家记录的本地索引，原记录未改动。")
-                if (
-                    self.sessions.owns(conv)
-                    and conv.inspector.agent == agent_id
-                    and self.views.roster(conv).binding(agent_id) == bound
-                ):
-                    await self._m_agents_watch({"id": cid, "agentId": agent_id})
+            await self.history_panel.prepare_expert(conv, agent_id)
             return
         if isinstance(conv.controller, BrowseSession):
             await self.tabs.prepare(
@@ -934,147 +920,25 @@ class AppCore:
         return {"ok": True, "text": ""}
 
     async def _m_session_goal(self, params: dict[str, Any]) -> dict[str, Any]:
-        """``/goal <text>``: work toward it turn after turn, on any engine (``/goal off`` cancels the one in force)."""
         conv = self._conversation(params["id"])
         text = str(params.get("text", "")).strip()
-        if text.lower() in goals.STOP_WORDS:
-            try:
-                changed = conv.goals.clear(self._goal_store(conv))
-            except goals.GoalRefused as error:
-                return {"ok": False, "text": str(error)}
-            finally:
-                conv.dirty = True
-                self._schedule_flush()
-            return {"ok": True, "text": "目标已取消。" if changed else "现在没有进行中的目标。"}
-        controller = conv.controller
         if not text:
             return {"ok": False, "text": "用法：/goal 目标，例如 /goal 让所有测试通过。"}
-        if controller.state is not SessionState.READY or conv.preparation.task is not None:
-            return {"ok": False, "text": "会话还没就绪，或这一轮还在运行：结束后再设目标。"}
-        if conv.queue:
-            return {"ok": False, "text": "还有排队的消息没有发出：它们发完后再设目标。"}
-        if self.catalog.binding_settings(conv).get("mode") == "spec":
-            return {
-                "ok": False,
-                "text": "Plan 模式只出方案、不动手，做不了目标：先用 /plan 回到 Auto。",
-            }
-        resuming = text.lower() == "resume"
-        accepted = False
+        if text.lower() not in goals.STOP_WORDS:
+            conv.selection.require_readable()
+        await self.tabs.activate(conv)
         try:
-            goal = goals.GoalRun.requested(text, self._goal_store(conv))
-            with conv.preparation.current(), conv.goals.preparing() as current:
-                if conv.selection.target is not None:
-                    await self.choices.apply_pending(conv)
-                controller = conv.controller
-                if not current() or self.catalog.binding_settings(conv).get("mode") == "spec":
-                    return {"ok": False, "text": "会话或模式已改变，目标没有启动。"}
-                permit = await self.delivery.prepare(
-                    conv, controller, SubmittedInput.select(goal.text, (), None), current
-                )
-                prompt = goal.next_message() if resuming else goals.opening(goal.text)
-                accepted = permit.dispatch(
-                    lambda: conv.selection.dispatch(
-                        conv.row if conv.in_history else "",
-                        lambda: conv.goals.dispatch(
-                            goal, self._goal_store(conv), lambda: controller.send_prompt(prompt)
-                        ),
-                    )
-                )
-                if not accepted:
-                    return {"ok": False, "text": "现在不能发送：会话没有就绪。"}
-        except (goals.GoalRefused, DeliveryRejected, AppError) as error:
+            if text.lower() in goals.STOP_WORDS:
+                changed = self.goal_execution.clear(conv)
+                return {"ok": True, "text": "目标已取消。" if changed else "现在没有进行中的目标。"}
+            await self.goal_execution.start(conv, text)
+        except (DeliveryRejected, AppError) as error:
             return {"ok": False, "text": str(error)}
         except asyncio.CancelledError:
             if self._shutting_down:
                 raise
             return {"ok": False, "text": "准备已停止，目标没有启动。"}
-        finally:
-            if not accepted:
-                self.delivery.discard_title(conv)
-            conv.dirty = True
-            self._schedule_flush()
-        if not resuming or getattr(controller, "_fusion", None) is None:
-            self._start_title(conv, goal.text)
-        controller.transcript.add_notice(
-            f"目标已{'恢复' if resuming else '设定'}：{goal.text}\n模型会一轮轮做下去，每轮都把目标交给它对照结果判断，最多 {goals.ROUNDS} 轮；完成或需要你时会停下，点「停止」随时结束。"
-        )
-        conv.dirty = True
-        self._schedule_flush()
         return {"ok": True, "text": ""}
-
-    @staticmethod
-    def _goal_store(conv: SessionTab) -> goals.GoalCheckpoint:
-        controller = conv.controller
-        record = getattr(controller, "saved", None) if conv.engine == OWN_ENGINE else None
-        return goals.GoalCheckpoint(record, lambda: not conv.in_history or controller._save_now())
-
-    def _stop_goal(self, conv: SessionTab, notice: str, *, finished: bool = False) -> None:
-        try:
-            conv.goals.pause(self._goal_store(conv), finished=finished)
-        except goals.GoalRefused as error:
-            conv.frame.activity.discard_completion()
-            notice = f"目标已暂停，未确认完成：{error}"
-        conv.controller.transcript.add_notice(notice)
-        conv.dirty = True
-        self._schedule_flush()
-
-    def _advance_goal(self, conv: SessionTab) -> None:
-        """A turn has just ended and no message of the user waits: look at how it went. The goal is met, blocked or given up
-        (a notice says which), or the next turn starts with the goal put to the model again."""
-        goal = conv.goals.active
-        if goal is None:
-            return
-        controller = conv.controller
-        outcome = conv.goals.after_turn(controller, require_receipt=conv.engine == OWN_ENGINE)
-        if outcome.notice:
-            self._stop_goal(conv, outcome.notice, finished=outcome.finished)
-        elif outcome.prompt:
-
-            def current() -> bool:
-                return conv.goals.active is goal and self.sessions.for_handle(controller) is conv
-
-            def send() -> None:
-                if not current():
-                    return
-                try:
-                    accepted = conv.goals.dispatch(
-                        goal, self._goal_store(conv), lambda: controller.send_prompt(outcome.prompt)
-                    )
-                except DeliveryUncertain as error:
-                    controller.transcript.add_notice(str(error))
-                except DeliveryRejected as error:
-                    self._stop_goal(conv, f"目标先停下了：{error}")
-                    return
-                else:
-                    if not accepted:
-                        self._stop_goal(conv, "目标先停下了：下一轮没能发出（会话不能接收消息）。")
-                        return
-                conv.dirty = True
-                self._schedule_flush()
-
-            fusion = getattr(controller, "_fusion", None)
-            if isinstance(speed_choice(conv.controller), str) or (
-                fusion is not None and fusion.pending_settings() is not None
-            ):
-
-                async def refresh_then_send() -> None:
-                    try:
-                        permit = await self.delivery.prepare(
-                            conv, controller, SubmittedInput.select(goal.text, (), None), current
-                        )
-                        permit.dispatch(send)
-                    except (asyncio.CancelledError, Exception) as error:
-                        if not current():
-                            return
-                        self._stop_goal(
-                            conv,
-                            f"目标先停下了：下一轮没有发出；检查设置后可恢复目标。{error_text(error)}",
-                        )
-                        return
-
-                conv.preparation.start(lambda: self._spawn(refresh_then_send(), quiet=True))
-            else:
-                send()
 
     async def _m_skills_list(self, params: dict[str, Any]) -> dict[str, Any]:
         """The skills and custom commands the message box offers after a slash, for the project of a conversation (``id``) or a
@@ -1121,27 +985,9 @@ class AppCore:
             self._schedule_flush()
         self.sidebar.schedule(conv.project, reload=True)
 
-    def _queued(self, conv, controller):
-        if controller.state is SessionState.OPENING:
-            conv.queue.wait_once(
-                lambda: self._spawn(self._send_when_ready(conv, controller), quiet=True)
-            )
-        elif controller.state is SessionState.READY:
-            self._pump(conv)
-
     def _preview_title(self, conv: SessionTab) -> None:
         self._flush(conv)
         self.sidebar.publish()
-
-    def _record_dispatch(
-        self, conv: SessionTab, text: str, attachments: Sequence[Attachment]
-    ) -> None:
-        self._start_title(conv, text)
-        controller = conv.controller
-        turn = controller.transcript.turns[-1]
-        conv.queue.track(controller, turn, text, attachments)
-        if not turn.running:
-            asyncio.get_running_loop().call_soon(self._follow_queue, conv, controller)
 
     async def _m_session_approvePlan(self, params: dict[str, Any]) -> dict[str, Any]:
         conv = self._conversation(params["id"])
@@ -1157,117 +1003,6 @@ class AppCore:
             return {"ok": False}
         return {"ok": bool(approve(plan_id))}
 
-    def _flush_agent(self, conv: SessionTab) -> None:
-        """The run of the sub-agent on show in the side panel, like ``_flush`` does for the conversation."""
-        inspector = conv.inspector
-        agent_id = inspector.agent
-        if not agent_id:
-            return
-        agent = (getattr(conv.controller, "agents", None) or {}).get(agent_id)
-        payload = inspector.sync(
-            self.views.roster(conv).binding(agent_id),
-            agent.transcript.turns if agent else None,
-            lambda turn: turn_json(turn, self.views.thumbnail),
-        )
-        if payload:
-            self.emit("agentTurns", {"id": conv.cid, "agentId": agent_id, **payload})
-
-    async def _m_agents_watch(self, params: dict[str, Any]) -> dict[str, Any]:
-        conv = self._conversation(params["id"])
-        agent_id = str(params.get("agentId") or "")
-        inspector = conv.inspector
-        inspector.select(agent_id)
-        if bound := self.views.roster(conv).binding(agent_id):
-            result = await inspector.read(
-                bound,
-                self.pages.reader(conv.project, binding=bound),
-                lambda: self.sessions.owns(conv)
-                and self.views.roster(conv).binding(agent_id) == bound,
-            )
-            if not result["ok"]:
-                return result
-        elif not self.views.roster(conv).contains(agent_id):
-            inspector.select(None)
-            raise AppError("这个子任务已经不在了。")
-        self._flush_agent(conv)
-        return {"ok": True}
-
-    async def _m_agents_unwatch(self, params: dict[str, Any]) -> dict[str, Any]:
-        self._conversation(params["id"]).inspector.select(None)
-        return {"ok": True}
-
-    def _return_steers(self, conv: SessionTab) -> None:
-        """What the user said to a running turn that the engine did not take in (the turn was stopped, or ended first)."""
-        take = getattr(conv.controller, "take_unadopted", None)
-        items = take() if take is not None else []
-        if items:
-            self.composer.restore(
-                conv, items, "引导没有来得及生效（本轮已经结束或被停止），内容已放回输入框。"
-            )
-
-    def _pump(self, conv: SessionTab) -> None:
-        """Send the next queued message, if the session can take one now."""
-        controller = conv.controller
-        if (
-            conv.preparation.task is not None
-            or conv.switching
-            or not conv.queue
-            or conv.queue.claiming
-            or controller.state is not SessionState.READY
-            or not self.sessions.owns(conv)
-        ):
-            return
-        if conv.queue.failed_tail(controller.state, controller.transcript.turns):
-            self._settle_inflight(conv)
-            return
-        if getattr(controller, "fusion_resume_waiting", False):
-            return
-
-        if self.delivery.awaiting_plan(controller):
-            self.composer.withdraw_all(
-                conv, "计划等待确认：排队的消息没有发出，已放回输入框；请明确执行或修改计划。"
-            )
-            return
-        head = conv.queue[0]
-
-        def bound():
-            return self.sessions.for_handle(controller) is conv
-
-        async def dispatch():
-            try:
-                accepted = await self.delivery.send_queued(
-                    conv, controller, head, settle=self._settle_inflight
-                )
-            except DeliveryUncertain as error:
-                if self.sessions.owns(conv):
-                    following = conv.queue.drain() if bound() else []
-                    self.composer.restore(
-                        conv, [(head.text, head.attachments), *following], str(error)
-                    )
-                return
-            except Exception as error:
-                if bound() and conv.queue and conv.queue[0] is head:
-                    self.delivery.discard_title(conv)
-                    self.composer.withdraw_all(
-                        conv, f"消息没有发出，已放回输入框：{error_text(error)}"
-                    )
-                return
-            if accepted:
-                self._record_dispatch(conv, head.text, head.attachments)
-
-        def finished(task):
-            # A stop can cancel the task before its coroutine enters a try/finally.
-            if not bound():
-                return
-            if task.cancelled():
-                self.composer.withdraw_all(conv, "发送准备已停止，排队消息已放回输入框。")
-            conv.dirty = True
-            self._schedule_flush()
-            if not self._shutting_down and (conv.queue or conv.queue.ran):
-                self._follow_queue(conv, controller)
-
-        conv.preparation.start(lambda: self._spawn(dispatch(), quiet=True), finished)
-
     def _follow_queue(self, conv: SessionTab, controller) -> None:
         """The state of the conversation changed with messages waiting (or a turn that has just ended)."""
         settled = self.delivery.follow(conv, controller)
@@ -1280,24 +1015,14 @@ class AppCore:
         if settled.ended:
             self._curate(conv)
         if conv.queue:
-            self._pump(conv)
+            self.outbox.pump(conv)
         elif settled.ended:
-            self._advance_goal(conv)
+            self.goal_execution.advance(conv)
         if not self._shutting_down and conv.frame.activity.settled(
             conv, had_goal=previous_goal is not None
         ):
             conv.dirty = True
             self._schedule_flush()
-
-    async def _send_when_ready(self, conv: SessionTab, controller) -> None:
-        """Release the queue only for the binding on which the user was waiting."""
-        ready = await self.sessions.wait_connected(conv, controller, QUEUE_SECONDS)
-        if not conv.queue or self.sessions.for_handle(controller) is not conv:
-            return
-        if ready:
-            self._pump(conv)
-            return
-        self.composer.withdraw_all(conv, "没有连上：消息已放回输入框，可以重试。")
 
     async def _m_session_answerPermission(self, params: dict[str, Any]) -> dict[str, Any]:
         conv = self._conversation(params["id"])
@@ -1337,8 +1062,12 @@ class AppCore:
 
     def _binding_changed(self, conv: SessionTab) -> None:
         conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
-        conv.dirty = True
-        self._schedule_flush()
+        self._changed_tab(conv)
+
+    def _changed_tab(self, conv):
+        if self.sessions.owns(conv):
+            conv.dirty = True
+            self._schedule_flush()
 
     # ------------------------------------------------------------------ model profiles (public leaderboard)
 

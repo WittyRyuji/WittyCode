@@ -15,6 +15,8 @@ import pytest
 from core.prompt.input import SubmittedInput
 from core.session.delivery import SessionDelivery
 from core.session.messages import DeliveryRejected, DeliveryUncertain, MessageQueue
+from core.session.outbox import SessionOutbox
+from core.session.preparation import Preparation
 from core.session.registry import SessionRegistry
 from core.session.state import SessionState
 from core.session.switch_intent import SwitchIntent
@@ -186,5 +188,57 @@ def test_unknown_prompt_receipt_cannot_reuse_even_a_current_permit():
         with pytest.raises(DeliveryRejected):
             permit.dispatch(send)
         send.assert_called_once()
+
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("outcome", ["plan", "stopped", "refused", "lost"])
+def test_failed_or_unacknowledged_outbox_item_returns_the_queue_once_in_order(outcome):
+    async def go():
+        sessions, session, delivery, _ = setup()
+        source = session.controller
+        source.transcript = SimpleNamespace(turns=[])
+        session.switching, session.preparation = False, Preparation()
+        session.queue = MessageQueue(session.cid)
+        session.queue.enqueue("first", (), raw_text="first")
+        session.queue.enqueue("second", (), raw_text="second")
+        if outcome == "plan":
+            source.saved = SimpleNamespace(plan={"status": "pending"})
+        elif outcome == "lost":
+            source.send_prompt.side_effect = OSError("no receipt")
+        else:
+            source.send_prompt.return_value = False
+        returned, recorded, follow = Mock(), Mock(), Mock()
+        outbox = SessionOutbox(
+            sessions,
+            delivery,
+            timeout=1,
+            spawn=asyncio.create_task,
+            returned=returned,
+            settled=Mock(),
+            recorded=recorded,
+            changed=Mock(),
+            follow=follow,
+            closing=lambda: False,
+        )
+        outbox.queued(session, source)
+        if task := session.preparation.task:
+            if outcome == "stopped":
+                assert session.preparation.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        outbox.pump(session)
+        returned.assert_called_once()
+        owner, receipt = returned.call_args.args
+        assert (
+            owner is session
+            and receipt.reason
+            == {"plan": "plan", "stopped": "cancelled", "refused": "rejected", "lost": "unknown"}[
+                outcome
+            ]
+        )
+        assert receipt.items == (("first", ()), ("second", ())) and not session.queue
+        assert source.send_prompt.call_count == int(outcome in ("refused", "lost"))
+        follow.assert_not_called()
+        recorded.assert_not_called()
 
     asyncio.run(go())

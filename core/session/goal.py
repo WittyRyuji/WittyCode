@@ -170,6 +170,11 @@ class GoalRun:
             store.write({})
         return had_goal
 
+    def detach(self, goal: Goal) -> None:
+        """A lost binding cannot continue its goal or update another binding's saved checkpoint."""
+        if self.active is goal:
+            self.active = self._counted = None
+
     def pause(self, store: GoalCheckpoint, *, finished: bool = False) -> None:
         goal, self.active = self.active, None
         self._counted = None
@@ -235,10 +240,8 @@ class GoalRun:
         if self._counted and self._counted[0] is goal and self._counted[1] is turn:
             return Step()
         self._counted = goal, turn
-        end = getattr(controller, "last_turn_end", None)
-        if require_receipt and (
-            end is None or end.reason != "done" or getattr(controller, "_save_failed", False)
-        ):
+        committed = getattr(controller, "reply_committed", None)
+        if require_receipt and (committed is None or not committed(turn)):
             goal.rounds += 1
             return Step(
                 notice="目标先停下了：这一轮未正常完成或未成功保存，未接受完成标记，也不会自动续跑。检查结果后可用 /goal resume 继续。"

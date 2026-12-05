@@ -47,6 +47,7 @@ HOST_PYTHON = frozenset(
         "file_panel.py",
         "files.py",
         "history_pages.py",
+        "history_panel.py",
         "pictures.py",
         "platform.py",
         "service.py",

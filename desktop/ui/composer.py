@@ -27,6 +27,7 @@ from core.prompt.handoff import carried_attachments
 from core.prompt.input import InvalidInput, SubmittedInput
 from core.session.delivery import InputRefused
 from core.session.messages import EmptyMessage, restored_draft
+from desktop.errors import error_text
 from desktop.setting.profile import FOLLOW_UPS
 from desktop.ui.browse_session import BrowseSession, history_page
 from desktop.ui.platform import AppError
@@ -303,6 +304,26 @@ class ComposerPanel:
         else:
             self._notice(f"没能引导本轮：{receipt.reason}。这条还在排队，本轮结束后发出。")
         return {"ok": False}
+
+    def undelivered(self, session, result):
+        if result.reason == "rejected":
+            notice = f"消息没有发出，已放回输入框：{error_text(result.error)}"
+        elif result.reason == "unknown":
+            notice = str(result.error)
+        else:
+            notice = {
+                "offline": "没有连上：消息已放回输入框，可以重试。",
+                "cancelled": "发送准备已停止，排队消息已放回输入框。",
+                "plan": "计划等待确认：排队的消息没有发出，已放回输入框；请明确执行或修改计划。",
+            }[result.reason]
+        self.restore(session, result.items, notice)
+
+    def unadopted(self, session):
+        take = getattr(session.controller, "take_unadopted", None)
+        if take and (items := take()):
+            self.restore(
+                session, items, "引导没有来得及生效（本轮已经结束或被停止），内容已放回输入框。"
+            )
 
     def returned(self, session, settlement):
         items = settlement.items
