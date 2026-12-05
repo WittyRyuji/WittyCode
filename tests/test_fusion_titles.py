@@ -53,7 +53,9 @@ def test_main_title_precedes_main_and_uses_the_fusion_budget(tmp_path):
             cid = await new_session(core, events, project, fusion=True)
             ctl = core.sessions[cid].controller
             row = core._row_of(core.sessions[cid])
-            ctl._fusion.update_budget(1, 200_000, accept_unknown=False)
+            assert await core.call(
+                "fusion.updateBudget", {"id": cid, "maxCalls": 1, "maxTokens": 200_000}
+            ) == {"ok": True}
             plan.script(
                 [("hold", "main"), *say("主营结果", used=usage(400, 30))],
                 say("后续结果", used=usage(600, 20)),
@@ -122,7 +124,9 @@ def test_optional_title_respects_names_and_budget_without_failing_the_main_turn(
             plan.script(say("Already discussed.", used=usage(0, 0)))
             assert ctl.send_prompt("Previous question without a title.")  # Legacy archive.
             await idle(core, cid)
-            ctl._fusion.update_budget(1, 200_000, accept_unknown=False)
+            assert await core.call(
+                "fusion.updateBudget", {"id": cid, "maxCalls": 1, "maxTokens": 200_000}
+            ) == {"ok": True}
             main = say(
                 "Main task completed", used=usage(199_000 if outcome == "insufficient" else 400, 30)
             )
@@ -436,7 +440,9 @@ def test_api_title_failure_only_locks_a_finite_budget_if_it_could_have_spent_tok
                 assert ctl.send_prompt("Previous question without a title.")  # Legacy archive.
                 await idle(core, cid)
                 api.posts.clear()
-                ctl._fusion.update_budget(1, 200_000, accept_unknown=False)
+                assert await core.call(
+                    "fusion.updateBudget", {"id": cid, "maxCalls": 1, "maxTokens": 200_000}
+                ) == {"ok": True}
                 api.script(says("First main answer."), says("Second main answer."))
                 api.title_turn = []  # Records the POST but reports no usage or start event.
                 key = store.api_key

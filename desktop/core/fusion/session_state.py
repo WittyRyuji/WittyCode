@@ -19,6 +19,7 @@ from typing import Any
 from core.provider.openai.errors import ChatGPTError
 from desktop.core.fusion import recovery as fusion_recovery
 from core.fusion.backends import GUARDED
+from core.fusion.continuity import RetainedTeam, snapshot as team_snapshot
 from core.harness.command_call import Outcome
 from core.session.record import SavedTurn
 from core.session.state import SessionState
@@ -52,7 +53,7 @@ class FusionSessionState:
             raise FusionError("Decide or revise the pending plan before switching Fusion mode.")
 
     def enable_fusion(
-        self, policy: Any, *, reasoning: str | None = None, retained: Any = None
+        self, policy: Any, *, reasoning: str | None = None, retained: RetainedTeam | None = None
     ) -> None:
         from core.fusion.policy import FusionError, Policy
         from core.fusion.registry import FusionRegistry
@@ -70,30 +71,25 @@ class FusionSessionState:
         if runtime is None:
             if retained is not None:
                 if (
-                    not isinstance(retained, dict)
-                    or not isinstance(retained.get("owner"), str)
-                    or type(retained.get("mainTokens", 0)) is not int
+                    not isinstance(retained, RetainedTeam)
+                    or retained.registry.project != self.project
                 ):
-                    raise FusionError("The retained Fusion owner is invalid.")
-                registry = FusionRegistry.from_json(self.project, retained.get("registry"))
+                    raise FusionError("The retained Fusion state does not belong to this project.")
                 runtime = FusionRuntime(
-                    self,
-                    registry,
-                    owner=retained["owner"],
-                    main_tokens=retained.get("mainTokens", 0),
+                    self, retained.registry, owner=retained.owner, main_tokens=retained.main_tokens
                 )
             else:
                 runtime = FusionRuntime(self, FusionRegistry(self.project, policy))
         if runtime.registry.policy != policy:
             raise FusionError("The retained Fusion configuration does not match this conversation.")
         configured = runtime.reasoning_for(policy.main)
-        baseline = (
-            retained.get("settings", runtime.settings_snapshot(policy))
-            if retained is not None
-            else None
-        )
-        if baseline is not None and not isinstance(baseline, dict):
-            raise FusionError("The retained Fusion settings snapshot is invalid.")
+        baseline = None
+        if retained is not None:
+            baseline = (
+                retained.settings
+                if retained.settings is not None
+                else runtime.settings_snapshot(policy)
+            )
         self._set_fusion_mode(
             runtime,
             None,
@@ -222,6 +218,25 @@ class FusionSessionState:
         self.refresh_context()
         self._notify("settings")
         self._changed()
+
+    def retained_team(self, ledger) -> dict | None:
+        runtime = self._fusion or self._paused_fusion
+        if runtime is None:
+            return None
+        return team_snapshot(
+            runtime.registry,
+            owner=runtime.owner,
+            main_tokens=runtime.main_tokens + (self.usage.total if self.usage is not None else 0),
+            settings=self.saved.origin.get(
+                "fusionSettings", runtime.settings_snapshot(runtime.registry.policy)
+            ),
+            ledger=ledger,
+        )
+
+    @property
+    def active_team(self):
+        """Only the active team may accept edits; a paused team is displayable but not editable."""
+        return self._fusion
 
     @property
     def agents(self) -> dict[str, Any]:

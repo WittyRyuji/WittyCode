@@ -33,6 +33,30 @@ EMBED_URL = (
 EMBED_MD5 = "6d9aa08531d48fcc261ba667e2df17c4"
 """From https://www.python.org/downloads/release/python-3119/ (the embeddable package, 64-bit)."""
 RUNTIME_ROOTS = ("Pillow", "pypdf", "pypdfium2")
+HOST_PYTHON = frozenset(
+    {
+        "__init__.py",
+        "audio.py",
+        "browse_session.py",
+        "display_cache.py",
+        "documents.py",
+        "electron_platform.py",
+        "expert_history.py",
+        "expert_roster.py",
+        "file_panel.py",
+        "files.py",
+        "history_pages.py",
+        "pictures.py",
+        "platform.py",
+        "service.py",
+        "service_entry.py",
+        "session_presentation.py",
+        "sidebar_listings.py",
+        "sounds.py",
+        "turn_projection.py",
+        "video_files.py",
+    }
+)
 
 
 def normalized(name: str) -> str:
@@ -114,25 +138,7 @@ def copy_app(target: Path) -> None:
 
     def exclude(folder: str, names: list[str]) -> set[str]:
         if Path(folder) == ROOT / "desktop" / "ui":
-            return set(names) - {
-                "__init__.py",
-                "audio.py",
-                "browse_session.py",
-                "display_cache.py",
-                "documents.py",
-                "electron_platform.py",
-                "expert_history.py",
-                "expert_roster.py",
-                "file_panel.py",
-                "files.py",
-                "pictures.py",
-                "platform.py",
-                "sounds.py",
-                "service.py",
-                "service_entry.py",
-                "turn_projection.py",
-                "video_files.py",
-            }
+            return set(names) - HOST_PYTHON
         if Path(folder) == ROOT / "desktop":
             return set(ignore(folder, names)) | {"__main__.py", "frontend"}
         return set(ignore(folder, names))

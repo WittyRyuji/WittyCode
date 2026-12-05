@@ -16,7 +16,7 @@ import json
 import os
 import re
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from functools import cached_property
 from pathlib import Path
@@ -31,6 +31,7 @@ from core.fusion import model_selection, verification_case
 from desktop.core.fusion import task_assemble
 from core.fusion import identity, metrics
 from core.fusion import recovery_ledger as recovery
+from core.fusion.team_edits import TeamEdits
 from core.fusion.turn_metrics import TurnMetrics
 from core.fusion.expert_catalog import ExpertCatalog, ExpertCatalogError
 from core.fusion.drive.fingerprint import (
@@ -597,30 +598,26 @@ class FusionRuntime:
             )
         return saved
 
-    async def transfer(self, agent_id: str, model: str, role: str) -> str:
-        if self.parent.manager.model_info(native_model(model)) is None:
-            raise FusionError(
-                "The requested expert model is unavailable; no fallback was selected."
-            )
-        old = self.registry.agents.get(agent_id)
-        if old is None:
-            raise FusionError("The original expert is unavailable.")
-        await self._archive(
-            agent_id
-        )  # A transfer must not silently discard an unavailable context.
-        if self.parent.state is not SessionState.READY:
-            raise FusionError("The main conversation is no longer idle.")
-        before = old.status
-        replacement = self.registry.transfer(agent_id, model, role)
-        try:
-            self._checkpoint()
-        except BaseException:
-            old.status = before
-            del self.registry.agents[replacement.id]
-            raise
-        self.agents[replacement.id] = ExpertView(replacement)
-        self.parent._changed()
-        return replacement.id
+    def team_edits(self, current: Callable[[], bool]) -> TeamEdits:
+        registry = self.registry
+
+        def added(expert: Expert) -> None:
+            self.agents[expert.id] = ExpertView(expert)
+
+        return TeamEdits(
+            registry,
+            current=lambda: current()
+            and self.registry is registry
+            and not self._closing
+            and self.parent.state is SessionState.READY
+            and self.parent._fusion is self,
+            available=lambda model: self.parent.manager.model_info(native_model(model)) is not None,
+            load_archive=self._archive,
+            known_tokens=self.known_tokens,
+            checkpoint=self._checkpoint,
+            changed=self.parent._changed,
+            added=added,
+        )
 
     def reasoning_for(self, model: str, role: str = "main") -> str | None:
         info = self.parent.manager.model_info(native_model(model))
@@ -769,69 +766,6 @@ class FusionRuntime:
         self.apply_settings(prepared, reasoning)
         return True
 
-    def authorize_worker(self, model: str) -> bool:
-        policy = self.registry.policy
-        if (
-            not isinstance(model, str)
-            or self.parent.manager.model_info(native_model(model)) is None
-            or not model.startswith(PREFIXES)
-            or len(policy.workers) >= 32
-        ):
-            raise FusionError("The model is unavailable or the worker pool is full.")
-        if model in policy.workers:
-            return False
-        self.registry.policy = replace(policy, workers=(*policy.workers, model))
-        try:
-            self._checkpoint()
-        except BaseException:
-            self.registry.policy = policy
-            raise
-        self.parent._changed()
-        return True
-
-    def update_budget(self, calls: int, tokens: int, *, accept_unknown: bool) -> None:
-        policy = self.registry.policy
-        if (
-            isinstance(calls, bool)
-            or not isinstance(calls, int)
-            or not policy.max_calls <= calls <= 1000
-            or isinstance(tokens, bool)
-            or not isinstance(tokens, int)
-            or not max(1, policy.max_tokens, self.known_tokens()) <= tokens <= 2**53 - 1
-            or (self.registry.unmetered and not accept_unknown)
-        ):
-            raise FusionError(
-                "Budget changes must cover known usage and acknowledge unknown usage."
-            )
-        previous, unknown = policy, self.registry.unmetered
-        self.registry.policy = replace(policy, max_calls=calls, max_tokens=tokens)
-        if accept_unknown:
-            self.registry.unmetered = False
-        try:
-            self._checkpoint()
-        except BaseException:
-            self.registry.policy, self.registry.unmetered = previous, unknown
-            raise
-        self.parent._changed()
-
-    def acknowledge(self, agent_id: str) -> bool:
-        expert = self.registry.agents.get(agent_id)
-        if (
-            expert is None
-            or expert.status not in ("interrupted", "failed")
-            or any(item.status == "running" for item in self.registry.agents.values())
-        ):
-            return False
-        before = expert.status
-        expert.status = "idle"
-        try:
-            self._checkpoint()
-        except BaseException:
-            expert.status = before
-            raise
-        self.parent._changed()
-        return True
-
     def _expert_effort(self, expert: Expert, profile: identity.Identity | None) -> str | None:
         if getattr(expert, "plan", ""):
             return self.registry.binding(expert.plan, expert.workstream, expert.stage)["effort"]
@@ -848,15 +782,6 @@ class FusionRuntime:
                 )
             return profile.reasoning
         return self.reasoning_for(expert.model, expert.role)
-
-    def archive_source(self, agent_id: str) -> str:
-        """An unstarted replacement has no archive yet; its evidence still belongs to its predecessor."""
-        expert = self.registry.agents.get(agent_id)
-        if expert is None:
-            raise FusionError("The expert is not part of this conversation.")
-        while not expert.started_at and expert.transferred_from:
-            expert = self.registry.agents[expert.transferred_from]
-        return expert.id
 
     @staticmethod
     def _final_text(child: HarnessSession) -> str:

@@ -49,6 +49,7 @@ from desktop.ui.history_pages import HistoryPages
 from desktop.setting.preferences import Preferences
 from desktop.setting.model_menu import ModelMenu
 from desktop.setting.fusion_preferences import session_policy
+from desktop.setting.fusion_panel import FusionPanel
 from core.session.conversation_history import (
     ConversationHistory,
     HistoryUnavailable,
@@ -113,7 +114,7 @@ from workspace.project import ProjectError, Workspace, normalize_folder, same_fo
 from core.session.transcript import Transcript
 from core.session.turn import Turn, TurnStatus
 from core.session.usage import UsageLedger
-from core.session.tokens import Tokens
+from core.fusion.continuity import RetainedTeam
 from desktop.core.viewmodel import (
     carry_choices,
     turn_json,
@@ -262,6 +263,13 @@ class AppCore:
         self.title_sources = title_sources
         self.order: list[Conversation] = []
         self.sessions = SessionRegistry[Conversation]()
+        self.fusion_panel = FusionPanel(
+            self.sessions,
+            menu,
+            check_switch=self._check_fusion_switch,
+            compact=self._compact_model_switch,
+            changed=self._binding_changed,
+        )
         self.switcher = BackendSwitcher(
             lambda handle: self._spawn(handle.close(), quiet=True),
             bound=lambda handle: not self.sessions.available(handle),
@@ -368,6 +376,7 @@ class AppCore:
             "devin": self.devin_panel,
             "grok": self.grok_panel,
             "experts": self.expert_panel,
+            "fusion": self.fusion_panel,
             **dict.fromkeys(
                 ("connections", "connectors", "marketplace", "customization"), self.extensions
             ),
@@ -1726,141 +1735,6 @@ class AppCore:
             return {"ok": False}
         return {"ok": bool(approve(plan_id))}
 
-    async def _m_fusion_transferExpert(self, params: dict[str, Any]) -> dict[str, Any]:
-        from core.fusion.policy import FusionError
-
-        conv = self._conversation(params["id"])
-        fusion = getattr(conv.controller, "_fusion", None)
-        agent_id, model, role = params.get("agentId"), params.get("model"), params.get("role")
-        if (
-            fusion is None
-            or conv.switching
-            or conv.queue
-            or conv.controller.state is not SessionState.READY
-            or not all(isinstance(item, str) for item in (agent_id, model, role))
-        ):
-            raise AppError("会话未就绪，暂时不能转交专家。")
-        await self.menu.check_saved_speed(model)
-        try:
-            replacement = await fusion.transfer(agent_id, model, role)
-        except FusionError as error:
-            raise AppError(
-                "无法转交：请确认原专家存档完整、新模型可用且已在本会话的授权池中。"
-            ) from error
-        return {"ok": True, "agentId": replacement}
-
-    async def _m_fusion_changeMain(self, params: dict[str, Any]) -> dict[str, Any]:
-        from core.fusion.policy import FusionError
-
-        conv = self._conversation(params["id"])
-        fusion, model = getattr(conv.controller, "_fusion", None), params.get("model")
-        if (
-            fusion is None
-            or conv.switching
-            or conv.preparation.task is not None
-            or conv.queue
-            or conv.controller.state is not SessionState.READY
-            or not isinstance(model, str)
-        ):
-            raise AppError("会话未就绪，暂时不能更换 Fusion 主模型。")
-        if split_speed_model(model):
-            await self.menu.verified_target(model)
-        chosen = self.catalog.find(model)
-        target = self.catalog.target(model)
-        if (
-            not chosen
-            or chosen.get("disabled")
-            or model.startswith(SPEED_PREFIX)
-            or target.engine not in ("chatgpt", "devin")
-        ):
-            raise AppError("主模型当前不可用；未自动更换其他模型。")
-        settings, changed = settings_for_model(
-            self.catalog, self.catalog.binding_settings(conv), model
-        )
-        reasoning = settings.get("reasoning", "") if "reasoning" in changed else None
-        self._check_fusion_switch(conv)
-        conv.switching = True
-        try:
-            from core.fusion.backends import native_model
-
-            if conv.controller.model != native_model(model):
-                await self._compact_model_switch(conv, model)
-            changed_main = fusion.change_main(model, reasoning)
-            if changed_main:
-                await conv.controller.release_inactive_acp()
-            return {"ok": changed_main}
-        except FusionError as error:
-            raise AppError("无法更换主模型：请先处理待审批计划，并确认所选模型可用。") from error
-        finally:
-            conv.switching = False
-            conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
-            conv.dirty = True
-            self._schedule_flush()
-
-    async def _m_fusion_authorizeModel(self, params: dict[str, Any]) -> dict[str, Any]:
-        from core.fusion.policy import FusionError
-
-        conv = self._conversation(params["id"])
-        fusion, model = getattr(conv.controller, "_fusion", None), params.get("model")
-        if (
-            fusion is None
-            or conv.switching
-            or conv.queue
-            or conv.controller.state is not SessionState.READY
-            or not isinstance(model, str)
-        ):
-            raise AppError("会话未就绪，暂时不能授权模型。")
-        await self.menu.check_saved_speed(model)
-        try:
-            return {"ok": fusion.authorize_worker(model)}
-        except FusionError as error:
-            raise AppError("模型当前不可用，或本会话的工作模型池已满。") from error
-
-    async def _m_fusion_updateBudget(self, params: dict[str, Any]) -> dict[str, Any]:
-        from core.fusion.policy import FusionError
-
-        conv = self._conversation(params["id"])
-        fusion = getattr(conv.controller, "_fusion", None)
-        unknown = params.get("acceptUnknown", False)
-        if (
-            fusion is None
-            or conv.switching
-            or conv.queue
-            or conv.controller.state is not SessionState.READY
-            or not isinstance(unknown, bool)
-        ):
-            raise AppError("会话未就绪，暂时不能调整 Fusion 预算。")
-        if conv.first_title.running or conv.controller.fusion_title_running:
-            raise AppError("正在记录会话标题的用量，请稍后再调整预算。")
-        try:
-            fusion.update_budget(
-                params.get("maxCalls"), params.get("maxTokens"), accept_unknown=unknown
-            )
-        except FusionError as error:
-            raise AppError("预算不能低于原上限或已知用量；存在未知用量时须明确确认。") from error
-        return {"ok": True}
-
-    async def _m_fusion_resumeExpert(self, params: dict[str, Any]) -> dict[str, Any]:
-        from core.fusion.policy import FusionError
-
-        conv = self._conversation(params["id"])
-        fusion, agent_id = getattr(conv.controller, "_fusion", None), params.get("agentId")
-        if (
-            fusion is None
-            or conv.switching
-            or conv.queue
-            or conv.controller.state is not SessionState.READY
-            or not isinstance(agent_id, str)
-        ):
-            return {"ok": False}
-        try:
-            await fusion._archive(fusion.archive_source(agent_id))
-        except FusionError as error:
-            raise AppError("专家存档无法读取，未自动创建新专家。") from error
-        if conv.controller.state is not SessionState.READY or conv.switching or conv.queue:
-            return {"ok": False}
-        return {"ok": fusion.acknowledge(agent_id)}
-
     def _flush_agent(self, conv: Conversation) -> None:
         """The run of the sub-agent on show in the side panel, like ``_flush`` does for the conversation."""
         inspector = conv.inspector
@@ -2390,7 +2264,7 @@ class AppCore:
             return {"ok": True}
         policy = None
         if page_model == "fusion":
-            policy, _, _ = self._fusion_selection(conv)
+            policy, _ = self.fusion_panel.selection(conv)
             destination = policy.main
         else:
             destination = page_model
@@ -2579,6 +2453,11 @@ class AppCore:
                 )
         return {"ok": ok}
 
+    def _binding_changed(self, conv: Conversation) -> None:
+        conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
+        conv.dirty = True
+        self._schedule_flush()
+
     def _check_fusion_switch(self, conv: Conversation) -> None:
         controller = conv.controller
         plan = getattr(getattr(controller, "saved", None), "plan", {})
@@ -2593,76 +2472,6 @@ class AppCore:
             raise AppError("本轮还在运行或仍有排队消息、目标任务；请先结束，再切换模型或 Fusion。")
         if isinstance(plan, dict) and plan.get("status") == "pending":
             raise AppError("计划仍待确认；请先处理计划，再切换 Fusion。")
-
-    def _retained_fusion(self, conv: Conversation) -> dict[str, Any] | None:
-        controller = conv.controller
-        runtime = getattr(controller, "_fusion", None) or getattr(
-            controller, "_paused_fusion", None
-        )
-        if runtime is None:
-            return (conv.history or {}).get("fusion")
-        prefixes = tuple("agent:" + ident for ident in runtime.agents)
-
-        def expert_series(values):
-            return {
-                key: tokens.to_json()
-                for key, tokens in values.items()
-                if any(key == prefix or key.startswith(prefix + ":") for prefix in prefixes)
-            }
-
-        return {
-            "owner": runtime.owner,
-            "registry": runtime.registry.to_json(),
-            "settings": controller.saved.origin.get(
-                "fusionSettings", runtime.settings_snapshot(runtime.registry.policy)
-            ),
-            "mainTokens": runtime.main_tokens
-            + (controller.usage.total if controller.usage is not None else 0),
-            "seen": expert_series(conv.ledger.seen),
-            "modelSeen": expert_series(conv.ledger.model_seen),
-        }
-
-    @staticmethod
-    def _fusion_series(retained: Any, agents: Any) -> tuple[dict[str, Tokens], dict[str, Tokens]]:
-        restored = ({}, {})
-        if retained is None:
-            return restored
-        prefixes = tuple("agent:" + ident for ident in agents)
-        for name, series in zip(("seen", "modelSeen"), restored):
-            values = retained.get(name, {})
-            if not isinstance(values, dict):
-                raise AppError("保留的专家用量记录损坏，原会话未改变。")
-            for key, raw in values.items():
-                tokens = Tokens.of(raw)
-                if (
-                    tokens is None
-                    or not isinstance(key, str)
-                    or not any(key == prefix or key.startswith(prefix + ":") for prefix in prefixes)
-                ):
-                    raise AppError("保留的专家用量记录损坏，原会话未改变。")
-                series[key] = tokens
-        return restored
-
-    def _fusion_selection(self, conv: Conversation) -> tuple[Any, Any, Any]:
-        from core.fusion.policy import FusionError
-        from core.fusion.registry import FusionRegistry
-
-        retained = self._retained_fusion(conv)
-        restored = ({}, {})
-        try:
-            if retained is not None:
-                if not isinstance(retained, dict):
-                    raise FusionError("Invalid retained Fusion state.")
-                registry = FusionRegistry.from_json(Path(conv.project), retained.get("registry"))
-                policy = registry.policy
-                restored = self._fusion_series(retained, registry.agents)
-            else:
-                policy = session_policy(self.settings)
-        except FusionError as error:
-            raise AppError(
-                "Fusion 配置不可用；请检查设置或保留的专家配置，原会话未改变。"
-            ) from error
-        return policy, retained, restored
 
     # ------------------------------------------------------------------ model profiles (public leaderboard)
 
@@ -2760,7 +2569,7 @@ class AppCore:
         if getattr(conv.controller, "_fusion", None) is not None:
             return {"ok": True}
         conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
-        policy, retained, restored = self._fusion_selection(conv)
+        policy, retained = self.fusion_panel.selection(conv)
         paused = getattr(conv.controller, "_paused_fusion", None)
         prepared = None
         if paused is not None:
@@ -2809,8 +2618,8 @@ class AppCore:
             conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
             conv.dirty = True
             self._schedule_flush()
-        conv.ledger.seen.update(restored[0])
-        conv.ledger.model_seen.update(restored[1])
+        if retained is not None:
+            retained.restore_usage(conv.ledger)
         self.say("已在本会话启用 Fusion；历史和专家上下文保留，不会自动启动任务。")
         return {"ok": True}
 
@@ -2870,7 +2679,7 @@ class AppCore:
         over_ok: bool = False,
         *,
         fusion_policy: Any = None,
-        fusion_retained: Any = None,
+        fusion_retained: RetainedTeam | None = None,
     ) -> dict[str, Any]:
         """Continue this conversation with the other engine: a new native session, the earlier text handed over.
 
@@ -2952,7 +2761,7 @@ class AppCore:
             fusion=fusion_policy is not None,
         )
         conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
-        retained = self._retained_fusion(conv)
+        retained = self.fusion_panel.snapshot(conv)
         transfer = Transfer(
             handoff,
             window,
@@ -2977,9 +2786,8 @@ class AppCore:
                 candidate.enable_fusion(
                     fusion_policy, reasoning=settings.get("reasoning", ""), retained=fusion_retained
                 )
-                seen, model_seen = self._fusion_series(fusion_retained, candidate.agents)
-                ledger.seen.update(seen)
-                ledger.model_seen.update(model_seen)
+                if fusion_retained is not None:
+                    fusion_retained.restore_usage(ledger)
 
         async def checkpoint(
             candidate: Any, ledger: UsageLedger, final_handoff: Any, native

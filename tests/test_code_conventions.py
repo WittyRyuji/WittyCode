@@ -26,7 +26,7 @@ LIMIT = 1000
 PENDING_SPLIT = {
     # Implementation files over the limit, with their current length as a ceiling: each is split by
     # responsibility (G3) and leaves this list; none may grow meanwhile.
-    "desktop/app_core.py": 4198,
+    "desktop/app_core.py": 3042,
 }
 
 CORE_FORBIDDEN = re.compile(
@@ -132,6 +132,19 @@ def test_the_core_imports_no_desktop_host_window_or_test_code():
         if (NEW_CORE_FORBIDDEN if path.startswith("core/") else CORE_FORBIDDEN).match(name)
     ]
     assert not wrong, wrong
+
+
+def test_the_host_copy_contains_every_imported_desktop_ui_module():
+    from scripts.build_release import HOST_PYTHON
+
+    required = {
+        name.split(".")[2] + ".py"
+        for path in _sources()
+        if path.startswith("desktop/")
+        for _, name in _imports(path)
+        if name.startswith("desktop.ui.")
+    }
+    assert not required - HOST_PYTHON, sorted(required - HOST_PYTHON)
 
 
 def test_the_harness_imports_no_provider_adapter():

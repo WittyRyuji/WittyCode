@@ -55,6 +55,43 @@ async def choose(core, cid, model):
     return result
 
 
+def test_delayed_model_authorization_does_not_write_a_closed_team(tmp_path, monkeypatch):
+    async def go():
+        core, plan, _, _, _ = await ready_core(tmp_path)
+        try:
+            configure(core)
+            cid = (
+                await core.call(
+                    "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
+                )
+            )["id"]
+            runtime = core.sessions[cid].controller.active_team
+            before = runtime.registry.to_json()
+            entered, release = asyncio.Event(), asyncio.Event()
+
+            async def verify(model):
+                assert model == SOL
+                entered.set()
+                await release.wait()
+
+            monkeypatch.setattr(core.menu, "check_saved_speed", verify)
+            editing = asyncio.create_task(
+                core.call("fusion.authorizeModel", {"id": cid, "model": SOL})
+            )
+            try:
+                await asyncio.wait_for(entered.wait(), 2)
+                await core.call("session.close", {"id": cid})
+            finally:
+                release.set()
+            with pytest.raises(AppError):
+                await editing
+            assert runtime.registry.to_json() == before and not plan.requests
+        finally:
+            await core.shutdown()
+
+    asyncio.run(go())
+
+
 def test_archive_sid_lookup_only_recovers_native_devin_identities(tmp_path):
     async def go():
         root = tmp_path / "archive"
