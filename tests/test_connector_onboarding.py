@@ -343,6 +343,11 @@ def test_public_clients_are_injected_into_the_release_copy_only(tmp_path, monkey
     (root / "desktop/ui").mkdir()
     host_modules = (
         "service_entry",
+        "audio",
+        "display_cache",
+        "expert_history",
+        "expert_roster",
+        "turn_projection",
         "pictures",
         "documents",
         "file_panel",

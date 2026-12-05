@@ -121,6 +121,7 @@ from core.session.usage import UsageLedger, checkpoint_usage
 from core.session.tokens import Tokens
 from desktop.core.viewmodel import attachment_json, context_json, turn_json, usage_json
 from desktop.ui.expert_history import ExpertHistory
+from desktop.ui.expert_roster import ExpertRoster
 from desktop.core.turn_window import DiskView
 from desktop.ui.turn_projection import TurnProjection
 from desktop.core.context import ContextState
@@ -1444,7 +1445,7 @@ class AppCore:
                 before,
                 agent.transcript.turns if agent else None,
                 lambda turn: turn_json(turn, self._thumb),
-                lambda: self._archived_binding(conv, agent_id)
+                lambda: self._expert_roster(conv).binding(agent_id)
                 if self.sessions.owns(conv)
                 else None,
             )
@@ -2132,13 +2133,20 @@ class AppCore:
         conv = self._conversation(cid)
         if agent_id:
             if conv.inspector.agent == agent_id and (
-                bound := self._archived_binding(conv, agent_id)
+                bound := self._expert_roster(conv).binding(agent_id)
             ):
                 if not await asyncio.to_thread(
-                    self.chatgpt.sessions.prepare_pages, bound[0], conv.project
+                    self.chatgpt.sessions.prepare_pages,
+                    bound.session_id,
+                    conv.project,
+                    binding=bound,
                 ):
                     raise AppError("无法建立专家记录的本地索引，原记录未改动。")
-                if self.sessions.get(cid) is conv and conv.inspector.agent == agent_id:
+                if (
+                    self.sessions.owns(conv)
+                    and conv.inspector.agent == agent_id
+                    and self._expert_roster(conv).binding(agent_id) == bound
+                ):
                     await self._m_agents_watch({"id": cid, "agentId": agent_id})
             return
         if isinstance(conv.controller, BrowseSession):
@@ -2795,85 +2803,18 @@ class AppCore:
                 return False
             await asyncio.sleep(0.05)
 
-    def _agents_json(self, conv: Conversation) -> list[dict[str, Any]]:
-        """The sub-agents the conversation's thread has started (an engine that has them), oldest first."""
-        if isinstance(conv.controller, BrowseSession) and conv.disk:
-            if "agents" in conv.cached_meta:
-                return conv.cached_meta["agents"]
-            return [self._archived_agent(raw) for raw in conv.disk.page.meta.get("experts", ())]
-        agents = getattr(conv.controller, "agents", None) or {}
-        out = []
-        for agent in agents.values():
-            model = (
-                self.catalog.find(self.catalog.page_id(conv.engine, agent.agent_model))
-                if agent.agent_model
-                else None
-            )
-            child = getattr(agent, "controller", None)
-            record = getattr(agent, "record", None)
-            tokens = child.usage if child is not None and child.is_open else None
-            if tokens is None:
-                tokens = conv.ledger.seen.get(f"agent:{agent.session_id}")
-            out.append(
-                {
-                    "id": agent.session_id,
-                    "name": agent.name,
-                    "role": agent.role,
-                    "model": (model or {}).get("label") or agent.agent_model,
-                    "effort": agent.agent_effort,
-                    "task": agent.task,
-                    "status": agent.status,
-                    "tokens": usage_json(tokens),
-                    "fusionState": getattr(record, "status", None),
-                    "fusionModel": getattr(record, "model", None),
-                    "fusionRole": getattr(record, "role", None),
-                    "fusionIdentity": getattr(record, "identity", None) or None,
-                    "unstartedTransfer": bool(
-                        record and record.transferred_from and not record.started_at
-                    ),
-                    "startedAt": int(agent.started_at_s * 1000),
-                    "finishedAt": int(agent.finished_at_s * 1000) if agent.finished_at_s else None,
-                }
-            )
-        return out
-
     @staticmethod
-    def _archived_agent(raw):
-        state = raw.get("status", "idle")
-        return {
-            "id": raw["id"],
-            "name": raw.get("displayName") or raw.get("scope") or raw["id"],
-            "role": "轻量专家" if raw["role"] == "light" else "工作专家",
-            "model": raw["model"],
-            "task": raw.get("task", ""),
-            "effort": "",
-            "fusionModel": raw["model"],
-            "fusionRole": raw["role"],
-            "fusionState": state,
-            "status": {"done": "done", "failed": "failed", "idle": "pending"}.get(state, "stopped"),
-            "startedAt": int((raw.get("startedAt") or 0) * 1000),
-            "tokens": None,
-        }
-
-    def _archived_binding(self, conv, agent_id):
+    def _expert_roster(conv: Conversation) -> ExpertRoster:
         if isinstance(conv.controller, BrowseSession) and conv.disk is not None:
-            meta = conv.disk.page.meta
-            raw = next((r for r in meta.get("experts", ()) if r["id"] == agent_id), None)
-            owner = meta.get("owner")
-        else:
-            fusion = getattr(conv.controller, "_fusion", None) or getattr(
-                conv.controller, "_paused_fusion", None
-            )
-            agent = fusion.agents.get(agent_id) if fusion else None
-            raw = agent.record.to_json() if agent and agent.controller is None else None
-            owner = fusion.owner if fusion else None
-        if not raw or raw.get("transferredFrom") and not raw.get("startedAt"):
-            return None
-        return raw.get("session") or agent_id, (
-            owner,
-            agent_id if raw.get("session") else "",
-            raw.get("generation", 0),
-        )
+            return ExpertRoster.archived(conv.disk.page.meta, conv.cached_meta)
+        return ExpertRoster.live(conv.controller)
+
+    def _agents_json(self, conv: Conversation) -> list[dict[str, Any]]:
+        def label(native):
+            model = self.catalog.find(self.catalog.page_id(conv.engine, native))
+            return (model or {}).get("label") or native
+
+        return self._expert_roster(conv).rows(label, conv.ledger.seen)
 
     def _flush_agent(self, conv: Conversation) -> None:
         """The run of the sub-agent on show in the side panel, like ``_flush`` does for the conversation."""
@@ -2883,7 +2824,7 @@ class AppCore:
             return
         agent = (getattr(conv.controller, "agents", None) or {}).get(agent_id)
         payload = inspector.sync(
-            self._archived_binding(conv, agent_id),
+            self._expert_roster(conv).binding(agent_id),
             agent.transcript.turns if agent else None,
             lambda turn: turn_json(turn, self._thumb),
         )
@@ -2895,22 +2836,18 @@ class AppCore:
         agent_id = str(params.get("agentId") or "")
         inspector = conv.inspector
         inspector.select(agent_id)
-        if bound := self._archived_binding(conv, agent_id):
+        if bound := self._expert_roster(conv).binding(agent_id):
             result = await inspector.read(
                 bound,
-                self._browse_reader(conv.project, binding=bound[1]),
+                self._browse_reader(conv.project, binding=bound),
                 lambda: self.sessions.owns(conv)
-                and self._archived_binding(conv, agent_id) == bound,
+                and self._expert_roster(conv).binding(agent_id) == bound,
             )
             if not result["ok"]:
                 return result
-        elif agent_id not in (getattr(conv.controller, "agents", None) or {}):
-            if not (
-                isinstance(conv.controller, BrowseSession)
-                and any(a["id"] == agent_id for a in self._agents_json(conv))
-            ):
-                inspector.select(None)
-                raise AppError("这个子任务已经不在了。")
+        elif not self._expert_roster(conv).contains(agent_id):
+            inspector.select(None)
+            raise AppError("这个子任务已经不在了。")
         self._flush_agent(conv)
         return {"ok": True}
 

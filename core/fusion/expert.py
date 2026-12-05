@@ -14,6 +14,40 @@ from typing import Any
 from core.fusion.identity import display_name
 
 
+@dataclass(frozen=True, slots=True)
+class ExpertArchive:
+    """Pin the physical checkpoint to a logical expert; legacy rows used the logical id as sid."""
+
+    owner: str
+    expert: str
+    session: str = ""
+    generation: int = 0
+
+    @property
+    def session_id(self) -> str:
+        return self.session or self.expert
+
+    def matches(self, sid, origin) -> bool:
+        if (
+            not self.owner
+            or not self.expert
+            or sid != self.session_id
+            or not isinstance(origin, dict)
+            or origin.get("app") != "fusion"
+            or origin.get("parent") != self.owner
+            or type(self.generation) is not int
+        ):
+            return False
+        name, generation = origin.get("expert"), origin.get("generation")
+        if self.session:
+            return name == self.expert and type(generation) is int and generation == self.generation
+        return (
+            self.generation == 0
+            and name in (None, "", self.expert)
+            and (generation is None or type(generation) is int and generation == 0)
+        )
+
+
 @dataclass(slots=True)
 class Expert:
     id: str
@@ -52,6 +86,9 @@ class Expert:
     @property
     def session_id(self) -> str:
         return self.session or self.id
+
+    def archive(self, owner: str) -> ExpertArchive:
+        return ExpertArchive(owner, self.id, self.session, self.generation)
 
     @property
     def label(self) -> str:

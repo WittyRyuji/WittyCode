@@ -116,8 +116,12 @@ def copy_app(target: Path) -> None:
         if Path(folder) == ROOT / "desktop" / "ui":
             return set(names) - {
                 "__init__.py",
+                "audio.py",
+                "display_cache.py",
                 "documents.py",
                 "electron_platform.py",
+                "expert_history.py",
+                "expert_roster.py",
                 "file_panel.py",
                 "files.py",
                 "pictures.py",
@@ -125,6 +129,7 @@ def copy_app(target: Path) -> None:
                 "sounds.py",
                 "service.py",
                 "service_entry.py",
+                "turn_projection.py",
                 "video_files.py",
             }
         if Path(folder) == ROOT / "desktop":

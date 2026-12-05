@@ -172,6 +172,52 @@ def bodies(reads, tag=b"body"):
     return [int(n) for _, data in reads for n in re.findall(tag + rb"-(\d{3})", data)]
 
 
+def test_expert_index_preparation_checks_the_same_binding_as_reading(tmp_path):
+    from core.fusion.expert import ExpertArchive
+    from desktop.ui.expert_roster import ExpertRoster
+
+    store = DesktopSessionStore(tmp_path)
+    saved = hundred(tmp_path, "physical")
+    saved.origin = {"app": "fusion", "parent": "main", "expert": "seat", "generation": 2}
+    SessionStore(tmp_path).save(saved)
+    archive = store._path(saved.id).read_bytes()
+    raw = {"id": "seat", "session": saved.id, "generation": 2}
+    meta = {"owner": "main", "experts": [raw]}
+    roster = ExpertRoster.archived(meta, {"agents": [{"id": "cached", "session": saved.id}]})
+    assert roster.contains("cached") and roster.binding("cached") is None
+    right = roster.binding("seat")
+    assert right == ExpertArchive("main", "seat", "physical", 2)
+    wrong = (
+        None,
+        ExpertArchive("other", "seat", "physical", 2),
+        ExpertArchive("main", "old", "physical", 2),
+        ExpertArchive("main", "seat", "physical", 1),
+        ExpertArchive("main", "physical"),
+    )
+    for binding in wrong:
+        assert not store.prepare_pages(saved.id, str(tmp_path), binding=binding)
+        assert not store._manifest(saved.id).exists()
+    assert store.prepare_pages(saved.id, str(tmp_path), binding=right)
+    read = lambda binding: store.read_page(
+        saved.id, project=str(tmp_path), registry=None, binding=binding
+    )
+    assert all(read(binding) is None for binding in wrong)
+    assert len(read(right).turns) == 5 and store._path(saved.id).read_bytes() == archive
+
+
+def test_legacy_expert_archive_needs_the_logical_id_and_original_owner():
+    from core.fusion.expert import ExpertArchive
+
+    binding = ExpertArchive("main", "worker")
+    origin = {"app": "fusion", "parent": "main"}
+    assert binding.matches("worker", origin)
+    assert binding.matches("worker", {**origin, "expert": "worker"})
+    assert not binding.matches("replacement", origin)
+    assert not binding.matches("worker", {**origin, "expert": "another"})
+    assert not binding.matches("worker", {**origin, "generation": 1})
+    assert not binding.matches("worker", {**origin, "parent": "other"})
+
+
 @pytest.mark.parametrize("model", ["gpt-6.1-sol", "api:demo/local"])
 def test_saved_input_ranges_and_explicit_legacy_preparation(tmp_path, monkeypatch, model):
     store = DesktopSessionStore(tmp_path)

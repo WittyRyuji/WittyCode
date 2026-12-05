@@ -17,7 +17,7 @@ import pytest
 from desktop.app_core import AppError
 from desktop.core.provider.openai import side
 from core.fusion.model_selection import actual_model_id
-from desktop.core.fusion.runtime import ExpertView
+from desktop.core.fusion.work_policy import prepare_order
 from desktop.setting.profile import load_settings, save_settings
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, record
 from tests.fake_responses import DEFAULT_MODELS, FakeResponses, call, say
@@ -189,11 +189,12 @@ def test_fusion_main_worker_and_light_choices_keep_native_models_and_selected_ti
                 ]
                 await finish_turn(ctrl)
 
-                # Exercise the same expert controller binding used at dispatch, without asking a model to plan a task.
-                expert = runtime.registry.assign("sample", LIGHT, "worker")
-                view = runtime.agents[expert.id] = ExpertView(expert)
-                child = await runtime._open(view, created=True)
-                assert child.send_prompt("Read-only task.")
+                # Prepare through the production work-order binding, without asking a model to plan.
+                work = await prepare_order(
+                    runtime, {"goal": "Read-only task.", "task_id": "sample"}, None
+                )
+                child = work.session
+                assert child.send_prompt(work.packet)
                 await finish_turn(child)
                 assert (
                     await side.ask(

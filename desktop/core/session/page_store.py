@@ -109,7 +109,13 @@ class DesktopSessionStore(SessionStore):
             except (OSError, ValueError, KeyError, TypeError):
                 log.warning("Could not index a desktop history; execution checkpoint retained.")
 
-    def prepare_pages(self, sid, project):
+    @staticmethod
+    def _can_read(key, origin, binding):
+        if binding is not None:
+            return binding.matches(key, origin)
+        return isinstance(origin, dict) and origin.get("app") != "fusion"
+
+    def prepare_pages(self, sid, project, *, binding=None):
         """Explicit one-time preparation of an older compact JSON checkpoint; no writer claim or replay."""
         with self._index_lock:
             try:
@@ -120,6 +126,7 @@ class DesktopSessionStore(SessionStore):
                 if (
                     raw.get("id") != sid
                     or not same_folder(raw["project"], project)
+                    or not self._can_read(sid, raw.get("origin", {}), binding)
                     or data != encoded(raw)
                 ):
                     return False
@@ -147,15 +154,8 @@ class DesktopSessionStore(SessionStore):
             origin = meta["origin"]
             if index["key"] != key or not same_folder(meta["project"], project):
                 return None
-            if origin.get("app") == "fusion" or binding is not None:
-                if (
-                    binding is None
-                    or origin.get("app") != "fusion"
-                    or origin.get("parent") != binding[0]
-                    or binding[1]
-                    and (origin.get("expert"), origin.get("generation")) != binding[1:]
-                ):
-                    return None
+            if not self._can_read(key, origin, binding):
+                return None
             if cursor and (cursor.key != key or cursor.stamp != stamp):
                 return None
             count = len(index["bodies"])

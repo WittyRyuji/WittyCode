@@ -211,7 +211,8 @@ async def prepare_order(
     may edit without asking; otherwise it reads."""
 
     from core.fusion.backends import native_model
-    from desktop.core.fusion.runtime import ExpertView
+    from core.provider.openai.models import split_speed_model
+    from desktop.core.fusion.expert_view import ExpertView
     from desktop.core.session.conversation import HarnessSession
 
     parent = runtime.parent
@@ -241,7 +242,8 @@ async def prepare_order(
         project=parent.project,
         session_id=expert.session_id,
         requested_model=native_model(model),
-        reasoning=runtime.reasoning_for(model, "worker") or "",
+        reasoning=runtime._expert_effort(expert, None) or "",
+        speed=model if split_speed_model(model) else None,
         autonomy=parent.autonomy,
         _fusion_parent=parent,
     )
