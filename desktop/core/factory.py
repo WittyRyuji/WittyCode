@@ -112,6 +112,10 @@ class FactoryEngine:
     def add_listener(self, callback):
         self._listeners.append(callback)
 
+    def remove_listener(self, callback):
+        if callback in self._listeners:
+            self._listeners.remove(callback)
+
     def add_account_listener(self, callback):
         self._account_listeners.append(callback)
 

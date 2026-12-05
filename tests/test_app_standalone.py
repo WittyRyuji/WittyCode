@@ -83,6 +83,24 @@ def test_with_nothing_signed_in_a_new_conversation_says_what_to_do(tmp_path):
     run(scenario())
 
 
+def test_missing_requested_engine_does_not_evict_a_ready_tab(tmp_path):
+    async def scenario():
+        core, _, _, _, _ = await ready_core(tmp_path)
+        try:
+            core.settings.max_open_sessions = 1
+            request = {"projectId": str(tmp_path / "project")}
+            cid = (await core.call("session.new", request))["id"]
+            current = core.sessions[cid]
+            with pytest.raises(AppError, match="Factory CLI"):
+                await core.call("session.new", {**request, "modelId": "factory:missing"})
+            assert core.sessions.get(cid) is current and core.order == [current]
+            assert not getattr(current.controller, "eviction_notice", "")
+        finally:
+            await core.shutdown()
+
+    run(scenario())
+
+
 def test_a_default_model_of_an_engine_that_is_gone_falls_back_to_what_there_is(tmp_path):
     """A settings file from an older version may name a model no engine of this one runs."""
 

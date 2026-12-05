@@ -10,7 +10,9 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
 
+from core.fusion.backends import GUARDED
 from core.provider.model_discovery import ModelSources
+from core.session.engines import SessionLaunch
 from core.provider.openai.errors import ChatGPTError
 from core.provider.openai.models import split_speed_model
 from desktop.core.catalog import (
@@ -193,6 +195,29 @@ class ModelMenu:
             raise AppError("所选 ChatGPT 速度档已不可用，请重新选择模型。")
         return target
 
+    @staticmethod
+    def selected_speed(page_model: str, target: Target) -> tuple[str, str] | str | None:
+        return page_model if split_speed_model(page_model) else target.speed
+
+    def launch(
+        self, page_model: str, settings: Mapping[str, str], *, fusion: bool
+    ) -> SessionLaunch:
+        target = self.session_target(page_model)
+        if not target.model:
+            raise AppError(
+                "还没有可用的模型：先在「设置 → 账号与模型」里登录 ChatGPT、添加一个 API Provider，或登录 Devin。"
+            )
+        # A guarded Fusion Main uses the common tool policy, never the standalone native agent.
+        guarded = fusion and page_model.startswith(GUARDED)
+        return SessionLaunch(
+            OWN_ENGINE if guarded else target.engine,
+            page_model if guarded else target.model,
+            settings["reasoning"],
+            settings["autonomy"],
+            settings["mode"] if guarded or target.engine != "devin" else None,
+            self.selected_speed(page_model, target),
+        )
+
     async def verified_target(self, page_model: str) -> Target:
         if split_speed_model(page_model):
             await self.check_saved_speed(page_model)
@@ -220,7 +245,7 @@ class ModelMenu:
                 raise AppError(str(error)) from error
 
     def open_settings(
-        self, page_model: str, base: Mapping[str, str] | None = None
+        self, page_model: str, base: Mapping[str, str] | None = None, *, fusion: bool = False
     ) -> dict[str, str]:
         start = dict(base) if base is not None else self.defaults()
         engine = self.catalog.target(page_model).engine
@@ -230,6 +255,10 @@ class ModelMenu:
         if other or start.get("autonomy") not in self._levels_of(engine):
             start["autonomy"] = self._autonomy_of(engine)
         settings, _ = settings_for_model(self.catalog, start, page_model)
+        if fusion and settings["autonomy"] == "plan":
+            settings["mode"], settings["autonomy"] = "spec", "ask"
+        elif fusion and settings["autonomy"] == "smart":
+            settings["autonomy"] = "code"  # Do not grant native Smart approval to the common loop.
         return settings
 
     async def set_default(self, field_name: str, value: str) -> None:

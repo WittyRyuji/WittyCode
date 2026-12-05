@@ -14,9 +14,27 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from core.fusion.backends import PREFIXES
+from core.fusion.policy import Policy
 from desktop.core.fusion.preferences import FUSION_SEAT_MODEL_LIMIT, fusion_light_pool
 from desktop.setting.profile import AppSettings, STEP_BUDGET_RANGE
 from desktop.ui.platform import AppError
+
+
+def session_policy(settings: AppSettings) -> Policy:
+    """Take a new session's seat snapshot; legacy global call/token defaults are not grants."""
+    lights = tuple(fusion_light_pool(settings))
+    return Policy(
+        main=settings.fusion_main,
+        workers=tuple(settings.fusion_workers),
+        lights=lights,
+        light=lights[0] if lights else "",
+        max_calls=0,
+        max_tokens=0,
+        max_seconds=settings.fusion_max_seconds,
+        preference=settings.fusion_preference,
+        reasoning=settings.fusion_reasoning,
+        max_seconds_adaptive=settings.fusion_max_seconds_adaptive,
+    )
 
 
 def view(settings: AppSettings) -> dict:

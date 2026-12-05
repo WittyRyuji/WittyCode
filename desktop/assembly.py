@@ -50,6 +50,7 @@ from desktop.ui.audio import DesktopAudio
 from desktop.ui.display_cache import DisplayCache
 from desktop.setting.storage import StorageSettings
 from core.session.identity import row_id
+from core.session.engines import SessionEngines
 from core.memory.launch import MemoryLaunch
 from desktop.setting.data_layout import DataPaths, active_paths, layout
 from desktop.setting.profile import (
@@ -244,9 +245,7 @@ def assemble_desktop(
         grok=grok,
         experts=getattr(chatgpt, "professors", None)
         or CatalogSource(active_paths(root).professors),
-        factory=factory,
-        devin=devin,
-        chatgpt=chatgpt,
+        engines=SessionEngines({"factory": factory, "devin": devin, "chatgpt": chatgpt}),
         providers=providers,
         extensions=ExtensionPanel(
             workspace,

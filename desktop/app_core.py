@@ -47,13 +47,14 @@ from desktop.setting.extension_panel import ExtensionPanel
 from desktop.ui.display_cache import DisplayCache
 from desktop.setting.preferences import Preferences
 from desktop.setting.model_menu import ModelMenu
+from desktop.setting.fusion_preferences import session_policy
 from core.session.conversation_history import ConversationHistory, prepend as prepend_history
-from core.fusion.backends import GUARDED, PREFIXES
+from core.fusion.backends import PREFIXES
+from core.session.engines import EngineUnavailable, SessionEngines
 from desktop.core.fusion.preferences import fusion_light_pool
 from desktop.core.catalog import (
     API_PREFIX,
     SPEED_PREFIX,
-    Target,
     settings_for_model,
 )
 from core.provider.openai.errors import ChatGPTError
@@ -102,7 +103,6 @@ from desktop.setting.expert_panel import ExpertPanel
 from desktop.setting.profile import (
     FOLLOW_UPS,
     MAX_SESSION_TITLE,
-    AppSettings,
 )
 from workspace.project import ProjectError, Workspace, normalize_folder, same_folder
 from core.session.transcript import Transcript
@@ -140,32 +140,6 @@ def engine_label(engine: str, model: Mapping[str, Any] | None) -> str:
     it is "API" (the word on the model chip)."""
     source = str((model or {}).get("source") or "")
     return "API" if source.startswith(API_PREFIX) else ENGINE_NAMES.get(engine, engine)
-
-
-def fusion_policy_of(settings: AppSettings) -> Any:
-    """Build the session policy with the L3 pool when freeze's Policy knows it.
-
-    Wiring contract for the runtime freeze: ``Policy`` may accept ``lights=<tuple>``. Until that field exists, only the
-    first pool entry is handed through the legacy scalar ``light``; no construction error is hidden or depended on.
-    """
-    from core.fusion.policy import Policy
-
-    lights = tuple(fusion_light_pool(settings))
-    values = {
-        "main": settings.fusion_main,
-        "workers": tuple(settings.fusion_workers),
-        "light": lights[0] if lights else "",
-        "max_calls": 0,
-        "max_tokens": 0,
-        "max_seconds": settings.fusion_max_seconds,
-        "preference": settings.fusion_preference,
-        "reasoning": settings.fusion_reasoning,
-        "max_seconds_adaptive": settings.fusion_max_seconds_adaptive,
-    }
-    names = {field.name for field in dataclasses.fields(Policy)}
-    if "lights" in names:
-        values["lights"] = lights
-    return Policy(**{name: value for name, value in values.items() if name in names})
 
 
 WINDOW_WAIT_STEPS = 20
@@ -229,9 +203,7 @@ class AppCore:
         preferences: Preferences,
         platform: Platform,
         *,
-        factory: Any = None,
-        devin: Any = None,
-        chatgpt: Any = None,
+        engines: SessionEngines,
         providers: Any = None,
         emit: Callable[[str, dict[str, Any]], None] | None = None,
         offline: bool = False,
@@ -252,9 +224,10 @@ class AppCore:
         self.profile_root = preferences.path.parent
         self.workspace = workspace
         self.platform = platform
-        self.factory = factory
-        self.devin = devin
-        self.chatgpt = chatgpt
+        self.engines = engines
+        self.factory = engines.get("factory")
+        self.devin = engines.get("devin")
+        self.chatgpt = engines.get(OWN_ENGINE)
         self._browse_open = asyncio.Lock()
         self.grok = grok
         self.grok_panel = GrokPanel(grok)
@@ -309,9 +282,9 @@ class AppCore:
         )
         self.listings = SidebarListings(
             self.sidebar,
-            factory=getattr(factory, "list_sessions", None),
-            devin=getattr(devin, "list_sessions", None),
-            own=getattr(chatgpt, "list_sessions", None),
+            factory=getattr(self.factory, "list_sessions", None),
+            devin=getattr(self.devin, "list_sessions", None),
+            own=getattr(self.chatgpt, "list_sessions", None),
             has_api=self._has_api_models,
             model=lambda engine, model: self.catalog.page_id(engine, model),
             include_devin=self._include_devin_summary,
@@ -341,12 +314,7 @@ class AppCore:
         self._shutting_down = False
 
         self.plan_panel, self.devin_panel = plan_panel, devin_panel
-        if factory is not None:
-            factory.add_listener(self._on_event)
-        if devin is not None:
-            devin.add_listener(self._on_event)
-        if chatgpt is not None:
-            chatgpt.add_listener(self._on_event)
+        self.engines.listen(self._on_event)
         if self.grok is not None:
             self.grok.on_models_changed = self.menu.schedule
 
@@ -430,6 +398,16 @@ class AppCore:
                 if conv is not None and isinstance(conv.controller, BrowseSession):
                     await self._activate_browse(conv)
             return await handler(args)
+        except EngineUnavailable as error:
+            raise AppError(
+                {
+                    "devin": "没有找到 Devin 命令行：先在「设置 → 账号与模型」里安装并登录。",
+                    "factory": "这个版本未提供 Factory CLI 兼容。",
+                    OWN_ENGINE: "WittyCode 自己的代理循环在这个版本里不可用。",
+                }.get(str(error), "所选引擎不可用。")
+                if not self._shutting_down
+                else "应用正在退出，未打开会话。"
+            ) from error
         except (ProjectError, SelectionError, DeliveryUncertain) as error:
             raise AppError(str(error)) from error
 
@@ -993,70 +971,6 @@ class AppCore:
         choice = getattr(conv.controller, "speed_choice", None)
         return choice() if choice is not None else None
 
-    @staticmethod
-    def _selected_speed(page_model: str, target: Target) -> tuple[str, str] | str | None:
-        return page_model if split_speed_model(page_model) else target.speed
-
-    async def _open_controller(
-        self,
-        folder: str,
-        page_model: str,
-        settings: Mapping[str, str],
-        *,
-        transcript: Any = None,
-        handoff: Any = None,
-        replacing: bool = False,
-    ) -> Any:
-        """``replacing``: the session takes the place of another one in the same tab (an engine change): the limit on
-        open sessions does not apply to it (the tab was counted already), so it closes no other conversation."""
-        target = self.menu.session_target(page_model)
-        if not target.model:
-            raise AppError(
-                "还没有可用的模型：先在「设置 → 账号与模型」里登录 ChatGPT、添加一个 API Provider，或登录 Devin。"
-            )
-        if target.engine == "factory":
-            if self.factory is None:
-                raise AppError("这个版本未提供 Factory CLI 兼容。")
-            return await self.factory.open_new(
-                folder,
-                model=target.model,
-                reasoning=settings.get("reasoning", ""),
-                autonomy=settings.get("autonomy", self.settings.factory_autonomy),
-                mode=settings.get("mode", "auto"),
-                transcript=transcript or Transcript(),
-                handoff=handoff,
-            )
-        if target.engine == "devin":
-            if self.devin is None:
-                raise AppError("没有找到 Devin 命令行：先在「设置 → 账号与模型」里安装并登录。")
-            return await self.devin.open_new(
-                folder,
-                model=target.model,
-                reasoning=settings.get("reasoning", ""),
-                autonomy=settings.get("autonomy", self.settings.devin_autonomy),
-                transcript=transcript,
-                handoff=handoff,
-            )
-        if self.chatgpt is None:
-            raise AppError("WittyCode 自己的代理循环在这个版本里不可用。")
-        try:
-            return await self.chatgpt.open_new(
-                folder,
-                model=target.model,
-                reasoning=settings.get("reasoning", ""),
-                autonomy=settings.get("autonomy", self.settings.chatgpt_autonomy),
-                mode=settings.get("mode", self.settings.mode),
-                transcript=transcript,
-                handoff=handoff,
-                **(
-                    {"speed": self._selected_speed(page_model, target)}
-                    if target.speed is not None
-                    else {}
-                ),
-            )
-        except ChatGPTError as error:
-            raise AppError(chatgpt_error_text(error)) from error
-
     async def _m_session_new(self, params: dict[str, Any]) -> dict[str, Any]:
         folder = self._project_for(params)
         if self.workspace.remember(folder):
@@ -1078,7 +992,7 @@ class AppCore:
             from core.fusion.policy import FusionError
 
             try:
-                policy = fusion_policy_of(self.settings)
+                policy = session_policy(self.settings)
             except FusionError as error:
                 raise AppError("请先在设置中配置 Fusion 的主模型、工作模型和轻量模型。") from error
             page_model = policy.main
@@ -1089,7 +1003,7 @@ class AppCore:
 
             if self.chatgpt is None or self.chatgpt.model_info(native_model(page_model)) is None:
                 raise AppError("Fusion 主模型当前不可用；不会自动替换成其他模型。")
-        settings = self.menu.open_settings(page_model, base)
+        settings = self.menu.open_settings(page_model, base, fusion=policy is not None)
         if policy is not None:
             from core.fusion.reasoning import configured_effort
 
@@ -1100,30 +1014,17 @@ class AppCore:
                 raise AppError("Fusion 主模型的思考等级已不受支持，请在设置中重新选择。") from error
             if effort is not None:
                 settings["reasoning"] = effort
-        if policy is not None and settings.get("autonomy") in ("plan", "smart"):
-            if settings["autonomy"] == "plan":
-                settings["mode"] = "spec"
-                settings["autonomy"] = "ask"
-            else:
-                settings["autonomy"] = (
-                    "code"  # Never inherit native Smart auto-approval into the common tool policy.
-                )
         if settings.get("mode") not in ("auto", "spec"):
             raise AppError("新会话的模式不合法。")
+        launch = self.menu.launch(page_model, settings, fusion=policy is not None)
+        self.engines.require(launch.engine)  # Do not evict an idle tab for an unavailable backend.
         async with self._session_opening(settings) as transcript:
-            if policy is not None and page_model.startswith(GUARDED):
-                controller = await self.chatgpt.open_new(
-                    folder,
-                    model=page_model,
-                    transcript=transcript,
-                    reasoning=settings.get("reasoning", ""),
-                    autonomy=settings.get("autonomy", "code"),
-                    mode=settings.get("mode", "auto"),
-                )
-            else:
-                controller = await self._open_controller(
-                    folder, page_model, settings, transcript=transcript
-                )
+            if self.menu.launch(page_model, settings, fusion=policy is not None) != launch:
+                raise AppError("所选模型已改变，未打开会话。")
+            try:
+                controller = await self.engines.open_new(launch, folder, transcript)
+            except ChatGPTError as error:
+                raise AppError(chatgpt_error_text(error)) from error
             if policy is not None:
                 try:
                     controller.enable_fusion(policy)
@@ -1219,7 +1120,7 @@ class AppCore:
                 raise AppError("这个会话已经关闭。")
             if conv.controller is not view:
                 return
-            engine = getattr(self, view.engine)
+            engine = self.engines.get(view.engine)
             if engine is None:
                 raise AppError("此引擎当前不可用；本地历史仍可浏览。")
             history = None
@@ -1230,7 +1131,7 @@ class AppCore:
                     raise AppError("跨引擎记录不可读，未恢复执行。")
             try:
                 controller = await self.sessions.resume(
-                    conv, view, engine.open_saved, self.switcher.forget
+                    conv, view, partial(self.engines.open_saved, view.engine), self.switcher.forget
                 )
             except ResumeError as error:
                 raise AppError(str(error)) from error
@@ -1285,7 +1186,7 @@ class AppCore:
             prefix = await asyncio.to_thread(self.history.load, row)
             if not prefix or not same_folder(prefix["project"], conv.project):
                 raise AppError("无法读取跨引擎历史；没有更改记录。")
-        engine = getattr(self, view.engine)
+        engine = self.engines.get(view.engine)
         if engine is None:
             raise AppError("原引擎不可用，无法导入历史记录。")
         if view.engine == OWN_ENGINE:
@@ -1315,8 +1216,12 @@ class AppCore:
                     raise AppError("会话正在恢复，请稍后再试。")
                 controller = None
                 try:
-                    controller = await engine.open_saved(
-                        view.project, view.session_id, title=view.title, modified=view.active_at
+                    controller = await self.engines.open_saved(
+                        view.engine,
+                        view.project,
+                        view.session_id,
+                        title=view.title,
+                        modified=view.active_at,
                     )
                     if self.sessions.for_handle(controller) is not None:
                         raise AppError("原会话正在使用，未导入记录。")
@@ -2483,7 +2388,7 @@ class AppCore:
                 # Same native model: this is not a model switch and does not touch reasoning, context or history.
                 if conv.selection.needs_selection:
                     self._set_pending_model(conv, None)
-                controller.speed = self._selected_speed(value, target)
+                controller.speed = self.menu.selected_speed(value, target)
                 conv.dirty = True
                 self._schedule_flush()
                 return {"ok": True}
@@ -2695,7 +2600,7 @@ class AppCore:
                     if conv.controller.model != target.model:
                         await self._compact_model_switch(conv, page_model)
                     conv.controller.disable_fusion(target.model, settings.get("reasoning", ""))
-                    conv.controller.speed = self._selected_speed(page_model, target)
+                    conv.controller.speed = self.menu.selected_speed(page_model, target)
                     await conv.controller.release_inactive_acp()
                 except ValueError as error:
                     raise AppError("无法退出 Fusion：所选模型不可用，原会话保持不变。") from error
@@ -2723,7 +2628,7 @@ class AppCore:
             await self._compact_model_switch(conv, page_model)
             ok = await self._update_live(conv, **changes)
             if ok and target.speed:
-                conv.controller.speed = self._selected_speed(page_model, target)
+                conv.controller.speed = self.menu.selected_speed(page_model, target)
         finally:
             conv.switching = False
             conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
@@ -2817,7 +2722,7 @@ class AppCore:
                 policy = registry.policy
                 restored = self._fusion_series(retained, registry.agents)
             else:
-                policy = fusion_policy_of(self.settings)
+                policy = session_policy(self.settings)
         except FusionError as error:
             raise AppError(
                 "Fusion 配置不可用；请检查设置或保留的专家配置，原会话未改变。"
@@ -2988,7 +2893,7 @@ class AppCore:
     def _images_problem(self, page_model: str) -> str:
         """Why the model cannot take pictures (empty: it can, or nothing is known against it)."""
         target = self.catalog.target(page_model)
-        lookup = getattr(getattr(self, target.engine, None), "model_info", None)
+        lookup = getattr(self.engines.get(target.engine), "model_info", None)
         info = lookup(target.model) if lookup is not None else None
         if isinstance(info, Mapping):
             if info.get("noImageSupport"):
@@ -3109,12 +3014,8 @@ class AppCore:
                     else {}
                 ),
             },
+            fusion=fusion_policy is not None,
         )
-        if fusion_policy is not None and settings.get("autonomy") in ("plan", "smart"):
-            if settings["autonomy"] == "plan":
-                settings["mode"], settings["autonomy"] = "spec", "ask"
-            else:
-                settings["autonomy"] = "code"
         conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
         retained = self._retained_fusion(conv)
         transfer = Transfer(
@@ -3133,26 +3034,8 @@ class AppCore:
         )
 
         async def open_target(draft: Transcript) -> Any:
-            if fusion_policy is not None:
-                from core.fusion.backends import native_model
-
-                return await self.chatgpt.open_new(
-                    conv.project,
-                    model=native_model(page_model),
-                    reasoning=settings.get("reasoning", ""),
-                    autonomy=settings.get("autonomy", "code"),
-                    mode=settings.get("mode", "auto"),
-                    transcript=draft,
-                    handoff=handoff,
-                )
-            return await self._open_controller(
-                conv.project,
-                page_model,
-                settings,
-                transcript=draft,
-                handoff=handoff,
-                replacing=True,
-            )
+            launch = self.menu.launch(page_model, settings, fusion=fusion_policy is not None)
+            return await self.engines.open_new(launch, conv.project, draft, handoff)
 
         def configure(candidate: Any, ledger: UsageLedger) -> None:
             if fusion_policy is not None:
@@ -3357,13 +3240,11 @@ class AppCore:
         self.listings.close()
         self.sidebar.close()
         self.memory_panel.close()
-        stop_devin = getattr(self.devin, "stop_starting", None)
-        if stop_devin is not None:
-            stop_devin()
+        self.engines.stop()
         try:
             await self._stop_consumers()
         finally:
-            await self._close_engines()
+            await self.engines.close()
 
     async def _stop_consumers(self) -> None:
         try:
@@ -3382,22 +3263,6 @@ class AppCore:
             _, pending = await asyncio.wait(list(self._tasks), timeout=10)
             if pending:
                 log.warning("%d application tasks did not finish during shutdown", len(pending))
-
-    async def _close_engines(self) -> None:
-        async def close(engine: Any) -> None:
-            try:
-                async with asyncio.timeout(30):
-                    await engine.close_all()
-            except Exception:
-                log.exception("%s did not cleanly shut down", type(engine).__name__)
-
-        await asyncio.gather(
-            *(
-                close(engine)
-                for engine in (self.factory, self.devin, self.chatgpt)
-                if engine is not None
-            )
-        )
 
 
 def chatgpt_error_text(error: BaseException) -> str:
