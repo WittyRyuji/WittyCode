@@ -193,7 +193,7 @@ class TeamBinding:
                 }
         self._host.saved.prompt = {}  # Mode instructions must also change when the underlying main model stays the same.
         try:
-            self._host._save_now(required=True)
+            self._host.checkpoints.now(required=True)
         except BaseException:
             (
                 self.active,

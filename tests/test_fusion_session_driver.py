@@ -91,7 +91,7 @@ def test_work_order_accepts_and_commits_a_real_harness_attempt_through_the_ledge
             child.saved.origin = {"app": "fusion", "parent": main.session_id, "expert": professor}
             main.manager.owned.register(child)
             await child.open_new()
-            await child._save_durable(required=True)
+            await child.checkpoints.durable(required=True)
             policy = _Driver()
             facts_seen: list[ExecutionFacts] = []
             notifications: list[dict[str, Any]] = []
@@ -200,7 +200,7 @@ def test_work_order_uses_only_trusted_write_paths(tmp_path: Path, grant: tuple[s
             child.saved.origin = {"app": "fusion", "parent": main.session_id, "expert": professor}
             main.manager.owned.register(child)
             await child.open_new()
-            await child._save_durable(required=True)
+            await child.checkpoints.durable(required=True)
             (main.project / "inventory").mkdir()
             (main.project / "other").mkdir()
 
@@ -327,7 +327,7 @@ def test_work_order_packets_use_exact_drive_keys_and_project_paths(
                 }
                 main.manager.owned.register(child)
                 await child.open_new()
-                await child._save_durable(required=True)
+                await child.checkpoints.durable(required=True)
                 children[task["task_id"]] = child
                 return PreparedOrder(professor, child, task["goal"], formal)
 
@@ -426,7 +426,7 @@ def test_resume_uses_a_real_checkpoint_and_keeps_both_results(tmp_path: Path) ->
             child.saved.origin = {"app": "fusion", "parent": main.session_id, "expert": professor}
             main.manager.owned.register(child)
             await child.open_new()
-            await child._save_durable(required=True)
+            await child.checkpoints.durable(required=True)
             previous_inputs: list[Mapping[str, Any] | None] = []
             checkpoint = {"session": child.session_id, "start": 0}
             accounted = 0
@@ -514,7 +514,7 @@ def test_work_order_steps_bind_only_the_accepted_attempt(tmp_path: Path) -> None
             child.saved.origin = {"app": "fusion", "parent": main.session_id, "expert": professor}
             main.manager.owned.register(child)
             await child.open_new()
-            await child._save_durable(required=True)
+            await child.checkpoints.durable(required=True)
             settled = []
 
             class Policy(_Driver):

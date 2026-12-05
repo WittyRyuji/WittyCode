@@ -564,7 +564,7 @@ class FusionRuntime:
         self.parent.saved.fusion = self.registry.to_json()
         if self.parent.active_team is not self:
             self.parent.saved.fusion["enabled"] = False
-        self.parent._save_now(required=True)
+        self.parent.checkpoints.now(required=True)
 
     def usage_series(self) -> dict[str, Tokens]:
         return {

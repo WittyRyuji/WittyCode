@@ -85,7 +85,7 @@ def test_missing_empty_session_is_recreated_without_replaying_any_prior_request(
                         0, 1.0, finished=2.0, status="failed", error=OLD_GUARD_ERROR, model=DEVIN
                     )
                 )
-                main._save_now(required=True)
+                main.checkpoints.now(required=True)
             harness.engine.cli.env.pop("FAKE_FUSION_NO_GUARD")
             harness.engine.cli.env["FAKE_FUSION_MISSING_SESSION"] = "1"
             monkeypatch.setattr("core.fusion.acp.GUARD_SECONDS", 15.0)

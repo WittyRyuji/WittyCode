@@ -59,7 +59,7 @@ def test_title_and_main_usage_are_both_counted_without_changing_context(tmp_path
             await until(lambda: ctl.usage is not None and ctl.usage.total == 240)
             assert ctl.context.used == 110
             assert ctl.usage.input_tokens == 220 and ctl.usage.output_tokens == 20
-            ctl._save_now()
+            ctl.checkpoints.now()
             saved = engine.sessions.load(ctl.session_id)
             assert saved.usage["input"] == 220 and any(
                 r.get("kind") == "title" for r in saved.requests

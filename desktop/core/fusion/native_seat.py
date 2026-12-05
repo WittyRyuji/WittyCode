@@ -66,7 +66,7 @@ class NativeSeat:
         host.saved.origin = {key: value for key, value in before.items() if key != "fusionAcp"}
         host.saved.origin["fusionAcpHistory"] = [*archives, {**checkpoint, "model": host.model}]
         try:
-            host._save_now(required=True)
+            host.checkpoints.now(required=True)
         except BaseException:
             host.saved.origin = before
             raise

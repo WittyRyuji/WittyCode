@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 from core.prompt.attachment import IMAGE, PDF, Attachment
 from core.session import replay as saved_history
-from core.session.archive_binding import ARCHIVE_ORIGIN, ArchiveBinding
+from core.session.archive_binding import ArchiveBinding
 from core.provider.openai.errors import ChatGPTError, friendly_failure
 from core.extension.session_hooks import SessionHooks
 from core.session.context import ContextState
@@ -54,7 +54,9 @@ from core.session.tokens import Tokens
 from core.session.usage import checkpoint_usage
 from desktop.core.session.turn_flow import SessionTurns, INTERRUPT_GRACE_SECONDS
 from desktop.core.session.window import SessionWindow
-from desktop.core.session.checkpoint import SessionCheckpoints, _Checkpoint
+from core.session.archive_mirror import ArchiveMirror, archive_segment
+from core.session.checkpoint_writer import CheckpointWriter, WriteState
+from core.session.goal import GoalCheckpoint
 from core.session.state import PLAN
 from desktop.core.fusion.native_seat import NativeSeat
 from core.fusion.team_binding import TeamBinding
@@ -78,7 +80,7 @@ def _create_team(session, registry, **options):
 
 
 @dataclass(eq=False)
-class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints):
+class HarnessSession(SessionTurns, SessionWindow):
     """Owns one conversation: its transcript, the running turn and the pending approvals."""
 
     manager: ChatGPTEngine
@@ -147,16 +149,11 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints):
     _listeners: list[Callable[[HarnessSession, str], None]] = field(default_factory=list)
     _background: set[asyncio.Task[Any]] = field(default_factory=set)
     _rating_tasks: set[asyncio.Task[Any]] = field(default_factory=set)
-    _save_handle: asyncio.TimerHandle | None = None
-    _checkpoint: _Checkpoint | None = None
     _close_requested: bool = False
     _close_task: asyncio.Task[None] | None = None
-    _session_lock: Any = None
     stop_hook_blocked: bool = False
     last_turn_end: TurnEnd | None = None
     check_retry_reason: str = ""
-    _save_failed: bool = False
-    _checkpoint_written: bool = False
     _first_prompt_retained: bool = False
     team: TeamBinding = field(init=False)
     _fusion_parent: Any = None
@@ -164,20 +161,78 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints):
     _fusion_read_only: bool = False
     native_seat: NativeSeat = field(default_factory=NativeSeat, init=False)
     _unsent_prompt: str = ""
-    _archive_binding: ArchiveBinding | None = None
-    """The session archive this log is mirrored to (``chatgpt/archive_binding``): ``None`` until a new session's
-    first durable checkpoint, and forever for a saved session that never had one — no implicit migration."""
-    _archive_pending: bool = False
-    """``open_new`` marked a real (non-expert) conversation for archiving; its first checkpoint creates the
-    binding and records the ``sid`` under ``ARCHIVE_ORIGIN`` in the same write."""
-    _archive_broken: bool = False
-    """An archive write failed: the conversation goes on, but ``_compact`` refuses to run unarchived."""
+    archive_mirror: ArchiveMirror = field(init=False)
+    checkpoints: CheckpointWriter = field(init=False)
 
     def __post_init__(self) -> None:
         self.saved = SavedSession(id=self.session_id, project=str(self.project))
         self.team = TeamBinding(self, _create_team)
         self._outputs = self.manager.sessions.outputs(self.session_id)
+        self.archive_mirror = ArchiveMirror(
+            record=lambda: self.saved,
+            create=lambda: ArchiveBinding.create(self.manager, self.session_id),
+            restore=lambda sid: ArchiveBinding.restore(self.manager, sid, self.session_id),
+            segment=self._archive_segment,
+            adopt_outputs=self._adopt_outputs,
+            notice=self._storage_notice,
+        )
+        self.checkpoints = CheckpointWriter(
+            self.manager.sessions,
+            self.session_id,
+            view=self._write_state,
+            snapshot=self._snapshot,
+            archive=self.archive_mirror,
+            notice=self._storage_notice,
+            spawn=self._spawn,
+        )
         self.servers = McpHost(self.project, self.transcript.add_notice, self._changed)
+
+    def _storage_notice(self, message):
+        self.transcript.add_notice(message)
+        self._changed()
+
+    def _adopt_outputs(self, outputs):
+        self._outputs = outputs
+        if self._context is not None:
+            self._context.outputs = outputs
+
+    def _archive_segment(self, binding):
+        if self._turn and self._unsent_prompt == self._turn.id:
+            return None
+        origin = self.saved.origin.get("fusionAcp")
+        saved_native = origin.get("session") if isinstance(origin, dict) else None
+        native = getattr(self.native_seat.acp, "session", "") or (
+            saved_native if isinstance(saved_native, str) else ""
+        )
+        return archive_segment(
+            binding,
+            self.running_model or self.model or "",
+            self.session_id,
+            fusion=self.active_team is not None,
+            native=native,
+        )
+
+    def _write_state(self):
+        return WriteState(
+            self.saved,
+            self._turn is not None,
+            bool(self.transcript.turns),
+            self._close_requested,
+            self.state is SessionState.CLOSED,
+        )
+
+    def goal_checkpoint(self, retained: Callable[[], bool]) -> GoalCheckpoint:
+        return GoalCheckpoint(self.saved, lambda: not retained() or self.checkpoints.now())
+
+    def _snapshot(self) -> SavedSession:
+        saved = self.saved
+        saved.project = str(self.project)
+        saved.title = self.title if self.title != "新会话" else saved.title
+        saved.model, saved.reasoning, saved.autonomy = self.model, self.reasoning, self.autonomy
+        saved.mode = PLAN if self.mode == PLAN else ""
+        saved.modified_at = self.active_at
+        saved.recalled = sorted(self.recalled)
+        return saved
 
     # ------------------------------------------------------------------ plumbing
 
@@ -352,20 +407,20 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints):
     @property
     def history_ready(self) -> bool:
         """A saved conversation, not just an allocated ID or a tentative first request."""
-        return self._checkpoint_written and FIRST_PROMPT not in self.saved.origin
+        return self.checkpoints.written and FIRST_PROMPT not in self.saved.origin
 
     async def open_new(self) -> None:
-        self._claim_session()
+        self.checkpoints.claim()
         memory = self.manager.memory
         self.preface = memory.brief_for("chatgpt", self.project) if memory is not None else ""
         # An engine with a session root archives; one without (a bare fake manager) is never even asked to.
-        self._archive_pending = self._fusion_parent is None and isinstance(
+        self.archive_mirror.pending = self._fusion_parent is None and isinstance(
             getattr(self.manager, "root", None), Path
         )
         self._ready()
 
     async def open_saved(self) -> None:
-        self._claim_session()
+        self.checkpoints.claim()
         self._notify(
             "state"
         )  # announce the opening tab so its cached history can be shown before reading the archive
@@ -389,18 +444,8 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints):
             }
             saved.mode = PLAN
         self.saved = saved
-        archive_sid = saved.origin.get(ARCHIVE_ORIGIN)
-        if isinstance(archive_sid, str):
-            try:
-                self._archive_adopt(
-                    ArchiveBinding.restore(self.manager, archive_sid, self.session_id)
-                )
-            except Exception:
-                # A damaged or unreadable archive must not take the conversation down with it — but a session
-                # that HAD one must not read as legacy either: broken, so compaction stays refused on the
-                # whole uncompacted view instead of running unarchived.
-                self._archive_fail()
-        self._checkpoint_written = True
+        self.archive_mirror.reopen()
+        self.checkpoints.written = True
         self.requested_model = saved.model
         self.reasoning = saved.reasoning
         self.autonomy = normalize_level(saved.autonomy) or DEFAULT_LEVEL
@@ -439,7 +484,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints):
                     "Fusion 状态损坏或主模型不一致，已暂停恢复，原始存档未被覆盖。", code="fusion"
                 ) from error
         if recovered_plan:
-            await self._save_durable(required=True)
+            await self.checkpoints.durable(required=True)
             self.transcript.add_notice(saved.plan["warning"])
         if recovered:
             log.warning(
@@ -552,7 +597,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints):
         self._changed()
 
     def _abandon(self, error: BaseException) -> None:
-        self._release_session()
+        self.checkpoints.release()
         self.state = SessionState.CLOSED
         self.last_error = (
             friendly_failure(error)
@@ -598,9 +643,9 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints):
                 getattr(self.manager, "connections", None), self.project, self.session_id
             )
         try:
-            await self._save_durable()
+            await self.checkpoints.durable()
         finally:
-            self._release_session()
+            self.checkpoints.release()
         self.state = SessionState.CLOSED
         self.manager.owned.release(self)
         self._notify("state")
@@ -672,7 +717,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints):
         self._changed()
         self._notify("settings")
         self.refresh_context()
-        self._save_soon()
+        self.checkpoints.schedule()
         return True
 
     def _explain_pending(self) -> None:
@@ -737,7 +782,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints):
         }
         self.mode = "auto"
         try:
-            self._save_now(required=True)
+            self.checkpoints.now(required=True)
         except BaseException:
             self.saved.plan = previous
             self.mode = PLAN
@@ -767,7 +812,7 @@ class HarnessSession(SessionTurns, SessionWindow, SessionCheckpoints):
         self.state = SessionState.READY
         self.mode = PLAN
         self.saved.plan = plan
-        self._save_now(required=True)
+        self.checkpoints.now(required=True)
         self._notify("state")
         self._changed()
 

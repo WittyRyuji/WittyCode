@@ -319,7 +319,7 @@ def test_guarded_devin_main_titles_with_the_same_native_model(tmp_path):
             await idle(core, cid)
             saved = engine.sessions.load(ctl.session_id)
             assert saved.title == "库存事务与去重" and len(saved.turns) == 1
-            archive = ctl._archive_binding.archive
+            archive = ctl.archive_mirror.binding.archive
             (identity,) = archive.manifest["identities"]
             assert (identity["backend"], identity["connection"], identity["native"]) == (
                 "fusion",

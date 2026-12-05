@@ -87,6 +87,7 @@ def controller(
     if turn == "default":
         turn = SimpleNamespace(id="t-1", user_block=SimpleNamespace(text=user_text))
     ctl = SimpleNamespace(
+        archive_mirror=SimpleNamespace(pending=False, broken=False, binding=None),
         _turn=turn,
         saved=SimpleNamespace(items=items or [], compaction=None, prompt={}),
         session_id="s-1",
@@ -94,7 +95,7 @@ def controller(
         manager=SimpleNamespace(model_window=lambda model: window),
     )
     if archive is not None:
-        ctl._archive_binding = SimpleNamespace(
+        ctl.archive_mirror.binding = SimpleNamespace(
             archive=FakeArchive(snaps, tmp_path) if archive else None
         )
     return ctl
@@ -126,7 +127,7 @@ def test_no_binding_keeps_everything_as_it_was(tmp_path):
 
 def test_a_binding_without_a_usable_archive_is_declared_but_refused(tmp_path):
     broken = controller(tmp_path, {}, archive=True)
-    broken._archive_broken = True
+    broken.archive_mirror.broken = True
     for ctl in (controller(tmp_path, {}, archive=False), broken):
         t = tools(tmp_path, ctl)
         assert recall_tool.NAME in [d["name"] for d in t.declarations()]
@@ -139,15 +140,15 @@ def test_a_binding_without_a_usable_archive_is_declared_but_refused(tmp_path):
 
 def test_a_pending_binding_declares_the_tool_before_enabling_reads(tmp_path):
     ctl = controller(tmp_path, {}, archive=None)
-    ctl._archive_pending = True
+    ctl.archive_mirror.pending = True
     t = tools(tmp_path, ctl)
     declared = t.declarations()
     assert recall_tool.NAME in [d["name"] for d in declared]
     assert t.known(recall_tool.NAME) and t.check(call("超时上限")).verdict == DENY
-    ctl._archive_binding = SimpleNamespace(
+    ctl.archive_mirror.binding = SimpleNamespace(
         archive=FakeArchive({1: gen(None, [rec("e1", "我们把超时上限定为 30 秒")])}, tmp_path)
     )
-    ctl._archive_pending = False
+    ctl.archive_mirror.pending = False
     assert t.declarations() == declared
     assert t.known(recall_tool.NAME) and t.check(call("超时上限")).verdict == ALLOW
 
@@ -163,7 +164,7 @@ def test_a_bound_session_recalls_the_archived_original(tmp_path):
     outcome = run(t.run(ask))
     assert not outcome.is_error
     assert "[g1 · e1 · user]" in outcome.output and "30 秒" in outcome.output
-    assert ctl._archive_binding.archive.reads == [1]
+    assert ctl.archive_mirror.binding.archive.reads == [1]
 
 
 def test_the_answer_in_the_active_view_reads_nothing(tmp_path):
@@ -175,7 +176,7 @@ def test_the_answer_in_the_active_view_reads_nothing(tmp_path):
     t = tools(tmp_path, ctl)
     outcome = run(t.run(call("超时上限", "核对超时上限的原文")))
     assert "already in the active view" in outcome.output
-    assert ctl._archive_binding.archive.reads == []
+    assert ctl.archive_mirror.binding.archive.reads == []
 
 
 def test_a_vague_ask_never_opens_the_archive(tmp_path):
@@ -190,7 +191,7 @@ def test_a_vague_ask_never_opens_the_archive(tmp_path):
     ):
         outcome = run(t.run(call(question, reason)))
         assert outcome.is_error and "denied" in outcome.output, (question, reason)
-    assert ctl._archive_binding.archive.reads == []
+    assert ctl.archive_mirror.binding.archive.reads == []
 
 
 def test_the_users_own_verbatim_ask_authorizes_the_reason(tmp_path):
@@ -203,7 +204,7 @@ def test_the_users_own_verbatim_ask_authorizes_the_reason(tmp_path):
     t = tools(tmp_path, ctl)
     outcome = run(t.run(call("超时上限")))
     assert "30 秒" in outcome.output and "denied" not in outcome.output
-    assert ctl._archive_binding.archive.reads == [1]
+    assert ctl.archive_mirror.binding.archive.reads == [1]
 
 
 def test_the_real_user_message_gates_not_the_injected_or_tool_text(tmp_path):
@@ -217,7 +218,7 @@ def test_the_real_user_message_gates_not_the_injected_or_tool_text(tmp_path):
     t = tools(tmp_path, ctl)
     outcome = run(t.run(call("超时上限")))
     assert outcome.is_error and "denied" in outcome.output
-    assert ctl._archive_binding.archive.reads == []
+    assert ctl.archive_mirror.binding.archive.reads == []
 
 
 def test_the_arguments_cannot_open_the_archive_by_themselves(tmp_path):
@@ -228,7 +229,7 @@ def test_the_arguments_cannot_open_the_archive_by_themselves(tmp_path):
         assert outcome.is_error, args
     outcome = run(t.run(Call("i1", "c1", recall_tool.NAME, "", [1, 2])))  # type: ignore[arg-type]
     assert outcome.is_error
-    assert ctl._archive_binding.archive.reads == []
+    assert ctl.archive_mirror.binding.archive.reads == []
 
 
 # ---------------------------------------------------------------------- the shared ledger
@@ -245,7 +246,7 @@ def test_no_live_turn_refuses_instead_of_opening_a_book(tmp_path):
         t = tools(tmp_path, ctl)
         outcome = run(t.run(call("超时上限")))
         assert outcome.is_error and "no live user turn" in outcome.output
-        assert ctl._archive_binding.archive.reads == []
+        assert ctl.archive_mirror.binding.archive.reads == []
         assert not (tmp_path / FILENAME).exists()
 
 
@@ -270,7 +271,7 @@ def test_the_room_cap_limits_what_a_call_may_deliver(tmp_path):
     t = tools(tmp_path, ctl)
     outcome = run(t.run(call("超时上限", "核对超时上限的原值")))
     assert "recall budget is spent" in outcome.output
-    assert ctl._archive_binding.archive.reads == []
+    assert ctl.archive_mirror.binding.archive.reads == []
 
 
 # ---------------------------------------------------------------------- replay containment
@@ -308,4 +309,4 @@ def test_an_expert_never_sees_the_parent_sessions_recall(tmp_path):
     assert verdict.verdict == DENY and verdict.reason == IDENTITY_REFUSAL
     outcome = run(t.run(call("超时上限")))
     assert outcome.is_error and "Refused" in outcome.output
-    assert ctl._archive_binding.archive.reads == []
+    assert ctl.archive_mirror.binding.archive.reads == []

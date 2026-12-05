@@ -174,12 +174,12 @@ async def generate(
     if not draft:
         # Existing sessions checkpoint the attempt; a draft must not become an archive just for naming.
         origin[ATTEMPT] = "pending"
-        if not controller._save_now(title_only=True):
+        if not controller.checkpoints.now(title_only=True):
             origin.pop(ATTEMPT)
             return None
         if not still_allowed():
             origin.pop(ATTEMPT)
-            controller._save_now(title_only=True)
+            controller.checkpoints.now(title_only=True)
             return None
     text, finished, tool_call, requested = "", None, False, not native
     title = None
@@ -236,7 +236,7 @@ async def generate(
             before = controller.saved.title
             if title and not session_title.is_default(title):
                 controller.saved.title = title
-            if controller._save_now(title_only=True):
+            if controller.checkpoints.now(title_only=True):
                 if controller.saved.title != before:
                     controller._notify("fusion_title")
             else:

@@ -119,8 +119,8 @@ def test_a_switch_to_native_devin_and_back_keeps_one_logical_archive(tmp_path):
         sid = gpt_first.saved.origin[ARCHIVE_ORIGIN]
         assert (
             sid
-            and gpt_first._archive_binding is not None
-            and gpt_first._archive_binding.archive.sid == sid
+            and gpt_first.archive_mirror.binding is not None
+            and gpt_first.archive_mirror.binding.archive.sid == sid
         )
 
         await core.handoff.change(conv, "devin:swe-2-high")
@@ -147,10 +147,10 @@ def test_a_switch_to_native_devin_and_back_keeps_one_logical_archive(tmp_path):
             "the restored binding lands in the checkpointed origin"
         )
         assert (
-            gpt_second._archive_binding is not None
-            and gpt_second._archive_binding.archive.sid == sid
+            gpt_second.archive_mirror.binding is not None
+            and gpt_second.archive_mirror.binding.archive.sid == sid
         )
-        assert not gpt_second._archive_pending
+        assert not gpt_second.archive_mirror.pending
         assert gpt_second._outputs.root == archive_root(tmp_path) / sid / "output", (
             "one output store per logical session"
         )
@@ -377,7 +377,10 @@ def test_a_failed_switch_checkpoint_never_enters_the_archive(tmp_path):
         with pytest.raises(AppError):
             await core.handoff.change(conv, "devin:swe-2-high")
 
-        assert conv.controller is gpt_first and conv.controller._archive_binding.archive.sid == sid
+        assert (
+            conv.controller is gpt_first
+            and conv.controller.archive_mirror.binding.archive.sid == sid
+        )
         manifest = manifest_of(tmp_path, sid)
         assert all(item["backend"] != "devin" for item in manifest["identities"]), (
             "no devin identity was grafted"

@@ -76,7 +76,7 @@ def test_source_refreshes_recall_without_overwriting_the_plan_or_publishing_a_re
             engine="synthetic",
             project="demo",
             transcript=None,
-            _save_now=Mock(return_value=True),
+            checkpoints=SimpleNamespace(now=Mock(return_value=True)),
             native_seat=SimpleNamespace(retire_context=AsyncMock()),
         )
         for _ in range(2):
@@ -90,12 +90,12 @@ def test_source_refreshes_recall_without_overwriting_the_plan_or_publishing_a_re
         original = source.saved.compaction
         source.saved.prompt = previous_prompt = {"old": True}
         note = "changed note"
-        source._save_now.return_value = False
+        source.checkpoints.now.return_value = False
         with pytest.raises(SwitchError):
             await SessionWindow.summarize_binding(source, 0, current=lambda: True)
         assert source.saved.compaction is original and source.saved.prompt is previous_prompt
         assert source.native_seat.retire_context.await_count == 2
-        source._save_now.return_value = True
+        source.checkpoints.now.return_value = True
         note = ""
         await SessionWindow.summarize_binding(source, 0, current=lambda: True)
         assert "switchRecall" not in source.saved.compaction and "approved plan" in str(

@@ -156,7 +156,7 @@ class ArchiveBinding:
 async def archive_sid_of(root: Path, controller: Any) -> str | None:
     """Resolve the trusted archive identity, recovering the locator off the desktop loop."""
 
-    binding = getattr(controller, "_archive_binding", None)
+    binding = getattr(getattr(controller, "archive_mirror", None), "binding", None)
     if binding is not None:
         return binding.archive.sid
     sid = getattr(controller, "_archive_sid", None)
@@ -199,6 +199,4 @@ def adopt_archive(
     if new.engine != "chatgpt":
         return
     binding = ArchiveBinding.restore(new.manager, sid, new.session_id)
-    new._archive_adopt(binding)
-    new.saved.origin[ARCHIVE_ORIGIN] = sid
-    new._archive_pending = False
+    new.archive_mirror.adopt(binding)

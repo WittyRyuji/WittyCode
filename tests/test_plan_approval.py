@@ -155,7 +155,7 @@ def test_interrupted_approval_start_requires_a_new_explicit_decision(tmp_path):
             original = dict(ctl.saved.plan)
             ctl.saved.plan = {**original, "status": "approved", "execution": "starting"}
             ctl.mode = "auto"
-            ctl._save_now(required=True)
+            ctl.checkpoints.now(required=True)
             native = ctl.session_id
             await core.call("session.close", {"id": cid})
             await until(lambda: ctl.state is SessionState.CLOSED)

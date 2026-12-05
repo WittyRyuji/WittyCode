@@ -116,22 +116,19 @@ class HistoryRecall:
 
     def __init__(self, controller: Any) -> None:
         self.controller = controller
-        self.declared = (
-            bool(
-                getattr(controller, "_archive_pending", False)
-                or getattr(controller, "_archive_broken", False)
-            )
-            or getattr(controller, "_archive_binding", None) is not None
+        self.mirror = getattr(controller, "archive_mirror", None)
+        self.declared = self.mirror is not None and (
+            self.mirror.pending or self.mirror.broken or self.mirror.binding is not None
         )
 
     # ---- the runtime authorization ----------------------------------------
 
     def _archive(self) -> Any:
-        binding = getattr(self.controller, "_archive_binding", None)
+        binding = self.mirror.binding if self.mirror is not None else None
         return getattr(binding, "archive", None) if binding is not None else None
 
     def _available_archive(self) -> Any:
-        if not self.declared or getattr(self.controller, "_archive_broken", False):
+        if not self.declared or self.mirror.broken:
             return None
         return self._archive()
 

@@ -154,7 +154,7 @@ def _controller(text="Is the cache design safe?", *, preference=75, origin=None,
         manager=SimpleNamespace(stream=None, shape=Shape()),
         saved=SimpleNamespace(origin={} if origin is None else origin, requests=[]),
         _add_usage=lambda *a, **k: None,
-        _save_now=lambda **k: True,
+        checkpoints=SimpleNamespace(now=lambda **k: True),
     )
 
 

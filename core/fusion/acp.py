@@ -262,7 +262,7 @@ class AcpRun:
             self.steps += 1
             if not await self.watcher.before_tools():
                 await self.watcher._refresh_fusion_context(self.history)
-                await self.host._save_durable(required=True)
+                await self.host.checkpoints.durable(required=True)
                 return {
                     "isError": True,
                     "content": [
@@ -288,7 +288,7 @@ class AcpRun:
             self.watcher.history_grew([item])
             try:
                 await dispatcher.run_calls(self.history, [call])
-                await self.host._save_durable(
+                await self.host.checkpoints.durable(
                     required=True
                 )  # Retain the result before it is returned to ACP.
             except Exception:
@@ -716,8 +716,8 @@ class AcpRun:
             if previous_empty:
                 self.host.saved.origin["fusionAcp"]["previousEmptySession"] = previous_empty
             # Bind the real native session id before any retained-text write.
-            self.host._archive_before_handoff()
-            await self.host._save_durable(required=True)
+            self.host.archive_mirror.require_synced("交接")
+            await self.host.checkpoints.durable(required=True)
         try:
             await asyncio.wait_for(
                 asyncio.gather(self.guard_seen.wait(), self.bridge_seen.wait()), GUARD_SECONDS
@@ -873,7 +873,7 @@ class AcpRun:
             ):
                 prompt = "/compact"
             saved["promptAttempted"] = True
-            await self.host._save_durable(
+            await self.host.checkpoints.durable(
                 required=True
             )  # Persist uncertainty before a request could reach the native agent.
             self.host._check_fusion_title_source(native_account=self.account)
@@ -902,7 +902,7 @@ class AcpRun:
             if not self.reported and not self.boundary:
                 raise ChatGPTError("ACP 没有返回报告。", code="fusion_acp_no_report")
             saved["upto"] = len(self.host.saved.items)
-            await self.host._save_durable(required=True)
+            await self.host.checkpoints.durable(required=True)
             return TurnEnd(self.boundary or "done", steps=self.steps)
         except BaseException:
             if resuming and not requested and turn is not None and self._prompt_turn_id != turn.id:

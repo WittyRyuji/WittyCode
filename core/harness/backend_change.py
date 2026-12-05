@@ -59,7 +59,7 @@ class BackendChange:
             prior=transfer.prior,
             retained=dest.retained,
             identity=identity,
-            save_candidate=(lambda handle: handle.checkpoint_replacement())
+            save_candidate=(lambda handle: handle.checkpoints.replacement())
             if dest.local_checkpoint
             else None,
         )

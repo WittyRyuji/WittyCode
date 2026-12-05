@@ -114,7 +114,7 @@ class TurnObserver(Observer):
         if turn is not None:
             self.ctl._changed()
             if unflag(self._flagged, published):
-                self.ctl._save_soon()  # The CANDIDATE mark comes off with the same write the publication reaches.
+                self.ctl.checkpoints.schedule()  # The CANDIDATE mark comes off with the same write the publication reaches.
 
     def begin_step(self) -> None:
         if self._staging is not None:
@@ -208,7 +208,7 @@ class TurnObserver(Observer):
             return
         spec = self.tools.registry.get(call.name)
         if spec is None or spec.kind != "read" or self.tools.connections is not None:
-            await self.ctl._save_durable(
+            await self.ctl.checkpoints.durable(
                 required=True
             )  # Failure must prevent the tool and its hooks from running.
         turn = self._turn
@@ -309,7 +309,7 @@ class TurnObserver(Observer):
                 self.ctl._trace.record(request, finished, seconds, failed)
             )
             del self.ctl.saved.requests[:-MAX_RECORDS]
-            self.ctl._save_soon()
+            self.ctl.checkpoints.schedule()
 
     def history_grew(self, items: Sequence[dict[str, Any]]) -> None:
         if self.current:
@@ -332,7 +332,7 @@ class TurnObserver(Observer):
                 prune_tool_images(
                     self.ctl.saved.items
                 )  # Include the part of the log that is no longer in the view.
-            self.ctl._save_soon()
+            self.ctl.checkpoints.schedule()
 
     def fixed(self) -> int:
         """Tokens of what every request of the turn holds besides the conversation."""
@@ -430,7 +430,7 @@ class TurnObserver(Observer):
         snapshot.update(current=current, sections=sections)
         history.append(update)
         ctl.saved.items.append(update)
-        await ctl._save_durable(required=True)
+        await ctl.checkpoints.durable(required=True)
         if tuple(notes) != ctl._prompt_notes:
             ctl._prompt_notes = tuple(notes)
             for note in notes:
@@ -442,8 +442,8 @@ class TurnObserver(Observer):
         if not self.current:
             return False
         fusion = self.ctl.active_team or getattr(self.ctl._fusion_parent, "active_team", None)
-        if self.ctl._save_failed:
-            await self.ctl._save_durable(required=True)
+        if self.ctl.checkpoints.failed:
+            await self.ctl.checkpoints.durable(required=True)
         if fusion is not None:
             estimate += await self._refresh_fusion_context(history)
             try:

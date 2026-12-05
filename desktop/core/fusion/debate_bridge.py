@@ -355,7 +355,7 @@ async def discuss(controller: HarnessSession, topic: str) -> DebateResult:
     def round_started(round_no: int) -> None:
         if round_no > entry["rounds"]:
             entry["rounds"] = round_no  # A started round is spent even when its seat then fails.
-            controller._save_now()
+            controller.checkpoints.now()
 
     result = await run_debate(
         policy.preference,
@@ -371,5 +371,5 @@ async def discuss(controller: HarnessSession, topic: str) -> DebateResult:
     if result.concluded:
         entry["conclusion"] = result.conclusion[:2000]
     cache[key] = result
-    controller._save_now()
+    controller.checkpoints.now()
     return result

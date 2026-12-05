@@ -59,15 +59,15 @@ def test_a_new_conversation_archives_its_log_and_moves_its_output_store(tmp_path
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             fake.script(say("the answer"))
             engine, controller = await opened(tmp_path, fake)
-            assert controller._archive_binding is None and controller._archive_pending, (
-                "the archive waits for real history"
-            )
+            assert (
+                controller.archive_mirror.binding is None and controller.archive_mirror.pending
+            ), "the archive waits for real history"
             controller.send_prompt("first question")
             await finish_turn(controller)
 
-            binding = controller._archive_binding
+            binding = controller.archive_mirror.binding
             assert binding is not None, "the first durable checkpoint created the archive"
-            assert not controller._archive_pending and not controller._archive_broken
+            assert not controller.archive_mirror.pending and not controller.archive_mirror.broken
             sid = controller.saved.origin[ARCHIVE_ORIGIN]
             assert sid == binding.archive.sid
             manifest = manifest_of(tmp_path, sid)
@@ -107,8 +107,8 @@ def test_a_reopened_session_rebinds_and_an_old_one_is_never_migrated(tmp_path):
 
             reopened = await engine.open_saved(folder, session_id)
             assert (
-                reopened._archive_binding is not None
-                and reopened._archive_binding.archive.sid == sid
+                reopened.archive_mirror.binding is not None
+                and reopened.archive_mirror.binding.archive.sid == sid
             )
             assert reopened._outputs.root == archive_root(tmp_path) / sid / "output"
             tools = await reopened._ensure_tools()
@@ -122,7 +122,7 @@ def test_a_reopened_session_rebinds_and_an_old_one_is_never_migrated(tmp_path):
             assert saved is not None and saved.origin.pop(ARCHIVE_ORIGIN, None) == sid
             engine.sessions.save(saved)
             legacy = await engine.open_saved(folder, session_id)
-            assert legacy._archive_binding is None and not legacy._archive_pending
+            assert legacy.archive_mirror.binding is None and not legacy.archive_mirror.pending
             await legacy._ensure_tools()
             assert "recall_history" not in declared(legacy)
             await engine.close_all()
@@ -244,7 +244,7 @@ def test_a_broken_archive_blocks_compaction_but_not_the_conversation(tmp_path, m
             assert not fake.requests, (
                 "a broken archive must stop the summary request, not compact as usual"
             )
-            assert controller._archive_broken
+            assert controller.archive_mirror.broken
             turn = controller.transcript.turns[-1]
             assert turn.status is TurnStatus.FAILED and "归档" in failed_error(turn)
             assert controller.saved.compaction == {}
@@ -269,7 +269,7 @@ def test_recall_declaration_does_not_follow_archive_availability(tmp_path):
             controller.send_prompt("first question")
             await finish_turn(controller)
             assert bound.enabled and tools.declarations() == offered
-            controller._archive_binding = None
+            controller.archive_mirror.binding = None
             assert not bound.enabled and tools.declarations() == offered, (
                 "a lost binding doesn't change the contract"
             )
@@ -304,8 +304,12 @@ def test_the_acp_handoff_binds_the_real_native_session_and_moves_the_store(tmp_p
             await finish_turn(main, timeout=30)
             assert main.saved.turns[-1].status == "done", main.saved.turns[-1].error
 
-            binding = main._archive_binding
-            assert binding is not None and not main._archive_pending and not main._archive_broken
+            binding = main.archive_mirror.binding
+            assert (
+                binding is not None
+                and not main.archive_mirror.pending
+                and not main.archive_mirror.broken
+            )
             native = main.saved.origin["fusionAcp"]["session"]
             assert native and native != main.session_id
             assert main._outputs.root == binding.archive.dir / "output"
@@ -436,21 +440,25 @@ def test_the_archive_segment_uses_only_real_native_ids(tmp_path):
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             fake.script(say("the answer"))
             engine, controller = await opened(tmp_path, fake)
-            controller._archive_begin()
-            binding = controller._archive_binding
+            controller.archive_mirror.begin()
+            binding = controller.archive_mirror.binding
             assert binding is not None
 
             controller.requested_model = "devin:swe-2-high"
-            assert controller._archive_segment() is None, (
+            assert controller._archive_segment(controller.archive_mirror.binding) is None, (
                 "no handshake: the ACP stretch is not archivable yet"
             )
-            controller._archive_sync()
+            controller.archive_mirror.sync()
             manifest = manifest_of(tmp_path, binding.archive.sid)
             assert manifest["identities"] == [], "nothing may be written under a stand-in native id"
 
             controller.native_seat.acp = SimpleNamespace(session="acp-native-1")
-            assert controller._archive_segment() == ("fusion", "devin", "acp-native-1")
-            controller._archive_sync()
+            assert controller._archive_segment(controller.archive_mirror.binding) == (
+                "fusion",
+                "devin",
+                "acp-native-1",
+            )
+            controller.archive_mirror.sync()
             manifest = manifest_of(tmp_path, binding.archive.sid)
             (identity,) = manifest["identities"]
             assert identity["backend"] == "fusion" and identity["connection"] == "devin"
@@ -460,16 +468,22 @@ def test_the_archive_segment_uses_only_real_native_ids(tmp_path):
 
             controller.native_seat.acp, controller.team.active = None, object()
             controller.requested_model = "gpt-6.1-sol"
-            assert controller._archive_segment() == ("fusion", "gpt", controller.session_id)
-            controller._archive_sync()
+            assert controller._archive_segment(controller.archive_mirror.binding) == (
+                "fusion",
+                "gpt",
+                controller.session_id,
+            )
+            controller.archive_mirror.sync()
             manifest = manifest_of(tmp_path, binding.archive.sid)
             local = next(item for item in manifest["identities"] if item["connection"] == "gpt")
             assert local["backend"] == "fusion" and local["native"] == controller.session_id
 
             controller.team.active = None
-            assert controller._archive_segment() == ("gpt", "gpt:gpt", controller.session_id), (
-                "the plain backend must not reuse the driver key already bound to the Fusion backend"
-            )
+            assert controller._archive_segment(controller.archive_mirror.binding) == (
+                "gpt",
+                "gpt:gpt",
+                controller.session_id,
+            ), "the plain backend must not reuse the driver key already bound to the Fusion backend"
             await engine.close_all()
 
     run(go())
@@ -499,7 +513,7 @@ def test_a_reopened_session_whose_archive_cannot_be_restored_refuses_to_compact(
 
             monkeypatch.setattr(ArchiveBinding, "restore", boom)
             reopened = await engine.open_saved(folder, session_id)
-            assert reopened._archive_binding is None and reopened._archive_broken
+            assert reopened.archive_mirror.binding is None and reopened.archive_mirror.broken
             fill(reopened)
             engine._windows["gpt-6.1-sol"] = await roomy(reopened)
             reopened.send_prompt("next question")

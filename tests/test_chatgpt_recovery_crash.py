@@ -25,7 +25,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from desktop.core.session import checkpoint as controller_module
+from core.session import checkpoint_writer as controller_module
 from core.harness import toolset
 from core.harness.command_call import DECLINED
 from core.session.checkpoint_repair import LOST

@@ -59,7 +59,7 @@ def _opening(main, turn: Turn | None, text: str) -> None:
         assert turn is not None
         record.opening = text
         main.transcript.set_turn_opening(turn, text)
-        main._save_soon()
+        main.checkpoints.schedule()
         main._changed()
 
 
@@ -75,7 +75,7 @@ def _commit(main, receipt: dict) -> Outcome:
         record.fusion_task = record.fusion_task or uuid.uuid4().hex
         record.fusion_kind = receipt["kind"]
         try:
-            main._save_now(required=True)
+            main.checkpoints.now(required=True)
         except ChatGPTError:
             record.fusion_task = record.fusion_kind = ""
             receipt.update(

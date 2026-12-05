@@ -68,7 +68,11 @@ def controller(
         session_id="s-1",
         running_model="model-x",
         manager=SimpleNamespace(model_window=lambda model: window),
-        _archive_binding=SimpleNamespace(archive=FakeArchive(tmp_path) if archive else None),
+        archive_mirror=SimpleNamespace(
+            pending=False,
+            broken=False,
+            binding=SimpleNamespace(archive=FakeArchive(tmp_path) if archive else None),
+        ),
     )
 
 
@@ -158,7 +162,7 @@ def test_an_unbound_context_keeps_the_plain_read(tmp_path):
     t = tools(tmp_path)  # never bound: no archive authorization, the legacy read stays
     ref = t.context.outputs.put("plain " + "q" * 2500)
     assert "plain" in run(t.run(read_call(ref, limit=100))).output
-    ctl._archive_binding.archive = (
+    ctl.archive_mirror.binding.archive = (
         None  # a binding without an archive disables the gate, not the read
     )
     t2 = tools(tmp_path, ctl)

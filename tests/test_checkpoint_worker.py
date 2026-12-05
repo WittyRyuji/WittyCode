@@ -27,7 +27,7 @@ def controller(tmp_path):
     ctl = HarnessSession(manager, tmp_path / "project", state=SessionState.READY, session_id="demo")
     ctl.saved.turns = [SavedTurn(start=0, at=1, finished=2)]
     ctl.saved.items = [user_item("before", ())]
-    ctl._checkpoint_written = True
+    ctl.checkpoints.written = True
     return ctl
 
 
@@ -50,11 +50,11 @@ def test_checkpoint_io_is_off_loop_and_two_writes_keep_a_detached_order(tmp_path
     monkeypatch.setattr(store, "save", save)
 
     async def run():
-        first = asyncio.create_task(ctl._save_durable(required=True))
+        first = asyncio.create_task(ctl.checkpoints.durable(required=True))
         try:
             assert await asyncio.to_thread(entered.wait, 3)
             ctl.saved.items[0]["content"][0]["text"] = "after"
-            second = asyncio.create_task(ctl._save_durable(required=True))
+            second = asyncio.create_task(ctl.checkpoints.durable(required=True))
             await asyncio.sleep(0.02)
             assert not first.done() and not second.done(), (
                 "the loop was responsive while I/O was held"
@@ -83,18 +83,18 @@ def test_cancelled_checkpoint_does_not_overtake_inflight_io(tmp_path, monkeypatc
     monkeypatch.setattr(store, "save", save)
 
     async def run():
-        task = asyncio.create_task(ctl._save_durable(required=True))
+        task = asyncio.create_task(ctl.checkpoints.durable(required=True))
         try:
             assert await asyncio.to_thread(entered.wait, 3)
             for _ in range(cancellations):
                 task.cancel()
                 await asyncio.sleep(0)
-                assert not task.done() and ctl._checkpoint is not None
+                assert not task.done() and ctl.checkpoints.writing
         finally:
             release.set()
         with pytest.raises(asyncio.CancelledError):
             await task
-        assert ctl._checkpoint is None and store.load("demo") is not None
+        assert not ctl.checkpoints.writing and store.load("demo") is not None
 
     asyncio.run(run())
 
@@ -107,6 +107,6 @@ def test_required_worker_checkpoint_reports_disk_failure_to_caller(tmp_path, mon
         lambda _: (_ for _ in ()).throw(OSError("synthetic disk failure")),
     )
     with pytest.raises(ChatGPTError) as caught:
-        asyncio.run(ctl._save_durable(required=True))
-    assert caught.value.code == "checkpoint" and ctl._save_failed
-    assert ctl._checkpoint is None
+        asyncio.run(ctl.checkpoints.durable(required=True))
+    assert caught.value.code == "checkpoint" and ctl.checkpoints.failed
+    assert not ctl.checkpoints.writing

@@ -189,14 +189,14 @@ def test_factory_disconnect_is_not_a_local_refusal_or_replay(tmp_path, monkeypat
             assert [t.status for t in main.saved.turns] == [
                 "done"
             ] and "Unsent question" not in str(main.saved.items)
-            assert not main._archive_broken and len(factory_turns(tmp_path)) == 2
+            assert not main.archive_mirror.broken and len(factory_turns(tmp_path)) == 2
             assert (await core.call("session.send", {"id": cid, "text": "[drop-wire]"}))["ok"]
             await finish_turn(main)
             assert [t.status for t in main.saved.turns] == [
                 "done",
                 "failed",
             ] and "[drop-wire]" in str(main.saved.items)
-            assert not main._archive_broken and main.active_team.registry.had_unknown
+            assert not main.archive_mirror.broken and main.active_team.registry.had_unknown
             row = "cg:" + main.session_id
             await core.call("session.close", {"id": cid})
             await until(lambda: main.state.value == "closed")
@@ -216,7 +216,7 @@ def test_factory_disconnect_is_not_a_local_refusal_or_replay(tmp_path, monkeypat
             assert reopened.model == models["factory"] and [
                 t.status for t in reopened.saved.turns
             ] == ["done", "failed"]
-            assert not reopened._archive_broken and not (
+            assert not reopened.archive_mirror.broken and not (
                 api.posts or plan.requests or core.factory.controllers
             )
             assert Counter(t["action"] for t in factory_turns(tmp_path)) == {

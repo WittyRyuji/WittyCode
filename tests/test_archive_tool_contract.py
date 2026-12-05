@@ -30,11 +30,11 @@ def test_first_three_requests_offer_the_same_tools_including_recall(tmp_path):
             fake.script(say("First reply."), say("Second reply."), say("Third reply."))
             engine, ctl = await opened(tmp_path, fake)
             try:
-                assert ctl._archive_pending and ctl._archive_binding is None
+                assert ctl.archive_mirror.pending and ctl.archive_mirror.binding is None
                 for prompt in ("First question", "Second question", "Third question"):
                     assert ctl.send_prompt(prompt)
                     await finish_turn(ctl)
-                assert ctl._archive_binding is not None and not ctl._archive_broken
+                assert ctl.archive_mirror.binding is not None and not ctl.archive_mirror.broken
                 first, second, third = [request["tools"] for request in fake.requests]
                 assert first == second == third
                 assert recall_tool.NAME in {tool["name"] for tool in first}
@@ -50,7 +50,7 @@ def test_recall_is_offered_but_refused_before_the_archive_is_ready(tmp_path):
             engine, ctl = await opened(tmp_path, fake)
             try:
                 tools = await ctl._ensure_tools()
-                assert ctl._archive_pending and ctl._archive_binding is None
+                assert ctl.archive_mirror.pending and ctl.archive_mirror.binding is None
                 assert tools.known(recall_tool.NAME)
                 assert recall_tool.NAME in {tool["name"] for tool in tools.declarations()}
                 call = Call("item", "call", recall_tool.NAME, "", {"question": "earlier decision"})
@@ -58,7 +58,9 @@ def test_recall_is_offered_but_refused_before_the_archive_is_ready(tmp_path):
                 assert (verdict.verdict, verdict.reason) == (DENY, recall_tool.UNAVAILABLE)
                 outcome = await tools.run(call)
                 assert outcome.is_error and recall_tool.UNAVAILABLE in outcome.output
-                assert ctl._archive_binding is None, "a refused call must not open the archive"
+                assert ctl.archive_mirror.binding is None, (
+                    "a refused call must not open the archive"
+                )
             finally:
                 await engine.close_all()
 
@@ -82,7 +84,7 @@ def test_a_local_mode_round_trip_archives_each_event_once_and_reuses_the_origina
             ctl = core.sessions[cid].controller
             if first_fusion:
                 assert (await choose(core, cid, "fusion"))["ok"]
-                assert ctl._archive_binding is None
+                assert ctl.archive_mirror.binding is None
 
             async def turn(i):
                 fake.script(say(f"Reply in segment {i}."))
@@ -90,14 +92,14 @@ def test_a_local_mode_round_trip_archives_each_event_once_and_reuses_the_origina
                     await core.call("session.send", {"id": cid, "text": f"Question in segment {i}"})
                 )["ok"]
                 await finish_turn(ctl)
-                assert ctl.saved.turns[-1].status == "done" and not ctl._archive_broken
+                assert ctl.saved.turns[-1].status == "done" and not ctl.archive_mirror.broken
                 return len(ctl.saved.items)
 
             first_end = await turn(1)
-            binding = ctl._archive_binding
+            binding = ctl.archive_mirror.binding
             original = binding.instance
             assert (await choose(core, cid, other_mode))["ok"]
-            assert not ctl._archive_broken
+            assert not ctl.archive_mirror.broken
             other = binding.instance
             assert (
                 other.iid != original.iid
@@ -105,7 +107,7 @@ def test_a_local_mode_round_trip_archives_each_event_once_and_reuses_the_origina
             )
             second_end = await turn(2)
             assert (await choose(core, cid, first_mode))["ok"]
-            assert not ctl._archive_broken and binding.instance == original
+            assert not ctl.archive_mirror.broken and binding.instance == original
             third_end = await turn(3)
             assert 0 < first_end < second_end < third_end
 

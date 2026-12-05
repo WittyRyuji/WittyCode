@@ -141,11 +141,12 @@ class Parent:
         self.saved = SimpleNamespace(origin={}, fusion=None)
         self.active_team = None
         self._tools = None
+        self.checkpoints = SimpleNamespace(now=self.save)
         self.manager = SimpleNamespace(settings=None)
-        self.checkpoints = 0
+        self.saves = 0
 
-    def _save_now(self, required=False):
-        self.checkpoints += 1
+    def save(self, required=False):
+        self.saves += 1
         return True
 
     def _declare_state(self):
@@ -180,7 +181,7 @@ def test_runtime_migrates_inline_rows_binds_reader_and_clears_it_next_turn(tmp_p
     rt.bind_main_journal(tools, PLAN, owner)
     assert owner["journal"] == {} and owner["journalSession"] == parent.session_id
     token = owner["journalToken"]
-    assert isinstance(token, str) and len(token) == 32 and parent.checkpoints == 1
+    assert isinstance(token, str) and len(token) == 32 and parent.saves == 1
     assert READ_JOURNAL["name"] in {item["name"] for item in tools.declarations()}
 
     call = Call("item-1", "main-call-257", "shell", "{}", {"command": "Write-Output x"})
@@ -209,7 +210,7 @@ def test_runtime_reopening_uses_the_same_token_and_never_recreates_a_missing_led
     token = owner["journalToken"]
 
     rt.bind_main_journal(tools, PLAN, owner)
-    assert owner["journalToken"] == token and parent.checkpoints == 1
+    assert owner["journalToken"] == token and parent.saves == 1
     path = outputs.root / f"fusion-journal-{token}.sqlite3"
     path.unlink()
     call = Call("item-1", "lost-ledger-call", "shell", "{}", {"command": "Write-Output x"})

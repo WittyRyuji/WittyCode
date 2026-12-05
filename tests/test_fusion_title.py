@@ -40,7 +40,7 @@ def test_factory_title_discards_result_if_credential_changes(monkeypatch, change
             paused_team=None,
             history_ready=True,
             _summary_effort=lambda: None,
-            _save_now=lambda **_: writes.append(saved.title) or True,
+            checkpoints=SimpleNamespace(now=lambda **_: writes.append(saved.title) or True),
             _notify=notices.append,
         )
         initial = "fixture-" + "first"

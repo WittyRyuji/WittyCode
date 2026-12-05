@@ -183,13 +183,13 @@ def test_a_reopened_goal_only_checkpoint_can_be_cleared(tmp_path):
             engine = make_engine(tmp_path, fake)
             ctl = await engine.open_new(tmp_path / "project", model="gpt-6.1-sol")
             ctl.saved.goal = {"text": "Verify demo", "rounds": 0}
-            assert ctl._save_now()
+            assert ctl.checkpoints.now()
             sid = ctl.session_id
             await ctl.close()
             reopened = await engine.open_saved(tmp_path / "project", sid)
             assert reopened.saved.goal and not reopened.saved.turns
             reopened.saved.goal = {}
-            assert reopened._save_now()
+            assert reopened.checkpoints.now()
             assert engine.sessions.load(sid).goal == {} and not fake.requests
             await engine.close_all()
 

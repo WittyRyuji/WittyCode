@@ -62,7 +62,7 @@ class SessionWindow:
             record.pop("switchRecall", None)
         self.saved.compaction, self.saved.prompt = record, {}
         try:
-            if not self._save_now(required=True):
+            if not self.checkpoints.now(required=True):
                 raise SwitchError("交接摘要未保存，未切换模型。")
         except BaseException:
             self.saved.compaction, self.saved.prompt = previous, prompt
@@ -420,24 +420,8 @@ class SessionWindow:
                     yield event
 
         pending: PendingSnapshot | None = None
-        if self._archive_pending and not self._archive_broken:
-            # A compaction that precedes the first checkpoint opens the archive itself rather than run unarchived.
-            self._archive_begin()
-        binding = self._archive_binding
-        if self._archive_pending or self._archive_broken or binding is not None:
-            # A session that archives must not compact without it: stage first, and only a staged snapshot,
-            # a finished summary and a committed publish together may swap the view and ``saved.compaction``.
-            if binding is None or self._archive_broken:
-                raise ChatGPTError(
-                    "会话归档不可用，未进行压缩；原始历史完整保留。请检查归档目录或存储设置后重试。",
-                    code="archive",
-                )
-            self._archive_sync()
-            if self._archive_broken:
-                raise ChatGPTError(
-                    "会话归档同步失败，未进行压缩；原始历史完整保留。请检查归档目录或存储设置后重试。",
-                    code="archive",
-                )
+        binding = self.archive_mirror.require_synced("压缩")
+        if binding is not None:
             try:
                 pending = binding.prepare(history, start, synthetic)
             except Exception as error:
@@ -544,13 +528,13 @@ class SessionWindow:
                 binding.publish(
                     pending,
                     entry,
-                    checkpoint=lambda _generation: self._save_now(
+                    checkpoint=lambda _generation: self.checkpoints.now(
                         required=True, already_synced=True
                     ),
                 )
                 pending = None
             elif for_switch:
-                self._save_now(required=True)
+                self.checkpoints.now(required=True)
         except BaseException as error:
             self.saved.compaction, self.saved.context_used = record, previous_used
             drop()
@@ -580,7 +564,7 @@ class SessionWindow:
             " (digest only)" if result.mechanical else "",
         )
         if not for_switch:
-            self._save_soon()
+            self.checkpoints.schedule()
         self._changed()
         return True
 

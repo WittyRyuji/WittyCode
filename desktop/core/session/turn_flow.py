@@ -116,7 +116,7 @@ class SessionTurns:
             previous = self.saved.plan
             self.saved.plan = {}
             try:
-                self._save_now(required=True)
+                self.checkpoints.now(required=True)
             except BaseException as error:
                 self.saved.plan = previous
                 if isinstance(error, ChatGPTError):
@@ -356,8 +356,8 @@ class SessionTurns:
                 self.autonomy,
             )
             self.saved.mode = PLAN if self.mode == PLAN else ""
-            if self._checkpoint_written or len(self.saved.turns) > 1:
-                await self._save_durable(required=True)
+            if self.checkpoints.written or len(self.saved.turns) > 1:
+                await self.checkpoints.durable(required=True)
             if self.active_team is not None:
                 await self.active_team.sample_metrics(turn, start=True)
             if tuple(notes) != self._prompt_notes:
@@ -426,7 +426,7 @@ class SessionTurns:
                     end,
                     binding=binding,
                     watcher=watch,
-                    save=partial(self._save_durable, required=True),
+                    save=partial(self.checkpoints.durable, required=True),
                     history=lambda: compact.view_of(self.saved.items, self.saved.compaction),
                     next_notice=pending_notice if native is not None else None,
                 )
@@ -498,7 +498,7 @@ class SessionTurns:
             )
             self._record_turn("done")
             try:
-                await self._save_durable(required=True)
+                await self.checkpoints.durable(required=True)
             except ChatGPTError as error:
                 self.saved.plan = previous
                 if record is not None and before is not None:
@@ -586,15 +586,29 @@ class SessionTurns:
         record.note += ("\n" if record.note else "") + note
         self.transcript.add_turn_notice(turn, note)
         self._changed()
-        await self._save_durable()
+        await self.checkpoints.durable()
+
+    def _record_turn(self, status: str, error: str = "", note: str = "") -> None:
+        if (
+            self.saved.turns
+            and self.saved.turns[-1].start == self._turn_start
+            and self.saved.turns[-1].finished is None
+        ):
+            record = self.saved.turns[-1]
+            record.finished, record.status, record.error, record.note = (
+                time.time(),
+                status,
+                error,
+                note,
+            )
 
     def _checkpoint_dispatch(self) -> None:
-        if not self._checkpoint_written:
+        if not self.checkpoints.written:
             # Prepare first, then checkpoint just before entering the transport. A crash or disconnect after this
             # point is ambiguous and must not silently erase a possibly delivered prompt.
             self.saved.origin[FIRST_PROMPT] = True
             try:
-                self._save_now(required=True)
+                self.checkpoints.now(required=True)
             except BaseException:
                 self.saved.origin.pop(FIRST_PROMPT, None)
                 raise
@@ -643,15 +657,14 @@ class SessionTurns:
         )
 
     def _discard_first_prompt(self) -> None:
-        if self._checkpoint is not None:
-            self._finish_checkpoint(self._checkpoint)
+        self.checkpoints.flush()
         try:
             self.manager.sessions.discard_first_prompt(self.session_id)
         except OSError:
             # On a storage failure prefer leaving the recovery checkpoint to rewriting it as an empty history.
             log.warning("could not roll back the rejected first prompt", exc_info=True)
         self.saved.origin.pop(FIRST_PROMPT, None)
-        self._checkpoint_written = False
+        self.checkpoints.written = False
 
     def _keep_first_prompt(self) -> None:
         if self.saved.origin.pop(FIRST_PROMPT, None) is True:
@@ -709,7 +722,7 @@ class SessionTurns:
             # The message was rejected without output: the next try must not repeat it from history.
             del self.saved.items[self._turn_start :]
             self.saved.turns.pop()
-            if not self._checkpoint_written:
+            if not self.checkpoints.written:
                 self.saved.prompt = {}
         else:
             self._record_turn("failed", message)
@@ -723,14 +736,14 @@ class SessionTurns:
         self.team.title.pending = None
         self._keep_first_prompt()  # stopped after dispatch, or finished without a separate response event
         if (
-            (not self._checkpoint_written or self._unsent_prompt == turn.id)
+            (not self.checkpoints.written or self._unsent_prompt == turn.id)
             and self.saved.turns
             and self.saved.turns[-1].start == self._turn_start
         ):
             # Stopped during local setup, before a request could reach the model.
             del self.saved.items[self._turn_start :]
             self.saved.turns.pop()
-            if not self._checkpoint_written:
+            if not self.checkpoints.written:
                 self.saved.prompt = {}
         if self.active_team is not None:
             self.active_team.finish_metrics(turn)
@@ -755,7 +768,7 @@ class SessionTurns:
         self.active_at = time.time()
         self.refresh_context()  # (a model chosen during the turn now gives its window)
         try:
-            await self._save_durable()
+            await self.checkpoints.durable()
         finally:
             if self.state is SessionState.RUNNING:
                 self.state = SessionState.READY
@@ -828,7 +841,7 @@ class SessionTurns:
             and record.start == self._turn_start
             and record.status == "done"
             and not self.stop_hook_blocked
-            and not self._save_failed
+            and not self.checkpoints.failed
         )
 
     def reply_committed(self, turn: Turn) -> bool:

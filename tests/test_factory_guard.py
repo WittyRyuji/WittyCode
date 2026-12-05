@@ -352,7 +352,9 @@ def test_factory_bridge_checks_permission_and_checkpoints_before_returning_outpu
     async def go():
         tools, watcher = tool_manifest(), Watcher()
         tools.run, tools.check = execute, lambda call: Verdict(ASK)
-        host = SimpleNamespace(model="demo", turn_step_limit=lambda: 4, _save_durable=save)
+        host = SimpleNamespace(
+            model="demo", turn_step_limit=lambda: 4, checkpoints=SimpleNamespace(durable=save)
+        )
         bridge = guard.factory_bridge(host, tools, watcher, [], "test")
         bridge.active = True
         params = {"name": "echo", "arguments": {}, "bridgeCallId": "first"}
@@ -391,7 +393,10 @@ def test_factory_bridge_preserves_shell_result_status_and_replay(name, status, i
         events.append("saved")
 
     host = SimpleNamespace(
-        model="demo", turn_step_limit=lambda: 4, saved=SimpleNamespace(tools={}), _save_durable=save
+        model="demo",
+        turn_step_limit=lambda: 4,
+        saved=SimpleNamespace(tools={}),
+        checkpoints=SimpleNamespace(durable=save),
     )
 
     class Watcher(Observer):
