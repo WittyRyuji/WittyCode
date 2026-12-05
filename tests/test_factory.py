@@ -350,7 +350,7 @@ def test_factory_acknowledged_first_prompt_survives_stop_and_restart_without_rea
             await until(
                 lambda: controller.state is expected and not controller.transcript.active_turn
             )
-            core._flush(conv)
+            core.updates.flush(conv)
             assert not events.of("restore") and not conv.composer.attachments
             if stop_error:
                 await controller.reconnect()

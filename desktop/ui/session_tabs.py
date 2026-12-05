@@ -60,7 +60,6 @@ class SessionTabs:
         *,
         reserve,
         admission,
-        sync_key,
         emit,
         activate,
         activated,
@@ -70,7 +69,6 @@ class SessionTabs:
         self._sidebar, self._views = sidebar, views
         self._reserve, self._emit, self._activated, self._flush = reserve, emit, activated, flush
         self._activate, self._admission = activate, admission
-        self._sync_key = sync_key
         self._opening = asyncio.Lock()
         self.commands = {"session.openSaved": self.open}
 
@@ -97,8 +95,6 @@ class SessionTabs:
         requested = self._sessions.register(tab)
         if requested is not None:
             tab.requested = requested
-        self._sync_key(tab)
-        self.publish(select=tab.cid if requested is not None else None)
         return tab
 
     async def open(self, params):

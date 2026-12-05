@@ -33,6 +33,7 @@
 
 - 变异脚本 `sandbox/mutate_*.py` 有两种：**在副本里跑**的（`mutate_llm.py`、`mutate_commands.py`、`mutate_harness_g*.py`……，有 `--check`）可以直接跑；**直接改工作树**的老脚本（`mutate_compaction.py`、`mutate_chatgpt.py`、`mutate_curate.py`……）没有 `--check` 保护，`import` 就开跑，被超时杀掉会把变异留在源码里：要跑就完整地跑、不设短超时，最好在仓库的临时副本里跑，跑完用全量 pytest 确认工作树完好。只读地查模式串用 `sandbox/check_old_patterns.py`。细节见 `docs/knowledge.md`「变异脚本两种」。
 - 整机用例用 `tests/electron_support.py` 的 `Rig`，等待可观察的页面、模型或窗口状态，不假定服务回执和 React 提交同帧发生。测试剪贴板由 renderer 夹具接管。
+- 无 Qt 的源码验收（Windows）：先构建前端和 Electron 宿主，在仓库根目录用托管测试运行器执行 `python -m scripts.check_no_qt`（这里的 `python` 是项目 venv）。它只在本次工作目录创建环境，复制测试所需白名单包，确认没有 Qt 绑定或 qasync，再串行跑 CI 的整机用例；不下载依赖或打开真实账号。
 - 聊天公式（`frontend/src/lib/markdownMath.ts` 的分隔符归一化）改后跑 `cd frontend; npm run unit`；Electron 排版回归在 `tests/test_app_math_e2e.py`（需构建前端和 Electron 主机，KaTeX 输出的 MathML 由 Chromium 原生绘制），公式截图留在 `WITTYCODE_TEST_EVIDENCE/math-chat.png`。
 - 测试**不许碰用户的目录**：`tests/conftest.py` 的 autouse `_no_files_of_the_real_user` 把每个测试的 `WITTYCODE_SETTINGS` 指到临时目录；测默认位置的测试自己再 `monkeypatch` `WITTYCODE_SETTINGS` 和 `Path.home`（见 `docs/knowledge.md` 第 67 条）。
 - 往工具声明或系统提示里加东西会抬高每个请求的固定 token，按窗口大小调好的压缩测试可能要跟着调（`test_chatgpt_compaction.roomy`）。

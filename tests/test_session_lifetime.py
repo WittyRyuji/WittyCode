@@ -19,6 +19,7 @@ from core.session.identity import SavedAddress
 from core.session.lifetime import SessionLifetime, StartRequest
 from core.session.live import LiveSession
 from core.session.registry import ResumeError, SessionRegistry
+from core.session.run_control import RunControl
 from core.session.saved_execution import SavedExecution
 from core.session.state import SessionState
 
@@ -117,6 +118,27 @@ def test_only_the_admitted_handle_can_complete_or_be_revoked(outcome):
         foreign.close.assert_not_awaited()
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("change", ["none", "new-turn", "closed", "replaced"])
+def test_a_delayed_stop_applies_only_to_the_observed_execution(change):
+    sessions = SessionRegistry()
+    pending = []
+    source = handle(Mock(active_turn=object()))
+    source.busy, source.interrupt = True, AsyncMock()
+    tab = LiveSession("test", source, "project", None)
+    sessions.register(tab)
+    control = RunControl(sessions, spawn=pending.append, pause_goal=Mock())
+    control.stop(tab)
+    if change == "new-turn":
+        source.transcript.active_turn = object()
+    elif change == "closed":
+        sessions.release(tab)
+    elif change == "replaced":
+        assert sessions.bind(tab, source, handle(object()))
+    (work,) = pending
+    asyncio.run(work)
+    assert source.interrupt.await_count == int(change == "none")
 
 
 @pytest.mark.parametrize("when", ["before-history", "during-history", "during-open", "unrelated"])

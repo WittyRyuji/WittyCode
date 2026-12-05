@@ -105,7 +105,7 @@ def test_stale_local_history_and_settings_survive_connection_failure_without_ove
             await opening
             with pytest.raises(AppError):
                 await core.call("session.send", {"id": conv.cid, "text": "should not be delivered"})
-            core._flush(conv)
+            core.updates.flush(conv)
             assert conv.controller is view and not harness.engine.controllers
             assert answer(events, conv.cid) == "An answer available offline"
             assert sessions_of(events)[conv.cid]["context"]["used"] == 1400

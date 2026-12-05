@@ -46,10 +46,18 @@ class _Team:
 
 class FusionPanel:
     def __init__(
-        self, sessions: SessionRegistry, menu: ModelMenu, *, check_switch, compact, changed
+        self,
+        sessions: SessionRegistry,
+        menu: ModelMenu,
+        *,
+        check_switch,
+        compact,
+        changed,
+        activate,
     ) -> None:
         self._sessions, self._menu = sessions, menu
         self._check_switch, self._compact, self._changed = check_switch, compact, changed
+        self._activate = activate
         self.commands = {
             "fusion.transferExpert": self.transfer,
             "fusion.changeMain": self.change_main,
@@ -58,10 +66,13 @@ class FusionPanel:
             "fusion.resumeExpert": self.resume,
         }
 
-    def _team(self, params: dict) -> _Team | None:
+    async def _team(self, params: dict, *, valid: bool) -> _Team | None:
         session = self._sessions.get(params["id"])
         if session is None:
             raise AppError("这个会话已经关闭。")
+        if not valid:
+            return None
+        await self._activate(session)
         handle = session.controller
         runtime = getattr(handle, "active_team", None)
         if runtime is None:
@@ -70,9 +81,13 @@ class FusionPanel:
         return team if team.ready() else None
 
     async def transfer(self, params: dict) -> dict:
-        team = self._team(params)
         expert, model, role = (params.get(key) for key in ("agentId", "model", "role"))
-        if team is None or not all(isinstance(value, str) for value in (expert, model, role)):
+        team = await self._team(
+            params,
+            valid=all(isinstance(value, str) and value for value in (expert, model))
+            and role in ("worker", "light"),
+        )
+        if team is None:
             raise AppError("会话未就绪，暂时不能转交专家。")
         edits = team.runtime.team_edits(team.ready)
         await self._menu.check_saved_speed(model)
@@ -84,8 +99,9 @@ class FusionPanel:
             ) from error
 
     async def change_main(self, params: dict) -> dict:
-        team, model = self._team(params), params.get("model")
-        if team is None or not isinstance(model, str):
+        model = params.get("model")
+        team = await self._team(params, valid=isinstance(model, str) and bool(model))
+        if team is None:
             raise AppError("会话未就绪，暂时不能更换 Fusion 主模型。")
         if split_speed_model(model):
             await self._menu.verified_target(model)
@@ -121,8 +137,9 @@ class FusionPanel:
                 self._changed(session)
 
     async def authorize(self, params: dict) -> dict:
-        team, model = self._team(params), params.get("model")
-        if team is None or not isinstance(model, str):
+        model = params.get("model")
+        team = await self._team(params, valid=isinstance(model, str) and bool(model))
+        if team is None:
             raise AppError("会话未就绪，暂时不能授权模型。")
         edits = team.runtime.team_edits(team.ready)
         await self._menu.check_saved_speed(model)
@@ -132,8 +149,13 @@ class FusionPanel:
             raise AppError("模型当前不可用，或本会话的工作模型池已满。") from error
 
     async def budget(self, params: dict) -> dict:
-        team, unknown = self._team(params), params.get("acceptUnknown", False)
-        if team is None or type(unknown) is not bool:
+        unknown = params.get("acceptUnknown", False)
+        team = await self._team(
+            params,
+            valid=type(unknown) is bool
+            and all(type(params.get(key)) is int for key in ("maxCalls", "maxTokens")),
+        )
+        if team is None:
             raise AppError("会话未就绪，暂时不能调整 Fusion 预算。")
         if team.session.first_title.running or team.handle.fusion_title_running:
             raise AppError("正在记录会话标题的用量，请稍后再调整预算。")
@@ -146,8 +168,9 @@ class FusionPanel:
         return {"ok": True}
 
     async def resume(self, params: dict) -> dict:
-        team, expert = self._team(params), params.get("agentId")
-        if team is None or not isinstance(expert, str):
+        expert = params.get("agentId")
+        team = await self._team(params, valid=isinstance(expert, str) and bool(expert))
+        if team is None:
             return {"ok": False}
         try:
             return {"ok": await team.runtime.team_edits(team.ready).resume_expert(expert)}

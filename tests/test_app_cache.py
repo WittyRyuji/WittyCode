@@ -167,7 +167,7 @@ def test_read_only_archive_mode_wins_over_stale_sidebar_and_cached_preview(
             opened = await core.call("session.openSaved", {"id": row, "projectId": str(project)})
             conv = core.sessions[opened["id"]]
             for _ in range(2):
-                core._flush(conv)
+                core.updates.flush(conv)
                 current = sessions_of(events)[conv.cid]
                 assert current["mark"] == "ready" and current["fusion"] is (mode == "active")
                 assert current["settings"]["model"] == MODEL

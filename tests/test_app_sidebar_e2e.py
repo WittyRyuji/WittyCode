@@ -216,15 +216,15 @@ def test_local_messages_settings_and_usage_are_visible_before_devin_connects_and
             if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
                 await rig.shot(".main", Path(evidence) / "sidebar-devin-resume-failure.png")
 
-            initialize = rig.core._m_app_init
+            initialize = rig.core.memory_panel.initialize
 
-            async def init_with_early_history(params):
-                snapshot = await initialize(params)
+            async def init_with_early_history():
+                memory = await initialize()
                 # This renderer can receive the cached turn before IPC returns the tab snapshot.
-                rig.core._flush(conv)
-                return snapshot
+                rig.core.updates.flush(conv)
+                return memory
 
-            monkeypatch.setattr(rig.core, "_m_app_init", init_with_early_history)
+            monkeypatch.setattr(rig.core.memory_panel, "initialize", init_with_early_history)
             await rig.reload()
             await rig.wait_text(".text-block", "An answer available offline")
             assert await rig.text(".block.user .body") == "A question from last time", (

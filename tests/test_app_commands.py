@@ -211,7 +211,7 @@ def test_the_page_knows_a_goal_is_in_progress_and_when_it_is_called_off(tmp_path
                 "ship it"
             )  # (between two rounds: the session is idle and the goal goes on)
             conv.dirty = True
-            core._flush(conv)
+            core.updates.flush(conv)
             assert meta(events, cid)["goal"] == "ship it", "closing the window warns about it"
             assert await core.call("session.goal", {"id": cid, "text": "off"}) == {
                 "ok": True,

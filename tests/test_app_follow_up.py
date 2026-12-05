@@ -357,15 +357,20 @@ def test_a_failed_turn_does_not_send_what_was_queued_it_comes_back_to_the_compos
             events.clear()
             from functools import partial
 
-            flush, follow = core._flush, partial(core._follow_queue, controller=conv.controller)
+            flush, follow = (
+                core.updates.flush,
+                partial(core._follow_queue, controller=conv.controller),
+            )
             with monkeypatch.context() as delayed:
-                delayed.setattr(core, "_flush", lambda _conv: None)
-                delayed.setattr(core, "_follow_queue", lambda _conv, _controller: None)
+                delayed.setattr(core.updates, "flush", lambda _conv: None)
+                delayed.setattr(core.signals, "_follow", lambda _conv, _source: None)
                 plan.release("t1")
                 await until(lambda: conv.controller.state is SessionState.READY)
                 for callback in (flush, follow) if first_callback == "flush" else (follow, flush):
                     callback(conv)
-            core._flush(conv)  # publish the final queue, regardless of which callback settled it
+            core.updates.flush(
+                conv
+            )  # publish the final queue, regardless of which callback settled it
             expected = (
                 "first\n\nsecond\n\nthird" if delivery == "undelivered" else "second\n\nthird"
             )
@@ -543,7 +548,7 @@ def test_what_is_waiting_when_a_session_closes_is_told_not_lost(tmp_path):
         conv.queue.append(type(conv.queue[0])("q9", "also", ()))
         conv.controller.state = SessionState.CLOSED
         events.clear()
-        core._drop(conv, conv.controller)
+        core._on_event(conv.controller, "state")
         assert any("second" in n["text"] and "also" in n["text"] for n in events.of("notice"))
         await stop_all(core, turns)
 
@@ -909,7 +914,7 @@ def test_the_old_session_is_not_counted_again_in_the_moment_before_the_new_one_t
         conv.ledger.restart()
         conv.switching = True
         conv.dirty = True
-        core._schedule_flush()
+        core.updates.schedule()
         await asyncio.sleep(0.15)
         assert conv.ledger.total == before and conv.ledger.seen == {}, (
             "nothing is fed while a change is under way"

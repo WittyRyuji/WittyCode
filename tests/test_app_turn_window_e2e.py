@@ -124,15 +124,15 @@ def test_history_first_page_prepend_anchor_and_streaming_code_identity(tmp_path,
             turn = transcript.start_turn("代码增量示例")
             markdown = "```python\ncount = 1\n```\n\n"
             transcript.append_text(turn, "demo", 0, markdown)
-            rig.core._flush(conv)
+            rig.core.updates.flush(conv)
             await rig.wait_for(".codeblock code", 1)
             await rig.js("void (window.codeNode = document.querySelector('.codeblock code'))")
             transcript.append_text(turn, "demo", 0, "追加新字🙂")
-            rig.core._flush(conv)
+            rig.core.updates.flush(conv)
             await rig.wait_text(".text-block .text", "追加新字🙂")
             assert await rig.js("window.codeNode === document.querySelector('.codeblock code')")
             transcript.end_text(turn, "demo", 0)
-            rig.core._flush(conv)
+            rig.core.updates.flush(conv)
             await wait_for(lambda: rig.exists(".text-block .text:has(.codeblock):not(.streaming)"))
             assert await rig.js("window.codeNode === document.querySelector('.codeblock code')")
 

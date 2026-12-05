@@ -1264,7 +1264,7 @@ async def ask_to_switch(core, cid, *, model="devin:swe-2-high", **more):
     if result.get("ok") and conv.selection.target is not None:
         result = await core.choices.apply_pending(conv)
         core.choices.clear(conv)
-        core._flush(conv)
+        core.updates.flush(conv)
     return result
 
 

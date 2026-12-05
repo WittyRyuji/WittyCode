@@ -69,8 +69,6 @@ class SessionRows:
             self._sidebar.replace_key(previous, key, tab.created_at)
 
     def retained(self, tab):
-        if not tab.retain():
-            return
         self.sync_key(tab)
         if tab.first_title.draft:
             self.remember_title(tab, tab.sidebar_key, tab.first_title.draft)
@@ -87,7 +85,8 @@ class SessionRows:
         if tab is not None and not tab.in_history:
             if not has_prompt:
                 return False
-            self.retained(tab)
+            if tab.retain():
+                self.retained(tab)
         return True
 
     def _find(self, ident):

@@ -19,6 +19,12 @@ class AppError(Exception):
     """A failure the user should read: the message is one Chinese sentence."""
 
 
+async def open_external(open_url: Callable[[str], None], params: dict[str, Any]) -> None:
+    url = params.get("url")
+    if isinstance(url, str) and url.startswith(("http://", "https://", "mailto:")):
+        open_url(url)
+
+
 class Platform(Protocol):
     """What only the window system can do."""
 

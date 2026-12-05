@@ -21,11 +21,19 @@ from desktop.ui.platform import AppError
 
 class SessionChoices:
     def __init__(
-        self, bindings: BindingModels, *, carry, row, flush, closing, opening_timeout: float
+        self,
+        bindings: BindingModels,
+        *,
+        carry,
+        row,
+        flush,
+        closing,
+        opening_timeout: float,
+        activate=None,
     ):
         self._bindings, self._menu = bindings, bindings.menu
         self._carry, self._row, self._flush = carry, row, flush
-        self._closing, self._timeout = closing, opening_timeout
+        self._closing, self._timeout, self._activate = closing, opening_timeout, activate
         self.commands = {"session.choose": self.choose}
 
     def _changed(self, session):
@@ -98,6 +106,16 @@ class SessionChoices:
             raise AppError("这个会话已经关闭。")
         if session.switching or session.preparation.task is not None:
             raise AppError("模型正在压缩交接，稍后再修改设置。")
+        carry, over = params.get("attachments"), params.get("overLimit")
+        if field == "model":
+            if carry is not None and not (
+                isinstance(carry, list) and all(isinstance(i, str) for i in carry)
+            ):
+                raise AppError("这个设置的值不合法。")
+            if over is not None and type(over) is not bool:
+                raise AppError("这个设置的值不合法。")
+        if self._activate is not None:
+            await self._activate(session)
         source, intent = session.controller, session.selection
         if field == "model" and value == "fusion" and source.state is SessionState.OPENING:
             raise AppError("会话就绪后才能切换 Fusion。")
@@ -118,13 +136,6 @@ class SessionChoices:
             if not await sessions.wait_connected(session, source, self._timeout) or not current():
                 return {"ok": False}
         if field == "model":
-            carry, over = params.get("attachments"), params.get("overLimit")
-            if carry is not None and not (
-                isinstance(carry, list) and all(isinstance(i, str) for i in carry)
-            ):
-                raise AppError("这个设置的值不合法。")
-            if over is not None and type(over) is not bool:
-                raise AppError("这个设置的值不合法。")
             target = await self._menu.verified_target(value)
             if not current():
                 raise AppError("会话或模型选择已经改变，未应用先前的选择。")

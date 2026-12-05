@@ -11,6 +11,7 @@
 import asyncio
 import json
 from pathlib import Path
+from threading import Event
 
 import pytest
 
@@ -42,7 +43,7 @@ def test_merged_settings_geometry_languages_and_rules_are_really_editable(
 ):
     async def scenario():
         rig = await open_rig(tmp_path, size=size)
-        gate = asyncio.Event()
+        gate = Event()
         try:
             await rig.core.call("settings.set", {"key": "theme", "value": theme})
             await rig.press(",", modifiers=2)
@@ -91,13 +92,13 @@ def test_merged_settings_geometry_languages_and_rules_are_really_editable(
             await rig.wait_for(".dialog")
             await rig.click_text(".dialog .btn", "取消")
             assert await rig.text(".snav.on") == "自定义"
-            original = rig.core.extensions.commands["customization.save"]
+            original = customization.save_rules
 
-            async def paused_save(params):
-                await gate.wait()
-                return await original(params)
+            def paused_save(*args):
+                assert gate.wait(timeout=10), "save was never released"
+                return original(*args)
 
-            monkeypatch.setitem(rig.core.extensions.commands, "customization.save", paused_save)
+            monkeypatch.setattr(customization, "save_rules", paused_save)
             await rig.click_text(".customization-page .btn", "保存规则")
             await rig.wait_text(".settings-foot", "正在保存")
             await rig.click_text(".snav", "关于")

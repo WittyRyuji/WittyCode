@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from desktop import app_core
+from desktop.ui import page_updates
 from core.prompt.interaction import QuestionView
 from tests.app_support import ready_core
 from tests.fake_responses import call, fail, say
@@ -116,7 +116,7 @@ def test_transient_substep_prompts_do_not_ring_while_the_published_dot_keeps_run
                 controller._changed()
                 controller.transcript.answer_question(prompt.id, ["Compact"])
                 controller._changed()
-                core._flush(conv)
+                core.updates.flush(conv)
                 assert sessions_of(events)[cid]["mark"] == "running"
                 assert platform.played_sounds == [], (
                     "unpublished intermediate events are not user-visible waits"
@@ -153,11 +153,11 @@ def test_a_published_question_and_final_completion_are_each_notified_once_despit
             for _ in range(3):
                 await core.call("app.init")
                 controller._changed()
-                core._flush(conv)
+                core.updates.flush(conv)
             assert [Path(path).stem for path in platform.played_sounds] == ["question"]
             assert controller.answer_question(prompt.id, ["Compact"])
             await until(lambda: len(plan.requests) == 2)
-            core._flush(conv)
+            core.updates.flush(conv)
             assert sessions_of(events)[cid]["mark"] == "running"
             assert [Path(path).stem for path in platform.played_sounds] == ["question"]
             plan.release("final-answer")
@@ -165,7 +165,7 @@ def test_a_published_question_and_final_completion_are_each_notified_once_despit
             for _ in range(3):
                 await core.call("app.init")
                 controller._changed()
-                core._flush(conv)
+                core.updates.flush(conv)
             assert [Path(path).stem for path in platform.played_sounds] == ["question", "complete"]
             assert sessions_of(events)[cid]["mark"] == "ready"
         finally:
@@ -183,34 +183,32 @@ def test_unpublished_completion_cannot_ring_late_after_continuation_or_muting(
         try:
             cid = await new_session(core, events, tmp_path / "proj")
             conv = core.sessions[cid]
-            monkeypatch.setattr(app_core, "FLUSH_SECONDS", 60)
-            if core._flush_handle is not None:
-                core._flush_handle.cancel()
-                core._flush_handle = None
+            monkeypatch.setattr(page_updates, "FLUSH_SECONDS", 60)
+            core.updates.cancel_pending()
             plan.script(
                 say("First part finished."),
                 [("hold", "final-answer"), *say("Everything is complete.")],
             )
             await core.call("session.send", {"id": cid, "text": "First part"})
-            core._flush(conv)
+            core.updates.flush(conv)
             assert sessions_of(events)[cid]["mark"] == "running"
             await until(lambda: conv.frame.activity.result == "complete")
             assert platform.played_sounds == []
             if followup == "continue":
                 await core.call("session.send", {"id": cid, "text": "Continue the task"})
                 await until(lambda: len(plan.requests) == 2)
-                core._flush(conv)
+                core.updates.flush(conv)
                 assert sessions_of(events)[cid]["mark"] == "running"
                 assert platform.played_sounds == []
                 plan.release("final-answer")
                 await until(lambda: conv.frame.activity.result == "complete")
-                core._flush(conv)
+                core.updates.flush(conv)
                 assert [Path(path).stem for path in platform.played_sounds] == ["complete"]
             else:
                 await core.call("settings.set", {"key": "soundEnabled", "value": False})
-                core._flush(conv)
+                core.updates.flush(conv)
                 await core.call("settings.set", {"key": "soundEnabled", "value": True})
-                core._flush(conv)
+                core.updates.flush(conv)
                 assert platform.played_sounds == [], (
                     "unmuting never replays a result consumed while muted"
                 )
