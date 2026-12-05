@@ -11,6 +11,8 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Protocol
 
@@ -79,6 +81,32 @@ class Workspace:
         """Share the profile's storage fields without duplicating mutable state."""
 
         self._preferences = preferences
+        self._revision: dict[str, int] = {}
+        self._removing: set[str] = set()
+
+    def admission(self, folder: str | Path) -> Callable[[], None]:
+        """An open begun before the folder was removed cannot complete on a later registration."""
+        key = folder_key(folder)
+        revision = self._revision.get(key, 0)
+
+        def check() -> None:
+            if key in self._removing or self._revision.get(key, 0) != revision:
+                raise ProjectError("项目正在移除或已改变，未打开会话。")
+
+        check()
+        return check
+
+    @contextmanager
+    def removing(self, folder: str | Path) -> Iterator[None]:
+        key = folder_key(folder)
+        if key in self._removing:
+            raise ProjectError("项目正在移除。")
+        self._revision[key] = self._revision.get(key, 0) + 1
+        self._removing.add(key)
+        try:
+            yield
+        finally:
+            self._removing.remove(key)
 
     @property
     def projects(self) -> tuple[str, ...]:
@@ -113,6 +141,8 @@ class Workspace:
         if require_directory and not Path(folder).is_dir():
             raise ProjectError(f"不是有效的文件夹：{folder}")
         root = normalize_folder(folder)
+        if folder_key(root) in self._removing:
+            raise ProjectError("项目正在移除。")
         if self.contains(root):
             return None
         self._preferences.projects.insert(0, root)
@@ -129,6 +159,8 @@ class Workspace:
         if len(remaining) == len(entries):
             return False
         entries[:] = remaining
+        if key not in self._removing:
+            self._revision[key] = self._revision.get(key, 0) + 1
         return True
 
     def reorder(self, source: object, target: object, *, after: object) -> bool:

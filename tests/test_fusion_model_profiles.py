@@ -23,7 +23,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.core.fusion import aa_catalog, cognition_benchmark, profiles
+from core.fusion import aa_catalog, cognition_benchmark, profiles
 from core.provider.api.store import ProviderStore
 from desktop.setting.profile import AppSettings, default_settings_path
 from tests.app_support import MODEL, OTHER_MODEL, make_core
@@ -204,7 +204,7 @@ def test_processes_merge_into_the_latest_catalog(tmp_path):
     worker = """
 from pathlib import Path
 import sys, time
-from desktop.core.fusion import profiles
+from core.fusion import profiles
 root, model, other = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
 
 def fetch(_):
@@ -425,7 +425,7 @@ def test_startup_refreshes_frontiercode_without_polluting_artificial_analysis(
 
         monkeypatch.setattr(cognition_benchmark, "_urlopen", opener)
         core, _, _, _, _ = make_core(tmp_path, settings=AppSettings(fusion_workers=[SWE]))
-        core._profiles_source = aa_catalog.source(loader=lambda: LEADERBOARD)
+        core.profiles.source = lambda: aa_catalog.source(loader=lambda: LEADERBOARD)
         try:
             await core.call("app.init")
             await until(
@@ -540,7 +540,7 @@ def test_startup_upgrades_old_estimates_and_uses_api_native_id_without_editing_p
         core, _, _, _, _ = make_core(
             tmp_path, projects=False, plan=False, providers=providers, settings=settings
         )
-        core._profiles_source = aa_catalog.source(loader=lambda: LEADERBOARD)
+        core.profiles.source = lambda: aa_catalog.source(loader=lambda: LEADERBOARD)
         deepseek = {"score": 32, "cost": 0.60}
         try:
             await core.call("app.init")
@@ -563,7 +563,7 @@ def test_startup_checks_available_models_once_and_using_them_does_not_lookup_aga
             asked.append(model)
             return None  # Even unknown models must not be retried on selection or session ready.
 
-        core._profiles_source = fetch
+        core.profiles.source = lambda: fetch
         try:
             await core.call("app.init")
             await until(lambda: profiles.load(root, OTHER_MODEL) == UNKNOWN)

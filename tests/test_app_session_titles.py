@@ -87,8 +87,8 @@ def test_first_question_is_summarized_once_without_polluting_the_turn_history(tm
             await talk(core, plan, cid, question, "先检查导入逻辑。")
             await until(lambda: bool(core.settings.session_auto_titles))
             conv = core.sessions[cid]
-            assert core._title_of(conv) == "库存导入校验与去重"
-            assert core._title_of(conv) != question.splitlines()[0]
+            assert core.rows.title(conv) == "库存导入校验与去重"
+            assert core.rows.title(conv) != question.splitlines()[0]
             await talk(core, plan, cid, "再看事务边界")
             assert len(plan.fake.title_requests) == 1
             request = plan.fake.title_requests[0]
@@ -120,13 +120,13 @@ def test_slow_title_blocks_the_first_turn_and_manual_rename_cannot_bypass_it(tmp
             )
             await until(lambda: bool(plan.fake.title_requests))
             assert not send.done() and not plan.requests and not conv.controller.transcript.turns
-            assert core._title_of(conv) == "新会话" and not conv.in_history
+            assert core.rows.title(conv) == "新会话" and not conv.in_history
             with pytest.raises(AppError, match="发出第一条消息之后"):
                 await core.call("session.rename", {"id": cid, "title": "手动命名"})
             plan.release("title")
             assert (await send)["ok"]
             await idle(core, cid)
-            assert len(plan.requests) == 1 and core._title_of(conv) == "自动摘要"
+            assert len(plan.requests) == 1 and core.rows.title(conv) == "自动摘要"
             assert not core.settings.session_titles
         finally:
             plan.release("title")
@@ -167,7 +167,7 @@ def test_exhausted_title_retries_do_not_dispatch_and_preserve_the_draft(tmp_path
             assert (await core.call("session.send", message))["ok"]
             await idle(core, cid)
             assert len(plan.requests) == 1 and len(plan.fake.title_requests) == 4
-            assert core._title_of(conv) == "库存校验"
+            assert core.rows.title(conv) == "库存校验"
             assert len(conv.controller.transcript.turns[0].user_block.attachments) == 1
         finally:
             await core.shutdown()
@@ -199,7 +199,7 @@ def test_first_title_uses_raw_text_and_retries_invalid_answers_without_sending_m
             plan.release("last-title")
             assert (await send)["ok"]
             await idle(core, cid)
-            assert len(plan.requests) == 1 and core._title_of(core.sessions[cid]) == name
+            assert len(plan.requests) == 1 and core.rows.title(core.sessions[cid]) == name
         finally:
             plan.release("last-title")
             await core.shutdown()
@@ -256,7 +256,7 @@ def test_api_titles_use_the_selected_provider_and_a_30_second_deadline(tmp_path,
                 cid = await api_session(core, events, tmp_path, api_model_id(events))
                 await core.call("session.send", {"id": cid, "text": "检查导入库存的事务和重复行"})
                 await until(lambda: bool(core.settings.session_auto_titles))
-                assert core._title_of(core.sessions[cid]) == "库存事务校验"
+                assert core.rows.title(core.sessions[cid]) == "库存事务校验"
                 deadline.assert_called_once_with(30.0)
                 assert len(api.title_posts) == 1
                 path, _, body = api.title_posts[0]

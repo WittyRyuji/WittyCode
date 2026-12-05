@@ -65,10 +65,15 @@ class SessionLifetime:
             session, preparing=session.preparation.task, detached=lambda: self._detached(session)
         )
 
-    async def start(self, project: str, request: StartRequest):
+    async def start(self, project: str, request: StartRequest, *, admission=lambda: None):
         launch = request.launch
+
+        def current():
+            admission()
+            request.check()
+
         self._engines.require(launch.engine)
-        async with self.reserve(request.settings, check=request.check) as transcript:
+        async with self.reserve(request.settings, check=current) as transcript:
             target = None
             try:
                 target = await self._engines.open_new(launch, project, transcript)
@@ -88,7 +93,7 @@ class SessionLifetime:
                     and getattr(target, "model", None) != launch.model
                 ):
                     raise ResumeError("引擎没有打开所选模型，未使用替代模型。")
-                request.check()
+                current()
                 if request.configure is not None:
                     request.configure(target)
             except BaseException:
@@ -96,6 +101,12 @@ class SessionLifetime:
                 owned = self._sessions.for_handle(admitted)
                 if owned is not None:
                     await self.close(owned)
+                elif (
+                    (candidate := self._sessions.unpublished(transcript)) is not None
+                    and self._sessions.available(candidate)
+                    and candidate.state is not SessionState.CLOSED
+                ):
+                    await candidate.close()
                 if (
                     target is not None
                     and target is not admitted

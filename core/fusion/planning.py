@@ -60,7 +60,7 @@ ADAPTIVE = "adaptive"
 CONTRACT = """\
 V3 planning data — one JSON object submitted to the harness as this turn's planning record; the answer the user
 sees stays prose, it is not required to be this JSON. Validate before relying on it:
-desktop.core.fusion.planning.parse.
+core.fusion.planning.parse.
 {"delivery":"direct"|"candidates", "reason":"why this delivery fits", "files":<estimated deduplicated
  files>|null, "facts":["verified facts"], "uncertainties":["still unknown"], "decisions":["core decisions"],
  "acceptance":"how the whole plan is checked",

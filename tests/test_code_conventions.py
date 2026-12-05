@@ -23,12 +23,6 @@ SKIP = ("sandbox/", "outputs/", "spikes/", "fixtures/", "evals/tasks/")
 FIELDS = ("Info", "Author", "Date", "Guide", "Version", "Changelog")
 LIMIT = 1000
 
-PENDING_SPLIT = {
-    # Implementation files over the limit, with their current length as a ceiling: each is split by
-    # responsibility (G3) and leaves this list; none may grow meanwhile.
-    "desktop/app_core.py": 1229,
-}
-
 CORE_FORBIDDEN = re.compile(
     r"(desktop\.(app_core|ui|setting|localization|assembly|sandbox)|PySide6|pytest|tests)(\.|$)"
 )
@@ -105,22 +99,14 @@ def test_every_python_file_starts_with_the_agreed_header():
 
 
 def test_implementation_files_stay_within_the_line_limit():
-    over, stale, grew = [], [], []
+    over = []
     for path in _sources():
         if path.startswith("tests/"):
             continue
         count = len((ROOT / path).read_text(encoding="utf-8").splitlines())
-        ceiling = PENDING_SPLIT.get(path)
-        if ceiling is None and count > LIMIT:
+        if count > LIMIT:
             over.append(f"{path} ({count})")
-        elif ceiling is not None and count <= LIMIT:
-            stale.append(path)
-        elif ceiling is not None and count > ceiling:
-            grew.append(f"{path} ({count} > {ceiling})")
     assert not over, f"over {LIMIT} lines: {over}"
-    assert not grew, f"files waiting to be split grew: {grew}"
-    assert not stale, f"split already; remove from PENDING_SPLIT: {stale}"
-    assert all((ROOT / path).is_file() for path in PENDING_SPLIT)
 
 
 def test_the_core_imports_no_desktop_host_window_or_test_code():

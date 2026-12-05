@@ -101,7 +101,7 @@ def _unit(name="stock", **overrides):
 
 
 def test_unit_contract_uses_a_plan_budget_not_a_per_unit_step_request():
-    from desktop.core.fusion.planning import unit_facts
+    from core.fusion.planning import unit_facts
 
     facts, budget = unit_facts({"units": [_unit()], "budget": {"turns": 20}})
     assert budget["turns"] == 20 and "budget" not in facts[0]

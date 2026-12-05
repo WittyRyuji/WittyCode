@@ -33,6 +33,10 @@ class ModelSources:
         self.factory, self.devin, self.plan = factory, devin, plan
         self.providers, self.grok = providers, grok
 
+    def api_native_names(self) -> dict[str, str]:
+        read = getattr(self.providers, "api_models", None)
+        return {row.id: row.native for row in read()} if read is not None else {}
+
     async def read(
         self,
         *,

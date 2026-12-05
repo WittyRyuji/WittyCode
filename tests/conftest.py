@@ -39,7 +39,7 @@ def _no_files_of_the_real_user(tmp_path_factory, monkeypatch):
 @pytest.fixture(autouse=True)
 def _no_real_network(monkeypatch):
     """Block public profile downloads without changing urllib for local peers or injected loaders."""
-    from desktop.core.fusion import aa_catalog, cognition_benchmark
+    from core.fusion import aa_catalog, cognition_benchmark
 
     def blocked(*args, **kwargs):
         raise OSError("public leaderboard downloads are disabled in tests")

@@ -59,6 +59,8 @@ class SessionTabs:
         views,
         *,
         reserve,
+        admission,
+        sync_key,
         emit,
         activate,
         activated,
@@ -67,21 +69,14 @@ class SessionTabs:
         self._sessions, self._history, self._pages = sessions, history, pages
         self._sidebar, self._views = sidebar, views
         self._reserve, self._emit, self._activated, self._flush = reserve, emit, activated, flush
-        self._activate = activate
+        self._activate, self._admission = activate, admission
+        self._sync_key = sync_key
         self._opening = asyncio.Lock()
         self.commands = {"session.openSaved": self.open}
 
     def publish(self, *, select=None):
         self._emit("tabs", {"tabs": list(self._sessions), "select": select})
         self._sidebar.publish()
-
-    def sync_key(self, tab):
-        if tab.switching or not tab.in_history:
-            return
-        key = tab.row or tab.sidebar_key or tab.cid
-        if key != tab.sidebar_key:
-            previous, tab.sidebar_key = tab.sidebar_key, key
-            self._sidebar.replace_key(previous, key, tab.created_at)
 
     def adopt(self, controller):
         folder = normalize_folder(controller.project)
@@ -102,7 +97,7 @@ class SessionTabs:
         requested = self._sessions.register(tab)
         if requested is not None:
             tab.requested = requested
-        self.sync_key(tab)
+        self._sync_key(tab)
         self.publish(select=tab.cid if requested is not None else None)
         return tab
 
@@ -110,8 +105,10 @@ class SessionTabs:
         settings = self._sidebar.settings
         address = SavedAddress.capture(settings.session_links, params["id"])
         row, folder = address.row, normalize_folder(params["projectId"])
+        admitted = self._admission(folder)
 
         def check():
+            admitted()
             if not address.current(settings.session_links):
                 raise AppError("此记录不是已提交的会话绑定，请从项目列表打开当前会话。")
 

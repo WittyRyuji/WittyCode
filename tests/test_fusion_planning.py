@@ -18,7 +18,7 @@ from fractions import Fraction
 
 import pytest
 
-from desktop.core.fusion import planning, profiles
+from core.fusion import planning, profiles
 from tests.app_support import MODEL, OTHER_MODEL
 
 

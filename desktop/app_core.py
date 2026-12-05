@@ -24,7 +24,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping
 from operator import attrgetter
 from functools import cached_property, partial
 from pathlib import Path
@@ -47,12 +47,10 @@ from core.session.conversation_history import (
     ConversationHistory,
     HistoryUnavailable,
 )
-from core.fusion.backends import PREFIXES
+from core.fusion.profile_refresh import ProfileRefresh
 from core.session.engines import EngineUnavailable, SessionEngines
-from desktop.core.fusion.preferences import fusion_light_pool
-from desktop.core.catalog import API_PREFIX
-from core.provider.openai.errors import ChatGPTError
-from core.provider.openai.models import split_speed_model
+from desktop.setting.factory_panel import FactoryPanel
+from desktop.ui.project_panel import ProjectPanel
 from desktop.core.llm.backend import is_api_model
 from core.provider.grok import GrokSubscription
 from desktop.ui.file_panel import FilePanel, PreviewScope
@@ -83,10 +81,7 @@ from core.harness.switcher import BackendSwitcher
 from desktop.setting.model_handoff import ModelHandoff, engine_label
 from core.fusion.expert_catalog import CatalogSource
 from desktop.setting.expert_panel import ExpertPanel
-from desktop.setting.profile import (
-    MAX_SESSION_TITLE,
-)
-from workspace.project import ProjectError, Workspace, same_folder
+from workspace.project import ProjectError, Workspace
 from core.session.turn import TurnStatus
 from desktop.ui.history_panel import HistoryPanel
 from desktop.ui.session_presentation import SessionPresentation
@@ -95,7 +90,8 @@ from core.session.saved_execution import SavedExecution
 from desktop.ui.sidebar_listings import SidebarListings
 from desktop.ui.browse_session import BrowseSession
 from core.session.identity import row_id
-from desktop.sidebar import LiveRow, Sidebar
+from desktop.sidebar import Sidebar
+from desktop.ui.session_rows import SessionRows, open_rows
 
 log = logging.getLogger("desktop.app")
 
@@ -124,6 +120,8 @@ class AppCore:
         title_sources: Mapping[str, Callable[[Any], session_title.TitleRequest]],
         plan_panel: PlanPanel,
         devin_panel: DevinPanel,
+        factory_panel: FactoryPanel,
+        profiles: ProfileRefresh,
         grok: GrokSubscription | None,
         experts: CatalogSource,
         display: DisplayCache,
@@ -170,13 +168,30 @@ class AppCore:
             lambda handle: self._spawn(handle.close(), quiet=True),
             bound=lambda handle: not self.sessions.available(handle),
         )
+        self.sidebar = Sidebar(
+            self.workspace,
+            settings,
+            open_rows=partial(open_rows, self.sessions),
+            emit=lambda name, data: self.emit(name, data),
+            save=self.preferences.save,
+            reload=lambda folder: self._spawn(self.listings.reload(folder), quiet=True),
+        )
+
+        self.rows = SessionRows(
+            self.sessions,
+            self.sidebar,
+            preferences,
+            close=lambda session: self.lifetime.close(session),
+            changed=self._changed_tab,
+            cache=self._mark_cache_dirty,
+        )
         self.handoff = ModelHandoff(
             BackendChange(
                 self.sessions, engines, self.switcher, history, preferences.storage.meter
             ),
             menu,
             row=attrgetter("row"),
-            title=self._title_of,
+            title=self.rows.title,
             identity=preferences.rebind,
             global_rules=lambda: customization.global_instructions(self.profile_root),
             changed=self._binding_changed,
@@ -205,14 +220,6 @@ class AppCore:
             compact=self.handoff.compact,
             changed=self._binding_changed,
         )
-        self.sidebar = Sidebar(
-            self.workspace,
-            settings,
-            open_rows=self._sidebar_open_rows,
-            emit=lambda name, data: self.emit(name, data),
-            save=self.preferences.save,
-            reload=lambda folder: self._spawn(self.listings.reload(folder), quiet=True),
-        )
 
         def publish_projects() -> None:
             self.preferences.save()
@@ -231,21 +238,19 @@ class AppCore:
             own=getattr(self.chatgpt, "list_sessions", None),
             has_api=self._has_api_models,
             model=lambda engine, model: self.catalog.page_id(engine, model),
-            include_devin=self._include_devin_summary,
+            include_devin=self.rows.include_native,
             cache=display.index.remember_rows,
             staged_sources=partial(staged_sources, history),
         )
         self._tasks: set[asyncio.Future[Any]] = set()
-        self._profiles_source: Any = None  # Optional test source for a leaderboard batch.
+        self.profiles, self.factory_panel = profiles, factory_panel
         self.provider_panel = ProviderPanel(
             providers,
             settings,
             offline=offline,
             save_preferences=self.preferences.save,
             catalog_changed=self.menu.schedule,
-            new_models=lambda added: self._spawn(
-                self._refresh_profiles(list(added), added=added), quiet=True
-            ),
+            new_models=lambda added: self._spawn(profiles.added(added), quiet=True),
             read_error=lambda error: self.say(f"读取 API Provider 失败：{error_text(error)}"),
         )
         self._flush_handle: asyncio.TimerHandle | None = None
@@ -253,11 +258,8 @@ class AppCore:
             lambda: self.catalog,
             display.index,
             lambda item: self.platform.thumbnail(item),
-            title=self._title_of,
+            title=self.rows.title,
             pinned=lambda key: key in settings.pinned_sessions,
-        )
-        self.history_panel = HistoryPanel(
-            self.sessions, self.views, pages, lambda name, data: self.emit(name, data)
         )
         self.history_panel = HistoryPanel(
             self.sessions, self.views, pages, lambda name, data: self.emit(name, data)
@@ -303,6 +305,17 @@ class AppCore:
             detached=self._closed_tab,
             closing=lambda: self._shutting_down,
         )
+        self.project_panel = ProjectPanel(
+            self.workspace,
+            platform,
+            self.sessions,
+            self.lifetime,
+            menu,
+            self.listings,
+            save=preferences.save,
+            publish=self.sidebar.publish,
+            spawn=lambda work: self._spawn(work, quiet=True),
+        )
         self.saved_execution = SavedExecution(
             self.sessions,
             engines,
@@ -317,6 +330,8 @@ class AppCore:
             self.sidebar,
             self.views,
             reserve=self.lifetime.reserve,
+            admission=self.workspace.admission,
+            sync_key=self.rows.sync_key,
             emit=lambda name, data: self.emit(name, data),
             activate=self.saved_execution.activate,
             activated=self._handle_event,
@@ -399,6 +414,7 @@ class AppCore:
             "providers": self.provider_panel,
             "chatgpt": self.plan_panel,
             "devin": self.devin_panel,
+            "factory": self.factory_panel,
             "grok": self.grok_panel,
             "experts": self.expert_panel,
             "fusion": self.fusion_panel,
@@ -411,7 +427,8 @@ class AppCore:
             panel.commands.get(method)
             if panel is not None
             else self.sidebar.commands.get(method)
-            or self.history_panel.commands.get(method)
+            or self.rows.commands.get(method)
+            or self.project_panel.commands.get(method)
             or self.history_panel.commands.get(method)
             or self.composer.commands.get(method)
             or self.tabs.commands.get(method)
@@ -458,44 +475,6 @@ class AppCore:
 
     # ------------------------------------------------------------------ settings and payloads
 
-    def _sidebar_open_rows(self, folder: str) -> list[LiveRow]:
-        return [
-            LiveRow(
-                conv.cid,
-                conv.sidebar_key,
-                getattr(conv.controller, "session_id", "") or "",
-                conv.row,
-                frozenset(conv.hidden),
-                bool(conv.in_history or conv.first_title.draft),
-                conv.sidebar_active_at,
-            )
-            for conv in self.sessions.values()
-            if same_folder(conv.project, folder)
-        ]
-
-    def _admit_history(self, conv: SessionTab) -> None:
-        if not conv.retain():
-            return
-        self.tabs.sync_key(conv)
-        if conv.first_title.draft:
-            self._remember_auto_title(conv, conv.sidebar_key, conv.first_title.draft)
-            conv.first_title.admit()
-        self._promote_session(conv)
-        self.sidebar.schedule(conv.project, reload=True)
-
-    def _promote_session(self, conv: SessionTab) -> None:
-        """Move to the front of ordinary rows after significant activity; pinned order only changes by user action."""
-        conv.sidebar_active_at = conv.controller.active_at
-        self.sidebar.promote(conv.project, conv.sidebar_key)
-
-    def _include_devin_summary(self, row: str, has_prompt: bool) -> bool:
-        live = next((conv for conv in self.sessions.values() if conv.row == row), None)
-        if live is not None and not live.in_history:
-            if not has_prompt:
-                return False  # Allocating a native session is not a retained first dispatch.
-            self._admit_history(live)
-        return True
-
     # ------------------------------------------------------------------ models and accounts
 
     def _models_changed(self, refresh_profiles: bool) -> None:
@@ -504,12 +483,7 @@ class AppCore:
             conv.dirty = True
         self._schedule_flush()
         if refresh_profiles:
-            s = self.settings
-            models = [m["id"] for m in self.catalog.models]
-            models.extend(
-                (s.default_model, s.fusion_main, *s.fusion_workers, *fusion_light_pool(s))
-            )
-            self._spawn(self._refresh_profiles(models), quiet=True)
+            self._spawn(self.profiles.startup(self.menu.profile_candidates()), quiet=True)
 
     def reload_projects(self) -> None:
         for folder in self.workspace.projects:
@@ -613,18 +587,18 @@ class AppCore:
             conv.opening_row = None
         status = conv.first_dispatch()
         if status == "retained":
-            self._admit_history(conv)
+            self.rows.retained(conv)
         elif status == "unsent":
             self.delivery.discard_title(conv)
-        self.tabs.sync_key(conv)
+        self.rows.sync_key(conv)
         conv.restore_prefix()
         conv.dirty = True
         if conv.frame.activity.observe(
             controller, awaiting_plan=self.delivery.awaiting_plan(controller)
         ):
-            self._promote_session(conv)
+            self.rows.promote(conv)
         if kind == "fusion_title":
-            self._remember_auto_title(conv, conv.row, controller.title)
+            self.rows.remember_title(conv, conv.row, controller.title)
         elif kind == "state":
             self.sidebar.schedule(conv.project, reload=controller.state is SessionState.READY)
         elif (
@@ -692,16 +666,6 @@ class AppCore:
                 except Exception:
                     log.exception("sending a session to the page failed")
 
-    def _title_of(self, conv: SessionTab) -> str:
-        """The name the user gave the conversation here, else the engine's title."""
-        row = self.sidebar.resolve(conv.row)
-        return (
-            self.settings.session_titles.get(row)
-            or conv.first_title.draft
-            or self.settings.session_auto_titles.get(row)
-            or conv.controller.title
-        )
-
     def _flush(self, conv: SessionTab) -> None:
         conv.dirty = False
         try:
@@ -720,72 +684,12 @@ class AppCore:
             self._mark_cache_dirty(conv)
         self.history_panel.flush(conv)
 
-    # ------------------------------------------------------------------ projects
-
-    async def _m_project_add(self, params: dict[str, Any]) -> dict[str, Any]:
-        folder = params.get("path")
-        if not folder:
-            start = self.workspace.projects[0] if self.workspace.projects else str(Path.home())
-            folder = await self.platform.pick_folder(start)
-            if not folder:
-                return {"added": False}
-        added = self.workspace.register(folder, require_directory=True)
-        if added is None:
-            raise AppError("这个文件夹已经在项目列表里了。")
-        self.preferences.save()
-        self._spawn(self.listings.reload(added), quiet=True)
-        self.sidebar.publish()
-        return {"added": True, "id": added}
-
-    async def _m_project_remove(self, params: dict[str, Any]) -> None:
-        folder = params["id"]
-        for conv in [c for c in self.sessions.values() if same_folder(c.project, folder)]:
-            await self.lifetime.close(conv)
-        self.workspace.remove(folder)
-        self.listings.forget(folder)
-        self.preferences.save()
-        self.sidebar.publish()
-
-    async def _m_project_refresh(self, params: dict[str, Any]) -> None:
-        folders = [params["id"]] if params.get("id") else list(self.workspace.projects)
-        await asyncio.gather(*(self.listings.refresh(f) for f in folders))
-
-    async def _m_project_reorder(self, params: dict[str, Any]) -> dict[str, Any]:
-        ident, target, after = params.get("id"), params.get("targetId"), params.get("after", False)
-        if self.workspace.reorder(ident, target, after=after):
-            self.preferences.save()
-            self.sidebar.publish()
-        return {"ok": True}
-
-    async def _m_project_reveal(self, params: dict[str, Any]) -> None:
-        self.platform.reveal(params["id"])
-
-    # ------------------------------------------------------------------ opening and closing sessions
-
     def _has_api_models(self) -> bool:
         """Whether the model list holds a model of an API provider: it runs in the same engine as the ChatGPT plan's models, so
         that engine's saved conversations are listed for it even when the plan is switched off."""
         return self.catalog is not None and any(
             model.get("engine") == "chatgpt" for model in self.catalog.models
         )
-
-    def _project_for(self, params: Mapping[str, Any]) -> str:
-        """Supply the session's inherited folder to the workspace resolver."""
-
-        explicit = params.get("projectId")
-        origin = self.sessions.get(params.get("fromId")) if not explicit else None
-        return str(self.workspace.cwd(explicit, inherited=origin.project if origin else None))
-
-    async def _m_session_new(self, params: dict[str, Any]) -> dict[str, Any]:
-        folder = self._project_for(params)
-        if self.workspace.remember(folder):
-            self.preferences.save()
-        request = await self.menu.start_request(params)
-        try:
-            session = await self.lifetime.start(folder, request)
-        except ChatGPTError as error:
-            raise AppError(error_text(error)) from error
-        return {"id": session.cid}
 
     def _conversation(self, cid: str) -> SessionTab:
         conv = self.sessions.get(cid)
@@ -801,69 +705,6 @@ class AppCore:
 
     async def _m_session_close(self, params: dict[str, Any]) -> None:
         await self.lifetime.close(self._conversation(params["id"]))
-
-    def _row_for(self, ident: Any) -> tuple[str, SessionTab | None]:
-        """``(sidebar row id, open conversation)`` of what the page names: an open conversation's id, or a saved row's."""
-        if not isinstance(ident, str) or not ident:
-            raise AppError("找不到这个会话。")
-        conv = self.sessions.get(ident)
-        if conv is not None:
-            return conv.row, conv
-        ident = self.sidebar.resolve(ident)
-        conv = next((c for c in self.sessions.values() if c.row == ident), None)
-        if conv is not None:
-            return ident, conv
-        known = self.sidebar.has_saved(ident)
-        if not known and ident not in self.settings.archived_sessions:
-            raise AppError("找不到这个会话。")
-        return ident, None
-
-    def _has_content(self, conv: SessionTab, row: str) -> bool:
-        """Something was said in it, or it is one of the engine's saved sessions: there is something to archive or name."""
-        if not row:
-            return False
-        return conv.in_history
-
-    async def _m_session_archive(self, params: dict[str, Any]) -> dict[str, Any]:
-        row, conv = self._row_for(params.get("id"))
-        if conv is not None:
-            if conv.controller.busy:
-                raise AppError("这个会话还在运行：先停止它，再归档。")
-            if not self._has_content(conv, row):
-                raise AppError("这个会话还没有内容，直接关闭就行。")
-            await self.lifetime.close(conv)
-            row = conv.sidebar_key or row  # closing may cancel a tentative engine replacement
-        self.settings.archived_sessions[row] = int(time.time() * 1000)
-        self.preferences.save()
-        self.sidebar.publish()
-        return {"ok": True}
-
-    async def _m_session_unarchive(self, params: dict[str, Any]) -> dict[str, Any]:
-        row, _ = self._row_for(params.get("id"))
-        if self.settings.archived_sessions.pop(row, None) is None:
-            return {"ok": False}
-        self.preferences.save()
-        self.sidebar.publish()
-        return {"ok": True}
-
-    async def _m_session_rename(self, params: dict[str, Any]) -> dict[str, Any]:
-        row, conv = self._row_for(params.get("id"))
-        title = params.get("title")
-        if not isinstance(title, str):
-            raise AppError("名字不合法。")
-        name = " ".join(title.split())[:MAX_SESSION_TITLE]
-        if conv is not None and not self._has_content(conv, row):
-            raise AppError("这个会话还没有内容，发出第一条消息之后才能改名。")
-        if name:
-            self.settings.session_titles[row] = name
-        else:  # (an empty name gives the engine's own title back)
-            self.settings.session_titles.pop(row, None)
-        self.preferences.save()
-        if conv is not None:
-            conv.dirty = True
-            self._schedule_flush()
-        self.sidebar.publish()
-        return {"ok": True, "title": name}
 
     async def _m_session_stop(self, params: dict[str, Any]) -> None:
         conv = self._conversation(params["id"])
@@ -970,20 +811,11 @@ class AppCore:
                 and self.sessions.owns(conv)
                 and conv.controller is controller
                 and row not in self.settings.session_titles
-                and session_title.is_default(self._title_of(conv))
+                and session_title.is_default(self.rows.title(conv))
             )
 
         if unnamed() and question.strip() and not controller.fusion_title_attempted:
             controller.prepare_fusion_title(question, unnamed)
-
-    def _remember_auto_title(self, conv: SessionTab, row: str, title: str) -> None:
-        self.settings.session_auto_titles[row] = title
-        self.preferences.save()
-        if self.sessions.owns(conv):
-            conv.dirty = True
-            self._mark_cache_dirty(conv)
-            self._schedule_flush()
-        self.sidebar.schedule(conv.project, reload=True)
 
     def _preview_title(self, conv: SessionTab) -> None:
         self._flush(conv)
@@ -1069,48 +901,6 @@ class AppCore:
             conv.dirty = True
             self._schedule_flush()
 
-    # ------------------------------------------------------------------ model profiles (public leaderboard)
-
-    async def _refresh_profiles(
-        self, models: Sequence[str], *, added: Mapping[str, str] | None = None
-    ) -> None:
-        from desktop.core.fusion import aa_catalog, profiles
-
-        # Each startup or addition gets its own source; models in that batch share one download.
-        fetch = self._profiles_source if self._profiles_source is not None else aa_catalog.source()
-        native_ids = added
-
-        def lookup(model: str) -> Any:
-            nonlocal native_ids
-            if model.startswith(API_PREFIX):
-                if native_ids is None:
-                    lister = getattr(self.providers, "api_models", None)
-                    native_ids = (
-                        {spec.id: spec.native for spec in lister()} if lister is not None else {}
-                    )
-                model = native_ids.get(model, model)
-            return fetch(model)
-
-        selected = list(
-            dict.fromkeys(
-                self.catalog.page_id(OWN_ENGINE, speed[0])
-                if (speed := split_speed_model(model))
-                else model
-                for model in models
-                if model.startswith(PREFIXES)
-            )
-        )
-        refresh = asyncio.to_thread(
-            profiles.refresh, self.profile_root, selected, lookup, include_saved=added is None
-        )
-        if added is None:
-            await asyncio.gather(
-                refresh,
-                asyncio.to_thread(profiles.refresh_frontiercode, self.profile_root, selected),
-            )
-        else:
-            await refresh
-
     def _curate(self, conv: SessionTab) -> None:
         """A turn has just ended: show the curator what was said (once per turn, and only a turn that went well)."""
         if getattr(conv.controller, "_fusion", None) is not None:
@@ -1144,39 +934,6 @@ class AppCore:
             )
         self.emit("accounts", {"devin": await self.devin_panel.account({})})
         self.menu.schedule()
-
-    # ------------------------------------------------------------------ accounts and providers
-
-    async def _m_factory_account(self, params: dict[str, Any]) -> dict[str, Any]:
-        if self.factory is None:
-            return {
-                "cli": "missing",
-                "cliPath": "",
-                "enabled": False,
-                "path": self.settings.factory_path,
-            }
-        account = await self.factory.account()
-        if params.get("refresh") is True and account["enabled"]:
-            self.menu.schedule()
-        return {**account, "path": self.settings.factory_path}
-
-    async def _m_factory_configure(self, params: dict[str, Any]) -> dict[str, Any]:
-        path = params.get("path", self.settings.factory_path)
-        enabled = params.get("enabled", self.settings.factory_enabled)
-        if (
-            not ({"path", "enabled"} & params.keys())
-            or not isinstance(path, str)
-            or not isinstance(enabled, bool)
-        ):
-            raise AppError("Factory 路径或启用状态不合法。")
-        self.settings.factory_path, self.settings.factory_enabled = path.strip(), enabled
-        self.preferences.save()
-        if self.factory is not None:
-            await self.factory.path_changed()
-        self.menu.schedule()
-        for folder in self.workspace.projects:
-            self._spawn(self.listings.reload(folder), quiet=True)
-        return await self._m_factory_account({})
 
     # ------------------------------------------------------------------ the window and the system
 

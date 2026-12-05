@@ -12,6 +12,7 @@ import asyncio
 import itertools
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
 from contextlib import asynccontextmanager, contextmanager
+from dataclasses import dataclass
 from typing import Any, Protocol, TypeVar
 
 
@@ -43,6 +44,14 @@ class BoundSession(Protocol):
 S = TypeVar("S", bound=BoundSession)
 
 
+@dataclass
+class _Admission:
+    requested: dict[str, str]
+    check: Callable[[], None]
+    handle: Any = None
+    registered: bool = False
+
+
 class SessionRegistry(Mapping[str, S]):
     """Event-loop owned. Tab order and saved-page projections are not execution identity."""
 
@@ -54,7 +63,7 @@ class SessionRegistry(Mapping[str, S]):
         self._closing: dict[int, asyncio.Task] = {}
         self._restores: set[tuple[str, str]] = set()
         self._admission = asyncio.Lock()
-        self._opening: dict[Transcript, tuple[dict[str, str], Any]] = {}
+        self._opening: dict[Transcript, _Admission] = {}
 
     def next_id(self) -> str:
         return f"c{next(self._sequence)}"
@@ -91,7 +100,7 @@ class SessionRegistry(Mapping[str, S]):
         transcript = Transcript()
         async with self._admission:
             check()
-            while len(self) + sum(handle is None for _, handle in self._opening.values()) >= limit:
+            while len(self) + sum(not item.registered for item in self._opening.values()) >= limit:
                 idle = (
                     s
                     for s in self.values()
@@ -106,29 +115,34 @@ class SessionRegistry(Mapping[str, S]):
                 check()
                 if self.owns(victim):
                     raise SessionLimitError("空闲会话没有关闭，未占用新的会话名额。")
-            self._opening[transcript] = dict(requested), None
+            self._opening[transcript] = _Admission(dict(requested), check)
         try:
             yield transcript
         finally:
             self._opening.pop(transcript, None)
 
     def admitted(self, transcript: Transcript) -> Any:
-        """The first handle registered for this reservation, even if it has since been closed."""
+        """First handle that claimed this request, even if registration was refused or revoked."""
         opening = self._opening.get(transcript)
-        return opening[1] if opening else None
+        return opening.handle if opening else None
+
+    def unpublished(self, transcript: Transcript) -> Any:
+        opening = self._opening.get(transcript)
+        return opening.handle if opening and not opening.registered else None
 
     def register(self, session: S) -> dict[str, str] | None:
         if session.cid in self._live or not self.available(session.controller):
             raise ValueError("Session or execution handle already registered")
         transcript = getattr(session.controller, "transcript", None)
-        if self.admitted(transcript) is not None:
-            raise ValueError("This opening already has a registered session")
+        opening = self._opening.get(transcript)
+        if opening is not None:
+            if opening.handle is not None:
+                raise ValueError("This opening already has a claimed execution handle")
+            opening.handle = session.controller
+            opening.check()
+            opening.registered = True
         self._live[session.cid] = self._handles[id(session.controller)] = session
-        if (opening := self._opening.get(transcript)) is not None:
-            requested, _ = opening
-            self._opening[transcript] = requested, session.controller
-            return requested
-        return None
+        return opening.requested if opening else None
 
     def bind(
         self,

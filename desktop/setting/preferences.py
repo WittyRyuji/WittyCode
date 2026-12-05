@@ -102,6 +102,35 @@ class Preferences:
                 log.warning("could not save settings: %s", error)
                 self._emit("notice", {"text": f"无法保存设置：{error}"})
 
+    def _commit_rows(self, **fields) -> None:
+        """A manual sidebar edit must be saved before closing its tab or reporting success."""
+        if self.persist:
+            try:
+                save_settings(replace(self.settings, **fields), self.path)
+            except OSError as error:
+                raise AppError("无法保存会话列表设置；原记录未改动。") from error
+        for field, value in fields.items():
+            setattr(self.settings, field, value)
+
+    def archive_row(self, row: str, stamp: int | None) -> bool:
+        archived = dict(self.settings.archived_sessions)
+        if stamp is None:
+            if row not in archived:
+                return False
+            del archived[row]
+        else:
+            archived[row] = stamp
+        self._commit_rows(archived_sessions=archived)
+        return True
+
+    def name_row(self, row: str, title: str) -> None:
+        names = dict(self.settings.session_titles)
+        if title:
+            names[row] = title
+        else:
+            names.pop(row, None)
+        self._commit_rows(session_titles=names)
+
     @contextmanager
     def rebind(self, old: str, new: str, displayed: str, created_at: float) -> Iterator[None]:
         """Write the next identity before publication. No event-loop yield inside this scope."""

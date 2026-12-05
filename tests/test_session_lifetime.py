@@ -46,6 +46,7 @@ def handle(transcript, *, model="chosen"):
         "missing-event",
         "wrong-model",
         "stale",
+        "stale-event",
         "failed-open",
         "cancelled",
         "refused-policy",
@@ -71,7 +72,9 @@ def test_only_the_admitted_handle_can_complete_or_be_revoked(outcome):
             return foreign if outcome == "foreign" else source
 
         def check():
-            if opened and outcome == "stale":
+            if (opened and outcome == "stale-event") or (
+                "candidate" in sessions and outcome == "stale"
+            ):
                 raise ValueError("changed choice")
 
         engine = SimpleNamespace(require=Mock(), open_new=open_new)
@@ -97,6 +100,7 @@ def test_only_the_admitted_handle_can_complete_or_be_revoked(outcome):
             with pytest.raises(
                 {
                     "stale": ValueError,
+                    "stale-event": ValueError,
                     "failed-open": OSError,
                     "cancelled": asyncio.CancelledError,
                     "refused-policy": ValueError,
@@ -106,7 +110,7 @@ def test_only_the_admitted_handle_can_complete_or_be_revoked(outcome):
             assert list(sessions) == ["existing"]
             opened[0].close.assert_awaited_once()
             assert [s.cid for s in detached] == (
-                [] if outcome == "missing-event" else ["candidate"]
+                [] if outcome in ("missing-event", "stale-event") else ["candidate"]
             )
             assert configure.call_count == int(outcome == "refused-policy")
         assert sessions.for_handle(foreign) is existing

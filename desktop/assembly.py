@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import Any
 
 from core.fusion.expert_catalog import CatalogSource
+from core.fusion.profile_refresh import ProfileRefresh
+from desktop.setting.factory_panel import FactoryPanel
 from desktop.app_core import AppCore
 from desktop.ui.platform import Platform
 from desktop.core.cache import Cache
@@ -252,6 +254,14 @@ def assemble_desktop(
         title_sources={"chatgpt": harness_title_request, "devin": devin_side.draft_request},
         plan_panel=plan_panel,
         devin_panel=devin_panel,
+        factory_panel=FactoryPanel(
+            factory,
+            settings,
+            save=preferences.save,
+            catalog=menu.schedule,
+            reload_projects=lambda: core.reload_projects(),
+        ),
+        profiles=ProfileRefresh(root, menu.sources.api_native_names),
         grok=grok,
         experts=getattr(chatgpt, "professors", None)
         or CatalogSource(active_paths(root).professors),

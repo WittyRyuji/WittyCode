@@ -135,6 +135,54 @@ def test_desktop_removal_keeps_a_reopenable_session_after_restart(
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("saved", [False, True])
+def test_a_slow_open_cannot_attach_to_a_later_registration_of_the_same_folder(
+    tmp_path, monkeypatch, saved
+):
+    from desktop.ui.platform import AppError
+    from tests.app_support import ready_core, save_conversation
+
+    async def scenario():
+        root = tmp_path / "inventory"
+        root.mkdir()
+        core, _, events, _, engine = await ready_core(tmp_path, projects=False)
+        waiting, release = asyncio.Event(), asyncio.Event()
+        try:
+            await core.call("project.add", {"path": str(root)})
+            params = {"projectId": str(root)}
+            if saved:
+                params["id"] = save_conversation(engine, root, "saved", "Stored conversation")
+                await core.call("project.refresh")
+            target, name = (core.pages, "read") if saved else (core.menu, "start_request")
+            original = getattr(target, name)
+
+            async def delayed(*args):
+                result = await original(*args)
+                waiting.set()
+                await release.wait()
+                return result
+
+            monkeypatch.setattr(target, name, delayed)
+            pending = asyncio.create_task(
+                core.call("session.openSaved" if saved else "session.new", params)
+            )
+            await asyncio.wait_for(waiting.wait(), 2)
+            await core.call("project.remove", {"id": str(root)})
+            await core.call("project.add", {"path": str(root)})
+            release.set()
+            with pytest.raises(AppError, match="项目"):
+                await pending
+            assert not engine.controllers and not core.sessions and not events.of("tabs")
+            assert not core.workspace.recent
+            if saved:
+                assert engine.sessions.load("saved").title == "Stored conversation"
+        finally:
+            release.set()
+            await core.shutdown()
+
+    asyncio.run(scenario())
+
+
 def test_core_has_no_imports_into_desktop_adapters() -> None:
     """Block a reverse dependency on desktop commands, hosts or preferences."""
 

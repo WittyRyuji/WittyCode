@@ -508,6 +508,44 @@ def test_a_conversation_with_nothing_in_it_is_closed_not_archived_or_renamed(tmp
     run(scenario())
 
 
+@pytest.mark.parametrize("operation", ["archive", "rename", "unarchive"])
+def test_refused_row_edit_keeps_the_tab_and_the_persisted_list(tmp_path, monkeypatch, operation):
+    from desktop.setting import preferences
+
+    async def scenario():
+        core, _, events, _, engine = await ready_core(tmp_path, projects=False)
+        try:
+            project, _ = await three_saved(core, events, tmp_path)
+            row = "cg:mid"
+            args = {"id": row, "title": "Changed"}
+            if operation == "unarchive":
+                await core.call("session.archive", args)
+            else:
+                opened = await core.call(
+                    "session.openSaved", {"projectId": str(project), "id": row}
+                )
+                args["id"] = opened["id"]
+            before = core.sidebar.snapshot()
+            tabs = list(core.sessions)
+            core.preferences.persist = True
+            core.preferences.save()
+            saved = core.preferences.path.read_bytes()
+
+            def refuse(*_):
+                raise PermissionError("read only")
+
+            monkeypatch.setattr(preferences, "save_settings", refuse)
+            with pytest.raises(AppError, match="未改动"):
+                await core.call(f"session.{operation}", args)
+            assert list(core.sessions) == tabs and not engine.controllers
+            assert core.sidebar.snapshot() == before
+            assert core.preferences.path.read_bytes() == saved
+        finally:
+            await core.shutdown()
+
+    run(scenario())
+
+
 def test_archiving_and_renaming_refuse_what_they_do_not_know(tmp_path):
     async def scenario():
         core, _, events, _, _ = await ready_core(tmp_path, projects=False)

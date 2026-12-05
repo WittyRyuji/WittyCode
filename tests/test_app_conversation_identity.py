@@ -327,7 +327,7 @@ def test_failed_engine_change_does_not_move_a_manual_title_or_sidebar_identity(t
             except Exception:
                 pass
             assert core.sessions[cid].row == old
-            assert core._title_of(core.sessions[cid]) == "库存接口"
+            assert core.rows.title(core.sessions[cid]) == "库存接口"
             assert core.sessions[cid].sidebar_key == old
         finally:
             await core.shutdown()

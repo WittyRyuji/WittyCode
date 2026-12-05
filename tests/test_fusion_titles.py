@@ -100,7 +100,7 @@ def test_main_title_precedes_main_and_uses_the_fusion_budget(tmp_path):
                 "id"
             ]
             await idle(core, cid)
-            assert core._title_of(core.sessions[cid]) == "库存导入去重"
+            assert core.rows.title(core.sessions[cid]) == "库存导入去重"
             await talk(core, plan, cid, "再检查日志")
             assert len(plan.fake.title_requests) == 1
         finally:
@@ -153,10 +153,10 @@ def test_optional_title_respects_names_and_budget_without_failing_the_main_turn(
             assert (ATTEMPT in saved.origin) == attempted and not saved.title
             assert saved.fusion["unmetered"] == (outcome in ("unknown", "missing usage"))
             expected = "用户指定的名字" if outcome == "manual" else "新会话"
-            assert core._title_of(conv) == expected
+            assert core.rows.title(conv) == expected
             if outcome in ("invalid", "manual"):
                 cid = await reopen(core, events, project, cid, row)
-                assert core._title_of(core.sessions[cid]) == expected
+                assert core.rows.title(core.sessions[cid]) == expected
                 await talk(core, plan, cid, "之后再看缓存")
                 assert len(plan.fake.title_requests) == 1
         finally:
@@ -188,7 +188,7 @@ def test_slow_title_does_not_block_a_second_turn_or_overwrite_a_later_choice(tmp
                 await core.call("session.rename", {"id": cid, "title": "手动名字"})
                 plan.release("title")
                 await until(lambda: not ctl.fusion_title_running)
-                assert core._title_of(conv) == "手动名字"
+                assert core.rows.title(conv) == "手动名字"
             else:
                 await core.call("session.close", {"id": cid})
                 await until(lambda: ctl.state.value == "closed")
@@ -307,7 +307,7 @@ def test_guarded_devin_main_titles_with_the_same_native_model(tmp_path):
             conv = core.sessions[cid]
             ctl = conv.controller
             await core.call("session.send", {"id": cid, "text": "请检查库存重复行和事务"})
-            assert core._title_of(conv) == "库存事务与去重"
+            assert core.rows.title(conv) == "库存事务与去重"
             await until(lambda: ctl.history_ready and conv.in_history, timeout=10)
             assert (
                 ctl.busy

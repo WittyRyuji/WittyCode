@@ -25,8 +25,8 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from desktop.core.fusion import cognition_benchmark, planning
-from desktop.core.plugin_lock import lock_file
+from core.file_lock import transaction_lock
+from core.fusion import cognition_benchmark, planning
 
 FOLDER = "fusion-profiles"
 FILE = "models.json"
@@ -181,7 +181,7 @@ def _write_json(path: Path, data: Mapping[str, Any]) -> None:
 
 
 def _catalog_lock(path: Path):
-    return lock_file(path, busy_message="Fusion 模型评分档案正在使用中，请稍后重试。")
+    return transaction_lock(path, busy_message="Fusion 模型评分档案正在使用中，请稍后重试。")
 
 
 def _request(fetch: Fetch, model: str) -> Profile:

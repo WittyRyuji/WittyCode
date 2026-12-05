@@ -10,7 +10,8 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
 
-from core.fusion.backends import GUARDED, native_model
+from core.fusion.backends import GUARDED, PREFIXES, native_model
+from desktop.core.fusion.preferences import fusion_light_pool
 from core.fusion.policy import FusionError
 from core.fusion.reasoning import configured_effort
 from core.session.lifetime import StartRequest
@@ -57,6 +58,27 @@ class ModelMenu:
         self._ticket = 0
         self._default_choice: object | None = None
         self._startup = self._profiles = False
+
+    def profile_candidates(self) -> list[str]:
+        settings = self.settings
+        choices = [row["id"] for row in self.catalog.models]
+        choices.extend(
+            (
+                settings.default_model,
+                settings.fusion_main,
+                *settings.fusion_workers,
+                *fusion_light_pool(settings),
+            )
+        )
+        return list(
+            dict.fromkeys(
+                self.catalog.page_id(OWN_ENGINE, speed[0])
+                if (speed := split_speed_model(choice))
+                else choice
+                for choice in choices
+                if choice.startswith(PREFIXES)
+            )
+        )
 
     def restore(self, snapshot: Catalog | None) -> None:
         if not self.loaded and not self.catalog.models and snapshot is not None:

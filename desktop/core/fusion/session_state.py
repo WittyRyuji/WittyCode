@@ -387,7 +387,7 @@ class FusionSessionState:
         return PLAN_GUIDE + await self._frontiercode_reference()
 
     async def _frontiercode_reference(self) -> str:
-        from desktop.core.fusion import cognition_benchmark, profiles
+        from core.fusion import cognition_benchmark, profiles
         from core.fusion.policy import FusionError
 
         fusion = self._fusion
