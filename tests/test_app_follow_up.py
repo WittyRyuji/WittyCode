@@ -156,6 +156,78 @@ def test_messages_typed_while_a_turn_runs_wait_in_line_and_each_goes_out_as_its_
     run(scenario())
 
 
+@pytest.mark.parametrize("action", ["deny", "withdraw", "stop"])
+def test_queue_rechecks_saved_speed_and_never_sends_after_refusal_or_withdrawal(
+    tmp_path, monkeypatch, action
+):
+    from core.provider.openai.errors import ChatGPTError
+
+    async def scenario():
+        core, turns, events, cid = await running_turn(tmp_path)
+        conv = core.sessions[cid]
+        enter, resume = asyncio.Event(), asyncio.Event()
+
+        async def check(choice):
+            assert choice == "chatgpt:gpt-6.1-sol@priority"
+            enter.set()
+            await resume.wait()
+            if action == "deny":
+                raise ChatGPTError("所选速度档不再可用。")
+            return "priority"
+
+        try:
+            conv.controller.speed = "chatgpt:gpt-6.1-sol@priority"
+            monkeypatch.setattr(core.chatgpt, "configured_service_tier", check, raising=False)
+            assert (await core.call("session.send", {"id": cid, "text": "queued"}))["queued"]
+            item = conv.queue[0]
+            turns.end()
+            await asyncio.wait_for(enter.wait(), 3)
+            if action == "withdraw":
+                assert (await core.call("session.unqueue", {"id": cid, "queueId": item.id}))["ok"]
+            elif action == "stop":
+                await core.call("session.stop", {"id": cid})
+            resume.set()
+            await until(lambda: not conv.queue and conv.switch_task is None)
+            assert turns.prompts == ["first"]
+            assert [e["text"] for e in events.of("restore")] == ["queued"]
+            if action == "deny":
+                assert "速度档不再可用" in events.last("notice")["text"]
+        finally:
+            resume.set()
+            await stop_all(core, turns)
+
+    run(scenario())
+
+
+def test_queued_send_with_a_lost_receipt_never_starts_a_second_turn(tmp_path, monkeypatch):
+    async def scenario():
+        core, turns, events, cid = await running_turn(tmp_path)
+        controller = core.sessions[cid].controller
+        original = controller.send_prompt
+
+        def lose_receipt(text, attachments):
+            assert original(text, attachments)
+            raise ConnectionError("unconfirmed receipt")
+
+        try:
+            await core.call("session.send", {"id": cid, "text": "uncertain"})
+            await core.call("session.send", {"id": cid, "text": "following"})
+            monkeypatch.setattr(controller, "send_prompt", lose_receipt)
+            turns.end()
+            await until(lambda: turns.prompts == ["first", "uncertain"] and events.of("restore"))
+            assert events.last("restore")["text"] == "uncertain\n\nfollowing"
+            assert "投递状态不明" in events.last("notice")["text"]
+            turns.end()
+            await until(
+                lambda: controller.state is SessionState.READY and not core.sessions[cid].queue.ran
+            )
+            assert turns.prompts == ["first", "uncertain"] and not core.sessions[cid].queue
+        finally:
+            await stop_all(core, turns)
+
+    run(scenario())
+
+
 def test_lost_steer_receipt_restores_the_text_for_review_without_a_second_delivery(tmp_path):
     async def scenario():
         core, turns, events, cid = await running_turn(tmp_path)
@@ -283,10 +355,12 @@ def test_a_failed_turn_does_not_send_what_was_queued_it_comes_back_to_the_compos
             await core.call("session.send", {"id": cid, "text": "third"})
             await until(lambda: queued_texts(events, cid) == ["second", "third"])
             events.clear()
-            flush, follow = core._flush, core._follow_queue
+            from functools import partial
+
+            flush, follow = core._flush, partial(core._follow_queue, controller=conv.controller)
             with monkeypatch.context() as delayed:
                 delayed.setattr(core, "_flush", lambda _conv: None)
-                delayed.setattr(core, "_follow_queue", lambda _conv: None)
+                delayed.setattr(core, "_follow_queue", lambda _conv, _controller: None)
                 plan.release("t1")
                 await until(lambda: conv.controller.state is SessionState.READY)
                 for callback in (flush, follow) if first_callback == "flush" else (follow, flush):

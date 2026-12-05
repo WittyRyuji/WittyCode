@@ -41,6 +41,10 @@ class DeliveryRejected(ValueError):
     """The draft stays with the caller; do not automatically retry it."""
 
 
+class DeliveryUncertain(RuntimeError):
+    """A send raised before returning its receipt; inspect the transcript rather than replaying it."""
+
+
 Steer = Callable[[str, Sequence[Attachment]], Awaitable[SteerOutcome]]
 
 
@@ -71,6 +75,7 @@ class MessageQueue:
         self.preparing: QueuedMessage | None = None
         self._waiter: asyncio.Future | None = None
         self._claim: QueuedMessage | None = None
+        self._checking: QueuedMessage | None = None
         self._withdrawal = 0
         self.ran = False
         self._inflight: tuple[object, Turn, str, tuple[Attachment, ...]] | None = None
@@ -210,6 +215,40 @@ class MessageQueue:
 
         return next((message for message in self._waiting if message.id == message_id), None)
 
+    async def dispatch_next(
+        self,
+        head: QueuedMessage,
+        *,
+        current: Callable[[], bool],
+        prepare: Callable[[Callable[[], bool]], Awaitable[None]],
+        send: Callable[[str, Sequence[Attachment]], bool],
+    ) -> bool:
+        """Only the checked version at the front may start a turn. Edits stay possible while waiting."""
+
+        def eligible() -> bool:
+            return current() and bool(self) and self[0] is head and not self.claiming
+
+        if self._checking is not None or not eligible():
+            return False
+        self._checking = head
+        try:
+            await prepare(eligible)
+            if not eligible():
+                return False
+            try:
+                accepted = send(head.text, head.attachments)
+            except (Exception, asyncio.CancelledError) as error:
+                self.take(head)
+                raise DeliveryUncertain(
+                    "排队消息投递状态不明，请先核对记录；未自动重发。"
+                ) from error
+            if not accepted:
+                raise DeliveryRejected("会话没有就绪。")
+            self.take(head)
+            return True
+        finally:
+            self._checking = None
+
     def edit(self, message_id: str, raw_text: str) -> bool:
         """Replace content without moving the message or changing its attachment snapshot."""
 
@@ -266,7 +305,7 @@ class MessageQueue:
         item = self.find(message_id)
         if item is None:
             return Delivery("missing")
-        if self._claim is not None:
+        if self._claim is not None or self._checking is not None:
             return Delivery("busy")
         self._claim = item
         epoch = self._withdrawal

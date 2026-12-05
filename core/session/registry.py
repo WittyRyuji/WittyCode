@@ -135,6 +135,19 @@ class SessionRegistry(Mapping[str, S]):
         del self._live[session.cid], self._handles[id(session.controller)]
         return True
 
+    async def wait_connected(self, session: S, handle: Any, timeout: float) -> bool:
+        """Wait only for the handle which received an opening-time request, never its replacement."""
+        loop = asyncio.get_running_loop()
+        until = loop.time() + timeout
+        while self.for_handle(handle) is session:
+            if handle.state in (SessionState.READY, SessionState.RUNNING):
+                return True
+            remaining = until - loop.time()
+            if handle.state is not SessionState.OPENING or remaining <= 0:
+                break
+            await asyncio.sleep(min(0.05, remaining))
+        return False
+
     async def resume(
         self,
         session: S,

@@ -124,6 +124,26 @@ def test_only_the_requested_live_binding_can_be_resumed(outcome):
     asyncio.run(scenario())
 
 
+def test_opening_time_wait_does_not_follow_a_replacement_to_ready():
+    async def go():
+        registry = SessionRegistry()
+        original = SimpleNamespace(state=SessionState.OPENING)
+        session = Session("tab", original)
+        registry.register(session)
+        assert not await registry.wait_connected(session, original, 0)
+        wait = asyncio.create_task(registry.wait_connected(session, original, 2))
+        await asyncio.sleep(0)
+        target = SimpleNamespace(state=SessionState.READY)
+        assert registry.bind(session, original, target)
+        original.state = SessionState.READY
+        assert not await wait
+        assert await registry.wait_connected(session, target, 0)
+        registry.release(session)
+        assert not await registry.wait_connected(session, target, 0)
+
+    asyncio.run(go())
+
+
 def test_openings_count_pending_slots_and_match_settings_by_transcript():
     from core.session.state import SessionLimitError
 

@@ -37,10 +37,6 @@ from pathlib import Path
 from typing import Any
 
 from core.prompt.attachment import (
-    HARD_ATTACHMENTS,
-    HARD_TOTAL_BYTES,
-    SOFT_ATTACHMENTS,
-    SOFT_TOTAL_BYTES,
     Attachment,
     Rejection,
     Thumbnail,
@@ -49,7 +45,6 @@ from core.prompt.attachment import (
     load_bytes,
     load_path,
     overage,
-    too_many,
 )
 from desktop.setting.extension_panel import ExtensionPanel
 from desktop.ui.display_cache import DisplayCache
@@ -73,12 +68,10 @@ from core.provider.grok import GrokSubscription, PREFIX as GROK_PREFIX
 from desktop.ui.file_panel import FilePanel, PreviewScope
 from desktop.ui.platform import AppError, Platform
 from core.prompt.handoff import (
-    AS_TEXT,
-    CarryOption,
     attachment_text,
     build_handoff,
     carry_options,
-    carry_overage,
+    resolve_carry,
     conversation_messages,
 )
 from desktop.core.harness import goal as goals
@@ -99,7 +92,13 @@ from core.memory.curator import Curator
 from core.memory.turn_capture import TurnCapture
 from core.session.archive_binding import archive_sid_of
 from core.session.registry import ResumeError, SessionRegistry
-from core.session.messages import DeliveryRejected, EmptyMessage, MessageQueue, restored_draft
+from core.session.messages import (
+    DeliveryRejected,
+    DeliveryUncertain,
+    EmptyMessage,
+    MessageQueue,
+    restored_draft,
+)
 from core.prompt.input import InvalidInput, SubmittedInput
 from core.session.state import SessionLimitError, SessionState, eviction_message
 from core.harness.switcher import BackendSwitcher, SwitchError, Transfer
@@ -119,7 +118,13 @@ from core.session.turn import Turn, TurnStatus
 from desktop.core.speed import speed_of
 from core.session.usage import UsageLedger
 from core.session.tokens import Tokens
-from desktop.core.viewmodel import attachment_json, context_json, turn_json, usage_json
+from desktop.core.viewmodel import (
+    attachment_json,
+    carry_choices,
+    context_json,
+    turn_json,
+    usage_json,
+)
 from desktop.ui.expert_history import ExpertHistory
 from desktop.ui.expert_roster import ExpertRoster
 from desktop.ui.turn_projection import TurnProjection
@@ -947,7 +952,7 @@ class AppCore:
         if controller.state is SessionState.RUNNING:
             conv.queue.ran = True
         elif conv.queue or conv.queue.ran:
-            asyncio.get_running_loop().call_soon(self._follow_queue, conv)
+            asyncio.get_running_loop().call_soon(self._follow_queue, conv, controller)
         self._schedule_flush()
 
     def _session_activity(self, conv: Conversation) -> None:
@@ -2488,7 +2493,7 @@ class AppCore:
             if decision.route == "queued":
                 if controller.state is SessionState.OPENING:
                     conv.queue.wait_once(
-                        lambda: self._spawn(self._send_when_ready(conv), quiet=True)
+                        lambda: self._spawn(self._send_when_ready(conv, controller), quiet=True)
                     )
                 elif controller.state is SessionState.READY:
                     self._pump(conv)
@@ -2519,30 +2524,40 @@ class AppCore:
             self._schedule_flush()
         return {"ok": True, "prepared": True}
 
+    async def _prepare_delivery(self, conv, controller, message: SubmittedInput, current) -> None:
+        def ready():
+            return (
+                current()
+                and self.sessions.for_handle(controller) is conv
+                and controller.state is SessionState.READY
+            )
+
+        if not ready():
+            raise AppError("现在不能发送：会话没有就绪。")
+        await self._refresh_fusion_settings(conv)
+        speed = self._speed_choice(conv)
+        if isinstance(speed, str) and ready():
+            await self._check_saved_speed(speed)
+        if not ready():
+            raise AppError("会话或待发消息已改变，消息没有发出。")
+        problem = controller.attachment_problem(
+            self._carried_attachments(conv) + message.attachments
+        )
+        if problem:
+            raise AppError(problem)
+        await self._prepare_first_title(conv, message.raw, current=ready)
+        if not ready() or self._speed_choice(conv) != speed:
+            raise AppError("会话或所选速度档已改变，消息没有发出。")
+
     async def _send_ready(self, conv: Conversation, message: SubmittedInput) -> None:
         text, attachments = message.text, message.attachments
         if conv.pending_model is not None:
             await self._apply_pending_model(conv)
-        await self._refresh_fusion_settings(conv)
         controller = conv.controller
-        if isinstance(speed := self._speed_choice(conv), str):
-            await self._check_saved_speed(speed)
-        problem = controller.attachment_problem(
-            self._carried_attachments(conv) + tuple(attachments)
-        )
-        if problem:
-            raise AppError(problem)
-        if controller.state is not SessionState.READY:
-            raise AppError("现在不能发送：会话没有就绪。")
-        await self._prepare_first_title(
-            conv, conv.queue.preparing.text if conv.queue.preparing is not None else text
-        )
-        if (
-            self.sessions.for_handle(controller) is not conv
-            or controller.state is not SessionState.READY
-        ):
-            raise AppError("会话已关闭或更换，消息没有发出。")
         pending = conv.pending_model
+        await self._prepare_delivery(
+            conv, controller, message, lambda: conv.pending_model is pending
+        )
         if pending is not None:
             self._set_pending_model(
                 conv, None
@@ -2719,22 +2734,6 @@ class AppCore:
             return {"ok": False}
         return {"ok": fusion.acknowledge(agent_id)}
 
-    async def _until_ready(self, conv: Conversation, timeout: float) -> bool:
-        """Wait for a connecting session; ``False`` when it did not get ready (it died, closed, or took too long)."""
-        loop = asyncio.get_running_loop()
-        end = loop.time() + timeout
-        while True:
-            state = conv.controller.state
-            if state in (SessionState.READY, SessionState.RUNNING):
-                return True
-            if (
-                state is not SessionState.OPENING
-                or loop.time() > end
-                or not self.sessions.owns(conv)
-            ):
-                return False
-            await asyncio.sleep(0.05)
-
     @staticmethod
     def _expert_roster(conv: Conversation) -> ExpertRoster:
         if (disk := history_page(conv.controller)) is not None:
@@ -2849,87 +2848,80 @@ class AppCore:
             return
         if getattr(controller, "fusion_resume_waiting", False):
             return
-        plan = getattr(getattr(controller, "saved", None), "plan", {})
-        if isinstance(plan, dict) and plan.get("status") == "pending":
+
+        def awaiting_plan():
+            plan = getattr(getattr(controller, "saved", None), "plan", {})
+            return isinstance(plan, dict) and plan.get("status") == "pending"
+
+        if awaiting_plan():
             self._unqueue_all(
                 conv, "计划等待确认：排队的消息没有发出，已放回输入框；请明确执行或修改计划。"
             )
             return
-        fusion = getattr(controller, "_fusion", None)
-        if fusion is not None and fusion.pending_settings() is not None:
-
-            async def refresh_then_pump() -> None:
-                try:
-                    await self._refresh_fusion_settings(conv)
-                except asyncio.CancelledError:
-                    self._unqueue_all(conv, "Fusion 配置更新已停止，排队消息已放回输入框。")
-                    return
-                except Exception as error:
-                    self._unqueue_all(
-                        conv, f"Fusion 配置更新失败，排队消息已放回输入框：{error_text(error)}"
-                    )
-                    return
-                finally:
-                    conv.switch_task = None
-                self._pump(conv)
-
-            conv.switch_task = self._spawn(refresh_then_pump(), quiet=True)
-            return
         head = conv.queue[0]
-        problem = controller.attachment_problem(
-            self._carried_attachments(conv) + tuple(head.attachments)
-        )
-        if problem:
-            self._unqueue_all(conv, problem)
-            return
-        if self._needs_first_title(conv):
 
-            def current() -> bool:
-                return bool(conv.queue) and conv.queue[0] is head
+        def bound():
+            return self.sessions.for_handle(controller) is conv
 
-            async def name_then_pump() -> None:
-                try:
-                    await self._prepare_first_title(
-                        conv,
-                        head.raw_text if head.raw_text is not None else head.text,
-                        current=current,
-                    )
-                except asyncio.CancelledError:
-                    self._unqueue_all(conv, "命名已停止，消息已放回输入框。")
-                    return
-                except Exception as error:
-                    if current():
-                        self._unqueue_all(conv, error_text(error))
-                finally:
-                    conv.switch_task = None
-                    conv.dirty = True
-                    self._schedule_flush()
-                self._pump(conv)
+        async def prepare(current):
+            if conv.pending_model is not None:
+                # Switching requires an idle session without queued work. Never fall back to the source model.
+                raise AppError("请先完成模型切换；排队消息已放回输入框。")
+            message = SubmittedInput(
+                head.raw_text if head.raw_text is not None else head.text, head.attachments
+            )
+            await self._prepare_delivery(conv, controller, message, current)
+            self._settle_inflight(conv)
 
-            conv.switch_task = self._spawn(name_then_pump(), quiet=True)
-            return
-        self._settle_inflight(conv)
-        try:
-            accepted = controller.send_prompt(head.text, head.attachments)
-        except Exception as error:
-            self._discard_draft_title(conv)
-            self._unqueue_all(conv, f"消息没有发出，已放回输入框：{error_text(error)}")
-            return
-        if not accepted:
-            self._discard_draft_title(conv)
-            self._unqueue_all(conv, "会话没有就绪，排队消息已放回输入框。")
-            return
-        conv.queue.take(head)
-        if not getattr(controller, "fusion_resume_waiting", False):
-            self._record_dispatch(conv, head.text, head.attachments)
-        conv.dirty = True
-        self._schedule_flush()
+        async def dispatch():
+            try:
+                accepted = await conv.queue.dispatch_next(
+                    head,
+                    current=lambda: bound()
+                    and controller.state is SessionState.READY
+                    and not awaiting_plan()
+                    and not getattr(controller, "fusion_resume_waiting", False),
+                    prepare=prepare,
+                    send=controller.send_prompt,
+                )
+            except DeliveryUncertain as error:
+                if self.sessions.owns(conv):
+                    following = conv.queue.drain() if bound() else []
+                    self._restore(conv, [(head.text, head.attachments), *following], str(error))
+                return
+            except Exception as error:
+                if bound() and conv.queue and conv.queue[0] is head:
+                    self._discard_draft_title(conv)
+                    self._unqueue_all(conv, f"消息没有发出，已放回输入框：{error_text(error)}")
+                return
+            if accepted and not getattr(controller, "fusion_resume_waiting", False):
+                self._record_dispatch(conv, head.text, head.attachments)
 
-    def _follow_queue(self, conv: Conversation) -> None:
+        def finished(task):
+            # A stop can cancel the task before its coroutine enters a try/finally.
+            if conv.switch_task is not task:
+                return
+            conv.switch_task = None
+            if not bound():
+                return
+            if task.cancelled():
+                self._unqueue_all(conv, "发送准备已停止，排队消息已放回输入框。")
+            conv.dirty = True
+            self._schedule_flush()
+            if not self._shutting_down and (conv.queue or conv.queue.ran):
+                self._follow_queue(conv, controller)
+
+        conv.switch_task = self._spawn(dispatch(), quiet=True)
+        conv.switch_task.add_done_callback(finished)
+
+    def _follow_queue(self, conv: Conversation, controller) -> None:
         """The state of the conversation changed with messages waiting (or a turn that has just ended)."""
-        if not self.sessions.owns(conv) or conv.switching or conv.switch_task is not None:
+        if (
+            self.sessions.for_handle(controller) is not conv
+            or conv.switching
+            or conv.switch_task is not None
+        ):
             return
-        controller = conv.controller
         state = controller.state
         if state is SessionState.RUNNING:
             conv.queue.ran = True
@@ -2955,11 +2947,9 @@ class AppCore:
                 self._unqueue_all(conv, "没有连上：消息已放回输入框，可以重试。")
             conv.queue.ran = False
 
-    async def _send_when_ready(self, conv: Conversation) -> None:
-        """Watches a connecting session for the messages typed meanwhile: they go out when it is ready (the queue does
-        that), or come back when it never gets ready."""
-        controller = conv.controller
-        ready = await self._until_ready(conv, QUEUE_SECONDS)
+    async def _send_when_ready(self, conv: Conversation, controller) -> None:
+        """Release the queue only for the binding on which the user was waiting."""
+        ready = await self.sessions.wait_connected(conv, controller, QUEUE_SECONDS)
         if not conv.queue or self.sessions.for_handle(controller) is not conv:
             return
         if ready:
@@ -3195,7 +3185,7 @@ class AppCore:
                 conv.requested[field_name] = value
                 conv.dirty = True
                 self._schedule_flush()
-            if not await self._until_ready(conv, QUEUE_SECONDS):
+            if not await self.sessions.wait_connected(conv, conv.controller, QUEUE_SECONDS):
                 return {"ok": False}
         if field_name == "model":
             carry_ids = params.get("attachments")
@@ -3778,39 +3768,6 @@ class AppCore:
         engine = self.catalog.engine_of(page_model)
         return f"{engine_label(engine, self.catalog.find(page_model))} 只能读 PDF 里的文字，这个 PDF 里没有提取到文字。"
 
-    @staticmethod
-    def _carry_json(option: CarryOption) -> dict[str, Any]:
-        item = option.attachment
-        size = (
-            len(attachment_text(item).encode("utf-8"))
-            if option.mode == AS_TEXT
-            else (item.size or len(item.data))
-        )
-        out: dict[str, Any] = {
-            "id": item.id,
-            "name": item.name,
-            "kind": item.kind,
-            "as": option.mode,
-            "bytes": size,
-        }
-        if option.reason:
-            out["reason"] = option.reason
-        return out
-
-    @staticmethod
-    def _resolve_carry(options: Sequence[CarryOption], ids: Sequence[str]) -> list[Attachment]:
-        """The attachments the user picked. A pick that cannot go is an error that says why: nothing is skipped quietly."""
-        by_id = {option.attachment.id: option for option in options}
-        chosen: list[Attachment] = []
-        for attachment_id in dict.fromkeys(ids):
-            option = by_id.get(attachment_id)
-            if option is None:
-                raise AppError("找不到选中的附件，对话可能已经变了：请重新选择。")
-            if not option.available:
-                raise AppError(f"「{option.attachment.name}」带不过去：{option.reason}")
-            chosen.append(option.attachment)
-        return chosen
-
     def _switch_carry(
         self,
         conv: Conversation,
@@ -3823,24 +3780,13 @@ class AppCore:
             images_problem=self._images_problem(page_model),
             scans_problem=self._scans_problem(page_model),
         )
-        in_box, in_box_bytes = len(conv.drafts), sum(item.size or 0 for item in conv.drafts)
+        drafts = overage(conv.drafts)
         if options and carry_ids is None:
-            return {
-                "ok": False,
-                "choose": {
-                    "attachments": [self._carry_json(option) for option in options],
-                    "limits": {"files": SOFT_ATTACHMENTS, "bytes": SOFT_TOTAL_BYTES},
-                    "hard": {"files": HARD_ATTACHMENTS, "bytes": HARD_TOTAL_BYTES},
-                    "drafts": {"count": in_box, "bytes": in_box_bytes},
-                },
-            }
-        chosen = self._resolve_carry(options, carry_ids or ())
-        held = carry_overage(chosen, other_count=in_box, other_bytes=in_box_bytes)
-        if held.beyond_ceiling:
-            raise AppError(too_many(held))
-        if held.over and not over_ok:
-            raise AppError(f"{held.describe()}：要这样带过去，请在清单里确认。")
-        return chosen
+            return {"ok": False, "choose": carry_choices(options, drafts)}
+        try:
+            return resolve_carry(options, carry_ids or (), drafts, confirmed=over_ok)
+        except InvalidInput as error:
+            raise AppError(str(error)) from error
 
     async def _switch_engine(
         self,

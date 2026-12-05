@@ -14,10 +14,20 @@ Pure: no Qt. The reducer (``core/transcript.py``) owns the state; this only read
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from core.prompt.attachment import Attachment, Thumbnail, image_size
+from core.prompt.attachment import (
+    HARD_ATTACHMENTS,
+    HARD_TOTAL_BYTES,
+    SOFT_ATTACHMENTS,
+    SOFT_TOTAL_BYTES,
+    Attachment,
+    Overage,
+    Thumbnail,
+    image_size,
+)
+from core.prompt.handoff import AS_TEXT, CarryOption, attachment_text
 from core.tool.diffs import FileDiff
 from core.prompt.interaction import ActionView, QuestionView
 from core.tool.description import (
@@ -50,6 +60,30 @@ Thumbnailer = Callable[[Attachment], Thumbnail | None]
 OUTPUT_LIMIT = 60_000
 """Characters of one tool's output sent to the page; the rest is cut (the end for commands, the start for the rest)."""
 META_VALUE_LIMIT = 400
+
+
+def carry_choices(options: Sequence[CarryOption], drafts: Overage) -> dict[str, Any]:
+    rows = []
+    for option in options:
+        item = option.attachment
+        rows.append(
+            {
+                "id": item.id,
+                "name": item.name,
+                "kind": item.kind,
+                "as": option.mode,
+                "bytes": len(attachment_text(item).encode("utf-8"))
+                if option.mode == AS_TEXT
+                else (item.size or len(item.data)),
+                **({"reason": option.reason} if option.reason else {}),
+            }
+        )
+    return {
+        "attachments": rows,
+        "limits": {"files": SOFT_ATTACHMENTS, "bytes": SOFT_TOTAL_BYTES},
+        "hard": {"files": HARD_ATTACHMENTS, "bytes": HARD_TOTAL_BYTES},
+        "drafts": {"count": drafts.count, "bytes": drafts.total},
+    }
 
 
 def attachment_json(item: Attachment, thumbnail: Thumbnailer | None = None) -> dict[str, Any]:

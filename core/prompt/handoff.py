@@ -28,7 +28,8 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import NamedTuple
 
-from core.prompt.attachment import IMAGE, PDF, TEXT, Attachment, Overage
+from core.prompt.attachment import IMAGE, PDF, TEXT, Attachment, Overage, too_many
+from core.prompt.input import InvalidInput
 from core.session.turn import TextBlockView, Turn, UserBlock
 
 MAX_MESSAGES = 200
@@ -182,6 +183,34 @@ def carry_overage(
     return Overage(
         len(files) + other_count, sum(item.size or len(item.data) for item in files) + other_bytes
     )
+
+
+def resolve_carry(
+    options: Sequence[CarryOption], ids: Sequence[str], drafts: Overage, *, confirmed: bool
+) -> list[Attachment]:
+    """Resolve an explicit pick against the current history, capability and combined byte limit."""
+    by_id: dict[str, CarryOption] = {}
+    ambiguous: set[str] = set()
+    for option in options:
+        key = option.attachment.id
+        if by_id.setdefault(key, option) != option:
+            ambiguous.add(key)
+    chosen = []
+    for key in dict.fromkeys(ids):
+        if key in ambiguous:
+            raise InvalidInput("选中的附件编号不唯一，无法确认要带哪个文件：请重新选择。")
+        if key not in by_id:
+            raise InvalidInput("找不到选中的附件，对话可能已经变了：请重新选择。")
+        option = by_id[key]
+        if not option.available:
+            raise InvalidInput(f"「{option.attachment.name}」带不过去：{option.reason}")
+        chosen.append(option.attachment)
+    held = carry_overage(chosen, other_count=drafts.count, other_bytes=drafts.total)
+    if held.beyond_ceiling:
+        raise InvalidInput(too_many(held))
+    if held.over and confirmed is not True:
+        raise InvalidInput(f"{held.describe()}：要这样带过去，请在清单里确认。")
+    return chosen
 
 
 def conversation_messages(turns: Sequence[Turn], *, carry: Collection[str] = ()) -> list[Message]:

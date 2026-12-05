@@ -54,6 +54,68 @@ def test_stale_queue_item_cannot_take_or_replace_its_edit() -> None:
     assert queue.edit("first", " "), "an attachment-only submission is still valid"
 
 
+@pytest.mark.parametrize(
+    "change", ["none", "edit", "withdraw", "reorder", "rebind", "cancel", "reject"]
+)
+def test_only_the_checked_queue_head_and_binding_can_start_a_turn(change):
+    import asyncio
+    from core.session.messages import DeliveryRejected
+
+    async def go():
+        q = MessageQueue("tab")
+        head = q.enqueue("first", (), raw_text="first")
+        tail = q.enqueue("second", (), raw_text="second")
+        bound, sent = True, []
+        entered, resume = asyncio.Event(), asyncio.Event()
+
+        async def prepare(current):
+            assert current()
+            entered.set()
+            await resume.wait()
+
+        def send(text, attachments):
+            sent.append(text)
+            return change != "reject"
+
+        def attempt():
+            return q.dispatch_next(head, current=lambda: bound, prepare=prepare, send=send)
+
+        task = asyncio.create_task(attempt())
+        await asyncio.wait_for(entered.wait(), 2)
+        assert not await attempt(), "a second callback must not start even the preparation"
+        if change == "edit":
+            q.edit(head.id, "changed")
+        elif change == "withdraw":
+            q.withdraw(head.id)
+        elif change == "reorder":
+            q.prioritize(tail.id)
+        elif change == "rebind":
+            bound = False
+        elif change == "cancel":
+            task.cancel()
+        resume.set()
+        if change == "reject":
+            with pytest.raises(DeliveryRejected):
+                await task
+            assert tuple(q) == (head, tail) and sent == ["first"]
+        elif change == "cancel":
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert not sent and await attempt()
+        else:
+            assert await task is (change == "none")
+            assert sent == (["first"] if change == "none" else [])
+            assert [m.text for m in q] == {
+                "none": ["second"],
+                "edit": ["changed", "second"],
+                "withdraw": ["second"],
+                "reorder": ["second", "first"],
+                "rebind": ["first", "second"],
+            }[change]
+
+    asyncio.run(go())
+
+
 def test_withdraw_preserves_order_and_puts_returned_attachments_before_draft() -> None:
     """A message temporarily reserved by transport is returned at most once."""
 

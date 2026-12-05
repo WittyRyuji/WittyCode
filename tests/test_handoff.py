@@ -60,6 +60,30 @@ def entries(prefix: str) -> list[dict[str, str]]:
     return json.loads(body)
 
 
+def test_transfer_requires_an_unambiguous_attachment_and_uses_the_combined_limit():
+    from dataclasses import replace
+    from core.prompt.attachment import HARD_TOTAL_BYTES
+    from core.prompt.handoff import CarryOption, resolve_carry
+    from core.prompt.input import InvalidInput
+
+    image = replace(image_attachment("selected.png", PNG, "image/png"), id="image")
+    pick = CarryOption(image, AS_IMAGE)
+
+    def select(options, size=0, confirmed=False):
+        return resolve_carry(options, [image.id, image.id], Overage(1, size), confirmed=confirmed)
+
+    assert select([pick, pick]) == [image]
+    with pytest.raises(InvalidInput, match="不唯一"):
+        select([pick, CarryOption(replace(image, name="another.png"), AS_IMAGE)])
+    with pytest.raises(InvalidInput, match="重新选择"):
+        select([])
+    with pytest.raises(InvalidInput, match="确认"):
+        select([pick], SOFT_TOTAL_BYTES)
+    assert select([pick], SOFT_TOTAL_BYTES, True) == [image]
+    with pytest.raises(InvalidInput):
+        select([pick], HARD_TOTAL_BYTES, True)
+
+
 def test_a_short_conversation_goes_along_whole():
     handoff = build_handoff(conversation(("one?", "1"), ("two?", "2")).turns)
     assert (handoff.carried, handoff.total, handoff.truncated, handoff.clipped) == (4, 4, False, 0)
