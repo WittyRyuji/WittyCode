@@ -2488,7 +2488,19 @@ class AppCore:
             and conv.controller.state is SessionState.OPENING
         ):
             raise AppError("会话就绪后才能切换 Fusion。")
-        if conv.controller.state is SessionState.OPENING:
+        controller = conv.controller
+        request = (
+            conv.selection.begin_choice() if field_name == "model" else conv.selection.revision
+        )
+
+        def current() -> bool:
+            return (
+                conv.selection.current_choice(request)
+                and conv.preparation.task is None
+                and not conv.switching
+            )
+
+        if controller.state is SessionState.OPENING:
             # A paid choice is only shown after it has been checked against the live account.
             if field_name != "model" or not (
                 value.startswith(SPEED_PREFIX) or split_speed_model(value)
@@ -2496,7 +2508,10 @@ class AppCore:
                 conv.requested[field_name] = value
                 conv.dirty = True
                 self._schedule_flush()
-            if not await self.sessions.wait_connected(conv, conv.controller, QUEUE_SECONDS):
+            if (
+                not await self.sessions.wait_connected(conv, controller, QUEUE_SECONDS)
+                or not current()
+            ):
                 return {"ok": False}
         if field_name == "model":
             carry_ids = params.get("attachments")
@@ -2507,14 +2522,8 @@ class AppCore:
             over_ok = params.get("overLimit")
             if over_ok is not None and not isinstance(over_ok, bool):
                 raise AppError("这个设置的值不合法。")
-            controller = conv.controller
-            request = conv.selection.begin_choice()
             target = await self.menu.verified_target(value)
-            if (
-                self.sessions.for_handle(controller) is not conv
-                or not conv.selection.current_choice(request)
-                or conv.preparation.task is not None
-            ):
+            if self.sessions.for_handle(controller) is not conv or not current():
                 raise AppError("会话或模型选择已经改变，未应用先前的选择。")
             active_fusion = getattr(controller, "_fusion", None) is not None
             if (
@@ -2547,29 +2556,22 @@ class AppCore:
             model = self.catalog.find(conv.selection.target["settings"]["model"]) or {}
             if conv.selection.target["model"] == "fusion" or value not in model.get("efforts", ()):
                 raise AppError("所选模型不支持这个推理档位。")
-            pending = {
-                **conv.selection.target,
-                "settings": {**conv.selection.target["settings"], "reasoning": value},
-            }
-            self._set_pending_model(conv, pending)
-            return {"ok": True}
-        ok = await self._update_live(conv, **{field_name: value})
-        if ok and conv.selection.target is not None:
-            pending = {
-                **conv.selection.target,
-                "settings": {
-                    **conv.selection.target["settings"],
-                    field_name: self.catalog.binding_settings(conv).get(field_name, value),
-                },
-            }
-            self._set_pending_model(conv, pending)
+        else:
+            if not await self._update_live(conv, current=current, **{field_name: value}):
+                return {"ok": False}
+            value = self.catalog.binding_settings(conv).get(field_name, value)
+        row = self._row_of(conv) if conv.in_history else ""
+        ok = conv.selection.update_setting(row, request, field_name, value)
+        conv.dirty = True
+        self._schedule_flush()
         return {"ok": ok}
 
-    async def _update_live(self, conv: Conversation, **changes: str) -> bool:
-        controller = conv.controller
-        if controller.state not in (SessionState.READY, SessionState.RUNNING):
+    async def _update_live(
+        self, conv: Conversation, *, current: Callable[[], bool] = lambda: True, **changes: str
+    ) -> bool:
+        ok = await self.sessions.update_settings(conv, conv.controller, changes, current=current)
+        if ok is None:
             return False
-        ok = await controller.update_settings(**changes)
         if not ok:
             self.say("设置没有生效，已恢复为当前使用的值。")
         conv.dirty = True
@@ -2635,7 +2637,6 @@ class AppCore:
                 "settings": settings,
                 "attachments": list(carry_ids or ()),
                 "overLimit": over_ok,
-                "policy": policy.to_json() if policy is not None else None,
                 **speed,
             },
         )

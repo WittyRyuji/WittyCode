@@ -19,7 +19,9 @@ def choice(model):
     return {"model": model, "settings": {"model": model}, "attachments": [], "overLimit": False}
 
 
-@pytest.mark.parametrize("recovery", ["alias", "not-linked", "reselected", "foreign"])
+@pytest.mark.parametrize(
+    "recovery", ["alias", "not-linked", "reselected", "same-selection", "foreign"]
+)
 def test_interrupted_move_restores_destination_without_executing_or_cleaning_on_browse(
     tmp_path, recovery
 ):
@@ -32,13 +34,22 @@ def test_interrupted_move_restores_destination_without_executing_or_cleaning_on_
     before.stage(old, new)
     if recovery == "reselected":
         before.select(old, choice("different"))
+    if recovery == "same-selection":
+        before.select(old, target)
     if recovery == "foreign":
         SwitchIntent(str(tmp_path / "other"), store).select(old, target)
     old_data = store.load("pending-switch:" + old)
     assert old_data["target"] and "speed" not in old_data["target"]
     after = SwitchIntent(project, store)
     after.restore(new, aliases=() if recovery == "not-linked" else (old,))
-    assert after.target == target and store.load("pending-switch:" + old) == old_data
+    assert store.load("pending-switch:" + old) == old_data
+    if recovery == "not-linked":
+        assert after.target is None
+        with pytest.raises(SelectionError, match="重新选择"):
+            after.dispatch(new, lambda: pytest.fail("staging is not publication"))
+        assert store.load("pending-switch:" + new)["target"] == target
+        return
+    assert after.target == target
     send = Mock(return_value=True)
     assert after.dispatch(new, send) and after.target is None
     send.assert_called_once_with()
@@ -68,6 +79,51 @@ def test_unknown_delivery_consumes_once_but_explicit_rejection_preserves_choice(
     restored = SwitchIntent(str(tmp_path), store)
     restored.restore(row)
     assert restored.target is intent.target is None
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"settings": {"model": "other"}},
+        {"settings": {"model": "selected", "cwd": "relative"}},
+        {"settings": {"model": "selected", "autonomy": ["full"]}},
+        {"attachments": ["\0"]},
+        {"model": "x" * 4097},
+        {"overLimit": 1},
+    ],
+)
+def test_invalid_edit_leaves_stored_selection_byte_identical(tmp_path, change):
+    store = ConversationHistory(tmp_path)
+    intent = SwitchIntent(str(tmp_path), store)
+    row, target = "cg:source", choice("selected")
+    intent.select(row, target)
+    path = next(tmp_path.glob("*.json"))
+    initial = path.read_bytes()
+    with pytest.raises(SelectionError):
+        intent.select(row, {**target, **change})
+    assert intent.target == target and path.read_bytes() == initial
+
+
+@pytest.mark.parametrize("case", ["relative-project", "uncommitted-link", "oversized"])
+def test_unreadable_selection_is_read_only_and_does_not_fall_back_to_source(tmp_path, case):
+    store = ConversationHistory(tmp_path)
+    intent = SwitchIntent(str(tmp_path), store)
+    row = "cg:source"
+    record = {"project": str(tmp_path), "turns": [], "target": choice("selected")}
+    if case == "relative-project":
+        record["project"] = "."
+    if case == "uncommitted-link":
+        record["previousRow"] = row
+    store.save("pending-switch:" + row, record)
+    path = next(tmp_path.glob("*.json"))
+    if case == "oversized":
+        with path.open("ab") as f:
+            f.write(b" " * (1 << 20))
+    initial = path.read_bytes()
+    intent.restore(row, aliases=(row,))
+    with pytest.raises(SelectionError):
+        intent.dispatch(row, lambda: pytest.fail("no execution on unreadable selection"))
+    assert path.read_bytes() == initial
 
 
 def test_malformed_choice_blocks_dispatch_until_explicit_reselection(tmp_path):

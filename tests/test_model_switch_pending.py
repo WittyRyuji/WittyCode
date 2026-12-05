@@ -218,6 +218,46 @@ def test_late_model_check_cannot_reinstate_a_superseded_selection(tmp_path, monk
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("later", ["close", "reselect"])
+def test_setting_receipt_cannot_modify_closed_or_reselected_intent(tmp_path, monkeypatch, later):
+    async def scenario():
+        core, fake, _, _, _ = await ready_core(tmp_path)
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def update(**changes):
+            entered.set()
+            await release.wait()
+            return True
+
+        try:
+            cid, main = await conversation(core, fake, tmp_path)
+            conv = core.sessions[cid]
+            row = "pending-switch:" + core._row_of(conv)
+            assert (await select(core, cid, LUNA))["ok"]
+            monkeypatch.setattr(main, "update_settings", update)
+            old = asyncio.create_task(
+                core.call("session.choose", {"id": cid, "field": "mode", "value": "spec"})
+            )
+            await asyncio.wait_for(entered.wait(), 2)
+            if later == "close":
+                await core.call("session.close", {"id": cid})
+            else:
+                assert (await select(core, cid, SOL))["ok"] and (await select(core, cid, LUNA))[
+                    "ok"
+                ]
+            before = conv.selection.target
+            stored = core.history.load(row)
+            release.set()
+            assert not (await old)["ok"]
+            assert conv.selection.target is before and core.history.load(row) == stored
+            assert len(fake.requests) == 1
+        finally:
+            release.set()
+            await core.shutdown()
+
+    asyncio.run(scenario())
+
+
 def test_reselection_replaces_or_cancels_pending_target_without_requests(tmp_path):
     async def go():
         core, fake, _, _, _ = await ready_core(tmp_path)

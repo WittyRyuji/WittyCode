@@ -124,6 +124,43 @@ def test_only_the_requested_live_binding_can_be_resumed(outcome):
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("rebind", [True, False])
+def test_settings_writes_are_ordered_and_do_not_cross_a_rebound_handle(rebind):
+    async def scenario():
+        registry = SessionRegistry()
+        entered, release = asyncio.Event(), asyncio.Event()
+        received = []
+
+        async def apply(*, mode):
+            received.append(mode)
+            entered.set()
+            await release.wait()
+            return True
+
+        handle = SimpleNamespace(state=SessionState.READY, update_settings=apply)
+        session = Session(registry.next_id(), handle)
+        registry.register(session)
+
+        def update(mode):
+            return asyncio.create_task(
+                registry.update_settings(session, handle, {"mode": mode}, current=lambda: True)
+            )
+
+        first = update("spec")
+        await asyncio.wait_for(entered.wait(), 2)
+        second = update("auto")
+        await asyncio.sleep(0)
+        assert received == ["spec"]
+        if rebind:
+            other = Handle()
+            assert registry.bind(session, handle, other) and registry.bind(session, other, handle)
+        release.set()
+        assert await asyncio.gather(first, second) == ([None, None] if rebind else [True, True])
+        assert received == (["spec"] if rebind else ["spec", "auto"])
+
+    asyncio.run(scenario())
+
+
 def test_close_revokes_before_cancelling_preparation_and_survives_a_cancelled_client():
     async def scenario():
         registry = SessionRegistry()

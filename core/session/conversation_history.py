@@ -116,6 +116,10 @@ def _unpack(value: Any) -> Any:
     raise ValueError("invalid history node")
 
 
+# Switch choices contain identifiers and settings, never turn bodies or attachment bytes.
+_INTENT_LIMIT = 1 << 20
+
+
 class ConversationHistory:
     def __init__(self, folder: Path) -> None:
         self.folder = folder
@@ -124,15 +128,22 @@ class ConversationHistory:
         return self.folder / (hashlib.sha256(row.encode("utf-8")).hexdigest() + ".json")
 
     def save(self, row: str, data: dict[str, Any]) -> None:
+        text = json.dumps({"version": 1, "row": row, "data": _pack(data)}, ensure_ascii=False)
+        if row.startswith("pending-switch:") and len(text.encode("utf-8")) > _INTENT_LIMIT:
+            raise ValueError("Model selection is too large")
         self.folder.mkdir(parents=True, exist_ok=True)
-        atomic_write_text(
-            self._path(row),
-            json.dumps({"version": 1, "row": row, "data": _pack(data)}, ensure_ascii=False),
-        )
+        atomic_write_text(self._path(row), text)
 
     def load(self, row: str) -> dict[str, Any] | None:
         try:
-            raw = json.loads(self._path(row).read_text(encoding="utf-8"))
+            with self._path(row).open("rb") as stream:
+                if row.startswith("pending-switch:"):
+                    body = stream.read(_INTENT_LIMIT + 1)
+                    if len(body) > _INTENT_LIMIT:
+                        raise ValueError("Model selection is too large")
+                    raw = json.loads(body.decode("utf-8"))
+                else:
+                    raw = json.loads(stream.read().decode("utf-8"))
         except FileNotFoundError:
             return None
         if not isinstance(raw, dict) or raw.get("version") != 1 or raw.get("row") != row:

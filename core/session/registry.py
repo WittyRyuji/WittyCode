@@ -39,6 +39,7 @@ class SessionRegistry(Mapping[str, S]):
         self._sequence = itertools.count(1)
         self._live: dict[str, S] = {}
         self._handles: dict[int, S] = {}
+        self._setting_locks: dict[int, asyncio.Lock] = {}
         self._closing: dict[int, asyncio.Task] = {}
         self._restores: set[tuple[str, str]] = set()
         self._admission = asyncio.Lock()
@@ -129,6 +130,7 @@ class SessionRegistry(Mapping[str, S]):
         if prepare is not None:
             prepare()
         del self._handles[id(source)]
+        self._setting_locks.pop(id(source), None)
         session.controller = target
         self._handles[id(target)] = session
         return True
@@ -137,7 +139,36 @@ class SessionRegistry(Mapping[str, S]):
         if not self.owns(session):
             return False
         del self._live[session.cid], self._handles[id(session.controller)]
+        self._setting_locks.pop(id(session.controller), None)
         return True
+
+    async def update_settings(
+        self, session: S, handle: Any, changes: Mapping[str, str], *, current: Callable[[], bool]
+    ) -> bool | None:
+        """Serialize writes per binding. None means the receipt no longer belongs to this request."""
+        if self.for_handle(handle) is not session:
+            return None
+        lock = self._setting_locks.setdefault(id(handle), asyncio.Lock())
+
+        def owns_request() -> bool:
+            return self._setting_locks.get(id(handle)) is lock and current()
+
+        async with lock:
+            if not owns_request():
+                return None
+            if handle.state not in (SessionState.READY, SessionState.RUNNING):
+                return False
+            try:
+                ok = await handle.update_settings(**changes)
+            except Exception:
+                if owns_request():
+                    raise
+                return None
+            return (
+                ok
+                if owns_request() and handle.state in (SessionState.READY, SessionState.RUNNING)
+                else None
+            )
 
     async def close(
         self,

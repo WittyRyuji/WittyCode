@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from core.session.conversation_history import ConversationHistory
 from core.session.messages import DeliveryRejected, DeliveryUncertain
@@ -21,13 +23,30 @@ class SelectionError(ValueError):
     """A model selection could not safely be used or changed."""
 
 
+def _text(value: Any, limit: int, *, empty: bool = False) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value) <= limit
+        and (empty or bool(value.strip()))
+        and not any(ord(char) < 32 for char in value)
+    )
+
+
+def _project(value: Any) -> bool:
+    return _text(value, 32767) and Path(value).is_absolute()
+
+
 class SwitchIntent:
     def __init__(self, project: str, history: ConversationHistory) -> None:
         self.project, self._history = project, history
         self._target: dict[str, Any] | None = None
-        self._previous = ""
+        self._previous = self._receipt = ""
         self._read_error = False
-        self._choice: object | None = None
+        self._choice = object()
+
+    @property
+    def revision(self) -> object:
+        return self._choice
 
     def begin_choice(self) -> object:
         self._choice = object()
@@ -52,25 +71,29 @@ class SwitchIntent:
     def _valid(target: Any) -> bool:
         return (
             isinstance(target, dict)
-            and isinstance(target.get("model"), str)
-            and bool(target["model"])
+            and _text(model := target.get("model"), 4096)
             and isinstance(settings := target.get("settings"), dict)
-            and isinstance(settings.get("model"), str)
-            and bool(settings["model"])
-            and all(isinstance(value, str) for value in settings.values())
-            and isinstance(target.get("attachments"), list)
-            and all(isinstance(value, str) for value in target["attachments"])
+            and settings.keys() <= {"model", "mode", "reasoning", "autonomy"}
+            and _text(settings.get("model"), 4096)
+            and (model == "fusion" or model == settings["model"])
+            and all(
+                _text(value, 256, empty=True) for key, value in settings.items() if key != "model"
+            )
+            and isinstance(items := target.get("attachments"), list)
+            and len(items) <= 4096
+            and all(_text(value, 1024) for value in items)
             and type(target.get("overLimit")) is bool
         )
 
     def restore(self, row: str, *, aliases: tuple[str, ...] = ()) -> None:
         """Read before publishing the browse tab; unreadable intent must not hide its history."""
-        self._target, self._previous, self._read_error = None, "", False
+        self._choice = object()
+        self._target, self._previous, self._receipt, self._read_error = None, "", "", False
         try:
             data = self._history.load("pending-switch:" + row)
             if data is None:
                 return
-            if not isinstance(project := data.get("project"), str) or not project:
+            if not _project(project := data.get("project")) or data["turns"]:
                 raise ValueError("Missing project on stored selection")
             if not same_folder(project, self.project):
                 return
@@ -78,34 +101,43 @@ class SwitchIntent:
                 return
             if not self._valid(target):
                 raise ValueError("Invalid pending model selection")
-            # Paid speed choices require a fresh account check and are never restored from disk.
-            self._target = {key: value for key, value in target.items() if key != "speed"}
-            previous = data.get("previousRow")
-            if previous in aliases and previous != row:
+            if "receipt" in data and not _text(data["receipt"], 64):
+                raise ValueError("Invalid model selection receipt")
+            self._receipt = data.get("receipt", "")
+            if "previousRow" in data:
+                previous = data["previousRow"]
+                if not _text(previous, 4096) or previous == row or previous not in aliases:
+                    raise ValueError("No committed binding for the staged model choice")
                 self._previous = previous
-        except (OSError, ValueError, TypeError, KeyError):
+            self._target = self._persistent(target)
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError):
             self._read_error = True
 
-    def _write(self, row: str, target: dict | None, *, previous: str = "") -> None:
+    @staticmethod
+    def _persistent(target: dict) -> dict:
+        # Older records also contain a Fusion preset. Resolve it at send time, just like a new choice.
+        return {key: target[key] for key in ("model", "settings", "attachments", "overLimit")}
+
+    def _write(
+        self, row: str, target: dict | None, *, receipt: str = "", previous: str = ""
+    ) -> None:
         if not row:
             return  # A draft has no persistent row yet.
-        saved = (
-            {key: value for key, value in target.items() if key != "speed"}
-            if target is not None
-            else None
-        )
+        saved = self._persistent(target) if target is not None else None
         try:
             data = {"project": self.project, "turns": [], "target": saved}
+            if receipt:
+                data["receipt"] = receipt
             if previous:
                 data["previousRow"] = previous
             self._history.save("pending-switch:" + row, data)
-        except OSError as error:
+        except (OSError, ValueError) as error:
             raise SelectionError("无法保存模型选择，消息没有发出；请检查存储后重试。") from error
 
     def stage(self, old: str, new: str) -> None:
         """The destination must already be restorable before its binding can replace the source."""
         if self._target is not None and old != new:
-            self._write(new, self._target, previous=old)
+            self._write(new, self._target, receipt=self._receipt, previous=old)
 
     def _finish_move(self, row: str) -> None:
         if self._previous and self._previous != row:
@@ -113,12 +145,14 @@ class SwitchIntent:
                 data = self._history.load("pending-switch:" + self._previous)
             except (OSError, ValueError, KeyError, TypeError) as error:
                 raise SelectionError("无法核对原模型选择，消息没有发出。") from error
-            expected = {key: value for key, value in (self._target or {}).items() if key != "speed"}
             if (
                 data
-                and data.get("target") == expected
-                and isinstance(project := data.get("project"), str)
-                and project
+                and self._receipt
+                and data.get("receipt") == self._receipt
+                and self._target is not None
+                and self._valid(previous := data.get("target"))
+                and self._persistent(previous) == self._persistent(self._target)
+                and _project(project := data.get("project"))
                 and same_folder(project, self.project)
             ):
                 self._write(self._previous, None)
@@ -133,15 +167,31 @@ class SwitchIntent:
         if target is not None and not self._valid(target):
             raise SelectionError("待切换模型的选择不完整。")
         self._finish_move(row)
-        self._write(row, target)
+        receipt = uuid4().hex if target is not None else ""
+        self._write(row, target, receipt=receipt)
+        self._receipt = receipt
         self._read_error = False
-        self._choice = None
+        self._choice = object()
         self._target = target
+
+    def update_setting(self, row: str, revision: object, field: str, value: str) -> bool:
+        """Merge a receipt into the same pending choice, never into a replacement choice."""
+        if not self.current_choice(revision):
+            return False
+        if field not in ("reasoning", "autonomy", "mode") or not _text(value, 256, empty=True):
+            raise SelectionError("这个设置的值不合法。")
+        if self._target is not None:
+            target = {**self._target, "settings": {**self._target["settings"], field: value}}
+            self._finish_move(row)
+            receipt = uuid4().hex
+            self._write(row, target, receipt=receipt)
+            self._target, self._receipt = target, receipt
+        return True
 
     def dispatch(self, row: str, send: Callable[[], bool]) -> bool:
         """Consume before sending. Restore only a definite rejection, never an unknown receipt."""
         self.require_readable()
-        self._choice = None
+        self._choice = object()
         pending = self._target
         if pending is not None:
             self.select(row, None)
