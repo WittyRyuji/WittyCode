@@ -29,8 +29,8 @@ def run(coro):
 def shown(core, conv, live: ContextState, cached: dict | None = CACHED) -> dict:
     """What the page is told for a conversation whose session reports ``live`` and whose cached copy says ``cached``."""
     conv.controller.context = live
-    conv.cached_meta = {"context": dict(cached)} if cached is not None else {}
-    return core._session_meta(conv)["context"]
+    conv.frame.cached = {"context": dict(cached)} if cached is not None else {}
+    return core.views.metadata(conv)["context"]
 
 
 def test_the_cache_stands_in_until_the_session_has_measured_its_own(tmp_path):

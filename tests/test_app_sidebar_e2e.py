@@ -173,7 +173,7 @@ def test_local_messages_settings_and_usage_are_visible_before_devin_connects_and
             assert isinstance(conv.controller, BrowseSession)
             assert conv.controller.state is SessionState.READY
             await rig.wait_text(".statusbar .st-left", "本地历史")
-            assert rig.core._shown_settings(conv) == snapshot["meta"]["settings"]
+            assert rig.core.views.shown_settings(conv) == snapshot["meta"]["settings"]
             assert "swe-2-high" in await rig.text(
                 ".chip-model .chip-v"
             ) or "SWE-2" in await rig.text(".chip-model .chip-v")
@@ -203,7 +203,7 @@ def test_local_messages_settings_and_usage_are_visible_before_devin_connects_and
             assert await rig.text(".block.user .body") == "A question from last time"
             assert "An answer available offline" in await rig.text(".text-block")
             assert await rig.count(".welcome") == 0
-            assert rig.core._shown_settings(conv) == snapshot["meta"]["settings"]
+            assert rig.core.views.shown_settings(conv) == snapshot["meta"]["settings"]
             assert "swe-2-high" in await rig.text(
                 ".chip-model .chip-v"
             ) or "SWE-2" in await rig.text(".chip-model .chip-v")

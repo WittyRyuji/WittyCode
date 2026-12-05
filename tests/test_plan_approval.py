@@ -84,7 +84,7 @@ def test_plan_waits_for_approval_and_uses_the_same_session(tmp_path):
             pending = ctl.saved.plan
             assert pending["status"] == "pending" and "Run tests" in pending["text"]
             assert ctl.mode == "spec" and len(model.requests) == 1
-            assert core._session_meta(core.sessions[cid])["pendingPlan"] == {
+            assert core.views.metadata(core.sessions[cid])["pendingPlan"] == {
                 "id": pending["id"],
                 "text": pending["text"],
             }
@@ -175,7 +175,9 @@ def test_interrupted_approval_start_requires_a_new_explicit_decision(tmp_path):
                 restored.saved.plan["text"] == original["text"]
                 and restored.saved.plan["id"] != original["id"]
             )
-            assert "副作用" in core._session_meta(core.sessions[reopened])["pendingPlan"]["warning"]
+            assert (
+                "副作用" in core.views.metadata(core.sessions[reopened])["pendingPlan"]["warning"]
+            )
             assert len(model.requests) == 1
         finally:
             await core.shutdown()
@@ -207,7 +209,7 @@ def test_queued_continue_does_not_bypass_plan_or_hide_it_after_mode_switch(tmp_p
             )
             await until(lambda: not conv.queue)
             assert ctl.mode == "spec" and len(model.requests) == 1
-            assert core._session_meta(conv)["pendingPlan"]["text"] == "Review the plan."
+            assert core.views.metadata(conv)["pendingPlan"]["text"] == "Review the plan."
             assert any(data.get("text") == "继续" for data in events.of("restore"))
         finally:
             model.release("planning")
@@ -305,7 +307,7 @@ def test_an_incomplete_response_never_presents_a_plan(tmp_path):
                 and ctl.saved.turns[-1].finished is not None
             )
             assert not ctl.saved.plan and ctl.saved.turns[-1].status == "incomplete"
-            assert core._session_meta(core.sessions[cid])["pendingPlan"] is None
+            assert core.views.metadata(core.sessions[cid])["pendingPlan"] is None
         finally:
             await core.shutdown()
 
@@ -344,14 +346,14 @@ def test_plan_revision_invalidates_the_old_approval_and_survives_reopening(tmp_p
             await until(lambda: core.sessions[reopened].controller.state is SessionState.READY)
             session = core.sessions[reopened]
             assert not core.chatgpt.controllers
-            assert core._session_meta(session)["settings"][
+            assert core.views.metadata(session)["settings"][
                 "mode"
             ] == "spec" and session.controller.disk.page.meta["plan"] == {
                 "id": second,
                 "text": "Revised plan",
                 "status": "pending",
             }
-            assert core._session_meta(core.sessions[reopened])["pendingPlan"]["id"] == second
+            assert core.views.metadata(core.sessions[reopened])["pendingPlan"]["id"] == second
         finally:
             await core.shutdown()
 

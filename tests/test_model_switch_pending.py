@@ -56,7 +56,7 @@ def test_fusion_selection_waits_for_send_and_does_not_create_a_compact_turn(tmp_
             assert (await select(core, cid, "fusion"))["ok"]
             assert len(fake.requests) == 1, "selecting a model must not send a summary request"
             assert main._fusion is None and main.model == "gpt-6.1-sol"
-            meta = core._session_meta(core.sessions[cid])
+            meta = core.views.metadata(core.sessions[cid])
             assert meta["fusion"] and meta["settings"]["model"] == SOL
             # The Fusion preset is resolved at send time, including changes after selecting the Fusion item.
             core.settings.fusion_main = LUNA
@@ -113,7 +113,7 @@ def test_failed_send_keeps_pending_target_draft_attachments_and_history_without_
                 await task
             conv = core.sessions[cid]
             assert conv.selection.target["model"] == LUNA
-            assert core._session_meta(conv)["settings"]["model"] == LUNA
+            assert core.views.metadata(conv)["settings"]["model"] == LUNA
             assert main.model == "gpt-6.1-sol" and main.saved.items == before
             assert conv.drafts == [attachment] and not conv.queue
             assert [t.user_block.text for t in main.transcript.turns if t.user_block] == [
@@ -207,7 +207,7 @@ def test_reselection_replaces_or_cancels_pending_target_without_requests(tmp_pat
             cid, main = await conversation(core, fake, tmp_path)
             await select(core, cid, "fusion")
             await select(core, cid, LUNA)
-            assert not core._session_meta(core.sessions[cid])["fusion"]
+            assert not core.views.metadata(core.sessions[cid])["fusion"]
             await select(core, cid, SOL)
             assert not core.sessions[cid].selection.target and len(fake.requests) == 1
             fake.script(say("No handoff required."))
@@ -237,7 +237,7 @@ def test_pending_selection_survives_close_and_reopen_without_automatic_requests(
             conv = core.sessions[cid]
             await until(lambda: conv.controller.state.value == "ready")
             assert conv.selection.target["model"] == LUNA and len(fake.requests) == 1
-            assert core._session_meta(conv)["settings"]["model"] == LUNA
+            assert core.views.metadata(conv)["settings"]["model"] == LUNA
             fake.script(say("SUMMARY: original work completed."), say("Continued after reopen."))
             await core.call("session.send", {"id": cid, "text": "Continue after reopen"})
             await finish_turn(conv.controller)

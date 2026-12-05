@@ -27,6 +27,7 @@ from core.provider.openai.models import (
     split_speed_model,
 )
 from core.fusion.backends import GUARDED, backend_for
+from core.session.state import SessionState
 
 
 SPEED_PREFIX = "plan-speed:"
@@ -77,6 +78,22 @@ class Catalog:
     _page_ids: dict[tuple[str, str], str] = field(default_factory=dict)
     _speed_items: dict[str, dict[str, Any]] = field(default_factory=dict)
     _speed_available: Callable[[str, str, str], bool] | None = None
+
+    def settings_of(self, engine: str, reported: Any) -> dict[str, str]:
+        return {
+            "model": self.page_id(engine, reported.model),
+            "reasoning": reported.reasoning,
+            "autonomy": reported.autonomy,
+            "mode": reported.mode or "auto",
+        }
+
+    def binding_settings(self, session) -> dict[str, str]:
+        """Execution settings, never overlaid with an unsent choice or display cache."""
+        controller = session.controller
+        if controller.state in (SessionState.READY, SessionState.RUNNING):
+            if live := getattr(controller, "live_settings", lambda: None)():
+                return self.settings_of(session.engine, live)
+        return dict(session.requested)
 
     def cache_items(self) -> list[dict[str, Any]]:
         return [

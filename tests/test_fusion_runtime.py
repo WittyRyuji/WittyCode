@@ -44,7 +44,7 @@ def test_app_settings_start_fusion_explicitly_and_pin_the_main(tmp_path):
             main = core.sessions[cid].controller
             assert (
                 main.model == "gpt-6.1-sol"
-                and core._session_meta(core.sessions[cid])["fusion"] is True
+                and core.views.metadata(core.sessions[cid])["fusion"] is True
             )
             assert (
                 core.settings.fusion_max_calls == 3
@@ -65,7 +65,7 @@ def test_app_settings_start_fusion_explicitly_and_pin_the_main(tmp_path):
             assert (
                 await core.call("session.choose", {"id": cid, "field": "model", "value": "fusion"})
             )["ok"]
-            assert main._fusion is None and core._session_meta(core.sessions[cid])["fusion"]
+            assert main._fusion is None and core.views.metadata(core.sessions[cid])["fusion"]
             fake.script(say("SUMMARY: continued without Fusion."), say("Fusion resumed."))
             await core.call("session.send", {"id": cid, "text": "Resume Fusion"})
             await finish_turn(main)

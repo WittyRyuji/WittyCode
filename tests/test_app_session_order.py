@@ -181,7 +181,7 @@ def test_manual_order_and_creation_identity_follow_an_engine_change(tmp_path, pi
         if pinned:
             assert core.settings.pinned_sessions == [key]
             assert core.settings.session_pins == {folder_key(proj): [key]}
-            assert core._session_meta(conv)["pinned"] is True
+            assert core.views.metadata(conv)["pinned"] is True
             await core.call("session.close", {"id": cid})
             await core.call("project.refresh")
             assert core.sidebar.snapshot()["projects"][0]["sessionIds"] == [key, "cg:new", "cg:mid"]
@@ -193,7 +193,7 @@ def test_manual_order_and_creation_identity_follow_an_engine_change(tmp_path, pi
                 "cg:new",
                 "cg:mid",
             ]
-            assert core._session_meta(core.sessions[reopened])["pinned"] is True
+            assert core.views.metadata(core.sessions[reopened])["pinned"] is True
         await core.shutdown()
 
     asyncio.run(scenario())

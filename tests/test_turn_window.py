@@ -642,10 +642,10 @@ def test_inflight_prepend_cannot_publish_after_close_or_to_another_tab(tmp_path,
             ]
             first, second = [core.sessions[cid] for cid in ids]
             params = {
-                "before": first.projection.window.ids[0],
-                "generation": first.projection.window.generation,
+                "before": first.frame.turns.window.ids[0],
+                "generation": first.frame.turns.window.generation,
             }
-            assert first.projection.window.ids == second.projection.window.ids
+            assert first.frame.turns.window.ids == second.frame.turns.window.ids
             assert not (await core.call("session.olderTurns", {"id": second.cid, **params}))[
                 "loaded"
             ]

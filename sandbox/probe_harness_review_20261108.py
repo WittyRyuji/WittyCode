@@ -193,14 +193,14 @@ async def cache_state(root):
             core.settings.memory_curate = False
             engine._windows[SOL] = 272_000
             old = {"used": 383_000, "window": 272_000, "model": SOL, "compacted": False}
-            conv.cached_meta = {"context": old}
+            conv.frame.cached = {"context": old}
             for n in range(3):
                 ctl.saved.turns.append(SavedTurn(len(ctl.saved.items), float(n + 1), float(n + 2), "done", "", SOL))
                 ctl.saved.items += [user_message("\u6587" * 50_000), assistant("\u6587" * 50_000)]
             fake.script(say("SUMMARY"), [("hold", "after-summary"), *say("answer")])
             ctl.send_prompt("continue")
             await until(lambda: len(fake.requests) >= 2)
-            sent = core._session_meta(conv)["context"]
+            sent = core.views.metadata(conv)["context"]
             result = {"controller_compacted": ctl.context.compacted, "controller_used": ctl.context.used,
                       "page_context": sent, "old_cache_wins": sent == old}
             fake.release("after-summary")

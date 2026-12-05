@@ -28,10 +28,8 @@ import dataclasses
 import itertools
 import logging
 import time
-import weakref
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from functools import cached_property, partial
 from pathlib import Path
 from typing import Any
@@ -39,7 +37,6 @@ from typing import Any
 from core.prompt.attachment import (
     Attachment,
     Rejection,
-    Thumbnail,
     admit,
     describe_rejections,
     load_bytes,
@@ -59,7 +56,6 @@ from desktop.core.catalog import (
     Target,
     build_catalog,
     settings_for_model,
-    speed_choice_id,
 )
 from core.provider.openai.errors import ChatGPTError
 from core.provider.openai.models import split_speed_model
@@ -114,22 +110,16 @@ from desktop.setting.profile import (
     AppSettings,
 )
 from workspace.project import ProjectError, Workspace, normalize_folder, same_folder
-from desktop.core.timefmt import format_relative
 from core.session.transcript import Transcript
 from core.session.turn import Turn, TurnStatus
-from desktop.core.speed import speed_of
 from core.session.usage import UsageLedger
 from core.session.tokens import Tokens
 from desktop.core.viewmodel import (
-    attachment_json,
     carry_choices,
-    context_json,
     turn_json,
-    usage_json,
 )
 from desktop.ui.expert_history import ExpertHistory
-from desktop.ui.expert_roster import ExpertRoster
-from desktop.ui.turn_projection import TurnProjection
+from desktop.ui.session_presentation import PageFrame, SessionPresentation
 from desktop.ui.sidebar_listings import SidebarListings, aware
 from desktop.ui.browse_session import BrowseSession, history_page
 from core.session.identity import ROW_PREFIXES, aliases, row_id
@@ -202,8 +192,7 @@ class Conversation:
     in_history: bool = False
     """An existing conversation or one with a retained first dispatch. Draft tabs are not project rows."""
     first_title: session_title.FirstTitle = field(default_factory=session_title.FirstTitle)
-    projection: TurnProjection = field(default_factory=TurnProjection)
-    meta: dict[str, Any] = field(default_factory=dict)
+    frame: PageFrame = field(default_factory=PageFrame)
     drafts: list[Attachment] = field(default_factory=list)
     dirty: bool = True
     switching: bool = False
@@ -222,8 +211,6 @@ class Conversation:
     """A settled result waiting for the same publication that updates the session's status dot."""
     opening_row: SavedRow | None = None
     """Indexed display metadata until a saved conversation finishes opening; never used to configure the engine."""
-    cached_meta: dict[str, Any] = field(default_factory=dict)
-    """Settings, token use and context size as they were when the session was last cached: shown until the live ones are known."""
     queue: MessageQueue = field(init=False)
     """Messages typed while the session was connecting or a turn was running: each goes out as a turn of its own, in
     order, once the one before it is over."""
@@ -346,10 +333,12 @@ class AppCore:
             read_error=lambda error: self.say(f"读取 API Provider 失败：{error_text(error)}"),
         )
         self._flush_handle: asyncio.TimerHandle | None = None
-        # per attachment object, not per id: every transcript numbers its attachments from the same start, so two
-        # conversations have an "a3" each; and an entry goes when its attachment does (a removed draft, a closed tab)
-        self._thumbs: weakref.WeakKeyDictionary[Attachment, Thumbnail | None] = (
-            weakref.WeakKeyDictionary()
+        self.views = SessionPresentation(
+            lambda: self.catalog,
+            display.index,
+            lambda item: self.platform.thumbnail(item),
+            title=self._title_of,
+            pinned=lambda key: key in settings.pinned_sessions,
         )
         self._models_loaded = False
         self._shutting_down = False
@@ -671,48 +660,12 @@ class AppCore:
 
     # ------------------------------------------------------------------ the cache
 
-    def _snapshot(self, conv: Conversation) -> tuple[str, dict[str, Any]] | None:
-        """One conversation as the page shows it, for the cache (``None``: nothing worth keeping)."""
-        controller = conv.controller
-        native = getattr(controller, "session_id", None)
-        turns = [turn for turn in controller.transcript.turns if turn not in conv.queue.unsent]
-        if (
-            not conv.in_history
-            or not native
-            or not turns
-            or not getattr(controller, "_history_loaded", True)
-        ):
-            return (
-                None  # a failed/incomplete load must never overwrite the last usable local history
-            )
-        listed = [conv.projection.render(turn, self._encode_turn) for turn in turns]
-        meta = self._session_meta(conv)
-        if meta["settings"].get("model", "").startswith(SPEED_PREFIX):
-            meta["settings"] = (
-                dict(conv.selection.target["settings"])
-                if conv.selection.target is not None
-                else self._page_settings(conv)
-            )
-        return row_id(conv.engine, native), {
-            "engine": conv.engine,
-            "native": native,
-            "project": conv.project,
-            "title": self._title_of(conv),
-            "activeAt": controller.active_at,
-            "turns": listed,
-            "meta": {
-                name: meta[name]
-                for name in ("settings", "usage", "usageModels", "speed", "context")
-            },
-            "ledger": conv.ledger.to_json(),
-        }
-
     def _mark_cache_dirty(self, conv: Conversation) -> None:
         if not isinstance(conv.controller, BrowseSession) and not self._shutting_down:
             self.display.mark(
                 conv.cid,
                 self._row_of(conv),
-                partial(self._snapshot, conv),
+                partial(self.views.snapshot, conv),
                 ready=conv.controller.state
                 in (SessionState.READY, SessionState.RUNNING, SessionState.DEAD),
             )
@@ -733,8 +686,8 @@ class AppCore:
         for conv in (
             self.order
         ):  # a page that has just (re)started knows nothing of the open conversations yet
-            conv.meta, conv.dirty = {}, True
-            conv.projection.window.reset()
+            conv.frame.reload()
+            conv.dirty = True
             conv.inspector.window.reset()
         self._schedule_flush()
         for folder in list(self.workspace.projects):
@@ -794,6 +747,10 @@ class AppCore:
             conv = self._adopt_or_create(controller)
         if not conv.switching:
             conv.ledger.observe(controller, partial(self.catalog.page_id, conv.engine))
+            if run := getattr(controller, "run", ""):
+                self.memory_panel.note_run(
+                    run, conv.engine, controller.session_id or "", controller.title, conv.project
+                )
         if controller.state is SessionState.CLOSED:
             self._drop(conv, controller)
             return
@@ -886,7 +843,7 @@ class AppCore:
         if self._shutting_down or conv.switching:
             return
         if mark == "attention":
-            ids = {p.id for p in self._attention_prompts(conv)}
+            ids = {p.id for p in self.views.prompts(conv)}
             if ids - conv.sound_prompts:
                 conv.sound_prompts.update(ids)
                 self.preferences.audio.notify("question")
@@ -1024,100 +981,6 @@ class AppCore:
                 except Exception:
                     log.exception("sending a session to the page failed")
 
-    def _thumb(self, attachment: Attachment) -> Thumbnail | None:
-        if attachment not in self._thumbs:
-            self._thumbs[attachment] = self.platform.thumbnail(attachment)
-        return self._thumbs[attachment]
-
-    def _settings_of(self, engine: str, live: Any) -> dict[str, str]:
-        return {
-            "model": self.catalog.page_id(engine, live.model),
-            "reasoning": live.reasoning,
-            "autonomy": live.autonomy,
-            "mode": live.mode or "auto",
-        }
-
-    def _page_settings(self, conv: Conversation) -> dict[str, str]:
-        live = (
-            conv.controller.live_settings() if hasattr(conv.controller, "live_settings") else None
-        )
-        if live is not None and conv.controller.state in (SessionState.READY, SessionState.RUNNING):
-            return self._settings_of(conv.engine, live)
-        return dict(conv.requested)
-
-    def _shown_settings(self, conv: Conversation) -> dict[str, str]:
-        """The engine's settings, overlaid by a selection waiting for the next explicit send."""
-        if conv.selection.target is not None:
-            settings = dict(conv.selection.target["settings"])
-            if (choice := conv.selection.target.get("speed")) and (
-                split_speed_model(choice) or self.catalog.target(choice).speed
-            ):
-                settings["model"] = choice
-            return settings
-        live = (
-            conv.controller.live_settings() if hasattr(conv.controller, "live_settings") else None
-        )
-        if live is not None and conv.controller.state in (SessionState.READY, SessionState.RUNNING):
-            settings = self._settings_of(conv.engine, live)
-            if conv.engine == OWN_ENGINE and (speed := self._speed_choice(conv)) is not None:
-                if isinstance(speed, str):
-                    settings["model"] = speed
-                elif self.catalog.target(choice := speed_choice_id(live.model, speed)).speed:
-                    settings["model"] = choice
-            return settings
-        saved = getattr(conv.controller, "saved_settings", None)
-        left = (
-            self._settings_of(conv.engine, saved)
-            if saved is not None
-            else dict(conv.cached_meta.get("settings") or {})
-        )
-        if (
-            saved is None
-            and not left.get("model")
-            and conv.opening_row is not None
-            and conv.opening_row.model
-        ):
-            left["model"] = conv.opening_row.model
-        return {**left, **conv.requested}
-
-    @staticmethod
-    def _shown_fusion(conv: Conversation) -> bool:
-        if conv.selection.target is not None:
-            return conv.selection.target["model"] == "fusion"
-        if getattr(conv.controller, "_fusion", None) is not None:
-            return True
-        if isinstance(conv.controller, BrowseSession):
-            return bool(
-                conv.cached_meta.get("fusion")
-                if "fusion" in conv.cached_meta
-                else conv.opening_row and conv.opening_row.fusion
-            )
-        return (
-            conv.controller.state is SessionState.OPENING
-            and conv.opening_row is not None
-            and conv.opening_row.fusion
-        )
-
-    def _attention_prompts(self, conv: Conversation) -> list[Any]:
-        controller = conv.controller
-        return [
-            *controller.transcript.pending_prompts(),
-            *getattr(controller, "agent_prompts", lambda: [])(),
-        ]
-
-    def _mark(self, conv: Conversation) -> str:
-        controller = conv.controller
-        state = controller.state
-        if conv.preparation.task is not None:
-            return "running"
-        if state is SessionState.RUNNING:
-            return "attention" if self._attention_prompts(conv) else "running"
-        return {
-            SessionState.READY: "ready",
-            SessionState.OPENING: "opening",
-            SessionState.DEAD: "dead",
-        }.get(state, "ready")
-
     def _row_of(self, conv: Conversation) -> str:
         """The sidebar row of an open conversation ("" until the engine has given it an id of its own)."""
         native = getattr(conv.controller, "session_id", None)
@@ -1133,172 +996,17 @@ class AppCore:
             or conv.controller.title
         )
 
-    @staticmethod
-    def _cache_fits(live: Mapping[str, Any], cached: Mapping[str, Any]) -> bool:
-        """Whether the context figures kept in the cache still describe the conversation: they are the stand-in only until the
-        live session has measured one of its own, and never for a conversation that was compacted since (the live ``compacted``
-        is the word of the session, checked before) or one that moved to another model or window."""
-        for key in ("model", "window"):
-            if live.get(key) and cached.get(key) and live[key] != cached[key]:
-                return False
-        return True
-
-    def _session_meta(self, conv: Conversation) -> dict[str, Any]:
-        controller = conv.controller
-        cached = conv.cached_meta
-        settings = self._shown_settings(conv)
-        model_id = settings.get("model", "")
-        if saved_speed := split_speed_model(model_id):
-            model_id = self.catalog.page_id(OWN_ENGINE, saved_speed[0])
-        elif model_id.startswith(SPEED_PREFIX):
-            target = self.catalog.target(model_id)
-            model_id = (
-                self.catalog.page_id(target.engine, target.model)
-                if target.speed
-                else self._page_settings(conv).get("model", "")
-            )
-        model = self.catalog.find(model_id)
-        handoff = getattr(controller, "handoff", None)
-        plan = getattr(getattr(controller, "saved", None), "plan", {})
-        pending_plan = (
-            {"id": plan["id"], "text": plan["text"]}
-            if controller.state is SessionState.READY
-            and isinstance(plan, dict)
-            and plan.get("status") == "pending"
-            and settings.get("mode") == "spec"
-            and isinstance(plan.get("id"), str)
-            and isinstance(plan.get("text"), str)
-            else None
-        )
-        if pending_plan is not None and isinstance(plan.get("warning"), str) and plan["warning"]:
-            pending_plan["warning"] = plan["warning"]
-        active = datetime.fromtimestamp(controller.active_at, timezone.utc)
-        total, usage_models = conv.ledger.estimate(
-            controller, partial(self.catalog.page_id, conv.engine)
-        )
-        # Until the live session reports its own, the page keeps what was known when it was last cached.
-        usage = usage_json(total) or cached.get("usage")
-        if total is None and not usage_models:
-            usage_models = cached.get("usageModels") or {}
-        found = speed_of(controller.transcript.turns)
-        speed = found.to_json() if found is not None else cached.get("speed")
-        observed = conv.controller.context
-        self.display.index.learn_window(
-            self.catalog,
-            conv.engine,
-            model_id,
-            getattr(observed, "model", ""),
-            getattr(observed, "window", None),
-        )
-        context = context_json(
-            controller.context,
-            window_hint=(model or {}).get("window") or self.display.index.windows.get(model_id),
-        )
-        if (
-            context.get("used") is None
-            and not context.get("compacted")
-            and cached.get("context")
-            and self._cache_fits(context, cached["context"])
-        ):
-            context = cached["context"]
-        return {
-            "id": conv.cid,
-            "projectId": conv.project,
-            "title": self._title_of(conv),
-            "mark": self._mark(conv),
-            "workingLabel": (
-                "正在生成会话名称…" if conv.first_title.running else "正在压缩并切换模型…"
-            )
-            if conv.preparation.task is not None
-            else controller.working_label,
-            "modified": format_relative(active),
-            "modifiedAt": int(controller.active_at * 1000),
-            "engine": conv.engine,
-            "nativeId": controller.session_id or "",
-            "pinned": conv.sidebar_key in self.settings.pinned_sessions,
-            "settings": settings,
-            "usage": usage,
-            "usageModels": usage_models,
-            "speed": speed,
-            "context": context,
-            "queued": self._queued_json(conv),
-            "preparing": (
-                {
-                    "id": conv.queue.preparing.id,
-                    "text": conv.queue.preparing.text,
-                    "attachments": [
-                        self._attachment_view(a) for a in conv.queue.preparing.attachments
-                    ],
-                }
-                if conv.queue.preparing is not None
-                else None
-            ),
-            "agents": self._agents_json(conv),
-            "fusion": self._shown_fusion(conv),
-            "fusionPolicy": (
-                {
-                    "workers": list(controller._fusion.registry.policy.workers),
-                    "light": controller._fusion.registry.policy.light,
-                    "maxCalls": controller._fusion.registry.policy.max_calls,
-                    "calls": controller._fusion.registry.calls,
-                    "maxTokens": controller._fusion.registry.policy.max_tokens,
-                    "knownTokens": controller._fusion.known_tokens(),
-                    "unknown": controller._fusion.registry.unmetered,
-                    "hadUnknown": controller._fusion.registry.had_unknown,
-                }
-                if getattr(controller, "_fusion", None) is not None
-                else None
-            ),
-            "historyNeedsPreparation": isinstance(controller, BrowseSession)
-            and controller.disk is None,
-            "pendingPlan": (
-                cached.get("pendingPlan")
-                if isinstance(controller, BrowseSession)
-                and (cached.get("pendingPlan") or {}).get("status", "pending") == "pending"
-                else pending_plan
-            ),
-            "goal": conv.goal.text if conv.goal is not None else "",
-            "handoff": (
-                {
-                    "carried": handoff.carried,
-                    "truncated": handoff.truncated,
-                    "attachments": handoff.files + len(handoff.attachments),
-                    "to": (model or {}).get("label", ""),
-                }
-                if handoff is not None and not handoff.empty
-                else None
-            ),
-        }
-
     def _flush(self, conv: Conversation) -> None:
         conv.dirty = False
-        controller = conv.controller
-        capture = self.display.dirty(conv.cid)
-        if (disk := history_page(controller)) is not None:
-            if payload := disk.sync(conv.projection.window):
-                self.emit("turns", {"id": conv.cid, **payload})
-        elif conv.preparation.task is None:
-            if payload := conv.projection.sync(controller.transcript.turns, self._encode_turn):
-                self.emit("turns", {"id": conv.cid, **payload})
-                capture = True
-        meta = self._session_meta(conv)
-        if run := getattr(controller, "run", ""):
-            self.memory_panel.note_run(
-                run, conv.engine, controller.session_id or "", controller.title, conv.project
-            )
-        patch = {key: value for key, value in meta.items() if conv.meta.get(key, _MISSING) != value}
-        if patch:
-            conv.meta.update(patch)
-            self.emit("session", {"id": conv.cid, "patch": {"id": conv.cid, **patch}})
-            capture |= bool(patch.keys() & {"usage", "context", "speed"})
-        self._notify_session(conv, meta["mark"])
-        if capture:
+        try:
+            mark, capture = self.views.present(conv, self.emit)
+        except Exception:
+            conv.dirty = True
+            raise
+        self._notify_session(conv, mark)
+        if capture or self.display.dirty(conv.cid):
             self._mark_cache_dirty(conv)
         self._flush_agent(conv)
-        self._settle_inflight(conv)
-
-    def _encode_turn(self, turn: Turn) -> dict:
-        return turn_json(turn, self._thumb)
 
     async def _m_session_olderTurns(self, params: dict[str, Any]) -> dict[str, bool]:
         conv = self._conversation(params["id"])
@@ -1310,36 +1018,21 @@ class AppCore:
                 generation,
                 before,
                 agent.transcript.turns if agent else None,
-                lambda turn: turn_json(turn, self._thumb),
-                lambda: self._expert_roster(conv).binding(agent_id)
+                lambda turn: turn_json(turn, self.views.thumbnail),
+                lambda: self.views.roster(conv).binding(agent_id)
                 if self.sessions.owns(conv)
                 else None,
             )
             if payload:
                 self.emit("agentTurns", {"id": conv.cid, "agentId": agent_id, **payload})
             return {"loaded": payload is not None}
-        disk = history_page(conv.controller)
-        if disk is not None:
-            payload = await disk.older(
-                conv.projection.window,
-                generation,
-                before,
-                lambda: self.sessions.owns(conv) and history_page(conv.controller) is disk,
-            )
-        else:
-            payload = conv.projection.window.older(
-                conv.controller.transcript.turns,
-                lambda turn: conv.projection.render(turn, self._encode_turn),
-                generation=generation,
-                before=before,
-            )
+        payload = await self.views.older(conv, generation, before, lambda: self.sessions.owns(conv))
         if payload:
             self.emit("turns", {"id": conv.cid, **payload})
         return {"loaded": payload is not None}
 
     def _settle_inflight(self, conv: Conversation, *, failed: Turn | None = None) -> None:
-        # Both the page flush and the queue callback may run first. Consume both sources before emitting a
-        # single restore: the page prepends each event, so two separate events cannot express this order.
+        # Consume the rejected turn and its waiting inputs before emitting one ordered restore.
         controller = conv.controller
         failed = failed or conv.queue.failed_tail(controller.state, controller.transcript.turns)
         pending, queued = conv.queue.settle(
@@ -1367,9 +1060,6 @@ class AppCore:
                 )
             elif pending is not None and pending[1] and not queued:
                 self.say(RETRY_NOTICE)
-
-    def _attachment_view(self, attachment: Attachment) -> dict[str, Any]:
-        return attachment_json(attachment, self._thumb)
 
     # ------------------------------------------------------------------ projects
 
@@ -1712,7 +1402,7 @@ class AppCore:
                 sidebar_active_at=active,
             )
             if disk is not None:
-                conv.cached_meta, conv.ledger = view.attach(disk, self.catalog, self.display.index)
+                conv.frame.cached, conv.ledger = view.attach(disk, self.catalog, self.display.index)
             await asyncio.to_thread(
                 conv.selection.restore, row, aliases=aliases(self.settings.session_links, row)
             )
@@ -1751,7 +1441,7 @@ class AppCore:
                 conv.history = history
                 if view.disk is None:
                     conv.ledger = UsageLedger.from_json(history["ledger"])
-            conv.projection.window.reset()
+            conv.frame.turns.window.reset()
             conv.inspector.select(conv.inspector.agent)
             self._handle_event(controller, "state")
             self._flush(conv)
@@ -1786,7 +1476,7 @@ class AppCore:
                 raise AppError("无法建立分页索引。未改动原存档，也没有发送消息。")
             if not self.sessions.owns(conv):
                 return {"ok": False}
-            conv.cached_meta, conv.ledger = view.attach(disk, self.catalog, self.display.index)
+            conv.frame.cached, conv.ledger = view.attach(disk, self.catalog, self.display.index)
             self._flush(conv)
             return {"ok": True}
 
@@ -1817,7 +1507,7 @@ class AppCore:
                 page = await asyncio.to_thread(reader, view.session_id, page.cursor)
             if page is None:
                 return
-            turns = [turn_json(t, self._thumb) for t in prefix["turns"]] if prefix else []
+            turns = [turn_json(t, self.views.thumbnail) for t in prefix["turns"]] if prefix else []
             turns.extend(t for chunk in reversed(pages) for t in chunk)
         else:
             if self.offline or any(c.session_id == view.session_id for c in engine.controllers):
@@ -1837,7 +1527,9 @@ class AppCore:
                         raise AppError(controller.last_error or "原引擎未能提供会话记录。")
                     if prefix:
                         prepend_history(controller.transcript, prefix["turns"], row)
-                    turns = [turn_json(t, self._thumb) for t in controller.transcript.turns]
+                    turns = [
+                        turn_json(t, self.views.thumbnail) for t in controller.transcript.turns
+                    ]
                 finally:
                     if controller is not None and self.sessions.for_handle(controller) is None:
                         self.switcher.forget(controller)
@@ -1849,7 +1541,7 @@ class AppCore:
                 "activeAt": view.active_at,
                 "turns": turns,
                 "engine": conv.engine,
-                "meta": conv.cached_meta,
+                "meta": conv.frame.cached,
                 "ledger": prefix["ledger"] if prefix else {},
             }
             await self.display.put(row, data)
@@ -1950,7 +1642,7 @@ class AppCore:
         conv = self._conversation(cid)
         if agent_id:
             if conv.inspector.agent == agent_id and (
-                bound := self._expert_roster(conv).binding(agent_id)
+                bound := self.views.roster(conv).binding(agent_id)
             ):
                 if not await asyncio.to_thread(
                     self.chatgpt.sessions.prepare_pages,
@@ -1962,7 +1654,7 @@ class AppCore:
                 if (
                     self.sessions.owns(conv)
                     and conv.inspector.agent == agent_id
-                    and self._expert_roster(conv).binding(agent_id) == bound
+                    and self.views.roster(conv).binding(agent_id) == bound
                 ):
                     await self._m_agents_watch({"id": cid, "agentId": agent_id})
             return
@@ -2024,7 +1716,7 @@ class AppCore:
             return {"ok": False, "text": "会话还没就绪，或这一轮还在运行：结束后再设目标。"}
         if conv.queue:
             return {"ok": False, "text": "还有排队的消息没有发出：它们发完后再设目标。"}
-        if self._page_settings(conv).get("mode") == "spec":
+        if self.catalog.binding_settings(conv).get("mode") == "spec":
             return {
                 "ok": False,
                 "text": "Plan 模式只出方案、不动手，做不了目标：先用 /plan 回到 Auto。",
@@ -2468,7 +2160,10 @@ class AppCore:
     ) -> None:
         self._start_title(conv, text)
         controller = conv.controller
-        conv.queue.track(controller, controller.transcript.turns[-1], text, attachments)
+        turn = controller.transcript.turns[-1]
+        conv.queue.track(controller, turn, text, attachments)
+        if not turn.running:
+            asyncio.get_running_loop().call_soon(self._follow_queue, conv, controller)
 
     async def _m_session_approvePlan(self, params: dict[str, Any]) -> dict[str, Any]:
         conv = self._conversation(params["id"])
@@ -2532,7 +2227,9 @@ class AppCore:
             or target.engine not in ("chatgpt", "devin")
         ):
             raise AppError("主模型当前不可用；未自动更换其他模型。")
-        settings, changed = settings_for_model(self.catalog, self._page_settings(conv), model)
+        settings, changed = settings_for_model(
+            self.catalog, self.catalog.binding_settings(conv), model
+        )
         reasoning = settings.get("reasoning", "") if "reasoning" in changed else None
         self._check_fusion_switch(conv)
         conv.switching = True
@@ -2617,19 +2314,6 @@ class AppCore:
             return {"ok": False}
         return {"ok": fusion.acknowledge(agent_id)}
 
-    @staticmethod
-    def _expert_roster(conv: Conversation) -> ExpertRoster:
-        if (disk := history_page(conv.controller)) is not None:
-            return ExpertRoster.archived(disk.page.meta, conv.cached_meta)
-        return ExpertRoster.live(conv.controller)
-
-    def _agents_json(self, conv: Conversation) -> list[dict[str, Any]]:
-        def label(native):
-            model = self.catalog.find(self.catalog.page_id(conv.engine, native))
-            return (model or {}).get("label") or native
-
-        return self._expert_roster(conv).rows(label, conv.ledger.seen)
-
     def _flush_agent(self, conv: Conversation) -> None:
         """The run of the sub-agent on show in the side panel, like ``_flush`` does for the conversation."""
         inspector = conv.inspector
@@ -2638,9 +2322,9 @@ class AppCore:
             return
         agent = (getattr(conv.controller, "agents", None) or {}).get(agent_id)
         payload = inspector.sync(
-            self._expert_roster(conv).binding(agent_id),
+            self.views.roster(conv).binding(agent_id),
             agent.transcript.turns if agent else None,
-            lambda turn: turn_json(turn, self._thumb),
+            lambda turn: turn_json(turn, self.views.thumbnail),
         )
         if payload:
             self.emit("agentTurns", {"id": conv.cid, "agentId": agent_id, **payload})
@@ -2650,16 +2334,16 @@ class AppCore:
         agent_id = str(params.get("agentId") or "")
         inspector = conv.inspector
         inspector.select(agent_id)
-        if bound := self._expert_roster(conv).binding(agent_id):
+        if bound := self.views.roster(conv).binding(agent_id):
             result = await inspector.read(
                 bound,
                 self._browse_reader(conv.project, binding=bound),
                 lambda: self.sessions.owns(conv)
-                and self._expert_roster(conv).binding(agent_id) == bound,
+                and self.views.roster(conv).binding(agent_id) == bound,
             )
             if not result["ok"]:
                 return result
-        elif not self._expert_roster(conv).contains(agent_id):
+        elif not self.views.roster(conv).contains(agent_id):
             inspector.select(None)
             raise AppError("这个子任务已经不在了。")
         self._flush_agent(conv)
@@ -2668,16 +2352,6 @@ class AppCore:
     async def _m_agents_unwatch(self, params: dict[str, Any]) -> dict[str, Any]:
         self._conversation(params["id"]).inspector.select(None)
         return {"ok": True}
-
-    def _queued_json(self, conv: Conversation) -> list[dict[str, Any]]:
-        return [
-            {
-                "id": m.id,
-                "text": m.text,
-                "attachments": [self._attachment_view(a) for a in m.attachments],
-            }
-            for m in conv.queue
-        ]
 
     def _restore(
         self,
@@ -2692,7 +2366,7 @@ class AppCore:
             {
                 "id": conv.cid,
                 "text": text,
-                "attachments": [self._attachment_view(a) for a in conv.drafts],
+                "attachments": [self.views.attachment(a) for a in conv.drafts],
             },
         )
         if notice:
@@ -2817,13 +2491,15 @@ class AppCore:
             elif ended:
                 self._advance_goal(conv)
             self._notify_complete(conv, previous_goal)
-        elif state is SessionState.DEAD and conv.queue:
-            if conv.queue.ran:
-                self._unqueue_all(
-                    conv, "连接断开了：排队的消息没有发出，已放回输入框，重新连接后可以再发。"
-                )
-            else:
-                self._unqueue_all(conv, "没有连上：消息已放回输入框，可以重试。")
+        elif state is SessionState.DEAD:
+            self._settle_inflight(conv)
+            if conv.queue:
+                if conv.queue.ran:
+                    self._unqueue_all(
+                        conv, "连接断开了：排队的消息没有发出，已放回输入框，重新连接后可以再发。"
+                    )
+                else:
+                    self._unqueue_all(conv, "没有连上：消息已放回输入框，可以重试。")
             conv.queue.ran = False
 
     async def _send_when_ready(self, conv: Conversation, controller) -> None:
@@ -2981,7 +2657,7 @@ class AppCore:
         conv.drafts.extend(added)
         held = overage([*carried, *conv.drafts])
         return {
-            "added": [self._attachment_view(a) for a in added],
+            "added": [self.views.attachment(a) for a in added],
             "rejected": describe_rejections(rejected) if rejected else "",
             # more than a message usually holds is allowed; the user hears it now and is asked when they send
             "over": f"现在{held.describe()}，发送时会让你确认。" if held.over else "",
@@ -3127,7 +2803,7 @@ class AppCore:
                 **conv.selection.target,
                 "settings": {
                     **conv.selection.target["settings"],
-                    field_name: self._page_settings(conv).get(field_name, value),
+                    field_name: self.catalog.binding_settings(conv).get(field_name, value),
                 },
             }
             self._set_pending_model(conv, pending)
@@ -3187,7 +2863,7 @@ class AppCore:
             and active_fusion
             or page_model != "fusion"
             and not active_fusion
-            and self._page_settings(conv).get("model") == page_model
+            and self.catalog.binding_settings(conv).get("model") == page_model
         ):
             self._set_pending_model(conv, None)
             return {"ok": True}
@@ -3205,7 +2881,7 @@ class AppCore:
             carry = self._switch_carry(conv, destination, carry_ids, over_ok)
             if isinstance(carry, dict):
                 return carry
-        settings = self._open_settings(destination, self._page_settings(conv))
+        settings = self._open_settings(destination, self.catalog.binding_settings(conv))
         if policy is not None:
             from core.fusion.reasoning import configured_effort
 
@@ -3254,7 +2930,7 @@ class AppCore:
                 # The pending target may have its own reasoning scale. Do not modify the source model at selection time.
                 if pending["model"] != "fusion" and pending["settings"].get(
                     "reasoning"
-                ) != self._page_settings(conv).get("reasoning"):
+                ) != self.catalog.binding_settings(conv).get("reasoning"):
                     if not await self._update_live(
                         conv, reasoning=pending["settings"].get("reasoning", "")
                     ):
@@ -3322,7 +2998,7 @@ class AppCore:
             return await self._enable_fusion(conv, carry_ids, over_ok)
         target = await self._verified_session_target(page_model)
         active_fusion = getattr(conv.controller, "_fusion", None) is not None
-        if self._page_settings(conv).get("model") == page_model and not active_fusion:
+        if self.catalog.binding_settings(conv).get("model") == page_model and not active_fusion:
             return {"ok": True}
         self._check_fusion_switch(conv)
         chosen = self.catalog.find(page_model)
@@ -3332,7 +3008,7 @@ class AppCore:
             self._check_fusion_switch(conv)
             if target.engine == "chatgpt":
                 settings, _ = settings_for_model(
-                    self.catalog, self._page_settings(conv), page_model
+                    self.catalog, self.catalog.binding_settings(conv), page_model
                 )
                 conv.switching = True
                 try:
@@ -3357,7 +3033,7 @@ class AppCore:
             if isinstance(plan, dict) and plan.get("status") == "pending":
                 raise AppError("计划仍待确认；请先执行或修改计划，再切换引擎。")
             return await self._switch_engine(conv, page_model, carry_ids, over_ok)
-        current = self._page_settings(conv)
+        current = self.catalog.binding_settings(conv)
         settings, changed = settings_for_model(self.catalog, current, page_model)
         changes: dict[str, str] = {"model": target.model}
         if "reasoning" in changed and settings.get("reasoning"):
@@ -3392,7 +3068,7 @@ class AppCore:
             or conv.goal is not None
             or controller.state is not SessionState.READY
             or getattr(controller, "_turn", None) is not None
-            or self._attention_prompts(conv)
+            or self.views.prompts(conv)
         ):
             raise AppError("本轮还在运行或仍有排队消息、目标任务；请先结束，再切换模型或 Fusion。")
         if isinstance(plan, dict) and plan.get("status") == "pending":
@@ -3532,7 +3208,7 @@ class AppCore:
                     raise AppError("会话已关闭或更换，配置未应用。")
                 prepared = fusion.prepare_settings(policy)
                 info = self.chatgpt.model_info(native_model(policy.main))
-                settings = self._open_settings(policy.main, self._page_settings(conv))
+                settings = self._open_settings(policy.main, self.catalog.binding_settings(conv))
                 effort = configured_effort(policy.reasoning, policy.main, info.efforts)
                 conv.switching = True
                 if native_model(policy.main) != conv.controller.model:
@@ -3577,7 +3253,7 @@ class AppCore:
         model = native_model(policy.main)
         if self.chatgpt is None or self.chatgpt.model_info(model) is None:
             raise AppError("Fusion 主模型当前不可用；不会自动替换模型。")
-        settings = self._open_settings(policy.main, self._page_settings(conv))
+        settings = self._open_settings(policy.main, self.catalog.binding_settings(conv))
         if conv.engine != "chatgpt":
             return await self._switch_engine(
                 conv,
@@ -3697,7 +3373,9 @@ class AppCore:
         if old.state is not SessionState.READY:
             raise AppError("会话还没有就绪，稍后再换引擎。")
         model = self.catalog.find(page_model) or {"label": page_model, "window": 0}
-        was = self.catalog.find(self._page_settings(conv).get("model", "")) or {"label": old.model}
+        was = self.catalog.find(self.catalog.binding_settings(conv).get("model", "")) or {
+            "label": old.model
+        }
         transcript = old.transcript
         chosen = self._switch_carry(conv, page_model, carry_ids, over_ok)
         if isinstance(chosen, dict):
@@ -3744,7 +3422,7 @@ class AppCore:
         settings = self._open_settings(
             page_model,
             {
-                **self._page_settings(conv),
+                **self.catalog.binding_settings(conv),
                 **(
                     {"autonomy": ""}
                     if self.catalog.target(page_model).engine != conv.engine
@@ -3882,7 +3560,7 @@ class AppCore:
             conv.sidebar_key = row_id(controller.engine, controller.session_id)
             conv.history = history
         self.sidebar.publish()
-        conv.meta = {}
+        conv.frame.forget()
         conv.dirty = True
         self._flush(conv)
         note = (
@@ -4040,9 +3718,6 @@ class AppCore:
                 if engine is not None
             )
         )
-
-
-_MISSING = object()
 
 
 def chatgpt_error_text(error: BaseException) -> str:

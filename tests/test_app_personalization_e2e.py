@@ -179,7 +179,7 @@ def test_landing_and_live_choices_never_overwrite_persistent_defaults_even_after
             await rig.wait_for(".tab", 1)
             await rig.wait_text(".transcript", "demo answer")
             await rig.wait_for(".send.stop", 0)
-            assert rig.core._page_settings(rig.core.order[0])["model"] == OTHER_MODEL
+            assert rig.core.catalog.binding_settings(rig.core.order[0])["model"] == OTHER_MODEL
             assert rig.core.defaults() == expected
             await rig.click(".controls .chip", 0)
             await rig.click_text(".menu-item", rig.core.catalog.find(MODEL)["label"])
@@ -187,9 +187,9 @@ def test_landing_and_live_choices_never_overwrite_persistent_defaults_even_after
             await rig.click(".controls .chip", 1)
             await rig.click_text(".menu-item", "Medium")
             await wait_for(
-                lambda: rig.core._shown_settings(rig.core.order[0])["reasoning"] == "medium"
+                lambda: rig.core.views.shown_settings(rig.core.order[0])["reasoning"] == "medium"
             )
-            assert rig.core._page_settings(rig.core.order[0])["model"] == OTHER_MODEL
+            assert rig.core.catalog.binding_settings(rig.core.order[0])["model"] == OTHER_MODEL
             rig.plan.script(
                 say("Temporary conversation summarised."),
                 say("Changed for this conversation only."),
@@ -197,7 +197,7 @@ def test_landing_and_live_choices_never_overwrite_persistent_defaults_even_after
             await rig.send("Apply the selected model and reasoning")
             await rig.wait_text(".transcript", "Changed for this conversation only.")
             await rig.wait_for(".send.stop", 0)
-            assert rig.core._page_settings(rig.core.order[0])["reasoning"] == "medium"
+            assert rig.core.catalog.binding_settings(rig.core.order[0])["reasoning"] == "medium"
             assert rig.core.defaults() == expected
             await rig.click(".newbtn")
             await rig.wait_text(".controls .chip-v", "High")

@@ -385,7 +385,7 @@ def test_the_application_catalog_can_start_a_factory_session_without_an_own_loop
             assert controller.engine == "factory" and controller.autonomy == "off"
             await core.call("session.send", {"id": cid, "text": "hello"})
             await until(lambda: controller.state is SessionState.READY)
-            assert core._session_meta(core.sessions[cid])["usageModels"] == {
+            assert core.views.metadata(core.sessions[cid])["usageModels"] == {
                 "factory:demo-model": 130
             }
             calls = peer_requests(tmp_path / "peer")
