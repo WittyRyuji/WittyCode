@@ -84,7 +84,7 @@ def test_the_final_handoff_is_saved_when_the_target_window_is_learned_after_open
             async def learned(*args):
                 return 1_000_000
 
-            monkeypatch.setattr(core, "_window_of", learned)
+            monkeypatch.setattr(core.handoff, "window_of", learned)
             await ask_to_switch(core, cid)
             conv = core.sessions[cid]
             saved = core.history.load(core._row_of(conv))

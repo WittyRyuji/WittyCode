@@ -167,6 +167,11 @@ class SessionCheckpoints:
         if cancelled is not None:
             raise cancelled
 
+    async def checkpoint_replacement(self) -> None:
+        """Persist an unpublished replacement; this starts no turn and is not a first-message checkpoint."""
+        await asyncio.to_thread(self.manager.sessions.save, self._snapshot())
+        self._checkpoint_written = True
+
     async def _save_durable(self, *, required: bool = False) -> bool:
         """Freeze state on the owner thread; await full encoding, index and atomic fsync in an ordered worker."""
         while self._checkpoint is not None:

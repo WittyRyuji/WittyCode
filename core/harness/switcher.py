@@ -19,6 +19,7 @@ from core.prompt.attachment import Attachment
 from core.prompt.handoff import Handoff, build_handoff
 from core.session.archive_binding import adopt_archive
 from core.session.native_handoff import NativeHandoff
+from core.session.replacement import Replacement
 from core.session.state import SessionState
 from core.session.storage_meter import ArchiveMeter
 from core.session.transcript import Transcript
@@ -110,19 +111,15 @@ class BackendSwitcher:
         ledger: UsageLedger,
         transfer: Transfer,
         *,
-        current: Callable[[], Any],
+        replacement: Replacement,
         open_target: Callable[[Transcript], Awaitable[Any]],
         configure: Callable[[Any, UsageLedger], None],
         window_of: Callable[[Any], Awaitable[int]],
         archive_meter: ArchiveMeter,
         sid: str | None,
-        checkpoint: Callable[
-            [Any, UsageLedger, Handoff | None, NativeHandoff | None], Awaitable[Any]
-        ],
-        publish: Callable[[Any, UsageLedger, Callable[[], None]], None],
     ) -> tuple[Any, Handoff | None, Any]:
         def require_source() -> None:
-            if current() is not source:
+            if replacement.current() is not source:
                 raise SwitchError("会话已关闭或更换，未切换模型。")
 
         def require_ready(candidate: Any) -> None:
@@ -132,6 +129,7 @@ class BackendSwitcher:
                 raise SwitchError("新绑定没有使用本次切换的会话记录。")
             if candidate.state is not SessionState.READY:
                 raise SwitchError(candidate.last_error or "没有切换成功：新的会话没有启动。")
+            replacement.validate(candidate)
 
         require_source()
         if any(opening.source is source for opening in self._opening.values()):
@@ -157,7 +155,7 @@ class BackendSwitcher:
                 if sid is not None and candidate.engine == "devin"
                 else None
             )
-            saved = await checkpoint(candidate, next_ledger, handoff, native)
+            saved = await replacement.checkpoint(candidate, next_ledger, handoff, native)
             require_source()
             require_ready(candidate)
 
@@ -166,7 +164,7 @@ class BackendSwitcher:
                     adopt_archive(archive_meter, sid, candidate, handoff=native)
 
             # The session commits the native entry only inside its final binding guard.
-            publish(candidate, next_ledger, enter_native)
+            replacement.publish(candidate, next_ledger, enter_native)
         except BaseException:
             if opening.candidate is not None and not self._bound(opening.candidate):
                 self._release(opening.candidate)

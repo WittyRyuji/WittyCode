@@ -6,7 +6,7 @@
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""The logical-session archive across an engine switch (``app_core._switch_engine`` hands the trusted sid to the
+"""The logical-session archive across an engine switch (``BackendChange.run`` hands the trusted sid to the
 freshly opened controller): GPT → native Devin → GPT stays one ``<sid>`` directory, every segment binds its real
 native session id, and the timeline keeps the entry order — no switch invents a second logical session."""
 
@@ -72,6 +72,35 @@ async def say_and_wait(core, events, cid: str, text: str) -> None:
 # ----------------------------------------------------------------------------------------------- engine switch
 
 
+def test_withdrawing_the_destination_during_a_summary_never_opens_it(tmp_path):
+    async def scenario():
+        peer = make_devin(tmp_path)
+        core, plan, events, _, _ = await ready_core(tmp_path, devin_engine=peer.engine)
+        target = "devin:swe-2-high"
+        try:
+            await until(lambda: core.catalog.find(target) is not None)
+            plan.script(say("source answer"), [("hold", "summary"), *say("source summary")])
+            cid = await new_session(core, events, tmp_path / "proj")
+            await say_and_wait(core, events, cid, "first")
+            conv, source = core.sessions[cid], core.sessions[cid].controller
+            assert (
+                await core.call("session.choose", {"id": cid, "field": "model", "value": target})
+            )["ok"]
+            send = asyncio.create_task(core.call("session.send", {"id": cid, "text": "second"}))
+            await until(lambda: len(plan.requests) == 2)
+            core.catalog.find(target)["disabled"] = True
+            plan.release("summary")
+            with pytest.raises(AppError, match="不可用"):
+                await send
+            assert conv.controller is source and conv.selection.target["model"] == target
+            assert not peer.engine.controllers and len(plan.requests) == 2
+        finally:
+            plan.release("summary")
+            await core.shutdown()
+
+    run(scenario())
+
+
 def test_a_switch_to_native_devin_and_back_keeps_one_logical_archive(tmp_path):
     async def scenario() -> None:
         harness = make_devin(tmp_path)
@@ -94,7 +123,7 @@ def test_a_switch_to_native_devin_and_back_keeps_one_logical_archive(tmp_path):
             and gpt_first._archive_binding.archive.sid == sid
         )
 
-        await core._switch_engine(conv, "devin:swe-2-high")
+        await core.handoff.change(conv, "devin:swe-2-high")
         devin = conv.controller
         assert devin is not gpt_first and devin.engine == "devin"
         assert devin._archive_sid == sid and devin._archive.sid == sid, (
@@ -111,7 +140,7 @@ def test_a_switch_to_native_devin_and_back_keeps_one_logical_archive(tmp_path):
         devin._archive = None
         devin._archive_sid = None
         (archive_root(tmp_path) / archive_io.INDEX_NAME).unlink()
-        await core._switch_engine(conv, "chatgpt:gpt-6-luna")
+        await core.handoff.change(conv, "chatgpt:gpt-6-luna")
         gpt_second = conv.controller
         assert gpt_second is not gpt_first and gpt_second.engine == "chatgpt"
         assert gpt_second.saved.origin[ARCHIVE_ORIGIN] == sid, (
@@ -168,10 +197,10 @@ def test_closing_during_native_archive_lookup_cannot_open_a_replacement(
         try:
             cid = await new_session(core, events, tmp_path / "proj")
             conv = core.sessions[cid]
-            await core._switch_engine(conv, "devin:swe-2-high")
+            await core.handoff.change(conv, "devin:swe-2-high")
             assert conv.controller.engine == "devin" and not conv.controller._archive_sid
             existing = {id(ctl) for ctl in engine.controllers}
-            switch = asyncio.create_task(core._switch_engine(conv, "chatgpt:gpt-6-luna"))
+            switch = asyncio.create_task(core.handoff.change(conv, "chatgpt:gpt-6-luna"))
             try:
                 await until(started.is_set)
                 await core.call("session.close", {"id": cid})
@@ -223,7 +252,7 @@ def test_binding_and_row_preferences_commit_together(tmp_path, monkeypatch, fail
             monkeypatch.setattr(preferences, "save_settings", save)
             if failure == "archive":
                 monkeypatch.setattr(SessionArchive, "enter", refuse_entry)
-            switch = core._switch_engine(conv, "devin:swe-2-high")
+            switch = core.handoff.change(conv, "devin:swe-2-high")
             if failure:
                 with pytest.raises(AppError, match="refused"):
                     await switch
@@ -265,7 +294,7 @@ def test_cold_resume_requires_the_native_entry_not_just_the_settings_alias(
             core.preferences.save()
             with monkeypatch.context() as patch:
                 if committed:
-                    await core._switch_engine(conv, "devin:swe-2-high")
+                    await core.handoff.change(conv, "devin:swe-2-high")
                 else:
                     save = preferences.save_settings
 
@@ -280,7 +309,7 @@ def test_cold_resume_requires_the_native_entry_not_just_the_settings_alias(
                     patch.setattr(preferences, "save_settings", save_only_candidate)
                     patch.setattr(SessionArchive, "enter", refuse_entry)
                     with pytest.raises(AppError, match="rollback refused"):
-                        await core._switch_engine(conv, "devin:swe-2-high")
+                        await core.handoff.change(conv, "devin:swe-2-high")
                     assert conv.sidebar_key == old and old not in core.settings.session_links
             # A graceful shutdown must not repair the crash image used by the new app.
             core.preferences.persist = False
@@ -346,7 +375,7 @@ def test_a_failed_switch_checkpoint_never_enters_the_archive(tmp_path):
 
         core.history.save = refuse  # type: ignore[method-assign]
         with pytest.raises(AppError):
-            await core._switch_engine(conv, "devin:swe-2-high")
+            await core.handoff.change(conv, "devin:swe-2-high")
 
         assert conv.controller is gpt_first and conv.controller._archive_binding.archive.sid == sid
         manifest = manifest_of(tmp_path, sid)

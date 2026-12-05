@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 
@@ -118,14 +119,17 @@ def test_switch_does_not_publish_or_adopt_a_failed_candidate(tmp_path, outcome):
             source,
             UsageLedger(),
             Transfer(None, 0, (), (), "before", "A", "after", "B"),
-            current=lambda: current,
+            replacement=SimpleNamespace(
+                current=lambda: current,
+                validate=lambda _: None,
+                checkpoint=checkpoint,
+                publish=publish,
+            ),
             open_target=open_target,
             configure=configure,
             window_of=no_window,
             archive_meter=meter,
             sid=archive.sid,
-            checkpoint=checkpoint,
-            publish=publish,
         )
         if outcome == "success":
             candidate, payload, receipt = await switch

@@ -128,7 +128,12 @@ def test_closed_draft_ignores_a_delayed_menu_choice_without_backend_or_persisten
         menu.verified_target = AsyncMock(side_effect=verify)
         switch, changed = AsyncMock(), Mock()
         bindings = BindingModels(
-            sessions, menu, prompts=Mock(), switch_backend=switch, changed=changed, notice=Mock()
+            sessions,
+            menu,
+            prompts=Mock(),
+            handoff=SimpleNamespace(change=switch),
+            changed=changed,
+            notice=Mock(),
         )
         flush = Mock()
         choices = SessionChoices(

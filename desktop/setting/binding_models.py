@@ -8,19 +8,15 @@
 # --------------------------------------------------------------------------
 from __future__ import annotations
 
-import asyncio
 from contextlib import contextmanager
 
 from core.fusion.backends import native_model
 from core.fusion.policy import FusionError
 from core.fusion.reasoning import configured_effort
-from core.harness.switcher import SwitchError
-from core.provider.openai.errors import ChatGPTError
 from core.provider.openai.models import split_speed_model
 from core.session.registry import SessionRegistry
 from core.session.state import SessionState
 from desktop.core.catalog import OWN_ENGINE, settings_for_model
-from desktop.errors import error_text
 from desktop.setting.fusion_preferences import selected_team
 from desktop.setting.model_menu import ModelMenu
 from desktop.ui.platform import AppError
@@ -33,12 +29,12 @@ class BindingModels:
         menu: ModelMenu,
         *,
         prompts,
-        switch_backend,
+        handoff,
         changed,
         notice,
     ):
         self.sessions, self.menu = sessions, menu
-        self._prompts, self._switch_backend = prompts, switch_backend
+        self._prompts, self._handoff = prompts, handoff
         self.changed, self._notice = changed, notice
 
     def _require_source(self, session, source):
@@ -83,29 +79,6 @@ class BindingModels:
         self.changed(session)
         return ok
 
-    async def compact(self, session, page_model: str) -> str:
-        source = session.controller
-        self._require_source(session, source)
-        if not session.in_history:
-            return ""
-        window = int((self.menu.catalog.find(page_model) or {}).get("window") or 0)
-        with session.preparation.current():
-            try:
-                summary = await source.summarize_binding(
-                    window, current=lambda: self.sessions.for_handle(source) is session
-                )
-            except asyncio.CancelledError:
-                raise AppError("模型切换已停止，原模型和历史保留。") from None
-            except Exception as error:
-                detail = (
-                    str(error)
-                    if isinstance(error, (ChatGPTError, SwitchError))
-                    else error_text(error)
-                )
-                raise AppError(f"切换前压缩未完成，仍使用原模型：{detail}") from error
-            self._require_source(session, source)
-            return summary
-
     async def apply(self, session, page_model, carry_ids=None, over_ok=False):
         source = session.controller
         self._require_source(session, source)
@@ -127,7 +100,7 @@ class BindingModels:
             with self._editing(session):
                 try:
                     if source.model != target.model:
-                        await self.compact(session, page_model)
+                        await self._handoff.compact(session, page_model)
                     source.disable_fusion(target.model, settings.get("reasoning", ""))
                     source.speed = self.menu.selected_speed(page_model, target)
                     await source.release_inactive_acp()
@@ -141,12 +114,12 @@ class BindingModels:
             or target.engine in ("devin", "factory")
             and source.transcript.turns
         ):
-            return await self._switch_backend(session, page_model, carry_ids, over_ok)
+            return await self._handoff.change(session, page_model, carry_ids, over_ok)
         changes = {"model": target.model}
         if "reasoning" in changed and settings.get("reasoning"):
             changes["reasoning"] = settings["reasoning"]
         with self._editing(session):
-            await self.compact(session, page_model)
+            await self._handoff.compact(session, page_model)
             ok = await self.update_live(session, **changes)
             if ok and target.speed:
                 source.speed = self.menu.selected_speed(page_model, target)
@@ -180,7 +153,7 @@ class BindingModels:
                 )
                 effort = configured_effort(policy.reasoning, policy.main, info.efforts)
                 if model != source.model:
-                    await self.compact(session, policy.main)
+                    await self._handoff.compact(session, policy.main)
                 team.check_budget()
                 team.apply_settings(
                     prepared, effort if effort is not None else settings.get("reasoning", "")
@@ -213,7 +186,7 @@ class BindingModels:
             raise AppError("Fusion 主模型当前不可用；不会自动替换模型。")
         settings = self.menu.open_settings(policy.main, self.menu.catalog.binding_settings(session))
         if session.engine != OWN_ENGINE:
-            return await self._switch_backend(
+            return await self._handoff.change(
                 session,
                 policy.main,
                 carry_ids,
@@ -224,7 +197,7 @@ class BindingModels:
         with self._editing(session):
             try:
                 if source.model != model:
-                    await self.compact(session, policy.main)
+                    await self._handoff.compact(session, policy.main)
                 if prepared is not None:
                     effort = configured_effort(policy.reasoning, policy.main, info.efforts)
                     paused.apply_settings(

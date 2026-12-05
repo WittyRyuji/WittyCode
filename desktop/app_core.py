@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import contextlib
 import dataclasses
 import itertools
 import logging
@@ -49,7 +48,7 @@ from desktop.ui.history_pages import HistoryPages
 from desktop.setting.preferences import Preferences
 from desktop.setting.model_menu import ModelMenu
 from desktop.setting.binding_models import BindingModels
-from desktop.setting.fusion_preferences import retained_snapshot, session_policy
+from desktop.setting.fusion_preferences import session_policy
 from desktop.setting.session_choices import SessionChoices
 from desktop.setting.fusion_panel import FusionPanel
 from core.session.conversation_history import (
@@ -70,13 +69,6 @@ from desktop.core.llm.backend import is_api_model
 from core.provider.grok import GrokSubscription
 from desktop.ui.file_panel import FilePanel, PreviewScope
 from desktop.ui.platform import AppError, Platform
-from core.prompt.handoff import (
-    attachment_text,
-    build_handoff,
-    carry_options,
-    resolve_carry,
-    conversation_messages,
-)
 from core.session import goal as goals
 from desktop.core import customization
 from core.session import title as session_title
@@ -91,7 +83,6 @@ from desktop.memory_panel import MemoryPanel
 from desktop.memory_view import MemoryBridge
 from core.memory.curator import Curator
 from core.memory.turn_capture import TurnCapture
-from core.session.archive_binding import archive_sid_of
 from core.session.preparation import Preparation
 from core.session.switch_intent import SelectionError, SwitchIntent, staged_sources
 from core.session.registry import ResumeError, SessionRegistry
@@ -104,7 +95,9 @@ from core.session.messages import (
 )
 from core.prompt.input import InvalidInput, SubmittedInput
 from core.session.state import SessionState, eviction_message
-from core.harness.switcher import BackendSwitcher, SwitchError, Transfer
+from core.harness.backend_change import BackendChange
+from core.harness.switcher import BackendSwitcher
+from desktop.setting.model_handoff import ModelHandoff, engine_label
 from core.fusion.expert_catalog import CatalogSource
 from desktop.setting.expert_panel import ExpertPanel
 from desktop.setting.profile import (
@@ -112,12 +105,9 @@ from desktop.setting.profile import (
     MAX_SESSION_TITLE,
 )
 from workspace.project import ProjectError, Workspace, normalize_folder, same_folder
-from core.session.transcript import Transcript
 from core.session.turn import Turn, TurnStatus
 from core.session.usage import UsageLedger
-from core.fusion.continuity import RetainedTeam
 from desktop.core.viewmodel import (
-    carry_choices,
     turn_json,
 )
 from desktop.ui.expert_history import ExpertHistory
@@ -137,21 +127,8 @@ ACTIVITY_STEP = 10.0
 EVICTION_NOTICE = "已自动关闭最久未使用的会话"
 RETRY_NOTICE = "这条消息没有发送成功：附件已放回输入框，可以直接重试。"
 RETRY_OVER_NOTICE = "这条消息没有发送成功：附件已放回输入框。"
-ENGINE_NAMES = {"devin": "Devin", "chatgpt": "ChatGPT Plan", "factory": "Factory"}
 OWN_ENGINE = "chatgpt"
 """WittyCode's own agent loop: ChatGPT Plan's models and the API providers' (``core/chatgpt``, ``core/harness``)."""
-
-
-def engine_label(engine: str, model: Mapping[str, Any] | None) -> str:
-    """What the page calls the place a model runs: an API provider's model runs in WittyCode's own loop, but to the user
-    it is "API" (the word on the model chip)."""
-    source = str((model or {}).get("source") or "")
-    return "API" if source.startswith(API_PREFIX) else ENGINE_NAMES.get(engine, engine)
-
-
-WINDOW_WAIT_STEPS = 20
-WINDOW_WAIT_STEP = 0.05
-"""How long (steps x seconds) an engine change waits for the new session to report its context window."""
 
 
 @dataclass(eq=False)
@@ -264,17 +241,33 @@ class AppCore:
         self.title_sources = title_sources
         self.order: list[Conversation] = []
         self.sessions = SessionRegistry[Conversation]()
+        self.switcher = BackendSwitcher(
+            lambda handle: self._spawn(handle.close(), quiet=True),
+            bound=lambda handle: not self.sessions.available(handle),
+        )
+        self.handoff = ModelHandoff(
+            BackendChange(
+                self.sessions, engines, self.switcher, history, preferences.storage.meter
+            ),
+            menu,
+            row=self._row_of,
+            title=self._title_of,
+            identity=preferences.rebind,
+            global_rules=lambda: customization.global_instructions(self.profile_root),
+            changed=self._binding_changed,
+            published=self._publish_handoff,
+        )
         self.binding_models = BindingModels(
             self.sessions,
             menu,
             prompts=lambda session: self.views.prompts(session),
-            switch_backend=self._switch_engine,
+            handoff=self.handoff,
             changed=self._binding_changed,
             notice=self.say,
         )
         self.choices = SessionChoices(
             self.binding_models,
-            carry=self._switch_carry,
+            carry=self.handoff.carry,
             row=self._row_of,
             flush=self._schedule_flush,
             closing=lambda: self._shutting_down,
@@ -284,12 +277,8 @@ class AppCore:
             self.sessions,
             menu,
             check_switch=self.binding_models.require_idle,
-            compact=self.binding_models.compact,
+            compact=self.handoff.compact,
             changed=self._binding_changed,
-        )
-        self.switcher = BackendSwitcher(
-            lambda handle: self._spawn(handle.close(), quiet=True),
-            bound=lambda handle: not self.sessions.available(handle),
         )
         self._draft_ids = itertools.count(1)
         self.sidebar = Sidebar(
@@ -2147,6 +2136,20 @@ class AppCore:
                 return {"url": self.platform.full_picture(found)}
         return {"url": None}
 
+    def _publish_handoff(self, conv: Conversation, old, settings, history, notice) -> None:
+        conv.inspector.select(None)
+        conv.requested = dict(settings)
+        if conv.in_history:
+            if old.session_id:
+                conv.hidden.add(old.session_id)
+            conv.sidebar_key = self._row_of(conv)
+            conv.history = history
+        self.sidebar.publish()
+        conv.frame.forget()
+        conv.dirty = True
+        self._flush(conv)
+        self.say(notice)
+
     def _binding_changed(self, conv: Conversation) -> None:
         conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
         conv.dirty = True
@@ -2193,282 +2196,6 @@ class AppCore:
             )
         else:
             await refresh
-
-    async def _window_of(self, controller: Any, page_model: str) -> int:
-        """The context window (tokens) of the model a session was just opened with: the model list's own figure, else what
-        the session reports a moment after opening it. 0: not known."""
-        known = int((self.catalog.find(page_model) or {}).get("window") or 0)
-        for _ in range(0 if known else WINDOW_WAIT_STEPS):
-            known = int(getattr(getattr(controller, "context", None), "window", 0) or 0)
-            if known:
-                break
-            await asyncio.sleep(WINDOW_WAIT_STEP)
-        return known
-
-    def _images_problem(self, page_model: str) -> str:
-        """Why the model cannot take pictures (empty: it can, or nothing is known against it)."""
-        target = self.catalog.target(page_model)
-        lookup = getattr(self.engines.get(target.engine), "model_info", None)
-        info = lookup(target.model) if lookup is not None else None
-        if isinstance(info, Mapping):
-            if info.get("noImageSupport"):
-                return f"「{info.get('displayName') or info.get('id') or target.model}」不支持图片输入。"
-        elif info is not None and not info.supports_images:
-            return f"「{info.display_name}」不支持图片输入。"
-        return ""
-
-    def _scans_problem(self, page_model: str) -> str:
-        """Why a PDF without words cannot go to this model (empty: it can). Every engine reads only a PDF's words."""
-        engine = self.catalog.engine_of(page_model)
-        return f"{engine_label(engine, self.catalog.find(page_model))} 只能读 PDF 里的文字，这个 PDF 里没有提取到文字。"
-
-    def _switch_carry(
-        self,
-        conv: Conversation,
-        page_model: str,
-        carry_ids: Sequence[str] | None,
-        over_ok: bool,
-    ) -> list[Attachment] | dict[str, Any]:
-        options = carry_options(
-            conv.controller.transcript.turns,
-            images_problem=self._images_problem(page_model),
-            scans_problem=self._scans_problem(page_model),
-        )
-        drafts = overage(conv.drafts)
-        if options and carry_ids is None:
-            return {"ok": False, "choose": carry_choices(options, drafts)}
-        try:
-            return resolve_carry(options, carry_ids or (), drafts, confirmed=over_ok)
-        except InvalidInput as error:
-            raise AppError(str(error)) from error
-
-    async def _switch_engine(
-        self,
-        conv: Conversation,
-        page_model: str,
-        carry_ids: Sequence[str] | None = None,
-        over_ok: bool = False,
-        *,
-        fusion_policy: Any = None,
-        fusion_retained: RetainedTeam | None = None,
-    ) -> dict[str, Any]:
-        """Continue this conversation with the other engine: a new native session, the earlier text handed over.
-
-        The new session is opened first; only when it is ready does it replace the old one, so a failure (not signed
-        in, no Devin CLI ...) leaves the conversation exactly as it was.
-
-        Attachments go along only when the user picks them, one by one. When the conversation holds any, nothing
-        happens until the page says which (``carry_ids``): the answer is ``{"ok": False, "choose": {...}}`` listing every
-        attachment and whether and how it could go (and why not), the page asks, then calls again with the ids picked
-        (an empty list: none). A pick that makes the first message hold more than a message usually does is the user's
-        call: the page shows by how much and says so (``over_ok``); only without that is it an error.
-        """
-        old = conv.controller
-        old_row = self._row_of(conv)
-        previous_title = self._title_of(conv)
-        if conv.switching:
-            raise AppError("模型正在切换，稍后再试。")
-        if old.busy:
-            raise AppError("本轮还在运行：结束后才能换引擎。")
-        if old.state is not SessionState.READY:
-            raise AppError("会话还没有就绪，稍后再换引擎。")
-        model = self.catalog.find(page_model) or {"label": page_model, "window": 0}
-        was = self.catalog.find(self.catalog.binding_settings(conv).get("model", "")) or {
-            "label": old.model
-        }
-        transcript = old.transcript
-        chosen = self._switch_carry(conv, page_model, carry_ids, over_ok)
-        if isinstance(chosen, dict):
-            return chosen
-        # What goes along depends on the new model's window. The model list usually knows it; where it does not, it is
-        # only reported once the session is open, so the session opens with a hand-over for the figure known now
-        # (nothing may be sent without one) and gets the final one when the window arrives.
-        window = int(model.get("window") or 0)
-        prior_turns = [t for t in transcript.turns if t not in conv.queue.unsent]
-        conv.switching = True
-        try:
-            try:
-                archive_sid = await archive_sid_of(self.preferences.storage.meter.root, old)
-            except Exception as error:
-                raise AppError(f"没有切换成功：{error_text(error)}") from error
-            if not self.sessions.owns(conv) or conv.controller is not old:
-                raise AppError("会话已关闭或更换，未切换模型。")
-            summary = await self.binding_models.compact(conv, page_model)
-        finally:
-            conv.switching = False
-            conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
-            conv.dirty = True
-            self._schedule_flush()
-        from core.prompt.continuation import summary_handoff
-
-        sent_as_files = any(not attachment_text(item).strip() for item in chosen)
-        handoff = (
-            summary_handoff(
-                summary,
-                transcript,
-                project=conv.project,
-                memory=getattr(old.manager, "memory", None),
-                engine=self.catalog.target(page_model).engine,
-                window=window,
-                carry=chosen,
-                global_rules=customization.global_instructions(self.profile_root),
-            )
-            if summary
-            else build_handoff(prior_turns, window_tokens=window, carry=chosen)
-            if sent_as_files
-            or conversation_messages(prior_turns, carry={item.id for item in chosen})
-            else None
-        )
-        settings = self.menu.open_settings(
-            page_model,
-            {
-                **self.catalog.binding_settings(conv),
-                **(
-                    {"autonomy": ""}
-                    if self.catalog.target(page_model).engine != conv.engine
-                    else {}
-                ),
-            },
-            fusion=fusion_policy is not None,
-        )
-        conv.ledger.observe(conv.controller, partial(self.catalog.page_id, conv.engine))
-        retained = retained_snapshot(conv)
-        transfer = Transfer(
-            handoff,
-            window,
-            prior_turns,
-            chosen,
-            was.get("label", ""),
-            "Fusion"
-            if getattr(old, "_fusion", None) is not None
-            else engine_label(old.engine, was),
-            model["label"],
-            "Fusion"
-            if fusion_policy is not None
-            else engine_label(self.catalog.target(page_model).engine, model),
-        )
-
-        async def open_target(draft: Transcript) -> Any:
-            launch = self.menu.launch(page_model, settings, fusion=fusion_policy is not None)
-            return await self.engines.open_new(launch, conv.project, draft, handoff)
-
-        def configure(candidate: Any, ledger: UsageLedger) -> None:
-            if fusion_policy is not None:
-                candidate.enable_fusion(
-                    fusion_policy, reasoning=settings.get("reasoning", ""), retained=fusion_retained
-                )
-                if fusion_retained is not None:
-                    fusion_retained.restore_usage(ledger)
-
-        async def checkpoint(
-            candidate: Any, ledger: UsageLedger, final_handoff: Any, native
-        ) -> dict:
-            history = {
-                "project": conv.project,
-                "title": previous_title,
-                "activeAt": old.active_at,
-                "created": conv.created_at,
-                "turns": [*prior_turns, *candidate.transcript.turns],
-                "ledger": ledger.to_json(),
-                "handoff": final_handoff,
-            }
-            if native is not None:
-                history["nativeHandoff"] = native.evidence()
-            if retained is not None:
-                history["fusion"] = retained
-            if conv.in_history:
-                row = row_id(candidate.engine, candidate.session_id)
-                await asyncio.to_thread(conv.selection.stage, old_row, row)
-                await asyncio.to_thread(self.history.save, row, history)
-                if candidate.engine == "chatgpt":
-                    await asyncio.to_thread(self.chatgpt.sessions.save, candidate._snapshot())
-                    candidate._checkpoint_written = True
-            return history
-
-        def publish(candidate: Any, ledger: UsageLedger, enter_native: Callable[[], None]) -> None:
-            def prepare() -> None:
-                identity = (
-                    self.preferences.rebind(
-                        old_row,
-                        row_id(candidate.engine, candidate.session_id),
-                        conv.sidebar_key,
-                        conv.created_at,
-                    )
-                    if conv.in_history
-                    else contextlib.nullcontext()
-                )
-                with identity:
-                    transcript.adopt_binding_draft(
-                        candidate.transcript, candidate.model, commit=enter_native
-                    )
-
-            if not self.sessions.bind(conv, old, candidate, prepare=prepare):
-                raise SwitchError("会话绑定已改变，不能接管另一个会话。")
-            candidate.transcript, candidate.active_at = transcript, old.active_at
-            conv.queue.retire(old)
-            conv.inspector.select(None)
-            conv.requested = dict(settings)
-            conv.ledger = ledger
-
-        conv.switching = True
-        try:
-            controller, handoff, history = await self.switcher.replace(
-                old,
-                conv.ledger,
-                transfer,
-                current=lambda: conv.controller if self.sessions.owns(conv) else None,
-                open_target=open_target,
-                configure=configure,
-                window_of=lambda candidate: self._window_of(candidate, page_model),
-                archive_meter=self.preferences.storage.meter,
-                sid=archive_sid,
-                checkpoint=checkpoint,
-                publish=publish,
-            )
-        except SwitchError as error:
-            raise AppError(str(error)) from error
-        except AppError:
-            raise
-        except Exception as error:
-            raise AppError(f"没有切换成功：{error_text(error)}") from error
-        finally:
-            conv.switching = False
-            conv.dirty = True
-            self._schedule_flush()
-        if conv.in_history:
-            if old.session_id:
-                conv.hidden.add(old.session_id)
-            conv.sidebar_key = row_id(controller.engine, controller.session_id)
-            conv.history = history
-        self.sidebar.publish()
-        conv.frame.forget()
-        conv.dirty = True
-        self._flush(conv)
-        note = (
-            f"已在本会话启用 Fusion，主模型为 {model['label']}。"
-            if fusion_policy is not None
-            else f"已换到 {model['label']}（{engine_label(controller.engine, model)}）。"
-        )
-        if handoff is not None and not handoff.empty:
-            if handoff.carried:
-                note += f"之前 {handoff.carried} 条对话的文字会随下一条消息交给它。"
-            along = []
-            if handoff.files:
-                along.append(f"{handoff.files} 个文本附件的内容")
-            if handoff.pictures:
-                along.append(f"{handoff.pictures} 张图片")
-            if handoff.pdfs:
-                along.append(f"{handoff.pdfs} 个 PDF 文件")
-            if along:
-                note += "、".join(along) + "一起带过去。"
-            if handoff.clipped:
-                note += f"其中 {handoff.clipped} 条太长，只带了开头。"
-        self.say(note)
-        return {"ok": True, "switched": True}
-
-    # ------------------------------------------------------------------ the shared memory
-
-    # ------------------------------------------------------------------ what a turn leaves for the memory
 
     def _curate(self, conv: Conversation) -> None:
         """A turn has just ended: show the curator what was said (once per turn, and only a turn that went well)."""
