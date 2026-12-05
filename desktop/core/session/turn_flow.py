@@ -50,6 +50,7 @@ from core.prompt.instructions import (
     instruction_snapshot,
 )
 from desktop.core.harness.store import FIRST_PROMPT, pair_in_place
+from core.session.messages import DeliveryRejected
 from core.session.record import SavedTurn
 from core.extension.hooks import PromptContext, PromptEvent
 from core.session.state import PLAN, SessionState, SteerOutcome
@@ -65,6 +66,10 @@ if TYPE_CHECKING:
 log = logging.getLogger("desktop.chatgpt")
 
 INTERRUPT_GRACE_SECONDS = 8.0
+
+
+class PlanRevisionRejected(ChatGPTError, DeliveryRejected):
+    """The plan could not be checkpointed; no replacement turn reached the backend."""
 
 
 class SessionTurns:
@@ -108,8 +113,10 @@ class SessionTurns:
             self.saved.plan = {}
             try:
                 self._save_now(required=True)
-            except BaseException:
+            except BaseException as error:
                 self.saved.plan = previous
+                if isinstance(error, ChatGPTError):
+                    raise PlanRevisionRejected(error.message, code=error.code) from error
                 raise
         rt = self._fusion
         if self._fusion_resume_batch is not None and resume_target is None:

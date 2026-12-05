@@ -156,7 +156,7 @@ def test_switch_into_fusion_archives_an_unanswered_tail_only_after_saving_summar
                 with pytest.raises(AppError, match="保存失败"):
                     await core.call("session.send", {"id": cid, "text": "New request"})
                 assert main.saved.items == original and not main.saved.compaction
-                assert conv.pending_model["model"] == "fusion" and main._fusion is None
+                assert conv.selection.target["model"] == "fusion" and main._fusion is None
                 assert main.transcript.turns == turns and len(fake.requests) == 2
                 assert not any(
                     isinstance(block, NoticeBlock) and "已为模型切换压缩" in block.text
@@ -339,7 +339,7 @@ def test_reselecting_source_before_send_does_not_open_an_unused_native_segment(
             assert source.engine == "chatgpt" and len(fake.requests) == 1
             await choose(core, cid, SOL)
             assert core.sessions[cid].controller is source
-            assert source.transcript.turns == turns and not core.sessions[cid].pending_model
+            assert source.transcript.turns == turns and not core.sessions[cid].selection.target
             assert len(fake.requests) == 1
         finally:
             await core.shutdown()

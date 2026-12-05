@@ -24,7 +24,7 @@ from core.prompt import language
 from desktop.setting.extension_panel import ExtensionPanel
 from desktop.core.connections import ConnectionStore
 from desktop.core.connector_auth import ConnectorStore
-from desktop.core.conversation_history import ConversationHistory
+from core.session.conversation_history import ConversationHistory
 from core.extension import skills
 from desktop.core.harness import official_skill
 from core.extension.hooks import Hooks

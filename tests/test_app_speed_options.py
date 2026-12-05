@@ -132,7 +132,7 @@ def test_enabling_fusion_with_an_accelerated_main_preserves_the_pending_mode(tmp
                 ]
                 await finish_turn(ctrl)
                 assert (await set_model(core, "fusion", id=cid))["ok"]
-                assert core.order[0].pending_model["model"] == "fusion" and ctrl._fusion is None
+                assert core.order[0].selection.target["model"] == "fusion" and ctrl._fusion is None
                 assert (
                     await core.call("session.send", {"id": cid, "text": "Continue in Fusion."})
                 )["ok"]

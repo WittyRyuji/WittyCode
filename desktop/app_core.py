@@ -49,7 +49,7 @@ from core.prompt.attachment import (
 from desktop.setting.extension_panel import ExtensionPanel
 from desktop.ui.display_cache import DisplayCache
 from desktop.setting.preferences import Preferences
-from desktop.core.conversation_history import ConversationHistory, prepend as prepend_history
+from core.session.conversation_history import ConversationHistory, prepend as prepend_history
 from core.fusion.backends import GUARDED, PREFIXES
 from desktop.core.fusion.preferences import fusion_light_pool
 from desktop.core.catalog import (
@@ -92,6 +92,7 @@ from core.memory.curator import Curator
 from core.memory.turn_capture import TurnCapture
 from core.session.archive_binding import archive_sid_of
 from core.session.preparation import Preparation
+from core.session.switch_intent import SelectionError, SwitchIntent
 from core.session.registry import ResumeError, SessionRegistry
 from core.session.messages import (
     DeliveryRejected,
@@ -197,6 +198,7 @@ class Conversation:
     cid: str
     controller: Any
     project: str
+    selection: SwitchIntent
     requested: dict[str, str] = field(default_factory=dict)
     """The settings asked for when the session was opened (what the page shows until the engine reports its own)."""
     hidden: set[str] = field(default_factory=set)
@@ -212,8 +214,6 @@ class Conversation:
     switching: bool = False
     """A change of engine is under way: the new controller failing to open must not close the conversation."""
     preparation: Preparation = field(default_factory=Preparation)
-    pending_model: dict[str, Any] | None = None
-    """A selection shown immediately, but not committed to the engine until the next user send."""
     created_at: float = field(default_factory=time.time)
     sidebar_key: str = ""
     """Stable sidebar identity, migrated to the native row id once it is known (also across engine changes)."""
@@ -461,10 +461,12 @@ class AppCore:
                 "fusion.resumeExpert",
             }:
                 conv = self.sessions.get(args.get("id"))
+                if conv is not None and method in {"session.send", "session.goal"}:
+                    conv.selection.require_readable()
                 if conv is not None and isinstance(conv.controller, BrowseSession):
                     await self._activate_browse(conv)
             return await handler(args)
-        except ProjectError as error:
+        except (ProjectError, SelectionError, DeliveryUncertain) as error:
             raise AppError(str(error)) from error
 
     # ------------------------------------------------------------------ settings and payloads
@@ -692,8 +694,8 @@ class AppCore:
         meta = self._session_meta(conv)
         if meta["settings"].get("model", "").startswith(SPEED_PREFIX):
             meta["settings"] = (
-                dict(conv.pending_model["settings"])
-                if conv.pending_model is not None
+                dict(conv.selection.target["settings"])
+                if conv.selection.target is not None
                 else self._page_settings(conv)
             )
         return row_id(conv.engine, native), {
@@ -946,6 +948,7 @@ class AppCore:
             cid=self.sessions.next_id(),
             controller=controller,
             project=normalize_folder(controller.project),
+            selection=SwitchIntent(normalize_folder(controller.project), self.history),
             sidebar_active_at=controller.active_at,
         )
         key = self._row_of(conv)
@@ -1049,9 +1052,9 @@ class AppCore:
 
     def _shown_settings(self, conv: Conversation) -> dict[str, str]:
         """The engine's settings, overlaid by a selection waiting for the next explicit send."""
-        if conv.pending_model is not None:
-            settings = dict(conv.pending_model["settings"])
-            if (choice := conv.pending_model.get("speed")) and (
+        if conv.selection.target is not None:
+            settings = dict(conv.selection.target["settings"])
+            if (choice := conv.selection.target.get("speed")) and (
                 split_speed_model(choice) or self.catalog.target(choice).speed
             ):
                 settings["model"] = choice
@@ -1084,8 +1087,8 @@ class AppCore:
 
     @staticmethod
     def _shown_fusion(conv: Conversation) -> bool:
-        if conv.pending_model is not None:
-            return conv.pending_model["model"] == "fusion"
+        if conv.selection.target is not None:
+            return conv.selection.target["model"] == "fusion"
         if getattr(conv.controller, "_fusion", None) is not None:
             return True
         if isinstance(conv.controller, BrowseSession):
@@ -1706,6 +1709,7 @@ class AppCore:
                 self.sessions.next_id(),
                 view,
                 folder,
+                SwitchIntent(folder, self.history),
                 in_history=True,
                 opening_row=saved,
                 created_at=self.settings.session_created.get(row) or active,
@@ -1714,13 +1718,10 @@ class AppCore:
             )
             if disk is not None:
                 conv.cached_meta, conv.ledger = view.attach(disk, self.catalog, self.display.index)
-            pending = await asyncio.to_thread(self.history.load, "pending-switch:" + row)
-            if (
-                pending
-                and same_folder(pending.get("project", ""), folder)
-                and isinstance(pending.get("target"), dict)
-            ):
-                conv.pending_model = pending["target"]
+            aliases = tuple(
+                key for key in self.settings.session_links if self.sidebar.resolve(key) == row
+            )
+            await asyncio.to_thread(conv.selection.restore, row, aliases=aliases)
             self.sessions.register(conv)
         self.order.append(conv)
         self.emit("tabs", {"tabs": [c.cid for c in self.order], "select": conv.cid})
@@ -2323,7 +2324,7 @@ class AppCore:
         controller = conv.controller
         carried = self._carried_attachments(conv)
         fusion = getattr(controller, "_fusion", None)
-        changing = conv.pending_model is not None or (
+        changing = conv.selection.target is not None or (
             fusion is not None and fusion.pending_settings() is not None
         )
         # A queued/new turn belongs to the destination model; steering still belongs to the running source.
@@ -2444,29 +2445,24 @@ class AppCore:
 
     async def _send_ready(self, conv: Conversation, message: SubmittedInput) -> None:
         text, attachments = message.text, message.attachments
-        if conv.pending_model is not None:
+        if conv.selection.target is not None:
             await self._apply_pending_model(conv)
         controller = conv.controller
-        pending = conv.pending_model
+        pending = conv.selection.target
         await self._prepare_delivery(
-            conv, controller, message, lambda: conv.pending_model is pending
+            conv, controller, message, lambda: conv.selection.target is pending
         )
-        if pending is not None:
-            self._set_pending_model(
-                conv, None
-            )  # Persist before accepting the message; a disk failure must not invite replay.
         self._settle_inflight(conv)
         try:
-            accepted = controller.send_prompt(text, attachments)
-        except BaseException:
+            accepted = conv.selection.dispatch(
+                self._row_of(conv) if conv.in_history else "",
+                lambda: controller.send_prompt(text, attachments),
+            )
+        except (SelectionError, DeliveryRejected, DeliveryUncertain):
             self._discard_draft_title(conv)
-            if pending is not None:
-                self._set_pending_model(conv, pending)
             raise
         if not accepted:
             self._discard_draft_title(conv)
-            if pending is not None:
-                self._set_pending_model(conv, pending)
             raise AppError("现在不能发送：会话没有就绪。")
         if getattr(controller, "fusion_resume_waiting", False):
             return  # The local choice/authorization card is not a model turn or an inflight message.
@@ -2757,7 +2753,7 @@ class AppCore:
             return self.sessions.for_handle(controller) is conv
 
         async def prepare(current):
-            if conv.pending_model is not None:
+            if conv.selection.target is not None:
                 # Switching requires an idle session without queued work. Never fall back to the source model.
                 raise AppError("请先完成模型切换；排队消息已放回输入框。")
             message = SubmittedInput(
@@ -3085,8 +3081,15 @@ class AppCore:
             over_ok = params.get("overLimit")
             if over_ok is not None and not isinstance(over_ok, bool):
                 raise AppError("这个设置的值不合法。")
-            target = await self._verified_session_target(value)
             controller = conv.controller
+            request = conv.selection.begin_choice()
+            target = await self._verified_session_target(value)
+            if (
+                self.sessions.for_handle(controller) is not conv
+                or not conv.selection.current_choice(request)
+                or conv.preparation.task is not None
+            ):
+                raise AppError("会话或模型选择已经改变，未应用先前的选择。")
             active_fusion = getattr(controller, "_fusion", None) is not None
             if (
                 target.engine == conv.engine == OWN_ENGINE
@@ -3096,31 +3099,40 @@ class AppCore:
                 and (target.speed is not None or getattr(controller, "speed", None) is not None)
             ):
                 # Same native model: this is not a model switch and does not touch reasoning, context or history.
-                if conv.pending_model is not None:
+                if conv.selection.needs_selection:
                     self._set_pending_model(conv, None)
                 controller.speed = self._selected_speed(value, target)
                 conv.dirty = True
                 self._schedule_flush()
                 return {"ok": True}
-            if conv.controller.transcript.turns or conv.pending_model is not None:
+            if conv.controller.transcript.turns or conv.selection.needs_selection:
                 return self._select_model(conv, value, carry_ids, over_ok is True)
-            return await self._choose_model(conv, value, carry_ids, over_ok is True)
-        if conv.pending_model is not None and field_name == "reasoning":
-            model = self.catalog.find(conv.pending_model["settings"]["model"]) or {}
-            if conv.pending_model["model"] == "fusion" or value not in model.get("efforts", ()):
+            with conv.preparation.current():
+                try:
+                    return await self._choose_model(conv, value, carry_ids, over_ok is True)
+                except asyncio.CancelledError:
+                    if self._shutting_down:
+                        raise
+                    raise AppError("模型选择已停止，未发送消息。") from None
+                finally:
+                    conv.dirty = True
+                    self._schedule_flush()
+        if conv.selection.target is not None and field_name == "reasoning":
+            model = self.catalog.find(conv.selection.target["settings"]["model"]) or {}
+            if conv.selection.target["model"] == "fusion" or value not in model.get("efforts", ()):
                 raise AppError("所选模型不支持这个推理档位。")
             pending = {
-                **conv.pending_model,
-                "settings": {**conv.pending_model["settings"], "reasoning": value},
+                **conv.selection.target,
+                "settings": {**conv.selection.target["settings"], "reasoning": value},
             }
             self._set_pending_model(conv, pending)
             return {"ok": True}
         ok = await self._update_live(conv, **{field_name: value})
-        if ok and conv.pending_model is not None:
+        if ok and conv.selection.target is not None:
             pending = {
-                **conv.pending_model,
+                **conv.selection.target,
                 "settings": {
-                    **conv.pending_model["settings"],
+                    **conv.selection.target["settings"],
                     field_name: self._page_settings(conv).get(field_name, value),
                 },
             }
@@ -3162,24 +3174,8 @@ class AppCore:
         self._schedule_flush()
         return ok
 
-    def _set_pending_model(
-        self, conv: Conversation, target: dict[str, Any] | None, *, row: str = ""
-    ) -> None:
-        # This intent is not a disposable UI cache or an engine setting. Reopening never executes it on its own.
-        row = row or self._row_of(conv)
-        if row and conv.in_history:
-            try:
-                saved = (
-                    {key: value for key, value in target.items() if key != "speed"}
-                    if target is not None
-                    else None
-                )
-                self.history.save(
-                    "pending-switch:" + row, {"project": conv.project, "turns": [], "target": saved}
-                )
-            except OSError as error:
-                raise AppError("无法保存模型选择，消息没有发出；请检查存储后重试。") from error
-        conv.pending_model = target
+    def _set_pending_model(self, conv: Conversation, target: dict[str, Any] | None) -> None:
+        conv.selection.select(self._row_of(conv) if conv.in_history else "", target)
         conv.dirty = True
         self._schedule_flush()
 
@@ -3244,7 +3240,7 @@ class AppCore:
         return {"ok": True}
 
     async def _apply_pending_model(self, conv: Conversation) -> dict[str, Any]:
-        pending = conv.pending_model
+        pending = conv.selection.target
         if pending is None:
             return {"ok": True}
         self._check_fusion_switch(conv)
@@ -3274,14 +3270,8 @@ class AppCore:
                 raise AppError("模型切换已停止；消息和待切换选择保留，未自动重试。") from None
             finally:
                 try:
-                    if conv.in_history and self._row_of(conv) != old_row:
-                        self._set_pending_model(conv, pending)
-                        self.history.save(
-                            "pending-switch:" + old_row,
-                            {"project": conv.project, "turns": [], "target": None},
-                        )
-                except OSError as error:
-                    raise AppError("无法保存模型切换，消息没有发出；请检查存储后重试。") from error
+                    if conv.in_history:
+                        conv.selection.moved(old_row, self._row_of(conv))
                 finally:
                     conv.queue.ran = False  # A handoff is neither a completed user turn nor a reason to advance goals/queues.
                     conv.dirty = True
@@ -3834,9 +3824,9 @@ class AppCore:
             if retained is not None:
                 history["fusion"] = retained
             if conv.in_history:
-                await asyncio.to_thread(
-                    self.history.save, row_id(candidate.engine, candidate.session_id), history
-                )
+                row = row_id(candidate.engine, candidate.session_id)
+                await asyncio.to_thread(conv.selection.stage, old_row, row)
+                await asyncio.to_thread(self.history.save, row, history)
                 if candidate.engine == "chatgpt":
                     await asyncio.to_thread(self.chatgpt.sessions.save, candidate._snapshot())
                     candidate._checkpoint_written = True

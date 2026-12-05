@@ -1,0 +1,86 @@
+# --------------------------------------------------------------------------
+# Info      :   Check durable switch choices without a desktop, backend or live account.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-05
+# Guide     :   A choice may not open a model; only an explicit dispatch receives a send callback.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+from unittest.mock import Mock
+
+import pytest
+
+from core.session.conversation_history import ConversationHistory
+from core.session.messages import DeliveryRejected, DeliveryUncertain
+from core.session.switch_intent import SelectionError, SwitchIntent
+
+
+def choice(model):
+    return {"model": model, "settings": {"model": model}, "attachments": [], "overLimit": False}
+
+
+@pytest.mark.parametrize("recovery", ["alias", "not-linked", "reselected", "foreign"])
+def test_interrupted_move_restores_destination_without_executing_or_cleaning_on_browse(
+    tmp_path, recovery
+):
+    store = ConversationHistory(tmp_path / "history")
+    project = str(tmp_path / "project")
+    before = SwitchIntent(project, store)
+    old, new = "cg:previous", "dv:current"
+    target = choice("model-b")
+    before.select(old, {**target, "speed": "transient"})
+    before.stage(old, new)
+    if recovery == "reselected":
+        before.select(old, choice("different"))
+    if recovery == "foreign":
+        SwitchIntent(str(tmp_path / "other"), store).select(old, target)
+    old_data = store.load("pending-switch:" + old)
+    assert old_data["target"] and "speed" not in old_data["target"]
+    after = SwitchIntent(project, store)
+    after.restore(new, aliases=() if recovery == "not-linked" else (old,))
+    assert after.target == target and store.load("pending-switch:" + old) == old_data
+    send = Mock(return_value=True)
+    assert after.dispatch(new, send) and after.target is None
+    send.assert_called_once_with()
+    assert store.load("pending-switch:" + new)["target"] is None
+    assert store.load("pending-switch:" + old)["target"] == (
+        None if recovery == "alias" else old_data["target"]
+    )
+
+
+def test_unknown_delivery_consumes_once_but_explicit_rejection_preserves_choice(tmp_path):
+    store = ConversationHistory(tmp_path)
+    intent = SwitchIntent(str(tmp_path), store)
+    previous, current = intent.begin_choice(), intent.begin_choice()
+    assert not intent.current_choice(previous) and intent.current_choice(current)
+    row, target = "cg:source", choice("target")
+    intent.select(row, target)
+    assert not intent.current_choice(current)
+    assert not intent.dispatch(row, lambda: False)
+    assert intent.target == target == store.load("pending-switch:" + row)["target"]
+    with pytest.raises(DeliveryRejected, match="checkpoint denied"):
+        intent.dispatch(row, Mock(side_effect=DeliveryRejected("checkpoint denied")))
+    assert intent.target == target == store.load("pending-switch:" + row)["target"]
+    send = Mock(side_effect=OSError("receipt lost"))
+    with pytest.raises(DeliveryUncertain, match="投递状态不明"):
+        intent.dispatch(row, send)
+    send.assert_called_once_with()
+    restored = SwitchIntent(str(tmp_path), store)
+    restored.restore(row)
+    assert restored.target is intent.target is None
+
+
+def test_malformed_choice_blocks_dispatch_until_explicit_reselection(tmp_path):
+    store = ConversationHistory(tmp_path)
+    row = "cg:source"
+    store.save(
+        "pending-switch:" + row,
+        {"project": str(tmp_path), "turns": [], "target": {"model": "partial"}},
+    )
+    intent = SwitchIntent(str(tmp_path), store)
+    intent.restore(row)
+    with pytest.raises(SelectionError, match="重新选择"):
+        intent.dispatch(row, lambda: pytest.fail("cannot use the old model instead"))
+    assert store.load("pending-switch:" + row)["target"] == {"model": "partial"}
+    intent.select(row, None)
+    assert intent.dispatch(row, lambda: True)

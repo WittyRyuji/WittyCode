@@ -154,7 +154,7 @@ def test_plan_speed_changes_apply_only_to_the_next_turn_and_not_the_title(tmp_pa
                     await core.call("session.choose", {"id": cid, "field": "model", "value": ultra})
                 )["ok"]
                 await until(lambda: meta(events, cid)["settings"]["model"] == ultra)
-                assert conv.pending_model is None and controller.state is SessionState.RUNNING
+                assert conv.selection.target is None and controller.state is SessionState.RUNNING
                 fake.release("tool")
                 await until(
                     lambda: len(fake.requests) == 2 and controller.state is SessionState.READY

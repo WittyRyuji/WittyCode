@@ -112,7 +112,7 @@ def test_switching_back_without_sending_cancels_intent_without_a_handoff_after_r
                 )
             )["id"]
             await idle(again, cid)
-            assert again.sessions[cid].pending_model is None and not again.chatgpt.controllers
+            assert again.sessions[cid].selection.target is None and not again.chatgpt.controllers
             await talk(again, service, cid, "继续检查")
             assert again.sessions[cid].controller.handoff is None
             assert "重复行" in str(service.requests[-1]["input"]), (
@@ -150,7 +150,7 @@ def test_history_write_failure_rolls_back_without_hiding_the_source(tmp_path, mo
             with pytest.raises(AppError, match="没有切换成功"):
                 await core.call("session.send", {"id": cid, "text": "Continue after the switch"})
             assert conv.controller is old and old.transcript.turns == before
-            assert old.saved.compaction and conv.pending_model is not None
+            assert old.saved.compaction and conv.selection.target is not None
             assert all(
                 t.user_block is None or t.user_block.text != "/compact"
                 for t in old.transcript.turns
@@ -208,7 +208,7 @@ def test_failed_candidate_never_owns_the_old_tab_while_another_session_opens(tmp
             with pytest.raises(AppError, match="replacement preparation failed"):
                 await task
             assert conv.controller is old and old.transcript.turns == before
-            assert conv.drafts == [attachment] and conv.pending_model is not None
+            assert conv.drafts == [attachment] and conv.selection.target is not None
             assert core._conv_of(candidate) is None
         finally:
             release.set()
@@ -243,7 +243,7 @@ def test_pending_migration_write_failure_releases_switch_and_does_not_send(
             monkeypatch.setattr(core.history, "save", denied)
             with pytest.raises(AppError, match="消息没有发出"):
                 await core.call("session.send", {"id": cid, "text": "Continue exactly once"})
-            assert conv.preparation.task is None and conv.pending_model is not None
+            assert conv.preparation.task is None and conv.selection.target is not None
             assert not harness.requests("session/prompt")
             monkeypatch.setattr(core.history, "save", save)
             await core.call("session.send", {"id": cid, "text": "Continue exactly once"})

@@ -76,7 +76,7 @@ def test_fusion_selection_waits_for_send_and_does_not_create_a_compact_turn(tmp_
                 "Continue with inventory",
             ]
             assert "SUMMARY:" in str(fake.requests[-1]["input"])
-            assert not core.sessions[cid].pending_model
+            assert not core.sessions[cid].selection.target
             assert all("/compact" not in str(p.get("turns")) for p in events.of("turns"))
         finally:
             await core.shutdown()
@@ -112,7 +112,7 @@ def test_failed_send_keeps_pending_target_draft_attachments_and_history_without_
             with pytest.raises(AppError):
                 await task
             conv = core.sessions[cid]
-            assert conv.pending_model["model"] == LUNA
+            assert conv.selection.target["model"] == LUNA
             assert core._session_meta(conv)["settings"]["model"] == LUNA
             assert main.model == "gpt-6.1-sol" and main.saved.items == before
             assert conv.drafts == [attachment] and not conv.queue
@@ -157,6 +157,44 @@ def test_closing_during_handoff_retires_the_binding_without_restoring_to_a_dead_
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("later", ["new-selection", "close"])
+def test_late_model_check_cannot_reinstate_a_superseded_selection(tmp_path, monkeypatch, later):
+    async def scenario():
+        core, fake, _, _, _ = await ready_core(tmp_path)
+        started, finish = asyncio.Event(), asyncio.Event()
+        try:
+            cid, main = await conversation(core, fake, tmp_path)
+            conv = core.sessions[cid]
+            verify = core._verified_session_target
+
+            async def delayed(model):
+                if model == LUNA:
+                    started.set()
+                    await finish.wait()
+                return await verify(model)
+
+            monkeypatch.setattr(core, "_verified_session_target", delayed)
+            pending = asyncio.create_task(select(core, cid, LUNA))
+            await asyncio.wait_for(started.wait(), 2)
+            if later == "close":
+                await core.call("session.close", {"id": cid})
+            else:
+                assert (await select(core, cid, SOL))["ok"]
+            finish.set()
+            with pytest.raises(AppError, match="未应用先前的选择"):
+                await pending
+            assert (
+                conv.selection.target is None
+                and main.model == "gpt-6.1-sol"
+                and len(fake.requests) == 1
+            )
+        finally:
+            finish.set()
+            await core.shutdown()
+
+    asyncio.run(scenario())
+
+
 def test_reselection_replaces_or_cancels_pending_target_without_requests(tmp_path):
     async def go():
         core, fake, _, _, _ = await ready_core(tmp_path)
@@ -171,7 +209,7 @@ def test_reselection_replaces_or_cancels_pending_target_without_requests(tmp_pat
             await select(core, cid, LUNA)
             assert not core._session_meta(core.sessions[cid])["fusion"]
             await select(core, cid, SOL)
-            assert not core.sessions[cid].pending_model and len(fake.requests) == 1
+            assert not core.sessions[cid].selection.target and len(fake.requests) == 1
             fake.script(say("No handoff required."))
             await core.call("session.send", {"id": cid, "text": "Stay with the original model"})
             await finish_turn(main)
@@ -198,12 +236,12 @@ def test_pending_selection_survives_close_and_reopen_without_automatic_requests(
             )["id"]
             conv = core.sessions[cid]
             await until(lambda: conv.controller.state.value == "ready")
-            assert conv.pending_model["model"] == LUNA and len(fake.requests) == 1
+            assert conv.selection.target["model"] == LUNA and len(fake.requests) == 1
             assert core._session_meta(conv)["settings"]["model"] == LUNA
             fake.script(say("SUMMARY: original work completed."), say("Continued after reopen."))
             await core.call("session.send", {"id": cid, "text": "Continue after reopen"})
             await finish_turn(conv.controller)
-            assert len(fake.requests) == 3 and not conv.pending_model
+            assert len(fake.requests) == 3 and not conv.selection.target
         finally:
             await core.shutdown()
 
@@ -251,7 +289,7 @@ def test_pending_state_write_failure_never_accepts_a_message_before_reporting_fa
             fake.script(say("Original constraints summarized."))
             with pytest.raises(AppError, match="消息没有发出"):
                 await core.call("session.send", {"id": cid, "text": "Send exactly once"})
-            assert core.sessions[cid].pending_model is not None and len(fake.requests) == 2
+            assert core.sessions[cid].selection.target is not None and len(fake.requests) == 2
             assert [t.user_block.text for t in main.transcript.turns if t.user_block] == [
                 "Inspect inventory constraints"
             ]

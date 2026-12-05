@@ -16,7 +16,7 @@ import json
 import pytest
 
 from core.prompt.attachment import image_attachment
-from desktop.core.conversation_history import ConversationHistory, prepend
+from core.session.conversation_history import ConversationHistory, prepend
 from core.prompt.handoff import build_handoff
 from desktop.setting.profile import settings_from_dict, settings_to_dict
 from core.session.transcript import Transcript

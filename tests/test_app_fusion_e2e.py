@@ -605,7 +605,7 @@ def test_submitted_message_leaves_composer_while_fusion_handoff_is_blocked(
                 )
                 assert await rig.texts(".att-row .fname") == ["handoff.txt"]
                 assert len(rig.plan.requests) == 2 and len(main.transcript.turns) == 1
-                assert rig.core.order[0].pending_model["model"] == "fusion"
+                assert rig.core.order[0].selection.target["model"] == "fusion"
         finally:
             rig.plan.release("handoff")
             await rig.finish()

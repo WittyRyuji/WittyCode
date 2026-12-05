@@ -1222,7 +1222,7 @@ async def ask_to_switch(core, cid, *, model="devin:swe-2-high", **more):
         "session.choose", {"id": cid, "field": "model", "value": model, **more}
     )
     conv = core.sessions[cid]
-    if result.get("ok") and conv.pending_model is not None:
+    if result.get("ok") and conv.selection.target is not None:
         result = await core._apply_pending_model(conv)
         core._set_pending_model(conv, None)
         core._flush(conv)

@@ -1,5 +1,5 @@
 # --------------------------------------------------------------------------
-# Info      :   Durable, engine-neutral history preceding a native session; never pickle or…
+# Info      :   Store closed binding history and unsent model choices independently of the desktop cache.
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-11-13
 # Guide     :   See the module docstring for its contract and its callers.
@@ -8,8 +8,8 @@
 # --------------------------------------------------------------------------
 """Durable, engine-neutral history preceding a native session; never pickle or executable object loading.
 
-Only successful engine changes write here. The current segment remains owned by its engine; these closed turns and
-its starting ledger cannot be discarded like the UI cache. Native aliases live in AppSettings.session_links.
+Prepared engine changes persist the closed turns and starting ledger before publication. A separate
+row records the model choice for a future send. Neither record is a disposable display cache.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from typing import Any
 from core.session import turn as tr
 from core.session.transcript import Transcript
 from core.prompt.attachment import Attachment
-from desktop.core.cache import _write_atomic
+from core.session.archive_io import atomic_write_text
 from core.tool.diffs import DiffLine, FileDiff
 from core.prompt.handoff import Handoff
 from core.prompt.interaction import ActionView, OptionView, QuestionView
@@ -124,7 +124,8 @@ class ConversationHistory:
         return self.folder / (hashlib.sha256(row.encode("utf-8")).hexdigest() + ".json")
 
     def save(self, row: str, data: dict[str, Any]) -> None:
-        _write_atomic(
+        self.folder.mkdir(parents=True, exist_ok=True)
+        atomic_write_text(
             self._path(row),
             json.dumps({"version": 1, "row": row, "data": _pack(data)}, ensure_ascii=False),
         )

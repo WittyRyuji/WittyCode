@@ -237,6 +237,8 @@ class MessageQueue:
                 return False
             try:
                 accepted = send(head.text, head.attachments)
+            except DeliveryRejected:
+                raise  # The caller can return the unchanged queue, including the rejected head.
             except (Exception, asyncio.CancelledError) as error:
                 self.take(head)
                 raise DeliveryUncertain(
