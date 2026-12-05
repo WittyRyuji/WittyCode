@@ -220,8 +220,7 @@ class MessageQueue:
         head: QueuedMessage,
         *,
         current: Callable[[], bool],
-        prepare: Callable[[Callable[[], bool]], Awaitable[None]],
-        send: Callable[[str, Sequence[Attachment]], bool],
+        prepare: Callable[[Callable[[], bool]], Awaitable[Callable[[], bool]]],
     ) -> bool:
         """Only the checked version at the front may start a turn. Edits stay possible while waiting."""
 
@@ -232,11 +231,11 @@ class MessageQueue:
             return False
         self._checking = head
         try:
-            await prepare(eligible)
+            send = await prepare(eligible)
             if not eligible():
                 return False
             try:
-                accepted = send(head.text, head.attachments)
+                accepted = send()
             except DeliveryRejected:
                 raise  # The caller can return the unchanged queue, including the rejected head.
             except (Exception, asyncio.CancelledError) as error:

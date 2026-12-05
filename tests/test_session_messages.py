@@ -72,13 +72,14 @@ def test_only_the_checked_queue_head_and_binding_can_start_a_turn(change):
             assert current()
             entered.set()
             await resume.wait()
+            return send
 
-        def send(text, attachments):
-            sent.append(text)
+        def send():
+            sent.append(head.text)
             return change != "reject"
 
         def attempt():
-            return q.dispatch_next(head, current=lambda: bound, prepare=prepare, send=send)
+            return q.dispatch_next(head, current=lambda: bound, prepare=prepare)
 
         task = asyncio.create_task(attempt())
         await asyncio.wait_for(entered.wait(), 2)

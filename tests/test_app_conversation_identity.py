@@ -239,7 +239,7 @@ def test_failed_candidate_never_owns_the_old_tab_while_another_session_opens(tmp
             await core.call(
                 "session.choose", {"id": cid, "field": "model", "value": "devin:swe-2-high"}
             )
-            conv.drafts.append(attachment)
+            conv.composer.attachments.append(attachment)
             # The attachment needs no carry decision: it has never been sent.
             open_new = core.devin.open_new
 
@@ -265,7 +265,7 @@ def test_failed_candidate_never_owns_the_old_tab_while_another_session_opens(tmp
             with pytest.raises(AppError, match="replacement preparation failed"):
                 await task
             assert conv.controller is old and old.transcript.turns == before
-            assert conv.drafts == [attachment] and conv.selection.target is not None
+            assert conv.composer.attachments == [attachment] and conv.selection.target is not None
             assert core._conv_of(candidate) is None
         finally:
             release.set()

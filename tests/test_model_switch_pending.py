@@ -117,7 +117,7 @@ def test_failed_send_keeps_pending_target_draft_attachments_and_history_without_
             cid, main = await conversation(core, fake, tmp_path)
             before = deepcopy(main.saved.items)
             attachment = text_attachment("notes.txt", "Draft notes")
-            core.sessions[cid].drafts.append(attachment)
+            core.sessions[cid].composer.attachments.append(attachment)
             fake.script(
                 fail("invalid_request", "Summary unavailable")
                 if outcome == "failure"
@@ -138,7 +138,7 @@ def test_failed_send_keeps_pending_target_draft_attachments_and_history_without_
             assert conv.selection.target["model"] == LUNA
             assert core.views.metadata(conv)["settings"]["model"] == LUNA
             assert main.model == "gpt-6.1-sol" and main.saved.items == before
-            assert conv.drafts == [attachment] and not conv.queue
+            assert conv.composer.attachments == [attachment] and not conv.queue
             assert [t.user_block.text for t in main.transcript.turns if t.user_block] == [
                 "Inspect inventory constraints"
             ]

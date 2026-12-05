@@ -14,6 +14,8 @@ test("every renderer contract method has an explicit desktop validator and no ex
   assert.equal(commands["session.send"]({ text: "Hello" }), false);
   assert.equal(commands["session.send"]({ id: "c1", text: "Hello", unexpected: true }), false);
   assert.equal(commands["files.open"]({ id: "c1", path: "demo.txt", how: "run" }), false);
+  assert.equal(commands["attachments.full"]({ attachmentId: "d1" }), false);
+  assert.equal(commands["attachments.full"]({ id: "c1", attachmentId: "d1" }), true);
 });
 
 test("Electron transport forwards named commands and delivered events without a generic IPC handle", async () => {

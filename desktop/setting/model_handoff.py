@@ -110,7 +110,7 @@ class ModelHandoff:
             images_problem=f"「{unsupported}」不支持图片输入。" if unsupported else "",
             scans_problem=f"{engine_label(target.engine, catalog.find(model))} 只能读 PDF 里的文字，这个 PDF 里没有提取到文字。",
         )
-        drafts = overage(session.drafts)
+        drafts = overage(session.composer.attachments)
         if options and ids is None:
             return {"ok": False, "choose": carry_choices(options, drafts)}
         try:

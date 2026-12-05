@@ -503,7 +503,7 @@ export interface Calls {
   "attachments.pick": { params: { id: string }; result: AttachmentsResult };
   "attachments.remove": { params: { id: string; attachmentId: string }; result: null };
   /** the whole picture as a data: URI, for the big view; null when Python no longer has it */
-  "attachments.full": { params: { id?: string; attachmentId: string }; result: { url: string | null } };
+  "attachments.full": { params: { id: string; attachmentId: string }; result: { url: string | null } };
   "settings.set": { params: { key: SettingKey; value: SettingValue }; result: SettingsView };
   "storage.get": { params: None; result: StorageView };
   "storage.set": { params: { key: StorageSettingKey; value: SettingValue }; result: StorageView };

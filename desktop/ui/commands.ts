@@ -70,7 +70,7 @@ export const commands = {
   "attachments.add": fields({ id: text, files: value => Array.isArray(value) && value.every(upload) }),
   "attachments.pick": session,
   "attachments.remove": fields({ id: text, attachmentId: text }),
-  "attachments.full": fields({ attachmentId: text }, { id: text }),
+  "attachments.full": fields({ id: text, attachmentId: text }),
   "settings.set": fields({ key: text, value: settingValue }),
   "sounds.pick": sound,
   "sounds.preview": sound,

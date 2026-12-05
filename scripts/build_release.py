@@ -38,6 +38,7 @@ HOST_PYTHON = frozenset(
         "__init__.py",
         "audio.py",
         "browse_session.py",
+        "composer.py",
         "display_cache.py",
         "documents.py",
         "electron_platform.py",

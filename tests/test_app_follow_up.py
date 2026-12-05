@@ -492,12 +492,12 @@ def test_a_queued_message_keeps_its_attachments_and_gets_them_back_when_withdraw
         await until(lambda: queued_texts(events, cid) == ["see this"])
         (queued,) = sessions_of(events)[cid]["queued"]
         assert [a["name"] for a in queued["attachments"]] == ["shot.png"]
-        assert core.sessions[cid].drafts == [], (
+        assert core.sessions[cid].composer.attachments == [], (
             "the composer is empty: the picture is in the message"
         )
         await core.call("session.unqueue", {"id": cid, "queueId": queued["id"]})
         assert [a["name"] for a in events.last("restore")["attachments"]] == ["shot.png"]
-        assert len(core.sessions[cid].drafts) == 1
+        assert len(core.sessions[cid].composer.attachments) == 1
         await stop_all(core, turns)
 
     run(scenario())

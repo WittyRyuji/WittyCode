@@ -303,19 +303,19 @@ def test_image_support_is_checked_against_destination_not_old_fusion_main(
             await core.call("session.send", {"id": cid, "text": "Initial"})
             await finish_turn(main)
             await configure(core, main=LUNA)
-            core.sessions[cid].drafts = [
+            core.sessions[cid].composer.attachments = [
                 Attachment(IMAGE, "sample.png", b"test-image", "image/png", id="image")
             ]
             fake.script(say("Initial result summary."), say("Image checked."))
             if target_images:
                 assert (await core.call("session.send", {"id": cid, "text": "Inspect image"}))["ok"]
                 await finish_turn(main)
-                assert len(fake.requests) == 3 and not core.sessions[cid].drafts
+                assert len(fake.requests) == 3 and not core.sessions[cid].composer.attachments
                 assert "input_image" in str(fake.requests[-1]["input"])
             else:
                 with pytest.raises(AppError, match="不支持图片"):
                     await core.call("session.send", {"id": cid, "text": "Do not send image"})
-                assert len(fake.requests) == 2 and len(core.sessions[cid].drafts) == 1
+                assert len(fake.requests) == 2 and len(core.sessions[cid].composer.attachments) == 1
             assert main.model == "gpt-6-luna"
         finally:
             await core.shutdown()
@@ -354,11 +354,13 @@ def test_cross_engine_fusion_restore_checks_images_after_latest_preset_is_applie
             assert (
                 await core.call("session.choose", {"id": cid, "field": "model", "value": "fusion"})
             )["ok"]
-            conv.drafts = [Attachment(IMAGE, "sample.png", b"test-image", "image/png", id="image")]
+            conv.composer.attachments = [
+                Attachment(IMAGE, "sample.png", b"test-image", "image/png", id="image")
+            ]
             fake.script(say("Image checked."))
             assert (await core.call("session.send", {"id": cid, "text": "Inspect image"}))["ok"]
             await finish_turn(conv.controller)
-            assert conv.controller.model == "gpt-6-luna" and not conv.drafts
+            assert conv.controller.model == "gpt-6-luna" and not conv.composer.attachments
             assert "input_image" in str(fake.requests[-1]["input"])
             assert fake.requests[-1]["model"] == "gpt-6-luna" and len(fake.requests) == 3
         finally:

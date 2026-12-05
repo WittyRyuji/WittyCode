@@ -196,10 +196,12 @@ function naturalSize(url: string): Promise<{ width?: number; height?: number }> 
 
 /** The lightbox opens on the thumbnail at once; the whole picture replaces it when Python has sent it. */
 async function showWhole(shown: AttachmentView): Promise<void> {
-  const r = await attempt(liveCall("attachments.full", { id: get().currentId ?? undefined, attachmentId: shown.id }));
+  const id = get().currentId;
+  if (!id) return;
+  const r = await attempt(liveCall("attachments.full", { id, attachmentId: shown.id }));
   if (r === FAILED || !r.url) return;
   const size = await naturalSize(r.url);
-  if (get().lightbox === shown) set({ lightbox: { ...shown, url: r.url, ...size } });
+  if (get().currentId === id && get().lightbox === shown) set({ lightbox: { ...shown, url: r.url, ...size } });
 }
 
 /** Resolves when the page has heard of the conversation (Python announces a new one with its own events), or after a while. */

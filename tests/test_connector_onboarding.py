@@ -345,6 +345,7 @@ def test_public_clients_are_injected_into_the_release_copy_only(tmp_path, monkey
         "service_entry",
         "audio",
         "browse_session",
+        "composer",
         "display_cache",
         "history_pages",
         "session_presentation",

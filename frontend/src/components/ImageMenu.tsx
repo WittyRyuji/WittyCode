@@ -5,7 +5,7 @@ import { liveCall } from "../liveBridge";
 import { useStore } from "../store";
 import { Menu, type Anchor } from "./ui";
 
-async function asPng(img: HTMLImageElement, full?: { id?: string; attachmentId: string }): Promise<Blob> {
+async function asPng(img: HTMLImageElement, full?: { id: string; attachmentId: string }): Promise<Blob> {
   if (full) {
     // Saved attachments may only have a thumbnail in the transcript. Use the same image as the viewer.
     const result = await liveCall("attachments.full", full).catch(() => null);
@@ -28,15 +28,16 @@ async function asPng(img: HTMLImageElement, full?: { id?: string; attachmentId: 
 }
 
 export function useImageMenu() {
-  const [source, setSource] = useState<{ anchor: Anchor; img: HTMLImageElement; full?: { id?: string; attachmentId: string } } | null>(null);
+  const [source, setSource] = useState<{ anchor: Anchor; img: HTMLImageElement; full?: { id: string; attachmentId: string } } | null>(null);
   const say = useStore((s) => s.say);
   const show = (e: MouseEvent<HTMLImageElement>, attachmentId?: string) => {
     const img = e.currentTarget;
     if (!img.naturalWidth) return;
     e.preventDefault();
     e.stopPropagation();
+    const id = useStore.getState().currentId;
     setSource({ anchor: { x: e.clientX, y: e.clientY }, img,
-      full: attachmentId ? { id: useStore.getState().currentId ?? undefined, attachmentId } : undefined });
+      full: id && attachmentId ? { id, attachmentId } : undefined });
   };
   const copy = async () => {
     if (!source) return;

@@ -22,9 +22,6 @@ Calls (page -> here) are ``call(method, params)``; events (here -> page) are lis
 from __future__ import annotations
 
 import asyncio
-import base64
-import dataclasses
-import itertools
 import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -35,16 +32,14 @@ from typing import Any
 
 from core.prompt.attachment import (
     Attachment,
-    Rejection,
-    admit,
-    describe_rejections,
-    load_bytes,
-    load_path,
     overage,
 )
 from desktop.setting.extension_panel import ExtensionPanel
 from desktop.ui.display_cache import DisplayCache
 from desktop.ui.history_pages import HistoryPages
+from desktop.ui.composer import ComposerDraft, ComposerPanel
+from core.prompt.handoff import carried_attachments
+from core.session.delivery import InputRefused, SessionDelivery, speed_choice
 from desktop.setting.preferences import Preferences
 from desktop.setting.model_menu import ModelMenu
 from desktop.setting.binding_models import BindingModels
@@ -91,7 +86,6 @@ from core.session.messages import (
     DeliveryUncertain,
     EmptyMessage,
     MessageQueue,
-    restored_draft,
 )
 from core.prompt.input import InvalidInput, SubmittedInput
 from core.session.state import SessionState, eviction_message
@@ -113,7 +107,7 @@ from desktop.core.viewmodel import (
 from desktop.ui.expert_history import ExpertHistory
 from desktop.ui.session_presentation import PageFrame, SessionPresentation
 from desktop.ui.sidebar_listings import SidebarListings, aware
-from desktop.ui.browse_session import BrowseSession, history_page
+from desktop.ui.browse_session import BrowseSession
 from core.session.identity import ROW_PREFIXES, aliases, row_id
 from desktop.sidebar import LiveRow, SavedRow, Sidebar
 
@@ -146,7 +140,7 @@ class Conversation:
     """An existing conversation or one with a retained first dispatch. Draft tabs are not project rows."""
     first_title: session_title.FirstTitle = field(default_factory=session_title.FirstTitle)
     frame: PageFrame = field(default_factory=PageFrame)
-    drafts: list[Attachment] = field(default_factory=list)
+    composer: ComposerDraft = field(default_factory=ComposerDraft)
     dirty: bool = True
     switching: bool = False
     """A change of engine is under way: the new controller failing to open must not close the conversation."""
@@ -238,7 +232,6 @@ class AppCore:
             lambda work: self._spawn(work, quiet=True),
         )
         self.menu, self.catalog = menu, menu.catalog
-        self.title_sources = title_sources
         self.order: list[Conversation] = []
         self.sessions = SessionRegistry[Conversation]()
         self.switcher = BackendSwitcher(
@@ -280,7 +273,6 @@ class AppCore:
             compact=self.handoff.compact,
             changed=self._binding_changed,
         )
-        self._draft_ids = itertools.count(1)
         self.sidebar = Sidebar(
             self.workspace,
             settings,
@@ -332,6 +324,23 @@ class AppCore:
             title=self._title_of,
             pinned=lambda key: key in settings.pinned_sessions,
         )
+        self.composer = ComposerPanel(
+            self.sessions,
+            platform,
+            describe=self.views.attachment,
+            emit=lambda event, payload: self.emit(event, payload),
+            flush=self._schedule_flush,
+            notice=self.say,
+        )
+        self.delivery = SessionDelivery(
+            self.sessions,
+            title_sources,
+            refresh=self.binding_models.refresh_team,
+            check_speed=menu.check_saved_speed,
+            title_started=self._flush,
+            title_ready=self._preview_title,
+            title_discarded=lambda session: self.sidebar.schedule(session.project),
+        )
         self._shutting_down = False
 
         self.plan_panel, self.devin_panel = plan_panel, devin_panel
@@ -375,6 +384,7 @@ class AppCore:
         panels = {
             **dict.fromkeys(("settings", "sounds", "storage", "models"), self.preferences),
             "files": self.file_panel,
+            "attachments": self.composer,
             "memory": self.memory_panel,
             "import": self.import_panel,
             "providers": self.provider_panel,
@@ -434,6 +444,7 @@ class AppCore:
         except (
             ProjectError,
             SelectionError,
+            InputRefused,
             DeliveryUncertain,
             ResumeError,
             HistoryUnavailable,
@@ -630,7 +641,7 @@ class AppCore:
                 self._admit_history(conv)
             elif turn is not None and turn.status in (TurnStatus.FAILED, TurnStatus.INTERRUPTED):
                 conv.queue.unsent.add(turn)
-                self._discard_draft_title(conv)
+                self.delivery.discard_title(conv)
         self._sync_sidebar_key(conv)
         if (
             conv.history
@@ -906,9 +917,9 @@ class AppCore:
             if not pending[1]
             else ""
         )
-        self._restore(conv, items, notice)
+        self.composer.restore(conv, items, notice)
         if any(attached for _, attached in items):
-            over = overage([*self._carried_attachments(conv), *conv.drafts])
+            over = overage([*carried_attachments(conv.controller), *conv.composer.attachments])
             if over.over:
                 self.say(
                     f"{RETRY_OVER_NOTICE}加上输入框里原有的附件，{over.describe()}，重试时会让你确认。"
@@ -997,11 +1008,6 @@ class AppCore:
         explicit = params.get("projectId")
         origin = self.sessions.get(params.get("fromId")) if not explicit else None
         return str(self.workspace.cwd(explicit, inherited=origin.project if origin else None))
-
-    @staticmethod
-    def _speed_choice(conv: Conversation) -> tuple[str, str] | str | None:
-        choice = getattr(conv.controller, "speed_choice", None)
-        return choice() if choice is not None else None
 
     async def _m_session_new(self, params: dict[str, Any]) -> dict[str, Any]:
         folder = self._project_for(params)
@@ -1382,19 +1388,21 @@ class AppCore:
                 controller = conv.controller
                 if not current() or self.catalog.binding_settings(conv).get("mode") == "spec":
                     return {"ok": False, "text": "会话或模式已改变，目标没有启动。"}
-                await self._prepare_delivery(
+                permit = await self.delivery.prepare(
                     conv, controller, SubmittedInput.select(goal.text, (), None), current
                 )
                 prompt = goal.next_message() if resuming else goals.opening(goal.text)
-                accepted = conv.selection.dispatch(
-                    self._row_of(conv) if conv.in_history else "",
-                    lambda: conv.goals.dispatch(
-                        goal, self._goal_store(conv), lambda: controller.send_prompt(prompt)
-                    ),
+                accepted = permit.dispatch(
+                    lambda: conv.selection.dispatch(
+                        self._row_of(conv) if conv.in_history else "",
+                        lambda: conv.goals.dispatch(
+                            goal, self._goal_store(conv), lambda: controller.send_prompt(prompt)
+                        ),
+                    )
                 )
                 if not accepted:
                     return {"ok": False, "text": "现在不能发送：会话没有就绪。"}
-        except (goals.GoalRefused, AppError) as error:
+        except (goals.GoalRefused, DeliveryRejected, AppError) as error:
             return {"ok": False, "text": str(error)}
         except asyncio.CancelledError:
             if self._shutting_down:
@@ -1402,7 +1410,7 @@ class AppCore:
             return {"ok": False, "text": "准备已停止，目标没有启动。"}
         finally:
             if not accepted:
-                self._discard_draft_title(conv)
+                self.delivery.discard_title(conv)
             conv.dirty = True
             self._schedule_flush()
         if not resuming or getattr(controller, "_fusion", None) is None:
@@ -1465,15 +1473,16 @@ class AppCore:
                 self._schedule_flush()
 
             fusion = getattr(controller, "_fusion", None)
-            if isinstance(self._speed_choice(conv), str) or (
+            if isinstance(speed_choice(conv.controller), str) or (
                 fusion is not None and fusion.pending_settings() is not None
             ):
 
                 async def refresh_then_send() -> None:
                     try:
-                        await self._prepare_delivery(
+                        permit = await self.delivery.prepare(
                             conv, controller, SubmittedInput.select(goal.text, (), None), current
                         )
+                        permit.dispatch(send)
                     except (asyncio.CancelledError, Exception) as error:
                         if not current():
                             return
@@ -1482,7 +1491,6 @@ class AppCore:
                             f"目标先停下了：下一轮没有发出；检查设置后可恢复目标。{error_text(error)}",
                         )
                         return
-                    send()
 
                 conv.preparation.start(lambda: self._spawn(refresh_then_send(), quiet=True))
             else:
@@ -1524,15 +1532,6 @@ class AppCore:
         if unnamed() and question.strip() and not controller.fusion_title_attempted:
             controller.prepare_fusion_title(question, unnamed)
 
-    def _discard_draft_title(self, conv: Conversation) -> None:
-        if not conv.in_history and conv.first_title.discard():
-            self.sidebar.schedule(conv.project)
-
-    def _needs_first_title(self, conv: Conversation) -> bool:
-        return conv.first_title.needed(
-            retained=conv.in_history, native_title=conv.engine not in self.title_sources
-        )
-
     def _remember_auto_title(self, conv: Conversation, row: str, title: str) -> None:
         self.settings.session_auto_titles[row] = title
         self.preferences.save()
@@ -1555,11 +1554,11 @@ class AppCore:
         if confirmed is not None and not isinstance(confirmed, bool):
             raise AppError("确认标记不合法。")
         try:
-            message = SubmittedInput.select(str(params.get("text", "")), conv.drafts, ids)
+            message = conv.composer.select(str(params.get("text", "")), ids)
         except InvalidInput as error:
             raise AppError(str(error)) from error
         controller = conv.controller
-        carried = self._carried_attachments(conv)
+        carried = carried_attachments(conv.controller)
         fusion = getattr(controller, "_fusion", None)
         changing = conv.selection.target is not None or (
             fusion is not None and fusion.pending_settings() is not None
@@ -1589,12 +1588,7 @@ class AppCore:
         how = params.get("how")
         if how is not None and how not in FOLLOW_UPS:
             raise AppError("发送方式不合法。")
-        plan = getattr(getattr(controller, "saved", None), "plan", {})
-        if (
-            isinstance(plan, dict)
-            and plan.get("status") == "pending"
-            and getattr(controller, "mode", "") != "spec"
-        ):
+        if self.delivery.awaiting_plan(controller) and getattr(controller, "mode", "") != "spec":
             raise AppError(
                 "计划仍待确认；请切回 Plan 并明确执行或修改，切换模式和普通回复不会批准计划。"
             )
@@ -1610,7 +1604,7 @@ class AppCore:
         except DeliveryRejected as error:
             raise AppError(str(error)) from error
         if decision.route != "dispatch":
-            conv.drafts = message.remaining(conv.drafts)
+            conv.composer.accepted(message)
             conv.dirty = True
             self._schedule_flush()
             if decision.notice:
@@ -1624,7 +1618,7 @@ class AppCore:
                     self._pump(conv)
             return {"ok": True, decision.route: True}
         if controller.state is not SessionState.READY or not (
-            changing or self._needs_first_title(conv)
+            changing or self.delivery.needs_title(conv)
         ):
             with conv.preparation.current():
                 try:
@@ -1644,7 +1638,7 @@ class AppCore:
                 await self._send_ready(conv, message)
             except (Exception, asyncio.CancelledError) as error:
                 if self.sessions.owns(conv):
-                    self._restore(conv, [(message.raw, ())])
+                    self.composer.restore(conv, [(message.raw, ())])
                 if isinstance(error, asyncio.CancelledError) and not self._shutting_down:
                     # The service must reply to a cancelled handoff so the composer can unlock.
                     raise AppError("已停止发送准备；消息已放回输入框，未自动重试。") from None
@@ -1655,68 +1649,20 @@ class AppCore:
                 self._schedule_flush()
         return {"ok": True, "prepared": True}
 
-    async def _prepare_delivery(self, conv, controller, message: SubmittedInput, current) -> None:
-        def ready():
-            return (
-                current()
-                and self.sessions.for_handle(controller) is conv
-                and controller.state is SessionState.READY
-            )
+    def _preview_title(self, conv: Conversation) -> None:
+        self._flush(conv)
+        self.sidebar.publish()
 
-        if not ready():
-            raise AppError("现在不能发送：会话没有就绪。")
-        await self.binding_models.refresh_team(conv)
-        speed = self._speed_choice(conv)
-        if isinstance(speed, str) and ready():
-            await self.menu.check_saved_speed(speed)
-        if not ready():
-            raise AppError("会话或待发消息已改变，消息没有发出。")
-        problem = controller.attachment_problem(
-            self._carried_attachments(conv) + message.attachments
-        )
-        if problem:
-            raise AppError(problem)
-        if self._needs_first_title(conv):
-            try:
-                await conv.first_title.resolve(
-                    message.raw,
-                    self.title_sources[conv.engine](controller),
-                    current=ready,
-                    started=lambda: self._flush(conv),
-                )
-            except session_title.TitleRefused as error:
-                raise AppError(str(error)) from error
-            self._flush(conv)
-            self.sidebar.publish()
-        if not ready() or not conv.first_title.current() or self._speed_choice(conv) != speed:
-            self._discard_draft_title(conv)
-            raise AppError("会话或所选速度档已改变，消息没有发出。")
-
-    async def _send_ready(self, conv: Conversation, message: SubmittedInput) -> None:
-        text, attachments = message.text, message.attachments
-        if conv.selection.target is not None:
-            await self.choices.apply_pending(conv)
-        controller = conv.controller
-        pending = conv.selection.target
-        await self._prepare_delivery(
-            conv, controller, message, lambda: conv.selection.target is pending
-        )
-        self._settle_inflight(conv)
-        try:
-            accepted = conv.selection.dispatch(
-                self._row_of(conv) if conv.in_history else "",
-                lambda: controller.send_prompt(text, attachments),
-            )
-        except (SelectionError, DeliveryRejected, DeliveryUncertain):
-            self._discard_draft_title(conv)
-            raise
-        if not accepted:
-            self._discard_draft_title(conv)
-            raise AppError("现在不能发送：会话没有就绪。")
-        if getattr(controller, "fusion_resume_waiting", False):
-            return  # The local choice/authorization card is not a model turn or an inflight message.
-        self._record_dispatch(conv, text, attachments)
-        conv.drafts = message.remaining(conv.drafts)
+    async def _send_ready(self, conv, message):
+        if await self.delivery.send(
+            conv,
+            message,
+            apply_pending=self.choices.apply_pending,
+            row=self._row_of,
+            settle=self._settle_inflight,
+        ):
+            self._record_dispatch(conv, message.text, message.attachments)
+            conv.composer.accepted(message)
 
     def _record_dispatch(
         self, conv: Conversation, text: str, attachments: Sequence[Attachment]
@@ -1735,7 +1681,7 @@ class AppCore:
         if (
             conv.switching
             or conv.queue
-            or conv.drafts
+            or conv.composer.attachments
             or not isinstance(plan_id, str)
             or approve is None
         ):
@@ -1781,38 +1727,17 @@ class AppCore:
         self._conversation(params["id"]).inspector.select(None)
         return {"ok": True}
 
-    def _restore(
-        self,
-        conv: Conversation,
-        items: Sequence[tuple[str, Sequence[Attachment]]],
-        notice: str = "",
-    ) -> None:
-        """Messages that did not go out are put back into the composer (words in order, attachments in front)."""
-        text, conv.drafts = restored_draft(items, conv.drafts)
-        self.emit(
-            "restore",
-            {
-                "id": conv.cid,
-                "text": text,
-                "attachments": [self.views.attachment(a) for a in conv.drafts],
-            },
-        )
-        if notice:
-            self.say(notice)
-        conv.dirty = True
-        self._schedule_flush()
-
     def _unqueue_all(self, conv: Conversation, notice: str = "") -> None:
         """The queued messages go back into the composer (withdrawn, or the session never got ready / could not go on)."""
         if items := conv.queue.drain():
-            self._restore(conv, items, notice)
+            self.composer.restore(conv, items, notice)
 
     def _return_steers(self, conv: Conversation) -> None:
         """What the user said to a running turn that the engine did not take in (the turn was stopped, or ended first)."""
         take = getattr(conv.controller, "take_unadopted", None)
         items = take() if take is not None else []
         if items:
-            self._restore(
+            self.composer.restore(
                 conv, items, "引导没有来得及生效（本轮已经结束或被停止），内容已放回输入框。"
             )
 
@@ -1834,11 +1759,7 @@ class AppCore:
         if getattr(controller, "fusion_resume_waiting", False):
             return
 
-        def awaiting_plan():
-            plan = getattr(getattr(controller, "saved", None), "plan", {})
-            return isinstance(plan, dict) and plan.get("status") == "pending"
-
-        if awaiting_plan():
+        if self.delivery.awaiting_plan(controller):
             self._unqueue_all(
                 conv, "计划等待确认：排队的消息没有发出，已放回输入框；请明确执行或修改计划。"
             )
@@ -1848,38 +1769,24 @@ class AppCore:
         def bound():
             return self.sessions.for_handle(controller) is conv
 
-        async def prepare(current):
-            if conv.selection.target is not None:
-                # Switching requires an idle session without queued work. Never fall back to the source model.
-                raise AppError("请先完成模型切换；排队消息已放回输入框。")
-            message = SubmittedInput(
-                head.raw_text if head.raw_text is not None else head.text, head.attachments
-            )
-            await self._prepare_delivery(conv, controller, message, current)
-            self._settle_inflight(conv)
-
         async def dispatch():
             try:
-                accepted = await conv.queue.dispatch_next(
-                    head,
-                    current=lambda: bound()
-                    and controller.state is SessionState.READY
-                    and not awaiting_plan()
-                    and not getattr(controller, "fusion_resume_waiting", False),
-                    prepare=prepare,
-                    send=controller.send_prompt,
+                accepted = await self.delivery.send_queued(
+                    conv, controller, head, settle=self._settle_inflight
                 )
             except DeliveryUncertain as error:
                 if self.sessions.owns(conv):
                     following = conv.queue.drain() if bound() else []
-                    self._restore(conv, [(head.text, head.attachments), *following], str(error))
+                    self.composer.restore(
+                        conv, [(head.text, head.attachments), *following], str(error)
+                    )
                 return
             except Exception as error:
                 if bound() and conv.queue and conv.queue[0] is head:
-                    self._discard_draft_title(conv)
+                    self.delivery.discard_title(conv)
                     self._unqueue_all(conv, f"消息没有发出，已放回输入框：{error_text(error)}")
                 return
-            if accepted and not getattr(controller, "fusion_resume_waiting", False):
+            if accepted:
                 self._record_dispatch(conv, head.text, head.attachments)
 
         def finished(task):
@@ -1954,7 +1861,7 @@ class AppCore:
         taken = conv.queue.withdraw(wanted)
         if taken is None:
             return {"ok": False}
-        self._restore(conv, [(taken.text, taken.attachments)])
+        self.composer.restore(conv, [(taken.text, taken.attachments)])
         return {"ok": True}
 
     async def _m_session_editQueued(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -1996,7 +1903,7 @@ class AppCore:
                 )
             except asyncio.CancelledError:
                 if self.sessions.owns(conv):
-                    self._restore(
+                    self.composer.restore(
                         conv,
                         [(item.text, item.attachments)],
                         "引导已中断，投递状态不明；请先核对记录，未自动重发。",
@@ -2016,7 +1923,7 @@ class AppCore:
                 self.say("另一条引导正在投递，这条仍在排队。")
                 return {"ok": False}
             if delivery.status == "withdrawn":
-                self._restore(conv, [(item.text, item.attachments)])
+                self.composer.restore(conv, [(item.text, item.attachments)])
                 return {"ok": False}
             if delivery.status in ("unknown", "detached"):
                 notice = (
@@ -2024,7 +1931,7 @@ class AppCore:
                     if delivery.status == "unknown"
                     else "会话绑定已改变，引导未被采纳；内容已放回输入框。"
                 )
-                self._restore(conv, [(item.text, item.attachments)], notice)
+                self.composer.restore(conv, [(item.text, item.attachments)], notice)
                 return {"ok": False}
             if delivery.status == "first":
                 return {"ok": True}
@@ -2058,83 +1965,6 @@ class AppCore:
                 )
             }
         return {"ok": conv.controller.answer_question(params["promptId"], params.get("answers"))}
-
-    # ------------------------------------------------------------------ attachments
-
-    def _own_draft(self, attachment: Attachment) -> Attachment:
-        return dataclasses.replace(attachment, id=f"d{next(self._draft_ids)}")
-
-    @staticmethod
-    def _carried_attachments(conv: Conversation) -> tuple[Attachment, ...]:
-        """Pictures and PDF files the user picked at an engine change, still to go out with the next message."""
-        handoff = getattr(conv.controller, "handoff", None)
-        return tuple(handoff.attachments) if handoff is not None and not handoff.empty else ()
-
-    async def _admit(
-        self, conv: Conversation, loaded: Sequence[Attachment | Rejection]
-    ) -> dict[str, Any]:
-        candidates = [item for item in loaded if not isinstance(item, Rejection)]
-        rejected = [item for item in loaded if isinstance(item, Rejection)]
-        # the next message also carries what was picked at the engine change: it counts with the box
-        carried = self._carried_attachments(conv)
-        accepted, over = admit(
-            [*carried, *conv.drafts], candidates
-        )  # only the safety ceiling refuses
-        rejected += over
-        added = [self._own_draft(item) for item in accepted]
-        conv.drafts.extend(added)
-        held = overage([*carried, *conv.drafts])
-        return {
-            "added": [self.views.attachment(a) for a in added],
-            "rejected": describe_rejections(rejected) if rejected else "",
-            # more than a message usually holds is allowed; the user hears it now and is asked when they send
-            "over": f"现在{held.describe()}，发送时会让你确认。" if held.over else "",
-        }
-
-    async def _m_attachments_add(self, params: dict[str, Any]) -> dict[str, Any]:
-        conv = self._conversation(params["id"])
-        loaded: list[Attachment | Rejection] = []
-        for item in params.get("files", []):
-            try:
-                data = base64.b64decode(item.get("data", ""), validate=False)
-            except ValueError:
-                loaded.append(Rejection(str(item.get("name", "?")), "数据已损坏。"))
-                continue
-            loaded.append(
-                await asyncio.to_thread(load_bytes, str(item.get("name") or "粘贴的文件"), data)
-            )
-        return await self._admit(conv, loaded)
-
-    async def _m_attachments_pick(self, params: dict[str, Any]) -> dict[str, Any]:
-        conv = self._conversation(params["id"])
-        paths = await self.platform.pick_files(conv.project)
-        loaded = [await asyncio.to_thread(load_path, path) for path in paths]
-        return await self._admit(conv, loaded)
-
-    async def _m_attachments_remove(self, params: dict[str, Any]) -> None:
-        conv = self._conversation(params["id"])
-        conv.drafts = [a for a in conv.drafts if a.id != params["attachmentId"]]
-
-    async def _m_attachments_full(self, params: dict[str, Any]) -> dict[str, Any]:
-        wanted = params["attachmentId"]
-        for conv in (
-            [self.sessions[params["id"]]] if params.get("id") in self.sessions else []
-        ) or self.order:
-            found = next(
-                (a for a in conv.drafts if a.id == wanted), None
-            ) or conv.controller.transcript.attachment(wanted)
-            if found is None:
-                found = next(
-                    (
-                        disk.page.attachments[wanted]
-                        for disk in (history_page(conv.controller), conv.inspector.disk)
-                        if disk and wanted in disk.page.attachments
-                    ),
-                    None,
-                )
-            if found is not None:
-                return {"url": self.platform.full_picture(found)}
-        return {"url": None}
 
     def _publish_handoff(self, conv: Conversation, old, settings, history, notice) -> None:
         conv.inspector.select(None)

@@ -150,7 +150,10 @@ def test_exhausted_title_retries_do_not_dispatch_and_preserve_the_draft(tmp_path
             with pytest.raises(AppError, match="尝试 3 次后仍未成功，首条消息没有发出"):
                 await core.call("session.send", message)
             assert len(plan.fake.title_requests) == 3
-            assert events.last("restore")["text"] == message["text"] and len(conv.drafts) == 1
+            assert (
+                events.last("restore")["text"] == message["text"]
+                and len(conv.composer.attachments) == 1
+            )
             assert (
                 not conv.in_history and not conv.controller.transcript.turns and not plan.requests
             )

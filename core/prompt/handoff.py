@@ -105,6 +105,12 @@ class Handoff:
         return sum(1 for item in self.attachments if item.kind == PDF)
 
 
+def carried_attachments(source) -> tuple[Attachment, ...]:
+    """Pictures and PDFs selected at the previous handoff, still reserved for the next input."""
+    handoff = getattr(source, "handoff", None)
+    return tuple(handoff.attachments) if handoff is not None and not handoff.empty else ()
+
+
 @dataclass(frozen=True, slots=True)
 class CarryOption:
     """One attachment of the conversation, and whether it can go to the new engine and how."""
