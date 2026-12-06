@@ -300,7 +300,19 @@ def _expert_calls(host) -> list:
             if item.get("type") != "function_call":
                 continue
             try:
-                path = json.loads(item.get("arguments") or "{}").get("file_path")
+                args = json.loads(item.get("arguments") or "{}")
+                path = args.get("file_path")
+                if isinstance(path, str) and Path(path).is_absolute():
+                    # Native agents send absolute paths: keep only the part inside the project.
+                    inside = Path(path).resolve().is_relative_to(Path(host.project).resolve())
+                    path = (
+                        Path(path).resolve().relative_to(Path(host.project).resolve()).as_posix()
+                        if inside
+                        else "(outside the project)"
+                    )
+                if path is None and isinstance(args.get("command"), str):
+                    # A command's program and first word only (synthetic tasks; no paths or text).
+                    path = " ".join(args["command"].split()[:2])[:40]
             except (TypeError, ValueError, AttributeError):
                 path = None
             ident = item.get("call_id")
@@ -343,10 +355,12 @@ def collect(host, project: Path, expected: dict[str, str], group: Group, pages: 
             for task, session in db.execute("SELECT task, session FROM delivery_bindings"):
                 bindings.setdefault(task, set()).add(session)
     names = {page: name for name, page in pages.items()}
-    delivered = {}
+    delivered, written = {}, {}
     for relative, word in expected.items():
         file = project / relative
-        delivered[relative] = file.is_file() and file.read_text(encoding="utf-8").strip() == word
+        text = file.read_text(encoding="utf-8") if file.is_file() else None
+        delivered[relative] = text is not None and text.strip() == word
+        written[relative] = None if text is None else text[:80]  # Synthetic code words only.
     row.update(
         main={"backend": group.main, "model": pages[group.main]},
         l2_pool=[names.get(pages[n], n) for n in group.l2],
@@ -371,6 +385,7 @@ def collect(host, project: Path, expected: dict[str, str], group: Group, pages: 
         expert_calls=_expert_calls(host),
         main_turns=[str(getattr(t.status, "value", t.status)) for t in host.saved.turns],
         delivered=delivered,
+        written=written,
     )
     return row
 

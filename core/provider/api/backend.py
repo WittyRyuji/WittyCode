@@ -375,7 +375,10 @@ class ApiBackend:
             from core.provider.openai.responses import read_events
             from core.provider.openai.api_route import responses_body
 
-            body, read = responses_body(request, route), read_events
+            body, read = (
+                responses_body(request, route),
+                lambda lines: read_events(lines, route.origin),
+            )
             if subscription:
                 grok.prepare_responses(body, request, spec)
         lines = self.http.stream_lines(
@@ -494,7 +497,7 @@ class ApiBackend:
             )
             from core.provider.openai.responses import read_events
 
-            events = read_events(lines)
+            events = read_events(lines, origin)
             closer = lines
         else:
             chunks = self.http.stream_chunks(

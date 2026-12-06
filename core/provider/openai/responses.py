@@ -91,16 +91,32 @@ def build_request(
 
 
 def for_responses(
-    items: Sequence[Mapping[str, Any]], *, supports_images: bool = True
+    items: Sequence[Mapping[str, Any]], *, supports_images: bool = True, origin: str | None = None
 ) -> list[dict[str, Any]]:
-    """The history as the Responses API takes it: a ``reasoning`` item that another API's adapter wrote (``wc_*``, no encrypted
-    content) means nothing to it and is left out. The request the loop builds keeps those items (the adapters of the other APIs
-    read them from it); whoever sends it to a Responses endpoint passes it through here."""
+    """The history as the Responses API at ``origin`` takes it. The request the loop builds keeps every adapter's items (the
+    adapters of the other APIs read them from it); whoever sends it to a Responses endpoint passes it through here.
+
+    An item another host wrote (``wc_origin``) goes without its ids: a Responses endpoint validates ids as its own (OpenAI
+    wants ``msg_…``), and a model switch from another Responses provider carried that provider's. Its reasoning means
+    nothing here and is left out. The same host's reasoning goes back as it came, also without encrypted content (DeepSeek
+    refuses a thinking turn whose ``reasoning_text`` is missing). Without an ``origin``, or for an item with no recorded
+    origin (the plan's own output), the old rule holds."""
     sent: list[dict[str, Any]] = []
     for item in with_tool_picture_messages(replayable(items), supports_images):
-        if item.get("type") == "reasoning" and not item.get("encrypted_content"):
+        source = item.get("wc_origin")
+        foreign = origin is not None and bool(source) and source != origin
+        if item.get("type") == "reasoning" and (
+            foreign
+            or not (
+                item.get("encrypted_content") or (source == origin and item.get("wc_reasoning"))
+            )
+        ):
             continue
-        sent.append({key: value for key, value in item.items() if not key.startswith("wc_")})
+        kept = {key: value for key, value in item.items() if not key.startswith("wc_")}
+        if foreign:
+            kept.pop("id", None)
+            kept.pop("status", None)
+        sent.append(kept)
     return sent
 
 
@@ -129,8 +145,9 @@ def _failure(response: Mapping[str, Any] | None, event: Mapping[str, Any]) -> Ch
     return ChatGPTError(message, code=code, body=dict(error))
 
 
-async def read_events(lines: AsyncIterator[str]) -> AsyncIterator[Event]:
-    """Server-sent events -> neutral events. Raises ``ChatGPTError`` for a failed response or a stream that ends early."""
+async def read_events(lines: AsyncIterator[str], origin: str = "") -> AsyncIterator[Event]:
+    """Server-sent events -> neutral events. Raises ``ChatGPTError`` for a failed response or a stream that ends early.
+    ``origin``: the host that answers; its output items record it, so ``for_responses`` knows whose they are."""
     reasoning_parts: dict[str, dict[int, str]] = {}
     async for text in sse_data(lines):
         if text.strip() == "[DONE]":
@@ -142,12 +159,31 @@ async def read_events(lines: AsyncIterator[str]) -> AsyncIterator[Event]:
             continue
         if isinstance(event, Mapping):
             for item in _translate(event, reasoning_parts):
+                if origin and isinstance(item, ItemDone):
+                    item = ItemDone(_own(item.item, origin))
                 yield item
                 if isinstance(item, Finished):
                     return  # A late transport reset cannot undo a protocol-confirmed end.
     raise ChatGPTError(
         "The stream ended before the response was complete.", code="stream", transient=False
     )
+
+
+_PARAGRAPHS = "\n\n"
+
+
+def _own(item: Mapping[str, Any], origin: str) -> dict[str, Any]:
+    """Record who wrote an output item; unencrypted reasoning keeps its text so the history replays it to the same host."""
+    owned = {**item, "wc_origin": origin}
+    if item.get("type") == "reasoning" and not item.get("encrypted_content"):
+        text = _summary_text(item) or _PARAGRAPHS.join(
+            str(part.get("text") or "")
+            for part in item.get("content") or ()
+            if isinstance(part, Mapping) and part.get("text")
+        )
+        if text:
+            owned["wc_reasoning"] = text
+    return owned
 
 
 def _translate(event: Mapping[str, Any], reasoning_parts: dict[str, dict[int, str]]) -> list[Event]:

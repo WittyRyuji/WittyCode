@@ -112,7 +112,12 @@ async def build(profile: Path, work: Path, campaign, need: set[str], *, settings
             "GET", BASE_URL + "/models", headers={"Authorization": "Bearer " + token}, timeout=30
         )
         if listed.status == 200:
-            engine.plan_directory._models = models_from_result(listed.json())
+            directory = engine.plan_directory
+            directory._models = models_from_result(listed.json())
+            # As list_models does: the listed context windows are the ones the switch compacts to.
+            directory.windows = {
+                m.id: m.context_window for m in directory._models if m.context_window
+            }
             pages["plan"] = "chatgpt:" + PLAN
         else:
             missing.append("plan")

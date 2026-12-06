@@ -730,3 +730,50 @@ def test_a_server_that_is_not_there_is_a_network_error_with_the_providers_name(t
 def test_a_failure_without_a_status_is_left_alone():
     cut = ChatGPTError("The stream ended before the response was complete.", code="stream")
     assert api_failure(cut, spec_of("generic-chat-completion-api")) is cut
+
+
+def test_a_responses_host_gets_its_own_items_back_and_another_hosts_without_their_ids():
+    """What a live switch from DeepSeek's Responses API to the plan hit: DeepSeek's message ids
+    (uuids) went to OpenAI, which refused them (HTTP 400, "expected an ID that begins with msg");
+    and DeepSeek itself refuses a thinking turn whose reasoning text is missing."""
+    import asyncio
+
+    from core.provider.inference import ItemDone
+    from core.provider.openai.responses import for_responses, read_events
+
+    deepseek = "api.deepseek.com"
+    thought = {
+        "type": "reasoning",
+        "id": "7549cc9f-9891-4240-be05-0a780226ae55",
+        "summary": [],
+        "content": [{"type": "reasoning_text", "text": "Read the file first."}],
+    }
+    answer = {
+        "type": "message",
+        "id": "d8bddef0-0988-47bd-bea3-2665fee45303",
+        "status": "completed",
+        "role": "assistant",
+        "content": [{"type": "output_text", "text": "Done."}],
+    }
+
+    async def stream():
+        for item in (thought, answer):
+            yield "data: " + json.dumps({"type": "response.output_item.done", "item": item})
+            yield ""
+        yield "data: " + json.dumps({"type": "response.completed", "response": {"usage": {}}})
+        yield ""
+
+    async def items():
+        return [e.item async for e in read_events(stream(), deepseek) if isinstance(e, ItemDone)]
+
+    kept = asyncio.run(items())
+    assert all(item["wc_origin"] == deepseek for item in kept)
+    assert kept[0]["wc_reasoning"] == "Read the file first."
+    history = [user_message("go"), *kept]
+    # The same host: everything as it came, reasoning included, ids kept.
+    assert for_responses(history, origin=deepseek) == [user_message("go"), thought, answer]
+    # Another host: no foreign reasoning, no foreign ids or statuses.
+    assert for_responses(history, origin="chatgpt.com") == [
+        user_message("go"),
+        {"type": "message", "role": "assistant", "content": answer["content"]},
+    ]

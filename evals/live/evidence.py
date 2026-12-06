@@ -183,7 +183,11 @@ class Faults(logging.Handler):
         self.root, self.limit, self.seen = root.resolve(), limit, []
 
     def emit(self, record: logging.LogRecord) -> None:
-        if len(self.seen) >= self.limit or not record.name.startswith("core."):
+        if not record.name.startswith("core."):
+            return
+        if len(self.seen) >= self.limit:
+            if not logging.getLogger().handlers:
+                logging.lastResort.handle(record)
             return
         entry = {"logger": record.name, "message": str(record.msg)[:200]}
         error = record.exc_info[1] if record.exc_info else None
@@ -202,6 +206,8 @@ class Faults(logging.Handler):
             entry.setdefault("frames", []).append(frames[-12:])
             error = error.__cause__ or error.__context__
         self.seen.append(entry)
+        if not logging.getLogger().handlers:
+            logging.lastResort.handle(record)  # Attaching this handler must not silence stderr.
 
     def attach(self) -> "Faults":
         logging.getLogger("core").addHandler(self)

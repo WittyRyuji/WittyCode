@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+from urllib.parse import urlsplit
 import os
 import re
 from collections.abc import AsyncIterator
@@ -69,8 +70,11 @@ class PlanTransport:
         }
         if speed is not None:
             body["service_tier"] = speed.tier
+        origin = urlsplit(self.base_url).netloc.lower()
         body["input"] = for_responses(
-            request.get("input") or (), supports_images=info is not None and info.supports_images
+            request.get("input") or (),
+            supports_images=info is not None and info.supports_images,
+            origin=origin,
         )
         for attempt in range(2):
             headers = {
