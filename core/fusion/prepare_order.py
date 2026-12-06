@@ -114,6 +114,7 @@ async def prepare_order(
 
     from core.fusion.router import SEAT_ROLE
     from core.fusion.backends import native_model
+    from core.fusion.policy import FusionError
     from core.fusion.task_push import StartRefused
     from core.provider.openai.models import split_speed_model
     from core.fusion.expert_view import ExpertView
@@ -134,15 +135,18 @@ async def prepare_order(
         raise StartRefused(
             409, "The frozen work-order model or reasoning level is no longer available"
         )
-    expert = runtime.registry.assign_workstream(
-        task["task_id"],
-        tuple(task.get("paths") or ()),
-        model,
-        role,
-        seat=seat,
-        stage="work_order",
-        reuse=True,
-    )
+    try:
+        expert = runtime.registry.assign_workstream(
+            task["task_id"],
+            tuple(task.get("paths") or ()),
+            model,
+            role,
+            seat=seat,
+            stage="work_order",
+            reuse=True,
+        )
+    except FusionError as error:
+        raise StartRefused(409, str(error)) from error
     resume_check = None
     if previous is not None:
         if not order_checkpoint.valid(runtime, previous):
@@ -150,6 +154,19 @@ async def prepare_order(
         checkpoint = previous["checkpoint"]
         resume_check = lambda saved: order_checkpoint.matches(parent, expert, saved, checkpoint)
     goal = " ".join(str(task.get("goal", "")).split())
+    before = (expert.status, expert.started_at, expert.finished_at)
+
+    async def release() -> None:
+        """Refused before its prompt went out: put the expert back as it was, and close a new
+        worker session so that the task can be enqueued again (a resumed one stays open)."""
+        if expert.status == "running":
+            expert.status, expert.started_at, expert.finished_at = before
+        if resume_check is None:
+            view.controller = shown
+            await child.close()
+        runtime.checkpoint()
+        parent._changed()
+
     expert.display_name = goal if len(goal) <= 80 else goal[:79] + "…"
     expert.task, expert.status, expert.started_at = (
         str(task.get("goal", "")),
@@ -158,6 +175,7 @@ async def prepare_order(
     )
     runtime.checkpoint()
     view = runtime.agents.setdefault(expert.id, ExpertView(expert))
+    shown = view.controller
     try:
         child = await parent.manager.owned.worker(
             parent,
@@ -184,4 +202,5 @@ async def prepare_order(
         task_packet(task, previous),
         partial(_formal, runtime, expert, child, spent),
         write_paths=writes,
+        release=release,
     )

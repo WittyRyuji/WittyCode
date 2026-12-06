@@ -80,7 +80,7 @@ def _lease_writes(db: sqlite3.Connection, ticket: Ticket, writes: tuple[Path, ..
         return
     rows = db.execute("""SELECT w.path FROM delivery_writes w JOIN dispatch d
                          ON d.task=w.task AND d.generation=w.generation
-                         WHERE d.phase IN ('claimed','started')""")
+                         WHERE d.phase IN ('claimed','started')""").fetchall()
     for row in rows:
         active = Path(row[0])
         if any(path.is_relative_to(active) or active.is_relative_to(path) for path in writes):

@@ -131,6 +131,7 @@ def _sync(work: Callable[[], Receipt], *, operation: str) -> Receipt:
     except DomainError as error:
         return [error.code, str(error)]
     except Exception:
+        _LOG.warning("%s failed unexpectedly", operation, exc_info=True)
         return [1, f"{operation} failed unexpectedly"]
 
 
@@ -144,4 +145,5 @@ async def _async(work: Awaitable[Receipt], *, operation: str) -> Receipt:
     except TimeoutError:
         return [1, f"{operation} timed out"]
     except Exception:
+        _LOG.warning("%s failed unexpectedly", operation, exc_info=True)
         return [1, f"{operation} failed unexpectedly"]

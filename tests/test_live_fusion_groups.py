@@ -61,6 +61,12 @@ def test_the_split_verdict_needs_both_seats_runs_files_and_one_binding_each():
     assert not verdict({**row, "bindings": {"a": 2, "b": 1}}, group, PAGES)
     wrong = [{"seat": "L2", "model": PAGES["api"]}, {"seat": "L3", "model": PAGES["api"]}]
     assert not verdict({**row, "selected": wrong}, group, PAGES)
+    # A push refused before sending (overlapping writes) and enqueued again is not a run...
+    unsent = {"task": "b", "run_turn": None, "phase": "void", "outcome": None}
+    assert verdict({**row, "runs": [unsent, *row["runs"]]}, group, PAGES)
+    # ...but a generation that started and did not end is.
+    started = {"task": "b", "run_turn": 1, "phase": "started", "outcome": None}
+    assert not verdict({**row, "runs": [*row["runs"], started]}, group, PAGES)
 
 
 def test_a_run_is_blocked_before_any_sign_in_while_a_post_has_no_receipt(tmp_path, monkeypatch):
@@ -81,3 +87,31 @@ def test_a_run_is_blocked_before_any_sign_in_while_a_post_has_no_receipt(tmp_pat
     row = asyncio.run(live.run("fusion", "matrix-plan", tmp_path / "profile", tmp_path / "work"))
     assert row["status"] == "blocked" and row["unreceipted_posts"] == [1]
     assert fusion.split(GROUPS["matrix-plan"]) and not fusion.split(GROUPS["adaptive"])
+
+
+def test_a_run_keeps_application_faults_without_their_arguments(tmp_path):
+    import logging
+    from pathlib import Path
+
+    from evals.live.evidence import Faults
+
+    root = Path(__file__).resolve().parents[1]
+    faults = Faults(root).attach()
+    try:
+        try:
+            try:
+                sqlite3.connect(":memory:").execute("SELECT * FROM missing")
+            except sqlite3.Error as error:
+                raise RuntimeError("wrapped") from error
+        except RuntimeError:
+            logging.getLogger("core.fusion.job_store").warning(
+                "store failed (%s)", "secret-text", exc_info=True
+            )
+        logging.getLogger("provider.elsewhere").warning("not ours")
+    finally:
+        faults.detach()
+    (entry,) = faults.seen
+    assert entry["logger"] == "core.fusion.job_store" and entry["message"] == "store failed (%s)"
+    assert "secret-text" not in str(entry)
+    assert entry["errors"] == [["RuntimeError", None], ["OperationalError", "SQLITE_ERROR"]]
+    assert entry["frames"][0][-1].startswith("tests/test_live_fusion_groups.py:")

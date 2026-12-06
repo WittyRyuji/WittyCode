@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from contextlib import closing
 import json
+import logging
+import traceback
 from pathlib import Path
 import sqlite3
 
@@ -170,3 +172,40 @@ def delivery_verified(
         )
     except (TypeError, ValueError, IndexError, KeyError, AttributeError, sqlite3.Error):
         return False
+
+
+class Faults(logging.Handler):
+    """Application warnings during a run: logger, the message template, the exception's type and
+    SQLite code, and repository frames. Never the arguments, so no provider or sign-in text."""
+
+    def __init__(self, root: Path, limit: int = 20) -> None:
+        super().__init__(logging.WARNING)
+        self.root, self.limit, self.seen = root.resolve(), limit, []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if len(self.seen) >= self.limit or not record.name.startswith("core."):
+            return
+        entry = {"logger": record.name, "message": str(record.msg)[:200]}
+        error = record.exc_info[1] if record.exc_info else None
+        for _ in range(4):  # The exception, its cause, and theirs; a chain can loop.
+            if error is None:
+                break
+            entry.setdefault("errors", []).append(
+                [type(error).__name__, getattr(error, "sqlite_errorname", None)]
+            )
+            frames = []
+            for frame in traceback.extract_tb(error.__traceback__):
+                path = Path(frame.filename).resolve()
+                if path.is_relative_to(self.root):
+                    where = path.relative_to(self.root).as_posix()
+                    frames.append(f"{where}:{frame.lineno} {frame.name}")
+            entry.setdefault("frames", []).append(frames[-12:])
+            error = error.__cause__ or error.__context__
+        self.seen.append(entry)
+
+    def attach(self) -> "Faults":
+        logging.getLogger("core").addHandler(self)
+        return self
+
+    def detach(self) -> None:
+        logging.getLogger("core").removeHandler(self)

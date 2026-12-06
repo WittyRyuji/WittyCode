@@ -260,3 +260,49 @@ def test_deadline_cancels_only_the_owned_work_order(tmp_path):
                 fake.release("deadline")
 
     asyncio.run(scenario())
+
+
+def test_an_overlapping_second_push_is_refused_and_the_task_runs_once_the_first_ends(
+    tmp_path, caplog
+):
+    """What a live Main did: push L2 and L3 back to back while their write scopes overlap.
+
+    The refusal used to leave a read open, so the rollback kept the ledger locked: the push got
+    a storage error after the lock timeout and the L3 expert stayed "running", which refused every
+    later enqueue of the task."""
+
+    async def scenario():
+        async with _fusion(tmp_path, active=("order_selection",)) as (main, fake):
+            _change_policy(main, workers=(LIGHT,), lights=(WORKER,))
+            api = main.active_team.orders.for_turn("first")
+            # Two leased paths for L2, so the overlap is found while the read still has a row.
+            l2 = {"id": "l2", "goal": "Write l2", "acceptance": "l2", "paths": ["notes", "a.txt"]}
+            l3 = {"id": "l3", "goal": "Write l3", "acceptance": "l3", "paths": ["notes/l3.txt"]}
+            fake.script(say(json.dumps({"tasks": [l2, l3]})))
+            code, plan = await api.plan_init("Write both")
+            assert code == 0, plan
+            first, second = (t["task_id"] for t in plan["tasks"])
+            for task in (first, second):
+                assert api.task_join(task) == 0 and api.task_budget(task, 1)[0] == 0
+            held = say("Done.", used=usage(10, 4))
+            fake.script([held[0], ("hold", "l2"), *held[1:]])
+            assert await api.task_push(first) == 0
+            refused = await asyncio.wait_for(api.task_push(second), 5)
+            assert refused == [409, "A different delivery still owns an overlapping write path"]
+            fake.release("l2")
+            assert (await _result(api, first))["outcome"] == "completed"
+            assert api.task_join(second) == 0 and api.task_budget(second, 1)[0] == 0
+            fake.script(say("Done.", used=usage(10, 4)))
+            assert await api.task_push(second) == 0
+            assert (await _result(api, second))["outcome"] == "completed"
+            with api.store.transaction() as db:
+                phases = db.execute(
+                    "SELECT phase FROM dispatch WHERE task=? ORDER BY generation", (second,)
+                ).fetchall()
+            assert [row[0] for row in phases] == ["void", "ended"]
+            experts = [e for e in main.active_team.registry.agents.values() if e.seat == "L3"]
+            assert len(experts) == 1 and experts[0].status == "done"
+            assert len(fake.requests) == 3  # the planner and one generation per task
+
+    asyncio.run(scenario())
+    assert not [r for r in caplog.records if r.name.startswith("core.fusion")]

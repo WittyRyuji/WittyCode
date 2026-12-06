@@ -39,6 +39,8 @@ class Launch:
 
 
 class Order(Protocol):
+    release: Callable[[], Awaitable[None]]
+
     async def stage(self, owner: str, task: str, requested: tuple[str, ...]) -> Launch: ...
 
 
@@ -128,21 +130,31 @@ class SessionDriver:
     async def _start(self, delivery: Delivery, task: Mapping[str, Any]) -> Binding:
         requested = tuple(task["paths"])
         work = await self._prepare(task, delivery.previous())
-        launch = await work.stage(delivery.owner, delivery.ticket.task, requested)
-        if self._retired or not launch.current():
-            raise StartRefused(409, "The work-order binding changed while assembling its packet")
-        project = launch.project
-        proposed = resolve_write_paths(project, requested)
-        writes = resolve_write_paths(project, launch.write_paths)
-        if proposed != launch.proposed or writes != launch.writes:
-            raise StartRefused(409, "The work-order paths changed during preparation")
-        if any(not any(path.is_relative_to(root) for root in proposed) for path in writes):
-            raise StartRefused(409, "The authorized write paths exceed the proposed task scope")
-        binding = launch.binding
-        budget = delivery.begin(binding, writes=writes)
         loop = asyncio.get_running_loop()
+        try:
+            launch = await work.stage(delivery.owner, delivery.ticket.task, requested)
+            if self._retired or not launch.current():
+                raise StartRefused(
+                    409, "The work-order binding changed while assembling its packet"
+                )
+            project = launch.project
+            proposed = resolve_write_paths(project, requested)
+            writes = resolve_write_paths(project, launch.write_paths)
+            if proposed != launch.proposed or writes != launch.writes:
+                raise StartRefused(409, "The work-order paths changed during preparation")
+            if any(not any(path.is_relative_to(root) for root in proposed) for path in writes):
+                raise StartRefused(409, "The authorized write paths exceed the proposed task scope")
+            binding = launch.binding
+            budget = delivery.begin(binding, writes=writes)
+        except BaseException:
+            await work.release()  # Refused before the expert's prompt went out.
+            raise
         started = loop.time()
-        handle = launch.submit(budget.get("steps"), lambda: delivery.accept(binding))
+        try:
+            handle = launch.submit(budget.get("steps"), lambda: delivery.accept(binding))
+        except StartRefused:
+            await work.release()
+            raise
         result_ready = loop.create_future()
         settlement = asyncio.create_task(
             self._settle(

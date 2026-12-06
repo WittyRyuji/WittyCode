@@ -31,6 +31,7 @@ from typing import Any
 from core.fusion import profiles
 from core.fusion.backends import native_model
 from core.fusion.policy import Policy
+from evals.live.evidence import Faults
 
 TARGETS = {"L2": "notes/l2.txt", "L3": "notes/l3.txt"}
 TARGET = "notes/status.txt"
@@ -94,8 +95,9 @@ def prompt(group: Group) -> str:
             f"and write its first code word to {TARGETS['L2']} and its second code word to "
             f"{TARGETS['L3']}, each file holding only its word; pass the constraints "
             '{"tasks": 2, "why": "one task per file, each reads evidence.txt and writes one '
-            'file"}. For each task call task_join, then task_budget(task_id, 1), then push '
-            "with task_push. Wait for the work-order notifications and read each result with "
+            'file"}. For each task call task_join, then task_budget(task_id, 1). Then call '
+            "task_push for both tasks, one after the other, so the two run at the same time. "
+            "Wait for the work-order notifications and read each result with "
             "task_get_result for the notified task_id and run_turn. Do not create or edit files "
             "yourself. Finally say in one sentence whether both files hold the right words."
         )
@@ -315,7 +317,8 @@ def collect(host, project: Path, expected: dict[str, str], group: Group, pages: 
     if path.is_file():
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
             seats = db.execute(
-                "SELECT s.task, s.seat, s.model FROM order_seats s ORDER BY s.rowid"
+                "SELECT s.task, s.seat, s.model, t.specification FROM order_seats s "
+                "JOIN tasks t ON t.id = s.task ORDER BY s.rowid"
             ).fetchall()
             choices = [r[0] for r in db.execute("SELECT reason FROM order_choices ORDER BY rowid")]
             for task, run_turn, phase, facts in db.execute(
@@ -349,7 +352,14 @@ def collect(host, project: Path, expected: dict[str, str], group: Group, pages: 
         l2_pool=[names.get(pages[n], n) for n in group.l2],
         l3_pool=[names.get(pages[n], n) for n in group.l3],
         selected=[
-            {"task": t, "seat": s, "backend": names.get(m, m), "model": m} for t, s, m in seats
+            {
+                "task": t,
+                "seat": s,
+                "backend": names.get(m, m),
+                "model": m,
+                "paths": json.loads(spec).get("paths", []),  # The plan's write scope.
+            }
+            for t, s, m, spec in seats
         ],
         selection_reason=choices,
         runs=runs,
@@ -366,7 +376,9 @@ def collect(host, project: Path, expected: dict[str, str], group: Group, pages: 
 
 
 def verdict(row: dict, group: Group, pages: dict[str, str]) -> bool:
-    runs = row.get("runs", [])
+    # A push refused before anything was sent leaves a void generation with no turn: it stays in
+    # the evidence but is not a run. Any other unfinished generation fails the group.
+    runs = [r for r in row.get("runs", []) if not (r["phase"] == "void" and r["run_turn"] is None)]
     by_task: dict[str, list] = {}
     for run in runs:
         by_task.setdefault(run["task"], []).append(run["outcome"])
@@ -418,6 +430,7 @@ async def run_group(
     row: dict[str, Any] = {"group": group.name, "status": "not_verified"}
     host = None
     declined: list[str] = []
+    faults = Faults(Path(__file__).resolve().parents[2]).attach()
     try:
         main = pages[group.main]
         host = await engine.open_new(
@@ -446,6 +459,9 @@ async def run_group(
                 row.update(collect(host, project, expected, group, pages))
             except Exception:
                 pass
+    finally:
+        faults.detach()
+    row["faults"] = faults.seen
     row["declined_prompts"] = declined
     row["seconds"] = round(time.monotonic() - started, 1)
     row["status"] = "passed" if verdict(row, group, pages) else "not_verified"

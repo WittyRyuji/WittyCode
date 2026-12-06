@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import re
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -20,7 +21,7 @@ from typing import Any
 
 import pytest
 
-from core.fusion.job_store import Binding, JobStore, Observation, Ticket
+from core.fusion.job_store import Binding, DomainError, JobStore, Observation, Ticket
 from core.fusion.plan_init import plan_view
 from core.fusion.protocol import FusionProtocol
 from core.fusion.task_budget import approved_first_estimate
@@ -549,3 +550,34 @@ def test_resume_rejects_stale_or_foreign_result_and_keeps_historical_turns(tmp_p
         assert api.task_get_result(a, 1)[1]["checkpoint"] == "invalid"
 
     asyncio.run(scenario())
+
+
+def test_a_refusal_raised_mid_read_leaves_the_ledger_writable(tmp_path) -> None:
+    store = JobStore(tmp_path / "ledger.sqlite")
+    with store.transaction(write=True) as db:
+        db.executemany(
+            "INSERT INTO plans(id,owner,user_turn,goal,constraints_json,state) "
+            "VALUES(?,'owner','turn','goal','{}','planning')",
+            [("one",), ("two",), ("three",)],
+        )
+
+    def refuse_while_reading(db: sqlite3.Connection) -> None:
+        rows = db.execute("SELECT id FROM plans")  # A named read, as a lease check holds it.
+        for _row in rows:
+            raise DomainError(409, "refused while reading")
+
+    with pytest.raises(DomainError) as refused:
+        with store.transaction(write=True) as db:
+            db.execute("UPDATE plans SET held=1")
+            refuse_while_reading(db)
+    # The refusal itself comes back, its change is undone, and its traceback (whose frame still
+    # holds the read) does not keep the file locked for the next writer.
+    assert refused.value.code == 409
+    other = sqlite3.connect(store.path, timeout=0.5, isolation_level=None)
+    try:
+        other.execute("BEGIN IMMEDIATE")
+        assert other.execute("SELECT sum(held) FROM plans").fetchone()[0] == 0
+        other.execute("UPDATE plans SET held=0")
+        other.execute("COMMIT")
+    finally:
+        other.close()

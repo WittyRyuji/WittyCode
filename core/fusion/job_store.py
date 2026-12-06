@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import secrets
 import sqlite3
@@ -23,6 +24,8 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
     from core.fusion.task_push import Delivery
+
+_LOG = logging.getLogger(__name__)
 
 _SQL = """
 CREATE TABLE IF NOT EXISTS plans (
@@ -165,6 +168,33 @@ class Driver(WorkPolicy, Protocol):
         ...
 
 
+class _Connection(sqlite3.Connection):
+    """Remember the cursors a transaction opens, so that none outlives it."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.opened: list[sqlite3.Cursor] = []
+
+    def cursor(self, *args: Any, **kwargs: Any) -> sqlite3.Cursor:
+        opened = super().cursor(*args, **kwargs)
+        self.opened.append(opened)
+        return opened
+
+    def execute(self, sql: str, parameters: Any = (), /) -> sqlite3.Cursor:
+        return self.cursor().execute(sql, parameters)
+
+    def executemany(self, sql: str, parameters: Any, /) -> sqlite3.Cursor:
+        return self.cursor().executemany(sql, parameters)
+
+    def end_statements(self) -> None:
+        """A read left mid-way keeps the file locked after the connection closes, even after a
+        rollback, and every other writer then waits until it times out."""
+
+        for opened in self.opened:
+            opened.close()
+        self.opened.clear()
+
+
 class JobStore:
     """Open one ledger; callers must hold a short transaction for state decisions."""
 
@@ -178,10 +208,10 @@ class JobStore:
         with closing(self._connect()) as db:
             db.executescript(_SQL)
 
-    def _connect(self) -> sqlite3.Connection:
+    def _connect(self) -> _Connection:
         """Apply the same foreign-key and durability settings on every connection."""
 
-        db = sqlite3.connect(self.path, timeout=12, isolation_level=None)
+        db = sqlite3.connect(self.path, timeout=12, isolation_level=None, factory=_Connection)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("PRAGMA synchronous=FULL")
@@ -197,10 +227,19 @@ class JobStore:
                 try:
                     yield db
                 except BaseException:
+                    db.end_statements()
                     db.rollback()
                     raise
+                db.end_statements()
                 db.commit()
         except sqlite3.Error as error:
+            # The receipt stays generic; the local log keeps the cause for diagnosis.
+            _LOG.warning(
+                "Fusion task store %s transaction failed (%s)",
+                "write" if write else "read",
+                getattr(error, "sqlite_errorname", type(error).__name__),
+                exc_info=True,
+            )
             raise DomainError(500, "Failed to persist or read Fusion task state") from error
 
 

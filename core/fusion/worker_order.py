@@ -8,7 +8,7 @@
 # --------------------------------------------------------------------------
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -26,6 +26,10 @@ if TYPE_CHECKING:
     from core.harness.result import ExecutionFacts
 
 
+async def _kept() -> None:
+    """Nothing to give back: the order holds no expert of its own."""
+
+
 @dataclass(frozen=True, slots=True)
 class PreparedOrder:
     """A private expert, its frozen packet and a formatter for its settled facts."""
@@ -36,6 +40,8 @@ class PreparedOrder:
     formal: Callable[[ExecutionFacts, Status], Mapping[str, Any]]
     # Derived by trusted preparation from an existing grant, never copied from a plan proposal.
     write_paths: tuple[str, ...] = ()
+    # Frees the expert again when its attempt is refused before its prompt goes out.
+    release: Callable[[], Awaitable[None]] = _kept
 
     async def stage(self, owner: str, task: str, requested: tuple[str, ...]) -> Launch:
         child = self.session
