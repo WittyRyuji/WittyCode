@@ -311,10 +311,21 @@ def test_the_formal_result_carries_the_expert_answer_writes_and_refusals(
                 lambda body: call("task_push", {"task_id": _task(body)}, call_id="push"),
                 *[respond] * 6,
             )
+            from evals.live_work_order.evidence import ExpertStarts, delivery_verified
+
+            starts = ExpertStarts()
+            main.manager.add_listener(starts.observe)
             await core.call("session.send", {"id": cid, "text": "Write the note with an expert."})
             await finish_turn(main, timeout=30)
             code, result = _receipt(model.requests[-1], "result")
             assert code == 0 and result["reason"] == "Wrote the note."
+            experts = [c for c in main.manager.controllers if c.saved.origin.get("app") == "fusion"]
+            ledger = (
+                main.manager.sessions.outputs(main.session_id).root.parent / "work_orders.sqlite"
+            )
+            assert delivery_verified(main, experts, starts, ledger, "notes/a.txt") is (
+                autonomy == "code"
+            )
             if autonomy == "code":
                 assert result["completed"] == ["create_file notes/a.txt"]
                 assert (

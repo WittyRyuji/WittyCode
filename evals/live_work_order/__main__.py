@@ -28,9 +28,14 @@ from core.session.model_engine import ModelSessionEngine
 from core.provider.openai.http import HttpClient
 from core.provider.openai.models import models_from_result
 from desktop.setting.profile import AppSettings
+from evals.live_work_order.evidence import (
+    OPERATIONS,
+    ExpertStarts,
+    delivery_verified,
+    expected_file,
+)
 
 HARD_BUDGET = 10_000_000
-OPERATIONS = ("plan_init", "task_join", "task_budget", "task_push", "resume", "task_get_result")
 PROMPTS = {
     "explicit": (
         "Run this as a Fusion work order: plan it with plan_init, then queue, estimate and push the task, "
@@ -82,6 +87,8 @@ async def trial(profile: Path, work: Path, model: str, budget: int, scenario: st
         http=CountedWire(BASE_URL, 80),
         accounts=AccountStore(profile / "chatgpt"),
     )
+    starts = ExpertStarts()
+    engine.add_listener(starts.observe)
     started = time.monotonic()
     host = None
     try:
@@ -151,7 +158,7 @@ async def trial(profile: Path, work: Path, model: str, budget: int, scenario: st
                     states.append(state)
                     paths.append(json.loads(spec).get("paths", []))
         experts = [c for c in engine.controllers if c.saved.origin.get("app") == "fusion"]
-        target = project / "notes" / "status.txt"
+        target = "notes/status.txt"
         row.update(
             {
                 "main_calls": [c for c in calls if c],
@@ -202,24 +209,18 @@ async def trial(profile: Path, work: Path, model: str, budget: int, scenario: st
                     }
                     for c in experts
                 ],
-                "file_ready": target.is_file()
-                and target.read_text(encoding="utf-8").strip() == "READY",
+                "file_ready": expected_file(project, target, "READY"),
+                "expert_starts": len(starts.submitted),
+                "delivery_verified": delivery_verified(host, experts, starts, ledger, target),
                 "main_turn": [t.status for t in host.saved.turns],
                 "tokens": {"main": _tokens(host), "experts": sum(_tokens(c) for c in experts)},
                 "requests": engine.http.count,
                 "seconds": round(time.monotonic() - started, 1),
             }
         )
-        ops = [c for c in row["main_calls"] if c in OPERATIONS]
         row["status"] = (
             "passed"
-            if (
-                row["file_ready"]
-                and "completed" in states
-                and ops[:1] == ["plan_init"]
-                and {"task_join", "task_budget", "task_push", "task_get_result"} <= set(ops)
-                and row["main_turn"][-1:] == ["done"]
-            )
+            if row["file_ready"] and row["delivery_verified"] and not row.get("stopped")
             else "not_verified"
         )
     except Exception as error:

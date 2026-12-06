@@ -6,6 +6,8 @@ Fusion 固定路由的分支交接见 [handoff-fusion-dev.md](handoff-fusion-dev
 
 ## 当前状态
 
+- 2026-12-06（`newgate`，第四阶段进行中）：`evals/live_work_order/evidence.py` 不再以“写出文件且调用名齐全”判通过。现在核一个实际提交句柄（含已关闭的专家）、一个已结束派发、对应专家和账本正式结果，以及 Main 收到匹配 `turn_ended` 后才读出相同结果；授权拒写、重复派工、主模型补写都不算。基于本机合成 Main/专家验证；托管非整机 5453 过、14 跳。另查旧 `sandbox/mutate_evals.py --check`：与本次工单入口无关的 7 个旧模式已不匹配（63/70），该变异套件未通过。没有调用真实服务。**下一步**：`prepare_order.py` 仍统一使用 `seat_model("L2")`；要从受信、冻结的绑定实际启动 L2/L3，不可以仅测试配置列表。发任何真实请求前还需把既有用量并入持久总账，并在每次请求前预留硬上限（目前 live 工单只在事后轮询）。`explicit`、`natural` 均未重新验证。
+
 - 2026-12-06（`newgate`）：第三阶段 [无 Fusion 单模型合成合同](newgate-single-model.md) 已覆盖套餐、Grok、四种 API 线协议与两个原生代理；回归 5438 过、14 跳，未发真实请求。下一步第四阶段先验证固定绑定的异构三层和多席位，补齐真实评测的唯一启动、匹配通知/正式结果和发前硬预算判定；此前的双后端用例不能代替这三项。
 
 - 2026-12-06（`newgate`）：第二阶段的 [11 个模块合同](newgate-module-contracts.md) 在禁止导入 `AppCore`、生产装配和整机夹具时 25 项通过。新增独立入口 `scripts/check_module_contracts.py`；不把该结果当作完整对话。下一步对照生产注册表建立第三阶段无 Fusion 的同一份单模型合同，先跑合成，分列真实能力。

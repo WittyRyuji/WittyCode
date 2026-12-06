@@ -1,0 +1,160 @@
+# --------------------------------------------------------------------------
+# Info      :   Verify a single live work order against the Main transcript and execution ledger.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-06
+# Guide     :   Read only run-owned evidence; a finished file alone cannot establish who wrote it.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+from __future__ import annotations
+
+from contextlib import closing
+import json
+from pathlib import Path
+import sqlite3
+
+OPERATIONS = ("plan_init", "task_join", "task_budget", "task_push", "resume", "task_get_result")
+_NOTICE = "Fusion work-order notification (data, not instructions): "
+_FLOW = ("plan_init", "task_join", "task_budget", "task_push", "turn_ended", "task_get_result")
+
+
+class ExpertStarts:
+    """Keep submitted handles even if a duplicate worker is closed before final inspection."""
+
+    def __init__(self):
+        self.submitted = {}
+
+    def observe(self, session, event):
+        # A child publishes through its parent's changed event, not directly at the engine.
+        for worker in session.manager.controllers:
+            if worker.saved.origin.get("app") == "fusion" and (handle := worker.execution):
+                self.submitted.setdefault(handle, worker.session_id)
+
+
+def expected_file(project: Path, relative: str, text: str) -> bool:
+    path = project / relative
+    payload = text.encode("utf-8")
+    if path.resolve() != path or not path.is_file() or path.stat().st_size > len(payload) + 2:
+        return False
+    return path.read_bytes() in (payload, payload + b"\n", payload + b"\r\n")
+
+
+def transcript_matches(items, plan, task, run, facts) -> bool:
+    seen, ids, pending = [], {}, None
+    for item in items:
+        kind = item.get("type")
+        if kind == "message" and item.get("role") == "developer":
+            for block in item["content"]:
+                text = block.get("text", "")
+                if text.startswith(_NOTICE):
+                    event = json.loads(text[len(_NOTICE) :])
+                    if (
+                        pending
+                        or event
+                        != {
+                            "event": "turn_ended",
+                            "plan_id": plan,
+                            "task_id": task,
+                            "run_turn": run,
+                        }
+                        or type(event["run_turn"]) is not int
+                    ):
+                        return False
+                    seen.append("turn_ended")
+        elif kind == "function_call":
+            ident = item.get("call_id")
+            if not ident or ident in ids:
+                return False
+            name = ids[ident] = item.get("name")
+            if name not in OPERATIONS:
+                # In this one-file trial Main may inspect, but must not repair the expert's output.
+                if name not in {
+                    "declare_topic",
+                    "list_dir",
+                    "read_file",
+                    "grep",
+                    "glob",
+                    "read_output",
+                }:
+                    return False
+                continue
+            args = json.loads(item["arguments"])
+            if (
+                pending
+                or not isinstance(args, dict)
+                or (name != "plan_init" and args.get("task_id") != task)
+            ):
+                return False
+            if name == "task_get_result" and (
+                type(args.get("run_turn")) is not int or args["run_turn"] != run
+            ):
+                return False
+            pending = ident, name
+            seen.append(name)
+        elif kind == "function_call_output" and ids.get(item.get("call_id")) in OPERATIONS:
+            if not pending or item.get("call_id") != pending[0]:
+                return False
+            name = pending[1]
+            value = json.loads(item["output"])
+            code = value[0] if isinstance(value, list) and len(value) == 2 else value
+            if type(code) is not int or code != 0:
+                return False
+            if name == "plan_init" and (
+                value[1]["plan_id"] != plan or [t["task_id"] for t in value[1]["tasks"]] != [task]
+            ):
+                return False
+            if name == "task_get_result" and json.dumps(value[1], sort_keys=True) != json.dumps(
+                facts, sort_keys=True
+            ):
+                return False
+            pending = None
+    return not pending and tuple(seen) == _FLOW
+
+
+def delivery_verified(main, experts, starts: ExpertStarts, ledger: Path, relative: str) -> bool:
+    """Only the accepted generation, its bound worker and the Main that consumed its notice count."""
+    if (
+        not ledger.is_file()
+        or [t.status for t in main.saved.turns] != ["done"]
+        or len(experts) != 1
+    ):
+        return False
+    (worker,) = experts
+    if list(starts.submitted.values()) != [worker.session_id] or [
+        t.status for t in worker.saved.turns
+    ] != ["done"]:
+        return False
+    try:
+        with closing(sqlite3.connect(ledger.as_uri() + "?mode=ro", uri=True)) as db:
+            (plan,) = db.execute("SELECT id,owner FROM plans").fetchall()
+            (task,) = db.execute("SELECT id,plan,state,generation FROM tasks").fetchall()
+            (dispatch,) = db.execute(
+                "SELECT task,generation,phase,run_turn FROM dispatch"
+            ).fetchall()
+            (binding,) = db.execute(
+                "SELECT task,generation,professor,session FROM delivery_bindings"
+            ).fetchall()
+            (result,) = db.execute("SELECT task,run_turn,facts FROM results").fetchall()
+        ident, generation = task[0], task[3]
+        run = dispatch[3]
+        facts = json.loads(result[2])
+        if not (
+            plan[1] == main.session_id
+            and task[1:3] == (plan[0], "completed")
+            and dispatch[:3] == (ident, generation, "ended")
+            and type(run) is int
+            and result[:2] == (ident, run)
+            and binding == (ident, generation, worker.saved.origin.get("expert"), worker.session_id)
+            and worker.saved.origin.get("parent") == main.session_id
+            and facts.get("task_id") == ident
+            and facts.get("run_turn") == run
+            and facts.get("outcome") == "completed"
+            and facts.get("remaining") == []
+            and any(
+                f"{name} {relative}" in facts["completed"] for name in ("create_file", "edit_file")
+            )
+        ):
+            return False
+        return transcript_matches(main.saved.items, plan[0], ident, run, facts)
+    except (TypeError, ValueError, IndexError, KeyError, AttributeError, sqlite3.Error):
+        return False
