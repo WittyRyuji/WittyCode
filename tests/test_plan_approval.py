@@ -14,7 +14,7 @@ import asyncio
 
 import pytest
 
-from desktop.app_core import AppError
+from desktop.ui.platform import AppError
 from core.provider.openai.errors import ChatGPTError
 from core.session.state import SessionState
 from tests.app_support import ready_core

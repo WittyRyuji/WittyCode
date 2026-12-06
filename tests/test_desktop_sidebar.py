@@ -2,7 +2,7 @@
 # Info      :   Check sidebar identity, display preferences and deferred publication.
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-12-04
-# Guide     :   Supply row snapshots, never a controller, native engine or AppCore.
+# Guide     :   Supply row snapshots, never a controller, native engine or Desktop.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------

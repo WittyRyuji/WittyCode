@@ -1,12 +1,12 @@
 # --------------------------------------------------------------------------
-# Info      :   Goal checkpoints survive an AppCore restart, but never restart unattended work on…
+# Info      :   Goal checkpoints survive an Desktop restart, but never restart unattended work on…
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-11-15
 # Guide     :   Run with the managed test runner; the test creates and owns its data.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""Goal checkpoints survive an AppCore restart, but never restart unattended work on their own."""
+"""Goal checkpoints survive an Desktop restart, but never restart unattended work on their own."""
 
 from __future__ import annotations
 

@@ -16,12 +16,12 @@ import time
 
 import pytest
 
-from desktop.app_core import AppError
+from desktop.ui.platform import AppError
 from desktop.setting.profile import load_settings, settings_from_dict, settings_to_dict
 from workspace.project import folder_key
 from tests.app_support import make_core, ready_core, save_conversation
 from tests.fakes import until
-from tests.test_app_core import idle, listed, talk, three_saved
+from tests.test_desktop_app import idle, listed, talk, three_saved
 
 
 def test_last_activity_decides_default_order_and_old_indices_keep_creation_metadata(tmp_path):
@@ -156,7 +156,7 @@ def test_rows_do_not_vanish_at_an_activity_based_cutoff(tmp_path):
 
 @pytest.mark.parametrize("pinned", [False, True])
 def test_manual_order_and_creation_identity_follow_an_engine_change(tmp_path, pinned):
-    from tests.test_app_core import ask_to_switch, devin_core
+    from tests.test_desktop_app import ask_to_switch, devin_core
 
     async def scenario():
         core, _, events, _, _ = await devin_core(tmp_path, projects=False)

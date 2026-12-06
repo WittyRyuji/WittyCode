@@ -16,11 +16,11 @@ import base64
 import pytest
 
 from desktop.ui import files as filetools
-from desktop.app_core import AppError
+from desktop.ui.platform import AppError
 from tests.app_support import ready_core
 from tests.fake_responses import call, say
 from tests.fakes import until
-from tests.test_app_core import last_turn, new_session
+from tests.test_desktop_app import last_turn, new_session
 
 
 def run(coro):

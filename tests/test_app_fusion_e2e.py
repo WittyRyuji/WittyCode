@@ -815,7 +815,7 @@ def test_a_menu_item_stays_under_the_pointer_when_settings_finishes_opening(tmp_
 
 
 def test_the_step_band_saves_as_one_group_in_fusion_settings(tmp_path):
-    from desktop.app_core import AppError
+    from desktop.ui.platform import AppError
 
     async def scenario():
         rig = await open_rig(tmp_path)

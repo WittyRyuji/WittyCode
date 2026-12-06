@@ -15,7 +15,7 @@ import json
 
 import pytest
 
-from desktop.app_core import AppError
+from desktop.ui.platform import AppError
 from core.fusion.policy import FusionError, Policy
 from desktop.setting.profile import load_settings, settings_from_dict, settings_to_dict
 from tests.app_support import MODEL, OTHER_MODEL, ready_core

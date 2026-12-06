@@ -23,7 +23,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Literal, TypeVar
 
-from desktop.app_core import AppCore
+from desktop.assembly import Desktop
 from desktop.errors import error_text
 from desktop.ui.electron_platform import ElectronPlatform
 from desktop.ui.service import MAX_FRAME, Service, write_frame
@@ -84,7 +84,7 @@ class Rig:
         self,
         process: subprocess.Popen[bytes],
         channel: tuple[asyncio.StreamReader, asyncio.StreamWriter],
-        core: AppCore,
+        core: Desktop,
         plan: Plan,
         project: Path,
         engine: Any,

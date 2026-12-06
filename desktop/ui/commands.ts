@@ -1,4 +1,4 @@
-// Only renderer methods in this registry can reach Python. Domain validation remains in AppCore.
+// Only renderer methods in this registry can reach Python. Domain validation remains in the Python services.
 type Check = (value: unknown) => boolean;
 const text: Check = value => typeof value === "string";
 const flag: Check = value => typeof value === "boolean";

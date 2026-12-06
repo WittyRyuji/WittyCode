@@ -19,11 +19,11 @@ import asyncio
 
 import pytest
 
-from desktop.app_core import AppError
+from desktop.ui.platform import AppError
 from desktop.setting.profile import load_settings, settings_from_dict
 from workspace.project import folder_key
 from tests.app_support import make_core, ready_core, save_conversation
-from tests.test_app_core import idle, three_saved
+from tests.test_desktop_app import idle, three_saved
 
 
 def pin_ids(events):

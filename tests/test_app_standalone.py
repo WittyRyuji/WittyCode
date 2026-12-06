@@ -15,7 +15,7 @@ import asyncio
 
 import pytest
 
-from desktop.app_core import AppError
+from desktop.ui.platform import AppError
 from desktop.setting.profile import AppSettings
 from tests.app_support import ready_core
 from tests.chatgpt_support import ACCESS_TOKEN, make_engine

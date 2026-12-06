@@ -6,7 +6,7 @@
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""The API providers' models inside the application, end to end: the real ``AppCore``, the real engine with the real agent loop and
+"""The API providers' models inside the application, end to end: the real ``Desktop``, the real engine with the real agent loop and
 tools, and the real ``ApiBackend``, talking to servers on this machine. Nobody is signed in to ChatGPT: an API provider's
 model needs its key and nothing else."""
 
@@ -21,7 +21,7 @@ from typing import Any
 
 import pytest
 
-from desktop.app_core import AppError
+from desktop.ui.platform import AppError
 from core.provider.openai.http import HttpClient
 from core.provider.api.backend import ApiBackend
 from core.provider.api.store import ProviderStore

@@ -14,7 +14,7 @@ import asyncio
 
 import pytest
 
-from desktop.app_core import AppError
+from desktop.ui.platform import AppError
 from core.fusion.policy import Policy
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn, make_engine
@@ -312,7 +312,7 @@ def test_budget_extension_requires_explicit_acknowledgement_of_unknown_usage(tmp
             model.script(events)
             await core.call("session.send", {"id": cid, "text": "Inspect"})
             await finish_turn(main)
-            from desktop.app_core import AppError
+            from desktop.ui.platform import AppError
 
             with pytest.raises(AppError):
                 await core.call(

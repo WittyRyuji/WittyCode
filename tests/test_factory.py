@@ -24,7 +24,7 @@ from desktop.setting.profile import AppSettings, settings_from_dict
 from core.session.turn import TextBlockView, TurnStatus
 from tests.app_support import Events, FakePlatform
 from tests.fakes import until
-from tests.test_app_core import png_upload
+from tests.test_desktop_app import png_upload
 from workspace.project import Workspace
 
 

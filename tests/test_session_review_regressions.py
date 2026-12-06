@@ -14,7 +14,7 @@ import asyncio
 
 from tests.app_support import ready_core
 from tests.fakes import until
-from tests.test_app_core import ask_to_switch, devin_core, idle, new_session, talk
+from tests.test_desktop_app import ask_to_switch, devin_core, idle, new_session, talk
 from tests.test_factory import engine_for
 
 

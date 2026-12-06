@@ -18,7 +18,7 @@ from core.session.title import clean
 from tests.app_support import ready_core
 from tests.fake_responses import say
 from tests.fakes import until
-from tests.test_app_core import idle, new_session, talk
+from tests.test_desktop_app import idle, new_session, talk
 
 
 def test_title_received_after_binding_change_is_not_published_or_retried():
@@ -106,7 +106,7 @@ def test_first_question_is_summarized_once_without_polluting_the_turn_history(tm
 
 
 def test_slow_title_blocks_the_first_turn_and_manual_rename_cannot_bypass_it(tmp_path):
-    from desktop.app_core import AppError
+    from desktop.ui.platform import AppError
 
     async def scenario():
         core, plan, events, _, _ = await ready_core(tmp_path)
@@ -136,8 +136,8 @@ def test_slow_title_blocks_the_first_turn_and_manual_rename_cannot_bypass_it(tmp
 
 
 def test_exhausted_title_retries_do_not_dispatch_and_preserve_the_draft(tmp_path):
-    from desktop.app_core import AppError
-    from tests.test_app_core import png_upload
+    from desktop.ui.platform import AppError
+    from tests.test_desktop_app import png_upload
 
     async def scenario():
         core, plan, events, _, _ = await ready_core(tmp_path)
@@ -208,7 +208,7 @@ def test_first_title_uses_raw_text_and_retries_invalid_answers_without_sending_m
 
 
 def test_stopping_first_title_does_not_start_the_turn(tmp_path):
-    from desktop.app_core import AppError
+    from desktop.ui.platform import AppError
 
     async def scenario():
         core, plan, events, _, _ = await ready_core(tmp_path)

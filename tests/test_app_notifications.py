@@ -17,12 +17,12 @@ import shutil
 import pytest
 
 from desktop.ui import sounds
-from desktop.app_core import AppError
+from desktop.ui.platform import AppError
 from desktop.setting.profile import settings_from_dict, settings_to_dict
 from tests.app_support import ready_core, save_conversation
 from tests.fake_responses import call, fail, say
 from tests.fakes import until
-from tests.test_app_core import idle, new_session, three_saved
+from tests.test_desktop_app import idle, new_session, three_saved
 
 
 def project_sessions(core, folder):

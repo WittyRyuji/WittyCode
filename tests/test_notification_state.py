@@ -18,7 +18,7 @@ from core.prompt.interaction import QuestionView
 from tests.app_support import ready_core
 from tests.fake_responses import call, fail, say
 from tests.fakes import until
-from tests.test_app_core import idle, new_session, sessions_of
+from tests.test_desktop_app import idle, new_session, sessions_of
 
 
 def test_staged_notification_belongs_to_the_same_turn_and_handle():

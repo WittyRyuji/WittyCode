@@ -1,12 +1,12 @@
 # --------------------------------------------------------------------------
-# Info      :   ``AppCore``'s import.* surface: the wizard's calls reach the bridge, and imported…
+# Info      :   ``Desktop``'s import.* surface: the wizard's calls reach the bridge, and imported…
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-11-11
 # Guide     :   Run with the managed test runner; the test creates and owns its data.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""``AppCore``'s import.* surface: the wizard's calls reach the bridge, and imported conversations get a place in the sidebar."""
+"""``Desktop``'s import.* surface: the wizard's calls reach the bridge, and imported conversations get a place in the sidebar."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.app_core import AppError
+from desktop.ui.platform import AppError
 from core.session.store import SessionStore
 from core.importer.workflow import ImportWorkflow
 from core.session.import_target import ImportedHistory

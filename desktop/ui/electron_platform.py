@@ -23,7 +23,7 @@ from desktop.ui.video_files import VideoFiles
 
 
 class ElectronPlatform:
-    """Preserve AppCore's platform contract and reuse existing headless file decoders."""
+    """Preserve the desktop service's platform contract and reuse existing headless file decoders."""
 
     def __init__(self, service: Service) -> None:
         """Bind platform actions to this connection and load file decoders on demand."""

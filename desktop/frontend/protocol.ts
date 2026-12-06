@@ -1,6 +1,6 @@
-// The messages between this page and Python's AppCore (desktop/app_core.py), as AppCore sends and accepts them.
+// The messages between this page and the Python desktop service (desktop/assembly.py), as it sends and accepts them.
 //
-// The preload exposes named commands and forwards typed events. AppCore's `_m_*` handlers implement service commands;
+// The preload exposes named commands and forwards typed events. The panels' named handlers implement service commands;
 // window commands stay in the host. The transport matches each service reply to its original request.
 
 import type {
@@ -189,7 +189,7 @@ export interface MemoryEdit {
   project?: string;
 }
 
-/** AppCore._saved_json(): a saved session listed in the sidebar, not open. Own-loop conversations have ids "cg:<id>", Devin
+/** A saved session row: a saved session listed in the sidebar, not open. Own-loop conversations have ids "cg:<id>", Devin
  *  sessions "dv:<session id>". */
 export interface SavedRow {
   id: string;
@@ -207,7 +207,7 @@ export interface SavedRow {
   workingLabel: string;
 }
 
-/** AppCore._session_meta(): an open conversation ("c1", "c2", ...). The first `session` event carries all of it, later
+/** Session metadata: an open conversation ("c1", "c2", ...). The first `session` event carries all of it, later
  *  ones the keys that changed. `context.window` 0: not known yet. */
 export interface ConversationMeta {
   id: string;

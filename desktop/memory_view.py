@@ -8,7 +8,7 @@
 # --------------------------------------------------------------------------
 """What the application does with the shared memory: lists it for the page, edits it for the user, says who wrote what.
 
-The page never touches the files: it asks (``memory.list`` and the rest, see ``AppCore``) and this module answers in the
+The page never touches the files: it asks (``memory.list`` and the rest, see ``desktop/assembly.py``) and this module answers in the
 shapes the page uses (camelCase, times in milliseconds). Everything here is synchronous and quick; the application
 calls it from a worker thread.
 

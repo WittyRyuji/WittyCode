@@ -24,7 +24,7 @@ FIELDS = ("Info", "Author", "Date", "Guide", "Version", "Changelog")
 LIMIT = 1000
 
 CORE_FORBIDDEN = re.compile(
-    r"(desktop\.(app_core|ui|setting|localization|assembly|sandbox)|PySide6|pytest|tests)(\.|$)"
+    r"(desktop\.(ui|setting|localization|assembly|sandbox)|PySide6|pytest|tests)(\.|$)"
 )
 NEW_CORE_FORBIDDEN = re.compile(r"(desktop|PySide[26]|PyQt[56]|qasync|pytest|tests)(\.|$)")
 MODEL_PROTOCOL_FORBIDDEN = re.compile(r"core\.(harness|fusion|tool)(\.|$)")

@@ -14,12 +14,12 @@ import asyncio
 
 import pytest
 
-from desktop.app_core import AppError
+from desktop.ui.platform import AppError
 from desktop.ui.cache import Cache
 from tests.app_support import ready_core, save_conversation
 from tests.fake_responses import fail, say
 from tests.fakes import until
-from tests.test_app_core import idle, new_session, png_upload
+from tests.test_desktop_app import idle, new_session, png_upload
 
 
 def project_ids(core):

@@ -1,12 +1,12 @@
 # --------------------------------------------------------------------------
-# Info      :   Fakes for driving ``AppCore`` without a window: a platform, an event collector…
+# Info      :   Fakes for driving ``Desktop`` without a window: a platform, an event collector…
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-11-11
 # Guide     :   Imported by tests only; product code never imports it.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""Fakes for driving ``AppCore`` without a window: a platform, an event collector, and the application's own loop signed in
+"""Fakes for driving ``Desktop`` without a window: a platform, an event collector, and the application's own loop signed in
 to a ChatGPT Plan service on this machine (``tests/fake_responses``)."""
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from desktop.app_core import AppCore
+from desktop.assembly import Desktop
 from desktop.assembly import assemble_desktop
 from core.prompt.context_envelope import wrap
 from desktop import official_skill
@@ -243,7 +243,7 @@ def make_core(
     memory: Any = None,
     settings: AppSettings | None = None,
     platform: Any = None,
-) -> tuple[AppCore, Plan, Events, Any, Any]:
+) -> tuple[Desktop, Plan, Events, Any, Any]:
     """``plan``: the own loop, signed in to a ChatGPT Plan service of its own (unless ``chatgpt_engine`` is given). Returns
     (core, plan, events, platform, the own loop's engine)."""
     # (``think_chinese`` off: its sentence would ride along with every message these tests compare word for word; the tests
@@ -340,7 +340,7 @@ def save_conversation(
 
 async def ready_core(
     tmp_path: Path, **options: Any
-) -> tuple[AppCore, Plan, Events, FakePlatform, Any]:
+) -> tuple[Desktop, Plan, Events, FakePlatform, Any]:
     """A core after ``app.init`` with the model list loaded."""
     core, service, events, platform, engine = make_core(tmp_path, **options)
     await core.call("app.init")

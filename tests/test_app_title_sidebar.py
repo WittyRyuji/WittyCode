@@ -15,11 +15,11 @@ import asyncio
 import pytest
 
 from desktop import sidebar
-from desktop.app_core import AppError
+from desktop.ui.platform import AppError
 from tests.app_support import ready_core
 from tests.fake_responses import http_error, say
 from tests.fakes import until
-from tests.test_app_core import idle, listed, new_session
+from tests.test_desktop_app import idle, listed, new_session
 
 
 def row_keys(core, conv) -> list[str]:

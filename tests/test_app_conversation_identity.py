@@ -14,13 +14,13 @@ import asyncio
 
 import pytest
 
-from desktop.app_core import AppError
+from desktop.ui.platform import AppError
 from core.prompt.attachment import text_attachment
 from desktop.setting.profile import settings_from_dict, settings_to_dict
 from tests.app_support import MODEL, make_core
 from tests.devin_support import make_engine
 from tests.fake_responses import say
-from tests.test_app_core import devin_core, idle, new_session, talk
+from tests.test_desktop_app import devin_core, idle, new_session, talk
 
 
 def test_engine_segments_stay_one_row_after_close_refresh_restart_and_archive(tmp_path):

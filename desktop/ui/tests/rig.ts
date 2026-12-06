@@ -1,4 +1,4 @@
-// The pytest process owns AppCore and the synthetic providers. The test-only
+// The pytest process owns the desktop service and the synthetic providers. The test-only
 // loopback link multiplexes automation and normal service frames without DevTools ports.
 import { app, dialog } from "electron";
 import { EventEmitter, once } from "node:events";

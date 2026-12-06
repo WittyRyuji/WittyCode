@@ -17,7 +17,7 @@ import pytest
 from PIL import Image
 
 from desktop.ui import files
-from desktop.app_core import AppError
+from desktop.ui.platform import AppError
 from desktop.ui import pictures
 from tests.test_app_files import conversation, run
 

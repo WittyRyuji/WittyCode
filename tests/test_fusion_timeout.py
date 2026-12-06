@@ -15,7 +15,7 @@ from dataclasses import replace
 
 import pytest
 
-from desktop.app_core import AppError
+from desktop.ui.platform import AppError
 from core.fusion.policy import Policy
 from core.fusion.step_budget import MAX_SECONDS, Band, task_estimate
 from tests.app_support import ready_core

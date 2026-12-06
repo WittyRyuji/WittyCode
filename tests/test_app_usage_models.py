@@ -108,7 +108,7 @@ def test_usage_is_attributed_to_the_running_model_not_the_next_model_chosen(tmp_
             plan.script([("hold", "one"), *say("done", used=usage(100, 10, cached=20))])
             await core.call("session.send", {"id": cid, "text": "first"})
             await until(lambda: len(plan.requests) == 1)
-            from desktop.app_core import AppError
+            from desktop.ui.platform import AppError
 
             with pytest.raises(AppError, match="本轮还在运行"):
                 await core.call(

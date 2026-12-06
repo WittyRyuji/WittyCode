@@ -15,12 +15,12 @@ from pathlib import Path
 
 import pytest
 
-from desktop.app_core import AppError
+from desktop.ui.platform import AppError
 from core.session.state import SessionState
 from tests.app_support import ready_core
 from tests.fake_responses import fail
 from tests.fakes import until
-from tests.test_app_core import devin_core, last_turn, new_session, png_upload
+from tests.test_desktop_app import devin_core, last_turn, new_session, png_upload
 from tests.test_app_follow_up import blocks_of_last_turn, queued_texts, running_turn, stop_all
 
 

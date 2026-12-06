@@ -15,12 +15,12 @@ import pytest
 
 from core.extension import customization
 from core.prompt import language
-from desktop.app_core import AppError
+from desktop.ui.platform import AppError
 from core.prompt.instructions import build_instructions, changed_context
 from core.extension.hooks import PromptEvent
 from desktop.setting.profile import default_settings_path, settings_from_dict, settings_to_dict
 from tests.app_support import MODEL, OTHER_MODEL, ready_core
-from tests.test_app_core import new_session
+from tests.test_desktop_app import new_session
 
 
 def test_rules_are_scoped_and_conflicts_never_overwrite_the_file(tmp_path, monkeypatch):

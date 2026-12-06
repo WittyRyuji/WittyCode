@@ -15,7 +15,7 @@ import json
 import pytest
 
 from core.fusion import factory_guard
-from desktop.app_core import AppError
+from desktop.ui.platform import AppError
 from tests.chatgpt_support import finish_turn, until
 from tests.fake_responses import say
 from tests.fusion_backend_support import PROFILES, RUNNERS, configure, factory_turns, peers

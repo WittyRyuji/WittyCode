@@ -19,7 +19,7 @@ import pytest
 
 from desktop.ui import files
 from tests.test_app_files import conversation, run
-from desktop.app_core import AppError
+from desktop.ui.platform import AppError
 
 
 def write_package(path, parts=None):

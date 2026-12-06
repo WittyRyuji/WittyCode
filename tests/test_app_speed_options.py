@@ -14,7 +14,7 @@ from dataclasses import replace
 
 import pytest
 
-from desktop.app_core import AppError
+from desktop.ui.platform import AppError
 from core.session import side_request as side
 from core.fusion.model_selection import actual_model_id
 from core.fusion.prepare_order import prepare_order

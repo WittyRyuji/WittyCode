@@ -32,7 +32,7 @@ CASES = (
 
 class WithoutAssembly:
     def find_spec(self, fullname, path, target=None):
-        if fullname in {"desktop.assembly", "desktop.app_core", "tests.app_support"}:
+        if fullname in {"desktop.assembly", "tests.app_support"}:
             raise AssertionError(f"Public module contract depended on {fullname}")
 
 

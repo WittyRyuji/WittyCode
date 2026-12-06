@@ -26,7 +26,7 @@ from tests.app_support import MODEL, OTHER_MODEL, ready_core, save_conversation
 from tests.fake_responses import say, usage
 from tests.fakes import until
 from tests.fusion_acp_support import make_guarded_engine
-from tests.test_app_core import idle, new_session, sessions_of, talk
+from tests.test_desktop_app import idle, new_session, sessions_of, talk
 
 
 def configure(core, main=MODEL, worker=OTHER_MODEL):

@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from desktop.app_core import AppError
+from desktop.ui.platform import AppError
 from desktop.sidebar import SavedRow
 from desktop.ui.cache import Cache
 from core.session.state import SessionState

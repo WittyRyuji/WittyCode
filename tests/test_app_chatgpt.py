@@ -17,7 +17,7 @@ from dataclasses import replace
 
 import pytest
 
-from desktop.app_core import AppError
+from desktop.ui.platform import AppError
 from desktop.ui.cache import Cache
 from desktop.setting.catalog import Catalog
 from core.provider.openai.directory import MODELS_FRESH_SECONDS

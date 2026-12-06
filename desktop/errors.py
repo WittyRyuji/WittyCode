@@ -2,7 +2,7 @@
 # Info      :   Choose a desktop-facing message from a backend or session failure.
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-12-05
-# Guide     :   The Electron service and the model settings report errors without depending on AppCore.
+# Guide     :   The Electron service and the model settings report errors without depending on the assembled desktop.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------

@@ -6,7 +6,7 @@
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""Use the real service pipe, AppCore and local fake without reading an existing profile."""
+"""Use the real service pipe, Desktop and local fake without reading an existing profile."""
 
 from __future__ import annotations
 

@@ -22,7 +22,7 @@ import pytest
 from PIL import Image
 
 from desktop.ui import files
-from desktop.app_core import AppError
+from desktop.ui.platform import AppError
 from desktop.ui.pictures import gif_poster_png
 from desktop.ui.video_files import VideoFiles
 from tests.app_support import ready_core

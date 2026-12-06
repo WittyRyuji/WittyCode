@@ -74,7 +74,7 @@ _SAMPLE = 8192
 
 @dataclass(frozen=True, slots=True, eq=False, weakref_slot=True)
 class Attachment:
-    """By identity (``eq=False``), and weakly referable: ``AppCore`` keeps a thumbnail per attachment *object* and lets
+    """By identity (``eq=False``), and weakly referable: the desktop keeps a thumbnail per attachment *object* and lets
     it go with the attachment (ids are only unique within one conversation's transcript)."""
 
     kind: str
