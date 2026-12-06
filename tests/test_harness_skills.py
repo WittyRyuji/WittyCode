@@ -22,7 +22,7 @@ from core.tool.builtin_tools import builtin_registry
 from core.prompt.context_envelope import OPEN as ENVELOPE
 from core.extension import skills
 from core.harness.command_call import ALLOW, ASK, Call
-from core.tool.permissions import decide
+from core.harness.permissions import decide
 from core.prompt.instructions import build_instructions
 from core.tool.registry import ToolContext, ToolRegistry
 from core.harness.toolset import HarnessTools

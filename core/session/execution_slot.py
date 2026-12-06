@@ -15,7 +15,7 @@ from core.harness.attempt import RunHandle
 from core.harness.result import ExecutionFacts, TurnEnd
 from core.session.attempt_record import AttemptRecord
 from core.session.turn import Turn
-from core.session.turn_dispatch import TurnDispatch
+from core.harness.checkpoint import TurnDispatch
 
 
 @dataclass(slots=True)

@@ -16,7 +16,7 @@ from itertools import zip_longest
 from typing import Any
 
 from core.fusion import step_budget
-from core.fusion.allocation import SEAT_ROLE
+from core.fusion.router import SEAT_ROLE
 from core.fusion.backends import GUARDED
 from core.fusion.job_store import DomainError
 from core.fusion.model_selection import rank_order_pool

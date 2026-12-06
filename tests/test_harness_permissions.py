@@ -19,7 +19,7 @@ import pytest
 
 from core.tool.builtin_tools import builtin_registry
 from core.tool import files
-from core.tool.permissions import (
+from core.harness.permissions import (
     LEVELS,
     Decision,
     action_view,

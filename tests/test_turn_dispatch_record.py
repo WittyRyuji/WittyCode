@@ -14,7 +14,7 @@ import pytest
 from core.session.attempt_record import AttemptRecord
 from core.session.record import SavedSession
 from core.session.store import FIRST_PROMPT
-from core.session.turn_dispatch import TurnDispatch
+from core.harness.checkpoint import TurnDispatch
 
 
 def test_a_reused_log_offset_does_not_let_the_old_attempt_settle_or_remove_a_record():

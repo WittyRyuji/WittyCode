@@ -68,7 +68,7 @@ def test_main_only_change_keeps_all_34_experts_and_session_authorisations(tmp_pa
                 )
                 record.status, record.started_at, record.finished_at = "done", 1.0, 2.0
                 runtime.agents[record.id] = ExpertView(record)
-            runtime._checkpoint()
+            runtime.checkpoint()
             before = [record.to_json() for record in runtime.registry.agents.values()]
             count = len(fake.requests)
             await core.call("settings.set", {"key": "fusionMain", "value": LUNA})
@@ -254,7 +254,7 @@ def test_summary_unknown_usage_survives_policy_replacement_and_blocks_legacy_bud
             main.active_team.registry.policy = replace(
                 main.active_team.registry.policy, max_tokens=5_000_000
             )
-            main.active_team._checkpoint()
+            main.active_team.checkpoint()
             fake.script(say("Initial result."))
             await core.call("session.send", {"id": cid, "text": "Initial"})
             await finish_turn(main)

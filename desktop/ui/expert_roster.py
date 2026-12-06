@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from core.fusion.expert import ExpertArchive
+from core.harness.binding import InstanceBinding
 from desktop.ui.viewmodel import usage_json
 
 
@@ -38,7 +38,7 @@ class ExpertRoster:
         if self.saved is not None:
             raw = next((r for r in self.saved if r["id"] == ident), None)
             if raw and not (raw.get("transferredFrom") and not raw.get("startedAt")):
-                return ExpertArchive(
+                return InstanceBinding(
                     self.owner, ident, raw.get("session", ""), raw.get("generation", 0)
                 )
         elif (view := self.agents.get(ident)) is not None and view.controller is None:

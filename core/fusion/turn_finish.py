@@ -19,7 +19,7 @@ from core.harness.runtime import BoundTurn
 
 if TYPE_CHECKING:
     from core.session.observe import TurnObserver
-    from core.fusion.runtime import FusionRuntime
+    from core.fusion.assembly import FusionTeam
 
 
 async def next_work_notice(receive: Callable[[], Awaitable[dict[str, Any] | None]]) -> str | None:
@@ -34,7 +34,7 @@ async def next_work_notice(receive: Callable[[], Awaitable[dict[str, Any] | None
 
 
 async def finish_binding(
-    fusion: FusionRuntime,
+    fusion: FusionTeam,
     end: TurnEnd,
     *,
     binding: BoundTurn,
@@ -66,5 +66,5 @@ async def finish_binding(
             break
         end = await continue_turn(notice, end.steps)
     watcher.release_answer()
-    await fusion.settle_main_ratings()
+    await fusion.ratings.settle()
     return end

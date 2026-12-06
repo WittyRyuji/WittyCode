@@ -42,8 +42,8 @@ from core.session.record import SavedTurn
 from core.session.state import PLAN
 from core.session.store import FIRST_PROMPT
 from core.session.turn import Turn, TurnStatus
-from core.session.turn_dispatch import TurnDispatch
-from core.fusion.declare_topic import record_cancellation, sections_for
+from core.harness.checkpoint import TurnDispatch
+from core.fusion.router import record_cancellation, sections_for
 from core.fusion.turn_finish import finish_binding
 from core.session.observe import TurnObserver
 from core.session.turn_lifetime import release_steers, settle
@@ -192,7 +192,7 @@ class SubmittedTurn:
             if session.checkpoints.written or len(session.saved.turns) > 1:
                 await session.checkpoints.durable(required=True)
             if session.active_team is not None:
-                await session.active_team.sample_metrics(turn, start=True)
+                await session.active_team.metrics.sample(turn, start=True)
             receipt.ensure_current()
             if pack.notes != session._prompt_notes:
                 session._prompt_notes = pack.notes
@@ -280,11 +280,11 @@ class SubmittedTurn:
                         "Stop Hook 未通过；模型回合已完成，未自动重做。请检查 Hook 或继续给出要求。"
                     )
             if session.active_team is not None:
-                await session.active_team.sample_metrics(turn)
+                await session.active_team.metrics.sample(turn)
         except asyncio.CancelledError:
             if session.slot.turn is turn:
                 if session.active_team is not None:
-                    await session.active_team.sample_metrics(turn)
+                    await session.active_team.metrics.sample(turn)
                 receipt.ensure_current()
                 record_cancellation(session, turn)
                 release_steers(session, turn)
@@ -385,7 +385,7 @@ class SubmittedTurn:
                 session.slot.dispatch.keep()
                 if session.active_team.registry.policy.max_tokens:
                     # With a finite budget, keep the original reservation: the next turn waits for title usage.
-                    session.active_team.finish_metrics(turn)
+                    session.active_team.metrics.settle(turn, session.usage)
                     if task := session.team.title.start(turn, model):
                         await task
                 else:

@@ -25,7 +25,7 @@ import pytest
 
 from core.tool.builtin_tools import builtin_registry
 from core.tool import file_access, file_patterns, files
-from core.tool.permissions import decide
+from core.harness.permissions import decide
 from core.tool.registry import ToolContext, ToolRegistry, ToolResult
 
 BOMB = "a*" * 12 + "b"

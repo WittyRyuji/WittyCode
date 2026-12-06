@@ -357,7 +357,7 @@ def test_frontiercode_is_read_only_at_plan_time_and_separate_from_rankings(tmp_p
     from core.session.conversation import HarnessSession
     from core.fusion.policy import Policy
     from core.fusion.registry import FusionRegistry
-    from core.fusion.runtime import FusionRuntime
+    from core.fusion.expert import ExpertDirectory
 
     async def go():
         root = default_settings_path().parent
@@ -389,8 +389,10 @@ def test_frontiercode_is_read_only_at_plan_time_and_separate_from_rankings(tmp_p
         fusion = SimpleNamespace(
             registry=FusionRegistry(tmp_path, policy), unit_enabled=True, parent=parent
         )
-        fusion.reasoning_for = FusionRuntime.reasoning_for.__get__(fusion)
-        from core.fusion.declare_topic import team_snapshot
+        fusion.experts = ExpertDirectory(
+            lambda: manager, registry=lambda: fusion.registry, notice=print
+        )
+        from core.fusion.router import team_snapshot
 
         plan = await team_snapshot(fusion, manager.profile_root)
         assert "plan_init(goal, constraints)" in plan and "Cognition FrontierCode 2.0" in plan

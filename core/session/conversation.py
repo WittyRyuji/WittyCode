@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from core.extension.mcp_host import McpHost
 from core.extension.session_hooks import SessionHooks
-from core.fusion.team_binding import TeamBinding
+from core.fusion.agent_team import AgentTeam
 from core.harness import recall_tool
 from core.harness.attempt import RunHandle
 from core.harness.command_call import Call
@@ -62,7 +62,7 @@ from core.session.transcript import Transcript
 from core.session.turn import Turn, TurnStatus
 from core.session.turn_meter import TurnMeter
 from core.session.turn_prompts import TurnPrompts
-from core.tool.permissions import normalize_level
+from core.harness.permissions import normalize_level
 from core.tool.registry import ToolContext
 from core.tool.shell_watch import ShellStatus
 from core.fusion.native_seat import NativeSeat
@@ -80,9 +80,9 @@ MODES = ("auto", PLAN)
 
 
 def _create_team(session, registry, **options):
-    from core.fusion.runtime import FusionRuntime
+    from core.fusion.assembly import FusionTeam
 
-    return FusionRuntime(session, registry, **options)
+    return FusionTeam(session, registry, **options)
 
 
 @dataclass(eq=False)
@@ -139,7 +139,7 @@ class HarnessSession:
     _rating_tasks: set[asyncio.Task[Any]] = field(default_factory=set)
     _close_requested: bool = False
     _close_task: asyncio.Task[None] | None = None
-    team: TeamBinding = field(init=False)
+    team: AgentTeam = field(init=False)
     _fusion_parent: Any = None
     _fusion_identity: Identity | None = None
     _fusion_read_only: bool = False
@@ -151,7 +151,7 @@ class HarnessSession:
     def __post_init__(self) -> None:
         self.saved = SavedSession(id=self.session_id, project=str(self.project))
         self.slot = ExecutionSlot(AttemptRecord(self.saved))
-        self.team = TeamBinding(self, _create_team)
+        self.team = AgentTeam(self, _create_team)
         self.prompts = TurnPrompts(self.transcript, self._live, self._changed)
         self._outputs = self.manager.sessions.outputs(self.session_id)
         self.archive_mirror = ArchiveMirror(
@@ -433,14 +433,14 @@ class HarnessSession:
         series = {"self": self.meter.total} if self.meter.total is not None else {}
         runtime = self.active_team or self.paused_team
         if runtime is not None:
-            series.update(runtime.usage_series())
+            series.update(runtime.budget.usage_series())
         return series
 
     def usage_model_series(self) -> dict[str, tuple[str, Tokens]]:
         series = {f"model:{model}": (model, tokens) for model, tokens in self.meter.models.items()}
         runtime = self.active_team or self.paused_team
         if runtime is not None:
-            series.update(runtime.usage_model_series())
+            series.update(runtime.budget.usage_model_series())
         return series
 
     def refresh_context(self) -> None:

@@ -72,7 +72,7 @@ def test_reopening_a_frozen_unit_keeps_the_reservation_without_running_it(tmp_pa
                 "after": record.start,
                 "armed": True,
             }
-            main.active_team._checkpoint()
+            main.active_team.checkpoint()
             before = len(fake.requests)
             await main.manager.close(main)
             restored = await main.manager.open_saved(main.project, main.session_id)

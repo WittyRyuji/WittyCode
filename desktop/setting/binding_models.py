@@ -139,13 +139,13 @@ class BindingModels:
         if team is None:
             return
         try:
-            policy = team.pending_settings()
+            policy = team.settings.pending()
             if policy is None or source.saved.plan.get("status") == "pending":
                 return
             with session.preparation.current(), self._editing(session):
                 await self.menu.check_saved_speed(policy.main)
                 self._require_source(session, source)
-                prepared = team.prepare_settings(policy)
+                prepared = team.settings.prepare(policy)
                 model = native_model(policy.main)
                 info = self.menu.model_info(model)
                 settings = self.menu.open_settings(
@@ -154,8 +154,8 @@ class BindingModels:
                 effort = configured_effort(policy.reasoning, policy.main, info.efforts)
                 if model != source.model:
                     await self._handoff.compact(session, policy.main)
-                team.check_budget()
-                team.apply_settings(
+                team.budget.check()
+                team.settings.apply(
                     prepared, effort if effort is not None else settings.get("reasoning", "")
                 )
                 await source.team.release_inactive_acp()
@@ -174,8 +174,8 @@ class BindingModels:
         policy, retained = selected_team(session, self.menu.settings)
         paused = getattr(source, "paused_team", None)
         prepared = None
-        if paused is not None and (latest := paused.pending_settings()) is not None:
-            prepared, policy = paused.prepare_settings(latest), latest
+        if paused is not None and (latest := paused.settings.pending()) is not None:
+            prepared, policy = paused.settings.prepare(latest), latest
         if split_speed_model(policy.main):
             await self.menu.verified_target(policy.main)
             self._require_source(session, source)
@@ -199,7 +199,7 @@ class BindingModels:
                     await self._handoff.compact(session, policy.main)
                 if prepared is not None:
                     effort = configured_effort(policy.reasoning, policy.main, info.efforts)
-                    paused.apply_settings(
+                    paused.settings.apply(
                         prepared,
                         effort if effort is not None else settings.get("reasoning", ""),
                         activate_paused=True,

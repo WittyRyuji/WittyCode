@@ -173,7 +173,7 @@ def bodies(reads, tag=b"body"):
 
 
 def test_expert_index_preparation_checks_the_same_binding_as_reading(tmp_path):
-    from core.fusion.expert import ExpertArchive
+    from core.harness.binding import InstanceBinding
     from desktop.ui.expert_roster import ExpertRoster
 
     store = IndexedSessionStore(tmp_path)
@@ -186,13 +186,13 @@ def test_expert_index_preparation_checks_the_same_binding_as_reading(tmp_path):
     roster = ExpertRoster.archived(meta, {"agents": [{"id": "cached", "session": saved.id}]})
     assert roster.contains("cached") and roster.binding("cached") is None
     right = roster.binding("seat")
-    assert right == ExpertArchive("main", "seat", "physical", 2)
+    assert right == InstanceBinding("main", "seat", "physical", 2)
     wrong = (
         None,
-        ExpertArchive("other", "seat", "physical", 2),
-        ExpertArchive("main", "old", "physical", 2),
-        ExpertArchive("main", "seat", "physical", 1),
-        ExpertArchive("main", "physical"),
+        InstanceBinding("other", "seat", "physical", 2),
+        InstanceBinding("main", "old", "physical", 2),
+        InstanceBinding("main", "seat", "physical", 1),
+        InstanceBinding("main", "physical"),
     )
     for binding in wrong:
         assert not store.prepare_pages(saved.id, str(tmp_path), binding=binding)
@@ -204,9 +204,9 @@ def test_expert_index_preparation_checks_the_same_binding_as_reading(tmp_path):
 
 
 def test_legacy_expert_archive_needs_the_logical_id_and_original_owner():
-    from core.fusion.expert import ExpertArchive
+    from core.harness.binding import InstanceBinding
 
-    binding = ExpertArchive("main", "worker")
+    binding = InstanceBinding("main", "worker")
     origin = {"app": "fusion", "parent": "main"}
     assert binding.matches("worker", origin)
     assert binding.matches("worker", {**origin, "expert": "worker"})

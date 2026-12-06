@@ -112,6 +112,12 @@ class RecoveryDecisions:
         )
 
     @staticmethod
+    def release(tools) -> None:
+        """A new Main turn starts without the previous turn's recovery decisions."""
+        if tools:
+            tools.recovery_ask = tools.recovery_guard = tools.recovery_pause = None
+
+    @staticmethod
     def _grant_update(case, event):
         stage = event["stage"]
         totals = case.get("budgetTotals", {})

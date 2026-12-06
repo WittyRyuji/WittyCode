@@ -420,7 +420,7 @@ class SessionPresentation:
                     "maxCalls": controller.active_team.registry.policy.max_calls,
                     "calls": controller.active_team.registry.calls,
                     "maxTokens": controller.active_team.registry.policy.max_tokens,
-                    "knownTokens": controller.active_team.known_tokens(),
+                    "knownTokens": controller.active_team.budget.known_tokens(),
                     "unknown": controller.active_team.registry.unmetered,
                     "hadUnknown": controller.active_team.registry.had_unknown,
                 }

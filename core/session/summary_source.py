@@ -97,7 +97,7 @@ async def compact_turn(
 
     fusion = source.active_team or getattr(source._fusion_parent, "active_team", None)
     continuity = (
-        fusion.context_snapshot(
+        fusion.packet.context_snapshot(
             expert_id=source.session_id if source._fusion_parent is not None else ""
         )
         if fusion is not None
@@ -116,7 +116,7 @@ async def compact_turn(
                 fusion.metrics.summary_request(
                     source.session_id, response is not None and response.usage is not None
                 )
-                fusion.record_request(response, failed)
+                fusion.budget.record_request(response, failed)
             entry = source._trace.record(request, response, seconds, failed)
             entry["kind"] = "summary"
             source.saved.requests.append(entry)
@@ -132,7 +132,7 @@ async def compact_turn(
                 str(request.get("instructions") or "")
             )
             try:
-                fusion.check_budget(estimate)
+                fusion.budget.check(estimate)
             except ValueError as error:
                 raise ChatGPTError(
                     "Fusion 预算不足或用量未知，已暂停摘要请求。", code="fusion_budget"

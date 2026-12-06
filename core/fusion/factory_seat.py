@@ -125,7 +125,7 @@ async def run(host, tools, watcher, history, sent, attachments, instructions, *,
             fusion.metrics.request(host.session_id, usage is not None)
             if usage is None:
                 fusion.registry.unmetered = fusion.registry.had_unknown = True
-                fusion._checkpoint()
+                fusion.checkpoint()
             else:
                 host._add_usage(usage, measures_context=False)
 

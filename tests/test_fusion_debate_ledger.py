@@ -145,9 +145,8 @@ def _controller(text="Is the cache design safe?", *, preference=75, origin=None,
     return SimpleNamespace(
         active_team=SimpleNamespace(
             registry=SimpleNamespace(policy=policy),
-            check_budget=lambda *a, **k: None,
-            record_request=lambda *a, **k: None,
-            reasoning_for=lambda *a, **k: None,
+            budget=SimpleNamespace(check=lambda *a, **k: None, record_request=lambda *a, **k: None),
+            experts=SimpleNamespace(reasoning_for=lambda *a, **k: None),
         ),
         _turn=SimpleNamespace(id=turn_id, user_block=SimpleNamespace(text=text), stopping=False),
         _close_requested=False,

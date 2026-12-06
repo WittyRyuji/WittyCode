@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 
 from core.tool.builtin_tools import builtin_registry
-from core.tool.permissions import LEVELS, decide, is_readonly_command, remember_key
+from core.harness.permissions import LEVELS, decide, is_readonly_command, remember_key
 from core.tool.shell import SHELL, resolved_argument
 from core.tool.registry import ToolContext, ToolResult
 

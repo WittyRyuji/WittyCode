@@ -14,6 +14,7 @@ from collections.abc import Callable, Sequence
 from core.extension.hooks import PromptContext, PromptEvent
 from core.fusion import recovery as fusion_recovery
 from core.fusion.manual_resume import resume_notice
+from core.fusion.recovery_decisions import RecoveryDecisions
 from core.harness.attempt import start_turn
 from core.prompt.attachment import DEFAULT_PROMPT, Attachment
 from core.prompt.outgoing import assemble
@@ -24,7 +25,7 @@ from core.provider.openai.models import split_speed_model
 from core.session import replay as saved_history
 from core.session.messages import DeliveryRejected
 from core.session.state import PLAN, SessionState
-from core.session.turn_dispatch import TurnDispatch
+from core.harness.checkpoint import TurnDispatch
 from core.session.turn_execution import SubmittedTurn
 from core.session.turn_lifetime import discard_unstarted
 
@@ -79,7 +80,7 @@ def submit(
             session._fusion_parent is None
             and session.mode != PLAN
             and not approved_plan
-            and (rt.registry.plans or rt.gate("v3") and rt.gate("inject"))
+            and (rt.registry.plans or rt.gates.on("v3") and rt.gates.on("inject"))
             and not attachments
             and not (session.handoff and not session.handoff.empty)
             and session.saved.turns
@@ -146,8 +147,8 @@ def submit(
         if resume_target is not None:
             session.transcript.add_notice(saved_history.FUSION_RESUMING)
         session.active_team.metrics.begin(turn, session.session_id, session.usage)
-        session.active_team.start_ratings()
-        session.active_team.begin_main_turn()
+        session.active_team.ratings.start()
+        RecoveryDecisions.release(session._tools)
     session.transcript.set_working_state("thinking")
     request = SubmittedTurn(
         turn,

@@ -74,7 +74,7 @@ def _records(main):
     fusion = main.active_team
     return {
         item.record.key: item.record
-        for item in fusion.drive.candidates(shared=False, retention=fusion.retention())
+        for item in fusion.drive.candidates(shared=False, retention=fusion.drive_io.retention())
         if item.record.kind == "map"
     }
 
@@ -195,7 +195,7 @@ def test_existing_file_wins_then_updates_one_entry_and_imports_hand_edit(tmp_pat
 
 def test_map_choice_cannot_write_after_the_binding_is_retired(tmp_path):
     from core.fusion.drive.store import Drive
-    from core.fusion.project_maps import ProjectMaps
+    from core.fusion.map import ProjectMaps
     from core.harness.command_call import Call
 
     async def scenario():
@@ -225,7 +225,7 @@ def test_map_choice_cannot_write_after_the_binding_is_retired(tmp_path):
 
 def test_two_writers_in_separate_profiles_serialize_the_portable_map(tmp_path, monkeypatch):
     from core.fusion.drive.store import Drive
-    from core.fusion.project_maps import ProjectMaps
+    from core.fusion.map import ProjectMaps
     from core.harness.command_call import Call
 
     async def go():

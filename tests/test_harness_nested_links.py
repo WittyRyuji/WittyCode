@@ -23,7 +23,7 @@ from pathlib import Path
 import pytest
 
 from core.tool.builtin_tools import builtin_registry
-from core.tool.permissions import decide, is_readonly_command
+from core.harness.permissions import decide, is_readonly_command
 from core.tool.shell import SHELL
 from core.tool.registry import ToolContext
 from tests.test_harness_security_links import SENTINEL, make_dir_link, project, secret  # noqa: F401  (fixtures)

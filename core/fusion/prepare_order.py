@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-import json
 import time
 from collections.abc import Mapping
 from functools import partial
@@ -18,32 +17,19 @@ from typing import TYPE_CHECKING, Any
 
 from core.fusion import gates, order_checkpoint
 from core.fusion.order_evidence import evidence
-from core.fusion.review_policy import review_order
+from core.fusion.review import review_order
+from core.fusion.task_assemble import task_packet
 from core.fusion.worker_order import PreparedOrder
 
 if TYPE_CHECKING:
     from core.fusion.expert import Expert
-    from core.fusion.runtime import FusionRuntime
+    from core.fusion.assembly import FusionTeam
     from core.harness.attempt import Status
     from core.harness.result import ExecutionFacts
 
 
-def _packet(task: Mapping[str, Any], previous: Mapping[str, Any] | None) -> str:
-    """The expert's first message: the task facts only, with the earlier formal result when resuming."""
-
-    lines = ["Work order task.", "Goal: " + str(task.get("goal", ""))]
-    if task.get("acceptance"):
-        lines.append("Acceptance: " + str(task["acceptance"]))
-    if task.get("paths"):
-        lines.append("Paths: " + ", ".join(task["paths"]))
-    if previous:
-        lines.append("Continue remaining work from this checkpoint. Do not repeat settled actions.")
-        lines.append("Previous formal result: " + json.dumps(previous, ensure_ascii=False))
-    return "\n".join(lines)
-
-
 def _formal(
-    runtime: FusionRuntime,
+    runtime: FusionTeam,
     expert: Expert,
     child: Any,
     spent: int,
@@ -95,7 +81,7 @@ def _formal(
         "failed": "failed",
     }[outcome]
     expert.finished_at = time.time()
-    runtime._checkpoint()
+    runtime.checkpoint()
     runtime.parent._changed()
     return {
         "outcome": outcome,
@@ -119,14 +105,14 @@ WRITING_LEVELS = ("code", "full")
 
 
 async def prepare_order(
-    runtime: FusionRuntime, task: Mapping[str, Any], previous: Mapping[str, Any] | None
+    runtime: FusionTeam, task: Mapping[str, Any], previous: Mapping[str, Any] | None
 ) -> PreparedOrder:
     """Open one private worker session for the task.
 
     The plan's paths are not a grant by themselves: the expert may write them only when Main itself
     may edit without asking; otherwise it reads."""
 
-    from core.fusion.allocation import SEAT_ROLE
+    from core.fusion.router import SEAT_ROLE
     from core.fusion.backends import native_model
     from core.fusion.task_push import StartRefused
     from core.provider.openai.models import split_speed_model
@@ -143,7 +129,7 @@ async def prepare_order(
     if (
         not runtime.registry.policy.allows_order(model, role, seat)
         or parent.manager.model_info(native_model(model)) is None
-        or runtime.reasoning_for(model, role) != effort
+        or runtime.experts.reasoning_for(model, role) != effort
     ):
         raise StartRefused(
             409, "The frozen work-order model or reasoning level is no longer available"
@@ -170,7 +156,7 @@ async def prepare_order(
         "running",
         time.time(),
     )
-    runtime._checkpoint()
+    runtime.checkpoint()
     view = runtime.agents.setdefault(expert.id, ExpertView(expert))
     try:
         child = await parent.manager.owned.worker(
@@ -182,11 +168,11 @@ async def prepare_order(
             reasoning=effort or "",
             speed=model if split_speed_model(model) else None,
             autonomy=parent.autonomy,
-            expert_usage=runtime.record_expert_usage,
+            expert_usage=runtime.budget.record_expert_usage,
         )
     except BaseException:
         expert.status, expert.finished_at = "failed", time.time()
-        runtime._checkpoint()
+        runtime.checkpoint()
         parent._changed()
         raise
     view.controller = child
@@ -195,7 +181,7 @@ async def prepare_order(
     return PreparedOrder(
         expert.id,
         child,
-        _packet(task, previous),
+        task_packet(task, previous),
         partial(_formal, runtime, expert, child, spent),
         write_paths=writes,
     )

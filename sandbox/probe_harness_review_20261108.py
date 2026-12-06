@@ -25,7 +25,7 @@ from core.provider.openai.errors import ChatGPTError
 from core.provider.inference import call_output
 from core.prompt.items import user_message
 from desktop.core.harness import compact
-from core.tool.permissions import decide, git_runs_own_programs
+from core.harness.permissions import decide, git_runs_own_programs
 from core.tool.shell import SHELL
 from core.session.record import SavedTurn
 from desktop.core.harness.tools import ToolContext, ToolRegistry

@@ -13,7 +13,7 @@ import json
 import pytest
 
 from core.fusion.metrics import Recorder, TaskMetrics, Usage, load, summary
-from core.fusion.turn_metrics import TurnMetrics
+from core.fusion.metrics import TurnMetrics
 from core.session.tokens import Tokens
 
 

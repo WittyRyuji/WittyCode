@@ -14,7 +14,7 @@ from unittest.mock import Mock
 from core.fusion.drive.fingerprint import fingerprint
 from core.fusion.drive.retention import Retention
 from core.fusion.drive.store import Drive
-from core.fusion.drive.work_order import WorkOrderDrive
+from core.fusion.task_assemble import TaskAssembly
 from core.session.output_store import OutputStore
 
 
@@ -24,13 +24,11 @@ def test_packet_references_only_closed_same_task_same_path_evidence(tmp_path):
     drive = Drive(tmp_path / "drive", project, "demo-main")
     outputs = OutputStore(tmp_path / "output")
     warn = Mock()
-    port = WorkOrderDrive(
+    port = TaskAssembly(
         "demo-main",
         project=lambda: project,
         candidates=lambda _: drive.candidates(shared=False, retention=Retention()),
         readable=lambda: True,
-        writable=lambda: False,
-        put=Mock(),
         warn=warn,
     )
     wanted = {}

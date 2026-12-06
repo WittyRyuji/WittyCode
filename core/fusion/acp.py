@@ -935,7 +935,7 @@ class AcpRun:
                 )
             elif requested and fusion is not None:
                 fusion.registry.unmetered = fusion.registry.had_unknown = True
-                fusion._checkpoint()
+                fusion.checkpoint()
             self.watcher = None
 
     def _start_close(self) -> asyncio.Task[None]:

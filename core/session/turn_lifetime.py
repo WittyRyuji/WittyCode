@@ -18,7 +18,7 @@ from core.harness.command_call import INTERRUPTED
 from core.session.checkpoint_repair import pair_in_place
 from core.session.state import SessionState
 from core.session.turn import Turn, TurnStatus
-from core.fusion.declare_topic import record_cancellation
+from core.fusion.router import record_cancellation
 
 log = logging.getLogger(__name__)
 
@@ -39,7 +39,7 @@ async def settle(session, turn: Turn) -> None:
     if not session.checkpoints.written or session._unsent_prompt == turn.id:
         session.slot.record.retract(written=session.checkpoints.written, unsent=True)
     if session.active_team is not None:
-        session.active_team.finish_metrics(turn)
+        session.active_team.metrics.settle(turn, session.usage)
     session.prompts.settle()
     session.handoff, session.preface = session.input_receipt.settle(
         turn,

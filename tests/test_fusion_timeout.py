@@ -51,7 +51,7 @@ def test_timeout_setting_validates_atomically_and_new_session_receives_it(tmp_pa
             assert policy.max_seconds == 7 and not policy.max_seconds_adaptive
             assert (await save({"seconds": 7, "adaptive": True}))["fusionMaxSecondsAdaptive"]
             assert events.last("settings")["settings"]["fusionMaxSeconds"] == 7
-            assert runtime.pending_settings() == replace(policy, max_seconds_adaptive=True)
+            assert runtime.settings.pending() == replace(policy, max_seconds_adaptive=True)
             for bad in (
                 True,
                 86401,
@@ -67,7 +67,7 @@ def test_timeout_setting_validates_atomically_and_new_session_receives_it(tmp_pa
                 core.settings.fusion_max_seconds == 7 and core.settings.fusion_max_seconds_adaptive
             )
             assert (
-                Policy.from_json(runtime.pending_settings().to_json()) == runtime.pending_settings()
+                Policy.from_json(runtime.settings.pending().to_json()) == runtime.settings.pending()
             )
             old = policy.to_json()
             del old["maxSecondsAdaptive"]

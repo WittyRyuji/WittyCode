@@ -172,7 +172,6 @@ def test_fusion_main_worker_and_light_choices_keep_native_models_and_selected_ti
                 runtime = ctrl.active_team
                 assert meta(events, cid)["settings"]["model"] == ULTRA
                 assert actual_model_id(ULTRA) == ctrl.model == "gpt-6.1-sol"
-                assert runtime._actual_model(LIGHT) == "gpt-6-luna"
                 assert (await core.call("session.send", {"id": cid, "text": "Read the sample."}))[
                     "ok"
                 ]

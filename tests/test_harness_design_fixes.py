@@ -26,7 +26,7 @@ from core.harness import compact
 from core.harness.command_call import Call
 from core.harness.runtime import AgentLoop, Observer
 from core.extension.mcp import McpTool
-from core.tool.permissions import decide, remember_key
+from core.harness.permissions import decide, remember_key
 from core.session.record import SavedSession, SavedTurn
 from core.session.checkpoint_repair import recover
 from core.tool.registry import ToolContext

@@ -18,7 +18,7 @@ import pytest
 
 from core.tool.builtin_tools import builtin_registry
 from core.harness.command_call import ASK, REPEAT_AFTER, Verdict
-from core.tool.permissions import LEVELS, decide
+from core.harness.permissions import LEVELS, decide
 from core.tool.todo import MAX_ITEMS, NAME, read_todos, todo_write
 from core.harness.toolset import HarnessTools, ui_call
 from core.tool.registry import ToolContext

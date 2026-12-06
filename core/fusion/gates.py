@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Protocol
 
 
@@ -46,3 +47,14 @@ def enabled(settings: GatePreferences, name: str) -> bool:
     return settings.fusion_gates.get(
         name, DEFAULT if isinstance(DEFAULT, bool) else name in DEFAULT
     )
+
+
+class TeamGates:
+    """One conversation's switches; a runtime restored only for inspection has every gate off."""
+
+    def __init__(self, settings: Callable[[], GatePreferences | None]) -> None:
+        self._settings = settings
+
+    def on(self, name: str) -> bool:
+        settings = self._settings()
+        return settings is not None and enabled(settings, name)

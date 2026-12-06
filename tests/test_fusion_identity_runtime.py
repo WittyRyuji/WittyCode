@@ -118,12 +118,12 @@ def test_current_profile_refreshes_text_but_preserves_legacy_limits(tmp_path):
         async with _fusion(tmp_path) as (main, _):
             catalog = ExpertCatalog(default_settings_path().parent / "fusion-experts")
             assert (
-                await main.active_team._current_profile("Coder")
+                await main.active_team.experts.current_profile("Coder")
             ).instructions == "Legacy prompt."
             for version in (1, 2):
                 text = f"Check inventory using protocol {version}."
                 catalog.update("Coder", name=f"Implementer {version}", markdown="---\n---\n" + text)
-                profile = await main.active_team._current_profile("Coder")
+                profile = await main.active_team.experts.current_profile("Coder")
                 assert (profile.name, profile.display_name, profile.tools) == (
                     "Coder",
                     f"Implementer {version}",

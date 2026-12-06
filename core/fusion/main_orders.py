@@ -25,18 +25,18 @@ from core.fusion.work_policy import RuntimeWorkPolicy
 
 if TYPE_CHECKING:
     from core.harness.turn_operations import TurnOperations
-    from core.fusion.runtime import FusionRuntime
+    from core.fusion.assembly import FusionTeam
 
 
 class MainOrders:
-    def __init__(self, runtime: FusionRuntime) -> None:
+    def __init__(self, runtime: FusionTeam) -> None:
         parent = runtime.parent
 
         def eligible(model: str, role: str) -> bool:
             if parent.manager.model_info(native_model(model)) is None:
                 return False
             try:
-                runtime.reasoning_for(model, role)
+                runtime.experts.reasoning_for(model, role)
             except FusionError:
                 return False
             return True
@@ -55,12 +55,12 @@ class MainOrders:
 
         def admit(estimate: int) -> None:
             try:
-                runtime.check_budget(estimate)
+                runtime.budget.check(estimate)
             except FusionError as error:
                 raise DomainError(409, str(error)) from error
 
         def record_request(request, finished, seconds, failed) -> None:
-            runtime.record_request(finished, failed)
+            runtime.budget.record_request(finished, failed)
             if finished is not None and finished.usage is not None:
                 parent._add_usage(
                     finished.usage,

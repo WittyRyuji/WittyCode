@@ -39,7 +39,7 @@ def test_factory_title_discards_result_if_credential_changes(monkeypatch, change
         saved = SimpleNamespace(origin={}, title="Before request", requests=[], fusion={})
         fusion = SimpleNamespace(
             registry=SimpleNamespace(policy=SimpleNamespace(max_tokens=0)),
-            check_budget=lambda _: None,
+            budget=SimpleNamespace(check=lambda _: None),
         )
         writes, notices = [], []
         controller = SimpleNamespace(

@@ -173,7 +173,7 @@ async def generate(
     items = [user_message(session_title.prompt(question, first=draft))]
     try:
         if fusion is not None:
-            fusion.check_budget(compact.estimate_items(items) + compact.estimate_text(instructions))
+            fusion.budget.check(compact.estimate_items(items) + compact.estimate_text(instructions))
     except FusionError:
         return
 

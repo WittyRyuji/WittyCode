@@ -1,16 +1,26 @@
 # --------------------------------------------------------------------------
-# Info      :   Bind a transport dispatch and its write-ahead checkpoint to one physical turn.
+# Info      :   Checkpoints Harness requires to be durable before execution continues.
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-12-05
 # Guide     :   Refusal can retract a provisional first record; uncertainty retains the submitted input.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
+"""Checkpoints Harness requires to be durable before execution continues.
+
+``TurnDispatch`` binds a transport dispatch and its write-ahead checkpoint to one physical turn: a
+refusal can retract a provisional first record, while an uncertain delivery keeps the submitted
+input. ``StateCheckpoint`` persists a state transaction before the next tool or model request.
+Session storage performs the ordered writes and reports their failure.
+"""
+
 from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from contextlib import aclosing
+from typing import Any
 
 from core.provider.inference import Started
 from core.session.store import FIRST_PROMPT
@@ -85,3 +95,14 @@ class TurnDispatch:
             else:
                 self.keep()
             raise
+
+
+class StateCheckpoint:
+    """A state transaction that must be durable before any further tool or model request runs."""
+
+    def __init__(self, capture: Callable[[], None], writer: Callable[[], Any]) -> None:
+        self._capture, self._writer = capture, writer
+
+    def __call__(self) -> None:
+        self._capture()
+        self._writer().now(required=True)

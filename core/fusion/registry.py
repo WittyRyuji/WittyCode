@@ -25,7 +25,7 @@ from typing import Any, Mapping, Sequence
 from core.fusion.write_scope import canonical as canonical_scope, logical as logical_scope
 from core.fusion.expert import Expert
 from core.fusion.policy import FusionError, Policy, SEATS, valid_model
-from core.fusion import allocation, verification_case
+from core.fusion import verification_case, router
 from core.fusion.identity import load
 from core.fusion.metrics import RETAINED_TASKS, retained_tasks
 
@@ -152,7 +152,7 @@ class FusionRegistry:
                 raise FusionError("This workstream's seat is frozen; the route cannot reseat it.")
             if previous.allocation_workstream and self._allocation_binding(
                 label, role
-            ) != allocation.key(previous.allocation_workstream, previous.role):
+            ) != router.key(previous.allocation_workstream, previous.role):
                 raise FusionError("This workstream already owns a different frozen work item.")
             if previous.status != "retired":
                 if previous.model != model or previous.role != role:
@@ -297,7 +297,7 @@ class FusionRegistry:
             if (
                 seat
                 and owner.allocation_workstream
-                and allocation.key(owner.allocation_workstream, role) != binding
+                and router.key(owner.allocation_workstream, role) != binding
             ):
                 raise FusionError("This scope already owns a different frozen work item.")
             aliases = owner.aliases
@@ -321,7 +321,7 @@ class FusionRegistry:
                 original = agent.aliases[0] if agent.aliases else agent.scope
                 # Old checkpoints lost the spelling; after checking scope and seat, use the exact requested item.
                 prior = (
-                    allocation.key(agent.allocation_workstream, agent.role)
+                    router.key(agent.allocation_workstream, agent.role)
                     if agent.allocation_workstream
                     else None
                 )
@@ -459,7 +459,7 @@ class FusionRegistry:
 
     @staticmethod
     def _allocation_scope_key(workstream: str, role: str) -> tuple[str, str]:
-        return allocation.key(workstream.replace("\\", "/"), role)
+        return router.key(workstream.replace("\\", "/"), role)
 
     def _equivalent_allocation(
         self, workstream: str, role: str, *, seat: str = ""
@@ -477,7 +477,7 @@ class FusionRegistry:
 
     def _allocation_binding(self, workstream: str, role: str) -> tuple[str, str]:
         # Keep exact lookups of older checkpoints with both spellings; normalize new aliases to the existing item.
-        bind = allocation.key(workstream, role)
+        bind = router.key(workstream, role)
         return (
             bind
             if bind in self.allocations
@@ -490,7 +490,7 @@ class FusionRegistry:
 
     def _expert_allocation_binding(self, expert: Expert) -> tuple[str, str]:
         if expert.allocation_workstream:
-            return allocation.key(expert.allocation_workstream, expert.role)
+            return router.key(expert.allocation_workstream, expert.role)
         if expert.seat and not expert.workstream:
             # Older records have only a normalized scope. Try that exact key before reconstructing by seat.
             logical = expert.aliases[0] if expert.aliases else expert.scope
@@ -517,7 +517,7 @@ class FusionRegistry:
             canonical_scope(self.project, path)
             for path in (paths if paths is not None else (scope,))
         )
-        return allocation.covers(record, given)
+        return router.covers(record, given)
 
     def _unfinished_deps(self, deps: Sequence[str]) -> list[str]:
         """Dependency ids whose bound expert is not done; a dep without an owner has not even started."""
@@ -533,7 +533,7 @@ class FusionRegistry:
             owner = (
                 None
                 if record is None
-                else owners.get(allocation.key(record["workstream"], record["role"]))
+                else owners.get(router.key(record["workstream"], record["role"]))
             )
             if owner is None or owner.status != "done":
                 pending.append(dep)
@@ -546,7 +546,7 @@ class FusionRegistry:
         sealed = []
         for raw in items:
             try:
-                record = allocation.seal(raw, N)
+                record = router.seal(raw, N)
                 record["paths"] = tuple(
                     canonical_scope(self.project, path) for path in record["paths"]
                 )
@@ -574,7 +574,7 @@ class FusionRegistry:
                     "\\", "/"
                 ):
                     record["workstream"] = existing["workstream"]
-                if allocation.same(existing, record):
+                if router.same(existing, record):
                     continue  # An identical re-freeze keeps the original record, its N and its seat.
                 if "new_facts" not in record:
                     raise FusionError(
@@ -589,7 +589,7 @@ class FusionRegistry:
                     raise FusionError(
                         "This work item already has an owner; a changed estimate requires a new plan."
                     )
-                if not allocation.reestimate(existing, record):
+                if not router.reestimate(existing, record):
                     raise FusionError(
                         "New facts may only re-estimate this item's score; changed ids, paths or dependencies require a new plan."
                     )
@@ -607,7 +607,7 @@ class FusionRegistry:
                     f"workstream {other['workstream']!r}, role {other['role']!r}. Reuse that frozen item unchanged."
                 )
             pending.append((record, bind))
-        if problem := allocation.check_deps(
+        if problem := router.check_deps(
             [
                 *self.allocations.values(),
                 *(record for record, bind in pending if bind not in self.allocations),
@@ -703,21 +703,19 @@ class FusionRegistry:
             raise FusionError("The Fusion allocation records are invalid.")
         for entry in allocations:
             try:
-                record = allocation.seal(
-                    entry, entry.get("N") if isinstance(entry, Mapping) else None
-                )
+                record = router.seal(entry, entry.get("N") if isinstance(entry, Mapping) else None)
                 record["paths"] = tuple(
                     canonical_scope(result.project, path) for path in record["paths"]
                 )
             except ValueError as error:
                 raise FusionError("The Fusion allocation records are invalid.") from error
-            bind = allocation.key(record["workstream"], record["role"])
+            bind = router.key(record["workstream"], record["role"])
             if bind in result.allocations or any(
                 other["id"] == record["id"] for other in result.allocations.values()
             ):
                 raise FusionError("The Fusion allocation records overlap.")
             result.allocations[bind] = record
-        if allocation.check_deps(list(result.allocations.values())):
+        if router.check_deps(list(result.allocations.values())):
             raise FusionError("The Fusion allocation records are invalid.")
         for item in raw["agents"]:
             if not isinstance(item, Mapping):
@@ -806,7 +804,7 @@ class FusionRegistry:
             if not isinstance(frozen_label, str):
                 raise FusionError("The expert's frozen work item is invalid.")
             if frozen_label:
-                frozen = result.allocations.get(allocation.key(frozen_label, role))
+                frozen = result.allocations.get(router.key(frozen_label, role))
                 label, _ = result._allocation_scope_key(frozen_label, role)
                 if (
                     workstream

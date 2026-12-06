@@ -12,7 +12,7 @@ import asyncio
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from core.fusion.expert import ExpertArchive
+from core.harness.binding import InstanceBinding
 from desktop.ui.turn_window import DiskView, view_window
 
 
@@ -21,7 +21,7 @@ class ExpertHistory:
         self.agent: str | None = None
         self.window = view_window()
         self.disk: DiskView | None = None
-        self._binding: ExpertArchive | None = None
+        self._binding: InstanceBinding | None = None
         self._reading: object | None = None
 
     def select(self, agent: str | None) -> None:
@@ -30,7 +30,7 @@ class ExpertHistory:
         self.window.reset()
 
     async def read(
-        self, binding: ExpertArchive, reader: Callable | None, current: Callable[[], bool]
+        self, binding: InstanceBinding, reader: Callable | None, current: Callable[[], bool]
     ) -> dict:
         ticket = self._reading = object()
         try:
@@ -46,7 +46,7 @@ class ExpertHistory:
                 self._reading = None
 
     def sync(
-        self, binding: ExpertArchive | None, turns: Sequence | None, render: Callable
+        self, binding: InstanceBinding | None, turns: Sequence | None, render: Callable
     ) -> dict | None:
         if self.agent is None or self._reading is not None:
             return None
@@ -63,7 +63,7 @@ class ExpertHistory:
         before: str,
         turns: Sequence | None,
         render: Callable,
-        binding: Callable[[], ExpertArchive | None],
+        binding: Callable[[], InstanceBinding | None],
     ) -> dict[str, Any] | None:
         if agent != self.agent or self._reading is not None:
             return None

@@ -200,7 +200,7 @@ def test_mcp_delimiter_cannot_alias_two_server_tool_pairs():
 
 
 def test_remembered_cwd_is_bound_to_resolved_target_not_the_alias(tmp_path, monkeypatch):
-    from core.tool import permissions
+    from core.harness import permissions
     from core.tool.registry import ToolContext, ToolRegistry
 
     ctx = ToolContext(tmp_path)

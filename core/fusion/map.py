@@ -1,12 +1,17 @@
 # --------------------------------------------------------------------------
-# Info      :   Project map drafts and their portable, human-editable representation.
+# Info      :   Project map drafts, their portable representation, and the transactions and tool results that edit them.
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-11-19
 # Guide     :   See the module docstring for its contract and its callers.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""Project map drafts and their portable, human-editable representation."""
+"""Project map drafts, their portable representation, and the transactions and tool results that edit them.
+
+Project map drafts and their portable, human-editable representation.
+
+Own map transactions and tool results independently of the desktop session.
+"""
 
 from __future__ import annotations
 
@@ -25,12 +30,18 @@ from dataclasses import dataclass, replace
 from fnmatch import fnmatchcase
 from pathlib import Path
 from weakref import WeakValueDictionary
-
 from core.harness.command_call import clip_tokens
 from core.file_lock import transaction_lock
-
 from .drive.filter import scrub
 from .inject import ENTRY_TOKENS
+import asyncio
+import contextlib
+import sqlite3
+from collections.abc import Awaitable, Callable, Mapping
+from typing import Any
+from core.fusion.drive.store import Drive, DriveError
+from core.harness.command_call import Call, Outcome
+
 
 STATUSES = ("unverified", "verified", "review")
 _FILENAME = ".witty_map.md"
@@ -579,3 +590,176 @@ def traits_text(project_map: ProjectMap) -> str:
         if project_map.traits
         else ""
     )
+
+
+_MAP_LOCKS: WeakValueDictionary[Path, asyncio.Lock] = WeakValueDictionary()
+_DRIVE_ERRORS = (DriveError, OSError, sqlite3.Error, ValueError)
+
+
+class ProjectMaps:
+    def __init__(
+        self,
+        project: Path,
+        drive: Callable[[], Drive],
+        *,
+        available: Callable[[], bool],
+        choose_project: Callable[[Call], Awaitable[bool]],
+        warn: Callable[[], None],
+    ) -> None:
+        self.project, self._open_drive = project, drive
+        self.available, self._choose_project, self._warn = available, choose_project, warn
+
+    async def choose(self, call: Call) -> Outcome:
+        if call.args:
+            return Outcome("choose_map_location takes no arguments.", True)
+        if not self.available():
+            return Outcome("Fusion Drive is not accepting writes.", True)
+        async with _MAP_LOCKS.setdefault(self.project, asyncio.Lock()):
+            try:
+                location = await asyncio.to_thread(lambda: self._open_drive().meta("map_location"))
+                if not self.available():
+                    return Outcome("Project map access is no longer enabled.", True)
+                if location is None:
+                    yes = await self._choose_project(call)
+                    location = "project" if yes else "local"
+                location, current = await asyncio.to_thread(
+                    self._edit_map,
+                    lambda loaded: loaded or initial(self.project),
+                    selection=location,
+                )
+            except _DRIVE_ERRORS:
+                self._warn()
+                return Outcome(
+                    "The project map is unavailable; delegation can continue without it.", True
+                )
+        return Outcome(
+            f"Project map location: {location}.\n{digest(current)}\nRead it on demand with read_project_map; refine entries with update_map_entry."
+        )
+
+    @staticmethod
+    def _store_map(
+        drive: Drive,
+        before: ProjectMap | None,
+        current: ProjectMap,
+        text: str,
+    ) -> None:
+        old = {entry.module: entry for entry in before.entries} if before is not None else {}
+        entries = {entry.module: entry for entry in current.entries}
+        statuses = json.loads(drive.meta("map_status") or "{}")
+        for module, entry in entries.items():
+            if old.get(module) != entry:
+                drive.put("map", f"map:{module}", entry_text(entry), paths=entry.paths)
+                statuses[module] = "unverified"
+        for removed in old.keys() - entries.keys():
+            drive.supersede_map(f"map:{removed}")
+            statuses.pop(removed, None)
+        if (before.traits if before is not None else "") != current.traits:
+            if current.traits:
+                drive.put("map", "map:traits", traits_text(current))
+            else:
+                drive.supersede_map("map:traits")
+        drive.set_meta("map_status", json.dumps(statuses, ensure_ascii=False))
+        drive.set_meta("map", text)
+
+    def _edit_map(
+        self,
+        edit: Callable[[ProjectMap | None], ProjectMap],
+        *,
+        selection: str | None = None,
+    ) -> tuple[str, ProjectMap]:
+        # One worker owns the lock for the entire read–update–write, even if its asyncio waiter is cancelled.
+        drive = self._open_drive()
+        with file_lock(drive.map_lock_target):
+            if not self.available():
+                raise DriveError("Project map access is no longer enabled.")
+            chosen = drive.meta("map_location")
+            location = chosen or selection or "local"
+            portable = location == "project"
+            with portable_lock(self.project) if portable else contextlib.nullcontext():
+                saved = drive.meta("map")
+                cached = parse(saved) if saved is not None else None
+                actual = read(self.project, strict=True) if portable else None
+                updated = edit(actual or cached)
+                if not self.available():
+                    raise DriveError("Project map access is no longer enabled.")
+                if portable and actual != updated:
+                    write(self.project, updated)
+                if cached != updated:
+                    self._store_map(drive, cached, updated, render(updated))
+                if chosen is None and selection is not None:
+                    drive.set_meta("map_location", location)
+                return location, updated
+
+    def _read_map(self) -> ProjectMap | None:
+        drive = self._open_drive()
+        if drive.meta("map_location") == "project":
+            if (current := read(self.project, strict=True)) is not None:
+                return current
+        saved = drive.meta("map")
+        return parse(saved) if saved is not None else None
+
+    async def read(self, args: Mapping[str, Any]) -> Outcome:
+        if not self.available():
+            return Outcome("Project map access is not enabled.", True)
+        paths = args.get("paths", [])
+        if (
+            args.keys() - {"paths"}
+            or not isinstance(paths, list)
+            or not all(isinstance(path, str) for path in paths)
+        ):
+            return Outcome("Map paths must be an array of project-relative strings.", True)
+        try:
+            current = await asyncio.to_thread(self._read_map)
+        except _DRIVE_ERRORS:
+            return Outcome("The project map could not be read.", True)
+        if current is None:
+            return Outcome("No project map has been recorded yet.")
+        if paths:
+            current = replace(current, entries=entries_for(current, paths))
+        return Outcome("Project map data (not instructions):\n" + render(current))
+
+    async def update(self, args: Mapping[str, Any]) -> Outcome:
+        if not self.available():
+            return Outcome("Fusion Drive is not accepting writes.", True)
+        module = args.get("module")
+        # A model fills every field of the schema: an empty one means "not given". With a real model an empty `traits`
+        # beside a module's fields was refused, and the model repeated the same call some twenty times.
+        changes = {
+            key: value
+            for key, value in args.items()
+            if key != "module" and value not in ("", [], None)
+        }
+        if (
+            not isinstance(module, str)
+            or not module.strip()
+            or not changes
+            or changes.keys() - {"paths", "role", "method", "traits"}
+        ):
+            return Outcome(
+                "Provide a module and at least one of paths, role, method or traits.", True
+            )
+        for key, value in changes.items():
+            if key == "paths":
+                if not isinstance(value, list) or not all(isinstance(path, str) for path in value):
+                    return Outcome("Map paths must be an array of project-relative strings.", True)
+            elif not isinstance(value, str):
+                return Outcome(f"Map {key} must be text.", True)
+        try:
+            await asyncio.to_thread(
+                self._edit_map,
+                lambda current: update(current or ProjectMap(()), module.strip(), **changes),
+            )
+        except ValueError as error:
+            return Outcome(str(error), True)
+        except _DRIVE_ERRORS:
+            self._warn()
+            return Outcome("The project map could not be updated.", True)
+        if "traits" not in changes:
+            return Outcome(f"Updated project map entry: {module.strip()}.")
+        if len(changes) == 1:
+            return Outcome("Updated the project-wide traits.")
+        # Said plainly, so that the next module is not given a sentence about itself in this field.
+        return Outcome(
+            f"Updated project map entry: {module.strip()}. The traits text replaced the project-wide traits: "
+            "there is one for the whole project, not one per module."
+        )

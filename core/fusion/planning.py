@@ -45,8 +45,8 @@ from collections.abc import Mapping
 from decimal import Decimal
 from typing import Any
 
-from core.fusion.allocation import check_deps
-from core.fusion.dispatch import check_score
+from core.fusion.router import check_deps
+from core.fusion.router import check_score
 from core.harness.planning import parse_plan
 
 DELIVERIES = ("direct", "candidates")

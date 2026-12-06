@@ -22,7 +22,7 @@ from dataclasses import replace
 
 import pytest
 
-from core.fusion import allocation
+from core.fusion import router
 from core.fusion import identity
 from core.fusion.tool_contract import ROUTE_DECLARATION, parse_route
 from core.fusion.policy import FusionError, Policy
@@ -73,58 +73,56 @@ def _registry(tmp_path, preference=50):
 def test_seal_derives_the_seat_from_the_session_preference():
     # N=50 is the declared midpoint: the low gate sits at 0.300, the high gate at 0.850.
     sealed = {
-        score: allocation.seal(_item(score=score), 50)["seat"]
+        score: router.seal(_item(score=score), 50)["seat"]
         for score in (0.29, "0.3", 0.5, 0.84, "0.85")
     }
     assert sealed[0.29] == "L3" and sealed["0.3"] == "L3", "at or under the low gate goes light"
     assert sealed[0.5] == "L2" and sealed[0.84] == "L2", "between the gates goes worker"
     assert sealed["0.85"] == "L1", "at or over the high gate goes main"
-    assert all(allocation.seal(_item(score=score), 50)["N"] == 50 for score in sealed)
+    assert all(router.seal(_item(score=score), 50)["N"] == 50 for score in sealed)
 
 
 def test_seal_refuses_a_model_supplied_index_or_seat():
     with pytest.raises(ValueError, match="preference"):
-        allocation.seal(_item(N=51), 50)
+        router.seal(_item(N=51), 50)
     with pytest.raises(ValueError, match="seat"):
-        allocation.seal(_item(seat="L1"), 50)
+        router.seal(_item(seat="L1"), 50)
     with pytest.raises(ValueError, match="Unknown work item fields"):
-        allocation.seal(_item(model=WORKER), 50)
+        router.seal(_item(model=WORKER), 50)
     with pytest.raises(ValueError, match="score"):
-        allocation.seal(_item(score=1.5), 50)
+        router.seal(_item(score=1.5), 50)
     with pytest.raises(ValueError, match="integer"):
-        allocation.seal(_item(), 50.0)
-    record = allocation.seal(_item(), 50)
-    assert allocation.seal(record, 50) == record, "a stored record re-seals unchanged"
+        router.seal(_item(), 50.0)
+    record = router.seal(_item(), 50)
+    assert router.seal(record, 50) == record, "a stored record re-seals unchanged"
 
 
 def test_same_compares_supplied_fields_not_derived_ones():
-    frozen = allocation.seal(_item(), 50)
-    assert allocation.same(frozen, _item()) and allocation.same(frozen, frozen)
-    assert not allocation.same(frozen, _item(score=0.9)), "a re-score is a different item"
-    assert not allocation.same(frozen, _item(workstream="Renamed")) and not allocation.same(
+    frozen = router.seal(_item(), 50)
+    assert router.same(frozen, _item()) and router.same(frozen, frozen)
+    assert not router.same(frozen, _item(score=0.9)), "a re-score is a different item"
+    assert not router.same(frozen, _item(workstream="Renamed")) and not router.same(
         frozen, _item(reason="other")
     )
 
 
 def test_deps_must_resolve_known_ids_without_cycles():
     first, second, third = _item(id="a"), _item(id="b", deps=["a"]), _item(id="c", deps=["a", "b"])
-    assert allocation.check_deps([first, second, third]) == ""
-    assert "unknown ids" in allocation.check_deps([second])
-    assert "itself" in allocation.check_deps([_item(id="a", deps=["a"])])
-    assert "cycle" in allocation.check_deps([_item(id="a", deps=["b"]), _item(id="b", deps=["a"])])
+    assert router.check_deps([first, second, third]) == ""
+    assert "unknown ids" in router.check_deps([second])
+    assert "itself" in router.check_deps([_item(id="a", deps=["a"])])
+    assert "cycle" in router.check_deps([_item(id="a", deps=["b"]), _item(id="b", deps=["a"])])
 
 
 def test_covers_tightens_the_delegated_write_scope():
     record = _item(paths=["src"])
-    assert allocation.covers(record, ("src/a.py", "src/lib/b.py"))
-    assert not allocation.covers(record, ("src2/a.py",)) and not allocation.covers(
-        record, ("other.txt",)
-    )
-    assert not allocation.covers(record, ()), (
+    assert router.covers(record, ("src/a.py", "src/lib/b.py"))
+    assert not router.covers(record, ("src2/a.py",)) and not router.covers(record, ("other.txt",))
+    assert not router.covers(record, ()), (
         "declaring no paths reserves the project, not the frozen scope"
     )
     empty = _item(paths=[])
-    assert not allocation.covers(empty, ("a.txt",)) and not allocation.covers(empty, ()), (
+    assert not router.covers(empty, ("a.txt",)) and not router.covers(empty, ()), (
         "an empty frozen scope claims none"
     )
 
@@ -246,9 +244,7 @@ def test_freeze_keeps_the_record_when_the_preference_moves(tmp_path):
     assert registry.allocation_for("Inventory", "worker") == original, (
         "the frozen record keeps its N and seat"
     )
-    assert allocation.same(original, allocation.seal(_item(), 80)), (
-        "N and seat never join the comparison"
-    )
+    assert router.same(original, router.seal(_item(), 80)), "N and seat never join the comparison"
     with pytest.raises(FusionError, match="already frozen"):
         registry.freeze([_item(score=0.9)], 80)
     with pytest.raises(FusionError, match="new plan"):
@@ -256,11 +252,11 @@ def test_freeze_keeps_the_record_when_the_preference_moves(tmp_path):
 
 
 def test_seal_keeps_declared_new_facts():
-    record = allocation.seal(_item(new_facts=" The audit found PII. "), 50)
+    record = router.seal(_item(new_facts=" The audit found PII. "), 50)
     assert record["new_facts"] == "The audit found PII."
-    assert "new_facts" not in allocation.seal(_item(), 50)
+    assert "new_facts" not in router.seal(_item(), 50)
     with pytest.raises(ValueError, match="new_facts"):
-        allocation.seal(_item(new_facts="  "), 50)
+        router.seal(_item(new_facts="  "), 50)
 
 
 def test_new_facts_reestimate_the_score_before_dispatch(tmp_path):
@@ -382,7 +378,7 @@ def test_restore_accepts_linked_binding_already_reestimated_by_an_older_version(
     registry.finish(expert.id, status="done", tokens=0)
     checkpoint = registry.to_json()
     # Emulate a checkpoint written before the re-estimate guard recognized the junction's owner.
-    checkpoint["allocations"][0] = allocation.seal(
+    checkpoint["allocations"][0] = router.seal(
         {**item, "paths": ["actual"], "score": 0.9, "new_facts": "Found a harder check."}, 50
     )
 
@@ -434,12 +430,12 @@ def test_the_registry_roundtrip_restores_and_rejects_tampering(tmp_path):
 def test_check_deps_walks_deep_chains_without_recursing():
     depth = 3000
     records = [
-        allocation.seal(_item(id=f"w{i}", workstream=f"ws{i}", deps=[f"w{i - 1}"] if i else []), 50)
+        router.seal(_item(id=f"w{i}", workstream=f"ws{i}", deps=[f"w{i - 1}"] if i else []), 50)
         for i in range(depth)
     ]
-    assert allocation.check_deps(records) == ""
+    assert router.check_deps(records) == ""
     records[0]["deps"] = (f"w{depth - 1}",)
-    assert "cycle" in allocation.check_deps(records)
+    assert "cycle" in router.check_deps(records)
 
 
 def test_freeze_refuses_to_grow_past_the_allocation_cap(tmp_path):
@@ -475,7 +471,7 @@ async def _declared_turn(main, fake, *responses):
         fake,
         call(
             "declare_topic",
-            {"kind": "simple", "intent": "execute", "topic": "Run the scripted allocation."},
+            {"kind": "simple", "intent": "execute", "topic": "Run the scripted router."},
             call_id="declare",
         ),
         *responses,
@@ -537,8 +533,8 @@ def test_slash_alias_does_not_block_resuming_the_original_frozen_scope(
         raw = registry.to_json()
         raw["allocations"].extend(
             [
-                allocation.seal(_item(id="waiting", workstream="Unfinished"), 50),
-                allocation.seal({**competing, "deps": ["waiting"]}, 50),
+                router.seal(_item(id="waiting", workstream="Unfinished"), 50),
+                router.seal({**competing, "deps": ["waiting"]}, 50),
             ]
         )
         registry = FusionRegistry.from_json(registry.project, raw)
@@ -568,13 +564,11 @@ def _legacy_same_seat_checkpoint(registry, *, deps=(), second_scope="src/sub"):
     raw = registry.to_json()
     first_scope = r"src\sub" if second_scope == "src/sub" else "src/sub"
     raw["allocations"] = [
-        allocation.seal(
-            _item(id="first", workstream=first_scope, score=0.85, paths=["src/sub"]), 50
-        ),
-        allocation.seal(
+        router.seal(_item(id="first", workstream=first_scope, score=0.85, paths=["src/sub"]), 50),
+        router.seal(
             _item(id="second", workstream=second_scope, score=0.9, paths=["src/sub"], deps=deps), 50
         ),
-        allocation.seal(_item(id="before", workstream="before", paths=["before"]), 50),
+        router.seal(_item(id="before", workstream="before", paths=["before"]), 50),
     ]
     return FusionRegistry.from_json(registry.project, raw)
 

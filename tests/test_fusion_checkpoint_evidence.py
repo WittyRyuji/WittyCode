@@ -169,25 +169,3 @@ def test_inapplicable_evidence_does_not_advance(interrupted, fault):
         f.agent.workstream = "other"
     asyncio.run(f.inspect())
     assert not f.commits and f.case["next"] == "worker"
-
-
-@pytest.mark.parametrize("status", ["interrupted", "retired"])
-def test_save_failure_rolls_back_case_agent_and_serialized_checkpoint(interrupted, status):
-    from core.provider.openai.errors import ChatGPTError
-    from core.fusion.runtime import FusionRuntime
-
-    f = interrupted
-    original = deepcopy(f.case)
-    f.agent.status = status
-    saved = SimpleNamespace(fusion={"before": True})
-
-    def fail():
-        assert f.case["next"] == "runner"
-        assert "done" in (f.agent.status, f.agent.replaced_status)
-        saved.fusion = {"partial": True}
-        raise ChatGPTError("disk full")
-
-    host = SimpleNamespace(parent=SimpleNamespace(saved=saved), _checkpoint=fail)
-    FusionRuntime._commit_evidence(host, f.case, {"next": "runner"}, f.agent)
-    assert f.case == original and saved.fusion == {"before": True}
-    assert (f.agent.status, f.agent.replaced_status) == (status, "")

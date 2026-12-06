@@ -17,7 +17,7 @@ import pytest
 
 from core.fusion.policy import FusionError, Policy
 from core.fusion.registry import FusionRegistry
-from core.fusion.runtime import FusionRuntime
+from core.fusion.assembly import FusionTeam
 from desktop.setting.profile import settings_from_dict
 
 
@@ -33,7 +33,7 @@ def test_unlimited_calls_and_preference_round_trip(tmp_path):
     parent = SimpleNamespace(
         session_id="fusion-preference", saved=SimpleNamespace(origin={}, plan={}, goal={})
     )
-    snapshot = json.loads(FusionRuntime(parent, restored).context_snapshot())
+    snapshot = json.loads(FusionTeam(parent, restored).packet.context_snapshot())
     assert snapshot["max_calls"] is None and snapshot["max_tokens"] is None
     restored.begin(expert.id)  # unknown usage does not impose a hidden budget
     legacy = policy.to_json()

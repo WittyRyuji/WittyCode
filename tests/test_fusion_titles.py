@@ -73,7 +73,7 @@ def test_main_title_precedes_main_and_uses_the_fusion_budget(tmp_path):
             )
             assert "重复条目" in str(request["input"]) and "再看事务" not in str(request["input"])
             plan.release("title")
-            assert (await send)["ok"] and ctl.active_team.known_tokens() == 45
+            assert (await send)["ok"] and ctl.active_team.budget.known_tokens() == 45
             await until(lambda: len(plan.requests) == 1)
             assert (
                 await core.call("session.send", {"id": cid, "text": "再看事务", "how": "queue"})
@@ -81,7 +81,7 @@ def test_main_title_precedes_main_and_uses_the_fusion_budget(tmp_path):
             plan.release("main")
             await until(lambda: len(plan.requests) == 2)
             await idle(core, cid)
-            assert ctl.active_team.known_tokens() == 1095
+            assert ctl.active_team.budget.known_tokens() == 1095
             assert ctl.saved.context_used == 620
             assert [entry for entry in ctl.saved.requests if entry.get("kind") == "title"] == [
                 {"kind": "title", "model": "gpt-6.1-sol", "usage": Tokens(40, 5).to_json()}

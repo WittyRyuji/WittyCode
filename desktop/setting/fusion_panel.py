@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from core.fusion.agent_model_selection import change_main
 from core.fusion.backends import native_model
 from core.fusion.policy import FusionError
 from core.provider.openai.models import split_speed_model
@@ -89,7 +90,7 @@ class FusionPanel:
         )
         if team is None:
             raise AppError("会话未就绪，暂时不能转交专家。")
-        edits = team.runtime.team_edits(team.ready)
+        edits = team.runtime.settings.edits(team.ready)
         await self._menu.check_saved_speed(model)
         try:
             return {"ok": True, "agentId": await edits.transfer(expert, model, role)}
@@ -125,7 +126,7 @@ class FusionPanel:
                 await self._compact(session, model)
             if not team.owns():
                 raise AppError("会话已关闭或更换，主模型未改变。")
-            changed_main = team.runtime.change_main(model, reasoning)
+            changed_main = change_main(team.runtime, model, reasoning)
             if changed_main:
                 await team.handle.team.release_inactive_acp()
             return {"ok": changed_main}
@@ -141,7 +142,7 @@ class FusionPanel:
         team = await self._team(params, valid=isinstance(model, str) and bool(model))
         if team is None:
             raise AppError("会话未就绪，暂时不能授权模型。")
-        edits = team.runtime.team_edits(team.ready)
+        edits = team.runtime.settings.edits(team.ready)
         await self._menu.check_saved_speed(model)
         try:
             return {"ok": edits.authorize_worker(model)}
@@ -160,7 +161,7 @@ class FusionPanel:
         if team.session.first_title.running or team.handle.team.title.running:
             raise AppError("正在记录会话标题的用量，请稍后再调整预算。")
         try:
-            team.runtime.team_edits(team.ready).update_budget(
+            team.runtime.settings.edits(team.ready).update_budget(
                 params.get("maxCalls"), params.get("maxTokens"), accept_unknown=unknown
             )
         except FusionError as error:
@@ -173,6 +174,6 @@ class FusionPanel:
         if team is None:
             return {"ok": False}
         try:
-            return {"ok": await team.runtime.team_edits(team.ready).resume_expert(expert)}
+            return {"ok": await team.runtime.settings.edits(team.ready).resume_expert(expert)}
         except FusionError as error:
             raise AppError("专家存档无法读取，未自动创建新专家。") from error

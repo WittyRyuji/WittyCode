@@ -22,7 +22,7 @@ from core.extension import skills
 from core.provider.inference import Usage
 from core.prompt.items import user_message
 from core.harness import compact
-from core.tool.permissions import decide
+from core.harness.permissions import decide
 from core.session.record import SavedTurn
 from core.tool.registry import ToolContext
 from tests.chatgpt_support import finish_turn

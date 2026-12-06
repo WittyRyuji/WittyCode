@@ -16,7 +16,7 @@ import pytest
 
 from core.fusion.policy import Policy
 from core.fusion.registry import FusionRegistry
-from core.fusion.runtime import FusionRuntime
+from core.fusion.assembly import FusionTeam
 
 pytestmark = pytest.mark.fusion_gates
 
@@ -44,17 +44,21 @@ def _runtime(tmp_path, preference=50, reasoning=None, **gate_overrides):
         session_id="fusion-review",
         saved=SimpleNamespace(origin={}, plan={}, goal={}),
     )
-    return FusionRuntime(parent, registry, owner="fusion-review-test", main_tokens=0)
+    return FusionTeam(parent, registry, owner="fusion-review-test", main_tokens=0)
 
 
 def test_a_seated_expert_takes_the_seat_reasoning_before_the_identity_default(tmp_path):
     rt = _runtime(tmp_path, reasoning={"light:chatgpt:light": "low", "main:chatgpt:main": "max"})
     profile = SimpleNamespace(reasoning="low")  # the identity's declared default
     assert (
-        rt._expert_effort(SimpleNamespace(model="chatgpt:main", role="worker", seat="L1"), profile)
+        rt.experts.expert_effort(
+            SimpleNamespace(model="chatgpt:main", role="worker", seat="L1"), profile
+        )
         == "max"
     ), "the seat wins over the identity's reasoning"
     assert (
-        rt._expert_effort(SimpleNamespace(model="chatgpt:light", role="light", seat=""), profile)
+        rt.experts.expert_effort(
+            SimpleNamespace(model="chatgpt:light", role="light", seat=""), profile
+        )
         == "low"
     ), "unseated experts keep the identity default"

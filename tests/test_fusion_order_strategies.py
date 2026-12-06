@@ -60,7 +60,7 @@ async def _result(api, task, run=0):
 def _change_policy(main, **updates):
     runtime = main.active_team
     target = replace(runtime.registry.policy, **updates)
-    runtime.apply_settings(runtime.prepare_settings(target), None)
+    runtime.settings.apply(runtime.settings.prepare(target), None)
 
 
 @pytest.mark.parametrize(

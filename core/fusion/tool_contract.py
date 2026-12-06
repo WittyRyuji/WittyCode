@@ -18,7 +18,7 @@ from typing import Any
 
 from core.prompt.estimate import estimate_text
 
-from core.fusion import allocation
+from core.fusion import router
 from core.fusion.identity import WORK_ITEM_ROLES, load
 
 _IDENTITIES = load(None)
@@ -606,10 +606,10 @@ def parse_route(args: Mapping[str, Any], N: object = None) -> tuple[Route | None
     items: list[dict[str, Any]] = []
     for index, raw in enumerate(raw_items, 1):
         try:
-            items.append(allocation.seal(raw, N, from_route=True))
+            items.append(router.seal(raw, N, from_route=True))
         except ValueError as error:
             problems.append(f"Work item {index}: {error}" if len(raw_items) > 1 else str(error))
-    binds = [allocation.key(item["workstream"], item["role"]) for item in items]
+    binds = [router.key(item["workstream"], item["role"]) for item in items]
     if len(set(binds)) != len(binds):
         problems.append("Each work item needs a distinct workstream and role.")
     ids = [item["id"] for item in items]

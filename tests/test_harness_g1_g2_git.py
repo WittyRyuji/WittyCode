@@ -43,8 +43,9 @@ import pytest
 from core.tool.builtin_tools import builtin_registry
 from core.tool import git_metadata
 from core.tool.git_metadata import _STATUS_HOOK, git_runs_own_programs
-from core.tool import permissions, shell
-from core.tool.permissions import (
+from core.harness import permissions
+from core.tool import shell
+from core.harness.permissions import (
     decide,
     is_readonly_command,
 )

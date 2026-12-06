@@ -43,7 +43,7 @@ class SessionSubmission:
         session.selection.require_readable()
         fusion = getattr(source, "active_team", None)
         changing = session.selection.target is not None or (
-            fusion is not None and fusion.pending_settings() is not None
+            fusion is not None and fusion.settings.pending() is not None
         )
         carried = carried_attachments(source)
         if not changing or (source.state is SessionState.RUNNING and steer):

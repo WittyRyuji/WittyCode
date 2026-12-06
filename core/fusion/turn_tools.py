@@ -15,7 +15,7 @@ import json
 from core.fusion import work_order_tools
 from core.harness.command_call import Outcome
 from core.harness.turn_operations import TurnOperations
-from core.fusion import debate_bridge, declare_topic
+from core.fusion import debate_bridge, router
 from core.fusion import tools
 from core.fusion.turn_finish import next_work_notice
 
@@ -70,30 +70,30 @@ def bind_main(main, protocol) -> TurnOperations:
     operations.next_notice = partial(next_work_notice, protocol.next_notice)
     operations.guard = partial(intent_guard, lambda: runtime.declarations.state(main._turn))
 
-    if runtime.drive_enabled:
-        used = runtime.main_used if runtime.rating_enabled else None
+    if runtime.drive_io.enabled:
+        used = runtime.ratings.used if runtime.ratings.enabled else None
 
         async def read_record(call):
             pointer = call.args.get("pointer")
             if not isinstance(pointer, str):
                 return Outcome("Provide a Fusion Drive page pointer.", True)
-            return await runtime.read_record(pointer, used=used)
+            return await runtime.drive_io.read(pointer, used=used)
 
         operations.add(tools.READ_RECORD_DECLARATION, read_record, expert_kind="read")
-    if runtime.rating_enabled:
-        operations.add(tools.RATE_DECLARATION, arguments(runtime.rate_records))
+    if runtime.ratings.enabled:
+        operations.add(tools.RATE_DECLARATION, arguments(runtime.ratings.rate))
     if runtime.maps_available():
         maps = runtime.project_maps
         operations.add(tools.READ_MAP_DECLARATION, arguments(maps.read))
         operations.add(tools.CHOOSE_MAP_DECLARATION, maps.choose, allow_plan=False)
         operations.add(tools.UPDATE_MAP_DECLARATION, arguments(maps.update), allow_plan=False)
-    if main._fusion_identity is None and runtime.gate("v3"):
+    if main._fusion_identity is None and runtime.gates.on("v3"):
 
         async def declare(call):
             values, problem = debate_bridge.parse_topic(call.args)
             if problem or values is None:
                 return Outcome(problem, True)
-            return await declare_topic.declare(main, runtime, *values)
+            return await router.declare(main, runtime, *values)
 
         operations.add(debate_bridge.DECLARE_TOPIC_DECLARATION, declare)
     return operations

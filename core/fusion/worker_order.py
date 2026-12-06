@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from core.fusion.authorize import resolve_write_paths
 from core.fusion.job_store import Binding, DomainError
-from core.fusion.drive.work_order import packet_limit
+from core.fusion.task_assemble import packet_limit
 from core.fusion.session_driver import Launch
 from core.fusion.task_push import StartRefused
 from core.harness.attempt import Status
@@ -61,7 +61,7 @@ class PreparedOrder:
         paths = tuple(path.relative_to(project).as_posix() for path in proposed)
         packet = self.packet
         if runtime is not None:
-            packet = await runtime.order_drive.annotate(task, paths, packet, child._outputs)
+            packet = await runtime.packet.annotate(task, paths, packet, child._outputs)
         else:
             packet_limit(packet)
 
@@ -85,7 +85,7 @@ class PreparedOrder:
 
         async def retain(run, report):
             if runtime is not None:
-                await runtime.order_drive.retain(task, run, paths, report)
+                await runtime.drive_io.retain_report(task, run, paths, report)
 
         return Launch(
             binding,

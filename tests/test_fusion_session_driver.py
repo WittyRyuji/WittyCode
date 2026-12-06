@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 
+from core.fusion.agent_model_selection import change_main
 from core.fusion.job_store import Binding, JobStore
 from core.fusion.protocol import FusionProtocol
 from core.fusion.session_driver import SessionDriver
@@ -39,7 +40,7 @@ def test_runtime_fences_rebinding_and_drains_its_accepted_attempt(tmp_path: Path
     async def scenario() -> None:
         async with _fusion(tmp_path) as (main, fake):
             runtime = main.active_team
-            prepared = runtime.prepare_settings(runtime.registry.policy)
+            prepared = runtime.settings.prepare(runtime.registry.policy)
             api = runtime.orders.for_turn("idle")
             proposal = {
                 "tasks": [
@@ -56,9 +57,9 @@ def test_runtime_fences_rebinding_and_drains_its_accepted_attempt(tmp_path: Path
             try:
                 assert await api.task_push(task) == 0 and runtime.orders.driver.busy
                 with pytest.raises(FusionError, match="idle"):
-                    runtime.change_main(runtime.registry.policy.main)
+                    change_main(runtime, runtime.registry.policy.main)
                 with pytest.raises(FusionError, match="current turn"):
-                    runtime.apply_settings(prepared, None)
+                    runtime.settings.apply(prepared, None)
                 with pytest.raises(FusionError, match="idle"):
                     main.team.disable(main.model, "")
                 await asyncio.wait_for(main.close(), 5)
@@ -284,14 +285,14 @@ def test_work_order_packets_use_exact_drive_keys_and_project_paths(
             rt = main.active_team
             children: dict[str, HarnessSession] = {}
             if unwritable:
-                put = rt._put_record
+                put = rt.drive_io.put
 
                 def refuse_report(kind: str, *args: Any) -> Any:
                     if kind == "report":
                         raise OSError("synthetic Drive outage")
                     return put(kind, *args)
 
-                monkeypatch.setattr(rt, "_put_record", refuse_report)
+                monkeypatch.setattr(rt.drive_io, "put", refuse_report)
 
             class Policy(_Driver):
                 async def draft(self, goal: str, constraints: Any) -> object:
@@ -346,7 +347,7 @@ def test_work_order_packets_use_exact_drive_keys_and_project_paths(
                 stale = main.project / lane / "stale.txt"
                 stale.parent.mkdir()
                 stale.write_text("prior", encoding="utf-8")
-                rt._put_record(
+                rt.drive_io.put(
                     "artifact",
                     f"work-order:{task}:stale",
                     "Outdated",
@@ -354,7 +355,7 @@ def test_work_order_packets_use_exact_drive_keys_and_project_paths(
                     (f"{lane}/stale.txt",),
                 )
                 stale.write_text("changed", encoding="utf-8")
-                record = rt._put_record(
+                record = rt.drive_io.put(
                     "artifact",
                     f"work-order:{task}:artifact",
                     "Scoped evidence",
@@ -362,14 +363,14 @@ def test_work_order_packets_use_exact_drive_keys_and_project_paths(
                     (f"{lane}/item.txt",),
                 )
                 wanted.append(record.id)
-                rt._put_record(
+                rt.drive_io.put(
                     "artifact",
                     f"work-order:{task}:outside",
                     "Wrong scope",
                     "Body",
                     ("common/item.txt",),
                 )
-                rt._put_record(
+                rt.drive_io.put(
                     "artifact",
                     f"note:{lane}",
                     f"work-order:{task}:spoof",
@@ -388,11 +389,11 @@ def test_work_order_packets_use_exact_drive_keys_and_project_paths(
             assert len(fake.requests) == len(set(wanted)) == 2
 
             def report_keys() -> set[str]:
-                candidates = rt.drive.candidates(shared=False, retention=rt.retention())
+                candidates = rt.drive.candidates(shared=False, retention=rt.drive_io.retention())
                 return {entry.record.key for entry in candidates if entry.record.kind == "report"}
 
             if unwritable:
-                await until(lambda: rt._drive_warned)
+                await until(lambda: rt.drive_io._warned)
                 assert not report_keys() and not _get_plan(api, proposal["plan_id"])["held"]
             else:
                 await until(lambda: len(report_keys()) == 2)
@@ -400,7 +401,7 @@ def test_work_order_packets_use_exact_drive_keys_and_project_paths(
                     f"work-order:{left}:report:0",
                     f"work-order:{right}:report:0",
                 }
-                for entry in rt.drive.candidates(shared=False, retention=rt.retention()):
+                for entry in rt.drive.candidates(shared=False, retention=rt.drive_io.retention()):
                     if entry.record.kind == "report":
                         body = json.loads(rt.drive.read(entry.record.pointers[0]))
                         assert "checkpoint" not in body and "usage" not in body

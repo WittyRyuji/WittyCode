@@ -31,7 +31,7 @@ from core.provider.openai.errors import RequestNotSent
 from core.provider.inference import CallBegun, CallDone, Finished, Started, TextDelta, TextDone
 from core.provider.openai.responses import build_request
 from core.prompt.items import user_message
-from core.fusion.allocation import SEAT_ROLE
+from core.fusion.router import SEAT_ROLE
 from core.fusion.debate import STATUS_CONCLUDED, DebateError, DebateResult, run_debate
 from core.fusion.policy import FusionError
 from core.harness import compact
@@ -285,13 +285,13 @@ async def discuss(controller: HarnessSession, topic: str) -> DebateResult:
 
         native = model.startswith(GUARDED)
         items = [user_message(_bound(text))]
-        fusion.check_budget(compact.estimate_items(items) + compact.estimate_text(instructions))
+        fusion.budget.check(compact.estimate_items(items) + compact.estimate_text(instructions))
         request = build_request(
             model=model,
             instructions=instructions,
             items=items,
             tools=[],
-            reasoning=fusion.reasoning_for(page, SEAT_ROLE[seat.upper()]),
+            reasoning=fusion.experts.reasoning_for(page, SEAT_ROLE[seat.upper()]),
             shape=controller.manager.shape,
         )
         stream = seat_stream(controller, model, before_prompt=alive)
@@ -335,7 +335,7 @@ async def discuss(controller: HarnessSession, topic: str) -> DebateResult:
         finally:
             if requested:
                 usage = finished.usage if finished is not None else None
-                fusion.record_request(
+                fusion.budget.record_request(
                     finished, failed=finished is None or finished.incomplete or tool_call
                 )
                 if usage is not None:

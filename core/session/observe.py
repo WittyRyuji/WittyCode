@@ -10,7 +10,7 @@
 
 from __future__ import annotations
 
-from core.fusion.declare_topic import sections_for
+from core.fusion.router import sections_for
 
 import asyncio
 from core.session.summary_source import compact_turn
@@ -305,7 +305,7 @@ class TurnObserver(Observer):
                     usage is not None,
                     usage.input_tokens if usage is not None else None,
                 )
-                fusion.record_request(finished, failed)
+                fusion.budget.record_request(finished, failed)
             self.ctl.saved.requests.append(
                 self.ctl._trace.record(request, finished, seconds, failed)
             )
@@ -448,7 +448,7 @@ class TurnObserver(Observer):
         if fusion is not None:
             estimate += await self._refresh_fusion_context(history)
             try:
-                fusion.check_budget(estimate)
+                fusion.budget.check(estimate)
             except ValueError as error:
                 raise ChatGPTError(
                     "Fusion 预算不足或用量未知，已暂停后续请求；请检查预算及模型用量。",

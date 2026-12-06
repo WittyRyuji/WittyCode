@@ -14,7 +14,7 @@ import asyncio
 import json
 import logging
 import re
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass
 from typing import Any
@@ -220,3 +220,82 @@ async def evaluate_stream(
     return await evaluate(
         infer, goal=delivery.goal, deliverable=delivery.answer, evidence=delivery.evidence
     )
+
+
+class RecordRatings:
+    """The agent's ratings of retained records it read this turn.
+
+    Reading a record never moves its quality; only an explicit rating does. An omitted opinion is
+    not a neutral vote: it is counted separately without touching record quality."""
+
+    def __init__(
+        self,
+        *,
+        enabled: Callable[[], bool],
+        parse: Callable[[Any, tuple[str, ...]], tuple[dict[str, tuple[int, str]], list[str]]],
+        store: Callable[[], Any],
+        errors: tuple[type[BaseException], ...],
+        warn: Callable[[], None],
+    ) -> None:
+        self._enabled, self._parse, self._store_of = enabled, parse, store
+        self._errors, self._warn = errors, warn
+        self.used: set[str] = set()
+        self.rated: set[str] = set()
+
+    @property
+    def enabled(self) -> bool:
+        return self._enabled()
+
+    def start(self) -> None:
+        # Cleared in place: the main agent's reader keeps a reference to the set for the whole conversation.
+        self.used.clear()
+        self.rated.clear()
+
+    def unrated(self) -> tuple[str, ...]:
+        return tuple(sorted(self.used - self.rated)) if self.enabled else ()
+
+    def _store(self, ratings: Mapping[str, tuple[int, str]], unrated: int = 0) -> bool:
+        store = self._store_of()
+        failed = False
+        for record, (score, reason) in ratings.items():
+            try:
+                store.rate(record, score, reason)
+            except (*self._errors, ValueError):
+                failed = True
+        if unrated:
+            store.note_unrated(unrated)
+        return failed
+
+    async def rate(self, args: Mapping[str, Any]):
+        from core.harness.command_call import Outcome
+
+        if not self.enabled:
+            return Outcome("Fusion Drive is unavailable.", True)
+        valid, problems = self._parse(args, self.unrated())
+        if valid:
+            try:
+                if await asyncio.to_thread(self._store, valid):
+                    self._warn()
+            except self._errors:
+                self._warn()
+                return Outcome("Fusion Drive is unavailable.", True)
+            self.rated |= set(valid)
+        if problems:
+            return Outcome(
+                f"Recorded {len(valid)} rating(s). Not accepted:\n- " + "\n- ".join(problems), True
+            )
+        return Outcome(
+            f"Recorded {len(valid)} rating(s)."
+            if valid
+            else "There is no record left to rate in this turn."
+        )
+
+    async def settle(self) -> None:
+        pending = self.unrated()
+        if pending:
+            self.rated |= set(pending)
+            try:
+                if await asyncio.to_thread(self._store, {}, len(pending)):
+                    self._warn()
+            except self._errors:
+                self._warn()
