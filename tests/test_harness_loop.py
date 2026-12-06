@@ -573,19 +573,19 @@ def test_reconnect_limit_and_interval_apply_only_to_bad_gateway(limit):
     assert end.reason == "done" and other.attempts == 2 and pauses.seconds == [60]
 
 
-def test_a_connection_that_broke_and_an_answer_cut_off_before_it_began_are_sent_again():
-    stream = Flaky(
-        [
-            ChatGPTError("reset", code="network", transient=True),
-            ChatGPTError("The stream ended before the response was complete.", code="stream"),
-        ],
-        Script(say("ok")),
-    )
+def test_only_a_pre_send_connection_failure_is_retried_without_a_response():
+    stream = Flaky([ChatGPTError("reset", code="network", transient=True)], Script(say("ok")))
     pauses = Pauses()
     end, _history, observer = run_flaky(stream, pauses)
-    assert end.reason == "done" and stream.attempts == 3
+    assert end.reason == "done" and stream.attempts == 2
     notices = [entry[1] for entry in observer.log if entry[0] == "notice"]
-    assert notices[0].startswith("连接中断了，") and notices[1].startswith("回答被截断了，")
+    assert len(notices) == 1 and notices[0].startswith("连接中断了，")
+    truncated = Flaky(
+        [ChatGPTError("cut off", code="stream", transient=True)], Script(say("never"))
+    )
+    with pytest.raises(ChatGPTError, match="cut off"):
+        run_flaky(truncated)
+    assert truncated.attempts == 1
 
 
 def test_what_will_not_pass_is_not_sent_again():

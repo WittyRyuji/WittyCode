@@ -52,7 +52,7 @@ from core.harness.result import TurnEnd
 from core.limits import DEFAULT_MAX_STEPS, DEFAULT_RECONNECT_INTERVAL, DEFAULT_RECONNECT_LIMIT
 from core.prompt.history import replayable
 from core.prompt.items import user_message
-from core.provider.errors import is_transient
+from core.provider.errors import InferenceError, is_transient
 from core.provider.inference import (
     CallBegun,
     CallDone,
@@ -395,6 +395,7 @@ class AgentLoop(ToolDispatcher):
         repeats = 0
         shortened = False
         while True:
+            previous_size = len(history)
             try:
                 return await self._read(history, self._request(history))
             except Exception as error:  # (a stop is a CancelledError and passes)
@@ -407,13 +408,10 @@ class AgentLoop(ToolDispatcher):
                     "stream_idle",
                     "timeout",
                 )
+                # A recovery instruction alone is not progress: another request would replay the input.
                 if (
                     network
-                    and (
-                        self._events
-                        or self._acknowledged
-                        or getattr(error, "code", None) in ("stream", "stream_idle")
-                    )
+                    and len(history) > previous_size
                     and self._continuations < self._max_continuations
                 ):
                     self._continuations += 1
@@ -449,13 +447,10 @@ class AgentLoop(ToolDispatcher):
                     if shortened or not await self._prepare(history, overflow=True):
                         raise
                     shortened = True
-                elif self._acknowledged and getattr(error, "code", None) in (
-                    "network",
-                    "stream",
-                    "stream_idle",
-                    "timeout",
-                ):
-                    raise  # no blind resend after an accepted request goes silent; an explicit busy refusal can retry
+                elif (network and (self._acknowledged or error.code != "network")) or getattr(
+                    error, "status", None
+                ) in (408, 504):
+                    raise  # Only a known pre-send connection failure is safe to retry without a reply.
                 else:
                     reconnect = getattr(error, "status", None) == 502
                     limit = self._reconnect_limit if reconnect else len(self._retry_delays)
@@ -562,6 +557,8 @@ class AgentLoop(ToolDispatcher):
                         context = event.usage.context
                         self.observer.usage(event.usage)
                     break
+            if finished is None:
+                raise InferenceError("响应流未确认完成。", code="stream")
             self._visible_text = any(text.strip() for text in texts.values())
             failed = False
         finally:

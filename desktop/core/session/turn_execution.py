@@ -279,6 +279,7 @@ class SubmittedTurn:
             if session.slot.turn is turn:
                 if session.active_team is not None:
                     await session.active_team.sample_metrics(turn)
+                receipt.ensure_current()
                 record_cancellation(session, turn)
                 release_steers(session, turn)
                 session.transcript.abort_turn("本轮已停止。")
@@ -289,8 +290,8 @@ class SubmittedTurn:
             failure = error
         finally:
             if (
-                session.slot.turn is None or session.slot.turn is turn
-            ):  # A later turn owns its own estimate.
+                session.slot.record is self.record
+            ):  # Even an idle slot can belong to a newer, settled turn.
                 if loop is not None:
                     session.meter.keep(model, session.saved.compaction, loop.measured)
                 elif watch is not None:
@@ -332,11 +333,13 @@ class SubmittedTurn:
             try:
                 await session.checkpoints.durable(required=True)
             except ChatGPTError as error:
+                receipt.ensure_current()
                 session.saved.plan = previous
                 if record is not None and before is not None:
                     record.finished, record.status, record.error, record.note = before
                 await self.fail(session, error)
                 return
+            receipt.ensure_current()
         note = stop_note(end, session.execution.step_ceiling if session.execution else None)
         if note:
             session.transcript.add_notice(note)
@@ -421,7 +424,11 @@ class SubmittedTurn:
         elif isinstance(error, ExtensionError):
             message = f"扩展连接未完成：{error}"
         elif isinstance(error, ValueError):
-            message = f"附件无法发送：{error}。"
+            message = (
+                "响应无法解析，消息可能已送达；未自动重发。"
+                if self.receipt.attempted
+                else f"附件无法发送：{error}。"
+            )
         else:
             log.error("a ChatGPT turn failed unexpectedly", exc_info=error)
             message = f"出现内部错误：{type(error).__name__}: {error}"

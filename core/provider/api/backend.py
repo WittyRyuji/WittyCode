@@ -113,7 +113,9 @@ def api_failure(error: ChatGPTError, spec: ApiModelSpec) -> ChatGPTError:
     if spec.bedrock is not None:
         return bedrock_failure(error, spec, detail)
     if error.code == "network":
-        text = f"连不上 {who}：{error.message}"
+        return RequestNotSent(
+            f"连不上 {who}：{error.message}", code="api", transient=error.transient
+        )
     elif status in (401, 403):
         text = f"{who} 没有接受这个密钥（HTTP {status}）：检查密钥是否有效，是否有权使用「{spec.display}」。{detail}"
     elif status == 404:
@@ -248,7 +250,9 @@ def bedrock_failure(error: ChatGPTError, spec: ApiModelSpec, detail: str) -> Cha
     who, status, code = spec.provider_name, error.status, error.code or ""
     text = error.message.lower()
     if error.code == "network":
-        message = f"连不上 {who}：{error.message}"
+        return RequestNotSent(
+            f"连不上 {who}：{error.message}", code="api", transient=error.transient
+        )
     elif code in _EXPIRED or "security token" in text and "expired" in text:
         message = f"AWS 没有接受这次请求的凭据（{code or 'HTTP ' + str(status)}）：凭据可能过期了，重新登录（例如 aws sso login），或检查密钥和区域。{detail}"
     elif "api key" in text:
@@ -342,12 +346,12 @@ class ApiBackend:
         if spec is None:
             if subscription:
                 raise grok.GrokError("这个 Grok 订阅模型当前不可用，请检查登录和模型权限。")
-            raise ChatGPTError(
+            raise RequestNotSent(
                 "这个模型已经不在 API Provider 的设置里了：在设置里把它加回去，或换一个模型。",
                 code="api",
             )
         if spec.window is None:
-            raise ChatGPTError(
+            raise RequestNotSent(
                 f"不知道「{spec.native}」的上下文上限：服务端数据和内置规格表都没有提供。请在设置 › 账号与模型中填写这个模型的上下文窗口后再发送。",
                 code="api",
             )
@@ -482,7 +486,7 @@ class ApiBackend:
                 "POST", url, headers, data, plan.access.credentials, plan.region, service
             )
         else:
-            raise ChatGPTError("没有可用的 AWS 凭据。", code="api")
+            raise RequestNotSent("没有可用的 AWS 凭据。", code="api")
         origin = urlsplit(base).netloc.lower()
         if kind == "openai":
             lines = self.http.stream_lines(

@@ -19,7 +19,7 @@ import pytest
 from core.tool.builtin_tools import builtin_registry
 from desktop.core.session.observe import TurnObserver as _Watch
 from core.provider.openai.errors import ChatGPTError
-from core.provider.inference import ItemDone, Started
+from core.provider.inference import ItemDone, Started, TextDelta
 from core.prompt.items import user_message
 from core.harness.command_call import Call
 from core.extension.connections import ConnectionStore
@@ -137,6 +137,7 @@ def test_transport_continuation_is_bounded_and_user_stop_is_not_recovered(tmp_pa
         async def stream(request):
             requests.append(request)
             yield Started()
+            yield TextDelta("partial", f"Verified part {len(requests)}.")
             raise ChatGPTError("reset", code="stream")
 
         engine = make_engine(tmp_path, None)

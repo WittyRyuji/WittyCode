@@ -207,7 +207,7 @@ def friendly_failure(error: BaseException) -> str:
 
 
 def request_refused(error: Exception, *, started: bool) -> bool:
-    if isinstance(error, (AuthError, RequestNotSent, ValueError)):
+    if isinstance(error, (AuthError, RequestNotSent)):
         return True
     if not isinstance(error, ChatGPTError):
         return False
@@ -216,6 +216,10 @@ def request_refused(error: Exception, *, started: bool) -> bool:
     if error.code == "network":
         # HttpClient reports a pre-send connection failure as network, but a possibly sent body as stream.
         return not started
-    return error.code == "api" or (
-        isinstance(error.body, dict) and error.code not in ("stream", "stream_idle", "timeout")
+    # A decoder or redaction failure is not a rejection, even when presented as an API error.
+    return error.code in _TEXTS or error.code in (
+        "invalid_request_error",
+        "insufficient_quota",
+        "invalid_api_key",
+        "context_length_exceeded",
     )
