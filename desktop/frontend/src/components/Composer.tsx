@@ -472,7 +472,7 @@ export function Composer() {
                 disabled={landing.starting || values.mode === "spec"}
                 onClick={() => setLandingGoal(!landing.goal)}
               >
-                <Target size={13} /> <span className="chip-v">目标</span>
+                <Target size={14} />
               </button>
             </Tip>
           )}

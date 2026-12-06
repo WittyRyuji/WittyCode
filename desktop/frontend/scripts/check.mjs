@@ -189,10 +189,11 @@ await page.key("Escape");
 ok("Esc closes the menu and leaves what was typed", await page.eval("!document.querySelector('.slash-menu') && document.querySelector('.input').value === '/co'"));
 await setDraft("/usr/bin/env");
 ok("a path is no command: no menu", await page.eval("!document.querySelector('.slash-menu')"));
-await setDraft("/goal fix the tests");
+await setDraft("/goal off");
 ok("/goal with its text lists no menu", await page.eval("!document.querySelector('.slash-menu')"));
 await page.key("Enter");
-ok("it cannot run without a conversation: the reason is said and the text is kept", await page.eval("document.querySelector('.input').value === '/goal fix the tests' && document.querySelector('.notice-text')?.textContent.includes('先打开一个会话')"));
+// (A goal can start a blank conversation; cancelling one cannot: there is none yet.)
+ok("ending a goal cannot run without a conversation: the reason is said and the text is kept", await page.eval("document.querySelector('.input').value === '/goal off' && document.querySelector('.notice-text')?.textContent.includes('没有进行中的目标')"));
 await setDraft("/summ");
 await page.key("Enter");
 ok("Enter on a skill only writes its name and waits for the rest of the message", await page.eval("document.querySelector('.input').value === '/summarize-diff ' && !document.querySelector('.slash-menu')"));
