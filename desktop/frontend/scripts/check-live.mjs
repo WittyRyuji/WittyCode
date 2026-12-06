@@ -677,6 +677,8 @@ await waitCalls("session.new", newCalls + 1);
 await waitCalls("session.goal", goalsBefore + 1);
 const landingGoal = await lastCall("session.goal");
 ok("a blank conversation can start with /goal: session.new, then session.goal for that conversation, no ordinary message", landingGoal.text === "ship the demo" && typeof landingGoal.id === "string" && landingGoal.id.length > 0 && (await calls("session.send")).length === landingSends && (await draftIs("")), landingGoal);
+await page.wait(300);
+await shot("landing-goal");
 await page.click(".tab", 0);
 ok("a conversation is shown again", await js("!!document.querySelector('.tab.current')"));
 
