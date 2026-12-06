@@ -120,3 +120,13 @@ log = logging.getLogger(__name__)
 async def close_native(client: Any, sid: str) -> None:
     with contextlib.suppress(DevinError):
         await client.request("session/close", {"sessionId": sid}, timeout=CLOSE_SECONDS)
+
+
+async def release_native(client: Any, session_id: str, *, running: bool) -> None:
+    """Let go of one native session on its connection: stop a running turn, then close it."""
+    if client is None or not client.running or not session_id:
+        return
+    if running:
+        with contextlib.suppress(DevinError):
+            await client.notify("session/cancel", {"sessionId": session_id})
+    await close_native(client, session_id)

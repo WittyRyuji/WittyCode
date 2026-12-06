@@ -60,7 +60,7 @@ from core.provider.acp.history import Replay
 from core.provider.acp.interaction import AcpInteraction
 from core.provider.acp.turn import NativeTurns, PromptDelivery
 from core.provider.acp.session_options import SessionOptions
-from core.provider.acp.rpc import close_native
+from core.provider.acp.rpc import close_native, release_native
 from core.provider.acp.wire_values import _text
 from core.session.context import ContextState
 from core.session.input_receipt import InputReceipt
@@ -525,11 +525,7 @@ class DevinController(DevinEvents):
             self.transcript.abort_turn("本轮已取消。")
         if self._turn is not None:
             self._end_turn(self._turn, quiet=True)
-        if client is not None and client.running and session_id:
-            if running:
-                with contextlib.suppress(DevinError):
-                    await client.notify("session/cancel", {"sessionId": session_id})
-            await close_native(client, session_id)
+        await release_native(client, session_id, running=running)
         self.transport.client = None
         if self._background:
             current = asyncio.current_task()
