@@ -13,7 +13,7 @@ from functools import partial
 
 from core.session.identity import SavedAddress
 from core.session.registry import ResumeError
-from core.session.usage import UsageLedger
+from core.session.token_count import UsageLedger
 
 
 class SavedExecution:

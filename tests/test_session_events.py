@@ -14,7 +14,7 @@ from core.session.events import SessionEvents
 from core.session.live import LiveSession
 from core.session.registry import SessionRegistry
 from core.session.state import SessionState
-from core.session.tokens import Tokens
+from core.session.token_count import Tokens
 from core.session.transcript import Transcript
 
 

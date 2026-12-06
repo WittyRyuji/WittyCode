@@ -12,7 +12,7 @@ from collections.abc import Mapping
 import uuid
 
 from core.prompt.context_envelope import strip
-from core.prompt.native_items import split_handoff
+from core.prompt.input import split_handoff
 from core.session.turn import TurnStatus
 
 

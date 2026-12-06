@@ -19,7 +19,7 @@ import pytest
 
 from core.tool.builtin_tools import builtin_registry
 from core.provider.openai.errors import ChatGPTError
-from core.prompt.items import user_message
+from core.prompt.input import user_message
 from core.harness import compact
 from core.session import goal as goals
 from core.harness.command_call import ALLOW, ASK, DENY, Call

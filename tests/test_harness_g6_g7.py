@@ -23,7 +23,7 @@ from typing import Any
 
 from core.provider.openai.models import ChatGPTModel
 from core.provider.inference import Usage
-from core.prompt.items import user_message
+from core.prompt.input import user_message
 from core.harness import compact
 from core.harness.runtime import AgentLoop
 from core.session.record import SavedTurn

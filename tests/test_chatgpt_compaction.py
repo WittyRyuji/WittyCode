@@ -16,7 +16,7 @@ from typing import Any
 
 from core.session import turn_lifetime
 from core.session.observe import TurnObserver
-from core.prompt.items import user_message
+from core.prompt.input import user_message
 from core.session.context import format_tokens
 from core.harness import compact
 from core.harness.command_call import INTERRUPTED

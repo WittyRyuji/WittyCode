@@ -24,7 +24,7 @@ from core.fusion.reasoning import requested_effort
 from core.harness import compact
 from core.harness.planning import generation_prompt
 from core.provider.inference import Shape, build_request
-from core.prompt.items import user_message
+from core.prompt.input import user_message
 
 PLAN_FORMAT = generation_prompt(
     'Answer with one JSON object and nothing else: {"tasks":[{"id":"a","goal":"one deliverable",'

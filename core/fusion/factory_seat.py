@@ -21,7 +21,7 @@ from core.fusion.factory_guard import (
 from core.harness.compact import render_parts
 from core.harness.attempt import report_acceptance
 from core.harness.result import TurnEnd
-from core.session.tokens import Tokens
+from core.session.token_count import Tokens
 
 
 def _usage(terminal):

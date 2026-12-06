@@ -40,7 +40,8 @@ async def settle(session, turn: Turn) -> None:
         session.slot.record.retract(written=session.checkpoints.written, unsent=True)
     if session.active_team is not None:
         session.active_team.metrics.settle(turn, session.usage)
-    session.prompts.settle()
+    session.approvals.settle()
+    session.questions.settle()
     session.handoff, session.preface = session.input_receipt.settle(
         turn,
         consumed=turn.status is TurnStatus.DONE,
@@ -76,7 +77,8 @@ async def interrupt(session) -> None:
     session.transcript.mark_stopping()
     session.team.title.cancel()
     session._changed()
-    session.prompts.expire()
+    session.approvals.expire()
+    session.questions.expire()
     if session._context is not None:
         session._context.abort.set()  # (a running command is killed at once)
     if task is not None and not task.done():

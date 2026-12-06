@@ -1,12 +1,12 @@
 # --------------------------------------------------------------------------
-# Info      :   ``core.importers.split``: Markdown memory files as candidate notes for the shared…
+# Info      :   ``core.importer.convert``: Markdown memory files as candidate notes for the shared…
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-11-11
 # Guide     :   Run with the managed test runner; the test creates and owns its data.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""``core.importers.split``: Markdown memory files as candidate notes for the shared memory."""
+"""``core.importer.convert``: Markdown memory files as candidate notes for the shared memory."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ import re
 import pytest
 
 from core.importer.base import Report, text_digest
-from core.importer.split import (
+from core.importer.convert import (
     MERGE_LIMIT,
     cut,
     front_matter,

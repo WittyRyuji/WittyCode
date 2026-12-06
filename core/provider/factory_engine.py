@@ -15,7 +15,7 @@ import time
 from core.extension.hooks import Hooks
 from core.provider.factory import EXEC_ARGS, FactoryClient, FactoryDirectory
 from core.provider.factory_index import FactoryIndex
-from core.session.tokens import Tokens
+from core.session.token_count import Tokens
 from workspace.project import normalize_folder
 
 

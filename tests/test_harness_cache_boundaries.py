@@ -15,7 +15,7 @@ import copy
 import json
 
 from core.provider.openai.responses import build_request
-from core.prompt.items import user_message
+from core.prompt.input import user_message
 from core.harness import compact
 from core.extension.mcp import McpClient
 from core.prompt.instructions import context_update

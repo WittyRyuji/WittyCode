@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from core.session.transcript import Transcript
-from core.session.tokens import Tokens
+from core.session.token_count import Tokens
 
 
 PLAN = "spec"

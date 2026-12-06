@@ -24,7 +24,7 @@ from core.prompt.attachment import (
     pdf_attachment,
     text_attachment,
 )
-from core.prompt.native_items import split_handoff
+from core.prompt.input import split_handoff
 from core.prompt.handoff import (
     AS_IMAGE,
     AS_PDF,

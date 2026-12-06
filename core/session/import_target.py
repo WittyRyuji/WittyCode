@@ -10,7 +10,7 @@
 
 Only the conversation is carried: each user message is a turn, the assistant's answers follow it as message items (its
 tool calls are already lines in that text, ``base.Builder``), the items are the Responses API's own message items (what
-``core.prompt.items.user_message`` builds and what ``responses.history_item`` keeps of an answer). There is no
+``core.prompt.input.user_message`` builds and what ``responses.history_item`` keeps of an answer). There is no
 ``function_call`` in it, so it is a history the next request can send as it is. The id comes from the source's key, so
 a second import finds the existing local conversation instead of replacing it.
 """
@@ -25,7 +25,8 @@ from typing import Protocol
 
 from core.importer.base import LABELS, Message, SessionInfo
 from core.importer.ports import Receipt
-from core.prompt.items import assistant_item, user_message
+from core.prompt.input import user_message
+from core.prompt.output import assistant_item
 from core.session.record import SavedSession, SavedTurn
 
 

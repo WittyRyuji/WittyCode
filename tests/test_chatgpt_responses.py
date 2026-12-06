@@ -35,7 +35,7 @@ from core.provider.inference import (
     history_item,
 )
 from core.provider.openai.responses import build_request, read_events
-from core.prompt.items import user_message
+from core.prompt.input import user_message
 from tests.fake_responses import FakeResponses, call, calls, cut, fail, http_error, say, usage
 
 # Fields the plan route refuses (docs/chatgpt-plan-harness.md section 2): a request must never carry one.

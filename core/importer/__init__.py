@@ -43,7 +43,7 @@ from core.importer.claude import ClaudeSource
 from core.importer.codex import CodexSource
 from core.importer.devin import DevinSource
 from core.importer.factory import FactorySource
-from core.importer.split import split_markdown, tidy
+from core.importer.convert import split_markdown, tidy
 
 __all__ = [
     "APPS",

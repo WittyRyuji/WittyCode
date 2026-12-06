@@ -20,7 +20,7 @@ from core.session import side_request as side
 from core.provider.openai.plan_transport import SHAPE_ENV
 from core.provider.inference import Finished, Shape
 from core.provider.openai.responses import build_request
-from core.prompt.items import user_message
+from core.prompt.input import user_message
 from core.harness.compact import prefix_summary_request
 from core.session.import_target import saved_id
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine

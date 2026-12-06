@@ -36,7 +36,6 @@ from typing import Any
 from core.prompt.context_envelope import strip as strip_context
 from core.importer.base import (
     LABELS,
-    Builder,
     ImportFailed,
     MemoryCandidate,
     Message,
@@ -48,9 +47,9 @@ from core.importer.base import (
     read_text,
     session_key,
     sqlite_uri,
-    subject_of,
 )
-from core.importer.split import split_markdown, tidy
+from core.importer.convert import Builder, subject_of
+from core.importer.convert import split_markdown, tidy
 
 LOCKED = "Devin 的会话数据库正被占用（database is locked），请稍后再试，或先关掉 Devin 再导入。"
 UNREADABLE = "Devin 的会话数据库读不了：{error}"

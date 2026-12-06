@@ -19,7 +19,7 @@ import pytest
 from core.provider.openai.plan_transport import SHAPE_ENV, shape_from_env
 from core.provider.inference import Shape, developer_message
 from core.provider.openai.responses import build_request, can_cache_developer_instructions
-from core.prompt.items import user_message
+from core.prompt.input import user_message
 from core.harness import compact
 from core.harness.diagnostics import RequestTrace, fingerprint
 from core.provider.openai.api_route import responses_body

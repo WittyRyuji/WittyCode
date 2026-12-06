@@ -202,7 +202,7 @@ class TurnObserver(Observer):
             answer = self.tools.recovery_ask(call, verdict)
             if answer is not None:
                 return answer
-        return await self.ctl.prompts.permission(call, self.tools)
+        return await self.ctl.approvals.permission(call, self.tools)
 
     async def call_running(self, call: Call) -> None:
         if not self.current:

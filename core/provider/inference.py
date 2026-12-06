@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from core.session.tokens import Tokens
+from core.session.token_count import Tokens
 
 
 @dataclass(frozen=True, slots=True)

@@ -15,7 +15,7 @@ import asyncio
 import pytest
 
 from desktop.ui.cache import Cache
-from core.session.tokens import Tokens
+from core.session.token_count import Tokens
 from tests.app_support import ready_core
 from tests.fake_responses import say, usage
 from tests.test_app_usage_models import done, meta, new

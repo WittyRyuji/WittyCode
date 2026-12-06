@@ -1,12 +1,17 @@
 # --------------------------------------------------------------------------
-# Info      :   Markdown memory files as candidate notes: split by headings, small neighbours…
+# Info      :   Turn read-only external records into import candidates: messages and notes.
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-11-11
 # Guide     :   See the module docstring for its contract and its callers.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""Markdown memory files as candidate notes: split by headings, small neighbours merged, big sections cut.
+"""Turn read-only external records into import candidates: messages and notes.
+
+``Builder`` lays out a conversation as the import gives it, with each historical tool call kept as one line of
+text (``tool_line``); nothing is re-run and no vendor session is written. Memory files become candidate notes:
+
+Markdown memory files as candidate notes: split by headings, small neighbours merged, big sections cut.
 
 A file is read as a tree of sections (headings ``#`` to ``####``; deeper ones are text). A section whose whole subtree fits
 in ``MERGE_LIMIT`` characters becomes one note (its sub-headings stay in the text); a bigger one gives its own text as a note
@@ -23,19 +28,26 @@ Everything is deterministic: the same text gives the same notes with the same ke
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import PureWindowsPath
+from typing import Any
 
 from core.importer.base import (
     KINDS,
+    TOOL_PREFIX,
     MemoryCandidate,
+    Message,
     Report,
     norm_key,
+    one_line,
     scrub,
     text_digest,
 )
+
+from core.sensitive_text import find_secret
 
 # (the memory's own rule for "the same title", so that what is offered is what it will take)
 from core.memory.note_policy import (
@@ -552,3 +564,108 @@ def split_markdown(
                 )
             )
     return out
+
+
+def tool_line(name: str, subject: str = "") -> str:
+    subject = one_line(subject) if subject else ""
+    return f"{TOOL_PREFIX} {one_line(name, 60) or '?'}" + (f" {subject}" if subject else "")
+
+
+_SUBJECT_KEYS = (
+    "file_path",
+    "filePath",
+    "notebook_path",
+    "command",
+    "cmd",
+    "pattern",
+    "query",
+    "url",
+    "path",
+    "description",
+    "prompt",
+    "message",
+    "task_name",
+    "name",
+)
+
+
+def subject_of(arguments: Any) -> str:
+    """The part of a tool call's arguments that says what it was about: a path, a command, a pattern."""
+    if isinstance(arguments, str):
+        try:
+            arguments = json.loads(arguments) if arguments.strip().startswith("{") else arguments
+        except ValueError:
+            pass
+        if isinstance(arguments, str):
+            return first_line(arguments)
+    if not isinstance(arguments, dict):
+        return ""
+    for key in _SUBJECT_KEYS:
+        value = arguments.get(key)
+        if isinstance(value, str) and value.strip():
+            return first_line(value)
+        if isinstance(value, list) and value and all(isinstance(v, str) for v in value):
+            return " ".join(value)
+    for value in arguments.values():
+        if isinstance(value, str) and value.strip():
+            return first_line(value)
+    return ""
+
+
+def first_line(text: str) -> str:
+    """The first line that says something (code comments and blank lines skipped)."""
+    for line in text.splitlines():
+        line = line.strip()
+        if line and not line.startswith(("//", "#!")):
+            return line
+    return text.strip()
+
+
+# ---------------------------------------------------------------------------------------------- a conversation
+
+
+class Builder:
+    """The messages of a conversation as the import gives them: what the user said, what the assistant answered, and
+    each tool call as one line (``tool_line``) at the end of the assistant's message that made it (a call that comes
+    with no text of its own goes to the assistant's message before it, or starts one). Lines that look like a secret are
+    dropped (``scrub``)."""
+
+    def __init__(self, report: Report | None) -> None:
+        self.report = report
+        self.messages: list[Message] = []
+        self._key: object = None
+
+    def user(self, text: str, at: float | None) -> None:
+        text = scrub(text, self.report).strip()
+        if text:
+            self.messages.append(Message("user", text, at))
+            self._key = None
+
+    def assistant(self, text: str, at: float | None, key: object = None) -> None:
+        """``key``: the source's id of the message; text with the same key as the one before continues that message."""
+        text = scrub(text, self.report).strip()
+        if not text:
+            return
+        last = self.messages[-1] if self.messages else None
+        if key is not None and key == self._key and last is not None and last.role == "assistant":
+            self.messages[-1] = Message("assistant", f"{last.text}\n\n{text}", last.at)
+        else:
+            self.messages.append(Message("assistant", text, at))
+        self._key = key
+
+    def tool(self, name: str, subject: str, at: float | None, key: object = None) -> None:
+        line = tool_line(name, subject)
+        if find_secret(line):
+            # (the call stays, with its name only: what it ran or read looked like it held a secret)
+            if self.report is not None:
+                self.report.secret_lines += 1
+            line = tool_line(name)
+            if find_secret(line):
+                return
+        last = self.messages[-1] if self.messages else None
+        if last is not None and last.role == "assistant":
+            self.messages[-1] = Message("assistant", f"{last.text}\n{line}", last.at)
+        else:
+            self.messages.append(Message("assistant", line, at))
+        if key is not None:
+            self._key = key

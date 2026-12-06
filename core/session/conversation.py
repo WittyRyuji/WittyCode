@@ -54,15 +54,15 @@ from core.session.goal import GoalCheckpoint
 from core.session.input_receipt import InputReceipt
 from core.session.owned_sessions import require_public
 from core.session.record import SavedSession
+from core.session.service import TurnQuestions
 from core.session.state import PLAN, LiveSettings, SessionState
 from core.session.steering import LiveSteers
 from core.session.store import FIRST_PROMPT
-from core.session.tokens import Tokens
+from core.session.token_count import Tokens
 from core.session.transcript import Transcript
 from core.session.turn import Turn, TurnStatus
-from core.session.turn_meter import TurnMeter
-from core.session.turn_prompts import TurnPrompts
-from core.harness.permissions import normalize_level
+from core.session.token_count import TurnMeter
+from core.harness.permissions import ToolApprovals, normalize_level
 from core.tool.registry import ToolContext
 from core.tool.shell_watch import ShellStatus
 from core.fusion.native_seat import NativeSeat
@@ -133,7 +133,8 @@ class HarnessSession:
     servers: McpHost = field(init=False)
     _tools: HarnessTools | None = None
     _context: ToolContext | None = None
-    prompts: TurnPrompts = field(init=False)
+    approvals: ToolApprovals = field(init=False)
+    questions: TurnQuestions = field(init=False)
     _listeners: list[Callable[[HarnessSession, str], None]] = field(default_factory=list)
     _background: set[asyncio.Task[Any]] = field(default_factory=set)
     _rating_tasks: set[asyncio.Task[Any]] = field(default_factory=set)
@@ -152,7 +153,8 @@ class HarnessSession:
         self.saved = SavedSession(id=self.session_id, project=str(self.project))
         self.slot = ExecutionSlot(AttemptRecord(self.saved))
         self.team = AgentTeam(self, _create_team)
-        self.prompts = TurnPrompts(self.transcript, self._live, self._changed)
+        self.approvals = ToolApprovals(self.transcript, self._live, self._changed)
+        self.questions = TurnQuestions(self.transcript, self._live, self._changed)
         self._outputs = self.manager.sessions.outputs(self.session_id)
         self.archive_mirror = ArchiveMirror(
             record=lambda: self.saved,
@@ -732,7 +734,8 @@ class HarnessSession:
         title_task = self.team.title.cancel()
         task = self.slot.task
         if task is not None and not task.done():
-            self.prompts.expire()
+            self.approvals.expire()
+            self.questions.expire()
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 settlement = task.wait() if isinstance(task, RunHandle) else asyncio.shield(task)
@@ -942,10 +945,10 @@ class HarnessSession:
 
     async def _ask_questions(self, call: Call, views: tuple[QuestionView, ...]):
         who = "API 模型" if self.running_model.startswith("api:") else "ChatGPT Plan"
-        return await self.prompts.question(call, views, who)
+        return await self.questions.question(call, views, who)
 
     def answer_permission(self, prompt_id: str, value: str) -> bool:
-        return self.prompts.answer_permission(prompt_id, value)
+        return self.approvals.answer_permission(prompt_id, value)
 
     def answer_question(
         self, prompt_id: str, answers: Sequence[str | Sequence[str]] | None
@@ -965,7 +968,7 @@ class HarnessSession:
             )
             self._changed()
             return accepted
-        return self.prompts.answer_question(prompt_id, answers)
+        return self.questions.answer_question(prompt_id, answers)
 
 
 __all__ = ["DEFAULT_LEVEL", "HarnessSession", "normalize_level"]

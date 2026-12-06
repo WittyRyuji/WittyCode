@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from core.session.messages import MessageQueue
-from core.session.usage import UsageLedger
+from core.session.token_count import UsageLedger
 from desktop.setting.catalog import Catalog
 from desktop.ui.browse_session import BrowseSession
 from desktop.ui.display_cache import DisplayIndex

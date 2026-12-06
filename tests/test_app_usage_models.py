@@ -16,7 +16,7 @@ import pytest
 
 from desktop.ui.cache import Cache
 from core.session.state import SessionState
-from core.session.tokens import Tokens
+from core.session.token_count import Tokens
 from tests.app_support import ready_core
 from tests.devin_support import make_engine as make_devin
 from tests.fake_responses import say, usage

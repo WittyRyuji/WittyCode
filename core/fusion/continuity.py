@@ -14,8 +14,8 @@ from pathlib import Path
 
 from core.fusion.policy import FusionError
 from core.fusion.registry import FusionRegistry
-from core.session.tokens import Tokens
-from core.session.usage import UsageLedger
+from core.session.token_count import Tokens
+from core.session.token_count import UsageLedger
 
 
 def _expert_key(key, registry: FusionRegistry) -> bool:

@@ -22,7 +22,7 @@ import pytest
 from core.provider.openai.errors import ChatGPTError, friendly_failure
 from core.provider.inference import Finished, ItemDone, TextDone
 from core.provider.openai.responses import build_request
-from core.prompt.items import user_message
+from core.prompt.input import user_message
 from core.provider.api.backend import ApiBackend, api_failure, route_of
 from core.provider.api import is_api_model
 from core.provider.api.wire import ANTHROPIC, CHAT, RESPONSES

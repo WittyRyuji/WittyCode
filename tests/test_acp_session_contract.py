@@ -15,9 +15,9 @@ from unittest.mock import AsyncMock
 import pytest
 
 from core.provider.acp.errors import DevinError, DevinProcessError, DevinRpcError
-from core.provider.acp.prompt_delivery import PromptDelivery
+from core.provider.acp.turn import PromptDelivery
 from core.provider.acp.session_options import SessionOptions
-from core.provider.acp.warm import WarmConnection
+from core.provider.acp.rpc import WarmConnection
 
 
 def test_rejected_first_prompt_is_a_draft_but_unknown_delivery_never_is():

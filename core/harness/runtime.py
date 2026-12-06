@@ -51,7 +51,7 @@ from core.harness.compact import estimate_items, fixed_tokens, is_overflow
 from core.harness.result import TurnEnd
 from core.limits import DEFAULT_MAX_STEPS, DEFAULT_RECONNECT_INTERVAL, DEFAULT_RECONNECT_LIMIT
 from core.prompt.history import replayable
-from core.prompt.items import user_message
+from core.prompt.input import user_message
 from core.provider.errors import InferenceError, is_transient
 from core.provider.inference import (
     CallBegun,

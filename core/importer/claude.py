@@ -40,7 +40,6 @@ from typing import Any
 from core.prompt.context_envelope import strip as strip_context
 from core.importer.base import (
     LABELS,
-    Builder,
     ImportFailed,
     MemoryCandidate,
     Message,
@@ -56,10 +55,10 @@ from core.importer.base import (
     records,
     session_key,
     size_of,
-    subject_of,
     tail_lines,
 )
-from core.importer.split import front_matter, split_markdown, tidy
+from core.importer.convert import Builder, subject_of
+from core.importer.convert import front_matter, split_markdown, tidy
 
 FULL_SCAN = 8 * 1024 * 1024
 """A transcript up to this size is read whole for the list (its count is exact); a bigger one at its start and end."""

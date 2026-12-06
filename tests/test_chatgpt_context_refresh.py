@@ -18,7 +18,7 @@ import pytest
 
 from core.session.conversation import PLAN
 from core.provider.inference import Shape
-from core.prompt.items import user_message
+from core.prompt.input import user_message
 from core.fusion.policy import Policy
 from core.harness.compact import continuity_item, summary_item
 from core.prompt.instructions import context_update

@@ -24,7 +24,7 @@ from core.session.state import SessionState
 from core.session.storage_meter import ArchiveMeter
 from core.session.transcript import Transcript
 from core.session.turn import Turn
-from core.session.usage import UsageLedger
+from core.session.token_count import UsageLedger
 
 
 class SwitchError(RuntimeError):

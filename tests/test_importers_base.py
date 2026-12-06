@@ -11,7 +11,9 @@ file helpers the sources share."""
 
 from __future__ import annotations
 
-from core.importer.base import Builder, Report, tail_lines
+from core.importer.base import Report, tail_lines
+
+from core.importer.convert import Builder
 from tests.importer_support import FAKE_KEY
 
 

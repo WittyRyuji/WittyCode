@@ -29,7 +29,7 @@ from core.provider.inference import (
     Usage,
     build_request,
 )
-from core.prompt.items import user_message
+from core.prompt.input import user_message
 from core.session.turn import TextBlockView, Turn, TurnStatus
 
 _LOG = logging.getLogger(__name__)

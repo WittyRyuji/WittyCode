@@ -49,7 +49,7 @@ from core.provider.acp.errors import (
     DevinProcessError,
     DevinRpcError,
 )
-from core.provider.acp.routing import ClientRoute, Endpoints
+from core.provider.acp.rpc import ClientRoute, Endpoints
 from core.provider.acp.locate import DevinBinary
 from core.provider.acp.models import (
     DevinModel,

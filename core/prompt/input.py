@@ -1,5 +1,5 @@
 # --------------------------------------------------------------------------
-# Info      :   Freeze the submitted text and selected attachments before session delivery.
+# Info      :   The user's message: what was submitted, its model item and its saved form.
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-12-04
 # Guide     :   Keep the exact draft for naming and recovery; send only the normalized message.
@@ -8,10 +8,27 @@
 # --------------------------------------------------------------------------
 from __future__ import annotations
 
-from collections.abc import Sequence
+import base64
+import binascii
+import json
+import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import PureWindowsPath
+from typing import Any
 
-from core.prompt.attachment import Attachment, Overage, overage, too_many
+from core.prompt.attachment import (
+    IMAGE,
+    PDF,
+    TEXT,
+    Attachment,
+    Overage,
+    image_attachment,
+    overage,
+    sniff_image,
+    too_many,
+)
+from core.prompt.context_envelope import strip as strip_context
 
 
 class InvalidInput(ValueError):
@@ -49,3 +66,114 @@ class SubmittedInput:
         # Local numbers can be reused by a new binding while delivery is pending.
         selected = set(self.attachments)
         return [attachment for attachment in drafts if attachment not in selected]
+
+
+def user_message(text: str, images: Sequence[str] = ()) -> dict[str, Any]:
+    """A user turn; ``images`` are data URLs."""
+    content: list[dict[str, Any]] = [{"type": "input_text", "text": text}]
+    content += [{"type": "input_image", "image_url": url} for url in images]
+    return {"type": "message", "role": "user", "content": content}
+
+
+ATTACHMENT_TAG = "attachment"
+
+
+_ATTACHMENT_HEAD = re.compile(r'^<attachment name="([^"\n]*)" type="([^"\n]*)">\n')
+
+
+def _text(value: Any) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _name(path: str) -> str:
+    return PureWindowsPath(path).name or path
+
+
+def attachment_block(name: str, media_type: str, body: str) -> str:
+    """A text file (or a PDF's text) as one input item of its own, after the typed text."""
+    safe = name.replace('"', "'").replace("\n", " ")
+    return f'<{ATTACHMENT_TAG} name="{safe}" type="{media_type}">\n{body}\n</{ATTACHMENT_TAG}>'
+
+
+def _picture(url: str, number: int) -> Attachment:
+    name = f"图片 {number}"
+    if url.startswith("data:") and ";base64," in url:
+        head, _, payload = url.partition(";base64,")
+        try:
+            data = base64.b64decode(payload, validate=False)
+        except (binascii.Error, ValueError):
+            data = b""
+        if data:
+            return image_attachment(name, data, sniff_image(data) or head.removeprefix("data:"))
+    return Attachment(kind=IMAGE, name=name)
+
+
+def user_message_parts(
+    item: Mapping[str, Any] | None,
+) -> tuple[str, list[Attachment], tuple[int, bool] | None]:
+    """A saved ``userMessage``: (what the user typed, attachments as chips/pictures, handoff mark)."""
+    if not isinstance(item, Mapping):
+        return "", [], None
+    texts: list[str] = []
+    attachments: list[Attachment] = []
+    pictures = 0
+    for part in item.get("content") or ():
+        if not isinstance(part, Mapping):
+            continue
+        kind = part.get("type")
+        if kind == "text":
+            body = _text(part.get("text"))
+            head = _ATTACHMENT_HEAD.match(body)
+            if head and texts:
+                media_type = head.group(2)
+                attachments.append(
+                    Attachment(
+                        kind=PDF if media_type == "application/pdf" else TEXT,
+                        name=head.group(1) or "文档",
+                        media_type=media_type,
+                    )
+                )
+                continue
+            texts.append(body)
+        elif kind == "image":
+            pictures += 1
+            attachments.append(_picture(_text(part.get("url")), pictures))
+        elif kind == "localImage":
+            pictures += 1
+            path = _text(part.get("path"))
+            attachments.append(
+                Attachment(kind=IMAGE, name=_name(path) or f"图片 {pictures}", path=path)
+            )
+    typed, handoff = split_handoff("\n".join(texts))
+    return typed, attachments, handoff
+
+
+def split_handoff(text: str) -> tuple[str, tuple[int, bool] | None]:
+    """A first message that carried another engine's conversation (``core/handoff``): the typed part and
+    ``(carried, truncated)``; other text comes back as it is, except that the context WittyCode added after the typed text
+    (``core/context_envelope``) is always taken out."""
+    from core.prompt.handoff import HANDOFF_END, HANDOFF_JSON, HANDOFF_START
+
+    text = strip_context(text)
+    if text.startswith("WittyCode model-switch compaction request."):
+        return "/compact", None
+    if not text.startswith(HANDOFF_START):
+        return text, None
+    end = text.find(HANDOFF_END)
+    if end < 0:
+        return text, None
+    head = text[:end]
+    start = head.find(HANDOFF_JSON)
+    carried = 0
+    if start >= 0:
+        try:
+            entries = json.loads(head[start + len(HANDOFF_JSON) :])
+        except ValueError:
+            entries = None
+        carried = len(entries) if isinstance(entries, list) else 0
+        if isinstance(entries, list) and len(entries) == 1 and isinstance(entries[0], dict):
+            summary_count = entries[0].get("wc_summary_messages")
+            if type(summary_count) is int and summary_count >= 0:
+                carried = summary_count
+    truncated = "bounded excerpt" in (head[:start] if start >= 0 else head)
+    return text[end + len(HANDOFF_END) :], (carried, truncated)

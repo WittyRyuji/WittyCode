@@ -25,7 +25,7 @@ from core.provider.inference import (
     call_output,
 )
 from core.provider.openai.responses import build_request
-from core.prompt.items import user_message
+from core.prompt.input import user_message
 from core.provider.api.chat_completions import ThinkSplitter, chat_body, chat_messages, read_chat
 from core.provider.api.wire import CHAT, Route
 from tests.llm_support import collect, kinds, lines_of

@@ -13,7 +13,7 @@ from core.fusion.manual_resume import ManualResume
 from core.fusion.title_job import TitleJob
 from core.fusion.router import TurnDeclaration
 from core.harness.command_call import Outcome
-from core.prompt.items import user_message
+from core.prompt.input import user_message
 from core.session.record import SavedSession, SavedTurn
 
 

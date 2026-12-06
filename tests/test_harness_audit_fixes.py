@@ -26,7 +26,7 @@ from core.provider.inference import (
     Started,
     TextDelta,
 )
-from core.prompt.items import user_message
+from core.prompt.input import user_message
 from core.harness import compact
 from core.harness.command_call import Outcome
 from core.harness.runtime import AgentLoop, Observer

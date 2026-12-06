@@ -59,7 +59,7 @@ from core.provider.inference import (
     declare_tools,
 )
 from core.prompt.estimate import estimate_text
-from core.prompt.items import user_message
+from core.prompt.input import user_message
 from core.prompt.history import tool_images_of
 from core.prompt.instructions import context_refresh, context_update
 

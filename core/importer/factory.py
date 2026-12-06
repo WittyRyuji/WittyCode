@@ -32,7 +32,6 @@ from core.prompt.attachment import is_system_reminder
 from core.prompt.context_envelope import strip as strip_context
 from core.importer.base import (
     LABELS,
-    Builder,
     ImportFailed,
     MemoryCandidate,
     Message,
@@ -48,10 +47,10 @@ from core.importer.base import (
     records,
     session_key,
     size_of,
-    subject_of,
     tail_lines,
 )
-from core.importer.split import split_markdown, tidy
+from core.importer.convert import Builder, subject_of
+from core.importer.convert import split_markdown, tidy
 from core.session.turn import is_hidden_message
 
 FULL_SCAN = 8 * 1024 * 1024

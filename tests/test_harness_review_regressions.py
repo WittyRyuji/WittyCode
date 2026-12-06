@@ -20,7 +20,7 @@ import pytest
 from core.tool.builtin_tools import builtin_registry
 from core.extension import skills
 from core.provider.inference import Usage
-from core.prompt.items import user_message
+from core.prompt.input import user_message
 from core.harness import compact
 from core.harness.permissions import decide
 from core.session.record import SavedTurn

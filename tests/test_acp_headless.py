@@ -113,7 +113,7 @@ def test_native_permission_can_be_answered_synchronously_but_not_after_a_rebind(
 
 def test_router_never_releases_a_grant_from_a_retired_binding():
     from core.provider.acp.policy import CANCELLED, selected
-    from core.provider.acp.routing import Endpoints
+    from core.provider.acp.rpc import Endpoints
 
     async def exercise():
         peers = Endpoints()

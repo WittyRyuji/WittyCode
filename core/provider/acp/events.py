@@ -14,7 +14,7 @@ import logging
 from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
-from core.prompt.native_items import command_result
+from core.prompt.output import command_result
 from core.session.context import ContextState
 from core.provider.acp import items
 from core.provider.acp.policy import level_of

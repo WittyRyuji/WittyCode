@@ -28,7 +28,7 @@ from core.provider.inference import (
     TextDone,
     call_output,
 )
-from core.prompt.items import user_message
+from core.prompt.input import user_message
 from core.provider.openai.responses import build_request as _build_request
 from core.provider.api import bedrock_converse as bedrock
 from core.provider.api.anthropic_messages import read_anthropic

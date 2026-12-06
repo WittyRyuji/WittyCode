@@ -19,7 +19,7 @@ import pytest
 
 from core.provider.inference import Usage, history_item
 from core.prompt import instructions as prompt
-from core.session.usage import UsageLedger
+from core.session.token_count import UsageLedger
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import FakeResponses, call, say, usage
 

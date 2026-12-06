@@ -42,14 +42,12 @@ from core.prompt.context_envelope import strip as strip_context
 from core.importer import zstd
 from core.importer.base import (
     LABELS,
-    Builder,
     ImportFailed,
     MemoryCandidate,
     Message,
     Report,
     SessionInfo,
     as_text,
-    first_line,
     first_words,
     is_compressed,
     lines,
@@ -61,10 +59,10 @@ from core.importer.base import (
     session_key,
     size_of,
     sqlite_uri,
-    subject_of,
     tail_lines,
 )
-from core.importer.split import split_markdown, tidy
+from core.importer.convert import Builder, first_line, subject_of
+from core.importer.convert import split_markdown, tidy
 
 FULL_SCAN = 8 * 1024 * 1024
 HEAD = 1024 * 1024

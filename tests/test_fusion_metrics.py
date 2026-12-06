@@ -14,7 +14,7 @@ import pytest
 
 from core.fusion.metrics import Recorder, TaskMetrics, Usage, load, summary
 from core.fusion.metrics import TurnMetrics
-from core.session.tokens import Tokens
+from core.session.token_count import Tokens
 
 
 def test_finish_uses_only_the_owning_turn_and_excludes_title_usage():

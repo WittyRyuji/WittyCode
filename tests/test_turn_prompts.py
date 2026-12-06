@@ -12,7 +12,8 @@ from unittest.mock import Mock
 
 from core.prompt.interaction import ActionView, QuestionView
 from core.session.transcript import Transcript
-from core.session.turn_prompts import TurnPrompts
+from core.harness.permissions import ToolApprovals
+from core.session.service import TurnQuestions
 
 
 def test_immediate_card_answer_reaches_the_registered_waiter_once():
@@ -26,7 +27,7 @@ def test_immediate_card_answer_reaches_the_registered_waiter_once():
         for prompt in log.pending_prompts():
             answers.extend(prompts.answer_permission(prompt.id, "proceed_once") for _ in range(2))
 
-    prompts = TurnPrompts(log, lambda: owner, changed)
+    prompts = ToolApprovals(log, lambda: owner, changed)
     assert asyncio.run(prompts.permission(call, tools)) == "cancel"  # no tool with this id
     log.ensure_tool(owner, "edit", "edit")
     assert asyncio.run(asyncio.wait_for(prompts.permission(call, tools), 1)) == "proceed_once"
@@ -37,7 +38,7 @@ def test_superseded_question_cannot_be_answered_for_the_next_turn():
     async def run():
         log = Transcript()
         owner = log.start_turn("demo")
-        prompts = TurnPrompts(log, lambda: owner, Mock())
+        prompts = TurnQuestions(log, lambda: owner, Mock())
         task = asyncio.create_task(
             prompts.question(
                 SimpleNamespace(call_id="question"),

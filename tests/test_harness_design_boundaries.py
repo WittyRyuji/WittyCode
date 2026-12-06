@@ -20,7 +20,7 @@ from core.tool.builtin_tools import builtin_registry
 from core.session.observe import TurnObserver as _Watch
 from core.provider.openai.errors import ChatGPTError
 from core.provider.inference import ItemDone, Started, TextDelta
-from core.prompt.items import user_message
+from core.prompt.input import user_message
 from core.harness.command_call import Call
 from core.extension.connections import ConnectionStore
 from core.extension.mcp import McpClient, McpTool

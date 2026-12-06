@@ -1,12 +1,17 @@
 # --------------------------------------------------------------------------
-# Info      :   Keep the first native prompt visible if its delivery is uncertain.
+# Info      :   Send one native ACP turn once; keep the first prompt visible if delivery is uncertain.
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-12-05
 # Guide     :   One native request per invocation; do not resend on a missing reply.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""Track outstanding native RPCs independently of a stopped or switched UI turn."""
+"""Send one native ACP turn once and track its outstanding request.
+
+The request is tracked independently of a stopped or switched UI turn; a refused first prompt is
+retracted, while an uncertain one stays visible and is never resent. The adapter drives the turn's
+notifications and settlement; Harness only sees the neutral events it emits.
+"""
 
 from __future__ import annotations
 

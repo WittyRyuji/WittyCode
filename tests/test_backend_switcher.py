@@ -20,7 +20,7 @@ from core.session.archive_manifest import ArchiveError
 from core.session.state import SessionState
 from core.session.storage_meter import ArchiveMeter
 from core.session.transcript import Transcript
-from core.session.usage import UsageLedger
+from core.session.token_count import UsageLedger
 
 
 def test_committed_opening_keeps_tool_lookups_but_an_unrelated_draft_cannot_publish():

@@ -37,7 +37,7 @@ import pytest
 from core.provider.openai.errors import ChatGPTError
 from core.provider.inference import call_output, history_item
 from core.provider.openai.responses import read_events
-from core.prompt.items import user_message
+from core.prompt.input import user_message
 from core.harness import compact
 from core.harness.command_call import Outcome
 from core.harness.runtime import AgentLoop

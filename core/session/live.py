@@ -21,7 +21,7 @@ from core.session.state import SessionState
 from core.session.switch_intent import SwitchIntent
 from core.session.title import FirstTitle
 from core.session.turn import TurnStatus
-from core.session.usage import UsageLedger
+from core.session.token_count import UsageLedger
 
 
 @dataclass(eq=False)

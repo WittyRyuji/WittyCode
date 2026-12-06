@@ -23,7 +23,7 @@ from core.provider.inference import (
     call_output,
 )
 from core.provider.openai.responses import build_request
-from core.prompt.items import user_message
+from core.prompt.input import user_message
 from core.provider.api.anthropic_messages import (
     anthropic_body,
     anthropic_messages,

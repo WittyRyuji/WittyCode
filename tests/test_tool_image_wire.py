@@ -15,7 +15,7 @@ import pytest
 
 from core.provider.inference import call_output
 from core.provider.openai.responses import for_responses
-from core.prompt.items import user_message
+from core.prompt.input import user_message
 from core.prompt.history import NO_TOOL_IMAGES
 from core.provider.api.anthropic_messages import anthropic_body
 from core.provider.api.bedrock_converse import converse_body

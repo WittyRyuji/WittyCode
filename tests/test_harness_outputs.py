@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from core.prompt.items import user_message
+from core.prompt.input import user_message
 from core.harness import compact
 from core.session import output_store as outputs
 from core.session.output_store import OutputStore

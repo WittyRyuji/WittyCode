@@ -24,7 +24,7 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from core.prompt.native_items import user_message_parts
+from core.prompt.input import user_message_parts
 from core.harness.command_call import DECLINED, INTERRUPTED
 from core.session.checkpoint_repair import LOST
 from core.tool.diffs import diff_from_json

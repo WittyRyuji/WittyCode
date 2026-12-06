@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 from core.fusion.job_store import DomainError, encode, key, task_of, task_view
 from core.fusion.policy import FusionError
 from core.fusion.task_get_result import latest_result, total_usage
-from core.session.tokens import Tokens
+from core.session.token_count import Tokens
 
 if TYPE_CHECKING:
     from core.fusion.protocol import FusionProtocol

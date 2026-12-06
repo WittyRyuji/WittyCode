@@ -246,7 +246,7 @@ def test_chatgpt_plan_and_bedrock_do_not_gain_provider_specific_overrides():
     from dataclasses import replace
     from core.provider.api.aws import BedrockSettings
     from core.provider.openai.responses import build_request
-    from core.prompt.items import user_message
+    from core.prompt.input import user_message
 
     request = build_request(
         model="gpt-6.1-sol", instructions="", items=[user_message("Hi")], tools=[], reasoning="off"

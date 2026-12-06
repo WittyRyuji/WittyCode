@@ -21,7 +21,7 @@ import pytest
 from core.provider.openai.errors import ChatGPTError, friendly_failure
 from core.provider.inference import Finished, TextDone
 from core.provider.openai.responses import build_request
-from core.prompt.items import user_message
+from core.prompt.input import user_message
 from core.provider.api.backend import ApiBackend
 from core.provider.api.entries import ProviderError
 from core.provider.api.store import ProviderStore

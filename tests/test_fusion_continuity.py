@@ -11,8 +11,8 @@ import pytest
 from core.fusion.continuity import RetainedTeam, snapshot
 from core.fusion.policy import FusionError, Policy
 from core.fusion.registry import FusionRegistry
-from core.session.tokens import Tokens
-from core.session.usage import UsageLedger
+from core.session.token_count import Tokens
+from core.session.token_count import UsageLedger
 
 
 def test_retained_usage_belongs_to_one_registry_and_never_counts_the_previous_main_again(tmp_path):

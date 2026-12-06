@@ -21,7 +21,7 @@ from core.tool.builtin_tools import builtin_registry
 from core.provider.openai.errors import ChatGPTError
 from core.provider.inference import Finished, ItemDone, Started
 from core.provider.openai.responses import for_responses
-from core.prompt.items import user_message
+from core.prompt.input import user_message
 from core.harness import compact
 from core.harness.command_call import Call
 from core.harness.runtime import AgentLoop, Observer

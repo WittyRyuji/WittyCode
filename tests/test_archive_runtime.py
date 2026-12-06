@@ -21,7 +21,7 @@ from typing import Any
 from core.session import archive_manifest
 from core.session.archive_binding import ArchiveBinding
 from core.session.archive_binding import ARCHIVE_ORIGIN
-from core.prompt.items import user_message
+from core.prompt.input import user_message
 from core.harness import compact
 from core.harness import recall_tool
 from core.harness.command_call import Call
