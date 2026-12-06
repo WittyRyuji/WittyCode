@@ -72,6 +72,23 @@ def source(controller: HarnessSession, model: str) -> Any:
     return manager.accounts.active_id()
 
 
+def offer_unnamed(session, question, *, eligible):
+    controller = session.controller
+    if (
+        not session.in_history
+        or getattr(controller, "active_team", None) is None
+        or not question.strip()
+    ):
+        return
+    row = session.row
+
+    def current():
+        return session.controller is controller and session.row == row and eligible(session, row)
+
+    if current():
+        prepare(controller, question, current)
+
+
 def prepare(controller, question, allowed):
     turn, model = controller._live(), controller.running_model
     if turn is None or controller.team.title.running or ATTEMPT in controller.saved.origin:

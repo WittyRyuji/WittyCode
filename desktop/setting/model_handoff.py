@@ -246,7 +246,7 @@ class ModelHandoff:
 
         session.switching = True
         try:
-            controller, handoff, history = await self._execution.run(
+            controller, handoff, _ = await self._execution.run(
                 session,
                 old_row=self._row(session),
                 title=self._title(session),
@@ -270,7 +270,6 @@ class ModelHandoff:
             session,
             source,
             settings,
-            history,
             _notice(model["label"], engine_label(controller.engine, model), fusion, handoff),
         )
         return {"ok": True, "switched": True}

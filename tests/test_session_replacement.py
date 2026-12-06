@@ -40,6 +40,7 @@ def fixture(tmp_path, stored):
         project=str(tmp_path),
         controller=source,
         in_history=stored,
+        history=None,
         created_at=1,
         queue=Mock(),
         selection=Mock(),
@@ -88,7 +89,7 @@ def test_publish_only_the_checked_candidate_and_ledger(tmp_path, stored):
             setattr(candidate, key, previous)
         with pytest.raises(HistoryUnavailable):
             edit.publish(candidate, UsageLedger(), enter)
-        assert edit.current() is source and session.controller is source
+        assert edit.current() is source and session.controller is source and session.history is None
         enter.assert_not_called()
         edit.publish(candidate, ledger, enter)
         assert (
@@ -96,7 +97,7 @@ def test_publish_only_the_checked_candidate_and_ledger(tmp_path, stored):
             and candidate.transcript is source.transcript
             and session.ledger is ledger
         )
-        assert edit.current() is None
+        assert edit.current() is None and session.history is (record if stored else None)
         enter.assert_called_once()
         session.queue.retire.assert_called_once_with(source)
 

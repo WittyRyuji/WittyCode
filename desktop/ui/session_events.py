@@ -85,3 +85,24 @@ class SessionPageEvents:
         if kind == "steer":
             self.composer.unadopted(conv)
         self.updates.schedule()
+
+    def preview_title(self, conv) -> None:
+        self.updates.flush(conv)
+        self.sidebar.publish()
+
+    def handoff(self, conv, old, settings, notice) -> None:
+        conv.inspector.select(None)
+        conv.requested = dict(settings)
+        if conv.in_history:
+            if old.session_id:
+                conv.hidden.add(old.session_id)
+            conv.sidebar_key = conv.row
+        self.sidebar.publish()
+        conv.frame.forget()
+        conv.dirty = True
+        self.updates.flush(conv)
+        self.notice(notice)
+
+    def binding_changed(self, conv) -> None:
+        self.signals.account(conv)
+        self.updates.changed(conv)

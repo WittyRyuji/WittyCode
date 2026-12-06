@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import time
 
+from core.session.title import is_default
 from desktop.setting.profile import MAX_SESSION_TITLE
 from desktop.sidebar import LiveRow
 from desktop.ui.platform import AppError
@@ -50,6 +51,13 @@ class SessionRows:
             or tab.first_title.draft
             or self._settings.session_auto_titles.get(row)
             or tab.controller.title
+        )
+
+    def unnamed(self, tab, row):
+        return (
+            self._sessions.owns(tab)
+            and row not in self._settings.session_titles
+            and is_default(self.title(tab))
         )
 
     def remember_title(self, tab, row, title):

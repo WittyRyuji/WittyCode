@@ -361,7 +361,7 @@ def test_a_failed_turn_does_not_send_what_was_queued_it_comes_back_to_the_compos
 
             flush, follow = (
                 core.updates.flush,
-                partial(core._follow_queue, controller=conv.controller),
+                partial(core.outbox.follow, controller=conv.controller),
             )
             with monkeypatch.context() as delayed:
                 delayed.setattr(core.updates, "flush", lambda _conv: None)

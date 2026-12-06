@@ -12,7 +12,10 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
 
+from weakref import WeakKeyDictionary
+
 from core.memory.curator import Exchange
+from core.provider.api import is_api_model
 from core.session.turn import Turn, TurnStatus
 
 
@@ -47,6 +50,39 @@ class TurnCapture:
             ),
             key=key,
         )
+
+
+class SessionCuration:
+    """One observation cursor per logical session; no model slot or window is required."""
+
+    def __init__(self, *, schedule):
+        self.curator = None
+        self._schedule = schedule
+        self._cursors = WeakKeyDictionary()
+
+    def completed(self, session):
+        source = session.controller
+        if self.curator is None or getattr(source, "active_team", None) is not None:
+            return  # Never spend a side request outside a Fusion budget.
+        turns = source.transcript.turns
+        if not turns:
+            return
+        cursor = self._cursors.get(session)
+        if cursor is None:
+            cursor = self._cursors[session] = TurnCapture()
+        exchange = cursor.observe(
+            turns[-1],
+            permitted=not (
+                session.engine == "chatgpt" and is_api_model(str(getattr(source, "model", "")))
+            ),
+            engine=session.engine,
+            project=session.project,
+            title=source.title,
+            row=session.row,
+            key=session.cid,
+        )
+        if exchange is not None and self.curator.worth_asking(exchange):
+            self._schedule(self.curator.consider(exchange))
 
 
 class ExtractionChannels:

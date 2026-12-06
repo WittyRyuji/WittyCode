@@ -46,6 +46,10 @@ class PageUpdates:
             tab.dirty = True
             self.schedule()
 
+    def settled(self, tab, had_goal):
+        if self._sessions.owns(tab) and tab.frame.activity.settled(tab, had_goal=had_goal):
+            self.changed(tab)
+
     def reload(self):
         for tab in self._sessions.values():
             tab.frame.reload()

@@ -20,6 +20,17 @@ from core.provider.inference import Finished, Shape, Started, TextDone
 from core.fusion import title
 
 
+def test_legacy_title_offer_is_bound_to_its_original_retained_row(monkeypatch):
+    controller = SimpleNamespace(active_team=object())
+    tab = SimpleNamespace(controller=controller, row="demo", in_history=True)
+    checks = []
+    monkeypatch.setattr(title, "prepare", lambda owner, question, current: checks.append(current))
+    title.offer_unnamed(tab, "name this", eligible=lambda session, row: session is tab)
+    assert len(checks) == 1 and checks[0]()
+    tab.row = "replacement"
+    assert not checks[0]()
+
+
 @pytest.mark.parametrize("change", ["same", "rotated", "removed"])
 def test_factory_title_discards_result_if_credential_changes(monkeypatch, change):
     async def go():

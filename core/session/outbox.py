@@ -35,7 +35,9 @@ class SessionOutbox:
         settled,
         recorded,
         changed,
-        follow,
+        completed,
+        advance_goal,
+        activity,
         closing,
     ):
         self._sessions, self._delivery, self._timeout, self._spawn = (
@@ -45,7 +47,32 @@ class SessionOutbox:
             spawn,
         )
         self._returned, self._settled, self._recorded = returned, settled, recorded
-        self._changed, self._follow, self._closing = changed, follow, closing
+        self._changed, self._closing = changed, closing
+        self._completed, self._advance_goal, self._activity = completed, advance_goal, activity
+
+    def follow(self, session, controller):
+        def current():
+            return not self._closing() and self._sessions.for_handle(controller) is session
+
+        if not current():
+            return
+        settled = self._delivery.follow(session, controller)
+        if settled is None:
+            return
+        had_goal = session.goals.active is not None
+        self._settled(session, settled)
+        if settled.disconnected or not current():
+            return
+        if settled.ended:
+            self._completed(session)
+        if not current():
+            return
+        if session.queue:
+            self.pump(session)
+        elif settled.ended:
+            self._advance_goal(session)
+        if current():
+            self._activity(session, had_goal)
 
     def settle(self, session):
         self._settled(session, session.queue.reconcile(session.controller))
@@ -56,7 +83,7 @@ class SessionOutbox:
         session.queue.track(source, turn, text, attachments)
         self._recorded(session, text)
         if not turn.running:
-            asyncio.get_running_loop().call_soon(self._follow, session, source)
+            asyncio.get_running_loop().call_soon(self.follow, session, source)
 
     def released(self, session, source):
         """A fast turn may have ended before its preparation task released the session."""
@@ -65,7 +92,7 @@ class SessionOutbox:
             and self._sessions.for_handle(source) is session
             and (session.queue or session.queue.ran)
         ):
-            self._follow(session, source)
+            self.follow(session, source)
 
     def queued(self, session, source):
         if source.state is SessionState.OPENING:

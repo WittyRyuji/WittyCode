@@ -434,7 +434,7 @@ def test_what_was_said_to_an_api_model_is_never_offered_to_the_memory_curator(tm
             api.script(says("Hi."))
             core, factory, events, _, _ = await api_core(tmp_path, api)
             offered: list[str] = []
-            core.curator = SimpleNamespace(
+            core.curation.curator = SimpleNamespace(
                 worth_asking=lambda exchange: offered.append(exchange.engine) or True,
                 consider=lambda exchange: asyncio.sleep(0),
             )

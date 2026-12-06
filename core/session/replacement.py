@@ -53,6 +53,7 @@ class Replacement:
         self._stored, self._title = session.in_history, title
         self._prior, self._retained = tuple(prior), retained
         self._candidate, self._row, self._staged_ledger = None, "", None
+        self._staged_history = None
 
     def current(self):
         return self._source if self._sessions.for_handle(self._source) is self._session else None
@@ -104,7 +105,7 @@ class Replacement:
             if self._save_candidate is not None:
                 await _settle(self._save_candidate(candidate))
                 self.validate(candidate)
-        self._staged_ledger = ledger
+        self._staged_ledger, self._staged_history = ledger, history
         return history
 
     def publish(self, candidate, ledger, enter_native):
@@ -125,3 +126,5 @@ class Replacement:
         candidate.transcript, candidate.active_at = transcript, source.active_at
         session.queue.retire(source)
         session.ledger = ledger
+        if self._stored:
+            session.history = self._staged_history

@@ -306,7 +306,7 @@ def assemble_desktop(
         if devin is not None:
             channels["devin"] = partial(devin_side.ask, devin)
         extraction = ExtractionChannels(channels)
-        core.curator = Curator(
+        core.curation.curator = Curator(
             bridge.store,
             bridge.proposals,
             extraction.ask,

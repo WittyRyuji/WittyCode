@@ -13,7 +13,6 @@ import time
 from dataclasses import dataclass, field
 from functools import partial
 
-from core.memory.turn_capture import TurnCapture
 from core.session.identity import ROW_PREFIXES, SavedAddress
 from core.session.live import LiveSession
 from core.session.state import SessionState
@@ -38,7 +37,6 @@ class SessionTab(LiveSession):
     sidebar_key: str = ""
     sidebar_active_at: float = 0.0
     opening_row: SavedRow | None = None
-    memory_capture: TurnCapture = field(default_factory=TurnCapture)
     inspector: ExpertHistory = field(default_factory=ExpertHistory)
 
     def can_close_for_space(self) -> bool:

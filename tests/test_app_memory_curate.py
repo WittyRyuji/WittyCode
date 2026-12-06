@@ -159,7 +159,7 @@ def test_a_note_dropped_in_the_review_is_forgotten_and_does_not_come_back(tmp_pa
             assert MemoryStore(memory.root).read(entry.id).status == "forgotten", (
                 "forgotten, not deleted: it can be restored"
             )
-            core.curator._last.clear()  # (the quiet time between two requests about one conversation)
+            core.curation.curator._last.clear()  # (the quiet time between two requests about one conversation)
             await talk(core, events, cid, "那回滚呢，出了问题怎么退回去")
             await until(lambda: len(fake.requests) == 4)
             await asyncio.sleep(0.2)
@@ -311,7 +311,7 @@ def test_a_note_the_user_asks_for_in_so_many_words_is_a_lesson_while_the_switch_
             await until(lambda: len(notes_of(memory)) == 1)
             assert memory.learner.labels == 1, "a note asked for is a note the user wants"
             await core.call("settings.set", {"key": "memoryCurate", "value": False})
-            core.curator._last.clear()
+            core.curation.curator._last.clear()
             await talk(
                 core, events, cid, "记住：回滚用 make rollback，回滚之后要重新检查部署状态。"
             )
@@ -356,11 +356,14 @@ def test_an_engine_that_cannot_be_asked_quietly_is_not_asked_and_nothing_goes_to
         core, factory, events, _, _ = await ready_core(
             tmp_path, plan=False, memory=MemoryLaunch(tmp_path / "memory", python=sys.executable)
         )
-        assert await core.curator.extract("some-other-engine", str(tmp_path), "prompt") is None
-        assert await core.curator.extract("chatgpt", str(tmp_path), "prompt") is None, (
+        assert (
+            await core.curation.curator.extract("some-other-engine", str(tmp_path), "prompt")
+            is None
+        )
+        assert await core.curation.curator.extract("chatgpt", str(tmp_path), "prompt") is None, (
             "no own loop here"
         )
-        assert await core.curator.extract("devin", str(tmp_path), "prompt") is None, (
+        assert await core.curation.curator.extract("devin", str(tmp_path), "prompt") is None, (
             "no Devin engine here"
         )
         await core.shutdown()
@@ -378,10 +381,10 @@ def test_a_turn_of_an_engine_without_a_side_channel_does_not_take_the_curators_a
         core, _, _, _, _ = make_core(
             tmp_path, memory=MemoryLaunch(tmp_path / "memory", python=sys.executable)
         )
-        assert core.curator is not None
-        assert core.curator.enabled("devin") is False, "nothing would come of asking"
+        assert core.curation.curator is not None
+        assert core.curation.curator.enabled("devin") is False, "nothing would come of asking"
         assert (
-            core.curator.worth_asking(
+            core.curation.curator.worth_asking(
                 Exchange(
                     engine="devin",
                     project=str(tmp_path),
@@ -393,7 +396,7 @@ def test_a_turn_of_an_engine_without_a_side_channel_does_not_take_the_curators_a
             )
             is False
         )
-        assert core.curator._asked == deque(), "the allowance is untouched"
+        assert core.curation.curator._asked == deque(), "the allowance is untouched"
         await core.shutdown()
 
     run(scenario())
@@ -430,7 +433,7 @@ def test_devin_is_asked_through_its_own_side_channel(tmp_path, monkeypatch):
             memory=MemoryLaunch(tmp_path / "memory", python=sys.executable),
         )
         project = str(tmp_path / "proj")
-        assert await core.curator.extract("devin", project, "p2") == '{"notes": []}'
+        assert await core.curation.curator.extract("devin", project, "p2") == '{"notes": []}'
         assert calls == [("devin", project, "p2")]
         await core.shutdown()
 

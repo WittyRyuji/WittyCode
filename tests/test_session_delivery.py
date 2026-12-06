@@ -192,6 +192,35 @@ def test_unknown_prompt_receipt_cannot_reuse_even_a_current_permit():
     asyncio.run(go())
 
 
+@pytest.mark.parametrize("detached", ["never", "settlement", "completion"])
+def test_followup_rechecks_the_binding_before_advancing_a_goal(detached):
+    sessions, session, _, _ = setup()
+    source = session.controller
+    delivery = Mock()
+    delivery.follow.return_value = SimpleNamespace(ended=True, disconnected=False)
+    session.goals = SimpleNamespace(active=object())
+    session.queue = []
+    finished = Mock(side_effect=lambda s: sessions.release(s) if detached == "completion" else None)
+    advance, activity = Mock(), Mock()
+    outbox = SessionOutbox(
+        sessions,
+        delivery,
+        timeout=1,
+        spawn=Mock(),
+        returned=Mock(),
+        settled=lambda s, _: sessions.release(s) if detached == "settlement" else None,
+        recorded=Mock(),
+        changed=Mock(),
+        completed=finished,
+        advance_goal=advance,
+        activity=activity,
+        closing=lambda: False,
+    )
+    outbox.follow(session, source)
+    assert finished.call_count == int(detached != "settlement")
+    assert advance.call_count == activity.call_count == int(detached == "never")
+
+
 @pytest.mark.parametrize("outcome", ["plan", "stopped", "refused", "lost"])
 def test_failed_or_unacknowledged_outbox_item_returns_the_queue_once_in_order(outcome):
     async def go():
@@ -218,7 +247,9 @@ def test_failed_or_unacknowledged_outbox_item_returns_the_queue_once_in_order(ou
             settled=Mock(),
             recorded=recorded,
             changed=Mock(),
-            follow=follow,
+            completed=follow,
+            advance_goal=Mock(),
+            activity=Mock(),
             closing=lambda: False,
         )
         outbox.queued(session, source)

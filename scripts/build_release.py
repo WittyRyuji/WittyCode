@@ -56,6 +56,7 @@ HOST_PYTHON = frozenset(
         "service_lifetime.py",
         "page_bootstrap.py",
         "session_events.py",
+        "tab_release.py",
         "session_presentation.py",
         "session_tabs.py",
         "session_rows.py",

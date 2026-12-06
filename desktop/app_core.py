@@ -45,13 +45,14 @@ from core.fusion.profile_refresh import ProfileRefresh
 from core.session.engines import SessionEngines
 from desktop.setting.factory_panel import FactoryPanel
 from desktop.ui.project_panel import ProjectPanel
-from core.provider.api import is_api_model
 from core.provider.grok import GrokSubscription
 from desktop.ui.file_panel import FilePanel, PreviewScope
 from desktop.ui.platform import AppError, Platform, open_external
 from core.session.run_control import RunControl
 from core.session.events import SessionEvents
 from desktop.ui.page_bootstrap import PageBootstrap
+from core.fusion.title import offer_unnamed
+from desktop.ui.tab_release import TabRelease
 from desktop.ui.session_events import SessionPageEvents
 from desktop.ui.page_updates import PageUpdates
 from desktop.ui.service_lifetime import ServiceLifetime
@@ -67,11 +68,10 @@ from desktop.setting.plan_panel import PlanPanel
 from desktop.import_panel import ImportPanel
 from desktop.memory_panel import MemoryPanel
 from desktop.memory_view import MemoryBridge
-from core.memory.curator import Curator
+from core.memory.turn_capture import SessionCuration
 from core.session.switch_intent import staged_sources
 from core.session.registry import SessionRegistry
 from core.session.goal_execution import GoalExecution
-from core.session.state import SessionState
 from core.harness.backend_change import BackendChange
 from core.harness.switcher import BackendSwitcher
 from desktop.setting.model_handoff import ModelHandoff
@@ -83,7 +83,6 @@ from desktop.ui.session_presentation import SessionPresentation
 from desktop.ui.session_tabs import SessionTabs, SessionTab
 from core.session.saved_execution import SavedExecution
 from desktop.ui.sidebar_listings import SidebarListings
-from core.session.identity import row_id
 from desktop.sidebar import Sidebar
 from desktop.ui.session_rows import SessionRows, open_rows
 
@@ -134,7 +133,7 @@ class AppCore:
         self.grok_panel = GrokPanel(grok)
         self.extensions = extensions
         self.history = history
-        self.curator: Curator | None = None
+        self.curation = SessionCuration(schedule=partial(self.service_lifetime.spawn, quiet=True))
         self.providers = providers
         self.offline = offline
         self.display, self.pages = display, pages
@@ -205,15 +204,15 @@ class AppCore:
             title=self.rows.title,
             identity=preferences.rebind,
             global_rules=lambda: customization.global_instructions(self.profile_root),
-            changed=self._binding_changed,
-            published=self._publish_handoff,
+            changed=lambda tab: self.page_events.binding_changed(tab),
+            published=lambda *args: self.page_events.handoff(*args),
         )
         self.binding_models = BindingModels(
             self.sessions,
             menu,
             prompts=lambda session: self.views.prompts(session),
             handoff=self.handoff,
-            changed=self._binding_changed,
+            changed=lambda tab: self.page_events.binding_changed(tab),
             notice=self.say,
         )
         self.choices = SessionChoices(
@@ -231,7 +230,7 @@ class AppCore:
             check_switch=self.binding_models.require_idle,
             activate=lambda tab: self.tabs.activate(tab),
             compact=self.handoff.compact,
-            changed=self._binding_changed,
+            changed=lambda tab: self.page_events.binding_changed(tab),
         )
 
         def publish_projects() -> None:
@@ -271,7 +270,7 @@ class AppCore:
             refresh=self.binding_models.refresh_team,
             check_speed=menu.check_saved_speed,
             title_started=self.updates.flush,
-            title_ready=self._preview_title,
+            title_ready=lambda tab: self.page_events.preview_title(tab),
             title_discarded=lambda session: self.sidebar.schedule(session.project),
         )
         self.composer = ComposerPanel(
@@ -285,6 +284,21 @@ class AppCore:
                 session, item, wake=self.outbox.pump
             ),
         )
+        record_title = partial(
+            offer_unnamed,
+            eligible=lambda tab, row: not self.service_lifetime.closing
+            and self.rows.unnamed(tab, row),
+        )
+        self.release_tab = TabRelease(
+            display,
+            self.listings,
+            self.sidebar,
+            retire=self.switcher.forget,
+            close_media=lambda cid: self.file_panel.close_session(cid),
+            publish_tabs=lambda: self.tabs.publish(),
+            notice=self.say,
+            closing=lambda: self.service_lifetime.closing,
+        )
         self.outbox = SessionOutbox(
             self.sessions,
             self.delivery,
@@ -292,9 +306,11 @@ class AppCore:
             spawn=lambda work: self.service_lifetime.spawn(work, quiet=True),
             returned=self.composer.undelivered,
             settled=self.composer.returned,
-            recorded=self._start_title,
+            recorded=record_title,
             changed=self.updates.changed,
-            follow=lambda session, source: self._follow_queue(session, source),
+            completed=self.curation.completed,
+            advance_goal=lambda session: self.goal_execution.advance(session),
+            activity=self.updates.settled,
             closing=lambda: self.service_lifetime.closing,
         )
         self.lifetime = SessionLifetime(
@@ -303,7 +319,7 @@ class AppCore:
             limit=lambda: settings.max_open_sessions,
             evictable=SessionTab.can_close_for_space,
             evicted=self.say,
-            detached=self._closed_tab,
+            detached=self.release_tab.closed,
             closing=lambda: self.service_lifetime.closing,
         )
         self.project_panel = ProjectPanel(
@@ -342,7 +358,7 @@ class AppCore:
             adopt=self.tabs.adopt,
             candidates=self.switcher,
             model_id=self.catalog.page_id,
-            follow=self._follow_queue,
+            follow=self.outbox.follow,
         )
         self.goal_execution = GoalExecution(
             self.sessions,
@@ -352,7 +368,7 @@ class AppCore:
             spawn=lambda work: self.service_lifetime.spawn(work, quiet=True),
             changed=self.updates.changed,
             unconfirmed=lambda session: session.frame.activity.discard_completion(),
-            titled=self._start_title,
+            titled=record_title,
             released=self.outbox.released,
         )
         self.controls = SessionControls(
@@ -420,7 +436,7 @@ class AppCore:
             notice=self.say,
             publish_tabs=self.tabs.publish,
             note_run=self.memory_panel.note_run,
-            disconnect=self._disconnected_tab,
+            disconnect=self.release_tab.disconnected,
             closing=lambda: self.service_lifetime.closing,
         )
         self.engines.listen(self.page_events.listen)
@@ -497,38 +513,6 @@ class AppCore:
         for folder in self.workspace.projects:
             self.service_lifetime.spawn(self.listings.reload(folder), quiet=True)
 
-    # ------------------------------------------------------------------ conversations: events from the engines
-
-    def _disconnected_tab(self, conv: SessionTab) -> None:
-        if conv.queue:  # the tab goes with the session: the messages must not go with it unsaid
-            if len(conv.queue) == 1:
-                self.say(f"没有连上，这条消息没有发出：{conv.queue[0].text or '（只有附件）'}")
-            else:
-                self.say(
-                    "没有连上，这些消息没有发出："
-                    + "；".join(m.text or "（只有附件）" for m in conv.queue)
-                )
-            conv.queue.clear()
-        self._detach_tab(conv)
-
-    def _detach_tab(self, conv: SessionTab) -> None:
-        self.switcher.forget(conv.controller)
-        self.file_panel.close_session(conv.cid)
-        controller = conv.controller
-        native = getattr(controller, "session_id", None)
-        active = getattr(controller, "active_at", None)
-        if conv.in_history and native and active:
-            row = row_id(conv.engine, native)
-            self.listings.remember_activity(row, active)
-        conv.queue.stop_waiting()
-        self.display.release(
-            conv.cid,
-            save=conv.controller.state is not SessionState.RUNNING
-            and not self.service_lifetime.closing,
-        )
-        self.sidebar.schedule(conv.project, reload=True)
-        self.tabs.publish()
-
     def _has_api_models(self) -> bool:
         """Whether the model list holds a model of an API provider: it runs in the same engine as the ChatGPT plan's models, so
         that engine's saved conversations are listed for it even when the plan is switched off."""
@@ -541,102 +525,6 @@ class AppCore:
         if conv is None:
             raise AppError("这个会话已经关闭。")
         return conv
-
-    def _closed_tab(self, conv: SessionTab) -> None:
-        if conv.queue:
-            self.say(f"已关闭会话，{len(conv.queue)} 条排队的消息没有发出。")
-            conv.queue.clear()
-        self._detach_tab(conv)
-
-    # ------------------------------------------------------------------ messages
-
-    def _start_title(self, conv: SessionTab, question: str) -> None:
-        """Only existing, unnamed Fusion sessions use the optional legacy path."""
-        controller = conv.controller
-        if not conv.in_history or getattr(controller, "active_team", None) is None:
-            return
-        row = conv.row
-
-        def unnamed() -> bool:
-            return (
-                not self.service_lifetime.closing
-                and self.sessions.owns(conv)
-                and conv.controller is controller
-                and row not in self.settings.session_titles
-                and session_title.is_default(self.rows.title(conv))
-            )
-
-        if unnamed() and question.strip():
-            from core.fusion.title import prepare
-
-            prepare(controller, question, unnamed)
-
-    def _preview_title(self, conv: SessionTab) -> None:
-        self.updates.flush(conv)
-        self.sidebar.publish()
-
-    def _follow_queue(self, conv: SessionTab, controller) -> None:
-        """The state of the conversation changed with messages waiting (or a turn that has just ended)."""
-        settled = self.delivery.follow(conv, controller)
-        if settled is None:
-            return
-        previous_goal = conv.goals.active
-        self.composer.returned(conv, settled)
-        if settled.disconnected:
-            return
-        if settled.ended:
-            self._curate(conv)
-        if conv.queue:
-            self.outbox.pump(conv)
-        elif settled.ended:
-            self.goal_execution.advance(conv)
-        if not self.service_lifetime.closing and conv.frame.activity.settled(
-            conv, had_goal=previous_goal is not None
-        ):
-            conv.dirty = True
-            self.updates.schedule()
-
-    def _publish_handoff(self, conv: SessionTab, old, settings, history, notice) -> None:
-        conv.inspector.select(None)
-        conv.requested = dict(settings)
-        if conv.in_history:
-            if old.session_id:
-                conv.hidden.add(old.session_id)
-            conv.sidebar_key = conv.row
-            conv.history = history
-        self.sidebar.publish()
-        conv.frame.forget()
-        conv.dirty = True
-        self.updates.flush(conv)
-        self.say(notice)
-
-    def _binding_changed(self, conv: SessionTab) -> None:
-        self.signals.account(conv)
-        self.updates.changed(conv)
-
-    def _curate(self, conv: SessionTab) -> None:
-        """A turn has just ended: show the curator what was said (once per turn, and only a turn that went well)."""
-        if getattr(conv.controller, "active_team", None) is not None:
-            return  # Do not make an unbudgeted side-model call from a Fusion session.
-        curator = self.curator
-        turns = conv.controller.transcript.turns
-        if curator is None or not turns or self.service_lifetime.closing:
-            return
-        controller = conv.controller
-        native = getattr(controller, "session_id", None) or ""
-        exchange = conv.memory_capture.observe(
-            turns[-1],
-            permitted=not (
-                conv.engine == "chatgpt" and is_api_model(str(getattr(controller, "model", "")))
-            ),
-            engine=conv.engine,
-            project=conv.project,
-            title=controller.title,
-            row=row_id(conv.engine, native) if native else "",
-            key=conv.cid,
-        )
-        if exchange is not None and curator.worth_asking(exchange):
-            self.service_lifetime.spawn(curator.consider(exchange), quiet=True)
 
     async def _devin_path_changed(self) -> None:
         """A new Devin program: read its account and models again, and drop the old process unless sessions use it."""
