@@ -11,6 +11,7 @@ __pycache__/
 
 # generated: `npm run build:app` writes the page the application loads
 frontend/node_modules/
+desktop/ui/node_modules/
 frontend/shots/
 frontend/dist/
 desktop/ui_dist/
