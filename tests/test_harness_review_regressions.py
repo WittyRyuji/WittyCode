@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 import asyncio
-from desktop.core.session.summary_source import compact_turn
+from core.session.summary_source import compact_turn
 import copy
 import os
 

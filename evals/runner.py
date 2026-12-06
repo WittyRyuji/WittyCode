@@ -8,7 +8,7 @@
 # --------------------------------------------------------------------------
 """Giving the tasks to the loop, and standing in for the user while it works.
 
-Each task gets a conversation of its own with ``ChatGPTEngine.open_new``: the controller, the loop, the tools, the
+Each task gets a conversation of its own with ``ModelSessionEngine.open_new``: the controller, the loop, the tools, the
 permissions and the compaction are the application's, with nothing replaced. What a window would add (titles, the shared
 memory, the user's skills and extensions) is left out, so that a run measures the loop and costs no request of its own.
 
@@ -336,7 +336,7 @@ def real_engine(
 ) -> Any:
     """The engine of a real run: the ChatGPT sign-in kept in ``account`` (the ``chatgpt`` folder beside a settings file),
     or, for an ``api:`` model, the providers of the ``models.json`` given. The conversations are saved in ``sessions``."""
-    from desktop.core.provider.openai.engine import ChatGPTEngine
+    from core.session.model_engine import ModelSessionEngine
     from core.session.store import SessionStore
     from core.provider.api.backend import ApiBackend
     from core.provider.api import is_api_model
@@ -349,7 +349,7 @@ def real_engine(
         else None
     )
     api = ApiBackend(store) if store is not None else None
-    engine = ChatGPTEngine(settings, account, api=api)
+    engine = ModelSessionEngine(settings, account, api=api)
     engine.sessions = SessionStore(sessions)
     return engine
 

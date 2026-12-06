@@ -217,7 +217,14 @@ def request_refused(error: Exception, *, started: bool) -> bool:
         # HttpClient reports a pre-send connection failure as network, but a possibly sent body as stream.
         return not started
     # A decoder or redaction failure is not a rejection, even when presented as an API error.
-    return error.code in _TEXTS or error.code in (
+    return error.code in (
+        "subscription_sharing_user_not_eligible",
+        "subscription_sharing_usage_limit_exceeded",
+        "subscription_sharing_unsupported_capability",
+        "subscription_sharing_route_not_supported",
+        "subscription_sharing_invalid_user",
+        "chatpass_v2_scope_not_authorized",
+        "chatpass_v2_invalid_authorization_context",
         "invalid_request_error",
         "insufficient_quota",
         "invalid_api_key",

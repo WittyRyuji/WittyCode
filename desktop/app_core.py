@@ -642,7 +642,7 @@ class AppCore:
             )
 
         if unnamed() and question.strip():
-            from desktop.core.fusion.title import prepare
+            from core.fusion.title import prepare
 
             prepare(controller, question, unnamed)
 

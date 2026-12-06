@@ -14,7 +14,7 @@ from functools import partial
 from typing import Any
 
 from core.importer.workflow import ImportWorkflow
-from desktop.core.catalog import Catalog
+from desktop.setting.catalog import Catalog
 from core.provider.openai.models import split_speed_model
 from desktop.setting.profile import AppSettings
 from core.session.identity import CHATGPT_ROW_PREFIX

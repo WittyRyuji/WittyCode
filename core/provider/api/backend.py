@@ -8,7 +8,7 @@
 # --------------------------------------------------------------------------
 """The API providers' models for the engine: which models there are, and a request to one of them, sent and read.
 
-``ApiBackend`` is what ``ChatGPTEngine`` hands a request whose model is an ``api:...`` one (the engine is the loop's whole
+``ApiBackend`` is what ``ModelSessionEngine`` hands a request whose model is an ``api:...`` one (the engine is the loop's whole
 view of "a model": ``stream``, ``model_info``, ``model_window``). The providers themselves (base URL, kind, key, headers, the
 window and the answer's room the user gave) are the entries of ``ProviderStore``, which is also what the settings page edits, so
 a model added there is usable at once and nothing has to be started or restarted.

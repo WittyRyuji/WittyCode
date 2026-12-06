@@ -16,7 +16,7 @@ from core.fusion.reasoning import configured_effort
 from core.provider.openai.models import split_speed_model
 from core.session.registry import SessionRegistry
 from core.session.state import SessionState
-from desktop.core.catalog import OWN_ENGINE, settings_for_model
+from desktop.setting.catalog import OWN_ENGINE, settings_for_model
 from desktop.setting.fusion_preferences import selected_team
 from desktop.setting.model_menu import ModelMenu
 from desktop.ui.platform import AppError
@@ -147,7 +147,7 @@ class BindingModels:
                 self._require_source(session, source)
                 prepared = team.prepare_settings(policy)
                 model = native_model(policy.main)
-                info = self.menu.sources.plan.model_info(model)
+                info = self.menu.model_info(model)
                 settings = self.menu.open_settings(
                     policy.main, self.menu.catalog.binding_settings(session)
                 )
@@ -180,8 +180,7 @@ class BindingModels:
             await self.menu.verified_target(policy.main)
             self._require_source(session, source)
         model = native_model(policy.main)
-        engine = self.menu.sources.plan
-        info = engine.model_info(model) if engine is not None else None
+        info = self.menu.model_info(model)
         if info is None:
             raise AppError("Fusion 主模型当前不可用；不会自动替换模型。")
         settings = self.menu.open_settings(policy.main, self.menu.catalog.binding_settings(session))

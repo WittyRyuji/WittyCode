@@ -15,9 +15,9 @@ import json
 from core.fusion import work_order_tools
 from core.harness.command_call import Outcome
 from core.harness.turn_operations import TurnOperations
-from desktop.core.fusion import debate_bridge, declare_topic
+from core.fusion import debate_bridge, declare_topic
 from core.fusion import tools
-from desktop.core.fusion.turn_finish import next_work_notice
+from core.fusion.turn_finish import next_work_notice
 
 
 def intent_guard(state, call, plan_only: bool, changes_workspace: bool) -> str:

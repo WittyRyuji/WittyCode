@@ -65,8 +65,9 @@ class TurnDispatch:
         self.writer.written = False
 
     async def stream(self, request, *, open_stream, before_send, refused):
-        self.enter()
+        self.ensure_current()
         before_send()
+        self.enter()
         started = False
         try:
             async with aclosing(open_stream(request)) as events:

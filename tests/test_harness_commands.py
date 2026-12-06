@@ -384,7 +384,9 @@ def test_the_command_summarises_the_conversation_and_adds_nothing_to_it(tmp_path
             fake.script(say("SUMMARY OF EVERYTHING", used=usage(900, 40)), say("the next answer"))
             engine, controller = await opened(tmp_path, fake)
             fill(controller)
-            engine._windows[SOL] = 400_000  # (it all fits: the user asked, nothing was too big)
+            engine.plan_directory.windows[SOL] = (
+                400_000  # (it all fits: the user asked, nothing was too big)
+            )
             logged, recorded = len(controller.saved.items), len(controller.saved.turns)
             assert controller.start_compaction() is None
             assert controller.state is SessionState.RUNNING

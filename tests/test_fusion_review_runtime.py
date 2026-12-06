@@ -16,7 +16,7 @@ import pytest
 
 from core.fusion.policy import Policy
 from core.fusion.registry import FusionRegistry
-from desktop.core.fusion.runtime import FusionRuntime
+from core.fusion.runtime import FusionRuntime
 
 pytestmark = pytest.mark.fusion_gates
 

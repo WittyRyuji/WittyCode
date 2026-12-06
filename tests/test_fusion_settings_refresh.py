@@ -51,7 +51,7 @@ async def open_fusion(core, tmp_path):
 
 
 def test_main_only_change_keeps_all_34_experts_and_session_authorisations(tmp_path):
-    from desktop.core.fusion.expert_view import ExpertView
+    from core.fusion.expert_view import ExpertView
 
     async def go():
         core, fake, _, _, _ = await ready_core(tmp_path)

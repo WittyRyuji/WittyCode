@@ -10,10 +10,10 @@
 
 from __future__ import annotations
 
-from desktop.core.fusion.declare_topic import sections_for
+from core.fusion.declare_topic import sections_for
 
 import asyncio
-from desktop.core.session.summary_source import compact_turn
+from core.session.summary_source import compact_turn
 import contextlib
 from collections.abc import Sequence
 from typing import Any
@@ -36,7 +36,7 @@ from core.session.state import PLAN
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from desktop.core.session.conversation import HarnessSession
+    from core.session.conversation import HarnessSession
 
 
 class TurnObserver(Observer):

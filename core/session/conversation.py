@@ -65,13 +65,13 @@ from core.session.turn_prompts import TurnPrompts
 from core.tool.permissions import normalize_level
 from core.tool.registry import ToolContext
 from core.tool.shell_watch import ShellStatus
-from desktop.core.fusion.native_seat import NativeSeat
-from desktop.core.session import summary_commands, turn_flow, turn_lifetime
-from desktop.core.session.turn_lifetime import INTERRUPT_GRACE_SECONDS
+from core.fusion.native_seat import NativeSeat
+from core.session import summary_commands, turn_flow, turn_lifetime
+from core.session.turn_lifetime import INTERRUPT_GRACE_SECONDS
 
 if TYPE_CHECKING:
     from core.fusion.identity import Identity
-    from desktop.core.provider.openai.engine import ChatGPTEngine
+    from core.session.model_engine import ModelSessionEngine
 
 log = logging.getLogger("desktop.chatgpt")
 
@@ -80,7 +80,7 @@ MODES = ("auto", PLAN)
 
 
 def _create_team(session, registry, **options):
-    from desktop.core.fusion.runtime import FusionRuntime
+    from core.fusion.runtime import FusionRuntime
 
     return FusionRuntime(session, registry, **options)
 
@@ -89,7 +89,7 @@ def _create_team(session, registry, **options):
 class HarnessSession:
     """Owns one conversation: its transcript, the running turn and the pending approvals."""
 
-    manager: ChatGPTEngine
+    manager: ModelSessionEngine
     project: Path
     transcript: Transcript = field(default_factory=Transcript)
     state: SessionState = SessionState.OPENING
@@ -381,7 +381,7 @@ class HarnessSession:
 
     def _check_fusion_title_source(self, *, native_account=None):
         if self.team.title.pending is not None:
-            from desktop.core.fusion.title import verify
+            from core.fusion.title import verify
 
             verify(self, native_account=native_account)
 

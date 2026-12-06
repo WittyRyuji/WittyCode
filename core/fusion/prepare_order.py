@@ -17,11 +17,11 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from core.fusion.order_evidence import evidence
-from desktop.core.fusion.worker_order import PreparedOrder
+from core.fusion.worker_order import PreparedOrder
 
 if TYPE_CHECKING:
     from core.fusion.expert import Expert
-    from desktop.core.fusion.runtime import FusionRuntime
+    from core.fusion.runtime import FusionRuntime
     from core.harness.attempt import Status
     from core.harness.result import ExecutionFacts
 
@@ -91,7 +91,7 @@ async def prepare_order(
 
     from core.fusion.backends import native_model
     from core.provider.openai.models import split_speed_model
-    from desktop.core.fusion.expert_view import ExpertView
+    from core.fusion.expert_view import ExpertView
 
     parent = runtime.parent
     level = (await parent._ensure_tools()).level

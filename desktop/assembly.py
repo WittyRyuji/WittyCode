@@ -39,8 +39,8 @@ from desktop.memory_view import MemoryBridge, explain
 from core.memory.curator import Curator
 from core.memory.turn_capture import ExtractionChannels
 from core.provider.acp import side as devin_side
-from desktop.core.fusion.title import draft_request as harness_title_request
-from desktop.core.provider.openai import side as chatgpt_side
+from core.fusion.title import draft_request as harness_title_request
+from core.session import side_request as chatgpt_side
 from core.extension.skill_marketplace import SkillMarketplace
 from core.provider.model_discovery import ModelSources
 from desktop.setting.devin_panel import DevinPanel
@@ -96,7 +96,7 @@ def _make_chatgpt(
 ) -> Any:
     """Build the existing own-harness engine with its plan and API-backed models."""
 
-    from desktop.core.provider.openai.engine import ChatGPTEngine
+    from core.session.model_engine import ModelSessionEngine
     from core.provider.api.backend import ApiBackend
     from core.provider.grok import GrokSubscription
 
@@ -105,7 +105,7 @@ def _make_chatgpt(
     overrides = (
         storage.professors if storage == layout(root, modern=True) else root / "configs" / "agents"
     )
-    return ChatGPTEngine(
+    return ModelSessionEngine(
         settings,
         root / "chatgpt",
         profile_root=root,
@@ -193,9 +193,11 @@ def assemble_desktop(
     workspace = Workspace(settings)
     plan = getattr(chatgpt, "subscription", None)
     grok = getattr(getattr(chatgpt, "api", None), "grok", None)
+    plan_directory = getattr(chatgpt, "plan_directory", None)
     menu = ModelMenu(
         settings,
-        ModelSources(factory, devin, chatgpt, providers, grok),
+        ModelSources(factory, devin, plan_directory, providers, grok),
+        model_info=getattr(chatgpt, "model_info", lambda _: None),
         devin_account=lambda: devin_panel.account({}),
         plan_account=lambda: plan_panel.account({}),
         plan_snapshot=lambda: plan_panel.snapshot(),
@@ -231,7 +233,7 @@ def assemble_desktop(
         emit=lambda view: core.emit("accounts", {"chatgpt": view}),
         save=preferences.save,
         catalog=menu.schedule,
-        invalidate=chatgpt.invalidate_models if plan is not None else lambda: None,
+        invalidate=plan_directory.invalidate_models if plan_directory is not None else lambda: None,
         prune=menu.prune,
         reload_projects=lambda: core.reload_projects(),
     )

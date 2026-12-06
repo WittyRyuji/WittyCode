@@ -86,7 +86,7 @@ def _commit(main, receipt: dict) -> Outcome:
 
 
 async def _route_topic(main, kind: str, intent: str, topic: str) -> Outcome:
-    from desktop.core.fusion import debate_bridge
+    from core.fusion import debate_bridge
     from core.fusion.debate import DebateError
     from core.fusion.policy import FusionError
 
@@ -147,7 +147,7 @@ def sections_for(runtime, tools) -> dict[str, str]:
         return {}
     extra = {"fusion": runtime.instructions()}
     if tools.known("declare_topic"):
-        from desktop.core.fusion import debate_bridge
+        from core.fusion import debate_bridge
 
         extra["debate"] = debate_bridge.DECLARE_TOPIC_GUIDANCE
     return extra

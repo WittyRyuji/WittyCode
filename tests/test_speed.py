@@ -14,7 +14,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from core.prompt.interaction import OptionView
-from desktop.core.speed import MIN_SECONDS, MIN_TOKENS, speed_of, speed_of_turn
+from core.session.speed import MIN_SECONDS, MIN_TOKENS, speed_of, speed_of_turn
 from core.tool.description import Category
 from core.session.turn import PromptStatus, ToolStatus, TurnStatus
 from core.session.transcript import Transcript

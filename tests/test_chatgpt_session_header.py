@@ -16,8 +16,8 @@ import uuid
 
 import pytest
 
-from desktop.core.provider.openai import side
-from desktop.core.provider.openai.engine import SHAPE_ENV
+from core.session import side_request as side
+from core.provider.openai.plan_transport import SHAPE_ENV
 from core.provider.inference import Finished, Shape
 from core.provider.openai.responses import build_request
 from core.prompt.items import user_message

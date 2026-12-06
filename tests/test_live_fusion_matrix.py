@@ -23,7 +23,7 @@ def test_list_cells_prints_27_unique_without_credentials(monkeypatch, capsys):
     for name in (
         "AccountStore",
         "ProviderStore",
-        "ChatGPTEngine",
+        "ModelSessionEngine",
         "DevinEngine",
         "AppSettings",
         "HttpClient",

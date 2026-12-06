@@ -12,7 +12,7 @@ import pytest
 
 from core.provider.inference import Finished, ItemDone, TextDelta, Usage
 from core.provider.openai.errors import ChatGPTError, RequestNotSent, request_refused
-from desktop.core.session import turn_lifetime
+from core.session import turn_lifetime
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import FakeResponses, http_error
 
@@ -23,6 +23,12 @@ from tests.fake_responses import FakeResponses, http_error
         (RequestNotSent("could not construct request", code="api"), True),
         (ChatGPTError("could not decode reply", code="api"), False),
         (ValueError("malformed response"), False),
+        (
+            ChatGPTError(
+                "account lookup unavailable", code="subscription_sharing_user_unavailable"
+            ),
+            False,
+        ),
         (ChatGPTError("gateway timed out", status=504), False),
     ],
 )
@@ -50,6 +56,59 @@ def test_single_submission_keeps_uncertainty_but_retracts_a_refused_first_prompt
                     assert [item.get("role") for item in saved.items] == ["user"]
             finally:
                 await engine.close_all()
+
+    asyncio.run(run())
+
+
+def test_local_binding_veto_never_marks_the_first_message_as_submitted(tmp_path, monkeypatch):
+    async def run():
+        with FakeResponses() as peer:
+            engine = make_engine(tmp_path, peer)
+            session = await engine.open_new(tmp_path / "project", model="gpt-6-luna")
+
+            def veto():
+                raise ValueError("binding changed before submission")
+
+            monkeypatch.setattr(session, "_check_fusion_title_source", veto)
+            try:
+                assert session.send_prompt("inspect the sample")
+                await finish_turn(session)
+                assert not peer.requests and engine.sessions.load(session.session_id) is None
+            finally:
+                await engine.close_all()
+
+    asyncio.run(run())
+
+
+def test_late_speed_lookup_cannot_clear_the_next_turn_choice(tmp_path, monkeypatch):
+    async def run():
+        entered, resume = asyncio.Event(), asyncio.Event()
+
+        async def late_lookup(*args):
+            entered.set()
+            try:
+                await resume.wait()
+            except asyncio.CancelledError:
+                await resume.wait()
+            return None
+
+        engine = make_engine(tmp_path, None)
+        session = await engine.open_new(tmp_path / "project", model="gpt-6-luna")
+        monkeypatch.setattr(turn_lifetime, "INTERRUPT_GRACE_SECONDS", 0.02)
+        monkeypatch.setattr(engine.plan_directory, "turn_service_tier", late_lookup)
+        try:
+            choice = ("demo-scope", "priority")
+            session.speed = choice
+            assert session.send_prompt("first")
+            await asyncio.wait_for(entered.wait(), 3)
+            old = session.execution
+            await session.interrupt()
+            resume.set()
+            await asyncio.wait_for(old.wait(), 3)
+            assert session.speed == choice and not session.history_ready
+        finally:
+            resume.set()
+            await engine.close_all()
 
     asyncio.run(run())
 

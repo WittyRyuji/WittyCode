@@ -389,14 +389,15 @@ def _fake_account(folder: Path, *, expired: bool = False) -> Path:
 
 
 def test_make_engine_wiring(tmp_path: Path) -> None:
-    from desktop.core.provider.openai.engine import ChatGPTEngine
+    from core.session.model_engine import ModelSessionEngine
 
     account = _fake_account(tmp_path)
     root, budget = tmp_path / "side-a", tmp_path / "budget.db"
     engine = make_engine(account, root, budget, model=MODEL, reasoning=EFFORT)
-    assert isinstance(engine, ChatGPTEngine)
+    assert isinstance(engine, ModelSessionEngine)
     assert engine.sessions.root == root / "chatgpt"
     assert engine.accounts.root == account
+    assert account in engine.protected_tool_paths()
     assert engine.accounts.active_id() == "oaiapp_eval"
     with pytest.raises(MeterBlocked):
         engine.accounts.save(engine.accounts.get("oaiapp_eval"))  # account storage is read-only

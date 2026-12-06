@@ -141,7 +141,7 @@ def test_a_verified_compaction_commits_a_snapshot_generation(tmp_path):
             )
             engine, controller = await opened(tmp_path, fake)
             fill(controller)
-            engine._windows["gpt-6.1-sol"] = await roomy(controller)
+            engine.plan_directory.windows["gpt-6.1-sol"] = await roomy(controller)
             logged = len(controller.saved.items)
             controller.send_prompt("next question")
             await finish_turn(controller)
@@ -175,7 +175,7 @@ def test_a_failed_stage_blocks_the_summary_before_it_is_sent(tmp_path, monkeypat
             fake.script(say("unused"))
             engine, controller = await opened(tmp_path, fake)
             fill(controller)
-            engine._windows["gpt-6.1-sol"] = await roomy(controller)
+            engine.plan_directory.windows["gpt-6.1-sol"] = await roomy(controller)
 
             def boom(self: ArchiveBinding, *args: Any, **kwargs: Any) -> Any:
                 raise ArchiveError("injected stage failure")
@@ -200,7 +200,7 @@ def test_a_failed_publish_aborts_and_keeps_the_old_state(tmp_path, monkeypatch):
             fake.script(say("SUMMARY", used=usage(900, 40)))
             engine, controller = await opened(tmp_path, fake)
             fill(controller)
-            engine._windows["gpt-6.1-sol"] = await roomy(controller)
+            engine.plan_directory.windows["gpt-6.1-sol"] = await roomy(controller)
 
             def boom(self: ArchiveBinding, *args: Any, **kwargs: Any) -> Any:
                 raise ArchiveError("injected publish failure")
@@ -233,7 +233,7 @@ def test_a_broken_archive_blocks_compaction_but_not_the_conversation(tmp_path, m
             fake.script(say("unused"))
             engine, controller = await opened(tmp_path, fake)
             fill(controller)
-            engine._windows["gpt-6.1-sol"] = await roomy(controller)
+            engine.plan_directory.windows["gpt-6.1-sol"] = await roomy(controller)
 
             def boom(self: ArchiveBinding, *args: Any, **kwargs: Any) -> Any:
                 raise ArchiveError("injected sync failure")
@@ -356,7 +356,7 @@ def test_a_compacted_conversation_recalls_the_evicted_original_text(tmp_path):
             )
             engine, controller = await opened(tmp_path, fake)
             fill_marked(controller)
-            engine._windows["gpt-6.1-sol"] = await roomy(controller)
+            engine.plan_directory.windows["gpt-6.1-sol"] = await roomy(controller)
             controller.send_prompt("please continue")
             await finish_turn(controller)
 
@@ -384,7 +384,7 @@ def test_a_failed_compaction_save_rolls_back_the_generation_and_keeps_the_view(
             fake.script(say("SUMMARY OF THE EARLIER PART", used=usage(900, 40)), say("unreached"))
             engine, controller = await opened(tmp_path, fake)
             fill(controller)
-            engine._windows["gpt-6.1-sol"] = await roomy(controller)
+            engine.plan_directory.windows["gpt-6.1-sol"] = await roomy(controller)
             before = dict(controller.saved.compaction)
             used_before = controller.saved.context_used
             real_save = controller.manager.sessions.save
@@ -515,7 +515,7 @@ def test_a_reopened_session_whose_archive_cannot_be_restored_refuses_to_compact(
             reopened = await engine.open_saved(folder, session_id)
             assert reopened.archive_mirror.binding is None and reopened.archive_mirror.broken
             fill(reopened)
-            engine._windows["gpt-6.1-sol"] = await roomy(reopened)
+            engine.plan_directory.windows["gpt-6.1-sol"] = await roomy(reopened)
             reopened.send_prompt("next question")
             await finish_turn(reopened)
 

@@ -16,7 +16,7 @@ import json
 
 import pytest
 
-from desktop.core.provider.openai.engine import SHAPE_ENV, shape_from_env
+from core.provider.openai.plan_transport import SHAPE_ENV, shape_from_env
 from core.provider.inference import Shape, developer_message
 from core.provider.openai.responses import build_request, can_cache_developer_instructions
 from core.prompt.items import user_message

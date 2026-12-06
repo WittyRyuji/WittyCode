@@ -322,7 +322,7 @@ class Runner:
     # ------------------------------------------------------------------ the run
 
     async def run(self) -> dict[str, Any]:
-        import desktop.core.session.conversation as controller_module
+        import core.session.conversation as controller_module
         from desktop.setting.profile import AppSettings
         from tests.chatgpt_support import ACCESS_TOKEN, make_engine
         from tests.fake_responses import DEFAULT_MODELS, FakeResponses, call
@@ -513,8 +513,8 @@ class Runner:
 # ------------------------------------------------------------------ the CLI
 
 PRODUCT_MODULES = (
-    "desktop.core.provider.openai.engine",
-    "desktop.core.session.conversation",
+    "core.session.model_engine",
+    "core.session.conversation",
     "tests.fake_responses",
     "tests.chatgpt_support",
 )

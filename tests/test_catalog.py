@@ -11,7 +11,7 @@ the engines' models and the API providers'."""
 
 from __future__ import annotations
 
-from desktop.core.catalog import Catalog, Target, build_catalog
+from desktop.setting.catalog import Catalog, Target, build_catalog
 from core.provider.api.entries import ApiModelSpec, _NO_KEY
 
 

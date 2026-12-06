@@ -27,20 +27,18 @@ from core.provider.inference import Finished, Started, TextDone
 def test_harness_does_not_import_specific_providers() -> None:
     """Both absolute and package imports must point toward the neutral inference contract."""
 
-    core = Path(__file__).resolve().parents[1] / "desktop" / "core"
-    prefixes = tuple(
-        f"desktop.core.{part}"
-        for part in (
-            "chatgpt",
-            "devin",
-            "factory",
-            "factory_guard",
-            "llm",
-            "providers",
-            "provider.openai",
-        )
+    core = Path(__file__).resolve().parents[1] / "core"
+    prefixes = (
+        "desktop",
+        "core.provider.openai",
+        "core.provider.api",
+        "core.provider.acp",
+        "core.provider.factory",
+        "core.provider.grok",
     )
-    for file in [*(core / "harness").glob("*.py"), *(core / "provider").glob("*.py")]:
+    files = list((core / "harness").glob("*.py"))
+    assert core / "harness" / "runtime.py" in files
+    for file in [*files, core / "provider" / "inference.py"]:
         for node in ast.walk(ast.parse(file.read_bytes())):
             modules = []
             if isinstance(node, ast.Import):

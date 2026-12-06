@@ -693,8 +693,8 @@ class Runner:
 
 
 PRODUCT_MODULES = (
-    "desktop.core.provider.openai.engine",
-    "desktop.core.session.conversation",
+    "core.session.model_engine",
+    "core.session.conversation",
     "tests.fake_responses",
     "tests.chatgpt_support",
 )

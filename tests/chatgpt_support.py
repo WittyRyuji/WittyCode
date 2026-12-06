@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from core.provider.openai.accounts import AccountRecord, AccountStore
-from desktop.core.provider.openai.engine import ChatGPTEngine
+from core.session.model_engine import ModelSessionEngine
 from core.provider.openai.http import HttpClient
 from core.provider.openai.oauth import PLAN_SCOPE, Endpoints
 from core.session.state import SessionState
@@ -71,7 +71,7 @@ def make_engine(
     plan: bool = True,
     settings: AppSettings | None = None,
     **kwargs: Any,
-) -> ChatGPTEngine:
+) -> ModelSessionEngine:
     folder = root / "chatgpt"
     if signed_in:
         sign_in(folder, plan=plan)
@@ -86,7 +86,7 @@ def make_engine(
     kwargs.setdefault("open_browser", no_browser)
     kwargs.setdefault("endpoints", Endpoints.for_issuer(base_url.removesuffix("/v1")))
     kwargs.setdefault("profile_root", default_settings_path().parent)
-    engine = ChatGPTEngine(
+    engine = ModelSessionEngine(
         settings or AppSettings(), folder, http=http, base_url=base_url, **kwargs
     )
     return engine

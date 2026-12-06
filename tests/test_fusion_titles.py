@@ -18,7 +18,7 @@ import pytest
 
 from core.fusion.policy import Policy
 from core.fusion.registry import FusionRegistry
-from desktop.core.fusion.title import ATTEMPT
+from core.fusion.title import ATTEMPT
 from core.session.title import FIRST_SYSTEM, SYSTEM, prompt as title_prompt
 from core.session.turn import TurnStatus
 from core.session.tokens import Tokens
@@ -208,7 +208,7 @@ def test_legacy_untitled_fusion_is_only_named_when_a_user_sends_again(tmp_path, 
     from types import SimpleNamespace
     from unittest.mock import Mock
 
-    from desktop.core.fusion import title
+    from core.fusion import title
 
     deadline = Mock(wraps=asyncio.timeout)
     monkeypatch.setattr(title, "asyncio", SimpleNamespace(timeout=deadline))

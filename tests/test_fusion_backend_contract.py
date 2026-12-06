@@ -170,7 +170,7 @@ def test_working_factory_debate_seat_uses_its_own_tool_free_connection(tmp_path,
 
 
 def test_factory_disconnect_is_not_a_local_refusal_or_replay(tmp_path, monkeypatch):
-    from desktop.core.catalog import Catalog
+    from desktop.setting.catalog import Catalog
 
     async def scenario():
         async with peers(tmp_path, monkeypatch) as (core, models, plan, api):

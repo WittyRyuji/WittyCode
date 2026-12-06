@@ -113,7 +113,7 @@ def old_turns(ctl: Any, count: int, chars: int, model: str = SOL) -> None:
 def test_a_model_chosen_while_a_turn_runs_is_the_next_turns_and_the_page_says_so(tmp_path):
     async def go() -> None:
         engine, ctl = await opened(tmp_path, None)
-        engine._windows.update({SOL: 1_000_000, ASTRA: 272_000})
+        engine.plan_directory.windows.update({SOL: 1_000_000, ASTRA: 272_000})
         gate = asyncio.Event()
         model = Model(
             call("read_file", {"file_path": "a.txt"}, call_id="c1", used=usage(1_000, 100)),
@@ -166,7 +166,7 @@ def test_a_model_chosen_while_a_turn_runs_is_the_next_turns_and_the_page_says_so
 def test_the_summary_and_the_budget_of_a_turn_use_the_model_it_started_with(tmp_path):
     async def go() -> None:
         engine, ctl = await opened(tmp_path, None)
-        engine._windows.update(
+        engine.plan_directory.windows.update(
             {SOL: 60_000, ASTRA: 1_000_000}
         )  # (the small window is the one the turn runs in)
         old_turns(
@@ -210,7 +210,7 @@ def test_the_summary_and_the_budget_of_a_turn_use_the_model_it_started_with(tmp_
 def test_the_results_of_a_step_share_the_room_of_the_model_the_turn_runs_in(tmp_path):
     async def go() -> None:
         engine, ctl = await opened(tmp_path, None)
-        engine._windows.update({SOL: 30_000, ASTRA: 1_000_000})
+        engine.plan_directory.windows.update({SOL: 30_000, ASTRA: 1_000_000})
         (ctl.project / "large.txt").write_text(
             ("\u6587" * 100 + "\n") * 1_000, encoding="utf-8"
         )  # (100K tokens: more than the room)
@@ -251,7 +251,7 @@ def engine_requests(model: Model) -> list[dict[str, Any]]:
 def test_a_turn_that_is_stopped_still_hands_the_page_to_the_chosen_model(tmp_path):
     async def go() -> None:
         engine, ctl = await opened(tmp_path, None)
-        engine._windows.update({SOL: 1_000_000, ASTRA: 272_000})
+        engine.plan_directory.windows.update({SOL: 1_000_000, ASTRA: 272_000})
         gate = asyncio.Event()
         engine.stream = model = Model(say("never read"), gate=gate)
         try:
@@ -279,7 +279,7 @@ def test_the_summary_is_asked_at_the_lowest_level_of_the_model_the_turn_runs_in(
     async def go() -> None:
         engine, ctl = await opened(tmp_path, None)
         try:
-            engine._models = [
+            engine.plan_directory._models = [
                 ChatGPTModel(SOL, "Sol", ("medium", "high"), "medium"),
                 ChatGPTModel(ASTRA, "Astra", ("low",), "low"),
             ]
@@ -302,7 +302,7 @@ def test_the_figure_the_server_gives_is_measured_against_the_model_the_turn_runs
 
     async def go() -> None:
         engine, ctl = await opened(tmp_path, None)
-        engine._windows.update({SOL: 1_000_000, ASTRA: 272_000})
+        engine.plan_directory.windows.update({SOL: 1_000_000, ASTRA: 272_000})
         try:
             await ctl.update_settings(model=ASTRA)  # (chosen meanwhile)
             ctl.slot.model = SOL  # (the turn that is running started with Sol)
@@ -366,7 +366,7 @@ def big_text() -> str:
 def test_what_the_last_turn_measured_guards_the_next_one_also_for_another_model(tmp_path):
     async def go() -> None:
         engine, ctl = await opened(tmp_path, None)
-        engine._windows.update({SOL: 1_000_000, ASTRA: 272_000})
+        engine.plan_directory.windows.update({SOL: 1_000_000, ASTRA: 272_000})
         engine.stream = model = Model(say("first", used=usage(383_000, 100)), say("second"))
         try:
             ctl.send_prompt(big_text())
@@ -393,7 +393,7 @@ def test_what_the_last_turn_measured_guards_the_next_one_also_for_another_model(
 def test_the_exact_figure_of_the_same_model_and_view_is_the_start_of_the_next_estimate(tmp_path):
     async def go() -> None:
         engine, ctl = await opened(tmp_path, None)
-        engine._windows[SOL] = 120_000
+        engine.plan_directory.windows[SOL] = 120_000
         # (the characters say 40K; the server counted 105K: the next turn must go by what the server counted)
         engine.stream = model = Model(say("first", used=usage(105_000, 100)), say("second"))
         try:
@@ -419,14 +419,14 @@ def test_the_exact_figure_of_the_same_model_and_view_is_the_start_of_the_next_es
 def test_a_figure_measured_before_a_restart_is_a_floor_for_the_first_request_after_it(tmp_path):
     async def go() -> None:
         engine, ctl = await opened(tmp_path, None)
-        engine._windows[SOL] = 120_000
+        engine.plan_directory.windows[SOL] = 120_000
         engine.stream = Model(say("first", used=usage(105_000, 100)))
         ctl.send_prompt("\u6587" * 40_000)
         await finish_turn(ctl)
         session_id = ctl.session_id
         await ctl.close()
         again = make_engine(tmp_path, None)
-        again._windows[SOL] = 120_000
+        again.plan_directory.windows[SOL] = 120_000
         again.stream = model = Model(say("second"))
         try:
             reopened = await again.open_saved(tmp_path / "project", session_id)
@@ -445,7 +445,7 @@ def test_a_figure_measured_before_a_restart_is_a_floor_for_the_first_request_aft
 def test_after_a_compaction_no_old_figure_is_carried_into_the_next_turn(tmp_path):
     async def go() -> None:
         engine, ctl = await opened(tmp_path, None)
-        engine._windows[SOL] = 120_000
+        engine.plan_directory.windows[SOL] = 120_000
         engine.stream = model = Model(
             say("first", used=usage(105_000, 100)),
             say("second", used=usage(9_000, 50)),

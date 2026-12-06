@@ -6,20 +6,7 @@
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""The ChatGPT Plan engine: the user's ChatGPT plan, run by WittyCode's own agent loop, next to ``CodexEngine`` and ``DevinEngine``.
-
-It owns what is common to all the conversations of this kind: the signed-in accounts (``accounts``, OAuth tokens that renew
-themselves), the model list, the saved conversations (``core.session.store``) and the open controllers. There is no process to
-manage: a request is an HTTPS call made when a message is sent, so opening a conversation is instant and nothing can die.
-
-Sign-in is OpenAI's "Sign in with ChatGPT" for open-source apps (``oauth``): a browser tab, a loopback callback, PKCE, and
-the permission to use the plan (``chatgpt.tokens.use.direct``). A sign-in without that permission is kept but marked: the
-page offers to ask again, and no request is made with it.
-
-``stream`` is the one function the loop calls to ask the model: it takes a fresh access token, posts the request and reads
-the events. ``WITTYCODE_CHATGPT_SHAPE`` (a JSON object of ``responses.Shape`` fields) changes what the request looks like
-without a new build. For example, ``{"cache_developer_instructions": false}`` restores top-level instructions on GPT-6.2+.
-"""
+"""Compose physical sessions with their model transports, tools and optional team bindings."""
 
 from __future__ import annotations
 
@@ -28,82 +15,45 @@ import contextlib
 import json
 import logging
 import os
-import re
 import time
 import uuid
 import webbrowser
 from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
-from core.tool.builtin_tools import builtin_registry
-from core.provider.openai.accounts import AccountStore, TokenProvider
-from core.provider.openai.errors import ChatGPTError
-from core.provider.openai.http import HttpClient, stream_idle_timeout
+from core.extension.hooks import Hooks
 from core.fusion.backends import GUARDED
-from core.provider.openai.models import (
-    FALLBACK_MODELS,
-    ChatGPTModel,
-    models_from_result,
-    split_speed_model,
-)
-from core.provider.openai.oauth import Endpoints
-from core.provider.openai.subscription import PlanSubscription
-from core.provider.openai.responses import BASE_URL, for_responses, read_events
-from core.provider.inference import Event, Shape
 from core.fusion.expert_catalog import CatalogSource
+from core.prompt.handoff import Handoff
+from core.provider.api import is_api_model
+from core.provider.api.backend import ApiBackend, model_of
+from core.provider.inference import Event, Shape
+from core.provider.openai.accounts import AccountStore, TokenProvider
+from core.provider.openai.directory import PlanDirectory, TurnServiceTier
+from core.provider.openai.errors import ChatGPTError
+from core.provider.openai.http import HttpClient
+from core.provider.openai.models import ChatGPTModel
+from core.provider.openai.oauth import Endpoints
+from core.provider.openai.plan_transport import PlanTransport, shape_from_env
+from core.provider.openai.responses import BASE_URL
+from core.provider.openai.subscription import PlanSubscription
+from core.session.indexed_store import IndexedSessionStore
+from core.session.owned_sessions import OwnedSessions, SessionScopeError
 from core.session.record import SavedRow
 from core.session.store import SessionStore
-from core.session.owned_sessions import OwnedSessions, SessionScopeError
-from core.session.indexed_store import IndexedSessionStore
-from core.prompt.handoff import Handoff
-from core.extension.hooks import Hooks
-from core.provider.api.backend import ApiBackend, model_of
-from core.provider.api import is_api_model
 from core.session.transcript import Transcript
+from core.tool.builtin_tools import builtin_registry
 
 if TYPE_CHECKING:
-    from desktop.core.session.conversation import HarnessSession
     from core.memory.launch import MemoryLaunch
+    from core.session.conversation import HarnessSession
 
 log = logging.getLogger("desktop.chatgpt")
 
 APP_NAME = "WittyCode"
-SHAPE_ENV = "WITTYCODE_CHATGPT_SHAPE"
 LOGIN_TIMEOUT_SECONDS = 300.0
 SESSION_LIST_LIMIT = 60
-MODELS_FRESH_SECONDS = 600.0
-
-
-def shape_from_env(env: dict[str, str] | None = None) -> Shape:
-    """``Shape`` with the fields ``WITTYCODE_CHATGPT_SHAPE`` names (a JSON object); a bad value is ignored."""
-    raw = (env if env is not None else os.environ).get(SHAPE_ENV, "").strip()
-    if not raw:
-        return Shape()
-    try:
-        values = json.loads(raw)
-    except ValueError:
-        log.warning("%s is not JSON: ignored", SHAPE_ENV)
-        return Shape()
-    known = {field.name for field in fields(Shape)}
-    if not isinstance(values, dict) or not set(values) <= known:
-        log.warning(
-            "%s must be an object with fields of Shape (%s): ignored",
-            SHAPE_ENV,
-            ", ".join(sorted(known)),
-        )
-        return Shape()
-    return Shape(**values)
-
-
-@dataclass(frozen=True, slots=True)
-class TurnServiceTier:
-    """An advertised tier bound to one model and paying account for a whole turn."""
-
-    model: str
-    tier: str
-    client_id: str
 
 
 class EnginePreferences(Protocol):
@@ -122,7 +72,7 @@ class EnginePreferences(Protocol):
     reconnect_limit: int
 
 
-class ChatGPTEngine:
+class ModelSessionEngine:
     def __init__(
         self,
         settings: EnginePreferences,
@@ -133,6 +83,8 @@ class ChatGPTEngine:
         professors_dir: Path | None = None,
         expert_overrides: Path | None = None,
         http: HttpClient | None = None,
+        accounts: AccountStore | None = None,
+        tokens: TokenProvider | None = None,
         endpoints: Endpoints | None = None,
         base_url: str = BASE_URL,
         open_browser: Callable[[str], Any] | None = None,
@@ -154,9 +106,12 @@ class ChatGPTEngine:
         self.endpoints = endpoints or Endpoints.default()
         self.base_url = base_url.rstrip("/")
         self.shape = shape or shape_from_env()
-        self._clock = clock
-        self.accounts = AccountStore(self.root)
-        self.tokens = TokenProvider(self.accounts, self.http, self.endpoints, clock=clock)
+        self.accounts = accounts if accounts is not None else AccountStore(self.root)
+        self.tokens = (
+            tokens
+            if tokens is not None
+            else TokenProvider(self.accounts, self.http, self.endpoints, clock=clock)
+        )
         self.sessions = sessions if sessions is not None else IndexedSessionStore(self.root)
         self.registry = builtin_registry()
         self.owned = OwnedSessions(self.sessions, self._create_session)
@@ -164,12 +119,21 @@ class ChatGPTEngine:
         """The shared memory, when there is one: every conversation is given its MCP server."""
         self.hooks = Hooks()
         self._listeners: list[Callable[[HarnessSession, str], None]] = []
-        self._models: list[ChatGPTModel] | None = None
-        self._models_at = 0.0
-        self._models_for: str | None = None
-        self._models_scope = uuid.uuid4().hex
-        self._models_lock = asyncio.Lock()
-        self._windows: dict[str, int] = {}
+        self.plan_transport = PlanTransport(
+            accounts=self.accounts,
+            tokens=self.tokens,
+            http=self.http,
+            base_url=self.base_url,
+            originator=APP_NAME.lower(),
+        )
+        self.plan_directory = PlanDirectory(
+            self.accounts,
+            load=self.plan_transport.models,
+            enabled=lambda: self.settings.chatgpt_enabled,
+            eligible=lambda model: not is_api_model(model) and not model.startswith(GUARDED),
+            publish=lambda: self.subscription.publish(),
+            clock=clock,
+        )
         self.subscription = PlanSubscription(
             self.accounts,
             self.tokens,
@@ -178,7 +142,7 @@ class ChatGPTEngine:
             app_name=APP_NAME,
             open_browser=open_browser or webbrowser.open,
             timeout=login_timeout,
-            changed=self.invalidate_models,
+            changed=self.plan_directory.invalidate_models,
         )
         self._tasks: set[asyncio.Task[Any]] = set()
 
@@ -238,151 +202,16 @@ class ChatGPTEngine:
                 async for event in events:
                     yield event
             return
-        speed = speed if speed is not None and speed.model == model else None
-        client_id = speed.client_id if speed is not None else self.accounts.active_id()
-        token = await self.tokens.access_token(client_id)
-        info = self.model_info(model)
-        session_id = request.get("wc_session")
-        body = {
-            key: value
-            for key, value in request.items()
-            if not key.startswith("wc_") and key != "service_tier"
-        }
-        if speed is not None:
-            body["service_tier"] = speed.tier
-        body["input"] = for_responses(
-            request.get("input") or (), supports_images=info is not None and info.supports_images
-        )
-        for attempt in range(2):
-            headers = {
-                "Authorization": f"Bearer {token}",
-                "Accept": "text/event-stream",
-                "originator": APP_NAME.lower(),
-            }
-            if isinstance(session_id, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", session_id):
-                headers["session_id"] = session_id
-            lines = self.http.stream_lines(
-                "POST",
-                f"{self.base_url}/responses",
-                headers=headers,
-                json_body=body,
-                timeout=stream_idle_timeout(request),
+        async with contextlib.aclosing(
+            self.plan_transport.stream(
+                request, speed=speed, model_info=self.plan_directory.model_info
             )
-            begun = False
-            retry = False
-            try:
-                async for event in read_events(lines):
-                    begun = True
-                    yield event
-            except ChatGPTError as error:
-                if error.status != 401 or attempt or begun:
-                    raise
-                retry = True
-            finally:
-                await lines.aclose()
-            if not retry:
-                return
-            token = await self.tokens.access_token(client_id, rejected=token)
-
-    # ------------------------------------------------------------------ models
-
-    def invalidate_models(self) -> None:
-        self._models = None
-        self._models_for = None
-        self._models_scope = uuid.uuid4().hex
-
-    def service_tier_scope(self) -> str:
-        if not self.settings.chatgpt_enabled or self._models is None or not self._models_for:
-            return ""
-        active = self.accounts.active_id()
-        account = self.accounts.get(active) if active == self._models_for else None
-        return self._models_scope if account and account.signed_in and account.plan_enabled else ""
-
-    def supports_service_tier(self, model: str, scope: str, tier: str) -> bool:
-        info = (
-            self.model_info(model)
-            if scope
-            and scope == self.service_tier_scope()
-            and not is_api_model(model)
-            and not model.startswith(GUARDED)
-            else None
-        )
-        return info is not None and tier in info.service_tiers
-
-    async def turn_service_tier(self, model: str, scope: str, tier: str) -> TurnServiceTier | None:
-        if not self.supports_service_tier(model, scope, tier):
-            return None
-        if self._clock() - self._models_at >= MODELS_FRESH_SECONDS:
-            await self.list_models()
-        if self.supports_service_tier(model, scope, tier) and self._models_for:
-            return TurnServiceTier(model, tier, self._models_for)
-        return None
-
-    async def configured_service_tier(self, page_id: str) -> TurnServiceTier:
-        """Resolve a saved selection against the active account, never against a cached desktop catalogue."""
-        speed = split_speed_model(page_id)
-        if speed is not None and self.settings.chatgpt_enabled:
-            model, tier = speed
-            await self.list_models()
-            scope = self.service_tier_scope()
-            if self.supports_service_tier(model, scope, tier) and self._models_for:
-                return TurnServiceTier(model, tier, self._models_for)
-        raise ChatGPTError(
-            "当前 ChatGPT 账号不支持所选速度档，请重新选择模型。", code="service_tier_unavailable"
-        )
+        ) as events:
+            async for event in events:
+                yield event
 
     async def list_models(self, *, refresh: bool = False) -> list[ChatGPTModel]:
-        """The models the account can run (the documented list; the fallback when it cannot be read)."""
-        async with self._models_lock:
-            active = self.accounts.active_id()
-            fresh = (
-                self._models is not None
-                and self._models_for == active
-                and self._clock() - self._models_at < MODELS_FRESH_SECONDS
-            )
-            if fresh and not refresh:
-                return list(self._models or ())
-            if self._models_for != active:
-                self.invalidate_models()
-            scope = self._models_scope
-            models = await self._read_models(active)
-            if scope != self._models_scope or active != self.accounts.active_id():
-                return []  # Account changed while this request was in flight; never publish its capabilities.
-            old_tiers = {
-                (model.id, tier) for model in self._models or () for tier in model.service_tiers
-            }
-            self._models, self._models_at, self._models_for = models, self._clock(), active
-            for model in models:
-                if model.context_window:
-                    self._windows[model.id] = model.context_window
-            if old_tiers - {(model.id, tier) for model in models for tier in model.service_tiers}:
-                self.subscription.publish()  # Retire choices shown by the previous directory immediately.
-            return list(models)
-
-    async def _read_models(self, client_id: str | None) -> list[ChatGPTModel]:
-        if client_id is None:
-            return list(FALLBACK_MODELS)
-        try:
-            token = await self.tokens.access_token(client_id)
-            response = await self.http.request(
-                "GET",
-                f"{self.base_url}/models",
-                headers={"Authorization": f"Bearer {token}"},
-                timeout=20.0,
-            )
-        except ChatGPTError as error:
-            log.warning("the ChatGPT model list could not be read: %s", error)
-            return list(FALLBACK_MODELS)
-        if response.status != 200:
-            log.warning(
-                "the ChatGPT model list answered HTTP %s: %.200s", response.status, response.text()
-            )
-            return list(FALLBACK_MODELS)
-        try:
-            models = models_from_result(response.json())
-        except ValueError:
-            models = []
-        return models or list(FALLBACK_MODELS)
+        return await self.plan_directory.list_models(refresh=refresh)
 
     def model_info(self, model_id: str) -> ChatGPTModel | None:
         if model_id.startswith("factory:"):
@@ -410,7 +239,7 @@ class ChatGPTEngine:
         if self.api is not None and is_api_model(model_id):
             spec = self.api.spec(model_id)
             return None if spec is None else model_of(spec)
-        return next((m for m in self._models or FALLBACK_MODELS if m.id == model_id), None)
+        return self.plan_directory.model_info(model_id)
 
     def model_window(self, model_id: str) -> int | None:
         if model_id.startswith("factory:"):
@@ -420,12 +249,12 @@ class ChatGPTEngine:
         if self.api is not None and is_api_model(model_id):
             spec = self.api.spec(model_id)
             return None if spec is None else spec.window
-        return self._windows.get(model_id)
+        return self.plan_directory.windows.get(model_id)
 
     # ------------------------------------------------------------------ conversations
 
     def _create_session(self, **options):
-        from desktop.core.session.conversation import HarnessSession
+        from core.session.conversation import HarnessSession
 
         return HarnessSession(manager=self, **options)
 
@@ -468,6 +297,8 @@ class ChatGPTEngine:
         for owner, name in (
             (getattr(self, "connections", None), "file"),
             (self.memory, "root"),
+            (self.accounts, "root"),
+            (self.sessions, "root"),
         ):
             path = getattr(owner, name, None)
             if isinstance(path, Path):
@@ -486,7 +317,7 @@ class ChatGPTEngine:
         handoff: Handoff | None = None,
         speed: tuple[str, str] | str | None = None,
     ) -> HarnessSession:
-        from desktop.core.session.conversation import (
+        from core.session.conversation import (
             DEFAULT_LEVEL,
             PLAN,
             normalize_level,
@@ -501,9 +332,9 @@ class ChatGPTEngine:
             await self.subscription.require_ready()
         if speed is not None:
             tier = (
-                await self.configured_service_tier(speed)
+                await self.plan_directory.configured_service_tier(speed)
                 if isinstance(speed, str)
-                else await self.turn_service_tier(str(model or ""), *speed)
+                else await self.plan_directory.turn_service_tier(str(model or ""), *speed)
             )
             if tier is None or tier.model != model:
                 raise ChatGPTError(
@@ -554,4 +385,4 @@ class ChatGPTEngine:
             await asyncio.gather(*list(self._tasks), return_exceptions=True)
 
 
-__all__ = ["APP_NAME", "ChatGPTEngine", "shape_from_env"]
+__all__ = ["APP_NAME", "ModelSessionEngine"]

@@ -22,8 +22,8 @@ from core.session.attempt_record import AttemptRecord
 from core.session.execution_slot import ExecutionSlot
 from core.session.state import SessionState
 from core.session.turn import Turn, TurnStatus
-from desktop.core.session.summary_source import compact_turn
-from desktop.core.session.turn_lifetime import settle
+from core.session.summary_source import compact_turn
+from core.session.turn_lifetime import settle
 
 log = logging.getLogger(__name__)
 

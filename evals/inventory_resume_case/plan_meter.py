@@ -8,7 +8,7 @@
 # --------------------------------------------------------------------------
 """Minimal real-Plan transport for the inventory resume eval, with one shared serial budget ledger.
 
-``make_engine(account, root, budget, *, model, reasoning)`` builds the frozen ``ChatGPTEngine`` of the
+``make_engine(account, root, budget, *, model, reasoning)`` builds the frozen ``ModelSessionEngine`` of the
 current ``sys.path``: sessions and every other engine state live under ``root``, the single saved active
 authorization is read (never written, never refreshed, never echoed) from the ``AccountStore`` at
 ``account``, and every generation ``POST https://api.openai.com/v1/responses`` is gated by the SQLite
@@ -408,7 +408,7 @@ def _safe_url(url: str) -> str:
 
 
 def make_engine(account: Path, root: Path, budget: Path, *, model: str, reasoning: str) -> Any:
-    """The frozen ``ChatGPTEngine`` of the current ``sys.path``, bound to the saved active Plan
+    """The frozen ``ModelSessionEngine`` of the current ``sys.path``, bound to the saved active Plan
     authorization under ``account`` (read-only) and metered by the shared ledger at ``budget``.
 
     - sessions and all other engine state live under ``root`` (``SessionStore`` at ``root/chatgpt``);
@@ -419,7 +419,7 @@ def make_engine(account: Path, root: Path, budget: Path, *, model: str, reasonin
     - ``model`` and ``reasoning`` are frozen into the transport guard: a request carrying anything
       else never reaches the wire."""
     from core.provider.openai.accounts import AccountStore, TokenProvider
-    from desktop.core.provider.openai.engine import ChatGPTEngine
+    from core.session.model_engine import ModelSessionEngine
     from core.provider.openai.errors import AuthError
     from core.provider.openai.http import HttpClient
     from core.session.store import SessionStore
@@ -448,11 +448,12 @@ def make_engine(account: Path, root: Path, budget: Path, *, model: str, reasonin
         def clear_tokens(self, client_id: str, **kwargs: Any) -> None:
             raise MeterBlocked("plan_meter: the account store is read-only")
 
+    from core.provider.openai.oauth import Endpoints
+
     root = Path(root)
-    engine = ChatGPTEngine(AppSettings(), root, http=HttpClient())
-    engine.sessions = SessionStore(root / "chatgpt")
-    engine.accounts = _ReadOnlyStore(Path(account))
-    tokens = TokenProvider(engine.accounts, engine.http, engine.endpoints)
+    http = _MeteredHttp(HttpClient(), BudgetLedger(budget), model=model, effort=reasoning)
+    accounts = _ReadOnlyStore(Path(account))
+    tokens = TokenProvider(accounts, http, Endpoints.default())
 
     async def _no_renewal(client_id: str, rejected: str | None = None) -> str:
         raise AuthError(
@@ -466,6 +467,11 @@ def make_engine(account: Path, root: Path, budget: Path, *, model: str, reasonin
 
     tokens._renewal = _no_renewal  # type: ignore[method-assign]
     tokens.sign_out = _no_sign_out  # type: ignore[method-assign]
-    engine.tokens = tokens
-    engine.http = _MeteredHttp(engine.http, BudgetLedger(budget), model=model, effort=reasoning)
-    return engine
+    return ModelSessionEngine(
+        AppSettings(),
+        root,
+        sessions=SessionStore(root / "chatgpt"),
+        http=http,
+        accounts=accounts,
+        tokens=tokens,
+    )

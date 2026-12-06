@@ -13,7 +13,7 @@ import json
 import threading
 
 
-from desktop.core.provider.openai import side
+from core.session import side_request as side
 from core.provider.openai import http
 from core.provider.inference import Usage
 from desktop.ui.turn_delta import changed_blocks
@@ -39,6 +39,24 @@ def test_side_usage_is_recorded_once_after_a_completed_response(tmp_path):
             finally:
                 fake.release("eof")
                 await engine.close_all()
+
+    asyncio.run(go())
+
+
+def test_side_answer_without_a_terminal_event_is_not_delivered_or_counted(tmp_path, monkeypatch):
+    from core.provider.inference import TextDone
+
+    async def cut_short(request):
+        yield TextDone("demo", "truncated")
+
+    async def go():
+        engine = make_engine(tmp_path, None)
+        monkeypatch.setattr(engine, "stream", cut_short)
+        try:
+            assert await side.ask(engine, "demo", model_id="gpt-6-luna") is None
+            assert not (engine.root / "side-usage.json").exists()
+        finally:
+            await engine.close_all()
 
     asyncio.run(go())
 

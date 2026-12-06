@@ -244,7 +244,7 @@ def test_six_big_tool_results_share_the_room_the_request_has_and_nothing_too_big
 ):
     async def go() -> None:
         engine, controller = await opened(tmp_path, None)
-        engine._windows[SOL] = WINDOW
+        engine.plan_directory.windows[SOL] = WINDOW
         engine.settings.chatgpt_compact_at = (
             percent  # (the user's point of compacting, not a number of the code)
         )
@@ -433,7 +433,7 @@ def test_the_words_kept_with_a_summary_go_on_while_their_turn_does_and_are_summa
 def test_a_step_refused_as_too_big_is_summarised_whole_and_asked_once_more(tmp_path):
     async def go() -> None:
         engine, controller = await opened(tmp_path, None)
-        engine._windows[SOL] = WINDOW
+        engine.plan_directory.windows[SOL] = WINDOW
         engine.settings.chatgpt_compact = (
             False  # (no summary before the server says no: the results share the window)
         )
@@ -473,7 +473,7 @@ def test_a_step_refused_as_too_big_is_summarised_whole_and_asked_once_more(tmp_p
 def test_a_long_turn_compacted_twice_keeps_the_users_request_word_for_word(tmp_path):
     async def go() -> None:
         engine, controller = await opened(tmp_path, None)
-        engine._windows[SOL] = WINDOW
+        engine.plan_directory.windows[SOL] = WINDOW
         engine.settings.chatgpt_compact = False
         first = six_files(controller.project)
         again = calls(
@@ -525,7 +525,7 @@ def test_a_request_that_cannot_be_made_to_fit_ends_the_turn_with_the_reason_and_
         (controller.project / "AGENTS.md").write_text(
             "# 规则\n\n" + "项目说明" * 5_000, encoding="utf-8"
         )
-        engine._windows[SOL] = 60_000
+        engine.plan_directory.windows[SOL] = 60_000
         # (an earlier part worth summarising: without the instructions the summary and the message would fit)
         fill(
             controller,
@@ -561,7 +561,7 @@ def test_a_request_that_cannot_be_made_to_fit_ends_the_turn_with_the_reason_and_
 def test_a_refusal_nothing_can_help_with_ends_the_turn_without_sending_it_again(tmp_path):
     async def go() -> None:
         engine, controller = await opened(tmp_path, None)
-        engine._windows[SOL] = 60_000
+        engine.plan_directory.windows[SOL] = 60_000
         engine.settings.chatgpt_compact = False  # (sent as it is: the server decides)
         service = Strict(60_000, say("never"))
         engine.stream = service
@@ -710,7 +710,7 @@ def test_a_message_bigger_than_one_summary_request_is_given_whole_in_pieces():
 def test_a_users_constraint_reaches_the_summary_model_through_the_service(tmp_path):
     async def go() -> None:
         engine, controller = await opened(tmp_path, None)
-        engine._windows[SOL] = 20_000
+        engine.plan_directory.windows[SOL] = 20_000
         fill(
             controller,
             (constrained(), "好的，不改 billing。"),
@@ -786,7 +786,7 @@ def test_a_summary_the_user_pasted_is_theirs_and_the_place_where_the_summary_sto
 ):
     async def go() -> None:
         engine, controller = await opened(tmp_path, None)
-        engine._windows[SOL] = 60_000
+        engine.plan_directory.windows[SOL] = 60_000
         big_old_read(controller)
         service = Strict(60_000, say("first answer"), say("second answer"))
         engine.stream = service
@@ -842,7 +842,7 @@ def test_a_summary_the_user_pasted_is_theirs_and_the_place_where_the_summary_sto
         await engine.close_all()
 
         again = make_engine(tmp_path, None)
-        again._windows[SOL] = 60_000
+        again.plan_directory.windows[SOL] = 60_000
         reopened = await again.open_saved(tmp_path / "project", session_id)
         assert reopened.saved.compaction["upto"] == 9
         assert (
@@ -898,7 +898,7 @@ def test_a_file_whose_summary_stops_inside_a_step_is_mended_when_it_is_opened(tm
             reopened.saved.compaction["upto"] == 3
             and engine.sessions.load("s1").compaction["upto"] == 3
         ), "mended, and saved so"
-        engine._windows[SOL] = 400_000
+        engine.plan_directory.windows[SOL] = 400_000
         service = Strict(400_000, say("fine"))
         engine.stream = service
         reopened.send_prompt("next")
@@ -919,7 +919,7 @@ def test_a_summary_whose_place_in_the_log_would_split_a_step_is_not_kept(tmp_pat
         engine, controller = await opened(tmp_path, None)
         big_old_read(controller)
         # (past the point of compacting, short of the window: a summary that is not kept leaves a request that can be sent)
-        window = engine._windows[SOL] = int(
+        window = engine.plan_directory.windows[SOL] = int(
             (await fixed_of(controller) + compact.estimate_items(controller.saved.items)) / 0.9
         )
         service = Strict(window, say("first answer"), say("second answer"))

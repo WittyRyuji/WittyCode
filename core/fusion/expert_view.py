@@ -16,7 +16,7 @@ from core.fusion.expert import Expert
 from core.session.transcript import Transcript
 
 if TYPE_CHECKING:
-    from desktop.core.session.conversation import HarnessSession
+    from core.session.conversation import HarnessSession
 
 
 @dataclass(slots=True)

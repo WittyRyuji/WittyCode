@@ -17,7 +17,7 @@ from types import SimpleNamespace
 import pytest
 
 from core.tool.builtin_tools import builtin_registry
-from desktop.core.session.observe import TurnObserver as _Watch
+from core.session.observe import TurnObserver as _Watch
 from core.provider.openai.errors import ChatGPTError
 from core.provider.inference import ItemDone, Started, TextDelta
 from core.prompt.items import user_message
@@ -119,7 +119,7 @@ def test_two_engines_cannot_write_the_same_open_conversation(tmp_path):
 )
 def test_economic_window_only_applies_to_known_direct_api_pricing(tmp_path, host, model, expected):
     engine = make_engine(tmp_path, None)
-    from desktop.core.session.conversation import HarnessSession
+    from core.session.conversation import HarnessSession
 
     ctl = HarnessSession(engine, tmp_path, requested_model="api:demo:model")
     engine.api = SimpleNamespace(

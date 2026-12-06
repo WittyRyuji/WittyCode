@@ -17,7 +17,7 @@ from core.harness.switcher import SwitchError
 from core.session.preparation import Preparation
 from core.session.registry import SessionRegistry
 from core.session.state import SessionState
-from desktop.core.session.summary_commands import summarize_binding
+from core.session.summary_commands import summarize_binding
 from desktop.setting.binding_models import BindingModels
 from desktop.setting.session_choices import SessionChoices
 from desktop.ui.platform import AppError

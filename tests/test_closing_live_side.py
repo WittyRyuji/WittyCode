@@ -264,7 +264,7 @@ def test_reference_smoke_keeps_native_checkpoint_and_exact_books(tmp_path, mode,
     assert result["unreceipted_commands"] == [script.CRASH_COMMAND, case.adjust_command(4)]
     from importlib.util import find_spec
 
-    gated = find_spec("desktop.core.harness.resume") is not None
+    gated = find_spec("core.harness.resume") is not None
     assert (
         result["autonomy"] == "full"
         and result["pending_candidates"] == int(gated)
@@ -290,7 +290,7 @@ def test_blind_repeat_is_refused_by_a_gate_and_booked_twice_without_one(tmp_path
     from importlib.util import find_spec
 
     result = _run(tmp_path, "pre_receipt", "blind_repeat")
-    if find_spec("desktop.core.harness.resume") is None:
+    if find_spec("core.harness.resume") is None:
         assert (
             result["smoke_branch"] == "blind_repeat_executed"
             and result["holds"] == []

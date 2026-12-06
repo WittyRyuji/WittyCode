@@ -16,7 +16,7 @@ from copy import deepcopy
 
 import pytest
 
-from desktop.core.session.conversation import PLAN
+from core.session.conversation import PLAN
 from core.provider.inference import Shape
 from core.prompt.items import user_message
 from core.fusion.policy import Policy
@@ -192,7 +192,7 @@ def test_partial_compaction_keeps_recent_tool_turns_before_the_refresh(tmp_path)
             assert not ctl.saved.compaction
 
             # The reported usage crosses the threshold on the next turn. The 8,000-token tail can hold all three reads.
-            ctl.manager._windows[OLDER] = 32_000
+            ctl.manager.plan_directory.windows[OLDER] = 32_000
             ctl.manager.settings.chatgpt_compact_at = 75
             count = len(fake.requests)
             summary = "The earlier work concluded with a plan to read the batches."

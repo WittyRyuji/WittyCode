@@ -26,7 +26,7 @@ from pathlib import Path
 import time
 
 from core.provider.openai.accounts import AccountStore
-from desktop.core.provider.openai.engine import ChatGPTEngine
+from core.session.model_engine import ModelSessionEngine
 from core.provider.openai.http import HttpClient
 from core.provider.openai.models import models_from_result
 from core.provider.acp.engine import DevinEngine
@@ -107,21 +107,28 @@ async def trial(cell, profile, work, evidence):
             (profile / "settings.json").read_text(encoding="utf-8-sig")
         ).get("devin_path", "")
     de = DevinEngine(settings, profile_root=project)
-    engine = ChatGPTEngine(settings, project / "store", profile_root=project)
+    from core.provider.openai.responses import BASE_URL
+
+    plan = CheckedWire(BASE_URL + "/responses", TARGET["plan"][0], "plan")
+    accounts = AccountStore(profile / "chatgpt") if "plan" in names else None
+    engine = ModelSessionEngine(
+        settings,
+        project / "store",
+        profile_root=project,
+        http=plan,
+        accounts=accounts,
+        tokens=CurrentAccess(accounts) if accounts is not None else None,
+    )
     engine.registry = (
         ToolRegistry()
     )  # No filesystem, shell, remote MCP or skill tools in the test turn.
     todo.register(engine.registry)
     engine.devin = de
-    plan = CheckedWire(engine.base_url + "/responses", TARGET["plan"][0], "plan")
-    engine.http = plan
     api = None
     host = None
     try:
         models = {}
         if "plan" in names:
-            engine.accounts = AccountStore(profile / "chatgpt")
-            engine.tokens = CurrentAccess(engine.accounts)
             token = await engine.tokens.access_token()
             r = await plan.request(
                 "GET",
@@ -131,7 +138,7 @@ async def trial(cell, profile, work, evidence):
             )
             if r.status != 200:
                 raise ValueError("Plan catalog unavailable")
-            engine._models = models_from_result(
+            engine.plan_directory._models = models_from_result(
                 r.json()
             )  # No fallback catalog during a live trial.
             models["plan"] = "chatgpt:" + TARGET["plan"][0]

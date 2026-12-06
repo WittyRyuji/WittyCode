@@ -23,8 +23,8 @@ import time
 from pathlib import Path
 
 from core.fusion.policy import Policy
-from core.provider.openai.accounts import AccountStore, TokenProvider
-from desktop.core.provider.openai.engine import ChatGPTEngine
+from core.provider.openai.accounts import AccountStore
+from core.session.model_engine import ModelSessionEngine
 from core.provider.openai.http import HttpClient
 from core.provider.openai.models import models_from_result
 from desktop.setting.profile import AppSettings
@@ -73,10 +73,15 @@ async def trial(profile: Path, work: Path, model: str, budget: int, scenario: st
     project = work / "project"
     project.mkdir(parents=True)
     settings = AppSettings(think_chinese=False)
-    engine = ChatGPTEngine(settings, work / "app" / "store", profile_root=work / "app")
-    engine.http = CountedWire(engine.base_url, 80)
-    engine.accounts = AccountStore(profile / "chatgpt")
-    engine.tokens = TokenProvider(engine.accounts, engine.http, engine.endpoints)
+    from core.provider.openai.responses import BASE_URL
+
+    engine = ModelSessionEngine(
+        settings,
+        work / "app" / "store",
+        profile_root=work / "app",
+        http=CountedWire(BASE_URL, 80),
+        accounts=AccountStore(profile / "chatgpt"),
+    )
     started = time.monotonic()
     host = None
     try:
@@ -89,7 +94,7 @@ async def trial(profile: Path, work: Path, model: str, budget: int, scenario: st
         )
         if listed.status != 200:
             raise ValueError("The plan's model list is unavailable")
-        engine._models = models_from_result(listed.json())
+        engine.plan_directory._models = models_from_result(listed.json())
         if engine.model_info(model) is None:
             raise ValueError("The requested model is not on this plan")
         page = "chatgpt:" + model

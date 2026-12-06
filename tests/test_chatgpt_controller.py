@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 
-from desktop.core.session.conversation import PLAN
+from core.session.conversation import PLAN
 from core.provider.openai.errors import AuthError, PlanNotEnabled
 from core.memory.launch import MemoryLaunch
 from core.memory.store import MemoryStore
@@ -603,7 +603,7 @@ def test_the_first_message_of_a_new_conversation_carries_the_notes_brief_once(tm
 
 def test_a_turn_tells_how_fast_the_model_wrote_and_how_long_it_took_to_begin(tmp_path):
     async def go() -> None:
-        from desktop.core.speed import speed_of
+        from core.session.speed import speed_of
 
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             fake.script(

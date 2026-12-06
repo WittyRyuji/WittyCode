@@ -14,8 +14,8 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from desktop.core.session import turn_lifetime
-from desktop.core.session.observe import TurnObserver
+from core.session import turn_lifetime
+from core.session.observe import TurnObserver
 from core.prompt.items import user_message
 from core.session.context import format_tokens
 from core.harness import compact
@@ -99,7 +99,7 @@ def test_a_conversation_too_big_for_the_window_is_summarised_before_the_next_req
             )
             engine, controller = await opened(tmp_path, fake)
             fill(controller)
-            window = engine._windows[SOL] = await roomy(controller)
+            window = engine.plan_directory.windows[SOL] = await roomy(controller)
             logged = len(controller.saved.items)
             seen = []
             controller.add_listener(
@@ -161,7 +161,9 @@ def test_a_conversation_that_fits_is_sent_whole(tmp_path):
             fake.script(say("fine"))
             engine, controller = await opened(tmp_path, fake)
             fill(controller)
-            engine._windows[SOL] = 400_000  # (known, and far bigger than the conversation)
+            engine.plan_directory.windows[SOL] = (
+                400_000  # (known, and far bigger than the conversation)
+            )
             controller.send_prompt("next question")
             await finish_turn(controller)
             assert len(fake.requests) == 1 and len(inputs(fake.requests[0])) == 13, (
@@ -179,12 +181,12 @@ def test_choosing_a_model_with_a_smaller_window_makes_the_next_message_compact(t
             fake.script(say("first answer"), say("SUMMARY"), say("second answer"))
             engine, controller = await opened(tmp_path, fake)
             fill(controller)
-            engine._windows[SOL] = 400_000
+            engine.plan_directory.windows[SOL] = 400_000
             controller.send_prompt("one")
             await finish_turn(controller)
             assert len(fake.requests) == 1, "the big window takes all of it"
 
-            window = engine._windows[LUNA] = await roomy(controller)
+            window = engine.plan_directory.windows[LUNA] = await roomy(controller)
             await controller.update_settings(model=LUNA)
             assert controller.context.window == window
             controller.send_prompt("two")
@@ -207,7 +209,7 @@ def test_a_summary_asks_for_the_lowest_reasoning_whatever_the_user_chose(tmp_pat
             engine, controller = await opened(tmp_path, fake)
             await controller.update_settings(reasoning="high")
             fill(controller)
-            engine._windows[SOL] = await roomy(controller)
+            engine.plan_directory.windows[SOL] = await roomy(controller)
             controller.send_prompt("go")
             await finish_turn(controller)
             assert (
@@ -225,7 +227,7 @@ def test_a_conversation_with_nothing_that_could_be_cut_is_sent_as_it_is(tmp_path
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             fake.script(say("answer"))
             engine, controller = await opened(root, fake)
-            engine._windows[SOL] = window
+            engine.plan_directory.windows[SOL] = window
             controller.send_prompt("a question")
             await finish_turn(controller)
             await engine.close_all()
@@ -249,7 +251,7 @@ def test_a_window_that_is_not_known_is_not_compared_with_anything(tmp_path):
             fake.script(say("answer"))
             engine, controller = await opened(tmp_path, fake)
             fill(controller)
-            engine._windows.pop(SOL, None)
+            engine.plan_directory.windows.pop(SOL, None)
             controller.send_prompt("go")
             await finish_turn(controller)
             assert len(fake.requests) == 1 and controller.saved.compaction == {}
@@ -276,7 +278,7 @@ def test_a_request_the_server_refuses_as_too_big_is_summarised_and_sent_again(tm
             fake.script(refusal, say("SUMMARY AFTER THE REFUSAL"), say("answer at last"))
             engine, controller = await opened(tmp_path, fake)
             fill(controller)
-            engine._windows.pop(SOL, None)
+            engine.plan_directory.windows.pop(SOL, None)
             controller.send_prompt("go")
             await finish_turn(controller)
             first, summary, second = fake.requests
@@ -307,7 +309,9 @@ def test_a_known_window_that_the_server_still_refuses_gets_a_smaller_target(tmp_
             fake.script(refusal, say("SUMMARY"), say("answer"))
             engine, controller = await opened(tmp_path, fake)
             fill(controller)
-            engine._windows[SOL] = 400_000  # (known; the server says it is too small a figure)
+            engine.plan_directory.windows[SOL] = (
+                400_000  # (known; the server says it is too small a figure)
+            )
             controller.send_prompt("go")
             await finish_turn(controller)
             assert len(fake.requests) == 3
@@ -351,7 +355,7 @@ def test_a_summary_that_cannot_be_written_pauses_and_keeps_the_execution_record(
             )
             engine, controller = await opened(tmp_path, fake)
             fill(controller)
-            engine._windows[SOL] = await roomy(
+            engine.plan_directory.windows[SOL] = await roomy(
                 controller
             )  # (the digest, with the instructions and the tools, has to fit the window too)
             controller.send_prompt("go")
@@ -389,7 +393,7 @@ def test_a_summary_request_that_met_a_busy_server_is_asked_again_and_the_summary
             )
             engine, controller = await opened(tmp_path, fake)
             fill(controller)
-            engine._windows[SOL] = await roomy(controller)
+            engine.plan_directory.windows[SOL] = await roomy(controller)
             controller.send_prompt("go")
             await finish_turn(controller)
             record = controller.saved.compaction
@@ -410,7 +414,7 @@ def test_a_stop_while_the_summary_is_written_changes_nothing(tmp_path):
             fake.script([("hold", "summary"), *say("SUMMARY")], say("S2"), say("answer"))
             engine, controller = await opened(tmp_path, fake)
             fill(controller)
-            engine._windows[SOL] = await roomy(controller)
+            engine.plan_directory.windows[SOL] = await roomy(controller)
             logged = len(controller.saved.items)
             controller.send_prompt("first try")
             await until(lambda: len(fake.requests) == 1, message="the summary request")
@@ -447,7 +451,7 @@ def test_a_reopened_conversation_reads_the_summary_and_shows_all_it_ever_said(tm
             fake.script(say("SUMMARY"), say("answer one"), say("answer two"))
             engine, controller = await opened(tmp_path, fake)
             fill(controller)
-            engine._windows[SOL] = await roomy(controller)
+            engine.plan_directory.windows[SOL] = await roomy(controller)
             controller.send_prompt("one")
             await finish_turn(controller)
             session_id, record = controller.session_id, dict(controller.saved.compaction)
@@ -485,7 +489,7 @@ def test_a_second_compaction_carries_the_first_summary_and_the_places_stay_in_or
             )
             engine, controller = await opened(tmp_path, fake)
             fill(controller)
-            engine._windows[SOL] = await roomy(controller)
+            engine.plan_directory.windows[SOL] = await roomy(controller)
             controller.send_prompt("one")
             await finish_turn(controller)
             first = dict(controller.saved.compaction)
@@ -535,7 +539,7 @@ def test_a_compaction_that_cannot_make_the_conversation_small_is_not_repeated_at
                 say("Done."),
             )
             engine, controller = await opened(tmp_path, fake)
-            engine._windows[SOL] = 16_000
+            engine.plan_directory.windows[SOL] = 16_000
             controller.send_prompt("read both")
             await finish_turn(controller)
             assert controller.transcript.turns[-1].status is TurnStatus.DONE
@@ -575,7 +579,7 @@ def test_a_long_turn_is_compacted_in_the_middle_and_its_calls_stay_with_their_ou
                 say("Done."),
             )
             engine, controller = await opened(tmp_path, fake)
-            engine._windows[SOL] = 8000
+            engine.plan_directory.windows[SOL] = 8000
             controller.send_prompt("read it twice")
             await finish_turn(controller)
             assert controller.transcript.turns[-1].status is TurnStatus.DONE
@@ -606,9 +610,9 @@ async def long_conversation_turn(
         engine, controller = await opened(root, fake)
         fill(controller)
         if window is None:
-            engine._windows.pop(SOL, None)
+            engine.plan_directory.windows.pop(SOL, None)
         else:
-            engine._windows[SOL] = window
+            engine.plan_directory.windows[SOL] = window
         engine.settings.chatgpt_compact = auto
         if at is not None:
             engine.settings.chatgpt_compact_at = at

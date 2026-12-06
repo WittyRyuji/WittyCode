@@ -15,9 +15,9 @@ from dataclasses import replace
 import pytest
 
 from desktop.app_core import AppError
-from desktop.core.provider.openai import side
+from core.session import side_request as side
 from core.fusion.model_selection import actual_model_id
-from desktop.core.fusion.prepare_order import prepare_order
+from core.fusion.prepare_order import prepare_order
 from desktop.setting.profile import load_settings, save_settings
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, record
 from tests.fake_responses import DEFAULT_MODELS, FakeResponses, call, say
@@ -203,7 +203,6 @@ def test_fusion_main_worker_and_light_choices_keep_native_models_and_selected_ti
                         engine,
                         "Short judgement.",
                         model_id="gpt-6-luna",
-                        fusion_host=ctrl,
                         speed_model=LIGHT,
                     )
                     == "Light answer."

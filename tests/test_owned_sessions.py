@@ -17,7 +17,7 @@ from tests.chatgpt_support import make_engine
 
 
 def test_scope_checked_before_repair_and_before_returning_a_live_owner(tmp_path, monkeypatch):
-    from desktop.core.session.conversation import HarnessSession
+    from core.session.conversation import HarnessSession
 
     async def scenario():
         engine = make_engine(tmp_path, None, signed_in=False)

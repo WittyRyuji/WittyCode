@@ -43,10 +43,10 @@ from core.session.state import PLAN
 from core.session.store import FIRST_PROMPT
 from core.session.turn import Turn, TurnStatus
 from core.session.turn_dispatch import TurnDispatch
-from desktop.core.fusion.declare_topic import record_cancellation, sections_for
-from desktop.core.fusion.turn_finish import finish_binding
-from desktop.core.session.observe import TurnObserver
-from desktop.core.session.turn_lifetime import release_steers, settle
+from core.fusion.declare_topic import record_cancellation, sections_for
+from core.fusion.turn_finish import finish_binding
+from core.session.observe import TurnObserver
+from core.session.turn_lifetime import release_steers, settle
 
 log = logging.getLogger(__name__)
 
@@ -112,13 +112,19 @@ class SubmittedTurn:
         try:
             turn_speed = None
             if isinstance(speed_choice, str):
-                turn_speed = await session.manager.configured_service_tier(speed_choice)
+                turn_speed = await session.manager.plan_directory.configured_service_tier(
+                    speed_choice
+                )
+                receipt.ensure_current()
                 if turn_speed.model != model:
                     raise ChatGPTError(
                         "所选速度档与当前模型不匹配；未发送请求。", code="service_tier_unavailable"
                     )
             elif speed_choice is not None:
-                turn_speed = await session.manager.turn_service_tier(model, *speed_choice)
+                turn_speed = await session.manager.plan_directory.turn_service_tier(
+                    model, *speed_choice
+                )
+                receipt.ensure_current()
                 if turn_speed is None:
                     if session.speed == speed_choice:
                         session.speed = None

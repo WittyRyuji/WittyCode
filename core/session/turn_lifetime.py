@@ -18,7 +18,7 @@ from core.harness.command_call import INTERRUPTED
 from core.session.checkpoint_repair import pair_in_place
 from core.session.state import SessionState
 from core.session.turn import Turn, TurnStatus
-from desktop.core.fusion.declare_topic import record_cancellation
+from core.fusion.declare_topic import record_cancellation
 
 log = logging.getLogger(__name__)
 

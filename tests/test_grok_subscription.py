@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.catalog import build_catalog
+from desktop.setting.catalog import build_catalog
 from core.provider.openai.errors import ChatGPTError, friendly_failure
 from core.provider.openai.http import HttpClient
 from core.http_response import HttpResponse

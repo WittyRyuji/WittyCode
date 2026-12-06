@@ -38,7 +38,7 @@ from core.harness import compact
 from core.harness.diagnostics import MAX_RECORDS
 
 if TYPE_CHECKING:
-    from desktop.core.session.conversation import HarnessSession
+    from core.session.conversation import HarnessSession
 
 log = logging.getLogger(__name__)
 SEAT_SECONDS = 120.0

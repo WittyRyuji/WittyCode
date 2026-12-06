@@ -17,7 +17,7 @@ import pytest
 
 from core.fusion.policy import FusionError, Policy
 from core.fusion.registry import FusionRegistry
-from desktop.core.fusion.runtime import FusionRuntime
+from core.fusion.runtime import FusionRuntime
 from desktop.setting.profile import settings_from_dict
 
 

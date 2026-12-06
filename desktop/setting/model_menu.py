@@ -20,7 +20,7 @@ from core.provider.model_discovery import ModelSources
 from core.session.engines import SessionLaunch
 from core.provider.openai.errors import ChatGPTError
 from core.provider.openai.models import split_speed_model
-from desktop.core.catalog import (
+from desktop.setting.catalog import (
     OWN_ENGINE,
     SPEED_PREFIX,
     Catalog,
@@ -38,6 +38,7 @@ class ModelMenu:
         settings: AppSettings,
         sources: ModelSources,
         *,
+        model_info: Callable,
         devin_account: Callable[[], Awaitable[dict]],
         plan_account: Callable[[], Awaitable[dict]],
         plan_snapshot: Callable[[], dict],
@@ -47,6 +48,7 @@ class ModelMenu:
         changed: Callable[[bool], None],
     ):
         self.settings, self.sources = settings, sources
+        self.model_info = model_info
         self._devin_account, self._plan_account, self._plan_snapshot = (
             devin_account,
             plan_account,
@@ -238,10 +240,7 @@ class ModelMenu:
         if page_model.startswith(SPEED_PREFIX) or split_speed_model(page_model):
             await self.verified_target(page_model)
         if policy is not None:
-            if (
-                self.sources.plan is None
-                or self.sources.plan.model_info(native_model(page_model)) is None
-            ):
+            if self.model_info(native_model(page_model)) is None:
                 raise AppError("Fusion 主模型当前不可用；不会自动替换成其他模型。")
         settings = self.open_settings(page_model, base, fusion=policy is not None)
         if policy is not None:

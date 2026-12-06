@@ -174,7 +174,7 @@ def test_inapplicable_evidence_does_not_advance(interrupted, fault):
 @pytest.mark.parametrize("status", ["interrupted", "retired"])
 def test_save_failure_rolls_back_case_agent_and_serialized_checkpoint(interrupted, status):
     from core.provider.openai.errors import ChatGPTError
-    from desktop.core.fusion.runtime import FusionRuntime
+    from core.fusion.runtime import FusionRuntime
 
     f = interrupted
     original = deepcopy(f.case)

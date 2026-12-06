@@ -22,7 +22,7 @@ from core.extension.hooks import PromptContext
 from core.session.state import PLAN, SessionState
 
 if TYPE_CHECKING:
-    from desktop.core.session.conversation import HarnessSession
+    from core.session.conversation import HarnessSession
     from core.harness.result import ExecutionFacts
 
 

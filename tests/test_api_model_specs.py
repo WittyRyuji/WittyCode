@@ -12,7 +12,7 @@ import asyncio
 
 import pytest
 
-from desktop.core.catalog import build_catalog
+from desktop.setting.catalog import build_catalog
 from core.provider.openai.errors import ChatGPTError
 from core.provider.api.backend import ApiBackend
 from core.provider.api.model_specs import known_window

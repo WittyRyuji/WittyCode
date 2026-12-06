@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-from desktop.core.catalog import build_catalog
+from desktop.setting.catalog import build_catalog
 from core.provider.acp.account import DevinStatus, account_json, parse_status
 from core.provider.acp.engine import DevinEngine, cwd_variants, saved_session
 from core.provider.acp.errors import (

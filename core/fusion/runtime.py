@@ -52,13 +52,12 @@ from core.prompt.interaction import answer_text
 from core.harness import asking
 from core.harness.command_call import Call, Outcome
 from core.session.state import SessionState
-from core.session.turn import TextBlockView
-from desktop.core.fusion.main_orders import MainOrders
-from desktop.core.fusion.expert_view import ExpertView
+from core.fusion.main_orders import MainOrders
+from core.fusion.expert_view import ExpertView
 from core.session.tokens import Tokens
 
 if TYPE_CHECKING:
-    from desktop.core.session.conversation import HarnessSession
+    from core.session.conversation import HarnessSession
 
 _MAP_PROJECT = "写进项目目录（.witty_map.md）"
 
@@ -206,8 +205,8 @@ class FusionRuntime:
                 or info.id != native_model(model)
             ):
                 raise FusionError("ChatGPT plan or native model is unavailable")
-            if speed is not None and not manager.supports_service_tier(
-                speed[0], manager.service_tier_scope(), speed[1]
+            if speed is not None and not manager.plan_directory.supports_service_tier(
+                speed[0], manager.plan_directory.service_tier_scope(), speed[1]
             ):
                 raise FusionError(
                     "The current ChatGPT account does not support the selected speed; select another model option."
@@ -759,22 +758,6 @@ class FusionRuntime:
                 )
             return profile.reasoning
         return self.reasoning_for(expert.model, expert.role)
-
-    @staticmethod
-    def _final_text(child: HarnessSession) -> str:
-        turn = child.transcript.turns[-1] if child.transcript.turns else None
-        return (
-            next(
-                (
-                    block.text
-                    for block in reversed(turn.blocks)
-                    if isinstance(block, TextBlockView) and block.text.strip()
-                ),
-                "",
-            )
-            if turn
-            else ""
-        )
 
     async def _unit_detail(self, text):
         from core.tool.registry import ToolError

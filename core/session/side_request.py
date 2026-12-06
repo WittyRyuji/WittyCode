@@ -23,7 +23,7 @@ from core.provider.openai.responses import build_request
 from core.prompt.items import user_message
 
 if TYPE_CHECKING:
-    from desktop.core.provider.openai.engine import ChatGPTEngine
+    from core.session.model_engine import ModelSessionEngine
 
 log = logging.getLogger(__name__)
 
@@ -34,14 +34,13 @@ SECONDS = 90.0
 
 
 async def ask(
-    engine: ChatGPTEngine,
+    engine: ModelSessionEngine,
     prompt: str,
     *,
     timeout: float = SECONDS,
     model_id: str = "",
     instructions: str = SYSTEM,
     on_usage: Callable[[Usage, str], None] | None = None,
-    fusion_host=None,
     reasoning=None,
     speed_model: str = "",
 ) -> str | None:
@@ -50,9 +49,7 @@ async def ask(
     from core.provider.api import is_api_model
 
     api = is_api_model(model_id)
-    if fusion_host is not None and not model_id:
-        return None  # Never pick the ordinary Plan side model for an unconfigured Fusion seat.
-    if not api and fusion_host is None:
+    if not api:
         account = engine.subscription.snapshot()
         if account.get("auth") != "signed-in" or not account.get("planEnabled"):
             return None
@@ -79,14 +76,10 @@ async def ask(
         )
         text = ""
         if speed_model:
-            speed = await engine.configured_service_tier(speed_model)
+            speed = await engine.plan_directory.configured_service_tier(speed_model)
             if speed.model != model_id:
                 return None
             stream = engine.stream(request, speed=speed)
-        elif fusion_host is not None:
-            from core.fusion.summary import seat_stream
-
-            stream = seat_stream(fusion_host, model_id)(request)
         else:
             stream = engine.stream(request)
         try:
@@ -104,6 +97,8 @@ async def ask(
                         if event.incomplete:
                             return None
                         break
+                else:
+                    return None  # A truncated side answer cannot authorize a title or memory write.
         finally:
             close = getattr(stream, "aclose", None)
             if close is not None:

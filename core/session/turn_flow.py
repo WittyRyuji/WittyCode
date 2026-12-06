@@ -25,8 +25,8 @@ from core.session import replay as saved_history
 from core.session.messages import DeliveryRejected
 from core.session.state import PLAN, SessionState
 from core.session.turn_dispatch import TurnDispatch
-from desktop.core.session.turn_execution import SubmittedTurn
-from desktop.core.session.turn_lifetime import discard_unstarted
+from core.session.turn_execution import SubmittedTurn
+from core.session.turn_lifetime import discard_unstarted
 
 
 class PlanRevisionRejected(ChatGPTError, DeliveryRejected):

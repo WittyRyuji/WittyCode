@@ -18,7 +18,7 @@ from typing import Any
 
 from core.provider.grok import PREFIX as GROK_PREFIX
 from desktop.ui.cache import Cache
-from desktop.core.catalog import Catalog
+from desktop.setting.catalog import Catalog
 from desktop.ui.turn_window import DiskView
 from core.session.identity import CHATGPT_ROW_PREFIX
 from desktop.sidebar import SavedRow, row_from_cache, row_to_cache

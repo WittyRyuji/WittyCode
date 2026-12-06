@@ -17,11 +17,11 @@ from core.fusion.job_store import JobStore
 from core.fusion.main_turn import MainTurnProtocol
 from core.fusion.session_driver import SessionDriver
 from core.fusion.work_policy import RuntimeWorkPolicy
-from desktop.core.fusion.prepare_order import prepare_order
+from core.fusion.prepare_order import prepare_order
 
 if TYPE_CHECKING:
     from core.harness.turn_operations import TurnOperations
-    from desktop.core.fusion.runtime import FusionRuntime
+    from core.fusion.runtime import FusionRuntime
 
 
 class MainOrders:
@@ -38,7 +38,7 @@ class MainOrders:
         self._operations: TurnOperations | None = None
 
     def tools_for(self, turn: str) -> TurnOperations:
-        from desktop.core.fusion.turn_tools import bind_main
+        from core.fusion.turn_tools import bind_main
 
         protocol = self.for_turn(turn)
         if self._operations is None or turn == "idle":

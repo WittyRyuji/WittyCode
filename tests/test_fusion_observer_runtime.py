@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 from core.session.state import PLAN
 from core.session.turn import Turn
-from desktop.core.session.observe import TurnObserver
+from core.session.observe import TurnObserver
 
 
 def test_only_a_current_plan_or_permission_can_end_an_observation_early():

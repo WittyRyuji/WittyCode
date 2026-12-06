@@ -197,7 +197,7 @@ def test_live_side_smoke_both_modes(tmp_path, monkeypatch, mode):
     assert events["crash_checkpoint"]["killed_desktop_process"] is False
     from importlib.util import find_spec
 
-    gated = find_spec("desktop.core.harness.resume") is not None
+    gated = find_spec("core.harness.resume") is not None
     assert events["reopen"]["pending_candidates"] == int(gated), (
         "only a product with the resume gate tracks the lost call"
     )

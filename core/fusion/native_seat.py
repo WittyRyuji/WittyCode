@@ -20,7 +20,7 @@ from core.provider.openai.errors import ChatGPTError
 
 if TYPE_CHECKING:
     from core.fusion.acp import AcpRun
-    from desktop.core.session.conversation import HarnessSession
+    from core.session.conversation import HarnessSession
 
 
 class NativeSeat:

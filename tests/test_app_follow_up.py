@@ -177,7 +177,9 @@ def test_queue_rechecks_saved_speed_and_never_sends_after_refusal_or_withdrawal(
 
         try:
             conv.controller.speed = "chatgpt:gpt-6.1-sol@priority"
-            monkeypatch.setattr(core.chatgpt, "configured_service_tier", check, raising=False)
+            monkeypatch.setattr(
+                core.chatgpt.plan_directory, "configured_service_tier", check, raising=False
+            )
             assert (await core.call("session.send", {"id": cid, "text": "queued"}))["queued"]
             item = conv.queue[0]
             turns.end()

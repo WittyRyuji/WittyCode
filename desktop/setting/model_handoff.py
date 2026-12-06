@@ -26,7 +26,7 @@ from core.prompt.input import InvalidInput
 from core.provider.openai.errors import ChatGPTError
 from core.session.conversation_history import HistoryUnavailable
 from core.session.state import SessionState
-from desktop.core.catalog import API_PREFIX, OWN_ENGINE
+from desktop.setting.catalog import API_PREFIX, OWN_ENGINE
 from desktop.ui.viewmodel import carry_choices
 from desktop.errors import error_text
 from desktop.setting.fusion_preferences import retained_snapshot

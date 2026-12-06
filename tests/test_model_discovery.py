@@ -54,6 +54,7 @@ def menu_for(sources, account):
     return ModelMenu(
         AppSettings(factory_enabled=True, chatgpt_enabled=True),
         sources,
+        model_info=lambda _: None,
         devin_account=AsyncMock(return_value={}),
         plan_account=account,
         plan_snapshot=dict,

@@ -17,7 +17,7 @@ from types import SimpleNamespace
 import pytest
 
 from core.provider.inference import Finished, Shape, Started, TextDone
-from desktop.core.fusion import title
+from core.fusion import title
 
 
 @pytest.mark.parametrize("change", ["same", "rotated", "removed"])

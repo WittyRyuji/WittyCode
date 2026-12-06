@@ -110,7 +110,7 @@ def test_the_devin_models_are_in_the_catalog_under_their_own_prefix(tmp_path):
         )
         assert core.catalog.page_id("devin", "glm-5-2") == "devin:glm-5-2"
         # a list read back from the cache before the engine is connected still leads to the right engine
-        from desktop.core.catalog import Catalog
+        from desktop.setting.catalog import Catalog
 
         cached = Catalog.from_items(events.last("models")["models"])
         assert (

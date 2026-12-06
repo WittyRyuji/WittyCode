@@ -22,10 +22,10 @@ import pytest
 from core.fusion.job_store import Binding, JobStore
 from core.fusion.protocol import FusionProtocol
 from core.fusion.session_driver import SessionDriver
-from desktop.core.fusion.worker_order import PreparedOrder
+from core.fusion.worker_order import PreparedOrder
 from core.fusion.task_push import capture
 from core.harness.attempt import Status
-from desktop.core.session.conversation import HarnessSession
+from core.session.conversation import HarnessSession
 from core.harness.result import ExecutionFacts
 from tests.fake_responses import call, cut, say, usage
 from tests.fakes import until

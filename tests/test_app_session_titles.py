@@ -44,7 +44,7 @@ def test_title_received_after_binding_change_is_not_published_or_retried():
 
 def test_account_revoked_at_title_preview_keeps_the_question_unsent(tmp_path, monkeypatch):
     from desktop.ui.platform import AppError
-    from desktop.core.fusion import title
+    from core.fusion import title
 
     async def scenario():
         core, plan, events, _, _ = await ready_core(tmp_path)
@@ -239,7 +239,7 @@ def test_api_titles_use_the_selected_provider_and_a_30_second_deadline(tmp_path,
     from types import SimpleNamespace
     from unittest.mock import Mock
 
-    from desktop.core.fusion import title
+    from core.fusion import title
     from tests.llm_support import FakeApi
     from tests.test_app_api import api_core, api_model_id, new_session as api_session, says
 

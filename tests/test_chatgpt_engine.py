@@ -1,12 +1,12 @@
 # --------------------------------------------------------------------------
-# Info      :   ``ChatGPTEngine`` by itself: signing in and out against the loopback fake of…
+# Info      :   ``ModelSessionEngine`` by itself: signing in and out against the loopback fake of…
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-11-11
 # Guide     :   Run with the managed test runner; the test creates and owns its data.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""``ChatGPTEngine`` by itself: signing in and out against the loopback fake of OpenAI's sign-in server, the model list and
+"""``ModelSessionEngine`` by itself: signing in and out against the loopback fake of OpenAI's sign-in server, the model list and
 how long it is kept, the stream it hands the agent loop."""
 
 from __future__ import annotations
@@ -175,6 +175,43 @@ def test_the_model_list_of_another_account_is_not_served_to_this_one(tmp_path):
             )  # (another process did this)
             await engine.list_models()
             assert fake.model_requests == 2
+
+    run(go())
+
+
+def test_invalidating_directory_discards_old_windows_and_inflight_capabilities():
+    from types import SimpleNamespace
+    from core.provider.openai.directory import PlanDirectory
+    from core.provider.openai.models import ChatGPTModel
+
+    async def go():
+        refreshing, release = asyncio.Event(), asyncio.Event()
+        active = "first"
+
+        async def load(account):
+            if directory.windows:
+                refreshing.set()
+                await release.wait()
+            return [ChatGPTModel(account, "Example", context_window=8000)]
+
+        directory = PlanDirectory(
+            SimpleNamespace(active_id=lambda: active),
+            load=load,
+            enabled=lambda: True,
+            eligible=lambda _: True,
+            publish=lambda: None,
+            clock=lambda: 10,
+        )
+        assert [m.id for m in await directory.list_models()] == ["first"]
+        assert directory.windows == {"first": 8000}
+        refresh = asyncio.create_task(directory.list_models(refresh=True))
+        await asyncio.wait_for(refreshing.wait(), 3)
+        active = "next"
+        directory.invalidate_models()
+        release.set()
+        assert await refresh == [] and directory.windows == {}
+        assert [m.id for m in await directory.list_models()] == ["next"]
+        assert directory.windows == {"next": 8000}
 
     run(go())
 

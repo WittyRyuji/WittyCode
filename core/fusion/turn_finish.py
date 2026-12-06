@@ -18,8 +18,8 @@ from core.harness.result import TurnEnd
 from core.harness.runtime import BoundTurn
 
 if TYPE_CHECKING:
-    from desktop.core.session.observe import TurnObserver
-    from desktop.core.fusion.runtime import FusionRuntime
+    from core.session.observe import TurnObserver
+    from core.fusion.runtime import FusionRuntime
 
 
 async def next_work_notice(receive: Callable[[], Awaitable[dict[str, Any] | None]]) -> str | None:
