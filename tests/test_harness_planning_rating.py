@@ -27,6 +27,8 @@ def test_shared_plan_validation_preserves_the_callers_format_and_authority() -> 
 
     assert "does not authorize execution" in plan_approval.DECLARATION["description"]
     assert "does not authorize execution" in PLAN_FORMAT
+    # The paths are the write scope that work orders lease; listing a shared input serializes them.
+    assert "leave out what a task only reads" in PLAN_FORMAT
     assert plan_approval.parse({"plan": "  ## Verify the design  "}) == ("## Verify the design", "")
     assert plan_approval.parse({"plan": "z" * 100_001})[1]
     assert planning.parse_plan('{"units":[]}', validate=unit_facts, structured=True)[0] == []

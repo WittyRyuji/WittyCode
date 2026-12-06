@@ -165,7 +165,10 @@ class SessionDriver:
             delivery, binding, handle, result_ready, settlement
         )
         if not await handle.wait_for_acceptance():
-            raise DomainError(409, "The expert ended without an authoritative start receipt")
+            # It ended before any provider accepted it: its settlement records that run's failure.
+            await asyncio.wait({settlement})
+            if delivery.accepted_run is None:
+                raise DomainError(409, "The expert ended without an authoritative start receipt")
         return binding
 
     async def observe(self, ticket: Ticket, binding: Binding | None) -> Observation:
@@ -202,7 +205,11 @@ class SessionDriver:
                 handle.cancel()
                 await handle.wait()
                 status = (2, "The work-order time allowance expired")
-            if handle.accepted:
+            if not handle.accepted:
+                # Its prompt went out and it has ended, e.g. its first request was refused: it is
+                # still this delivery's run, settled as a formal failure and never sent again.
+                delivery.accept(launch.binding)
+            if delivery.accepted_run is not None:
                 elapsed = asyncio.get_running_loop().time() - started
                 report = dict(launch.formal(handle, status))
                 report["usage"] = {**report["usage"], "seconds": ceil(elapsed)}

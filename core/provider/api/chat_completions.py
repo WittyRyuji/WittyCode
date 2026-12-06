@@ -16,6 +16,7 @@ that the code below allows for:
 - Thinking models send their thoughts as ``delta.reasoning_content`` (DeepSeek, Qwen on vLLM, Kimi ...) or ``delta.reasoning``.
   DeepSeek refuses the next request of a tool-using turn unless the thoughts come back in the assistant message as
   ``reasoning_content``, so they are kept in the ``reasoning`` item (``wc_reasoning``) and sent back to the same origin only.
+  Every assistant message since the last user message needs the field, also a step that thought nothing (``""``).
 - Some local models write their thoughts inline between ``<think>`` and ``</think>`` at the start of the answer.
 - A tool call's id or index may be missing, or repeated for different calls.
 - The usage comes in a last chunk without choices, only when asked for (``stream_options.include_usage``); some servers
@@ -139,6 +140,19 @@ def chat_messages(
                 messages.append({"role": role, "content": parts})
             else:
                 messages.append({"role": role, "content": text})
+    if any(
+        item.get("type") == "reasoning"
+        and item.get("wc_reasoning")
+        and item.get("wc_origin") == origin
+        for item in items
+    ):
+        # A thinking model of this origin: since the last user message every assistant message
+        # carries its thoughts, an empty string for a step that had none (DeepSeek refuses a
+        # request with tools otherwise).
+        last_user = max((i for i, m in enumerate(messages) if m["role"] == "user"), default=-1)
+        for message in messages[last_user + 1 :]:
+            if message["role"] == "assistant":
+                message.setdefault("reasoning_content", "")
     return messages
 
 

@@ -28,9 +28,11 @@ from core.prompt.input import user_message
 
 PLAN_FORMAT = generation_prompt(
     'Answer with one JSON object and nothing else: {"tasks":[{"id":"a","goal":"one deliverable",'
-    '"paths":["src"],"acceptance":"how it is checked","deps":[]}]}. Use short local ids, list the '
-    "project paths each task may touch, and give dependencies by local id. Do not choose models, "
-    "budgets or experts."
+    '"paths":["src"],"acceptance":"how it is checked","deps":[]}]}. Use short local ids. The '
+    '"paths" of a task are only the project files or folders it may create or change: any project file can be '
+    "read, so leave out what a task only reads, and a task that only reads or checks lists none. "
+    "Tasks whose paths do not overlap run at the same time. Give dependencies by local id. Do not "
+    "choose models, budgets or experts."
 )
 DEFAULT_STEPS = 24
 

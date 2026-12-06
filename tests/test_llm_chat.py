@@ -156,9 +156,33 @@ def test_the_thoughts_of_the_same_origin_go_back_with_the_assistant_message_and_
     ]
     messages = chat_messages("", items, ORIGIN)
     assert messages[1]["reasoning_content"] == "I should read the file."
-    assert "reasoning_content" not in messages[-1], (
+    assert messages[-1]["reasoning_content"] == "", (
         "thoughts of another origin, and OpenAI's encrypted ones, mean nothing here"
     )
+
+
+def test_a_thinking_turn_sends_every_assistant_step_back_with_its_thoughts_even_empty_ones():
+    """What a live DeepSeek Main hit: a step that called a tool without thinking had no
+    ``reasoning_content``, and the next request of the turn was refused (HTTP 400)."""
+    thought = {"type": "reasoning", "summary": [], "wc_reasoning": "Plan it.", "wc_origin": ORIGIN}
+    items = [
+        user_message("earlier"),
+        assistant_text("Earlier answer."),
+        user_message("go"),
+        thought,
+        function_call("c1", "task_push"),
+        call_output("c1", "[0]"),
+        function_call("c2", "task_get_result"),  # this step thought nothing
+        call_output("c2", "[0]"),
+        {"type": "message", "role": "developer", "content": [{"type": "input_text", "text": "n"}]},
+        assistant_text("Both done."),
+    ]
+    messages = chat_messages("", items, ORIGIN)
+    replies = [m for m in messages if m["role"] == "assistant"]
+    assert [m.get("reasoning_content") for m in replies] == [None, "Plan it.", "", ""]
+    # A model of this origin that never thought gets no field at all.
+    plain = chat_messages("", [i for i in items if i is not thought], ORIGIN)
+    assert all("reasoning_content" not in m for m in plain)
 
 
 def test_the_body_declares_the_tools_the_level_the_room_and_asks_for_the_usage():

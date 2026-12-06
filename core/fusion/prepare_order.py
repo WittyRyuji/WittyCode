@@ -28,6 +28,15 @@ if TYPE_CHECKING:
     from core.harness.result import ExecutionFacts
 
 
+def _failure(child: Any) -> str:
+    """The error that ended the expert's last turn, e.g. a refused first request."""
+    from core.session.turn import ErrorBlock
+
+    turns = child.transcript.turns
+    blocks = turns[-1].blocks if turns else ()
+    return next((b.message for b in reversed(blocks) if isinstance(b, ErrorBlock)), "")
+
+
 def _formal(
     runtime: FusionTeam,
     expert: Expert,
@@ -46,6 +55,8 @@ def _formal(
         if isinstance(status, (list, tuple)) and len(status) > 1
         else (status, "")
     )
+    if code == 1:
+        reason = _failure(child) or reason  # What the expert's own conversation shows the user.
     done = code == 0 and facts.committed
     used = getattr(child, "usage", None)
     steps = facts.end.steps if facts.end is not None else 0

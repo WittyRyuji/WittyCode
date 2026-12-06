@@ -17,7 +17,7 @@ import pytest
 from core.fusion import profiles
 from core.fusion.task_get_result import total_usage
 from tests.chatgpt_support import finish_turn
-from tests.fake_responses import call, say, usage
+from tests.fake_responses import call, http_error, say, usage
 from tests.fakes import until
 from tests.test_fusion_identity_runtime import LIGHT, WORKER, _fusion
 
@@ -306,3 +306,66 @@ def test_an_overlapping_second_push_is_refused_and_the_task_runs_once_the_first_
 
     asyncio.run(scenario())
     assert not [r for r in caplog.records if r.name.startswith("core.fusion")]
+
+
+def test_an_expert_refused_before_its_provider_accepted_ends_as_a_formal_failure(tmp_path):
+    """The expert's first request was refused (HTTP 400) before any stream: it used to stay
+    "running", the push answered 409 and the plan was held with nothing to reconcile."""
+
+    async def scenario():
+        async with _fusion(tmp_path) as (main, fake):
+            api, task, _ = await _order(main, fake)
+            fake.script(http_error(400, {"error": {"message": "The request was refused"}}))
+            assert await api.task_push(task) == 0
+            result = await _result(api, task)
+            assert result["outcome"] == "failed" and result["remaining"]
+            assert "refused" in result["reason"], result["reason"]
+            (expert,) = [e for e in main.active_team.registry.agents.values() if e.seat]
+            assert expert.status == "failed" and expert.finished_at
+            with api.store.transaction() as db:
+                assert db.execute("SELECT held FROM plans").fetchone()[0] == 0
+            assert await api.task_push(task) == 0  # the same receipt, nothing is sent again
+            assert len(fake.requests) == 2  # the planner and the refused request
+
+    asyncio.run(scenario())
+
+
+def test_disjoint_writers_and_a_read_only_check_run_at_the_same_time(tmp_path):
+    """L2 and L3 tasks that write different files, and a check that writes nothing, lease no
+    common path: all three are pushed while the first two are still running."""
+
+    async def scenario():
+        async with _fusion(tmp_path, active=("order_selection",)) as (main, fake):
+            _change_policy(main, workers=(LIGHT,), lights=(WORKER,))
+            api = main.active_team.orders.for_turn("first")
+            specs = [
+                {"id": "a", "goal": "Write a", "acceptance": "a", "paths": ["notes/a.txt"]},
+                {"id": "b", "goal": "Write b", "acceptance": "b", "paths": ["notes/b.txt"]},
+                {"id": "check", "goal": "Check both", "acceptance": "ok", "paths": []},
+            ]
+            fake.script(say(json.dumps({"tasks": specs})))
+            code, plan = await api.plan_init("Write and check")
+            assert code == 0, plan
+            tasks = [t["task_id"] for t in plan["tasks"]]
+            for task in tasks:
+                assert api.task_join(task) == 0 and api.task_budget(task, 1)[0] == 0
+            one, two = say("Done.", used=usage(10, 4)), say("Done.", used=usage(10, 4))
+            fake.script(
+                [one[0], ("hold", "a"), *one[1:]],
+                [two[0], ("hold", "b"), *two[1:]],
+                say("Checked.", used=usage(10, 4)),
+            )
+            assert [await api.task_push(task) for task in tasks] == [0, 0, 0]
+            with api.store.transaction() as db:
+                seats = [r[0] for r in db.execute("SELECT seat FROM order_seats ORDER BY rowid")]
+            assert seats == ["L2", "L3", "L2"]
+            fake.release("a")
+            fake.release("b")
+            ended = set()
+            for _ in tasks:
+                note = await asyncio.wait_for(api.next_notice(), 8)
+                ended.add(note["task_id"])
+                assert api.task_get_result(note["task_id"], 0)[1]["outcome"] == "completed"
+            assert ended == set(tasks)
+
+    asyncio.run(scenario())
