@@ -69,3 +69,17 @@ def test_rating_cites_only_observed_evidence_and_never_accepts_a_result() -> Non
     assert rating.requested("Rate this result.")
     assert rating.requested("请给这份报告打分。")
     assert rating.requested("Deliver the design.", approved_design=True)
+
+
+def test_a_structured_plan_inside_one_code_fence_is_read_and_other_text_is_still_refused():
+    fenced = '```json\n{"units":[]}\n```'
+    assert planning.parse_plan(fenced, validate=unit_facts, structured=True)[0] == []
+    assert (
+        planning.parse_plan('```\n{"units":[]}\n```', validate=unit_facts, structured=True)[0] == []
+    )
+    with pytest.raises(ValueError):
+        planning.parse_plan('Here it is: {"units":[]}', validate=unit_facts, structured=True)
+    with pytest.raises(ValueError):
+        planning.parse_plan(
+            '```json\n{"units":[]}\n```\nand more', validate=unit_facts, structured=True
+        )

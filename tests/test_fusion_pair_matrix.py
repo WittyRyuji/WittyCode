@@ -227,19 +227,14 @@ def test_every_live_fusion_group_passes_its_verdict_on_test_doubles(tmp_path, mo
                 return code
 
             monkeypatch.setitem(run_group.__globals__, "prepare", prepare_and_script)
-            text = "[fusion-v12-matrix] " if group.main == "devin" else ""
+            # The guarded Devin double plans the first line after its marker as the goal.
+            text = (
+                f"[fusion-v12-matrix] Write the code word from evidence.txt to {TARGET}."
+                if group.main == "devin"
+                else ""
+            )
             try:
-                row = await run_group(
-                    engine,
-                    group,
-                    pages,
-                    efforts,
-                    project,
-                    seconds=90,
-                    text=""
-                    if not text
-                    else text + run_group.__globals__["prompt"]().replace("\n", " "),
-                )
+                row = await run_group(engine, group, pages, efforts, project, seconds=90, text=text)
             finally:
                 await engine.close_all()
                 await devin.engine.close_all()

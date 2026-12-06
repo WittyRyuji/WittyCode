@@ -65,7 +65,7 @@ GROUPS = {
             preference=0,
             profiles=(("anthropic", 90, 30), ("api", 60, 2), ("devin", 80, 20)),
         ),
-        Group("adaptive", "api", ("anthropic",), adaptive=True),
+        Group("adaptive", "plan", ("anthropic",), adaptive=True),
     )
 }
 
@@ -73,12 +73,15 @@ GROUPS = {
 def prompt() -> str:
     return (
         "Run this as a Fusion work order. Call plan_init once with the goal: read evidence.txt and "
-        f"create {TARGET} whose only line is the code word written in evidence.txt. For its one "
+        f"create {TARGET} whose only line is the code word written in evidence.txt; pass the "
+        'constraints {"tasks": 1, "why": "one expert reads the file and writes the result; do '
+        'not split this into separate read, write or check tasks"}. For its one '
         "task call task_join, then task_budget(task_id, 1), then task_push. Wait for the "
-        "work-order notification, then call task_get_result with the notified run_turn. If that "
-        'result\'s outcome is "paused" (the task reached its step allowance), call '
+        "work-order notification, then call task_get_result with the notified run_turn. Each time "
+        'a result\'s outcome is "paused" (the task reached its step allowance), call '
         "task_budget(task_id, 0, last_run_result=<that result>), then resume(1, task_id), wait "
-        "for the next notification and read that run_turn with task_get_result. Do not create or "
+        "for the next notification and read that run_turn with task_get_result; stop after three "
+        "resumes. Do not create or "
         f"edit files yourself. Finally say in one sentence whether {TARGET} holds the code word."
     )
 
@@ -162,6 +165,50 @@ def _reads(host) -> list[int]:
     return found
 
 
+def _calls(host) -> list[list]:
+    """Main's tool calls in order with the receipt code of each (names and codes only, no text)."""
+    items = list(getattr(host.saved, "items", ()) or ())
+    outputs = {
+        i.get("call_id"): i.get("output") for i in items if i.get("type") == "function_call_output"
+    }
+    found = []
+    for item in items:
+        if item.get("type") != "function_call":
+            continue
+        try:
+            value = json.loads(outputs.get(item.get("call_id")) or "null")
+        except ValueError:
+            value = None
+        code = value[0] if isinstance(value, list) and value else value
+        entry = [item.get("name"), code if isinstance(code, int) else None]
+        if isinstance(code, int) and code and isinstance(value, list) and len(value) > 1:
+            entry.append(str(value[1])[:160])  # The work-order layer's own refusal, not model text.
+        found.append(entry)
+    for turn in host.transcript.turns:
+        for block in turn.blocks:
+            for tool in getattr(block, "tools", ()):
+                if "__" in tool.name or tool.name.startswith(("plan_", "task_", "resume")):
+                    found.append([tool.name.rsplit("__", 1)[-1], None])
+    return found
+
+
+def decline_prompts(engine, declined: list) -> None:
+    """Nobody is at the keyboard: decline any permission and dismiss any question, never allow."""
+    for session in list(getattr(engine, "controllers", ())):
+        transcript = getattr(session, "transcript", None)
+        for prompt in transcript.pending_prompts() if transcript is not None else ():
+            if getattr(prompt, "kind", "") == "permission":
+                choice = next(
+                    (o for o in prompt.options if o.original in ("decline", "reject", "cancel")),
+                    None,
+                )
+                if choice is not None and session.answer_permission(prompt.id, choice.value):
+                    declined.append("permission")
+            elif getattr(prompt, "kind", "") == "question":
+                if session.answer_question(prompt.id, None):
+                    declined.append("question")
+
+
 def collect(host, project: Path, code: str, group: Group, pages: dict[str, str]) -> dict:
     row: dict[str, Any] = {}
     path = _ledger(host)
@@ -174,8 +221,12 @@ def collect(host, project: Path, code: str, group: Group, pages: dict[str, str])
                 "SELECT d.run_turn, d.phase, r.facts FROM dispatch d LEFT JOIN results r "
                 "ON r.task = d.task AND r.run_turn = d.run_turn ORDER BY d.run_turn"
             ):
-                outcome = json.loads(facts).get("outcome") if facts else None
-                runs.append({"run_turn": run_turn, "phase": phase, "outcome": outcome})
+                data = json.loads(facts) if facts else {}
+                run = {"run_turn": run_turn, "phase": phase, "outcome": data.get("outcome")}
+                if data.get("outcome") not in (None, "completed"):
+                    # The work-order layer's own lists of what is unsettled (tool names and paths).
+                    run["remaining"] = [str(r)[:160] for r in data.get("remaining", [])][:4]
+                runs.append(run)
             bindings = {r[0] for r in db.execute("SELECT session FROM delivery_bindings")}
     names = {page: name for name, page in pages.items()}
     file = project / TARGET
@@ -188,6 +239,7 @@ def collect(host, project: Path, code: str, group: Group, pages: dict[str, str])
         runs=runs,
         expert_sessions=len(bindings),
         main_reads=_reads(host),
+        main_calls=_calls(host),
         main_turns=[str(getattr(t.status, "value", t.status)) for t in host.saved.turns]
         if hasattr(host, "saved") and hasattr(host.saved, "turns")
         else [],
@@ -198,14 +250,20 @@ def collect(host, project: Path, code: str, group: Group, pages: dict[str, str])
 
 def verdict(row: dict, group: Group, pages: dict[str, str]) -> bool:
     runs = row.get("runs", [])
-    expected = ["paused", "completed"] if group.adaptive else ["completed"]
+    outcomes = [r["outcome"] for r in runs]
+    if group.adaptive:  # Paused at least once, continued from each checkpoint, then completed.
+        expected = (
+            ["paused"] * (len(outcomes) - 1) + ["completed"] if 2 <= len(outcomes) <= 4 else []
+        )
+    else:
+        expected = ["completed"]
     pool = {pages[n] for n in group.candidates}
     choice = expected_choice(group, pages)
     selected = row.get("selected") or [{}]
     return bool(
         not row.get("error")
         and row.get("main_done")
-        and [r["outcome"] for r in runs] == expected
+        and outcomes == expected
         and all(r["phase"] == "ended" for r in runs)
         and sorted(set(row.get("main_reads", []))) == [r["run_turn"] for r in runs]
         and row.get("expert_sessions") == 1
@@ -234,6 +292,7 @@ async def run_group(
     started = time.monotonic()
     row: dict[str, Any] = {"group": group.name, "status": "not_verified"}
     host = None
+    declined: list[str] = []
     try:
         main = pages[group.main]
         host = await engine.open_new(
@@ -247,6 +306,7 @@ async def run_group(
             while host.busy or host._turn is not None:
                 if watchdog is not None:
                     watchdog()
+                decline_prompts(engine, declined)
                 await asyncio.sleep(0.5)
         row["main_done"] = bool(host.saved.turns) and all(
             str(getattr(t.status, "value", t.status)) == "done" for t in host.saved.turns
@@ -261,6 +321,7 @@ async def run_group(
                 row.update(collect(host, project, code, group, pages))
             except Exception:
                 pass
+    row["declined_prompts"] = declined
     row["seconds"] = round(time.monotonic() - started, 1)
     row["status"] = "passed" if verdict(row, group, pages) else "not_verified"
     return row

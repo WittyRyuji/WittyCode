@@ -28,6 +28,14 @@ def generation_prompt(format_hint: str) -> str:
     )
 
 
+def _unfenced(text: str) -> str:
+    """A structured answer wrapped in one Markdown code fence (```json ... ```) is the object inside."""
+    lines = text.splitlines()
+    if len(lines) >= 2 and lines[0].startswith("```") and lines[-1].strip() == "```":
+        return "\n".join(lines[1:-1]).strip()
+    return text
+
+
 def parse_plan(
     value: object,
     *,
@@ -44,7 +52,7 @@ def parse_plan(
             raise ValueError(
                 "The plan is too long; reduce it without omitting necessary decisions."
             )
-        return validate(json.loads(text) if structured else text)
+        return validate(json.loads(_unfenced(text)) if structured else text)
     if structured and isinstance(value, dict):
         if len(json.dumps(value, ensure_ascii=False, allow_nan=False)) > MAX_PLAN_CHARS:
             raise ValueError(

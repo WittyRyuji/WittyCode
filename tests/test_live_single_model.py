@@ -80,22 +80,39 @@ def drain(wire, url="https://api.example.invalid/v1/chat"):
     return asyncio.run(go())
 
 
-def test_each_generation_is_reserved_first_and_unknown_usage_blocks_the_next(tmp_path):
+def test_each_generation_is_reserved_first_and_unknown_usage_is_charged_in_full(tmp_path):
     ledger = tmp_path / "budget.sqlite"
     initialize(ledger, 500_000)
-    campaign = CampaignBudget(ledger, 1_000_000)
-    peer = Peer([data({"usage": {"total_tokens": 1200}})], ["data: [DONE]"], ["never sent"])
+    campaign = CampaignBudget(ledger, 2_000_000)
+    peer = Peer([data({"usage": {"total_tokens": 1200}})], ["data: [DONE]"], ["data: [DONE]"])
     wire = MeteredWire(peer, campaign, hosts={"api.example.invalid"})
     with pytest.raises(MeterBlocked):
         asyncio.run(wire.request("GET", "https://elsewhere.invalid/models"))
     assert asyncio.run(wire.request("GET", "https://api.example.invalid/v1/models")) == "listed"
     drain(wire)
     assert campaign.totals()["charged"] == 501_200 and wire.used == 1200
-    drain(wire)  # No usage reported: the reservation stays open.
-    assert campaign.totals()["pending"] == 1
+    drain(wire)  # No usage reported: the whole reservation is charged, nothing stays pending.
+    totals = campaign.totals()
+    assert totals["pending"] == 0 and totals["charged"] == 1_001_200 and wire.unknown == 1
+    drain(wire)
+    assert campaign.totals()["charged"] == 1_501_200
+
+
+def test_a_reservation_left_pending_is_charged_in_full_and_never_refunded(tmp_path):
+    import sqlite3
+
+    from evals.live_work_order.budget import charge_unsettled
+
+    ledger = tmp_path / "budget.sqlite"
+    initialize(ledger, 500_000)
+    with sqlite3.connect(ledger) as db:
+        db.execute("INSERT INTO posts(trial, used) VALUES('old', 700)")
+        db.execute("INSERT INTO posts(trial) VALUES('cut-off')")
     with pytest.raises(MeterBlocked):
-        drain(wire)
-    assert peer.streams == [["never sent"]]
+        CampaignBudget(ledger, 1_000_000)  # A pending reservation blocks every new trial.
+    assert charge_unsettled(ledger) == 1 and charge_unsettled(ledger) == 0
+    totals = CampaignBudget(ledger, 1_000_000).totals()
+    assert totals["pending"] == 0 and totals["charged"] == 500_000 + 700 + 500_000
 
 
 def test_the_request_cap_and_destination_hold_before_anything_is_reserved(tmp_path):

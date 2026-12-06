@@ -54,7 +54,7 @@ async def engines(profile: Path, work: Path, campaign, need: set[str]):
     from desktop.setting.profile import AppSettings
     from evals.live_work_order.wire import ActiveSignIn
 
-    settings = AppSettings(think_chinese=False, max_steps=8)
+    settings = AppSettings(think_chinese=False)  # The product's own turn step limit.
     hosts = {urlparse(BASE_URL).netloc, urlparse(Endpoints.default().token).netloc}
     providers = ProviderStore(profile / "models.json", profile / "providers.json")
     pages, efforts, missing = {}, {}, []

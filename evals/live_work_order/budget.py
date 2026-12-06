@@ -34,6 +34,18 @@ def initialize(path: Path, prior_upper_bound: int) -> None:
         db.execute("CREATE TABLE posts (id INTEGER PRIMARY KEY, trial TEXT NOT NULL, used INTEGER)")
 
 
+def charge_unsettled(path: Path) -> int:
+    """Charge every reservation left without terminal usage at its full amount; return how many.
+
+    A request cut off before the provider reported its usage cost at most one reservation. Charging
+    exactly that keeps the ledger an upper bound: the campaign total does not change, it only stops
+    counting the post as pending. Nothing is refunded or reset.
+    """
+    with closing(sqlite3.connect(path.absolute().as_uri() + "?mode=rw", uri=True)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        return db.execute("UPDATE posts SET used=? WHERE used IS NULL", (RESERVE,)).rowcount
+
+
 class CampaignBudget:
     def __init__(self, path: Path, allowance: int):
         if type(allowance) is not int or not RESERVE <= allowance <= LIMIT:
@@ -121,5 +133,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(
         description="Initialize the campaign once, without connecting to a provider"
     )
-    parser.add_argument("--verified-prior-upper-bound", required=True, type=int)
-    initialize(LEDGER, parser.parse_args().verified_prior_upper_bound)
+    parser.add_argument("--verified-prior-upper-bound", type=int)
+    parser.add_argument(
+        "--charge-unsettled",
+        action="store_true",
+        help="charge reservations left without usage at their full amount (no refund, no reset)",
+    )
+    args = parser.parse_args()
+    if args.charge_unsettled:
+        print(f"charged {charge_unsettled(LEDGER)} unsettled reservation(s) in full")
+    elif args.verified_prior_upper_bound is None:
+        parser.error("--verified-prior-upper-bound is required to open the ledger")
+    else:
+        initialize(LEDGER, args.verified_prior_upper_bound)
