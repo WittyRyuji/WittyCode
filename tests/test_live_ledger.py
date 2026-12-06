@@ -224,3 +224,37 @@ def test_the_cap_and_the_trial_allowance_hold_before_anything_is_reserved(tmp_pa
     with pytest.raises(MeterBlocked):
         CampaignBudget(path, 3_000_000)  # 99.6M + one 500k reservation exceeds the 100M cap.
     assert reads_file(["Read"]) and not reads_file(["Execute"])
+
+
+class Refused(Exception):
+    status, request_id = 429, "req_1"
+
+
+class RefusingPeer(Peer):
+    async def stream_lines(self, method, url, **options):
+        raise Refused()
+        yield  # pragma: no cover
+
+
+def test_a_status_refusal_before_any_stream_is_rejected_not_blocking_and_waiver_keeps_cost(
+    tmp_path,
+):
+    from evals.live.ledger import waive
+
+    path = tmp_path / "budget.sqlite"
+    initialize(path)
+    campaign = CampaignBudget(path, 3_000_000)
+    wire = MeteredWire(RefusingPeer(), campaign, hosts={"api.example.invalid"})
+    with pytest.raises(Refused):
+        drain(wire)  # The engine still sees the provider's refusal.
+    seen = report(path)
+    assert seen["unreceipted"] == 0 and seen["charged"] == 0
+    assert seen["audit"][-1][1] == "rejected-by-provider"
+    post = campaign.begin()
+    campaign.unreceipted(post, {"reason": "cut off"})
+    with pytest.raises(MeterBlocked):
+        waive(path, post, " ")
+    waive(path, post, "the user ignores unreceipted posts and reruns")
+    seen = report(path)
+    assert seen["unreceipted"] == 0 and seen["charged"] == 500_000, "the reservation still counts"
+    CampaignBudget(path, 3_000_000).check()

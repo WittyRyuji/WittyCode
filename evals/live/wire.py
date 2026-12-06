@@ -147,13 +147,30 @@ class MeteredWire:
             started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
             self.count += 1
             tally = UsageTally()
+            received, failure = False, None
             try:
                 async with aclosing(self.inner.stream_lines(method, url, **options)) as lines:
                     async for line in lines:
+                        received = True
                         tally.feed(line)
                         yield line
+            except BaseException as error:
+                failure = error
+                raise
             finally:
-                if used := tally.used():
+                status = getattr(failure, "status", None)
+                if failure is not None and not received and type(status) is int and status >= 400:
+                    # The provider refused the request with a status before any stream began.
+                    self.campaign.rejected(
+                        post,
+                        {
+                            "status": status,
+                            "request_id": getattr(failure, "request_id", None),
+                            "host": urlparse(url).netloc,
+                            "model": (options.get("json_body") or {}).get("model"),
+                        },
+                    )
+                elif used := tally.used():
                     self.campaign.settle(post, used=used)
                     self.used += used
                 else:
@@ -170,5 +187,7 @@ class MeteredWire:
                             "model": (options.get("json_body") or {}).get("model"),
                             "response_id": tally.response_id or None,
                             "reason": "zero receipt" if tally.complete else "no terminal receipt",
+                            "error": type(failure).__name__ if failure is not None else None,
+                            "status": status,
                         },
                     )

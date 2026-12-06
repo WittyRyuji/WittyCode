@@ -39,7 +39,8 @@ class MeterBlocked(Exception):
 _SCHEMA = (
     "CREATE TABLE opening (id INTEGER PRIMARY KEY CHECK (id=1), charged INTEGER NOT NULL)",
     "CREATE TABLE posts (id INTEGER PRIMARY KEY, trial TEXT NOT NULL, pid INTEGER NOT NULL, "
-    "opened REAL NOT NULL, state TEXT NOT NULL CHECK (state IN ('open','settled','unreceipted')), "
+    "opened REAL NOT NULL, state TEXT NOT NULL CHECK (state IN "
+    "('open','settled','unreceipted','rejected','waived')), "
     "used INTEGER)",
     "CREATE TABLE audit (id INTEGER PRIMARY KEY, at REAL NOT NULL, post INTEGER, "
     "action TEXT NOT NULL, detail TEXT NOT NULL)",
@@ -78,9 +79,10 @@ def _totals(db, trial: str | None = None) -> dict:
     stale = time.time() - STALE
     measured, reserved, unreceipted, trial_charge, trial_posts = db.execute(
         "SELECT coalesce(sum(CASE WHEN state='settled' THEN used ELSE 0 END),0), "
-        "coalesce(sum(CASE WHEN state!='settled' THEN ? ELSE 0 END),0), "
+        "coalesce(sum(CASE WHEN state IN ('open','unreceipted','waived') THEN ? ELSE 0 END),0), "
         "count(CASE WHEN state='unreceipted' OR (state='open' AND opened<?) THEN 1 END), "
-        "coalesce(sum(CASE WHEN trial=? THEN (CASE WHEN state='settled' THEN used ELSE ? END) "
+        "coalesce(sum(CASE WHEN trial=? THEN (CASE WHEN state IN ('settled','rejected') "
+        "THEN used ELSE ? END) "
         "ELSE 0 END),0), count(CASE WHEN trial=? THEN 1 END) FROM posts",
         (RESERVE, stale, trial, RESERVE, trial),
     ).fetchone()
@@ -94,6 +96,33 @@ def _totals(db, trial: str | None = None) -> dict:
         "trial_posts": trial_posts,
         "limit": LIMIT,
     }
+
+
+def migrate(path: Path) -> None:
+    """Add the rejected and waived states to a ledger made before them; nothing else changes."""
+    with closing(_connect(path)) as db, db:
+        (sql,) = db.execute("SELECT sql FROM sqlite_master WHERE name='posts'").fetchone()
+        if "'waived'" in sql:
+            return
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("ALTER TABLE posts RENAME TO posts_before")
+        db.execute(_SCHEMA[1])
+        db.execute("INSERT INTO posts SELECT id,trial,pid,opened,state,used FROM posts_before")
+        db.execute("DROP TABLE posts_before")
+        _audit(db, None, "schema-migrated", {"added_states": ["rejected", "waived"]})
+
+
+def waive(path: Path, post: int, reason: str) -> None:
+    """Release an unreceipted post by the user's decision; its whole reservation still counts."""
+    if not reason.strip():
+        raise MeterBlocked("A waiver needs the decision it rests on")
+    with closing(_connect(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT state FROM posts WHERE id=?", (post,)).fetchone()
+        if row is None or row[0] != "unreceipted":
+            raise MeterBlocked("Only an unreceipted post can be waived")
+        db.execute("UPDATE posts SET state='waived' WHERE id=?", (post,))
+        _audit(db, post, "waived-reservation-kept", {"reason": reason, "counted": RESERVE})
 
 
 def report(path: Path = LEDGER) -> dict:
@@ -126,6 +155,7 @@ class CampaignBudget:
         if type(allowance) is not int or not RESERVE <= allowance <= LIMIT:
             raise MeterBlocked("A trial allowance must cover one reservation and fit the limit")
         self.path, self.allowance = path, allowance
+        migrate(path)
         self.trial, self.refused = uuid4().hex, False
         self.check()
 
@@ -167,6 +197,15 @@ class CampaignBudget:
             if changed != 1:
                 raise MeterBlocked("No matching open reservation")
 
+    def rejected(self, post: int, detail: dict) -> None:
+        """The provider answered with an error status before any stream: nothing was generated."""
+        with closing(_connect(self.path)) as db, db:
+            db.execute(
+                "UPDATE posts SET state='rejected', used=0 WHERE id=? AND trial=? AND state='open'",
+                (post, self.trial),
+            )
+            _audit(db, post, "rejected-by-provider", detail)
+
     def unreceipted(self, post: int, detail: dict) -> None:
         """No measured receipt: keep the reservation, block the campaign, note how to find it."""
         with closing(_connect(self.path)) as db, db:
@@ -195,10 +234,15 @@ if __name__ == "__main__":
     parser.add_argument("--reconcile", type=int, metavar="POST")
     parser.add_argument("--measured", type=int)
     parser.add_argument("--source", default="")
+    parser.add_argument("--waive", type=int, metavar="POST")
+    parser.add_argument("--reason", default="")
     args = parser.parse_args()
     if args.init:
         initialize(LEDGER)
     elif args.reconcile is not None:
         reconcile(LEDGER, args.reconcile, args.measured, args.source)
+    elif args.waive is not None:
+        migrate(LEDGER)
+        waive(LEDGER, args.waive, args.reason)
     else:
         print(json.dumps(report(LEDGER), indent=1))
