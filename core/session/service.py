@@ -23,6 +23,28 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from copy import deepcopy
+from core.harness.attempt import RunHandle
+from core.harness.permissions import normalize_level
+from core.provider.openai.errors import ChatGPTError
+from core.provider.openai.errors import friendly_failure
+from core.session import replay as saved_history
+from core.session.checkpoint_repair import recover
+from core.session.context import ContextState
+from core.session.owned_sessions import require_public
+from core.session.state import LiveSettings
+from core.session.state import PLAN
+from core.session.state import SessionState
+from core.session.store import FIRST_PROMPT
+from core.session.turn import Turn
+from core.session.turn_lifetime import INTERRUPT_GRACE_SECONDS
+from dataclasses import replace
+from functools import partial
+from pathlib import Path
+import asyncio
+import contextlib
+import uuid
+import logging
 from core.harness.permissions import PendingAnswers
 from core.prompt.interaction import answer_text
 from core.session.delivery import SessionDelivery
@@ -35,6 +57,9 @@ from core.session.run_control import RunControl
 from core.session.saved_execution import SavedExecution
 from core.session.submission import SessionSubmission
 
+log = logging.getLogger("desktop.chatgpt")
+DEFAULT_LEVEL = "code"
+"""The own loop's permission level when none was chosen (as in ``conversation``)."""
 QUEUE_SECONDS = 180.0
 """How long a message typed while a session connects waits for it."""
 
@@ -169,3 +194,198 @@ class SessionService:
 
     def busy(self) -> list[Any]:
         return [session for session in self.registry.values() if session.controller.busy]
+
+
+class SessionLifecycle:
+    """One own-loop session's lifecycle (F5.01): open, reopen, ready, abandon, close and reconnect.
+
+    The session object keeps its transcript, state and listeners; this owner moves it between states
+    and notifies the owners of its resources when it closes. Nothing here schedules a turn.
+    """
+
+    def __init__(self, host: Any) -> None:
+        self.host = host
+
+    async def open_new(self) -> None:
+        host = self.host
+        host.checkpoints.claim()
+        memory = host.manager.memory
+        host.preface = memory.brief_for("chatgpt", host.project) if memory is not None else ""
+        # An engine with a session root archives; one without (a bare fake manager) is never even asked to.
+        host.archive_mirror.pending = host._fusion_parent is None and isinstance(
+            getattr(host.manager, "root", None), Path
+        )
+        self.ready()
+
+    async def open_saved(self, *, worker_checkpoint=None) -> None:
+        host = self.host
+        host.checkpoints.claim()
+        host._notify(
+            "state"
+        )  # announce the opening tab so its cached history can be shown before reading the archive
+        saved = await asyncio.to_thread(host.manager.sessions.load, host.session_id)
+        if saved is None:
+            raise ChatGPTError("这个会话的存档找不到了。", code="missing_session")
+        if worker_checkpoint is None:
+            require_public(host.project, saved.project, saved.origin)
+        elif host._fusion_parent is None or not worker_checkpoint(saved):
+            raise ChatGPTError("工单检查点已变更，不能继续。", code="missing_checkpoint")
+        recovered = await asyncio.to_thread(recover, saved)
+        if worker_checkpoint is not None and recovered:
+            raise ChatGPTError("工单检查点有未结算的动作，不能继续。", code="missing_checkpoint")
+        if saved.origin.pop(FIRST_PROMPT, None) is True:
+            # The process died before it could tell whether the first dispatch reached the model. Preserve it.
+            recovered = True
+        recovered_plan = (
+            saved.plan.get("status") == "approved" and saved.plan.get("execution") == "starting"
+        )
+        if recovered_plan:
+            saved.plan = {
+                "id": uuid.uuid4().hex,
+                "text": saved.plan["text"],
+                "status": "pending",
+                "warning": "上次批准后会话在启动阶段中断，可能已有副作用；请先检查，再明确选择是否执行。",
+            }
+            saved.mode = PLAN
+        host.saved = saved
+        if worker_checkpoint is None:
+            host.archive_mirror.reopen()
+        host.checkpoints.written = True
+        host.requested_model = saved.model
+        host.reasoning = saved.reasoning
+        host.autonomy = normalize_level(saved.autonomy) or DEFAULT_LEVEL
+        host.mode = PLAN if saved.mode == PLAN else "auto"
+        host.saved_title = saved.title or host.saved_title
+        host.transcript.model = saved.model or None
+        builder, outputs, registry = (
+            host.transcript.history_builder(),
+            host._outputs,
+            host.manager.registry,
+        )
+
+        def replay() -> list[Turn]:
+            shown_items = outputs.expand(saved.items, strict=False)
+            return saved_history.build_turns(builder, registry, replace(saved, items=shown_items))
+
+        host.transcript.adopt_history(builder, await asyncio.to_thread(replay))
+        host.meter.restore(saved)
+        host.context = ContextState(
+            used=saved.context_used or None,
+            window=host.manager.model_window(host.model),
+            model=host.model,
+        )
+        host.saved_settings = LiveSettings(
+            model=host.model, reasoning=host.reasoning, autonomy=host.autonomy, mode=host.mode
+        )
+        if saved.fusion:
+            from core.fusion.policy import FusionError
+
+            try:
+                host.team.restore(saved)
+            except FusionError as error:
+                raise ChatGPTError(
+                    "Fusion 状态损坏或主模型不一致，已暂停恢复，原始存档未被覆盖。", code="fusion"
+                ) from error
+        if recovered_plan:
+            await host.checkpoints.durable(required=True)
+            host.transcript.add_notice(saved.plan["warning"])
+        if recovered:
+            log.warning(
+                "the ChatGPT conversation %s was saved in the middle of a turn (the application closed or crashed); repaired",
+                host.session_id,
+            )
+            writing = asyncio.create_task(
+                asyncio.to_thread(host.manager.sessions.save, deepcopy(saved))
+            )
+            try:
+                await asyncio.shield(writing)
+            except asyncio.CancelledError:
+                with contextlib.suppress(OSError):
+                    await asyncio.shield(writing)
+                raise
+            except OSError:
+                log.warning("could not save the repaired conversation", exc_info=True)
+        if saved.goal:
+            host.transcript.add_notice(
+                "未完成目标已保留；重新打开后不会自动执行。用 /goal resume 明确继续，或 /goal off 清除。"
+            )
+        self.ready()
+
+    def ready(self) -> None:
+        host = self.host
+        memory = host.manager.memory
+        host.servers.begin(
+            partial(memory.hosted_server, "chatgpt") if memory is not None else None,
+            getattr(host.manager, "connections", None),
+            host.run,
+            host.saved.prompt.setdefault("mcp", {}),
+        )
+        host.state = SessionState.READY
+        host.refresh_context()
+        host._notify("state")
+        host._changed()
+        host._schedule_fusion_recovery()
+
+    def abandon(self, error: BaseException) -> None:
+        host = self.host
+        host.checkpoints.release()
+        host.state = SessionState.CLOSED
+        host.last_error = (
+            friendly_failure(error)
+            if isinstance(error, ChatGPTError)
+            else f"{type(error).__name__}: {error}"
+        )
+        host.manager.owned.release(host)
+        host._notify("state")
+
+    async def close(self) -> None:
+        host = self.host
+        if host._close_task is None:
+            host._close_requested = True
+            host.servers.retire()
+            host._close_task = asyncio.ensure_future(self.do_close())
+        await asyncio.shield(host._close_task)
+
+    async def do_close(self) -> None:
+        host = self.host
+        title_task = host.team.title.cancel()
+        task = host.slot.task
+        if task is not None and not task.done():
+            host.approvals.expire()
+            host.questions.expire()
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                settlement = task.wait() if isinstance(task, RunHandle) else asyncio.shield(task)
+                await asyncio.wait_for(settlement, INTERRUPT_GRACE_SECONDS)
+        auxiliary = tuple(host._rating_tasks)
+        for rating_task in auxiliary:
+            rating_task.cancel()
+        if title_task is not None:
+            auxiliary += (title_task,)
+        if auxiliary:
+            # Settle usage and release independent transports before releasing the archive lock.
+            await asyncio.gather(*auxiliary, return_exceptions=True)
+        runtime = host.active_team or host.paused_team
+        if runtime is not None:
+            await runtime.close()
+        await host.native_seat.close()
+        await host.servers.close()
+        with contextlib.suppress(Exception):
+            await host._hook_context.end(
+                getattr(host.manager, "connections", None), host.project, host.session_id
+            )
+        try:
+            await host.checkpoints.durable()
+        finally:
+            host.checkpoints.release()
+        host.state = SessionState.CLOSED
+        host.manager.owned.release(host)
+        host._notify("state")
+
+    async def reconnect(self) -> None:
+        """There is no process to lose; a conversation that was marked dead simply goes on."""
+        host = self.host
+        if host.state is SessionState.DEAD:
+            host.state = SessionState.READY
+            host._notify("state")
+            host._changed()
