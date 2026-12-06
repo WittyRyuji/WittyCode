@@ -75,3 +75,28 @@
 单列：第五阶段真实运行中 Adaptive 的步数停点与续作没有触发，这一项**未验证**；本地合成测试覆盖它，真实复验需要能稳定触发停点的场景，未扩大测试范围去构造。
 
 `evals/live_work_order` 的证据检查默认恢复为原标准；新口径只在显式加 `--allow-idle-plan-tasks` 时判定，并在结果里与原标准分开记录，等用户确认是否接受。
+
+## Fusion/Adaptive 真实矩阵（2026-12-06 夜）
+
+范围：Plan Luna 6、Devin SWE 2.1、DeepSeek Flash、经 Anthropic Messages 中转的 Sonnet 5.5；Grok 暂缓，Factory 跳过。入口 `python -m evals.live_fusion_pairs --group <组>`，合成一半在 `tests/test_fusion_pair_matrix.py`（8 组全过，所有闸门按产品默认全开；合成通过不算真实通过）。每组同一短任务：Main 用工单把 `evidence.txt` 里的随机代号写进 `notes/status.txt`；选席、结果评审和 Adaptive 全开。判定只看工单库、存档和文件：一个专家绑定、每个派发的 run 都已结算且被 Main 读到、评审通过（结果为 completed）、选中的席位在候选池里（有画像时必须是画像应选的那个）、代号写对；Adaptive 组还要求先停在步数额度、从检查点续跑后完成。
+
+上次第五阶段只有一个候选，是因为那次策略把 Luna 同时设成 Main、唯一的 L2 和 L3，池子里本来就只有它。候选的排除规则：不在引擎目录里的模型、该角色不支持所配推理档的模型、没有供应商规格的 API 模型都不进候选；只看该席位自己配置的池（L2 没有可用候选才落到 L3）；按偏好用画像的分数/成本排序，缺画像时按配置顺序；实际模型相同的只留一个。起草计划只能由本会话能直接请求的 L1 或 L2 来做（Devin、Factory 自带循环，两边都是它们时 plan_init 返回 409）。Adaptive 的步数停点只发生在自有循环的专家上（停点在 step_limit 处取检查点），Devin 专家自己跑整轮，没有这个停点，所以 Adaptive 组用自有循环专家。
+
+| 组 | 主（Main） | 候选 → 选中 | 停点/续跑 | 结果 | Token（HTTP + Devin） |
+| --- | --- | --- | --- | --- | --- |
+| pair-plan-devin | Luna 6 | Devin → Devin（L2） | 无 | 通过 | 40,536 + 64,901 = 105,437 |
+| pair-devin-api | Devin | DeepSeek → DeepSeek | 无 | 通过 | 19,857 + 132,642 = 152,499 |
+| pair-api-anthropic | DeepSeek | Sonnet → Sonnet | 无 | 第 1 次未通过（见下），第 2 次通过 | 622,862（含 50 万整笔预留）；140,371 |
+| pair-anthropic-plan | Sonnet | Luna → Luna | 无 | 前 2 次未通过（plan_init 400），修复后第 3 次通过 | 125,233；153,301；176,428 |
+| pair-api-plan | DeepSeek | Luna → Luna | 无 | 第 1 次未通过（Main 读了未通知的 run 1），第 2 次通过 | 90,807；103,768 |
+| pair-anthropic-devin | Sonnet | Devin → Devin | 无 | 通过 | 165,288 + 64,510 = 229,798 |
+| select（多候选） | Luna 6 | Sonnet、DeepSeek、Devin → DeepSeek（成本偏好 0，画像应选） | 无 | 第 1 次未通过（选席正确、文件写对，但正式结果为 failed，当时未记录原因），第 2、3 次通过 | 72,098；66,197；65,023 |
+| adaptive | Luna 6 | Sonnet → Sonnet | 真实停点两次：run 0 停 → 复估续跑 → run 1 停 → 复估续跑 → run 2 完成 | 第 3 次通过 | 171,765 |
+| adaptive（DeepSeek 主，已换下） | DeepSeek | Sonnet → Sonnet | run 0 真实停点；Main 读了未通知的 run 1，又等一个无人答复的 shell 授权直到超时 | 未通过 | 77,774 |
+| adaptive（Luna 主，第 2 次） | Luna 6 | Sonnet → Sonnet | run 0 停 → 续跑 → run 1 又停；提示只允许续跑一次，Main 按提示停下 | 未通过 | 118,185 |
+
+六组两两配对全部有一次通过，每个后端都当过主也当过候选；多候选选择、真实 Adaptive 停点与续跑、评审与交付各有通过记录。总账从 1,556,761 到 4,028,307（本矩阵 2,471,546，含一笔被中断请求按整笔 50 万计入），硬上限 1000 万，未重置。
+
+按证据做的返修：Claude 起草的计划包在 Markdown 代码围栏里导致 plan_init 400，现在只拆一层围栏；被中断的流按整笔预留计费、已留下的一笔按整笔计入，不再卡住总账；场景用 plan_init 的约束要求单任务、恢复产品自己的单轮步数上限、无人值守时拒绝授权和提问、允许最多续跑三次（真实 Adaptive 复估把 1 步加倍到 2 步，专家会再停一次）。
+
+**未验清单：** Grok（暂缓）、Factory（跳过）；select 第 1 次失败的原因（诊断字段是之后加的）；成本偏好之外的质量偏好真实选择；Devin 专家的 Adaptive 停点（设计上不适用）；DeepSeek 当 Main 时的 Adaptive 组（两次读错 run_turn，记为不稳定）；Goal 与上下文预算的真实模型测试（未经批准，不做）。画像是写在本次运行目录里的测试画像，没有读用户自己的画像。

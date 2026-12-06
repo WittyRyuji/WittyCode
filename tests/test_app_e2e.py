@@ -921,6 +921,9 @@ def test_a_waiting_message_can_be_taken_back_and_the_setting_swaps_the_two_keys(
         await rig.focus_composer()
         await rig.type("one")
         await rig.press("Enter")
+        await rig.wait_for(".qs-row", 1)
+        # Type the next line only once the box has given up the first one, as a person would.
+        await wait_for(lambda: rig.js("document.querySelector('.input').value === ''"), 10, "box")
         await rig.type("two")
         await rig.press("Enter")
         await rig.wait_for(".qs-row", 2)
