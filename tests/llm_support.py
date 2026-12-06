@@ -122,7 +122,8 @@ class FakeApi:
                     )
                 )
                 if isinstance(system, list):
-                    system = "\n".join(part.get("text", "") for part in system)
+                    # Bedrock can append a cachePoint; it isn't part of the system text.
+                    system = "\n".join(part["text"] for part in system if "text" in part)
                 with fake._lock:
                     post = (
                         self.path,
