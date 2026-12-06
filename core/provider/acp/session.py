@@ -46,30 +46,28 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from core.extension.hooks import PromptContext, PromptEvent
+from core.extension.hooks import PromptEvent
 from core.harness import rating
-from core.harness.attempt import RunHandle, start_turn
+from core.harness.attempt import RunHandle
 from core.memory.launch import new_run
 from core.prompt.attachment import DEFAULT_PROMPT, Attachment
 from core.prompt.context_envelope import wrap as wrap_context
 from core.prompt.handoff import Handoff
-from core.prompt.outgoing import assemble
 from core.provider.acp import items
 from core.provider.acp.errors import DevinError, DevinProcessError, friendly_failure
 from core.provider.acp.events import DevinEvents
 from core.provider.acp.history import Replay
 from core.provider.acp.interaction import AcpInteraction
-from core.provider.acp.turn import PromptDelivery
+from core.provider.acp.turn import NativeTurns, PromptDelivery
 from core.provider.acp.session_options import SessionOptions
 from core.provider.acp.rpc import close_native
 from core.provider.acp.wire_values import _text
-from core.provider.inference import Usage
 from core.session.context import ContextState
 from core.session.input_receipt import InputReceipt
 from core.session.state import LiveSettings, SessionState, SteerOutcome
 from core.session.token_count import Tokens, own_output
 from core.session.transcript import Transcript
-from core.session.turn import Turn, TurnStatus, UserBlock
+from core.session.turn import Turn, UserBlock
 
 if TYPE_CHECKING:
     from core.provider.acp.engine import WarmConnection
@@ -81,11 +79,6 @@ NEW_SESSION_SECONDS = 120.0
 LOAD_SECONDS = 120.0
 INTERRUPT_GRACE_SECONDS = 8.0
 OPEN_CLOSE_WAIT_SECONDS = 10.0
-STOP_NOTES = {
-    "max_tokens": "Devin 因为达到输出上限而停止了这一轮。",
-    "max_turn_requests": "Devin 因为这一轮的模型调用次数到了上限而停止。",
-    "refusal": "模型拒绝了这个请求。",
-}
 
 
 @dataclass(eq=False)
@@ -162,6 +155,7 @@ class DevinController(DevinEvents):
             open_url=self.manager.open_url,
             changed=self._changed,
         )
+        self.turns = NativeTurns(self)
         self.delivery = PromptDelivery(self.manager._set_new_draft, lambda: self._notify("history"))
         from core.provider.acp.engine import WarmConnection  # The engine parks and wakes.
 
@@ -671,80 +665,7 @@ class DevinController(DevinEvents):
         return items.attachment_problem(attachments, self.manager.model_info(self.model))
 
     def send_prompt(self, text: str, attachments: Sequence[Attachment] = ()) -> bool:
-        """Start a turn. With attachments the text may be empty (``DEFAULT_PROMPT`` is sent instead)."""
-        text = text.strip()
-        attachments = tuple(attachments)
-        if attachments and not text:
-            text = DEFAULT_PROMPT
-        if (
-            not text
-            or self.state is not SessionState.READY
-            or not self.session_id
-            or (self.transport.client is None and not self.transport.parked)
-            or self._close_requested
-        ):
-            return False
-        if self.delivery.pending:
-            # ACP notifications carry the native session ID, not the originating prompt. A late
-            # update from an unconfirmed stop must never be recorded against a new writable turn.
-            self.transcript.add_notice("Devin 尚未确认上一轮结束；新消息没有发出。")
-            self._changed()
-            return False
-        self.transport.cancel_idle()
-        self.used_at = self.active_at = time.time()
-        self.state = SessionState.RUNNING
-        summary = getattr(self, "_switch_summary", False)
-        self._approved_design = ""
-        if not summary and rating.confirms_design(text) and self.transcript.turns:
-            prior = self.transcript.turns[-1]
-            if prior.status is TurnStatus.DONE and prior.plan is not None and prior.plan.steps:
-                self._approved_design = "\n".join(step.text for step in prior.plan.steps)
-        context = (
-            PromptContext()
-            if summary
-            else self.manager.hooks.prompt(
-                PromptEvent(
-                    self.engine,
-                    self.project,
-                    text,
-                    frozenset(self.recalled),
-                    first=bool(self.preface),
-                )
-            )
-        )
-        payload = assemble(
-            text,
-            attachments,
-            handoff=self.handoff,
-            preface="" if summary else self.preface,
-            hook=context.text,
-            recalled=context.ids,
-        )
-        self.transcript.output_probe = self._output_so_far
-        turn = self.transcript.start_turn(
-            "/compact" if summary else text, attachments, handoff=payload.carried
-        )
-        self._usage_model = self.model
-        if context.notice:
-            self.transcript.add_notice(context.notice)
-        self.input_receipt.bind(turn, payload)
-        self._turn = turn
-        self._turn_done = asyncio.Event()
-        self._outstanding, self._stop = 0, None
-        self._calls.clear()
-        self._block = ""
-        self.transcript.set_working_state("thinking")
-        done = self._turn_done
-        self.execution = start_turn(
-            self._spawn,
-            lambda: self._drive_turn(turn, payload.text, payload.attachments, done),
-            status=turn.result_status,
-            cancel=lambda: self._request_turn_stop(turn),
-            discard=lambda: self._discard_unstarted(turn),
-        )
-        self._notify("state")
-        self._changed()
-        return True
+        return self.turns.send(text, attachments)
 
     async def _drive_turn(
         self,
@@ -753,165 +674,30 @@ class DevinController(DevinEvents):
         attachments: Sequence[Attachment],
         done: asyncio.Event,
     ) -> None:
-        """Submit the native turn once and wait for all adopted inputs to settle."""
-
-        await self._run_prompt(turn, sent, attachments, None)
-        await done.wait()
+        return await self.turns.drive(turn, sent, attachments, done)
 
     def _request_turn_stop(self, turn: Turn) -> None:
-        """Route handle cancellation only to the native turn it owns."""
-
-        if self._turn is turn and not turn.stopping:
-            self._spawn(self.interrupt())
+        return self.turns.request_stop(turn)
 
     async def _discard_unstarted(self, turn: Turn) -> None:
-        """Return to ready without sending an ACP stop or prompt."""
-
-        if self._turn is turn:
-            self.transcript.abort_turn("本轮未发送，已停止。")
-            self._end_turn(turn)
+        return await self.turns.discard_unstarted(turn)
 
     async def _run_prompt(
         self, turn: Turn, sent: str, attachments: Sequence[Attachment], steer: UserBlock | None
     ) -> None:
-        """One ``session/prompt``: it is answered when the turn is over (all prompts sent to a turn are answered together)."""
-        if self.transport.parked:
-            self._wake_task = asyncio.current_task()
-            try:
-                if turn.stopping:
-                    raise asyncio.CancelledError
-                await self.transport.wake(self._restore_native)
-            except (Exception, asyncio.CancelledError) as error:
-                if self._turn is turn and not self._close_requested:
-                    self._unsent_prompt = turn.id
-                    if isinstance(error, asyncio.CancelledError):
-                        self.transcript.abort_turn("已停止恢复，消息没有发出。")
-                    else:
-                        self.transcript.fail_turn(
-                            f"恢复 Devin 会话失败，消息没有发出：{friendly_failure(error)}"
-                        )
-                    self._end_turn(turn)
-                if isinstance(error, asyncio.CancelledError):
-                    raise
-                return
-            finally:
-                self._wake_task = None
-        if self._turn is not turn or self._close_requested:
-            return
-        self._outstanding += 1
-        try:
-            assert self.session_id is not None
-            result = await self.delivery.submit(
-                self.transport.client, self.session_id, items.prompt_blocks(sent, attachments)
-            )
-        except asyncio.CancelledError:
-            if self._turn is turn:
-                self.transcript.abort_turn("本轮已取消。")
-                self._end_turn(turn)
-            raise
-        except Exception as error:
-            if self._turn is turn:
-                self._outstanding -= 1
-                self._prompt_failed(turn, error, steer)
-            return
-        if self._turn is not turn:
-            return  # The native reply belongs to the stopped turn, not to a later one.
-        self._outstanding -= 1
-        if self._stop is None or not steer:
-            self._stop = result if isinstance(result, Mapping) else {}
-        if self._outstanding <= 0:
-            self._complete(turn)
+        return await self.turns.run_prompt(turn, sent, attachments, steer)
 
     def _prompt_failed(self, turn: Turn, error: BaseException, steer: UserBlock | None) -> None:
-        if isinstance(error, DevinProcessError):
-            self._connection_lost(error)
-            return
-        if steer is not None:
-            # The turn goes on without what was said to it: the words go back to the user.
-            self.transcript.remove_steer(turn, steer)
-            self._unadopted.append((steer.text, tuple(steer.attachments)))
-            self.transcript.add_notice(f"引导没有送达：{friendly_failure(error)}")
-            self._notify("steer")
-            self._changed()
-            if self._outstanding <= 0:
-                self._complete(turn)
-            return
-        if isinstance(error, ValueError):
-            message = f"附件无法发送：{error}。"
-        elif isinstance(error, (DevinError,)):
-            message = friendly_failure(error)
-        else:
-            log.error("a Devin prompt failed", exc_info=error)
-            message = f"出现内部错误：{type(error).__name__}: {error}"
-        self.transcript.fail_turn(message)
-        self._end_turn(turn)
+        return self.turns.prompt_failed(turn, error, steer)
 
     def _complete(self, turn: Turn) -> None:
-        """Every prompt of the turn has been answered."""
-        reason = _text(self._stop.get("stopReason")) if self._stop else ""
-        note = STOP_NOTES.get(reason)
-        if not note and reason not in ("end_turn", "cancelled"):
-            note = "未收到正常结束的回执；请检查记录，本轮未标记完成。"
-        if note:
-            self.transcript.add_notice(note)
-        # (a turn that was stopped reports no figures of its own: what its model calls said is all there is)
-        self.transcript.finish_turn(
-            turn, TurnStatus.DONE if reason == "end_turn" else TurnStatus.INTERRUPTED
-        )
-        model, design = self._usage_model, self._approved_design
-        self._end_turn(turn, consumed=reason != "cancelled")
-        self.refresh_context()
-        if reason == "end_turn" and model and not self._close_requested:
-            if delivery := rating.native_deliverable(turn, approved_design=design):
-                self._spawn(self._rate_answer(turn, model, delivery))
+        return self.turns.complete(turn)
 
     async def _rate_answer(self, turn: Turn, model: str, delivery: rating.Deliverable) -> None:
-        """Keep the original ACP session idle or available while a guarded review runs."""
-
-        def account(usage: Usage) -> None:
-            """Attribute auxiliary usage without changing the native session's context."""
-
-            key = f"rating-{self.run}-{turn.id}"
-            self._turn_usage[key] = usage.tokens()
-            self._turn_models[key] = model
-
-        stream = self.manager.rating_stream
-        result = (
-            await rating.evaluate_stream(stream, model=model, delivery=delivery, on_usage=account)
-            if stream is not None
-            else None
-        )
-        if not self._close_requested:
-            self.transcript.add_turn_notice(turn, rating.render_note(result))
-            self._changed()
+        return await self.turns.rate_answer(turn, model, delivery)
 
     def _end_turn(self, turn: Turn, *, quiet: bool = False, consumed: bool = False) -> None:
-        """The running turn is over (finished, failed, stopped or abandoned): back to READY."""
-        if self._turn is not turn:
-            return
-        self.interaction.settle()
-        self.handoff, self.preface = self.input_receipt.settle(
-            turn,
-            consumed=consumed,
-            handoff=self.handoff,
-            preface=self.preface,
-            recalled=self.recalled,
-        )
-        self._turn = None
-        self._outstanding, self._stop = 0, None
-        self._calls.clear()
-        self._outputs.clear()
-        self._exits.clear()
-        self._started.clear()
-        self._block = ""
-        if self._turn_done is not None:
-            self._turn_done.set()
-        self.active_at = time.time()
-        if self.state is SessionState.RUNNING:
-            self.state = SessionState.READY
-        if not quiet:
-            self._notify("state")
-            self._changed()
+        return self.turns.end_turn(turn, quiet=quiet, consumed=consumed)
 
     async def steer(self, text: str, attachments: Sequence[Attachment] = ()) -> SteerOutcome:
         """Say something to the turn that is running, now: a prompt sent mid-turn is merged into that turn and the model
