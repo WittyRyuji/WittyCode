@@ -33,3 +33,28 @@
 **第一阶段验收（合成）：** F1.05 的生产/预览分流已在无 Qt 真窗复验。F1.08 核对到生产 `bind_main` 只向 V1.2 分派工单；`bind_main_journal` 是无生产调用者的旧副作用回执绑定，不是派工口。F1.10 已在生产装配验证只读配置边界。静态复核启动入口、产品源码、依赖清单和构建脚本，没有 Qt、qasync 或 WebChannel 引用。
 
 `test_app_source_entry_e2e.py` 还在无 Qt 解释器实际运行 `python -m desktop`：真实主进程、preload、私有 Python 子进程、生产装配和构建页面，只把模型端指向本机合成 HTTP。页面观察到回复并结束发送后才登记见证目录，检查恰好一个对话请求及整条进程链正常退出。这项与注入后端的 185 项真窗回归分开运行。到这里仅签架构阶段；模块合同、单模型矩阵、分层工单及真实验证不据此通过。
+
+## 对齐设计 HTML 的目标文件（2026-12-06）
+
+用户定：HTML 写明的文件名照写，HTML 没写名字的解耦文件按职责归属；`docs/`、`scripts/`、`fixtures/`、`spikes/` 与 `tests/`、`evals/` 一样保留复数。
+
+| 设计要求 | 现在的所有者 |
+| --- | --- |
+| AppCore 不保留（F1） | `desktop/app_core.py` 已删除。`desktop/assembly.py` 只装配面板和命令桥，返回只列出所有者、按序关闭的 `Desktop`；会话的各个所有者由 `core/session/service.py` 的 `SessionService` 构建。 |
+| FusionRuntime 按 F7 拆分 | `core/fusion/runtime.py` 已删除。F7.01 `gates.py`（`TeamGates`）、F7.02 `metrics.py`、F7.03 `expert.py`（`ExpertDirectory`）、F7.05/13 `router.py`、F7.06 `review.py`、F7.07 `drive/drive_io.py`、F7.08 `map.py`、F7.09 `task_assemble.py`、F7.10 `core/harness/rating.py`（`RecordRatings`）、F7.11 `task_budget.py`（`TeamBudget`）、F7.12 `agent_team.py`（`TeamSettings`）与 `agent_model_selection.py`、F7.13 实例绑定 `core/harness/binding.py`、F7.14 检查点 `core/harness/checkpoint.py`、F7.16 `assembly.py`（`FusionTeam`）。没有生产调用的主代理恢复日志、`_commit_evidence`、`_actual_model` 连同只为它们存在的测试删除（G5）。 |
+| 授权归 Harness（F5.07、F6.04） | `core/tool/permissions.py` 移为 `core/harness/permissions.py`；工具审批等待 `ToolApprovals` 也在此，模型提问 `TurnQuestions` 在 `core/session/service.py`。 |
+| 首次投递与发前检查点（F5.09/12） | `core/session/turn_dispatch.py` 移为 `core/harness/checkpoint.py`，另含状态事务用的 `StateCheckpoint`。 |
+| 用量累计（F5.10、F6.05、F8.04） | `core/session/token_count.py`（原 `tokens`、`usage`、`turn_meter`）。 |
+| Prompt 输入/输出（F8.10） | `core/prompt/input.py`（用户消息及其存档形态）、`core/prompt/output.py`（助手条目、共用工具名、命令结果）。 |
+| 导入转换 | `core/importer/convert.py`（原 `split.py` 加上 `Builder` 与工具行）。 |
+| ACP 连接与整轮（F8.06、F8.08） | `core/provider/acp/rpc.py`（原 `routing.py`、`warm.py`）、`core/provider/acp/turn.py`（原 `prompt_delivery.py`）。 |
+| 目录 | React 页面工程在 `desktop/frontend/`；`desktop/asset/`；工程样例在 `dev-tool/`；受管测试运行器在 `core/test_runs.py`，`desktop/` 下不再有 `core/`。 |
+
+**尚未完全对齐（如实记录）：**
+
+- `DevinController`（`core/provider/acp/session.py`）仍自己驱动整轮的收尾、关闭与重连；`turn.py` 只负责一次发送与在途请求，`rpc.py` 负责路由与保温连接。F8.02 的停放与唤醒在 `rpc.py` 的 `WarmConnection`，不在 HTML 写的 `engine.py`。
+- `HarnessSession`（`core/session/conversation.py`）仍是每个自有会话的控制对象，F5 的生命周期、设置与 Fusion 切换已委托给各所有者，但没有并入 `service.py`。
+- `desktop/` 根下仍有 `import_panel.py`、`memory_panel.py`、`memory_view.py`、`official_skill.py`、`errors.py`、`managed_test_hook.py`；HTML 在这一层只列 `assembly.py`、`sidebar.py`。`desktop/sandbox/` 的最终位置 HTML 写明另行评审，未动。
+- 页面工程的构建、mock 与检查脚本随页面留在 `desktop/frontend/`；HTML 注明不承诺把工具链都搬进同一目录。
+
+验证：托管 Python 非整机 5479 过、14 跳；无 Qt 真窗 186 过；前端类型检查、构建、单测 186 过，页面检查三项通过；Ruff 检查与格式通过。

@@ -39,7 +39,8 @@ def expected_file(project: Path, relative: str, text: str) -> bool:
     return path.read_bytes() in (payload, payload + b"\n", payload + b"\r\n")
 
 
-def transcript_matches(items, plan, task, run, facts) -> bool:
+def transcript_matches(items, plan, task, run, facts, *, idle=()) -> bool:
+    """``idle``: other planned tasks that were never queued, pushed or read; no call may name them."""
     seen, ids, pending = [], {}, None
     for item in items:
         kind = item.get("type")
@@ -100,7 +101,8 @@ def transcript_matches(items, plan, task, run, facts) -> bool:
             if type(code) is not int or code != 0:
                 return False
             if name == "plan_init" and (
-                value[1]["plan_id"] != plan or [t["task_id"] for t in value[1]["tasks"]] != [task]
+                value[1]["plan_id"] != plan
+                or sorted(t["task_id"] for t in value[1]["tasks"]) != sorted([task, *idle])
             ):
                 return False
             if name == "task_get_result" and json.dumps(value[1], sort_keys=True) != json.dumps(
@@ -127,7 +129,7 @@ def delivery_verified(main, experts, starts: ExpertStarts, ledger: Path, relativ
     try:
         with closing(sqlite3.connect(ledger.as_uri() + "?mode=ro", uri=True)) as db:
             (plan,) = db.execute("SELECT id,owner FROM plans").fetchall()
-            (task,) = db.execute("SELECT id,plan,state,generation FROM tasks").fetchall()
+            tasks = db.execute("SELECT id,plan,state,generation FROM tasks").fetchall()
             (dispatch,) = db.execute(
                 "SELECT task,generation,phase,run_turn FROM dispatch"
             ).fetchall()
@@ -135,6 +137,10 @@ def delivery_verified(main, experts, starts: ExpertStarts, ledger: Path, relativ
                 "SELECT task,generation,professor,session FROM delivery_bindings"
             ).fetchall()
             (result,) = db.execute("SELECT task,run_turn,facts FROM results").fetchall()
+        (task,) = [row for row in tasks if row[0] == dispatch[0]]
+        idle = [row for row in tasks if row[0] != dispatch[0]]
+        if any(row[1] != plan[0] or row[2] != "planned" for row in idle):
+            return False  # A second task may stay planned, never started or settled.
         ident, generation = task[0], task[3]
         run = dispatch[3]
         facts = json.loads(result[2])
@@ -155,6 +161,8 @@ def delivery_verified(main, experts, starts: ExpertStarts, ledger: Path, relativ
             )
         ):
             return False
-        return transcript_matches(main.saved.items, plan[0], ident, run, facts)
+        return transcript_matches(
+            main.saved.items, plan[0], ident, run, facts, idle=tuple(row[0] for row in idle)
+        )
     except (TypeError, ValueError, IndexError, KeyError, AttributeError, sqlite3.Error):
         return False

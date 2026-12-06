@@ -161,7 +161,7 @@ def test_both_trial_prompts_charge_every_synthetic_generation_before_the_wire(
             return say("Verified.")
 
         charged = 500_000
-        for scenario in ("explicit", "natural"):
+        for scenario, policies in (("explicit", False), ("natural", False), ("explicit", True)):
             before = len(peer.requests) + len(peer.title_requests)
             peer.script(
                 call("plan_init", {"goal": "Write the status"}, call_id="plan"),
@@ -177,8 +177,9 @@ def test_both_trial_prompts_charge_every_synthetic_generation_before_the_wire(
                 lambda b: call("task_push", {"task_id": _task(b)}, call_id="push"),
                 *[answer] * 5,
             )
-            row = asyncio.run(live.trial(profile, tmp_path / scenario, MODEL, 1_000_000, scenario))
-            assert row["status"] == "passed", row
+            work = tmp_path / (scenario + ("-policies" if policies else ""))
+            row = asyncio.run(live.trial(profile, work, MODEL, 1_000_000, scenario, policies))
+            assert row["status"] == "passed" and row["policies"] is policies, row
             assert row["expert_starts"] == 1 and row["delivery_verified"]
             totals = row["campaign"]
             assert totals["requests"] == len(peer.requests) + len(peer.title_requests) - before

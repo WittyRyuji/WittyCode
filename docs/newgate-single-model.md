@@ -1,12 +1,12 @@
 # 第三阶段：关闭 Fusion 的单模型对话
 
-入口是桌面的 `session.new`（`fusion: false`）和 `session.send`，不是团队会话，也不借用专家来回答。覆盖从生产目录选到的普通会话绑定；模型型号和协议对端均为测试夹具。下表只签合成合同，真实服务均未验证。
+入口是桌面的 `session.new`（`fusion: false`）和 `session.send`，不是团队会话，也不借用专家来回答。覆盖从生产目录选到的普通会话绑定；模型型号和协议对端均为测试夹具。下表先签合成合同；真实服务列是 2026-12-06 的实测（`evals/live_single_model`）。
 
 | 路径 | 合成证据 | 真实服务 |
 | --- | --- | --- |
-| 套餐模型、Grok 订阅 | 真实请求编码；套餐走本机 HTTP，Grok 走注入的订阅传输；两者都从模型菜单解析到自有循环 | 未验证 |
-| 自定义 API | 从 `core.provider.api.entries.KINDS` 枚举 Responses、Chat Completions、Anthropic Messages、Bedrock Converse，四种对端分别回答自己的线协议 | 未验证 |
-| Devin ACP、Factory | 从页面引擎前缀表中枚举原生引擎，启动临时协议子进程；整个场景禁止构造 `AgentLoop` | 未验证；Factory 实服跳过 |
+| 套餐模型、Grok 订阅 | 真实请求编码；套餐走本机 HTTP，Grok 走注入的订阅传输；两者都从模型菜单解析到自有循环 | 套餐 Luna 6 / Low 通过；Grok 未验证（令牌已过期，用户不允许写回续期令牌） |
+| 自定义 API | 从 `core.provider.api.entries.KINDS` 枚举 Responses、Chat Completions、Anthropic Messages、Bedrock Converse，四种对端分别回答自己的线协议 | DeepSeek Flash / Low、Anthropic Messages 中转的 Sonnet 5.5 / Low 通过 |
+| Devin ACP、Factory | 从页面引擎前缀表中枚举原生引擎，启动临时协议子进程；整个场景禁止构造 `AgentLoop` | Devin SWE 2.1 通过；Factory 按用户要求跳过 |
 
 - `test_single_model_loop_contract.py`：六条路径各完成两轮。首轮工具读出项目中的唯一证据；关闭并重开不连接，第二轮请求携带原问题、工具结果和首轮答复。累计用量增长；第三轮在交互工具等待时取消，不再请求。每案恰好三次不同的 `AgentLoop.run`、四次主请求（首轮两步），不提供 `plan_init`。
 - `test_single_model_native_contract.py`：两个原生对端分别完成首轮、重开、同一原生会话中的单次审批和第二轮、等待中取消第三轮。转录和用量跨重开，主请求每轮各一次；ACP 的独立命名旁路不算用户回合。
@@ -14,3 +14,15 @@
 - 已有无 Qt 窗口证据（`test_app_e2e.py`、`test_app_grok_e2e.py`、`test_app_source_entry_e2e.py`）覆盖普通聊天、工具、取消及本机 API 端到端；不是每条协议各有一张窗图。第三阶段未改产品代码或界面，未为这些结论重复跑整机。
 
 以上不验跨后端派工。单模型合同不使用 Fusion 的席位、授权、步数或时间策略。
+
+## 真实服务（2026-12-06）
+
+入口 `python -m evals.live_single_model --profile <应用数据目录> --backend plan|api|anthropic|grok|devin`，在托管运行器里跑。每次在新项目里：第一轮要求用文件工具读 `evidence.txt` 并只回答其中的随机代号；关闭后从存档重开同一会话；第二轮要求不用工具复述代号。两轮都完成、第一轮真的读了文件、两次答案都有代号、第二轮没有工具调用、模型未被替换才算通过。每次生成先在 `sandbox/live-work-order-budget.sqlite` 预留，按流里报告的用量结算；没有终态用量就保留预留、拒绝下一次请求。证据不存模型正文、密钥或账号标识。
+
+| 后端 | 结果 | 结算 Token |
+| --- | --- | --- |
+| 套餐 Luna 6 / Low | 通过（读文件工具 `Read`，重开后复述正确） | 11,754 |
+| API DeepSeek Flash / Low | 通过（改为按资料内模型定位后复跑） | 14,895 |
+| API（Anthropic Messages 中转）Sonnet 5.5 / Low | 通过（结算含缓存读写；复跑） | 47,345 |
+| Devin SWE 2.1（`swe-2-1-medium`） | 通过 | 36,396 |
+| Grok 4.7 / Low | 未验证：访问令牌过期，续期会轮换刷新令牌，用户不允许写回 | 0 |

@@ -51,8 +51,16 @@ def _tokens(controller) -> int:
     return int(getattr(usage, "total", 0) or 0)
 
 
-async def trial(profile: Path, work: Path, model: str, budget: int, scenario: str) -> dict:
-    row: dict = {"scenario": scenario, "model": model, "status": "not_verified"}
+async def trial(
+    profile: Path, work: Path, model: str, budget: int, scenario: str, policies: bool = False
+) -> dict:
+    """``policies`` switches on seat selection, result review and Adaptive together (phase 5)."""
+    row: dict = {
+        "scenario": scenario,
+        "model": model,
+        "policies": policies,
+        "status": "not_verified",
+    }
     if model != MODEL:
         return {**row, "error": "Model outside the approved work-order trial"}
     if work.resolve().is_relative_to(profile.resolve()) or profile.resolve().is_relative_to(
@@ -74,7 +82,7 @@ async def trial(profile: Path, work: Path, model: str, budget: int, scenario: st
     project.mkdir(parents=True)
     settings = AppSettings(
         think_chinese=False,
-        fusion_gates={"order_selection": False, "order_review": False, "order_adaptive": False},
+        fusion_gates=dict.fromkeys(("order_selection", "order_review", "order_adaptive"), policies),
     )
     engine = ModelSessionEngine(
         settings,
@@ -233,15 +241,19 @@ async def main() -> int:
     parser.add_argument("--model", choices=[MODEL], default=MODEL)
     parser.add_argument("--budget", type=int, default=1_000_000)
     parser.add_argument("--scenario", choices=sorted(PROMPTS), default="explicit")
+    parser.add_argument(
+        "--policies",
+        action="store_true",
+        help="switch on seat selection, result review and Adaptive (phase 5)",
+    )
     args = parser.parse_args()
     if not RESERVE <= args.budget <= LIMIT:
         parser.error("Choose a trial cap covering one reservation and not exceeding 10M tokens")
-    work = Path(os.environ["WITTYCODE_TEST_WORK"]) / f"live-work-order-{args.scenario}"
+    name = f"live-work-order-{args.scenario}" + ("-policies" if args.policies else "")
+    work = Path(os.environ["WITTYCODE_TEST_WORK"]) / name
     evidence = Path(os.environ.get("WITTYCODE_TEST_EVIDENCE", work))
-    row = await trial(args.profile, work, args.model, args.budget, args.scenario)
-    (evidence / f"live-work-order-{args.scenario}.json").write_text(
-        json.dumps(row, indent=1), encoding="utf-8"
-    )
+    row = await trial(args.profile, work, args.model, args.budget, args.scenario, args.policies)
+    (evidence / f"{name}.json").write_text(json.dumps(row, indent=1), encoding="utf-8")
     print(json.dumps(row), flush=True)
     return 0 if row["status"] == "passed" else 1
 

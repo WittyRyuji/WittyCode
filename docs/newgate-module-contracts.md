@@ -1,6 +1,6 @@
 # 第二阶段：模块入口的最短合同
 
-从仓库根目录用托管运行器执行 `python -B -m scripts.check_module_contracts`。它在 pytest 收集前禁止导入 `desktop.app_core`、`desktop.assembly` 和整机夹具 `tests.app_support`，串行执行下列用例。不会启动桌面或连接账号。Session、Provider、Tool、Extension 和 Importer 的冷启动用例另在隔离的 Python 进程限制依赖。用例名称和参数化入口在脚本内；合成运行共 25 项通过。
+从仓库根目录用托管运行器执行 `python -B -m scripts.check_module_contracts`。它在 pytest 收集前禁止导入 `desktop.assembly` 和整机夹具 `tests.app_support`，串行执行下列用例。不会启动桌面或连接账号。Session、Provider、Tool、Extension 和 Importer 的冷启动用例另在隔离的 Python 进程限制依赖。用例名称和参数化入口在脚本内；合成运行共 25 项通过。
 
 | 模块 | 公开入口和合成输入 | 成功的可观察结果 | 失败时必须保留的行为 |
 | --- | --- | --- | --- |

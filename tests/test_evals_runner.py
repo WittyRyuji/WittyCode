@@ -1084,3 +1084,36 @@ def test_a_request_that_failed_and_was_sent_again_is_part_of_the_task(tmp_path):
     assert (
         result.seconds["other"] >= 1.0
     )  # (the pause before asking again is neither the model's time nor a tool's)
+
+
+def test_a_real_api_run_names_its_providers_from_beside_the_models_file(tmp_path):
+    models = tmp_path / "models.json"
+    entry = {
+        "model": "demo-chat",
+        "displayName": "Demo Chat",
+        "baseUrl": "https://api.example.invalid/v1",
+        "apiKey": "${EVAL_TEST_KEY}",
+        "provider": "generic-chat-completion-api",
+        "maxContextLimit": 64_000,
+    }
+    models.write_text(json.dumps({"customModels": [entry]}), encoding="utf-8")
+    beside = {
+        "version": 1,
+        "providers": [
+            {
+                "id": "beside",
+                "name": "Beside",
+                "kind": "generic-chat-completion-api",
+                "baseUrl": "https://api.example.invalid/v1",
+            }
+        ],
+    }
+    models.with_name("providers.json").write_text(json.dumps(beside), encoding="utf-8")
+    engine = runner.real_engine(
+        "api:beside:demo-chat",
+        AppSettings(),
+        account=tmp_path / "chatgpt",
+        models=models,
+        sessions=tmp_path / "sessions",
+    )
+    assert [spec.id.split(":")[1] for spec in engine.api.providers.api_models()] == ["beside"]

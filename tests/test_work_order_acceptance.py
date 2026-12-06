@@ -37,6 +37,8 @@ def exchange(name, args, result, ident=None):
         "refusal",
         "duplicate_receipt",
         "main_repair",
+        "idle_task",
+        "idle_task_pushed",
     ],
 )
 def test_only_the_notified_single_dispatch_can_supply_the_result(fault):
@@ -68,13 +70,25 @@ def test_only_the_notified_single_dispatch_can_supply_the_result(fault):
         [0, dict(facts, task_id="other") if fault == "foreign_result" else facts],
     )
     items = [
-        *exchange("plan_init", {"goal": "write"}, [0, {"plan_id": plan, "tasks": [args]}]),
+        *exchange(
+            "plan_init",
+            {"goal": "write"},
+            [
+                0,
+                {
+                    "plan_id": plan,
+                    "tasks": [args, *([{"task_id": "check"}] if "idle" in fault else [])],
+                },
+            ],
+        ),
         *exchange("task_join", args, 0),
         *exchange("task_budget", {**args, "is_newrun": 1}, [0, {"seconds": 5}]),
         *exchange("task_push", args, [409, "denied"] if fault == "refusal" else 0),
     ]
     if fault == "duplicate":
         items.extend(exchange("task_push", args, 0, "again"))
+    if fault == "idle_task_pushed":
+        items.extend(exchange("task_push", {"task_id": "check"}, 0, "check"))
     items.extend([*fetch, notice] if fault == "early" else [notice, *fetch])
     if fault == "main_repair":
         items.extend(
@@ -82,7 +96,10 @@ def test_only_the_notified_single_dispatch_can_supply_the_result(fault):
         )
     if fault == "duplicate_receipt":
         items.append(fetch[-1])
-    assert transcript_matches(items, plan, task, 0, facts) is (fault == "none")
+    idle = ("check",) if "idle" in fault else ()
+    assert transcript_matches(items, plan, task, 0, facts, idle=idle) is (
+        fault in ("none", "idle_task")
+    )
 
 
 def test_retiring_a_worker_cannot_hide_a_second_submission():
