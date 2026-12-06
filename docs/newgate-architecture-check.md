@@ -52,9 +52,26 @@
 
 **尚未完全对齐（如实记录）：**
 
-- `DevinController`（`core/provider/acp/session.py`）仍自己驱动整轮的收尾、关闭与重连；`turn.py` 只负责一次发送与在途请求，`rpc.py` 负责路由与保温连接。F8.02 的停放与唤醒在 `rpc.py` 的 `WarmConnection`，不在 HTML 写的 `engine.py`。
-- `HarnessSession`（`core/session/conversation.py`）仍是每个自有会话的控制对象，F5 的生命周期、设置与 Fusion 切换已委托给各所有者，但没有并入 `service.py`。
+- F8.02 停放与唤醒已归 `core/provider/acp/engine.py`（`WarmConnection`），与 HTML 一致；F8.08 一轮原生回合的发送、跟进、失败、完成与收尾归 `core/provider/acp/turn.py`（`NativeTurns`）；关闭时取消在途回合并关闭原生会话的连接动作归 `core/provider/acp/rpc.py`（`release_native`）。
+- **与 HTML 仍有差异**：`DevinController` 的关闭、断线与重连的状态迁移仍在 `core/provider/acp/session.py`。HTML 把它归 `core/session/service.py`，但 `tests/test_acp_headless.py` 的合同要求原生执行不导入桌面、Fusion 与自有模型循环，而 `service.py` 组装自有会话时依赖这些模块；试搬后该合同失败，已撤回。要完全对齐，需要先把 `service.py` 拆成不带自有循环依赖的生命周期部分，请决定是否这样做。
+- F5.01 自有会话的新建、重开、就绪、放弃、关闭与重连归 `core/session/service.py`（`SessionLifecycle`）；`HarnessSession` 保留记录、状态与监听者，设置与 Fusion 切换仍委托给已有所有者。
 - `desktop/sandbox/` 的最终位置 HTML 写明另行评审，未动。原在 `desktop/` 根下的导入、记忆面板与错误文案已归 `desktop/ui/`，官方技能与受管测试提示归 `desktop/setting/`。
 - 页面工程的构建、mock 与检查脚本随页面留在 `desktop/frontend/`；HTML 注明不承诺把工具链都搬进同一目录。
 
 验证：托管 Python 非整机 5479 过、14 跳；无 Qt 真窗 186 过；前端类型检查、构建、单测 186 过，页面检查三项通过；Ruff 检查与格式通过。
+
+## 真实验证记录：原标准与新口径分列（2026-12-06）
+
+总账 `sandbox/live-work-order-budget.sqlite` 期初 1,000,000，记录累计 1,508,185，硬上限 1000 万，未重置、未放宽。
+
+| 阶段与场景 | 原标准（计划只能有被派发的那一个任务） | 新口径（允许从未入队、派发或读取的计划内任务） |
+| --- | --- | --- |
+| 第四阶段 `explicit` | 通过 | 不涉及 |
+| 第四阶段 `natural` 第 1 次 | 未通过：计划拆出核对任务并派给第二位专家 | 未通过：第二次派工两种口径都不接受 |
+| 第四阶段 `natural` 第 2 次 | 未通过：计划里多一个始终 planned 的核对任务 | 未验证：该次在新口径加入前判定，工作目录已由运行器清理，没有复判 |
+| 第四阶段 `natural` 第 3 次 | 通过：计划只有一个任务 | 通过 |
+| 第五阶段 `--policies`（三开关全开） | 通过：单模型池，一次派工，正式结果匹配 | 不涉及 |
+
+单列：第五阶段真实运行中 Adaptive 的步数停点与续作没有触发，这一项**未验证**；本地合成测试覆盖它，真实复验需要能稳定触发停点的场景，未扩大测试范围去构造。
+
+`evals/live_work_order` 的证据检查默认恢复为原标准；新口径只在显式加 `--allow-idle-plan-tasks` 时判定，并在结果里与原标准分开记录，等用户确认是否接受。

@@ -180,7 +180,7 @@ def test_both_trial_prompts_charge_every_synthetic_generation_before_the_wire(
             work = tmp_path / (scenario + ("-policies" if policies else ""))
             row = asyncio.run(live.trial(profile, work, MODEL, 1_000_000, scenario, policies))
             assert row["status"] == "passed" and row["policies"] is policies, row
-            assert row["expert_starts"] == 1 and row["delivery_verified"]
+            assert row["expert_starts"] == 1 and row["delivery_verified_original"]
             totals = row["campaign"]
             assert totals["requests"] == len(peer.requests) + len(peer.title_requests) - before
             assert totals["requests"] >= 9 and totals["pending"] == 0

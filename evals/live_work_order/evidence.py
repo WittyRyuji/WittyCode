@@ -113,7 +113,9 @@ def transcript_matches(items, plan, task, run, facts, *, idle=()) -> bool:
     return not pending and tuple(seen) == _FLOW
 
 
-def delivery_verified(main, experts, starts: ExpertStarts, ledger: Path, relative: str) -> bool:
+def delivery_verified(
+    main, experts, starts: ExpertStarts, ledger: Path, relative: str, *, allow_idle: bool = False
+) -> bool:
     """Only the accepted generation, its bound worker and the Main that consumed its notice count."""
     if (
         not ledger.is_file()
@@ -139,6 +141,8 @@ def delivery_verified(main, experts, starts: ExpertStarts, ledger: Path, relativ
             (result,) = db.execute("SELECT task,run_turn,facts FROM results").fetchall()
         (task,) = [row for row in tasks if row[0] == dispatch[0]]
         idle = [row for row in tasks if row[0] != dispatch[0]]
+        if idle and not allow_idle:
+            return False  # The original standard: the plan holds only the dispatched task.
         if any(row[1] != plan[0] or row[2] != "planned" for row in idle):
             return False  # A second task may stay planned, never started or settled.
         ident, generation = task[0], task[3]

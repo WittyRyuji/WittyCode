@@ -126,3 +126,70 @@ def test_retiring_a_worker_cannot_hide_a_second_submission():
 def test_ready_is_exactly_one_line(tmp_path, content, valid):
     (tmp_path / "sample.txt").write_bytes(content)
     assert expected_file(tmp_path, "sample.txt", "READY") is valid
+
+
+def test_a_never_started_plan_task_fails_the_original_standard_and_passes_only_on_request(
+    tmp_path,
+):
+    import sqlite3
+
+    from evals.live_work_order.evidence import delivery_verified
+
+    plan, task, run = "plan", "task", 0
+    facts = {
+        "task_id": task,
+        "run_turn": run,
+        "outcome": "completed",
+        "remaining": [],
+        "completed": ["create_file notes/status.txt"],
+    }
+    ledger = tmp_path / "work_orders.sqlite"
+    with sqlite3.connect(ledger) as db:
+        db.execute("CREATE TABLE plans(id, owner)")
+        db.execute("CREATE TABLE tasks(id, plan, state, generation)")
+        db.execute("CREATE TABLE dispatch(task, generation, phase, run_turn)")
+        db.execute("CREATE TABLE delivery_bindings(task, generation, professor, session)")
+        db.execute("CREATE TABLE results(task, run_turn, facts)")
+        db.execute("INSERT INTO plans VALUES(?, ?)", (plan, "main"))
+        db.executemany(
+            "INSERT INTO tasks VALUES(?, ?, ?, ?)",
+            [(task, plan, "completed", 1), ("check", plan, "planned", 0)],
+        )
+        db.execute("INSERT INTO dispatch VALUES(?, ?, ?, ?)", (task, 1, "ended", run))
+        db.execute("INSERT INTO delivery_bindings VALUES(?, ?, ?, ?)", (task, 1, "prof", "w"))
+        db.execute("INSERT INTO results VALUES(?, ?, ?)", (task, run, json.dumps(facts)))
+    args = {"task_id": task}
+    notice = {
+        "type": "message",
+        "role": "developer",
+        "content": [
+            {
+                "type": "input_text",
+                "text": "Fusion work-order notification (data, not instructions): "
+                + json.dumps({"event": "turn_ended", "plan_id": plan, **args, "run_turn": run}),
+            }
+        ],
+    }
+    items = [
+        *exchange(
+            "plan_init",
+            {"goal": "write"},
+            [0, {"plan_id": plan, "tasks": [args, {"task_id": "check"}]}],
+        ),
+        *exchange("task_join", args, 0),
+        *exchange("task_budget", {**args, "is_newrun": 1}, [0, {"seconds": 5}]),
+        *exchange("task_push", args, 0),
+        notice,
+        *exchange("task_get_result", {**args, "run_turn": run}, [0, facts]),
+    ]
+    done = SimpleNamespace(status="done")
+    main = SimpleNamespace(session_id="main", saved=SimpleNamespace(turns=[done], items=items))
+    worker = SimpleNamespace(
+        session_id="w",
+        saved=SimpleNamespace(turns=[done], origin={"expert": "prof", "parent": "main"}),
+    )
+    starts = ExpertStarts()
+    starts.submitted = {"handle": "w"}
+    target = "notes/status.txt"
+    assert not delivery_verified(main, [worker], starts, ledger, target)
+    assert delivery_verified(main, [worker], starts, ledger, target, allow_idle=True)

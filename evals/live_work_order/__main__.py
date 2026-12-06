@@ -52,7 +52,13 @@ def _tokens(controller) -> int:
 
 
 async def trial(
-    profile: Path, work: Path, model: str, budget: int, scenario: str, policies: bool = False
+    profile: Path,
+    work: Path,
+    model: str,
+    budget: int,
+    scenario: str,
+    policies: bool = False,
+    allow_idle: bool = False,
 ) -> dict:
     """``policies`` switches on seat selection, result review and Adaptive together (phase 5)."""
     row: dict = {
@@ -209,7 +215,14 @@ async def trial(
                 ],
                 "file_ready": expected_file(project, target, "READY"),
                 "expert_starts": len(starts.submitted),
-                "delivery_verified": delivery_verified(host, experts, starts, ledger, target),
+                # Both standards are recorded; only the one chosen decides the status.
+                "delivery_verified_original": delivery_verified(
+                    host, experts, starts, ledger, target
+                ),
+                "delivery_verified_idle_allowed": delivery_verified(
+                    host, experts, starts, ledger, target, allow_idle=True
+                ),
+                "criterion": "idle_allowed" if allow_idle else "original",
                 "main_turn": [t.status for t in host.saved.turns],
                 "tokens": {"main": _tokens(host), "experts": sum(_tokens(c) for c in experts)},
                 "seconds": round(time.monotonic() - started, 1),
@@ -225,7 +238,9 @@ async def trial(
         "passed"
         if (
             row.get("file_ready")
-            and row.get("delivery_verified")
+            and row.get(
+                "delivery_verified_idle_allowed" if allow_idle else "delivery_verified_original"
+            )
             and not row.get("error")
             and totals["requests"]
             and not (totals["pending"] or totals["invalid"] or campaign.refused)
@@ -246,13 +261,26 @@ async def main() -> int:
         action="store_true",
         help="switch on seat selection, result review and Adaptive (phase 5)",
     )
+    parser.add_argument(
+        "--allow-idle-plan-tasks",
+        action="store_true",
+        help="judge by the new criterion (planned tasks never started are allowed); not accepted yet",
+    )
     args = parser.parse_args()
     if not RESERVE <= args.budget <= LIMIT:
         parser.error("Choose a trial cap covering one reservation and not exceeding 10M tokens")
     name = f"live-work-order-{args.scenario}" + ("-policies" if args.policies else "")
     work = Path(os.environ["WITTYCODE_TEST_WORK"]) / name
     evidence = Path(os.environ.get("WITTYCODE_TEST_EVIDENCE", work))
-    row = await trial(args.profile, work, args.model, args.budget, args.scenario, args.policies)
+    row = await trial(
+        args.profile,
+        work,
+        args.model,
+        args.budget,
+        args.scenario,
+        args.policies,
+        args.allow_idle_plan_tasks,
+    )
     (evidence / f"{name}.json").write_text(json.dumps(row, indent=1), encoding="utf-8")
     print(json.dumps(row), flush=True)
     return 0 if row["status"] == "passed" else 1
