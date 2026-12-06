@@ -792,7 +792,7 @@ def test_the_theme_chosen_in_the_settings_is_applied_and_remembered(tmp_path):
 
 
 def steers_of(rig) -> list[str]:
-    return [steer.ref.text for steer in rig.core.order[0].controller._steers]
+    return [steer.ref.text for steer in rig.core.order[0].controller.steering.pending]
 
 
 def test_while_a_turn_runs_enter_queues_the_message_and_ctrl_enter_gives_it_to_the_turn(tmp_path):

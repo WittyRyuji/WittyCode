@@ -1,907 +1,181 @@
 # --------------------------------------------------------------------------
-# Info      :   Start, observe and settle the active Session turn.
+# Info      :   Admit a user or work-order message and submit one bound attempt.
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-12-02
-# Guide     :   Harness selects and owns execution; this layer owns Session effects.
+# Guide     :   Reject without sending before arming the session slot; preserve packed authorization limits.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""Start, observe and settle the active Session turn."""
-
 from __future__ import annotations
 
-from core.provider.errors import InferenceError
-
-import asyncio
-import logging
-import contextlib
-import threading
 import time
-import uuid
-from collections.abc import AsyncIterator, Callable, Sequence
-from functools import partial
-from typing import Any
+from collections.abc import Callable, Sequence
+
+from core.extension.hooks import PromptContext, PromptEvent
+from core.fusion import recovery as fusion_recovery
+from core.fusion.manual_resume import resume_notice
+from core.harness.attempt import start_turn
 from core.prompt.attachment import DEFAULT_PROMPT, Attachment
-from core.session import replay as saved_history
+from core.prompt.outgoing import assemble
 from core.provider.openai.errors import (
-    AuthError,
     ChatGPTError,
-    RequestNotSent,
-    friendly_failure,
-    is_transient,
 )
 from core.provider.openai.models import split_speed_model
-from core.provider.openai.responses import build_request
-from core.provider.inference import Event, Started, Usage
-from core.provider.process_errors import EngineRpcError
-from core.extension.local_sources import ConnectionError as ExtensionError
-from core.prompt.context_envelope import wrap as wrap_context
-from core.extension.customization import global_instructions
-from desktop.core.fusion.turn_finish import finish_binding
-from core.fusion.manual_resume import resume_notice
-from desktop.core.fusion.declare_topic import record_cancellation, sections_for
-from core.fusion import recovery as fusion_recovery
-from core.extension import skills
-from core.harness import compact
-from core.harness import rating
-from core.harness.command_call import INTERRUPTED
-from core.harness.attempt import RunHandle, start_turn
-from core.harness.result import ExecutionFacts, TurnEnd
-from core.harness.runtime import AgentLoop, BoundTurn, Steer
-from core.prompt.instructions import (
-    build_instructions,
-    instruction_snapshot,
-)
-from core.session.store import FIRST_PROMPT
-from core.session.checkpoint_repair import pair_in_place
+from core.session import replay as saved_history
 from core.session.messages import DeliveryRejected
-from core.session.record import SavedTurn
-from core.extension.hooks import PromptContext, PromptEvent
-from core.session.state import PLAN, SessionState, SteerOutcome
-from core.session.turn import Turn, TurnStatus
-from core.harness.stop_note import stop_note
-from desktop.core.session.observe import TurnObserver
-from core.provider.openai.input import user_item
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from desktop.core.provider.openai.engine import TurnServiceTier
-
-log = logging.getLogger("desktop.chatgpt")
-
-INTERRUPT_GRACE_SECONDS = 8.0
+from core.session.state import PLAN, SessionState
+from core.session.turn_dispatch import TurnDispatch
+from desktop.core.session.turn_execution import SubmittedTurn
+from desktop.core.session.turn_lifetime import discard_unstarted
 
 
 class PlanRevisionRejected(ChatGPTError, DeliveryRejected):
     """The plan could not be checkpointed; no replacement turn reached the backend."""
 
 
-class SessionTurns:
-    """Start, observe and settle the active Session turn."""
-
-    def turn_step_limit(self) -> int:
-        maximum = self.manager.settings.max_steps
-        handle = self.execution
-        return handle.step_limit(maximum) if handle is not None else maximum
-
-    def send_prompt(
-        self,
-        text: str,
-        attachments: Sequence[Attachment] = (),
-        *,
-        approved_plan: str = "",
-        packed_context: bool = False,
-        packed_hooks: PromptContext | None = None,
-        work_order_steps: int | None = None,
-        resume_target: fusion_recovery.ResumeTarget | None = None,
-        on_provider_accept: Callable[[], None] | None = None,
-    ) -> bool:
-        text = text.strip()
-        attachments = tuple(attachments)
-        if attachments and not text:
-            text = DEFAULT_PROMPT
-        if resume_target is not None and (
-            self.active_team is None or resume_target.kind != "simple"
-        ):
+def submit(
+    session,
+    text: str,
+    attachments: Sequence[Attachment] = (),
+    *,
+    approved_plan: str = "",
+    packed_context: bool = False,
+    packed_hooks: PromptContext | None = None,
+    work_order_steps: int | None = None,
+    resume_target: fusion_recovery.ResumeTarget | None = None,
+    on_provider_accept: Callable[[], None] | None = None,
+) -> bool:
+    text = text.strip()
+    attachments = tuple(attachments)
+    if attachments and not text:
+        text = DEFAULT_PROMPT
+    if resume_target is not None and (
+        session.active_team is None or resume_target.kind != "simple"
+    ):
+        return False
+    if work_order_steps is not None and session._fusion_parent is None:
+        return False  # Only an expert dispatch can supply this extra budget.
+    if not text or session.state is not SessionState.READY:
+        return False
+    if session.saved.plan.get("status") == "pending":
+        if session.mode != PLAN:
+            session.transcript.add_notice(
+                "计划仍待确认；请切回 Plan 并明确执行或修改，切换模式和普通回复不会批准计划。"
+            )
+            session._changed()
             return False
-        if work_order_steps is not None and self._fusion_parent is None:
-            return False  # Only an expert dispatch can supply this extra budget.
-        if not text or self.state is not SessionState.READY:
-            return False
-        if self.saved.plan.get("status") == "pending":
-            if self.mode != PLAN:
-                self.transcript.add_notice(
-                    "计划仍待确认；请切回 Plan 并明确执行或修改，切换模式和普通回复不会批准计划。"
-                )
-                self._changed()
-                return False
-            previous = self.saved.plan
-            self.saved.plan = {}
-            try:
-                self.checkpoints.now(required=True)
-            except BaseException as error:
-                self.saved.plan = previous
-                if isinstance(error, ChatGPTError):
-                    raise PlanRevisionRejected(error.message, code=error.code) from error
-                raise
-        rt = self.active_team
-        if rt is not None:
-            eligible = (
-                self._fusion_parent is None
-                and self.mode != PLAN
-                and not approved_plan
-                and (rt.registry.plans or rt.gate("v3") and rt.gate("inject"))
-                and not attachments
-                and not (self.handoff and not self.handoff.empty)
-                and self.saved.turns
-            )
-            handled, resume_target = self.team.resume.select(
-                self.saved, text, enabled=eligible, attachments=attachments, target=resume_target
-            )
-            if handled is not None:
-                self._changed()
-                return handled
-        # A Fusion pack already carries brief-based recall instead of the memory preface.
-        preface = "" if packed_context else self.preface
-        context = packed_hooks or self.manager.hooks.prompt(
-            PromptEvent(
-                self.engine,
-                self.project,
-                text,
-                frozenset(self.recalled),
-                first=bool(preface),
-                internal=self._fusion_parent is not None,
-            )
+        previous = session.saved.plan
+        session.saved.plan = {}
+        try:
+            session.checkpoints.now(required=True)
+        except BaseException as error:
+            session.saved.plan = previous
+            if isinstance(error, ChatGPTError):
+                raise PlanRevisionRejected(error.message, code=error.code) from error
+            raise
+    rt = session.active_team
+    if rt is not None:
+        eligible = (
+            session._fusion_parent is None
+            and session.mode != PLAN
+            and not approved_plan
+            and (rt.registry.plans or rt.gate("v3") and rt.gate("inject"))
+            and not attachments
+            and not (session.handoff and not session.handoff.empty)
+            and session.saved.turns
         )
-        sent, carried, outgoing = text, None, attachments
-        handoff = self.handoff if self.handoff is not None and not self.handoff.empty else None
-        if handoff is not None:
-            sent = handoff.prefix + text
-            carried = (handoff.carried, handoff.truncated) if handoff.carried else None
-            outgoing = tuple(handoff.attachments) + attachments
-        approval = (
-            "The user explicitly approved this plan for execution:\n\n" + approved_plan
-            if approved_plan
-            else ""
+        handled, resume_target = session.team.resume.select(
+            session.saved, text, enabled=eligible, attachments=attachments, target=resume_target
         )
-        resume_context = resume_notice(resume_target) if resume_target is not None else ""
-        sent += wrap_context(
-            preface, context.text, approval, resume_context
-        )  # (after the message: see core/context_envelope)
-        if packed_hooks is not None and (sent != text or outgoing):
-            return (
-                False  # Never send an unmetered suffix or attachment as part of a frozen dispatch.
-            )
-        self._proposed_plan = ""
-        self.team.title.pending = None
-        self._first_prompt_retained = False
-        self.used_at = self.active_at = time.time()
-        self.state = SessionState.RUNNING
-        self.stop_hook_blocked = False
-        self.last_turn_end = None
-        self.check_retry_reason = ""
-        self._turn_model, self._turn_reasoning, self._turn_mode = (
-            self.model,
-            self.reasoning,
-            self.mode,
-        )
-        self._turn_start = len(self.saved.items)  # setup failures never belong to the previous turn
-        self.transcript.output_probe = self._output_so_far
-        turn = self.transcript.start_turn(
+        if handled is not None:
+            session._changed()
+            return handled
+    # A Fusion pack already carries brief-based recall instead of the memory preface.
+    preface = "" if packed_context else session.preface
+    context = packed_hooks or session.manager.hooks.prompt(
+        PromptEvent(
+            session.engine,
+            session.project,
             text,
-            attachments,
-            handoff=carried,
+            frozenset(session.recalled),
+            first=bool(preface),
+            internal=session._fusion_parent is not None,
         )
-        if context.notice:
-            self.transcript.add_notice(context.notice)
-        self._handoff_turn = turn if handoff is not None else None
-        self._preface_turn = turn if self.preface else None
-        self._recall_turn, self._recall_ids = turn, context.ids
-        self._turn = turn
-        if rt is not None:
-            rt.declarations.begin(
-                turn,
-                target=resume_target,
-                approved=bool(approved_plan),
-            )
-            if resume_target is not None:
-                self.transcript.add_notice(saved_history.FUSION_RESUMING)
-            self.active_team.metrics.begin(turn, self.session_id, self.usage)
-            self.active_team.start_ratings()
-            self.active_team.begin_main_turn()
-        self._turn_done = asyncio.Event()
-        self.transcript.set_working_state("thinking")
-        speed = self.speed_choice()
-        self._turn_task = start_turn(
-            self._spawn,
-            lambda: self._run_turn(
-                turn,
-                sent,
-                outgoing,
-                packed_connections=bool(packed_hooks),
-                speed_choice=speed,
-            ),
-            status=turn.result_status,
-            discard=lambda: self._discard_unstarted(turn),
-            on_accept=on_provider_accept,
-            step_ceiling=work_order_steps,
+    )
+    payload = assemble(
+        text,
+        attachments,
+        handoff=session.handoff,
+        preface=preface,
+        hook=context.text,
+        recalled=context.ids,
+        approved_plan=approved_plan,
+        resume=resume_notice(resume_target) if resume_target is not None else "",
+    )
+    if packed_hooks is not None and (payload.text != text or payload.attachments):
+        return False  # Never send an unmetered suffix or attachment as part of a frozen dispatch.
+    session._proposed_plan = ""
+    session.team.title.pending = None
+    session.used_at = session.active_at = time.time()
+    session.state = SessionState.RUNNING
+    session.transcript.output_probe = session._output_so_far
+    turn = session.transcript.start_turn(
+        text,
+        attachments,
+        handoff=payload.carried,
+    )
+    if context.notice:
+        session.transcript.add_notice(context.notice)
+    session.input_receipt.bind(turn, payload)
+    session.slot.begin(
+        turn, session.saved, model=session.model, reasoning=session.reasoning, mode=session.mode
+    )
+    session.slot.dispatch = TurnDispatch(
+        session.saved,
+        session.checkpoints,
+        current=lambda: session.slot.turn is turn,
+        discard_first=session.manager.sessions.discard_first_prompt,
+        publish=lambda: session._notify("history"),
+    )
+    if rt is not None:
+        rt.declarations.begin(
+            turn,
+            target=resume_target,
+            approved=bool(approved_plan),
         )
-        self._notify("state")
-        self._changed()
-        return True
+        if resume_target is not None:
+            session.transcript.add_notice(saved_history.FUSION_RESUMING)
+        session.active_team.metrics.begin(turn, session.session_id, session.usage)
+        session.active_team.start_ratings()
+        session.active_team.begin_main_turn()
+    session.transcript.set_working_state("thinking")
+    request = SubmittedTurn(
+        turn,
+        payload.text,
+        payload.attachments,
+        session.slot.record,
+        session.slot.dispatch,
+        session.slot.model,
+        session.slot.reasoning,
+        session.slot.mode == PLAN,
+        bool(packed_hooks),
+        speed_choice(session),
+    )
+    session.slot.task = start_turn(
+        session._spawn,
+        lambda: request.run(session),
+        status=turn.result_status,
+        discard=lambda: discard_unstarted(session, turn),
+        on_accept=on_provider_accept,
+        step_ceiling=work_order_steps,
+    )
+    session._notify("state")
+    session._changed()
+    return True
 
-    def speed_choice(self) -> tuple[str, str] | str | None:
-        if self.active_team is not None:
-            main = self.active_team.registry.policy.main
-            return main if split_speed_model(main) else None
-        return self.speed
 
-    async def _run_turn(
-        self,
-        turn: Turn,
-        sent: str,
-        attachments: Sequence[Attachment],
-        *,
-        packed_connections: bool = False,
-        speed_choice: tuple[str, str] | str | None = None,
-    ) -> None:
-        failure: BaseException | None = None
-        end = None
-        loop: AgentLoop | None = None
-        watch: TurnObserver | None = None
-        model, reasoning = (
-            self._turn_model or self.model,
-            self._turn_reasoning if self._turn_model else self.reasoning,
-        )
-        plan = (self._turn_mode if self._turn_model else self.mode) == PLAN
-        approved_design = (
-            self.saved.plan.get("text", "")
-            if (
-                self.saved.plan.get("status") == "approved"
-                and self.saved.plan.get("execution") == "starting"
-            )
-            else ""
-        )
-        try:
-            turn_speed = None
-            if isinstance(speed_choice, str):
-                turn_speed = await self.manager.configured_service_tier(speed_choice)
-                if turn_speed.model != model:
-                    raise ChatGPTError(
-                        "所选速度档与当前模型不匹配；未发送请求。", code="service_tier_unavailable"
-                    )
-            elif speed_choice is not None:
-                turn_speed = await self.manager.turn_service_tier(model, *speed_choice)
-                if turn_speed is None:
-                    if self.speed == speed_choice:
-                        self.speed = None
-                    self.transcript.add_notice("所选 ChatGPT 速度档已不可用；本轮使用普通速度。")
-                    self._changed()
-            tools = await self._ensure_tools()
-            tools.plan = plan
-            tools.connections = getattr(self.manager, "connections", None)
-            assert self._context is not None
-            self._context.abort = threading.Event()
-            # (read again every turn: a skill made during the conversation is there for the next message)
-            found = await asyncio.to_thread(
-                skills.discover, self.project, connections=self._context.connections
-            )
-            self._context.readable = skills.read_roots(found)
-            if not packed_connections:
-                sent += await self._hook_context.prompt(
-                    tools.connections,
-                    self.project,
-                    self.session_id,
-                    turn.user_block.text if turn.user_block else sent,
-                    resumed=bool(self.saved.items),
-                )
-            item = user_item(sent, attachments)
-            notes: list[str] = []
-            sections: dict[str, str] = {}
-            instructions = build_instructions(
-                self.project,
-                model=model,
-                level=self.autonomy,
-                servers=tools.servers(),
-                notes=notes,
-                plan=plan,
-                skills=found,
-                think_chinese=self.manager.settings.think_chinese,
-                answer_language=self.manager.settings.answer_language,
-                thinking_language=self.manager.settings.thinking_language,
-                sections=sections,
-                include_project_rules=self._fusion_parent is None,
-                global_rules=global_instructions(self.manager.profile_root),
-            )
-            for key, value in sections_for(self.active_team, tools).items():
-                sections[key] = value
-                instructions += "\n\n" + value
-            snapshot = self.saved.prompt
-            instructions, update = instruction_snapshot(
-                snapshot,
-                instructions,
-                sections,
-                visible=lambda: compact.view_of(self.saved.items, self.saved.compaction),
-            )
-            if update is not None:
-                self.saved.items.append(update)
-            self._turn_start = len(self.saved.items)
-            self.saved.items.append(item)
-            if model.startswith("factory:"):
-                self._unsent_prompt = turn.id  # May still be refused by the machine guard.
-            declaration = (
-                self.active_team.declarations.state(turn) if self.active_team is not None else None
-            ) or {}
-            kind = declaration.get("kind", "") if declaration.get("intent") == "execute" else ""
-            source = declaration.get("resume_source", "")
-            self.saved.turns.append(
-                SavedTurn(
-                    self._turn_start,
-                    time.time(),
-                    None,
-                    "running",
-                    "",
-                    model,
-                    fusion_task=(declaration.get("task_id") or uuid.uuid4().hex) if kind else "",
-                    fusion_kind=kind,
-                    fusion_resume_source=source,
-                )
-            )
-            if (
-                self.saved.plan.get("status") == "approved"
-                and self.saved.plan.get("execution") == "starting"
-            ):
-                self.saved.plan["execution"] = "started"
-            self.saved.model, self.saved.reasoning, self.saved.autonomy = (
-                self.model,
-                self.reasoning,
-                self.autonomy,
-            )
-            self.saved.mode = PLAN if self.mode == PLAN else ""
-            if self.checkpoints.written or len(self.saved.turns) > 1:
-                await self.checkpoints.durable(required=True)
-            if self.active_team is not None:
-                await self.active_team.sample_metrics(turn, start=True)
-            if tuple(notes) != self._prompt_notes:
-                self._prompt_notes = tuple(notes)
-                for note in notes:
-                    self.transcript.add_notice(note)
-            stream = (
-                self._stream_turn
-                if turn_speed is None
-                else lambda request: self._stream_turn(request, speed=turn_speed)
-            )
-            watch = TurnObserver(
-                self, tools, turn, instructions=instructions, candidate=self.active_team is not None
-            )
-            native_run = self.native_seat.bind(
-                model, self, active=self.active_team is not None or self._fusion_parent is not None
-            )
-
-            pending_notice = tools.turn_operations.next_notice
-
-            def local_loop() -> AgentLoop:
-                """Configure the selected model stream without instantiating it for native turns."""
-
-                loop = AgentLoop(
-                    stream,
-                    tools,
-                    watch,
-                    model=model,
-                    reasoning=reasoning,
-                    instructions=instructions,
-                    shape=self.manager.shape,
-                    conversation=self.session_id,
-                    max_steps=self.turn_step_limit,
-                    reconnect_interval=self.manager.settings.reconnect_interval,
-                    reconnect_limit=self.manager.settings.reconnect_limit,
-                    max_continuations=2,
-                    prepare_request=build_request,
-                    **self.meter.carry(model, self.saved.compaction, self.context),
-                )
-                loop.pending_input = pending_notice
-                return loop
-
-            native = (
-                None
-                if native_run is None
-                else partial(
-                    native_run,
-                    tools,
-                    watch,
-                    instructions=snapshot.get("current", instructions),
-                )
-            )
-            binding = BoundTurn(local_loop, native=native)
-            loop = binding.loop
-            end = await binding.run(
-                compact.view_of(self.saved.items, self.saved.compaction),
-                native_input=sent,
-                attachments=attachments,
-            )
-            fusion = self.active_team
-            if fusion is None:
-                watch.release_answer()
-            else:
-                end = await finish_binding(
-                    fusion,
-                    end,
-                    binding=binding,
-                    watcher=watch,
-                    save=partial(self.checkpoints.durable, required=True),
-                    history=lambda: compact.view_of(self.saved.items, self.saved.compaction),
-                    next_notice=pending_notice if native is not None else None,
-                )
-            if tools.connections is not None and end.reason != "observer":
-                try:
-                    await tools.connections.hooks(
-                        "Stop",
-                        self.project,
-                        {"session_id": self.session_id, "stop_hook_active": True},
-                    )
-                except ExtensionError:
-                    # This hook runs after the answer; a veto must not reclassify completed actions as failed.
-                    self.stop_hook_blocked = True
-                    self.transcript.add_notice(
-                        "Stop Hook 未通过；模型回合已完成，未自动重做。请检查 Hook 或继续给出要求。"
-                    )
-            if self.active_team is not None:
-                await self.active_team.sample_metrics(turn)
-        except asyncio.CancelledError:
-            if self._turn is turn:
-                if self.active_team is not None:
-                    await self.active_team.sample_metrics(turn)
-                record_cancellation(self, turn)
-                self._release_steers()
-                self.transcript.abort_turn("本轮已停止。")
-                self._record_turn("interrupted")
-                await self._end_turn(turn)
-            raise
-        except Exception as error:  # the session must survive anything
-            failure = error
-        finally:
-            if self._turn is None or self._turn is turn:  # A later turn owns its own estimate.
-                if loop is not None:
-                    self.meter.keep(model, self.saved.compaction, loop.measured)
-                elif watch is not None:
-                    self.meter.measure = None  # Native execution has no own-loop measurement.
-        if self._turn is not turn:
-            return
-        if failure is not None:
-            if (
-                loop is not None
-                and loop.observer.defer_retry(failure)
-                and hasattr(loop, "completed_steps")
-            ):
-                self.last_turn_end = TurnEnd("retry_after", steps=loop.completed_steps)
-            await self._turn_failed(turn, failure)
-            return
-        assert end is not None
-        self.last_turn_end = end
-        if end.reason == "observer":
-            self._release_steers()
-            self.transcript.abort_turn("Observer 已暂停此专家。")
-            self._record_turn("interrupted")
-            await self._end_turn(turn)
-            return
-        if end.reason == "plan":
-            previous = self.saved.plan
-            self.mode = PLAN  # A mode change made during planning cannot approve or hide the submitted plan.
-            self.saved.plan = {
-                "id": uuid.uuid4().hex,
-                "text": self._proposed_plan,
-                "status": "pending",
-            }
-            record = self.saved.turns[-1] if self.saved.turns else None
-            before = (
-                (record.finished, record.status, record.error, record.note)
-                if record is not None
-                else None
-            )
-            self._record_turn("done")
-            try:
-                await self.checkpoints.durable(required=True)
-            except ChatGPTError as error:
-                self.saved.plan = previous
-                if record is not None and before is not None:
-                    record.finished, record.status, record.error, record.note = before
-                await self._turn_failed(turn, error)
-                return
-        note = stop_note(end, self.execution.step_ceiling if self.execution else None)
-        if note:
-            self.transcript.add_notice(note)
-        self._release_steers()
-        pending = turn.fusion_outcome in ("waiting_user", "unverified")
-        self.transcript.finish_turn(turn, TurnStatus.INTERRUPTED if pending else TurnStatus.DONE)
-        self._record_turn(
-            "interrupted"
-            if pending
-            else {"step_limit": "limit", "incomplete": "incomplete"}.get(end.reason, "done"),
-            note=note,
-        )
-        advisory = (
-            end.reason == "done"
-            and not pending
-            and self.active_team is None
-            and self._fusion_parent is None
-            and turn.user_block is not None
-            and rating.requested(turn.user_block.text, approved_design=bool(approved_design))
-        )
-        record = self.saved.turns[-1] if advisory and self.saved.turns else None
-        evidence = (
-            tuple(
-                str(item["output"])[:2_000]
-                for item in self.saved.items[self._turn_start :]
-                if item.get("type") == "function_call_output" and item.get("output")
-            )[-20:]
-            if record is not None
-            else ()
-        )
-        try:
-            if (
-                self.team.title.pending is not None
-                and self.active_team is not None
-                and end.reason in ("done", "plan")
-            ):
-                self._keep_first_prompt()
-                if self.active_team.registry.policy.max_tokens:
-                    # With a finite budget, keep the original reservation: the next turn waits for title usage.
-                    self.active_team.finish_metrics(turn)
-                    if task := self.team.title.start(turn, model):
-                        await task
-                else:
-                    self._model_progress()  # A successful prompt need not emit a progress event.
-        finally:
-            await self._end_turn(turn)
-            self.refresh_context()
-        if record is not None and turn.user_block is not None and not self._close_requested:
-            # The completed response is already visible and durable before the advisory starts.
-            if answer := rating.text_of(turn):
-                delivery = rating.Deliverable(
-                    approved_design or turn.user_block.text, answer, evidence
-                )
-                task = self._spawn(self._rate_answer(turn, record, model, delivery))
-                self._rating_tasks.add(task)
-                task.add_done_callback(self._rating_tasks.discard)
-
-    async def _rate_answer(
-        self,
-        turn: Turn,
-        record: SavedTurn,
-        model: str,
-        delivery: rating.Deliverable,
-    ) -> None:
-        """Perform a tool-free advisory after the turn has been committed."""
-
-        def account(usage: Usage) -> None:
-            """Charge the source model without changing a newer turn's context or speed."""
-
-            if not self._close_requested:
-                self._add_usage(usage, measures_context=False, counts_speed=False, model=model)
-
-        result = await rating.evaluate_stream(
-            self.manager.stream, model=model, delivery=delivery, on_usage=account
-        )
-        if self._close_requested or not any(entry is record for entry in self.saved.turns):
-            return
-        note = rating.render_note(result)
-        record.note += ("\n" if record.note else "") + note
-        self.transcript.add_turn_notice(turn, note)
-        self._changed()
-        await self.checkpoints.durable()
-
-    def _record_turn(self, status: str, error: str = "", note: str = "") -> None:
-        if (
-            self.saved.turns
-            and self.saved.turns[-1].start == self._turn_start
-            and self.saved.turns[-1].finished is None
-        ):
-            record = self.saved.turns[-1]
-            record.finished, record.status, record.error, record.note = (
-                time.time(),
-                status,
-                error,
-                note,
-            )
-
-    def _checkpoint_dispatch(self) -> None:
-        if not self.checkpoints.written:
-            # Prepare first, then checkpoint just before entering the transport. A crash or disconnect after this
-            # point is ambiguous and must not silently erase a possibly delivered prompt.
-            self.saved.origin[FIRST_PROMPT] = True
-            try:
-                self.checkpoints.now(required=True)
-            except BaseException:
-                self.saved.origin.pop(FIRST_PROMPT, None)
-                raise
-
-    async def _stream_turn(
-        self, request: dict[str, Any], *, speed: TurnServiceTier | None = None
-    ) -> AsyncIterator[Event]:
-        self._checkpoint_dispatch()
-        self._check_fusion_title_source()
-        started = False
-        try:
-            stream = (
-                self.manager.stream(request)
-                if speed is None
-                else self.manager.stream(request, speed=speed)
-            )
-            async with contextlib.aclosing(stream) as events:
-                async for event in events:
-                    if isinstance(event, Started):
-                        started = True
-                    else:
-                        self._keep_first_prompt()
-                    yield event
-        except Exception as error:
-            if self.saved.origin.get(FIRST_PROMPT) is True and self._request_refused(
-                error, started=started
-            ):
-                self._discard_first_prompt()
-            else:
-                self._keep_first_prompt()
-            raise
-
-    @staticmethod
-    def _request_refused(error: Exception, *, started: bool) -> bool:
-        if isinstance(error, (AuthError, RequestNotSent, ValueError)):
-            return True
-        if not isinstance(error, ChatGPTError):
-            return False
-        if error.status is not None:
-            return 400 <= error.status < 500 and error.status != 408
-        if error.code == "network":
-            # HttpClient reports a pre-send connection failure as network, but a possibly sent body as stream.
-            return not started
-        return error.code == "api" or (
-            isinstance(error.body, dict) and error.code not in ("stream", "stream_idle", "timeout")
-        )
-
-    def _discard_first_prompt(self) -> None:
-        self.checkpoints.flush()
-        try:
-            self.manager.sessions.discard_first_prompt(self.session_id)
-        except OSError:
-            # On a storage failure prefer leaving the recovery checkpoint to rewriting it as an empty history.
-            log.warning("could not roll back the rejected first prompt", exc_info=True)
-        self.saved.origin.pop(FIRST_PROMPT, None)
-        self.checkpoints.written = False
-
-    def _keep_first_prompt(self) -> None:
-        if self.saved.origin.pop(FIRST_PROMPT, None) is True:
-            self._first_prompt_retained = True
-            self._notify("history")
-
-    async def _turn_failed(self, turn: Turn, error: BaseException) -> None:
-        if self._fusion_parent is not None:
-            if isinstance(error, TimeoutError):
-                self.check_retry_reason = "timeout"
-            elif (
-                isinstance(error, ChatGPTError)
-                and not isinstance(error, (AuthError, RequestNotSent))
-                and not error.retry_after
-            ):
-                if error.code in ("timeout", "stream_idle"):
-                    self.check_retry_reason = "timeout"
-                elif is_transient(error) or error.code in (
-                    "stream",
-                    "fusion_acp_no_report",
-                    "fusion_factory_no_report",
-                ):
-                    self.check_retry_reason = "incomplete run"
-        if isinstance(error, InferenceError):
-            message = friendly_failure(error)
-            log.warning("a ChatGPT turn failed: %s", error)
-            if isinstance(error, AuthError) and error.terminal:
-                self.manager.subscription.publish()
-        elif isinstance(error, ExtensionError):
-            message = f"扩展连接未完成：{error}"
-        elif isinstance(error, ValueError):
-            message = f"附件无法发送：{error}。"
-        else:
-            log.error("a ChatGPT turn failed unexpectedly", exc_info=error)
-            message = f"出现内部错误：{type(error).__name__}: {error}"
-        acp = self.saved.origin.get("fusionAcp")
-        if (
-            isinstance(error, EngineRpcError)
-            and error.code in (-32600, -32601, -32602)
-            and isinstance(acp, dict)
-            and self.saved.origin.get(FIRST_PROMPT) is True
-            and len(self.saved.items) == self._turn_start + 1
-        ):
-            self._discard_first_prompt()
-            acp["promptAttempted"] = False
-        self._keep_first_prompt()  # an ACP dispatch may have reached the native agent even when it did not answer
-        if (
-            not self._first_prompt_retained
-            and (not self.running_model.startswith("factory:") or self._unsent_prompt == turn.id)
-            and len(self.saved.items) == self._turn_start + 1
-            and self.saved.turns
-            and self.saved.turns[-1].start == self._turn_start
-            and self.saved.turns[-1].finished is None
-        ):
-            # The message was rejected without output: the next try must not repeat it from history.
-            del self.saved.items[self._turn_start :]
-            self.saved.turns.pop()
-            if not self.checkpoints.written:
-                self.saved.prompt = {}
-        else:
-            self._record_turn("failed", message)
-        self._release_steers()
-        self.transcript.fail_turn(message)
-        await self._end_turn(turn)
-
-    async def _end_turn(self, turn: Turn) -> None:
-        if self._turn is not turn:
-            return
-        self.team.title.pending = None
-        self._keep_first_prompt()  # stopped after dispatch, or finished without a separate response event
-        if (
-            (not self.checkpoints.written or self._unsent_prompt == turn.id)
-            and self.saved.turns
-            and self.saved.turns[-1].start == self._turn_start
-        ):
-            # Stopped during local setup, before a request could reach the model.
-            del self.saved.items[self._turn_start :]
-            self.saved.turns.pop()
-            if not self.checkpoints.written:
-                self.saved.prompt = {}
-        if self.active_team is not None:
-            self.active_team.finish_metrics(turn)
-        self.prompts.settle()
-        if self._handoff_turn is turn:
-            if turn.status is TurnStatus.DONE:
-                self.handoff = None
-            self._handoff_turn = None
-        if self._preface_turn is turn:
-            if turn.status is TurnStatus.DONE:
-                self.preface = ""
-            self._preface_turn = None
-        if self._recall_turn is turn:
-            if turn.status is TurnStatus.DONE:
-                self.recalled |= self._recall_ids
-            self._recall_turn, self._recall_ids = None, frozenset()
-        if turn.status is TurnStatus.DONE:
-            self._hook_context.consumed()
-        self._turn = None
-        self._turn_model = self._turn_reasoning = self._turn_mode = ""
-        self._proposed_plan = ""
-        self.active_at = time.time()
-        self.refresh_context()  # (a model chosen during the turn now gives its window)
-        try:
-            await self.checkpoints.durable()
-        finally:
-            if self.state is SessionState.RUNNING:
-                self.state = SessionState.READY
-            if self._turn_done is not None:
-                self._turn_done.set()
-            if self.active_team is not None:
-                self.native_seat.arm_idle()
-            self._notify("state")
-            self._changed()
-            self._schedule_fusion_recovery()
-
-    async def steer(self, text: str, attachments: Sequence[Attachment] = ()) -> SteerOutcome:
-        """Say something to the turn that is running: the model reads it at its next request."""
-        text = text.strip()
-        attachments = tuple(attachments)
-        if attachments and not text:
-            text = DEFAULT_PROMPT
-        turn = self._turn
-        if (
-            self.state is not SessionState.RUNNING
-            or turn is None
-            or turn.status is not TurnStatus.RUNNING
-        ):
-            return SteerOutcome(False, over=True)
-        if not text:
-            return SteerOutcome(False, message="没有内容")
-        if turn.stopping:
-            return SteerOutcome(False, message="本轮正在停止")
-        try:
-            item = user_item(text, attachments)
-        except ValueError as error:
-            return SteerOutcome(False, message=f"附件无法发送：{error}")
-        block = self.transcript.add_steer(turn, text, attachments, pending=True)
-        self._steers.append(Steer(text, (), block, item))
-        self._changed()
-        return SteerOutcome(True)
-
-    def take_unadopted(self) -> list[tuple[str, tuple[Attachment, ...]]]:
-        taken, self._unadopted = self._unadopted, []
-        return taken
-
-    def _release_steers(self) -> None:
-        """The turn is over and the loop did not take these: they go back to the user."""
-        turn = self._turn
-        for steer in self._steers:
-            block = steer.ref
-            if turn is not None:
-                self.transcript.remove_steer(turn, block)
-            self._unadopted.append((block.text, tuple(block.attachments)))
-        if self._steers:
-            self._steers.clear()
-            self._notify("steer")
-
-    @property
-    def execution(self) -> RunHandle[None] | None:
-        """Return the latest submitted turn's execution handle, not a compaction task."""
-
-        return self._turn_task if isinstance(self._turn_task, RunHandle) else None
-
-    @property
-    def execution_log_start(self) -> int:
-        """Return the history boundary for the currently accepted attempt."""
-
-        return self._turn_start
-
-    def _committed_record(self) -> bool:
-        record = self.saved.turns[-1] if self.saved.turns else None
-        return (
-            record is not None
-            and record.start == self._turn_start
-            and record.status == "done"
-            and not self.stop_hook_blocked
-            and not self.checkpoints.failed
-        )
-
-    def reply_committed(self, turn: Turn) -> bool:
-        return (
-            bool(self.transcript.turns)
-            and self.transcript.turns[-1] is turn
-            and self.last_turn_end is not None
-            and self.last_turn_end.reason == "done"
-            and self._committed_record()
-        )
-
-    def execution_facts(self, handle: RunHandle[None]) -> ExecutionFacts:
-        """Expose only the settled checkpoint for the requested attempt, not a prior turn."""
-        if self.execution is not handle or not handle.done():
-            raise ValueError("Execution has not settled in this session")
-        return ExecutionFacts(
-            self._committed_record(),
-            self.last_turn_end,
-            handle.step_ceiling,
-            self.check_retry_reason,
-        )
-
-    async def interrupt(self) -> None:
-        turn, task = self._turn, self._turn_task
-        if self.state is not SessionState.RUNNING or turn is None:
-            return
-        self.team.resume.clear()
-        self.transcript.mark_stopping()
-        self.team.title.cancel()
-        self._changed()
-        self.prompts.expire()
-        if self._context is not None:
-            self._context.abort.set()  # (a running command is killed at once)
-        if task is not None and not task.done():
-            task.cancel()
-        if isinstance(task, RunHandle) and not task.started:
-            await task.wait()
-            return
-        done = self._turn_done
-        if done is not None and self._turn is turn:
-            with contextlib.suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(done.wait(), INTERRUPT_GRACE_SECONDS)
-        if self._turn is turn and turn.status is TurnStatus.RUNNING:
-            log.warning(
-                "the turn did not end within %.0f s of the stop request", INTERRUPT_GRACE_SECONDS
-            )
-            record_cancellation(self, turn)
-            self._release_steers()  # (the loop never took them: back to the user, not into the next turn)
-            self.transcript.abort_turn("停止超时：这里先停止显示。")
-            self._record_turn("interrupted")
-            # The loop of this turn is still winding down but no longer owns the conversation (``TurnObserver`` drops what it
-            # reports). Its calls get their outputs here: the next turn must not send a history with a call that has none.
-            pair_in_place(self.saved, INTERRUPTED)
-            await self._end_turn(turn)
-
-    async def _discard_unstarted(self, turn: Turn) -> None:
-        """Close the local turn when cancellation wins before provider setup starts."""
-
-        if self._turn is turn:
-            self.transcript.abort_turn("本轮未发送，已停止。")
-            await self._end_turn(turn)
+def speed_choice(session) -> tuple[str, str] | str | None:
+    if session.active_team is not None:
+        main = session.active_team.registry.policy.main
+        return main if split_speed_model(main) else None
+    return session.speed

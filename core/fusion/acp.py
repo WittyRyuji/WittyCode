@@ -758,6 +758,7 @@ class AcpRun:
         self._pending.clear()
         requested = False
         turn = self.host._turn
+        receipt = self.host.slot.dispatch
         previous = self.host.saved.origin.get("fusionAcp", {})
         resuming = (
             isinstance(previous, dict)
@@ -775,8 +776,8 @@ class AcpRun:
                 "旧会话的 Token 上限无法约束 ACP；请新建无固定 Token 上限的 Fusion 会话。",
                 code="fusion_acp",
             )
-        model = (self.host._turn_model or self.host.model).removeprefix("devin:")
-        reasoning = self.host._turn_reasoning if self.host._turn_model else self.host.reasoning
+        model = (self.host.slot.model or self.host.model).removeprefix("devin:")
+        reasoning = self.host.slot.reasoning if self.host.slot.model else self.host.reasoning
         try:
             await self._open()
             result = await self.client.request(
@@ -872,10 +873,12 @@ class AcpRun:
                 and self.host._turn.user_block.text.strip() == "/compact"
             ):
                 prompt = "/compact"
+            receipt.ensure_current()
             saved["promptAttempted"] = True
             await self.host.checkpoints.durable(
                 required=True
             )  # Persist uncertainty before a request could reach the native agent.
+            receipt.enter()
             self.host._check_fusion_title_source(native_account=self.account)
             self.active = True
             requested = True

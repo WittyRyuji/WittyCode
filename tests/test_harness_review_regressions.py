@@ -18,7 +18,7 @@ import os
 import pytest
 
 from core.tool.builtin_tools import builtin_registry
-from desktop.core.session import turn_flow as controller_module
+from core.extension import skills
 from core.provider.inference import Usage
 from core.prompt.items import user_message
 from core.harness import compact
@@ -45,7 +45,7 @@ def test_failure_before_the_new_user_item_does_not_delete_or_relabel_the_previou
                 def unreadable(*args, **kwargs):
                     raise OSError("cannot discover skills")
 
-                monkeypatch.setattr(controller_module.skills, "discover", unreadable)
+                monkeypatch.setattr(skills, "discover", unreadable)
                 ctl.send_prompt("new request")
                 await finish_turn(ctl)
                 assert (ctl.saved.items, ctl.saved.turns) == before
@@ -135,7 +135,7 @@ def test_a_prefix_summary_keeps_the_running_turns_empty_reasoning_choice(tmp_pat
                 await ctl._ensure_tools()
                 ctl.saved.prompt = {"instructions": "stable", "current": "stable"}
                 owner = ctl.transcript.start_turn("summary")
-                ctl._turn, ctl._turn_model, ctl._turn_reasoning = owner, ctl.model, ""
+                ctl.slot.turn, ctl.slot.model, ctl.slot.reasoning = owner, ctl.model, ""
                 ctl.reasoning = "high"  # selected for the next turn, not this one
                 received = []
 
@@ -147,7 +147,7 @@ def test_a_prefix_summary_keeps_the_running_turns_empty_reasoning_choice(tmp_pat
                 await compact_turn(ctl, owner, history, compact.estimate_items(history), False)
                 assert not received[0].get("reasoning", {}).get("effort")
             finally:
-                ctl._turn = None
+                ctl.slot.turn = None
                 await engine.close_all()
 
     asyncio.run(scenario())
@@ -163,12 +163,12 @@ def test_an_expired_summary_does_not_charge_or_change_the_next_turn(tmp_path, mo
                 await finish_turn(ctl)
                 history = compact.view_of(ctl.saved.items, ctl.saved.compaction)
                 owner = ctl.transcript.start_turn("summary")
-                ctl._turn, ctl._turn_model = owner, ctl.model
+                ctl.slot.turn, ctl.slot.model = owner, ctl.model
                 before = ctl.usage
 
                 async def fake_compact(*args, **kwargs):
-                    ctl._turn = ctl.transcript.start_turn("next turn")
-                    ctl._turn_model = "gpt-6-luna"
+                    ctl.slot.turn = ctl.transcript.start_turn("next turn")
+                    ctl.slot.model = "gpt-6-luna"
                     ctl.transcript.set_working_state("executing_tool")
                     kwargs["on_usage"](Usage(input_tokens=100, output_tokens=10))
                     return None
@@ -178,7 +178,7 @@ def test_an_expired_summary_does_not_charge_or_change_the_next_turn(tmp_path, mo
                 assert ctl.usage == before
                 assert ctl.transcript.working_state == "executing_tool"
             finally:
-                ctl._turn = None
+                ctl.slot.turn = None
                 await engine.close_all()
 
     asyncio.run(scenario())

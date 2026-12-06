@@ -204,3 +204,18 @@ def friendly_failure(error: BaseException) -> str:
     if isinstance(error, InferenceError):
         return error.message
     return f"{type(error).__name__}: {error}"
+
+
+def request_refused(error: Exception, *, started: bool) -> bool:
+    if isinstance(error, (AuthError, RequestNotSent, ValueError)):
+        return True
+    if not isinstance(error, ChatGPTError):
+        return False
+    if error.status is not None:
+        return 400 <= error.status < 500 and error.status != 408
+    if error.code == "network":
+        # HttpClient reports a pre-send connection failure as network, but a possibly sent body as stream.
+        return not started
+    return error.code == "api" or (
+        isinstance(error.body, dict) and error.code not in ("stream", "stream_idle", "timeout")
+    )

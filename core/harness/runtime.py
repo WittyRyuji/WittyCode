@@ -35,11 +35,23 @@ import logging
 import random
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
-from dataclasses import dataclass
 from typing import Any
 
-from core.harness.result import TurnEnd
 from core.harness.attempt import execute_turn, report_acceptance
+from core.harness.command_call import (
+    INTERRUPTED,
+    Call,
+    Outcome,
+    ToolDispatcher,
+    Tools,
+    Verdict,
+    parse_call,
+)
+from core.harness.compact import estimate_items, fixed_tokens, is_overflow
+from core.harness.result import TurnEnd
+from core.limits import DEFAULT_MAX_STEPS, DEFAULT_RECONNECT_INTERVAL, DEFAULT_RECONNECT_LIMIT
+from core.prompt.history import replayable
+from core.prompt.items import user_message
 from core.provider.errors import is_transient
 from core.provider.inference import (
     CallBegun,
@@ -59,20 +71,7 @@ from core.provider.inference import (
     declare_tools,
     history_item,
 )
-from core.prompt.items import user_message
-
-from core.harness.command_call import (
-    INTERRUPTED,
-    Call,
-    Outcome,
-    ToolDispatcher,
-    Tools,
-    Verdict,
-    parse_call,
-)
-from core.harness.compact import estimate_items, fixed_tokens, is_overflow
-from core.prompt.history import replayable
-from core.limits import DEFAULT_MAX_STEPS, DEFAULT_RECONNECT_INTERVAL, DEFAULT_RECONNECT_LIMIT
+from core.session.steering import Steer
 
 log = logging.getLogger("desktop.harness")
 
@@ -81,18 +80,6 @@ RETRY_DELAYS = (1.5, 4.0, 10.0, 25.0)
 """Default backoff and retry limit for transient failures other than HTTP 502."""
 RETRY_LONGEST = 60.0
 """The longest pause a server's ``Retry-After`` is obeyed for (a turn that waits longer is better stopped and said so)."""
-
-
-@dataclass(frozen=True, slots=True)
-class Steer:
-    """Something the user said while the turn ran, to be given to the model at its next step."""
-
-    text: str
-    images: tuple[str, ...] = ()
-    ref: Any = None
-    """The caller's handle on it (the block in the page)."""
-    item: dict[str, Any] | None = None
-    """The message as an item, when the caller built it (with files and pictures); else made from ``text`` and ``images``."""
 
 
 class Observer:
@@ -194,6 +181,17 @@ class BoundTurn:
 
         self._native = native
         self.loop = None if native is not None else model()
+
+    @classmethod
+    def bind(cls, stream, tools, observer, *, native=None, pending_input=None, **loop_options):
+        """The host supplies transport and tools, not a second model loop for a native agent."""
+
+        def model():
+            loop = AgentLoop(stream, tools, observer, **loop_options)
+            loop.pending_input = pending_input
+            return loop
+
+        return cls(model, native=native)
 
     async def run(
         self,

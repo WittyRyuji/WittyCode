@@ -45,28 +45,31 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
+
+from core.extension.hooks import PromptContext, PromptEvent
+from core.harness import rating
+from core.harness.attempt import RunHandle, start_turn
+from core.memory.launch import new_run
 from core.prompt.attachment import DEFAULT_PROMPT, Attachment
-from core.session.context import ContextState
+from core.prompt.context_envelope import wrap as wrap_context
+from core.prompt.handoff import Handoff
+from core.prompt.outgoing import assemble
 from core.provider.acp import items
 from core.provider.acp.errors import DevinError, DevinProcessError, friendly_failure
+from core.provider.acp.events import DevinEvents
 from core.provider.acp.history import Replay
+from core.provider.acp.interaction import AcpInteraction
 from core.provider.acp.prompt_delivery import PromptDelivery
 from core.provider.acp.session_options import SessionOptions
 from core.provider.acp.warm import WarmConnection, close_native
-from core.prompt.context_envelope import wrap as wrap_context
-from core.prompt.handoff import Handoff
-from core.extension.hooks import PromptContext, PromptEvent
-from core.memory.launch import new_run
-from core.session.state import LiveSettings, SessionState, SteerOutcome
-from core.harness import rating
-from core.harness.attempt import RunHandle, start_turn
+from core.provider.acp.wire_values import _text
 from core.provider.inference import Usage
+from core.session.context import ContextState
+from core.session.input_receipt import InputReceipt
+from core.session.state import LiveSettings, SessionState, SteerOutcome
+from core.session.tokens import Tokens, own_output
 from core.session.transcript import Transcript
 from core.session.turn import Turn, TurnStatus, UserBlock
-from core.session.tokens import Tokens, own_output
-from core.provider.acp.events import DevinEvents
-from core.provider.acp.interaction import AcpInteraction
-from core.provider.acp.wire_values import _text
 
 if TYPE_CHECKING:
     from core.provider.acp.engine import DevinEngine
@@ -110,11 +113,9 @@ class DevinController(DevinEvents):
     """Tells the shared memory which conversation a note comes from (it is in the command of the memory server)."""
     preface: str = ""
     """The note about the shared memory put after the first message of a new session; dropped once that turn is done."""
-    _preface_turn: Turn | None = None
+    input_receipt: InputReceipt = field(default_factory=InputReceipt)
     recalled: set[str] = field(default_factory=set)
     """What the application's hooks gave this conversation with its messages (ids of notes): not given again."""
-    _recall_turn: Turn | None = None
-    _recall_ids: frozenset[str] = frozenset()
     _turn_usage: dict[str, Tokens] = field(default_factory=dict)
     _turn_models: dict[str, str] = field(default_factory=dict)
     _usage_model: str = ""
@@ -127,7 +128,6 @@ class DevinController(DevinEvents):
     execution: RunHandle[None] | None = None
     delivery: PromptDelivery = field(init=False)
     _approved_design: str = ""
-    _handoff_turn: Turn | None = None
     _outstanding: int = 0
     _stop: Mapping[str, Any] | None = None
     _calls: list[Tokens] = field(default_factory=list)
@@ -709,27 +709,22 @@ class DevinController(DevinEvents):
                 )
             )
         )
-        sent, carried, outgoing = text, None, attachments
-        handoff = self.handoff if self.handoff is not None and not self.handoff.empty else None
-        if handoff is not None:
-            # The model gets the earlier conversation (and the attachments the user picked) with the message; the
-            # page shows only what was typed and attached now.
-            sent = handoff.prefix + text
-            carried = (handoff.carried, handoff.truncated) if handoff.carried else None
-            outgoing = tuple(handoff.attachments) + attachments
-        sent += wrap_context(
-            "" if summary else self.preface, context.text
-        )  # (after the message: see core/context_envelope)
+        payload = assemble(
+            text,
+            attachments,
+            handoff=self.handoff,
+            preface="" if summary else self.preface,
+            hook=context.text,
+            recalled=context.ids,
+        )
         self.transcript.output_probe = self._output_so_far
         turn = self.transcript.start_turn(
-            "/compact" if summary else text, attachments, handoff=carried
+            "/compact" if summary else text, attachments, handoff=payload.carried
         )
         self._usage_model = self.model
         if context.notice:
             self.transcript.add_notice(context.notice)
-        self._handoff_turn = turn if handoff is not None else None
-        self._preface_turn = turn if self.preface else None
-        self._recall_turn, self._recall_ids = turn, context.ids
+        self.input_receipt.bind(turn, payload)
         self._turn = turn
         self._turn_done = asyncio.Event()
         self._outstanding, self._stop = 0, None
@@ -739,7 +734,7 @@ class DevinController(DevinEvents):
         done = self._turn_done
         self.execution = start_turn(
             self._spawn,
-            lambda: self._drive_turn(turn, sent, outgoing, done),
+            lambda: self._drive_turn(turn, payload.text, payload.attachments, done),
             status=turn.result_status,
             cancel=lambda: self._request_turn_stop(turn),
             discard=lambda: self._discard_unstarted(turn),
@@ -892,18 +887,13 @@ class DevinController(DevinEvents):
         if self._turn is not turn:
             return
         self.interaction.settle()
-        if self._handoff_turn is turn:
-            if consumed:
-                self.handoff = None  # the session has the earlier text now; a failed turn keeps it for the retry
-            self._handoff_turn = None
-        if self._preface_turn is turn:
-            if consumed:
-                self.preface = ""  # (likewise: it is in the session now)
-            self._preface_turn = None
-        if self._recall_turn is turn:
-            if consumed:
-                self.recalled |= self._recall_ids  # (a failed turn gives them again with the retry)
-            self._recall_turn, self._recall_ids = None, frozenset()
+        self.handoff, self.preface = self.input_receipt.settle(
+            turn,
+            consumed=consumed,
+            handoff=self.handoff,
+            preface=self.preface,
+            recalled=self.recalled,
+        )
         self._turn = None
         self._outstanding, self._stop = 0, None
         self._calls.clear()

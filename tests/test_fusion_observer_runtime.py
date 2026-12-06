@@ -15,7 +15,9 @@ from desktop.core.session.observe import TurnObserver
 
 def test_only_a_current_plan_or_permission_can_end_an_observation_early():
     turn = Turn("t1")
-    ctl = SimpleNamespace(execution=None, _turn=turn, _turn_mode="auto", _proposed_plan=None)
+    ctl = SimpleNamespace(
+        execution=None, _turn=turn, slot=SimpleNamespace(mode="auto"), _proposed_plan=None
+    )
     tools = SimpleNamespace(recovery_pause=None)
     watch = TurnObserver(ctl, tools, turn)
     # A single session does not even need a parent. Historical expert reports are not a stop signal.
@@ -28,7 +30,7 @@ def test_only_a_current_plan_or_permission_can_end_an_observation_early():
     assert watch.finish_requested() == ""
     tools.recovery_pause = lambda: True
     assert watch.finish_requested() == "permission"
-    ctl._turn_mode, ctl._proposed_plan = PLAN, {"id": "proposed"}
+    ctl.slot.mode, ctl._proposed_plan = PLAN, {"id": "proposed"}
     assert watch.finish_requested() == "plan"
     ctl._turn = Turn("next")
     assert watch.finish_requested() == ""

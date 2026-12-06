@@ -85,6 +85,7 @@ def _seat(host, model, reasoning, bridge, observe):
 
 
 async def run(host, tools, watcher, history, sent, attachments, instructions, *, steps_used=0):
+    receipt = host.slot.dispatch
     model = host.running_model
     if any(item.kind == "image" for item in attachments):
         raise RequestNotSent("Factory 受控协议当前只支持文本输入。", code="fusion_factory_guard")
@@ -99,12 +100,12 @@ async def run(host, tools, watcher, history, sent, attachments, instructions, *,
     requested = False
     usage = None
     try:
-        async with _seat(host, model, host._turn_reasoning, bridge, bridge.append_chunk) as seat:
+        async with _seat(host, model, host.slot.reasoning, bridge, bridge.append_chunk) as seat:
 
             def dispatch():
                 nonlocal requested
+                receipt.enter()
                 host._unsent_prompt = ""
-                host._checkpoint_dispatch()
                 host._check_fusion_title_source()
                 requested = True
 

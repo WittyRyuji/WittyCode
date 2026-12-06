@@ -10,17 +10,20 @@
 
 from __future__ import annotations
 
-from core.provider.errors import InferenceError
-
 import asyncio
+import contextlib
 import logging
-from core.provider.openai.errors import ChatGPTError, friendly_failure
+import time
+
 from core.harness import compact
+from core.provider.errors import InferenceError
+from core.provider.openai.errors import ChatGPTError, friendly_failure
+from core.session.attempt_record import AttemptRecord
+from core.session.execution_slot import ExecutionSlot
 from core.session.state import SessionState
 from core.session.turn import Turn, TurnStatus
-
 from desktop.core.session.summary_source import compact_turn
-
+from desktop.core.session.turn_lifetime import settle
 
 log = logging.getLogger(__name__)
 
@@ -79,7 +82,7 @@ async def compact_for_switch(source, window: int = 0) -> str:
         )
     ):
         return str(record["summary"])
-    with source._switch_turn() as turn:
+    with switch_turn(source) as turn:
         view = compact.view_of(source.saved.items, source.saved.compaction)
         done = await compact_turn(
             source,
@@ -110,7 +113,7 @@ def start_compaction(source, *, for_switch: bool = False, window: int = 0) -> st
         return None if source.send_prompt("/compact") else "ACP 会话暂不能压缩。"
     if not source.saved.items:
         return "还没有对话可以压缩。"
-    return source._start_summary_turn(for_switch, window)
+    return start_summary_turn(source, for_switch, window)
 
 
 async def run_manual(source, turn: Turn, *, for_switch: bool = False, window: int = 0) -> None:
@@ -131,7 +134,7 @@ async def run_manual(source, turn: Turn, *, for_switch: bool = False, window: in
     except asyncio.CancelledError:
         if source._turn is turn:
             source.transcript.abort_turn("压缩已停止，对话没有改动。")
-            await source._end_turn(turn)
+            await settle(source, turn)
         raise
     except Exception as error:
         failure = error
@@ -156,4 +159,44 @@ async def run_manual(source, turn: Turn, *, for_switch: bool = False, window: in
                 )
             )
         source.transcript.finish_turn(turn, TurnStatus.DONE)
-    await source._end_turn(turn)
+    await settle(source, turn)
+
+
+@contextlib.contextmanager
+def switch_turn(source):
+    # A handoff is part of sending, not a synthetic user command. Keep the ownership needed by _compact without
+    # creating, completing or saving an independent /compact turn (or invoking prompt/stop hooks).
+    turn = Turn(id=source.transcript.new_id("switch"))
+    previous = source.slot
+    source.slot = ExecutionSlot(AttemptRecord(source.saved))
+    source.slot.begin(
+        turn, source.saved, model=source.model, reasoning=source.reasoning, mode=source.mode
+    )
+    source.slot.task = asyncio.current_task()
+    source.state = SessionState.RUNNING
+    source._notify("state")
+    try:
+        yield turn
+    finally:
+        source.slot.release(turn)
+        source.slot = previous
+        if source.state is SessionState.RUNNING:
+            source.state = SessionState.READY
+        source.transcript.set_working_state(None)
+        source._notify("state")
+        source._changed()
+
+
+def start_summary_turn(source, for_switch, window):
+    source.used_at = time.time()
+    source.state = SessionState.RUNNING
+    source.transcript.output_probe = source._output_so_far
+    turn = source.transcript.start_turn("/compact")
+    source.slot.begin(
+        turn, source.saved, model=source.model, reasoning=source.reasoning, mode=source.mode
+    )
+    source.transcript.set_working_state("compacting_conversation")
+    source.slot.task = source._spawn(run_manual(source, turn, for_switch=for_switch, window=window))
+    source._notify("state")
+    source._changed()
+    return None

@@ -51,7 +51,7 @@ def _record(main, turn: Turn | None) -> SavedTurn | None:
     ):
         return None
     record = main.saved.turns[-1]
-    return record if record.start == main._turn_start and record.finished is None else None
+    return record if record.start == main.slot.record.start and record.finished is None else None
 
 
 def _opening(main, turn: Turn | None, text: str) -> None:
@@ -69,7 +69,7 @@ def _commit(main, receipt: dict) -> Outcome:
         receipt["intent"] == "execute"
         and not receipt["outcome"].is_error
         and record is not None
-        and record.start == main._turn_start
+        and record.start == main.slot.record.start
         and record.finished is None
     ):
         record.fusion_task = record.fusion_task or uuid.uuid4().hex

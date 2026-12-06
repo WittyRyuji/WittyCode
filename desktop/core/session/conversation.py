@@ -21,54 +21,57 @@ from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
-from typing import Any, ClassVar
-from core.prompt.attachment import IMAGE, PDF, Attachment
-from core.session import replay as saved_history
-from core.session.archive_binding import ArchiveBinding
-from core.provider.openai.errors import ChatGPTError, friendly_failure
-from core.extension.session_hooks import SessionHooks
-from core.session.context import ContextState
-from core.prompt.handoff import Handoff
-from core.session.turn_prompts import TurnPrompts
-from core.harness import recall_tool
-from core.harness.command_call import Call
-from core.harness.turn_operations import TurnOperations
-from core.harness.attempt import RunHandle
-from core.harness.result import TurnEnd
-from core.harness.runtime import Steer
+from typing import TYPE_CHECKING, Any, ClassVar
+
 from core.extension.mcp_host import McpHost
-from core.harness.diagnostics import RequestTrace
-from core.session.store import FIRST_PROMPT
-from core.session.owned_sessions import require_public
-from core.session.checkpoint_repair import recover
-from core.session.record import SavedSession
-from core.tool.shell_watch import ShellStatus
-from core.tool.registry import ToolContext
-from core.harness.toolset import HarnessTools
-from core.memory.launch import new_run
-from core.prompt.interaction import QuestionView
-from core.session.state import LiveSettings, SessionState
-from core.session.turn import Turn, TurnStatus
-from core.session.transcript import Transcript
-from core.session.tokens import Tokens
-from core.session.turn_meter import TurnMeter
-from desktop.core.session.turn_flow import SessionTurns, INTERRUPT_GRACE_SECONDS
-from desktop.core.session import summary_commands
+from core.extension.session_hooks import SessionHooks
+from core.fusion.team_binding import TeamBinding
+from core.harness import recall_tool
+from core.harness.attempt import RunHandle
+from core.harness.command_call import Call
 from core.harness.context_limits import summary_effort
+from core.harness.diagnostics import RequestTrace
+from core.harness.result import ExecutionFacts
+from core.harness.toolset import HarnessTools
+from core.harness.turn_operations import TurnOperations
+from core.memory.launch import new_run
+from core.prompt.attachment import IMAGE, PDF, Attachment
+from core.prompt.handoff import Handoff
+from core.prompt.interaction import QuestionView
 from core.provider.api.model_specs import economic_window
 from core.provider.inference import Usage
+from core.provider.openai.errors import ChatGPTError, friendly_failure
+from core.provider.openai.input import user_item
+from core.session import replay as saved_history
+from core.session.archive_binding import ArchiveBinding
 from core.session.archive_mirror import ArchiveMirror, archive_segment
+from core.session.attempt_record import AttemptRecord
+from core.session.checkpoint_repair import recover
 from core.session.checkpoint_writer import CheckpointWriter, WriteState
+from core.session.context import ContextState
+from core.session.execution_slot import ExecutionSlot
 from core.session.goal import GoalCheckpoint
-from core.session.state import PLAN
-from desktop.core.fusion.native_seat import NativeSeat
-from core.fusion.team_binding import TeamBinding
+from core.session.input_receipt import InputReceipt
+from core.session.owned_sessions import require_public
+from core.session.record import SavedSession
+from core.session.state import PLAN, LiveSettings, SessionState
+from core.session.steering import LiveSteers
+from core.session.store import FIRST_PROMPT
+from core.session.tokens import Tokens
+from core.session.transcript import Transcript
+from core.session.turn import Turn, TurnStatus
+from core.session.turn_meter import TurnMeter
+from core.session.turn_prompts import TurnPrompts
 from core.tool.permissions import normalize_level
-from typing import TYPE_CHECKING
+from core.tool.registry import ToolContext
+from core.tool.shell_watch import ShellStatus
+from desktop.core.fusion.native_seat import NativeSeat
+from desktop.core.session import summary_commands, turn_flow, turn_lifetime
+from desktop.core.session.turn_lifetime import INTERRUPT_GRACE_SECONDS
 
 if TYPE_CHECKING:
-    from desktop.core.provider.openai.engine import ChatGPTEngine
     from core.fusion.identity import Identity
+    from desktop.core.provider.openai.engine import ChatGPTEngine
 
 log = logging.getLogger("desktop.chatgpt")
 
@@ -83,7 +86,7 @@ def _create_team(session, registry, **options):
 
 
 @dataclass(eq=False)
-class HarnessSession(SessionTurns):
+class HarnessSession:
     """Owns one conversation: its transcript, the running turn and the pending approvals."""
 
     manager: ChatGPTEngine
@@ -120,25 +123,13 @@ class HarnessSession(SessionTurns):
     meter: TurnMeter = field(default_factory=TurnMeter)
     _trace: RequestTrace = field(default_factory=RequestTrace)
     _hook_context: SessionHooks = field(default_factory=SessionHooks)
-    _turn: Turn | None = None
-    _turn_task: RunHandle[None] | asyncio.Task[Any] | None = None
-    _turn_done: asyncio.Event | None = None
-    _turn_start: int = 0
-    _turn_model: str = ""
-    _turn_reasoning: str = ""
-    _turn_mode: str = ""
-    """What the running turn asks of the model. Fixed when it starts: the request, the summary, the window it is measured against
-    and the figure on the page all belong to it, so a model chosen meanwhile cannot split them (it is the next turn's)."""
+    slot: ExecutionSlot = field(init=False)
     _proposed_plan: str = ""
     """A plan submitted in the current turn; durable only after its call is paired and the turn ends."""
     _prompt_notes: tuple[str, ...] = ()
     """What the conversation last told the user about the instruction files (told again only when it changes)."""
-    _handoff_turn: Turn | None = None
-    _preface_turn: Turn | None = None
-    _recall_turn: Turn | None = None
-    _recall_ids: frozenset[str] = frozenset()
-    _steers: list[Steer] = field(default_factory=list)
-    _unadopted: list[tuple[str, tuple[Attachment, ...]]] = field(default_factory=list)
+    input_receipt: InputReceipt = field(default_factory=InputReceipt)
+    steering: LiveSteers = field(default_factory=LiveSteers)
     servers: McpHost = field(init=False)
     _tools: HarnessTools | None = None
     _context: ToolContext | None = None
@@ -148,10 +139,6 @@ class HarnessSession(SessionTurns):
     _rating_tasks: set[asyncio.Task[Any]] = field(default_factory=set)
     _close_requested: bool = False
     _close_task: asyncio.Task[None] | None = None
-    stop_hook_blocked: bool = False
-    last_turn_end: TurnEnd | None = None
-    check_retry_reason: str = ""
-    _first_prompt_retained: bool = False
     team: TeamBinding = field(init=False)
     _fusion_parent: Any = None
     _fusion_identity: Identity | None = None
@@ -163,6 +150,7 @@ class HarnessSession(SessionTurns):
 
     def __post_init__(self) -> None:
         self.saved = SavedSession(id=self.session_id, project=str(self.project))
+        self.slot = ExecutionSlot(AttemptRecord(self.saved))
         self.team = TeamBinding(self, _create_team)
         self.prompts = TurnPrompts(self.transcript, self._live, self._changed)
         self._outputs = self.manager.sessions.outputs(self.session_id)
@@ -185,6 +173,70 @@ class HarnessSession(SessionTurns):
         )
         self.servers = McpHost(self.project, self.transcript.add_notice, self._changed)
 
+    def send_prompt(self, text, attachments=(), **options):
+        return turn_flow.submit(self, text, attachments, **options)
+
+    def speed_choice(self):
+        return turn_flow.speed_choice(self)
+
+    async def steer(self, text, attachments=()):
+        return self.steering.submit(
+            self.slot.turn if self.state is SessionState.RUNNING else None,
+            text,
+            attachments,
+            transcript=self.transcript,
+            encode=user_item,
+            changed=self._changed,
+        )
+
+    def take_unadopted(self):
+        return self.steering.returned()
+
+    async def interrupt(self):
+        await turn_lifetime.interrupt(self)
+
+    def turn_step_limit(self) -> int:
+        maximum = self.manager.settings.max_steps
+        handle = self.execution
+        return handle.step_limit(maximum) if handle is not None else maximum
+
+    @property
+    def execution(self) -> RunHandle[None] | None:
+        """Return the latest submitted turn's execution handle, not a compaction task."""
+
+        return self.slot.execution
+
+    @property
+    def execution_log_start(self) -> int:
+        """Return the history boundary for the currently accepted attempt."""
+
+        return self.slot.record.start
+
+    def reply_committed(self, turn: Turn) -> bool:
+        return (
+            bool(self.transcript.turns)
+            and self.transcript.turns[-1] is turn
+            and self.slot.end is not None
+            and self.slot.end.reason == "done"
+            and self.slot.committed(write_failed=self.checkpoints.failed)
+        )
+
+    def execution_facts(self, handle: RunHandle[None]) -> ExecutionFacts:
+        """Expose only the settled checkpoint for the requested attempt, not a prior turn."""
+        return self.slot.facts(handle, write_failed=self.checkpoints.failed)
+
+    @property
+    def _turn(self):
+        return self.slot.turn
+
+    @property
+    def last_turn_end(self):
+        return self.slot.end
+
+    @property
+    def stop_hook_blocked(self):
+        return self.slot.blocked
+
     def _storage_notice(self, message):
         self.transcript.add_notice(message)
         self._changed()
@@ -195,7 +247,7 @@ class HarnessSession(SessionTurns):
             self._context.outputs = outputs
 
     def _archive_segment(self, binding):
-        if self._turn and self._unsent_prompt == self._turn.id:
+        if self.slot.turn and self._unsent_prompt == self.slot.turn.id:
             return None
         origin = self.saved.origin.get("fusionAcp")
         saved_native = origin.get("session") if isinstance(origin, dict) else None
@@ -213,7 +265,7 @@ class HarnessSession(SessionTurns):
     def _write_state(self):
         return WriteState(
             self.saved,
-            self._turn is not None,
+            self.slot.turn is not None,
             bool(self.transcript.turns),
             self._close_requested,
             self.state is SessionState.CLOSED,
@@ -291,7 +343,7 @@ class HarnessSession(SessionTurns):
             or self._close_requested
         ):
             return
-        if self.mode == PLAN or self.stop_hook_blocked:
+        if self.mode == PLAN or self.slot.blocked:
             self.team.resume.clear()
             self.transcript.add_notice("Fusion：已停止启动其余续作，原任务仍保留。")
         else:
@@ -313,7 +365,8 @@ class HarnessSession(SessionTurns):
         return True
 
     def _model_progress(self):
-        self._keep_first_prompt()
+        if self.slot.dispatch is not None:
+            self.slot.dispatch.keep()
         fusion = self.active_team
         if (
             self.team.title.pending is not None
@@ -321,10 +374,10 @@ class HarnessSession(SessionTurns):
             and not fusion.registry.policy.max_tokens
             and self.history_ready
             and not self._close_requested
-            and self._turn is not None
-            and not self._turn.stopping
+            and self.slot.turn is not None
+            and not self.slot.turn.stopping
         ):
-            self.team.title.start(self._turn, self.running_model)
+            self.team.title.start(self.slot.turn, self.running_model)
 
     def _check_fusion_title_source(self, *, native_account=None):
         if self.team.title.pending is not None:
@@ -368,7 +421,7 @@ class HarnessSession(SessionTurns):
     @property
     def running_model(self) -> str:
         """The model whose window and answers the conversation is measured by now: the running turn's own, else the chosen one."""
-        return self._turn_model or self.model
+        return self.slot.model or self.model
 
     @property
     def usage(self) -> Tokens | None:
@@ -437,58 +490,6 @@ class HarnessSession(SessionTurns):
 
     def _summary_effort(self):
         return summary_effort(self.manager.model_info(self.running_model))
-
-    @contextlib.contextmanager
-    def _switch_turn(self):
-        # A handoff is part of sending, not a synthetic user command. Keep the ownership needed by _compact without
-        # creating, completing or saving an independent /compact turn (or invoking prompt/stop hooks).
-        turn = Turn(id=self.transcript.new_id("switch"))
-        previous_task = self._turn_task
-        self._turn, self._turn_task = turn, asyncio.current_task()
-        self._turn_model, self._turn_reasoning, self._turn_mode = (
-            self.model,
-            self.reasoning,
-            self.mode,
-        )
-        self._turn_start = len(self.saved.items)
-        self.state = SessionState.RUNNING
-        self._notify("state")
-        try:
-            yield turn
-        finally:
-            self._turn, self._turn_task = None, previous_task
-            self._turn_model = self._turn_reasoning = self._turn_mode = ""
-            if self.state is SessionState.RUNNING:
-                self.state = SessionState.READY
-            self.transcript.set_working_state(None)
-            self._notify("state")
-            self._changed()
-
-    def _start_summary_turn(self, for_switch, window):
-        self.used_at = time.time()
-        self.state = SessionState.RUNNING
-        self.stop_hook_blocked = False
-        self.last_turn_end = None
-        self.check_retry_reason = ""
-        self._turn_model, self._turn_reasoning, self._turn_mode = (
-            self.model,
-            self.reasoning,
-            self.mode,
-        )
-        self._turn_start = len(
-            self.saved.items
-        )  # even setup failures belong to a new boundary, never the previous turn
-        self.transcript.output_probe = self._output_so_far
-        turn = self.transcript.start_turn("/compact")
-        self._turn = turn
-        self._turn_done = asyncio.Event()
-        self.transcript.set_working_state("compacting_conversation")
-        self._turn_task = self._spawn(
-            summary_commands.run_manual(self, turn, for_switch=for_switch, window=window)
-        )
-        self._notify("state")
-        self._changed()
-        return None
 
     async def summarize_binding(self, window, *, current):
         return await summary_commands.summarize_binding(self, window, current=current)
@@ -680,14 +681,14 @@ class HarnessSession(SessionTurns):
         self._tools.strict_context = self.active_team is not None or self._fusion_parent is not None
         self._tools.read_only_brief = self._fusion_read_only
         self._tools.turn_operations = (
-            self.active_team.orders.tools_for(self._turn.id if self._turn else "idle")
+            self.active_team.orders.tools_for(self.slot.turn.id if self.slot.turn else "idle")
             if self.active_team is not None and self._fusion_parent is None
             else TurnOperations()
         )
         return self._tools
 
     def _shell_progress(self, call: Call, status: ShellStatus) -> None:
-        turn = self._turn
+        turn = self.slot.turn
         item = turn.tools.get(call.call_id) if turn is not None else None
         if turn is None or item is None or item.terminal:
             return
@@ -723,7 +724,7 @@ class HarnessSession(SessionTurns):
 
     async def _do_close(self) -> None:
         title_task = self.team.title.cancel()
-        task = self._turn_task
+        task = self.slot.task
         if task is not None and not task.done():
             self.prompts.expire()
             task.cancel()
@@ -828,24 +829,24 @@ class HarnessSession(SessionTurns):
     def _explain_pending(self) -> None:
         """A model or a reasoning level chosen while a turn runs is the next turn's: say so, so that the chip and the turn do not
         seem to disagree."""
-        if self.state is not SessionState.RUNNING or self._turn is None or not self._turn_model:
+        if self.state is not SessionState.RUNNING or self.slot.turn is None or not self.slot.model:
             return
         changes: list[str] = []
-        if self.model != self._turn_model:
+        if self.model != self.slot.model:
             now, was = (
                 self.manager.model_info(self.model),
-                self.manager.model_info(self._turn_model),
+                self.manager.model_info(self.slot.model),
             )
             changes.append(
-                f"模型改为「{now.display_name if now else self.model}」（这一轮仍用「{was.display_name if was else self._turn_model}」）"
+                f"模型改为「{now.display_name if now else self.model}」（这一轮仍用「{was.display_name if was else self.slot.model}」）"
             )
-        if (self.reasoning or "") != self._turn_reasoning:
+        if (self.reasoning or "") != self.slot.reasoning:
             changes.append(
-                f"推理强度改为「{self.reasoning or '默认'}」（这一轮仍用「{self._turn_reasoning or '默认'}」）"
+                f"推理强度改为「{self.reasoning or '默认'}」（这一轮仍用「{self.slot.reasoning or '默认'}」）"
             )
-        if self.mode != self._turn_mode:
+        if self.mode != self.slot.mode:
             changes.append(
-                f"模式改为「{'Plan' if self.mode == PLAN else 'Auto'}」（这一轮仍是「{'Plan' if self._turn_mode == PLAN else 'Auto'}」）"
+                f"模式改为「{'Plan' if self.mode == PLAN else 'Auto'}」（这一轮仍是「{'Plan' if self.slot.mode == PLAN else 'Auto'}」）"
             )
         if changes:
             self.transcript.add_notice("、".join(changes) + "，从下一条消息起生效。")
@@ -892,7 +893,7 @@ class HarnessSession(SessionTurns):
             self.saved.plan = previous
             self.mode = PLAN
             raise
-        old_task = self._turn_task
+        old_task = self.slot.task
         try:
             if self.send_prompt("请执行我刚批准的方案。", approved_plan=plan["text"]):
                 return True
@@ -906,14 +907,12 @@ class HarnessSession(SessionTurns):
         self, plan: dict[str, str], old_task: asyncio.Task[Any] | None
     ) -> None:
         # A synchronous start failure must not leave a phantom running turn or consume the only approval button.
-        if self._turn_task is not old_task and self._turn_task is not None:
-            self._turn_task.cancel()
-        if self._turn is not None:
+        if self.slot.task is not old_task and self.slot.task is not None:
+            self.slot.task.cancel()
+        if self.slot.turn is not None:
             self.transcript.abort_turn("启动失败，计划仍等待确认。")
-        self._turn = None
-        if self._turn_done is not None:
-            self._turn_done.set()
-        self._turn_model = self._turn_reasoning = self._turn_mode = ""
+        if signal := self.slot.release(self.slot.turn):
+            signal.set()
         self.state = SessionState.READY
         self.mode = PLAN
         self.saved.plan = plan
@@ -932,7 +931,7 @@ class HarnessSession(SessionTurns):
         return None
 
     def _live(self) -> Turn | None:
-        turn = self._turn
+        turn = self.slot.turn
         return turn if turn is not None and turn.status is TurnStatus.RUNNING else None
 
     async def _ask_questions(self, call: Call, views: tuple[QuestionView, ...]):

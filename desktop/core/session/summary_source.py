@@ -86,7 +86,7 @@ async def compact_turn(
             instructions=source.saved.prompt["instructions"],
             items=[],
             tools=source._tools.declarations(),
-            reasoning=(source._turn_reasoning if source._turn_model else source.reasoning) or None,
+            reasoning=(source.slot.reasoning if source.slot.model else source.reasoning) or None,
             shape=source.manager.shape,
             conversation=source.session_id,
         )
@@ -159,7 +159,7 @@ async def compact_turn(
         effort=summary_effort(info),
         target=target,
         fixed=fixed,
-        turn_start=source._turn_start,
+        turn_start=source.slot.record.start,
         manual=manual,
         for_switch=for_switch,
         must_fit=must_fit,

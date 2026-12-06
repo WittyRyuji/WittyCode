@@ -118,7 +118,7 @@ def _main_for(owner: str, work: PreparedOrder) -> HarnessSession:
         or parent._close_requested
         or child._close_requested
         or child.active_team is not None
-        or (parent._turn_mode or parent.mode) == PLAN
+        or (parent.slot.mode or parent.mode) == PLAN
         or child.mode != "auto"
         or origin.get("app") != "fusion"
         or origin.get("parent") != owner

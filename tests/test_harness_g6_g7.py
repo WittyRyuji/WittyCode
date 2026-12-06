@@ -284,11 +284,11 @@ def test_the_summary_is_asked_at_the_lowest_level_of_the_model_the_turn_runs_in(
                 ChatGPTModel(ASTRA, "Astra", ("low",), "low"),
             ]
             ctl.requested_model = ASTRA  # (chosen meanwhile)
-            ctl._turn_model = SOL  # (the turn that is running started with Sol)
+            ctl.slot.model = SOL  # (the turn that is running started with Sol)
             assert ctl._summary_effort() == "medium", (
                 "the lowest level of the model the turn runs in, not of the one chosen"
             )
-            ctl._turn_model = ""
+            ctl.slot.model = ""
             assert ctl._summary_effort() == "low", "with no turn running, the chosen model's own"
         finally:
             await engine.close_all()
@@ -305,7 +305,7 @@ def test_the_figure_the_server_gives_is_measured_against_the_model_the_turn_runs
         engine._windows.update({SOL: 1_000_000, ASTRA: 272_000})
         try:
             await ctl.update_settings(model=ASTRA)  # (chosen meanwhile)
-            ctl._turn_model = SOL  # (the turn that is running started with Sol)
+            ctl.slot.model = SOL  # (the turn that is running started with Sol)
             counted = Usage.of(usage(40_000, 100))
             assert counted is not None
             ctl._add_usage(counted)

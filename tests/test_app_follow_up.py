@@ -631,7 +631,9 @@ def test_how_must_be_one_of_the_two(tmp_path):
         for bad in ("now", 3, ["steer"], ""):
             with pytest.raises(AppError, match="发送方式不合法"):
                 await core.call("session.send", {"id": cid, "text": "x", "how": bad})
-        assert queued_texts(events, cid) == [] and not core.sessions[cid].controller._steers
+        assert (
+            queued_texts(events, cid) == [] and not core.sessions[cid].controller.steering.pending
+        )
         await stop_all(core, turns)
 
     run(scenario())

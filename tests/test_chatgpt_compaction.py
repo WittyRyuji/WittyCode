@@ -14,7 +14,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from desktop.core.session import turn_flow
+from desktop.core.session import turn_lifetime
 from desktop.core.session.observe import TurnObserver
 from core.prompt.items import user_message
 from core.session.context import format_tokens
@@ -741,7 +741,7 @@ def test_a_turn_stopped_late_leaves_the_next_turn_and_the_log_alone(tmp_path, mo
                 await asyncio.sleep(0.8)
                 raise
 
-        monkeypatch.setattr(turn_flow, "INTERRUPT_GRACE_SECONDS", 0.15)
+        monkeypatch.setattr(turn_lifetime, "INTERRUPT_GRACE_SECONDS", 0.15)
         monkeypatch.setattr(HarnessTools, "run", slow_run)
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             fake.script(
@@ -811,7 +811,7 @@ def test_what_was_said_to_a_turn_stopped_late_goes_back_to_the_user_not_into_the
                 await asyncio.sleep(0.8)
                 raise
 
-        monkeypatch.setattr(turn_flow, "INTERRUPT_GRACE_SECONDS", 0.15)
+        monkeypatch.setattr(turn_lifetime, "INTERRUPT_GRACE_SECONDS", 0.15)
         monkeypatch.setattr(HarnessTools, "run", slow_run)
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             fake.script(
@@ -830,7 +830,7 @@ def test_what_was_said_to_a_turn_stopped_late_goes_back_to_the_user_not_into_the
             assert controller.take_unadopted() == [("also check the tests", ())], (
                 "the words go back to the composer"
             )
-            assert not controller._steers
+            assert not controller.steering.pending
             first = controller.transcript.turns[0]
             assert not [block for block in first.blocks if getattr(block, "steer", False)], (
                 "no steer is left waiting in the stopped turn"

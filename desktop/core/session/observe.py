@@ -392,7 +392,7 @@ class TurnObserver(Observer):
             level=ctl.autonomy,
             servers=self.tools.servers(),
             notes=notes,
-            plan=ctl._turn_mode == PLAN,
+            plan=ctl.slot.mode == PLAN,
             skills=found,
             think_chinese=settings.think_chinese,
             answer_language=settings.answer_language,
@@ -493,19 +493,19 @@ class TurnObserver(Observer):
     def finish_requested(self) -> str:
         if not self.current:
             return ""
-        if self.ctl._turn_mode == PLAN and self.ctl._proposed_plan:
+        if self.ctl.slot.mode == PLAN and self.ctl._proposed_plan:
             return "plan"
         if self.tools.recovery_pause is not None and self.tools.recovery_pause():
             return "permission"
         return ""
 
     def has_steer(self) -> bool:
-        return self.current and bool(self.ctl._steers)
+        return self.current and bool(self.ctl.steering.pending)
 
     def take_steer(self) -> list[Steer]:
         if not self.current:
             return []
-        taken, self.ctl._steers = self.ctl._steers, []
+        taken = self.ctl.steering.take(self._turn)
         if taken:
             self._release_staged()  # The answer goes on: what was written so far is progress.
         return taken
