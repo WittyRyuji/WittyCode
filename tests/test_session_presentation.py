@@ -18,6 +18,22 @@ from desktop.ui.display_cache import DisplayIndex
 from desktop.ui.session_presentation import PageFrame, SessionPresentation
 
 
+def test_refreshing_the_activity_age_never_timestamps_the_session_or_a_replacement():
+    from core.session.state import SessionState
+
+    clock = PageFrame().activity
+    old = SimpleNamespace(state=SessionState.RUNNING, active_at=1.0)
+    new = SimpleNamespace(state=SessionState.RUNNING, active_at=2.0)
+    clock.observe(old, awaiting_plan=False)
+    assert clock.tick(old, 12) and clock.modified_at(old) == 12 and old.active_at == 1
+    assert not clock.tick(old, 15)
+    clock.observe(new, awaiting_plan=False)
+    assert not clock.tick(old, 30) and clock.modified_at(new) == 2
+    assert clock.tick(new, 30) and new.active_at == 2
+    new.state = SessionState.READY
+    assert clock.modified_at(new) == 2
+
+
 @pytest.mark.parametrize("lost", ["turns", "session"])
 def test_lost_renderer_frame_replays_full_state_without_promoting_a_browse_tab(lost):
     catalog = Catalog()

@@ -21,10 +21,8 @@ Calls (page -> here) are ``call(method, params)``; events (here -> page) are lis
 
 from __future__ import annotations
 
-import asyncio
 import logging
-import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Callable, Mapping
 from operator import attrgetter
 from functools import cached_property, partial
 from typing import Any
@@ -53,7 +51,10 @@ from desktop.ui.file_panel import FilePanel, PreviewScope
 from desktop.ui.platform import AppError, Platform, open_external
 from core.session.run_control import RunControl
 from core.session.events import SessionEvents
+from desktop.ui.page_bootstrap import PageBootstrap
+from desktop.ui.session_events import SessionPageEvents
 from desktop.ui.page_updates import PageUpdates
+from desktop.ui.service_lifetime import ServiceLifetime
 from desktop.ui.command_bridge import CommandBridge
 from desktop.ui.session_controls import SessionControls
 from core.extension import customization
@@ -90,8 +91,6 @@ log = logging.getLogger("desktop.app")
 
 QUEUE_SECONDS = 180.0
 """How long a message typed while a session connects waits for it."""
-ACTIVITY_STEP = 10.0
-"""A running turn updates its displayed activity age at most this often, in seconds. Activity never changes row order."""
 OWN_ENGINE = "chatgpt"
 """WittyCode's own agent loop: ChatGPT Plan's models and the API providers' (``core/chatgpt``, ``core/harness``)."""
 
@@ -121,6 +120,7 @@ class AppCore:
         extensions: ExtensionPanel,
         memory: MemoryBridge | None,
     ) -> None:
+        self.service_lifetime = ServiceLifetime(self.say)
         self.preferences = preferences
         self.settings = settings = preferences.settings
         self.profile_root = preferences.path.parent
@@ -151,12 +151,12 @@ class AppCore:
         self.memory_panel = MemoryPanel(
             memory,
             lambda state: self.emit("memory", state),
-            lambda work: self._spawn(work, quiet=True),
+            lambda work: self.service_lifetime.spawn(work, quiet=True),
         )
         self.menu, self.catalog = menu, menu.catalog
         self.sessions = SessionRegistry[SessionTab]()
         self.switcher = BackendSwitcher(
-            lambda handle: self._spawn(handle.close(), quiet=True),
+            lambda handle: self.service_lifetime.spawn(handle.close(), quiet=True),
             bound=lambda handle: not self.sessions.available(handle),
         )
         self.sidebar = Sidebar(
@@ -165,7 +165,9 @@ class AppCore:
             open_rows=partial(open_rows, self.sessions),
             emit=lambda name, data: self.emit(name, data),
             save=self.preferences.save,
-            reload=lambda folder: self._spawn(self.listings.reload(folder), quiet=True),
+            reload=lambda folder: self.service_lifetime.spawn(
+                self.listings.reload(folder), quiet=True
+            ),
         )
 
         self.rows = SessionRows(
@@ -219,7 +221,7 @@ class AppCore:
             carry=self.handoff.carry,
             row=attrgetter("row"),
             flush=self.updates.schedule,
-            closing=lambda: self._shutting_down,
+            closing=lambda: self.service_lifetime.closing,
             opening_timeout=QUEUE_SECONDS,
             activate=lambda tab: self.tabs.activate(tab),
         )
@@ -253,7 +255,6 @@ class AppCore:
             cache=display.index.remember_rows,
             staged_sources=partial(staged_sources, history),
         )
-        self._tasks: set[asyncio.Future[Any]] = set()
         self.profiles, self.factory_panel = profiles, factory_panel
         self.provider_panel = ProviderPanel(
             providers,
@@ -261,7 +262,7 @@ class AppCore:
             offline=offline,
             save_preferences=self.preferences.save,
             catalog_changed=self.menu.schedule,
-            new_models=lambda added: self._spawn(profiles.added(added), quiet=True),
+            new_models=lambda added: self.service_lifetime.spawn(profiles.added(added), quiet=True),
             read_error=lambda error: self.say(f"读取 API Provider 失败：{error_text(error)}"),
         )
         self.delivery = SessionDelivery(
@@ -288,13 +289,13 @@ class AppCore:
             self.sessions,
             self.delivery,
             timeout=QUEUE_SECONDS,
-            spawn=lambda work: self._spawn(work, quiet=True),
+            spawn=lambda work: self.service_lifetime.spawn(work, quiet=True),
             returned=self.composer.undelivered,
             settled=self.composer.returned,
             recorded=self._start_title,
             changed=self.updates.changed,
             follow=lambda session, source: self._follow_queue(session, source),
-            closing=lambda: self._shutting_down,
+            closing=lambda: self.service_lifetime.closing,
         )
         self.lifetime = SessionLifetime(
             self.sessions,
@@ -303,7 +304,7 @@ class AppCore:
             evictable=SessionTab.can_close_for_space,
             evicted=self.say,
             detached=self._closed_tab,
-            closing=lambda: self._shutting_down,
+            closing=lambda: self.service_lifetime.closing,
         )
         self.project_panel = ProjectPanel(
             self.workspace,
@@ -314,7 +315,7 @@ class AppCore:
             self.listings,
             save=preferences.save,
             publish=self.sidebar.publish,
-            spawn=lambda work: self._spawn(work, quiet=True),
+            spawn=lambda work: self.service_lifetime.spawn(work, quiet=True),
         )
         self.saved_execution = SavedExecution(
             self.sessions,
@@ -333,7 +334,7 @@ class AppCore:
             admission=self.workspace.admission,
             emit=lambda name, data: self.emit(name, data),
             activate=self.saved_execution.activate,
-            activated=self._handle_event,
+            activated=lambda source, kind: self.page_events.receive(source, kind),
             flush=self.updates.flush,
         )
         self.signals = SessionEvents(
@@ -348,7 +349,7 @@ class AppCore:
             self.delivery,
             apply_pending=self.choices.apply_pending,
             mode=lambda session: self.catalog.binding_settings(session).get("mode"),
-            spawn=lambda work: self._spawn(work, quiet=True),
+            spawn=lambda work: self.service_lifetime.spawn(work, quiet=True),
             changed=self.updates.changed,
             unconfirmed=lambda session: session.frame.activity.discard_completion(),
             titled=self._start_title,
@@ -356,14 +357,18 @@ class AppCore:
         )
         self.controls = SessionControls(
             self.tabs,
-            RunControl(self.sessions, spawn=self._spawn, pause_goal=self.goal_execution.pause),
+            RunControl(
+                self.sessions,
+                spawn=self.service_lifetime.spawn,
+                pause_goal=self.goal_execution.pause,
+            ),
             self.goal_execution,
             find=self._conversation,
             close=self.lifetime.close,
             prepare_expert=self.history_panel.prepare_expert,
             inspect=None if offline else self.saved_execution.inspect,
             changed=self.updates.changed,
-            closing=lambda: self._shutting_down,
+            closing=lambda: self.service_lifetime.closing,
         )
         self.composer.commands["session.send"] = ComposerSend(
             self.sessions,
@@ -380,33 +385,49 @@ class AppCore:
             changed=self.updates.schedule,
             restore=self.composer.restore,
             notice=self.say,
-            closing=lambda: self._shutting_down,
+            closing=lambda: self.service_lifetime.closing,
         )
-        self._shutting_down = False
 
         self.plan_panel, self.devin_panel = plan_panel, devin_panel
-        self.engines.listen(self._on_event)
+        self.page = PageBootstrap(
+            display,
+            self.listings,
+            workspace,
+            menu,
+            preferences,
+            self.sessions,
+            self.updates,
+            self.sidebar,
+            plan=plan_panel,
+            providers=self.provider_panel,
+            memory=self.memory_panel,
+            grok=grok,
+            has_devin=self.devin is not None,
+            offline=offline,
+            close_media=lambda: self.file_panel.close(),
+            refresh_rows=lambda folder: self.service_lifetime.spawn(
+                self.listings.reload(folder), quiet=True
+            ),
+            closing=lambda: self.service_lifetime.closing,
+        )
+        self.page_events = SessionPageEvents(
+            self.signals,
+            self.rows,
+            self.sidebar,
+            self.delivery,
+            self.composer,
+            self.updates,
+            notice=self.say,
+            publish_tabs=self.tabs.publish,
+            note_run=self.memory_panel.note_run,
+            disconnect=self._disconnected_tab,
+            closing=lambda: self.service_lifetime.closing,
+        )
+        self.engines.listen(self.page_events.listen)
         if self.grok is not None:
             self.grok.on_models_changed = self.menu.schedule
 
     # ------------------------------------------------------------------ plumbing
-
-    def _spawn(self, coroutine: Awaitable[Any], *, quiet: bool = False) -> asyncio.Future[Any]:
-        task = asyncio.ensure_future(coroutine)
-        self._tasks.add(task)
-
-        def done(finished: asyncio.Future[Any]) -> None:
-            self._tasks.discard(finished)
-            if finished.cancelled():
-                return
-            error = finished.exception()
-            if error is not None:
-                log.error("background task failed", exc_info=error)
-                if not quiet:
-                    self.say(f"操作失败：{error_text(error)}")
-
-        task.add_done_callback(done)
-        return task
 
     def say(self, text: str) -> None:
         self.emit("notice", {"text": text})
@@ -414,7 +435,8 @@ class AppCore:
     def _preview_scope(self, cid: str) -> PreviewScope:
         conv = self._conversation(cid)
         return PreviewScope(
-            conv.project, lambda: not self._shutting_down and self.sessions.get(cid) is conv
+            conv.project,
+            lambda: not self.service_lifetime.closing and self.sessions.get(cid) is conv,
         )
 
     @cached_property
@@ -450,10 +472,10 @@ class AppCore:
         return CommandBridge(
             *(panel.commands for panel in panels),
             {
-                "app.init": self.initialize,
+                "app.init": self.page.initialize,
                 "shell.openExternal": partial(open_external, self.platform.open_url),
             },
-            closing=lambda: self._shutting_down,
+            closing=lambda: self.service_lifetime.closing,
         )
 
     async def call(self, method: str, params: Mapping[str, Any] | None = None) -> Any:
@@ -467,113 +489,15 @@ class AppCore:
             conv.dirty = True
         self.updates.schedule()
         if refresh_profiles:
-            self._spawn(self.profiles.startup(self.menu.profile_candidates()), quiet=True)
+            self.service_lifetime.spawn(
+                self.profiles.startup(self.menu.profile_candidates()), quiet=True
+            )
 
     def reload_projects(self) -> None:
         for folder in self.workspace.projects:
-            self._spawn(self.listings.reload(folder), quiet=True)
-
-    # ------------------------------------------------------------------ init
-
-    async def initialize(self, params: dict[str, Any]) -> dict[str, Any]:
-        self.file_panel.close()  # reloading the page may skip the old player's React cleanup
-        index = self.display.index
-        first_init = index.load(self.display.primary)
-        if first_init:
-            cached = index.cached_rows(self.workspace.contains)
-            await asyncio.gather(
-                *(self.listings.reload(folder, cached=rows) for folder, rows in cached.items())
-            )
-            if not self.catalog.models:
-                grok_ids = (
-                    {spec.id for spec in self.grok.specs()} if self.grok is not None else set()
-                )
-                self.menu.restore(index.cached_models(grok_ids))
-        for conv in self.sessions.values():
-            conv.frame.reload()
-            conv.dirty = True
-            conv.inspector.window.reset()
-        self.updates.schedule()
-        for folder in list(self.workspace.projects):
-            self._spawn(self.listings.reload(folder), quiet=True)
-        self.menu.schedule(startup=True, refresh_profiles=first_init and not self.offline)
-        devin = (
-            index.cached_devin(self.settings.devin_enabled) if self.devin is not None else None
-        ) or {
-            "cli": "found" if self.devin is not None else "missing",
-            "auth": "checking" if self.devin is not None else "signed-out",
-            "enabled": self.settings.devin_enabled,
-        }
-        memory = await self.memory_panel.initialize()
-        return {
-            "version": 1,
-            "memory": memory,
-            **self.sidebar.snapshot(),
-            "tabs": list(self.sessions),
-            "models": self.catalog.models,
-            "defaults": self.menu.defaults(),
-            "settings": self.preferences.view(),
-            "devin": devin,
-            "chatgpt": self.plan_panel.snapshot(),
-            "providers": self.provider_panel.rows(),
-            "maximized": False,  # Electron supplies its native state in the app.init reply.
-            "offline": self.offline,
-        }
+            self.service_lifetime.spawn(self.listings.reload(folder), quiet=True)
 
     # ------------------------------------------------------------------ conversations: events from the engines
-
-    def _on_event(self, controller: Any, kind: str) -> None:
-        if self._shutting_down:
-            return
-        try:
-            self._handle_event(controller, kind)
-        except Exception:
-            log.exception("handling %s of a session failed", kind)
-
-    def _handle_event(self, controller: Any, kind: str) -> None:
-        change = self.signals.receive(controller, kind)
-        if change is None:
-            return
-        conv = change.session
-        if kind == "evicted":
-            self.say(controller.eviction_notice)
-            return
-        if change.opened:
-            self.rows.sync_key(conv)
-            self.tabs.publish(select=conv.cid if change.selected else None)
-        if not conv.switching and (run := getattr(controller, "run", "")):
-            self.memory_panel.note_run(
-                run, conv.engine, controller.session_id or "", controller.title, conv.project
-            )
-        if change.detached:
-            self._disconnected_tab(conv)
-            return
-        if controller.state is not SessionState.OPENING:
-            conv.opening_row = None
-        if change.first == "retained":
-            self.rows.retained(conv)
-        elif change.first == "unsent":
-            self.delivery.discard_title(conv)
-        self.rows.sync_key(conv)
-        conv.dirty = True
-        if conv.frame.activity.observe(
-            controller, awaiting_plan=self.delivery.awaiting_plan(controller)
-        ):
-            self.rows.promote(conv)
-        if kind == "fusion_title":
-            self.rows.remember_title(conv, conv.row, controller.title)
-        elif kind == "state":
-            self.sidebar.schedule(conv.project, reload=controller.state is SessionState.READY)
-        elif (
-            controller.state is SessionState.RUNNING
-            and time.time() - controller.active_at >= ACTIVITY_STEP
-        ):
-            # A long turn is conversation too: keep its displayed activity age current without changing its position.
-            controller.active_at = time.time()
-            self.sidebar.schedule(conv.project)
-        if kind == "steer":
-            self.composer.unadopted(conv)
-        self.updates.schedule()
 
     def _disconnected_tab(self, conv: SessionTab) -> None:
         if conv.queue:  # the tab goes with the session: the messages must not go with it unsaid
@@ -599,7 +523,8 @@ class AppCore:
         conv.queue.stop_waiting()
         self.display.release(
             conv.cid,
-            save=conv.controller.state is not SessionState.RUNNING and not self._shutting_down,
+            save=conv.controller.state is not SessionState.RUNNING
+            and not self.service_lifetime.closing,
         )
         self.sidebar.schedule(conv.project, reload=True)
         self.tabs.publish()
@@ -634,7 +559,7 @@ class AppCore:
 
         def unnamed() -> bool:
             return (
-                not self._shutting_down
+                not self.service_lifetime.closing
                 and self.sessions.owns(conv)
                 and conv.controller is controller
                 and row not in self.settings.session_titles
@@ -665,7 +590,7 @@ class AppCore:
             self.outbox.pump(conv)
         elif settled.ended:
             self.goal_execution.advance(conv)
-        if not self._shutting_down and conv.frame.activity.settled(
+        if not self.service_lifetime.closing and conv.frame.activity.settled(
             conv, had_goal=previous_goal is not None
         ):
             conv.dirty = True
@@ -695,7 +620,7 @@ class AppCore:
             return  # Do not make an unbudgeted side-model call from a Fusion session.
         curator = self.curator
         turns = conv.controller.transcript.turns
-        if curator is None or not turns or self._shutting_down:
+        if curator is None or not turns or self.service_lifetime.closing:
             return
         controller = conv.controller
         native = getattr(controller, "session_id", None) or ""
@@ -711,7 +636,7 @@ class AppCore:
             key=conv.cid,
         )
         if exchange is not None and curator.worth_asking(exchange):
-            self._spawn(curator.consider(exchange), quiet=True)
+            self.service_lifetime.spawn(curator.consider(exchange), quiet=True)
 
     async def _devin_path_changed(self) -> None:
         """A new Devin program: read its account and models again, and drop the old process unless sessions use it."""
@@ -735,32 +660,22 @@ class AppCore:
 
     async def shutdown(self) -> None:
         """Close every session (consumers are cancelled first) and stop talking to the page."""
-        self._shutting_down = True
-        self.updates.close()
-        self.preferences.audio.closed = True
-        self.devin_panel.close()
-        self.plan_panel.close()
-        self.listings.close()
-        self.sidebar.close()
-        self.memory_panel.close()
-        self.engines.stop()
-        try:
-            await self._stop_consumers()
-        finally:
-            await self.engines.close()
-
-    async def _stop_consumers(self) -> None:
-        try:
-            await self.display.flush(close=True)
-        except Exception:
-            log.exception("could not save session snapshots during shutdown")
-        self.file_panel.close()
-        if self.grok is not None:
-            await self.grok.cancel_login()
-        await self.extensions.close()
-        for task in list(self._tasks):
-            task.cancel()
-        if self._tasks:
-            _, pending = await asyncio.wait(list(self._tasks), timeout=10)
-            if pending:
-                log.warning("%d application tasks did not finish during shutdown", len(pending))
+        await self.service_lifetime.shutdown(
+            stop=(
+                self.updates.close,
+                self.preferences.audio.close,
+                self.devin_panel.close,
+                self.plan_panel.close,
+                self.listings.close,
+                self.sidebar.close,
+                self.memory_panel.close,
+                self.engines.stop,
+                self.file_panel.close,
+            ),
+            drain=(
+                partial(self.display.flush, close=True),
+                *((self.grok.cancel_login,) if self.grok is not None else ()),
+                self.extensions.close,
+            ),
+            close_engines=self.engines.close,
+        )

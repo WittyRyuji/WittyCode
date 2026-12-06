@@ -35,6 +35,9 @@ class DesktopAudio:
         self._offline = offline
         self.closed = False
 
+    def close(self) -> None:
+        self.closed = True
+
     def path(self, kind: str) -> str:
         return sounds.sound_path(kind, self._selection(kind))
 

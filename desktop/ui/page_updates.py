@@ -46,6 +46,13 @@ class PageUpdates:
             tab.dirty = True
             self.schedule()
 
+    def reload(self):
+        for tab in self._sessions.values():
+            tab.frame.reload()
+            tab.dirty = True
+            tab.inspector.window.reset()
+        self.schedule()
+
     def schedule(self):
         if not self._closed and self._timer is None:
             self._timer = asyncio.get_running_loop().call_later(FLUSH_SECONDS, self._flush_dirty)

@@ -550,7 +550,7 @@ def test_what_is_waiting_when_a_session_closes_is_told_not_lost(tmp_path):
         conv.queue.append(type(conv.queue[0])("q9", "also", ()))
         conv.controller.state = SessionState.CLOSED
         events.clear()
-        core._on_event(conv.controller, "state")
+        core.page_events.listen(conv.controller, "state")
         assert any("second" in n["text"] and "also" in n["text"] for n in events.of("notice"))
         await stop_all(core, turns)
 

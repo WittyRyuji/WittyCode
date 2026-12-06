@@ -432,10 +432,10 @@ def test_startup_refreshes_frontiercode_without_polluting_artificial_analysis(
                 lambda: "41.3%" in profiles.frontiercode_snapshot(root, [("L2", SWE, "max")])
             )
             # The two startup catalogs publish independently. The advisory write is not an AA receipt.
-            await asyncio.gather(*list(core._tasks))
+            await asyncio.gather(*list(core.service_lifetime.tasks))
             assert profiles.load(root, SWE) == UNKNOWN
             await core.call("app.init")
-            await asyncio.gather(*list(core._tasks))
+            await asyncio.gather(*list(core.service_lifetime.tasks))
             assert downloads == [cognition_benchmark.URL]
         finally:
             await core.shutdown()
@@ -578,7 +578,7 @@ def test_startup_checks_available_models_once_and_using_them_does_not_lookup_aga
             await core.call(
                 "settings.set", {"key": "fusionReasoning", "value": {"main:" + OTHER_MODEL: "low"}}
             )
-            await asyncio.gather(*list(core._tasks))
+            await asyncio.gather(*list(core.service_lifetime.tasks))
             assert asked == startup_calls
         finally:
             await core.shutdown()

@@ -71,6 +71,22 @@ class PageActivity:
     _pending: Turn | None = None
     _prompts: set[str] = field(default_factory=set)
     result: str = ""
+    _display_at: float = 0.0
+
+    def modified_at(self, source):
+        if source is self._source and source.state is SessionState.RUNNING:
+            return max(self._display_at, source.active_at)
+        return source.active_at
+
+    def tick(self, source, now):
+        if (
+            source is self._source
+            and source.state is SessionState.RUNNING
+            and now - self.modified_at(source) >= 10
+        ):
+            self._display_at = now
+            return True
+        return False
 
     def observe(self, source, *, awaiting_plan: bool) -> bool:
         if self._source is not source:
@@ -80,6 +96,7 @@ class PageActivity:
         if self._state is previous:
             return False
         if self._state is SessionState.RUNNING:
+            self._display_at = 0.0
             self._prompts.clear()
             self._pending, self.result = None, ""
             return True
@@ -334,7 +351,8 @@ class SessionPresentation:
         )
         if pending_plan is not None and isinstance(plan.get("warning"), str) and plan["warning"]:
             pending_plan["warning"] = plan["warning"]
-        active = datetime.fromtimestamp(controller.active_at, timezone.utc)
+        shown_at = conv.frame.activity.modified_at(controller)
+        active = datetime.fromtimestamp(shown_at, timezone.utc)
         total, usage_models = conv.ledger.estimate(
             controller, partial(self.catalog.page_id, conv.engine)
         )
@@ -374,7 +392,7 @@ class SessionPresentation:
             if conv.preparation.task is not None
             else status_label(controller),
             "modified": format_relative(active),
-            "modifiedAt": int(controller.active_at * 1000),
+            "modifiedAt": int(shown_at * 1000),
             "engine": conv.engine,
             "nativeId": controller.session_id or "",
             "pinned": self._pinned(conv.sidebar_key),

@@ -202,7 +202,7 @@ def assemble_desktop(
         plan_account=lambda: plan_panel.account({}),
         plan_snapshot=lambda: plan_panel.snapshot(),
         save=lambda: preferences.save(),
-        spawn=lambda work: core._spawn(work, quiet=True),
+        spawn=lambda work: core.service_lifetime.spawn(work, quiet=True),
         emit=lambda name, data: core.emit(name, data),
         changed=lambda profiles: core._models_changed(profiles),
     )
@@ -221,7 +221,7 @@ def assemble_desktop(
         recent=lambda: workspace.recent,
         check_speed=menu.check_saved_speed,
         find_model=menu.catalog.find,
-        path_changed=(lambda: core._spawn(core._devin_path_changed(), quiet=True))
+        path_changed=(lambda: core.service_lifetime.spawn(core._devin_path_changed(), quiet=True))
         if devin is not None
         else None,
         defaults=menu.defaults,
