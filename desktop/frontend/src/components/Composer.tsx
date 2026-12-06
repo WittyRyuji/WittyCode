@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, ChevronDown, Paperclip, Square } from "lucide-react";
+import { ArrowUp, ChevronDown, Paperclip, Square, Target } from "lucide-react";
 import type { FollowUp } from "../../protocol";
 import { currentSession, landingProjectId, settingsForModel, useStore } from "../store";
 import { MODES, effortLabel, permissionsFor, reasoningChoices } from "../lib/vocab";
@@ -207,7 +207,7 @@ export function Composer() {
   const fusionReasoning = useStore((s) => s.fusionReasoning);
   const fusionReady = useStore((s) => !!s.fusionMain && !!s.fusionLight && s.fusionWorkers.length > 0);
   const models = useStore((s) => s.models);
-  const { setDraft, setLandingDraft, setLandingFusion, openSettings, startSession, adoptLanding, send, stop, choose, attachFiles, pickAttachments, removeAttachment, say, reconnect, compact, startGoal, startLandingGoal } = useStore.getState();
+  const { setDraft, setLandingDraft, setLandingFusion, setLandingGoal, openSettings, startSession, adoptLanding, send, stop, choose, attachFiles, pickAttachments, removeAttachment, say, reconnect, compact, startGoal, startLandingGoal } = useStore.getState();
   const area = useRef<HTMLTextAreaElement>(null);
   // The command menu: which entry is lit, and the draft for which the user closed it with Esc.
   const [pick, setPick] = useState(0);
@@ -231,7 +231,9 @@ export function Composer() {
   const placeholder = !session
     ? landing.starting
       ? "正在连接…"
-      : READY_PLACEHOLDER
+      : landing.goal
+        ? "输入目标… Enter 开始，模型会一轮轮做下去，直到完成或需要你"
+        : READY_PLACEHOLDER
     : dead
       ? "连接已断开，重新连接后才能继续。"
       : session.preparing
@@ -460,6 +462,20 @@ export function Composer() {
               choose(field, value);
             }}
           />
+          {!session && (
+            <Tip text={values.mode === "spec" ? "Plan 模式只出方案、不动手，做不了目标：先切回 Auto。" : "首条消息作为目标：模型一轮轮做下去，直到完成或需要你"} side="top">
+              <button
+                type="button"
+                className={`chip goal-toggle${landing.goal ? " on" : ""}`}
+                aria-pressed={!!landing.goal}
+                aria-label="目标"
+                disabled={landing.starting || values.mode === "spec"}
+                onClick={() => setLandingGoal(!landing.goal)}
+              >
+                <Target size={13} /> <span className="chip-v">目标</span>
+              </button>
+            </Tip>
+          )}
           <span className="spacer" />
           <div className="bar-actions">
           {running ? (

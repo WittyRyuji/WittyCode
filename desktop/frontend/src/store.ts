@@ -63,6 +63,7 @@ function assemblePage() {
       setLandingDraft: (draft) => set((s) => ({ landing: { ...s.landing, draft } })),
       setLandingProject: (projectId) => set((s) => ({ landing: { ...s.landing, projectId } })),
       setLandingFusion: (fusion) => set((s) => ({ landing: { ...s.landing, fusion } })),
+      setLandingGoal: (goal) => set((s) => ({ landing: { ...s.landing, goal } })),
 
       adoptLanding: async () => {
         const st = get();
@@ -94,6 +95,7 @@ function assemblePage() {
       startSession: async () => {
         const st = get();
         if (!st.landing.draft.trim() || st.landing.starting) return;
+        if (st.landing.goal) return get().startLandingGoal(st.landing.draft.trim());
         const id = await get().adoptLanding();
         if (id) get().send(id);
       },
@@ -101,7 +103,9 @@ function assemblePage() {
       startLandingGoal: async (text) => {
         if (get().landing.starting) return;
         const id = await get().adoptLanding();
-        if (id) await get().startGoal(id, text);
+        if (!id) return;
+        get().patchSession(id, (x) => ({ ...x, draft: "" })); // the text went out as the goal
+        await get().startGoal(id, text);
       },
 
       renameSession: (id) => {
