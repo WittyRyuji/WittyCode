@@ -15,6 +15,7 @@ import asyncio
 from core.prompt.attachment import image_attachment, pdf_attachment, text_attachment
 from core.prompt.elicitation import DENY, OPEN
 from core.provider.acp import session as devin_controller
+from core.provider.acp import turn as devin_turn
 from core.provider.acp.session import DevinController
 from core.prompt.handoff import build_handoff
 from core.session.state import LiveSettings, SessionState
@@ -739,7 +740,7 @@ def test_stopping_a_turn_ends_it_as_stopped_and_still_counts_what_it_used(tmp_pa
 
 def test_a_stop_that_is_not_honoured_ends_the_turn_here(tmp_path, monkeypatch):
     async def scenario():
-        monkeypatch.setattr(devin_controller, "INTERRUPT_GRACE_SECONDS", 0.3)
+        monkeypatch.setattr(devin_turn, "INTERRUPT_GRACE_SECONDS", 0.3)
         harness = make_engine(tmp_path)
         controller = await opened(harness, tmp_path)
         controller.send_prompt("[stuck] wait")

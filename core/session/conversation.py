@@ -15,7 +15,7 @@ import logging
 import threading
 import time
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -46,6 +46,8 @@ from core.session.checkpoint_writer import CheckpointWriter, WriteState
 from core.session.context import ContextState
 from core.session.execution_slot import ExecutionSlot
 from core.session.goal import GoalCheckpoint
+from core.session.handle import SessionHandle
+from core.session.plan_mode import PlanMode
 from core.session.input_receipt import InputReceipt
 from core.session.record import SavedSession
 from core.session.service import DEFAULT_LEVEL, SessionLifecycle, TurnQuestions
@@ -78,7 +80,7 @@ def _create_team(session, registry, **options):
 
 
 @dataclass(eq=False)
-class HarnessSession:
+class HarnessSession(SessionHandle):
     """Owns one conversation: its transcript, the running turn and the pending approvals."""
 
     manager: ModelSessionEngine
@@ -146,6 +148,7 @@ class HarnessSession:
         self.slot = ExecutionSlot(AttemptRecord(self.saved))
         self.team = AgentTeam(self, _create_team)
         self.lifecycle = SessionLifecycle(self)
+        self.plan_mode = PlanMode(self)
         self.approvals = ToolApprovals(self.transcript, self._live, self._changed)
         self.questions = TurnQuestions(self.transcript, self._live, self._changed)
         self._outputs = self.manager.sessions.outputs(self.session_id)
@@ -281,19 +284,8 @@ class HarnessSession:
 
     # ------------------------------------------------------------------ plumbing
 
-    def add_listener(self, callback: Callable[[HarnessSession, str], None]) -> None:
-        self._listeners.append(callback)
-
-    def remove_listener(self, callback: Callable[[HarnessSession, str], None]) -> None:
-        if callback in self._listeners:
-            self._listeners.remove(callback)
-
     def _notify(self, kind: str) -> None:
-        for callback in list(self._listeners):
-            try:
-                callback(self, kind)
-            except Exception:
-                log.exception("session listener failed")
+        self._tell_listeners(kind)
         if self._fusion_parent is not None:
             self._fusion_parent._notify("changed")
         else:
@@ -380,34 +372,13 @@ class HarnessSession:
 
             verify(self, native_account=native_account)
 
-    def _spawn(self, coroutine: Any) -> asyncio.Task[Any]:
-        task = asyncio.ensure_future(coroutine)
-        self._background.add(task)
-        task.add_done_callback(self._background.discard)
-        return task
-
-    @property
-    def busy(self) -> bool:
-        return self.state is SessionState.RUNNING
-
-    @property
-    def evicted(self) -> bool:
-        return bool(self.eviction_notice)
-
-    @property
-    def is_open(self) -> bool:
-        return self.state in (SessionState.OPENING, SessionState.READY, SessionState.RUNNING)
-
-    @property
-    def title(self) -> str:
-        if self.transcript.title:
-            return self.transcript.title
+    def _stored_title(self) -> str:
         stored = self.saved.title
         if stored and stored != "新会话":
             # (a saved conversation keeps the name it was saved under: its first message is not its title, and an
             # imported one is named after the conversation it came from)
             return stored
-        return self.saved_title or "新会话"
+        return ""
 
     @property
     def model(self) -> str:
@@ -512,12 +483,6 @@ class HarnessSession:
         """A saved conversation, not just an allocated ID or a tentative first request."""
         return self.checkpoints.written and FIRST_PROMPT not in self.saved.origin
 
-    async def open_new(self) -> None:
-        return await self.lifecycle.open_new()
-
-    async def open_saved(self, *, worker_checkpoint=None) -> None:
-        return await self.lifecycle.open_saved(worker_checkpoint=worker_checkpoint)
-
     def _ready(self) -> None:
         return self.lifecycle.ready()
 
@@ -595,20 +560,6 @@ class HarnessSession:
         )
         self._changed()
 
-    def _abandon(self, error: BaseException) -> None:
-        return self.lifecycle.abandon(error)
-
-    # ------------------------------------------------------------------ closing
-
-    async def close(self) -> None:
-        return await self.lifecycle.close()
-
-    async def _do_close(self) -> None:
-        return await self.lifecycle.do_close()
-
-    async def reconnect(self) -> None:
-        return await self.lifecycle.reconnect()
-
     # ------------------------------------------------------------------ settings
 
     async def update_settings(
@@ -673,98 +624,15 @@ class HarnessSession:
         return True
 
     def _explain_pending(self) -> None:
-        """A model or a reasoning level chosen while a turn runs is the next turn's: say so, so that the chip and the turn do not
-        seem to disagree."""
-        if self.state is not SessionState.RUNNING or self.slot.turn is None or not self.slot.model:
-            return
-        changes: list[str] = []
-        if self.model != self.slot.model:
-            now, was = (
-                self.manager.model_info(self.model),
-                self.manager.model_info(self.slot.model),
-            )
-            changes.append(
-                f"模型改为「{now.display_name if now else self.model}」（这一轮仍用「{was.display_name if was else self.slot.model}」）"
-            )
-        if (self.reasoning or "") != self.slot.reasoning:
-            changes.append(
-                f"推理强度改为「{self.reasoning or '默认'}」（这一轮仍用「{self.slot.reasoning or '默认'}」）"
-            )
-        if self.mode != self.slot.mode:
-            changes.append(
-                f"模式改为「{'Plan' if self.mode == PLAN else 'Auto'}」（这一轮仍是「{'Plan' if self.slot.mode == PLAN else 'Auto'}」）"
-            )
-        if changes:
-            self.transcript.add_notice("、".join(changes) + "，从下一条消息起生效。")
+        self.plan_mode.explain_pending()
 
     # ------------------------------------------------------------------ turns
 
     def _submit_plan(self, text: str) -> None:
-        if self._proposed_plan:
-            raise ValueError("This turn already submitted a plan.")
-        self._proposed_plan = text
+        self.plan_mode.submit(text)
 
     def approve_plan(self, plan_id: str) -> bool:
-        plan = self.saved.plan
-        if (
-            self.state is not SessionState.READY
-            or self.mode != PLAN
-            or plan.get("status") != "pending"
-            or plan.get("id") != plan_id
-            or not isinstance(plan.get("text"), str)
-        ):
-            return False
-        previous = plan
-        bound = self.saved.origin.get("fusionWorkPlan")
-        if (
-            self.active_team is not None
-            and isinstance(bound, Mapping)
-            and bound.get("plan") == plan_id
-        ):
-            self.transcript.add_notice(
-                "旧版冻结计划仅供查阅，不能授权新工单。请修改方案或新建计划。"
-            )
-            self._changed()
-            return False
-        self.saved.plan = {
-            "id": plan["id"],
-            "text": plan["text"],
-            "status": "approved",
-            "execution": "starting",
-        }
-        self.mode = "auto"
-        try:
-            self.checkpoints.now(required=True)
-        except BaseException:
-            self.saved.plan = previous
-            self.mode = PLAN
-            raise
-        old_task = self.slot.task
-        try:
-            if self.send_prompt("请执行我刚批准的方案。", approved_plan=plan["text"]):
-                return True
-        except BaseException:
-            self._restore_unstarted_plan(previous, old_task)
-            raise
-        self._restore_unstarted_plan(previous, old_task)
-        return False
-
-    def _restore_unstarted_plan(
-        self, plan: dict[str, str], old_task: asyncio.Task[Any] | None
-    ) -> None:
-        # A synchronous start failure must not leave a phantom running turn or consume the only approval button.
-        if self.slot.task is not old_task and self.slot.task is not None:
-            self.slot.task.cancel()
-        if self.slot.turn is not None:
-            self.transcript.abort_turn("启动失败，计划仍等待确认。")
-        if signal := self.slot.release(self.slot.turn):
-            signal.set()
-        self.state = SessionState.READY
-        self.mode = PLAN
-        self.saved.plan = plan
-        self.checkpoints.now(required=True)
-        self._notify("state")
-        self._changed()
+        return self.plan_mode.approve(plan_id)
 
     def attachment_problem(self, attachments: Sequence[Attachment]) -> str | None:
         if any(item.kind == IMAGE for item in attachments):

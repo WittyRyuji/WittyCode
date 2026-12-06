@@ -38,31 +38,26 @@ sends ``handoff.prefix + text``, as the other controllers do.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from core.extension.hooks import PromptEvent
 from core.harness import rating
 from core.harness.attempt import RunHandle
 from core.memory.launch import new_run
-from core.prompt.attachment import DEFAULT_PROMPT, Attachment
-from core.prompt.context_envelope import wrap as wrap_context
+from core.prompt.attachment import Attachment
 from core.prompt.handoff import Handoff
 from core.provider.acp import items
-from core.provider.acp.errors import DevinError, DevinProcessError, friendly_failure
 from core.provider.acp.events import DevinEvents
 from core.provider.acp.history import Replay
 from core.provider.acp.interaction import AcpInteraction
 from core.provider.acp.turn import NativeTurns, PromptDelivery
-from core.session.lifecycle import HandleLifecycle
+from core.session.handle import SessionHandle
 from core.provider.acp.session_options import SessionOptions
-from core.provider.acp.rpc import close_native, release_native
-from core.provider.acp.wire_values import _text
+from core.provider.acp.rpc import NativeLifecycle
 from core.session.context import ContextState
 from core.session.input_receipt import InputReceipt
 from core.session.state import LiveSettings, SessionState, SteerOutcome
@@ -76,14 +71,9 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("desktop.devin")
 
-NEW_SESSION_SECONDS = 120.0
-LOAD_SECONDS = 120.0
-INTERRUPT_GRACE_SECONDS = 8.0
-OPEN_CLOSE_WAIT_SECONDS = 10.0
-
 
 @dataclass(eq=False)
-class DevinController(DevinEvents):
+class DevinController(DevinEvents, SessionHandle):
     """Owns one Devin session: its transcript, the running turn and the pending approvals."""
 
     manager: DevinEngine
@@ -157,7 +147,7 @@ class DevinController(DevinEvents):
             changed=self._changed,
         )
         self.turns = NativeTurns(self)
-        self.lifecycle = HandleLifecycle(self)
+        self.lifecycle = NativeLifecycle(self)
         self.delivery = PromptDelivery(self.manager._set_new_draft, lambda: self._notify("history"))
         from core.provider.acp.engine import WarmConnection  # The engine parks and wakes.
 
@@ -171,13 +161,6 @@ class DevinController(DevinEvents):
 
     # ------------------------------------------------------------------ plumbing
 
-    def add_listener(self, callback: Callable[[DevinController, str], None]) -> None:
-        self._listeners.append(callback)
-
-    def remove_listener(self, callback: Callable[[DevinController, str], None]) -> None:
-        if callback in self._listeners:
-            self._listeners.remove(callback)
-
     def _notify(self, kind: str) -> None:
         if kind == "state" and self.execution is not None:
             self.execution.emit("state", self.state.value)
@@ -186,21 +169,8 @@ class DevinController(DevinEvents):
                 self.transport.arm_idle()
             else:
                 self.transport.cancel_idle()
-        for callback in list(self._listeners):
-            try:
-                callback(self, kind)
-            except Exception:
-                log.exception("session listener failed")
+        self._tell_listeners(kind)
         self.manager._notify(self, kind)
-
-    def _changed(self) -> None:
-        self._notify("changed")
-
-    def _spawn(self, coroutine: Any) -> asyncio.Task[Any]:
-        task = asyncio.ensure_future(coroutine)
-        self._background.add(task)
-        task.add_done_callback(self._background_done)
-        return task
 
     def _background_done(self, task: asyncio.Task[Any]) -> None:
         self._background.discard(task)
@@ -228,33 +198,7 @@ class DevinController(DevinEvents):
         )
 
     async def _restore_native(self, *, show_history: bool = False) -> None:
-        if self._close_requested:
-            raise DevinError("会话正在关闭。")
-        kept = replace(self.selection)
-        async with self.manager.keep_connection():
-            client = await self.manager.connection()
-            try:
-                if not self.manager.can_park:
-                    raise DevinError("当前 Devin 不支持恢复原生会话。")
-                await self.manager.account_service.ensure_signed_in()
-                loaded = await self._load(client, show=show_history, strict=True)
-                assert loaded is not None and self.session_id
-                if show_history and not kept.model:
-                    # The saved session never loaded before: its native selection is authoritative.
-                    kept = replace(self.selection)
-                await kept.restore(client, self.session_id, loaded.get("configOptions"))
-                if not client.running or self._close_requested:
-                    raise DevinError("Devin 连接未就绪。")
-            except BaseException:
-                self.manager.endpoints.detach(self)
-                self.transport.client = None
-                if self.session_id and client.running:
-                    await close_native(client, self.session_id)
-                raise
-            finally:
-                self.selection = kept
-                self.transcript.model = kept.model
-            self._usage_model = self.model
+        await self.lifecycle.restore(show_history=show_history)
 
     @property
     def rpc_client(self) -> Any:
@@ -263,24 +207,6 @@ class DevinController(DevinEvents):
     @property
     def history_ready(self) -> bool:
         return self.delivery.history_ready
-
-    @property
-    def busy(self) -> bool:
-        return self.state is SessionState.RUNNING
-
-    @property
-    def evicted(self) -> bool:
-        return bool(self.eviction_notice)
-
-    @property
-    def is_open(self) -> bool:
-        return self.state in (SessionState.OPENING, SessionState.READY, SessionState.RUNNING)
-
-    @property
-    def title(self) -> str:
-        if self.transcript.title:
-            return self.transcript.title
-        return self.saved_title or "新会话"
 
     @property
     def model(self) -> str:
@@ -341,141 +267,6 @@ class DevinController(DevinEvents):
 
     # ------------------------------------------------------------------ opening
 
-    async def open_new(self) -> None:
-        memory = self.manager.memory
-        self.preface = memory.brief_for("devin", self.project) if memory is not None else ""
-        await self._opened(self._start_session())
-
-    async def open_saved(self) -> None:
-        self.delivery.history_ready = True
-        self._history_loaded = False
-        await self._opened(self._resume_saved())
-
-    async def _opened(self, opening: Any) -> None:
-        self.state = SessionState.OPENING
-        self._opening = asyncio.get_running_loop().create_future()
-        self._notify("state")
-        try:
-            await opening
-        finally:
-            if not self._opening.done():
-                self._opening.set_result(None)
-
-    async def _start_session(self) -> None:
-        client: Any = None
-        session_id = ""
-        try:
-            client = await self.manager.connection()
-            await self.manager.account_service.ensure_signed_in()
-            result = await client.request(
-                "session/new",
-                {"cwd": str(self.project), "mcpServers": self.manager.memory_servers(self)},
-                timeout=NEW_SESSION_SECONDS,
-            )
-            session_id = _text(result.get("sessionId")) if isinstance(result, Mapping) else ""
-            if not session_id:
-                raise DevinError("session/new returned no session id")
-            self.session_id, self.transport.client = session_id, client
-            self.manager._set_new_draft(session_id, True)
-            self.manager.endpoints.attach(self)
-            options = await self.selection.configure(
-                client, session_id, result.get("configOptions"), self.transcript.add_notice
-            )
-            self._learn(options, adopt=True)
-        except asyncio.CancelledError:
-            raise
-        except Exception as error:
-            if self._close_requested:
-                if client is not None and session_id:
-                    await close_native(client, session_id)
-                return
-            self.state = SessionState.CLOSED
-            self.last_error = friendly_failure(error)
-            self.transcript.add_error(self.last_error)
-            self._notify("state")
-            return
-        if self._close_requested:
-            await close_native(client, session_id)
-            return
-        self.refresh_context()
-        self.state = SessionState.READY
-        self._notify("state")
-
-    async def _resume_saved(self) -> None:
-        try:
-            client = await self.manager.connection()
-            await self.manager.account_service.ensure_signed_in()
-        except asyncio.CancelledError:
-            raise
-        except Exception as error:
-            if not self._close_requested:
-                self._give_up(friendly_failure(error))
-            return
-        result = await self._load(client, show=True)
-        if result is None:
-            return
-        if self._close_requested:
-            if self.session_id:
-                await close_native(client, self.session_id)
-            return
-        self.state = SessionState.READY
-        self._notify("state")
-
-    async def _load(
-        self, client: Any, *, show: bool, strict: bool = False
-    ) -> Mapping[str, Any] | None:
-        """``session/load``. ``show``: its replay becomes the transcript's history (otherwise it is only swallowed: the
-        transcript has the history already). ``None``: it failed (the session is DEAD, with the reason)."""
-        replay = Replay(self.transcript if show else Transcript())
-        self.transport.client = client
-        self.manager.endpoints.attach(self)
-        self._replay = replay
-        try:
-            result = await client.request(
-                "session/load",
-                {
-                    "sessionId": self.session_id,
-                    "cwd": str(self.project),
-                    "mcpServers": self.manager.memory_servers(self),
-                },
-                timeout=LOAD_SECONDS,
-            )
-        except asyncio.CancelledError:
-            raise
-        except Exception as error:
-            if strict:
-                raise
-            if not self._close_requested:
-                self._give_up(friendly_failure(error))
-            return None
-        finally:
-            self._replay = None
-        turns = replay.finish()
-        result = result if isinstance(result, Mapping) else {}
-        self._learn(result.get("configOptions"), adopt=show)
-        if self.selection.model:
-            self.transcript.model = self.selection.model
-        if show:
-            if turns:
-                self.transcript.add_history_turns(turns)
-            self._history_loaded = True
-            for message_id, tokens in replay.usage.items():
-                self._turn_usage[message_id] = tokens
-            if replay.title and not self.transcript.title:
-                self.transcript.title = replay.title
-            if replay.context_used or replay.context_window:
-                self._publish_context(
-                    replace(
-                        self.context,
-                        used=replay.context_used or self.context.used,
-                        window=replay.context_window or self.context.window,
-                        model=self.model,
-                    )
-                )
-        self.refresh_context()
-        self._changed()
-        return result
-
     def _learn(self, options: Any, *, adopt: bool = False) -> None:
         if model := self.selection.observe(options, adopt=adopt):
             self._model_seen(model)
@@ -484,87 +275,9 @@ class DevinController(DevinEvents):
         if self._turn is not None and model != self._usage_model:
             self._usage_model = ""  # Mixed-model aggregate: don't attribute it to either model.
 
-    def _give_up(self, message: str) -> None:
-        self.lifecycle.give_up(message)
-
-    def _abandon(self, error: BaseException) -> None:
-        """Opening raised before a session existed (e.g. no Devin CLI): there is nothing to close."""
-        self._close_requested = True
-
-        def forget() -> None:
-            self.manager.endpoints.detach(self)
-            self.manager._forget(self)
-
-        self.lifecycle.abandoned(
-            "" if isinstance(error, asyncio.CancelledError) else friendly_failure(error),
-            release=self.interaction.expire,
-            after=forget,
-        )
-
-    # ------------------------------------------------------------------ closing and reconnecting
-
-    async def close(self) -> None:
-        await self.lifecycle.close(self._do_close, first=self.transport.cancel_idle)
-
-    async def _do_close(self) -> None:
-        opening = self._opening
-        if opening is not None and not opening.done():
-            with contextlib.suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(asyncio.shield(opening), OPEN_CLOSE_WAIT_SECONDS)
-        client, session_id = (
-            (None if self.transport.parked else self.transport.client),
-            self.session_id,
-        )
-        running = self._turn is not None
-        self.interaction.expire()
-        # After an engine handoff the shared transcript may already belong to the destination's first turn.
-        if self._turn is not None and self.transcript.active_turn is self._turn:
-            self.transcript.abort_turn("本轮已取消。")
-        if self._turn is not None:
-            self._end_turn(self._turn, quiet=True)
-        await release_native(client, session_id, running=running)
-        self.transport.client = None
-        if self._background:
-            current = asyncio.current_task()
-            others = [task for task in self._background if task is not current]
-            for task in others:
-                task.cancel()
-            await asyncio.gather(*others, return_exceptions=True)
-        self.lifecycle.closed(
-            before=lambda: self.manager.endpoints.detach(self),
-            after=lambda: self.manager._forget(self),
-        )
-        await self.manager.release_idle()
-
     def _connection_lost(self, error: BaseException) -> None:
         """The ``devin acp`` process is gone: DEAD, with a way back (``reconnect``)."""
-        if (
-            self._close_requested
-            or self.transport.parked
-            or self.state in (SessionState.CLOSED, SessionState.DEAD)
-        ):
-            return
-        self.transport.client = None
-        self.delivery.keep_possible_delivery()
-        self.interaction.expire()
-        self.lifecycle.lost(
-            friendly_failure(error),
-            self._turn,
-            end_turn=lambda turn: self._end_turn(turn, quiet=True),
-        )
-
-    async def reconnect(self) -> None:
-        """Load the same session in a new process after the old one died."""
-        if not self.session_id:
-            return
-
-        async def restore() -> None:
-            if self._background:
-                await asyncio.gather(*list(self._background), return_exceptions=True)
-            async with self.transport.gate:
-                await self._restore_native(show_history=not self._history_loaded)
-
-        await self.lifecycle.reconnect(restore, describe=friendly_failure)
+        self.lifecycle.lost(error)
 
     # ------------------------------------------------------------------ settings
 
@@ -577,48 +290,9 @@ class DevinController(DevinEvents):
         mode: Any = None,
     ) -> bool:
         """Apply new settings now (``mode`` is ignored: Devin's own modes are the permission levels)."""
-        self.transport.cancel_idle()
-        try:
-            await self.transport.wake(self._restore_native)
-            async with self.transport.gate:
-                return await self._update_settings(
-                    model=model, reasoning=reasoning, autonomy=autonomy
-                )
-        except DevinError as error:
-            self.transcript.add_notice(f"设置更新失败：{friendly_failure(error)}")
-            self._changed()
-            return False
-        finally:
-            self.transport.arm_idle()
-
-    async def _update_settings(self, *, model: str | None, reasoning: Any, autonomy: Any) -> bool:
-        client = self.transport.client
-        if (
-            not self.session_id
-            or client is None
-            or self.state not in (SessionState.READY, SessionState.RUNNING)
-        ):
-            return False
-        try:
-            await self.selection.change(
-                client,
-                self.session_id,
-                model=model,
-                reasoning=reasoning,
-                autonomy=autonomy,
-                on_model=self._selected_model,
-            )
-        except ValueError as error:
-            self.transcript.add_notice(f"设置更新失败：{error}")
-            self._changed()
-            return False
-        except DevinProcessError as error:
-            self._connection_lost(error)
-            return False
-        self._changed()
-        self._notify("settings")
-        self.refresh_context()
-        return True
+        return await self.lifecycle.update_settings(
+            model=model, reasoning=reasoning, autonomy=autonomy
+        )
 
     def _selected_model(self, model: str) -> None:
         self.transcript.model = model
@@ -670,80 +344,10 @@ class DevinController(DevinEvents):
         return self.turns.end_turn(turn, quiet=quiet, consumed=consumed)
 
     async def steer(self, text: str, attachments: Sequence[Attachment] = ()) -> SteerOutcome:
-        """Say something to the turn that is running, now: a prompt sent mid-turn is merged into that turn and the model
-        reads it at its next step. It is shown at once; it is answered together with the turn."""
-        text = text.strip()
-        attachments = tuple(attachments)
-        if attachments and not text:
-            text = DEFAULT_PROMPT
-        turn = self._turn
-        if (
-            self.state is not SessionState.RUNNING
-            or turn is None
-            or self.transport.parked
-            or self.transport.client is None
-            or not self.session_id
-        ):
-            return SteerOutcome(False, over=True)
-        if not text:
-            return SteerOutcome(False, message="没有内容")
-        if turn.stopping:
-            return SteerOutcome(False, message="本轮正在停止")
-        try:
-            items.prompt_blocks(text, attachments)
-        except ValueError as error:
-            return SteerOutcome(False, message=f"附件无法发送：{error}")
-        context = self.manager.hooks.prompt(
-            PromptEvent(self.engine, self.project, text, frozenset(self.recalled))
-        )
-        sent = text + wrap_context(context.text)
-        block = self.transcript.add_steer(turn, text, attachments, pending=False)
-        if context.notice:
-            self.transcript.add_notice(context.notice)
-        self._changed()
-        self._spawn(self._run_prompt(turn, sent, attachments, block))
-        return SteerOutcome(True)
+        return await self.turns.steer(text, attachments)
 
     def take_unadopted(self) -> list[tuple[str, tuple[Attachment, ...]]]:
-        """Words said to a running turn that Devin did not take (the prompt was refused): they go back to the user."""
-        taken, self._unadopted = self._unadopted, []
-        return taken
+        return self.turns.take_unadopted()
 
     async def interrupt(self) -> None:
-        turn, client = self._turn, self.transport.client
-        if self.state is not SessionState.RUNNING or turn is None:
-            return
-        if self.execution is not None and not self.execution.started:
-            self.execution.cancel()
-            await self.execution.wait()
-            return
-        self.transcript.mark_stopping()
-        self._changed()
-        if self.transport.parked:
-            if (wake := self._wake_task) is not None:
-                wake.cancel()
-                await asyncio.gather(wake, return_exceptions=True)
-            return  # No prompt has been sent on this connection.
-        self.interaction.expire()  # a question waiting for the user is answered "cancelled" and the turn can end
-        if client is not None and self.session_id:
-            try:
-                await client.notify("session/cancel", {"sessionId": self.session_id})
-            except DevinProcessError as error:
-                self._connection_lost(error)
-                return
-            except DevinError as error:
-                self.transcript.clear_stopping()
-                self.transcript.add_notice(f"停止失败：{friendly_failure(error)}")
-                self._changed()
-                return
-        done = self._turn_done
-        if done is not None and self._turn is turn:
-            with contextlib.suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(done.wait(), INTERRUPT_GRACE_SECONDS)
-        if self._turn is turn:
-            log.warning(
-                "Devin did not end the turn within %.0f s of the stop request",
-                INTERRUPT_GRACE_SECONDS,
-            )
-            self.transcript.abort_turn("停止超时：Devin 没有及时结束这一轮，这里先停止显示。")
-            self._end_turn(turn)
+        await self.turns.interrupt()

@@ -16,6 +16,7 @@ notifications and settlement; Harness only sees the neutral events it emits.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from collections.abc import Callable, Sequence
 from typing import Any
@@ -28,15 +29,18 @@ from core.extension.hooks import PromptContext, PromptEvent
 from core.harness import rating
 from core.harness.attempt import start_turn
 from core.prompt.attachment import DEFAULT_PROMPT, Attachment
+from core.prompt.context_envelope import wrap as wrap_context
 from core.prompt.outgoing import assemble
 from core.provider.acp import items
 from core.provider.acp.errors import DevinError, friendly_failure
 from core.provider.acp.wire_values import _text
 from core.provider.inference import Usage
-from core.session.state import SessionState
+from core.session.state import SessionState, SteerOutcome
 from core.session.turn import Turn, TurnStatus, UserBlock
 
 log = logging.getLogger(__name__)
+
+INTERRUPT_GRACE_SECONDS = 8.0
 
 STOP_NOTES = {
     "max_tokens": "Devin 因为达到输出上限而停止了这一轮。",
@@ -354,3 +358,85 @@ class NativeTurns:
         if not quiet:
             host._notify("state")
             host._changed()
+
+    async def steer(self, text: str, attachments: Sequence[Attachment] = ()) -> SteerOutcome:
+        """Say something to the turn that is running, now: a prompt sent mid-turn is merged into that turn and the model
+        reads it at its next step. It is shown at once; it is answered together with the turn."""
+        host = self.host
+        text = text.strip()
+        attachments = tuple(attachments)
+        if attachments and not text:
+            text = DEFAULT_PROMPT
+        turn = host._turn
+        if (
+            host.state is not SessionState.RUNNING
+            or turn is None
+            or host.transport.parked
+            or host.transport.client is None
+            or not host.session_id
+        ):
+            return SteerOutcome(False, over=True)
+        if not text:
+            return SteerOutcome(False, message="没有内容")
+        if turn.stopping:
+            return SteerOutcome(False, message="本轮正在停止")
+        try:
+            items.prompt_blocks(text, attachments)
+        except ValueError as error:
+            return SteerOutcome(False, message=f"附件无法发送：{error}")
+        context = host.manager.hooks.prompt(
+            PromptEvent(host.engine, host.project, text, frozenset(host.recalled))
+        )
+        sent = text + wrap_context(context.text)
+        block = host.transcript.add_steer(turn, text, attachments, pending=False)
+        if context.notice:
+            host.transcript.add_notice(context.notice)
+        host._changed()
+        host._spawn(self.run_prompt(turn, sent, attachments, block))
+        return SteerOutcome(True)
+
+    def take_unadopted(self) -> list[tuple[str, tuple[Attachment, ...]]]:
+        """Words said to a running turn that Devin did not take (the prompt was refused): they go back to the user."""
+        host = self.host
+        taken, host._unadopted = host._unadopted, []
+        return taken
+
+    async def interrupt(self) -> None:
+        host = self.host
+        turn, client = host._turn, host.transport.client
+        if host.state is not SessionState.RUNNING or turn is None:
+            return
+        if host.execution is not None and not host.execution.started:
+            host.execution.cancel()
+            await host.execution.wait()
+            return
+        host.transcript.mark_stopping()
+        host._changed()
+        if host.transport.parked:
+            if (wake := host._wake_task) is not None:
+                wake.cancel()
+                await asyncio.gather(wake, return_exceptions=True)
+            return  # No prompt has been sent on this connection.
+        host.interaction.expire()  # a question waiting for the user is answered "cancelled" and the turn can end
+        if client is not None and host.session_id:
+            try:
+                await client.notify("session/cancel", {"sessionId": host.session_id})
+            except DevinProcessError as error:
+                host._connection_lost(error)
+                return
+            except DevinError as error:
+                host.transcript.clear_stopping()
+                host.transcript.add_notice(f"停止失败：{friendly_failure(error)}")
+                host._changed()
+                return
+        done = host._turn_done
+        if done is not None and host._turn is turn:
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(done.wait(), INTERRUPT_GRACE_SECONDS)
+        if host._turn is turn:
+            log.warning(
+                "Devin did not end the turn within %.0f s of the stop request",
+                INTERRUPT_GRACE_SECONDS,
+            )
+            host.transcript.abort_turn("停止超时：Devin 没有及时结束这一轮，这里先停止显示。")
+            self.end_turn(turn)

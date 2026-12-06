@@ -85,7 +85,7 @@ def test_failed_native_load_returns_new_message_without_dispatch(tmp_path, monke
             async def missing(*_args, **_kwargs):
                 raise DevinError("Original test session unavailable")
 
-            monkeypatch.setattr(ctl, "_load", missing)
+            monkeypatch.setattr(ctl.lifecycle, "load", missing)
             await core.call("session.send", {"id": cid, "text": "Keep this draft"})
             await until(lambda: bool(events.of("restore")))
             assert events.last("restore")["text"] == "Keep this draft"
