@@ -1,6 +1,6 @@
 // The live renderer in Chromium with the preload facade backed by a scripted fixture.
 // Actual framing and Electron window isolation are covered separately by the desktop integration tests.
-// `node scripts/check-live.mjs` after `npm run build`. Screenshots go to shots/live-*.png.
+// `node check/check-live.mjs` after `npm run build`. Screenshots go to shots/live-*.png.
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";

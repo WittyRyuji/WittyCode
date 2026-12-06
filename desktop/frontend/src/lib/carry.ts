@@ -1,6 +1,6 @@
 import type { CarryItem, HandoffChoice } from "../../protocol";
 
-// Type imports only: scripts/unit.mjs runs this file in plain Node, which cannot resolve extensionless imports.
+// Type imports only: check/unit.mjs runs this file in plain Node, which cannot resolve extensionless imports.
 
 const MIB = 1024 * 1024;
 /** Past this a pick is refused, not asked about (core/attachments.HARD_*): the page only has it for older Pythons. */

@@ -136,7 +136,7 @@ provider 的模型条目新增可选字段 `reasoningArgs`：JSON 对象，键�
 2. 优先级：`reasoningArgs` 覆盖通用字段；`extraArgs` 覆盖 `reasoningArgs`；`null` 能删掉 `include`。
 3. 非法 `reasoningArgs`（非 JSON / 非对象 / 未知档位键 / 值是数组）→ `ProviderError`，settings.json 不被改写。
 4. ProviderStore 往返：存盘→读回→视图一致；旧文件没有该键时行为不变。
-5. `frontend/scripts/reasoning-args.test.mjs`：非法 JSON／映射提示及高级区展开判定；`tests/test_app_reasoning_args_e2e.py`：真实 Qt 编辑器校验、保存、重开自动展开与本机 HTTP 请求。
+5. `frontend/check/reasoning-args.test.mjs`：非法 JSON／映射提示及高级区展开判定；`tests/test_app_reasoning_args_e2e.py`：真实 Qt 编辑器校验、保存、重开自动展开与本机 HTTP 请求。
 
 ## 8. 风险与备选
 

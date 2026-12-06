@@ -1,7 +1,7 @@
 // The shared memory as a star chart (components/MemoryStarMap.tsx draws it): a tree with the root 「记忆」 in the centre,
 // the scopes (全局 and one node per project folder) on the first ring, the kinds of note under each on the second, and
 // the notes themselves as stars on rows of arcs outside them. Pure and deterministic: no clock and no Math.random (the
-// small scatter of the stars comes from a hash of the note's id), so scripts/starmap.test.mjs runs it in Node as it is.
+// small scatter of the stars comes from a hash of the note's id), so check/starmap.test.mjs runs it in Node as it is.
 
 import type { MemoryEntry, MemoryWho } from "../../types";
 import { KINDS, engineName, kindLabel } from "./memory.ts";

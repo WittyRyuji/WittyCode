@@ -1,5 +1,5 @@
 // Interaction check of the memory star map (src/components/MemoryStarMap.tsx) with real mouse, wheel and keyboard events
-// in headless Edge (scripts/cdp.mjs): `node scripts/check-starmap.mjs [--shots]`.
+// in headless Edge (check/cdp.mjs): `node check/check-starmap.mjs [--shots]`.
 // It bundles a small page around the component with Vite (an entry of its own, not the app's) into
 // ../../sandbox/starmap-dist/app, so it never writes to dist/ or desktop/ui_dist; `--shots` also saves the screenshots
 // ../../sandbox/shots/starmap-*.png (3, ~25 and ~300 notes in both themes, and a few states).

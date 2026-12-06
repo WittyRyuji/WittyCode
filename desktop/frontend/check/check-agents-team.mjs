@@ -882,7 +882,7 @@ export async function checkAgentsTeam({ url, scripts, ok }) {
 // Standalone focused check: pass a freshly built index.html under the managed test runner.
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const work = process.env.WITTYCODE_TEST_WORK;
-  if (!work || !process.argv[2]) throw new Error("Use test_runs.py -- node desktop/frontend/scripts/check-agents-team.mjs <built index.html>");
+  if (!work || !process.argv[2]) throw new Error("Use test_runs.py -- node desktop/frontend/check/check-agents-team.mjs <built index.html>");
   const url = pathToFileURL(resolve(process.argv[2])).href;
   process.chdir(work);  // The browser profile and generated evidence are disposable.
   const { fakeBackendScripts } = await import("./fake-backend.mjs");

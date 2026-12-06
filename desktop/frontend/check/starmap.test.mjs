@@ -1,6 +1,6 @@
-// Unit tests of the memory star map's layout (src/lib/starmap.ts): `node scripts/starmap.test.mjs`. Plain Node, no
+// Unit tests of the memory star map's layout (src/lib/starmap.ts): `node check/starmap.test.mjs`. Plain Node, no
 // dependencies (Node 24 runs the .ts file as it is, it only strips the types); the sample notes come from
-// scripts/starmap-preview.mjs, the same ones the preview and the interaction check draw.
+// check/starmap-preview.mjs, the same ones the preview and the interaction check draw.
 import assert from "node:assert/strict";
 import test from "node:test";
 import {

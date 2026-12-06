@@ -1,10 +1,10 @@
-// Behaviour check of the design page with real mouse / keyboard events: `node scripts/check.mjs` (after `npm run build`).
-// The live app (desktop preload) has its own check: scripts/check-live.mjs.
+// Behaviour check of the design page with real mouse / keyboard events: `node check/check.mjs` (after `npm run build`).
+// The live app (desktop preload) has its own check: check/check-live.mjs.
 import { mkdirSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import { openPage } from "./cdp.mjs";
-import { EXPECTED_CSP, cspComesFirst, declaredCsp, externalReferences } from "./selfcontained.mjs";
+import { EXPECTED_CSP, cspComesFirst, declaredCsp, externalReferences } from "../build/selfcontained.mjs";
 
 const index = pathToFileURL(resolve("dist/index.html")).href;
 let failed = 0;

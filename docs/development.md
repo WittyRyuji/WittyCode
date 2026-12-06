@@ -8,12 +8,12 @@
 - **提交前与 CI 对齐**：`.\.venv\Scripts\python.exe scripts/check_ci.py --clean`。在仓库外建立一次性的副本、独立 Git 根与 venv，安装 `requirements-dev.txt -c constraints.txt` 和 `npm ci`，再调用 CI / release 共用的构建、单测、页面检查和 Python 测试。退出时自动回收本次副本和依赖，结果留在 `outputs/test-runs/<本次运行>/result.json`。`--part frontend|python` 可只跑一个 CI 作业；`--part windows` 会重建页面并运行全部被 CI 排除的整机模块（按同一个 glob 自动选取），不要只跑主 e2e 文件。
 - **格式与静态检查**：`ruff check .` 和 `ruff format --check .`（行宽 100，配置在 `pyproject.toml`），`check_ci.py --part python` 先跑这两项，只检查不改文件。推送前检查：每个克隆执行一次 `git config core.hooksPath .githooks`，`.githooks/pre-push` 会跑同样两项；要改格式时手动运行 `.\.venv\Scripts\python.exe -m ruff format .`。`evals/tasks/` 是题目数据，按源文件校验字节，不参与格式化。
 - 本地 Python 测试（不调用模型）：`.\.venv\Scripts\python.exe scripts/check_ci.py --clean --part python`。定向测试走 `core/test_runs.py -- <Python> -m pytest <用例>`，默认 `-n 16`，可显式传 `-n 0` 串行或 `-n 8` 降低并发。已有 `.venv` 如需补装插件，用 `-m pip install -r requirements-dev.txt -c constraints.txt`。整机测试用上面的 `--part windows`，构建锁定版本的 Electron，使用真实窗口、preload 和本机假服务。变异测试也只在本地跑。尚未定位的测试失败见[已知问题](known-issues.md)。
-- 构建页面（改 `desktop/frontend/` 后必须做，否则应用和 e2e 跑的是旧页面）：`cd desktop/frontend; npm run build:app`。`scripts/check_ci.py --part frontend` 构建锁定版本的 Electron，再运行 `check-page-readiness.mjs`、`check.mjs`（设计页）和 `check-live.mjs`（真实 Electron 渲染器、模拟 preload）。这组前端检查不依赖 Qt、不调用真实模型；私有管道和生产 preload 另由 Electron 整机用例覆盖。前端还可单独运行 `npm run unit` 和 `npm run typecheck`。
+- 构建页面（改 `desktop/frontend/` 后必须做，否则应用和 e2e 跑的是旧页面）：`cd desktop/frontend; npm run build:app`。构建只构建；检查另跑：`npm run check`（类型检查 + 单元测试），页面检查在 `check/`（构建工具在 `build/`）。`scripts/check_ci.py --part frontend` 构建锁定版本的 Electron，再运行 `check-page-readiness.mjs`、`check.mjs`（设计页）和 `check-live.mjs`（真实 Electron 渲染器、模拟 preload）。这组前端检查不依赖 Qt、不调用真实模型；私有管道和生产 preload 另由 Electron 整机用例覆盖。前端还可单独运行 `npm run unit` 和 `npm run typecheck`。
 - 源码启动与安装包使用同一个 Electron 主机。先按下文构建前端和锁定版本的 `desktop/ui`，再从仓库根运行 `.\.venv\Scripts\python.exe -m desktop`；无控制台用 `.\.venv\Scripts\pythonw.exe WittyCode.pyw`。`--debug` 在控制台显示后台日志；`--preview` 打开不带应用桥的设计预览。
 - 自己开窗口试用时把设置指到 `sandbox/`：`.\.venv\Scripts\python.exe -m desktop --settings sandbox/try/settings.json --project .`（不动 `%APPDATA%\WittyCode\`）。
 - 发布包预检：在托管运行中执行 `python scripts/smoke_release.py <发布目录>`。使用包内 Python，验证私有管道 `app.init` 和正常退出；不用 Qt，也不代替安装后的 G9。
 - 真实窗口冒烟包含在 `scripts/check_ci.py --clean --part windows`：检查原生窗口状态、图标和关闭；不调用真实模型，不使用系统剪贴板。
-- README 截图重拍（演示数据，不含真实对话）：`cd desktop/frontend; npm run build; node scripts/readme-shots.mjs`
+- README 截图重拍（演示数据，不含真实对话）：`cd desktop/frontend; npm run build; node check/readme-shots.mjs`
 - 发布候选：在 `desktop/frontend/` 执行 `npm ci` 和 `npm run build:app`；在 `desktop/ui/` 执行 `npm ci`、`node node_modules/electron/install.js` 和 `npm run build`。回到仓库根运行 `.\.venv\Scripts\python.exe scripts\build_release.py`（`--no-smoke` / `--no-zip` / `--keep-work`）。产物在 `dist/`，包结构见 [项目概况](project.md)。安装及窗口验收都用隔离的合成数据根；安装器 `--install-only` 只安装，不启动 Electron。
 - 实机探针用便宜的模型，轮数按任务给的上限。
 - **评测集**（`evals/`：衡量自有循环的任务通过率、Token 和用时；设计和读法见 `docs/knowledge.md`「Harness 评测集」）：
@@ -27,7 +27,7 @@
 
 - 本机构建前，可在 Git 已忽略的 `desktop/frontend/.env.local` 中设置 `VITE_WITTYCODE_CONTACT_EMAIL=demo@example.com`，保留文件中的其他配置。修改后要重新运行 `npm run build:app`；未配置或配置不符合单个邮箱格式时，「联系方式」指向项目的 GitHub Issues。
 - GitHub 发布由维护者在仓库 **Settings → Secrets and variables → Actions → Variables** 中设置 `WITTYCODE_CONTACT_EMAIL`。Release 工作流将它映射为 `VITE_WITTYCODE_CONTACT_EMAIL`，注入执行 `scripts/check_ci.py --part all` 的步骤；该步骤构建随后打包的页面。变量未设置时，发布版一样可用 GitHub Issues 联系。邮箱会写进前端发布产物，只填愿意公开的地址；不要把真实地址放进 Git、示例或测试证据。
-- 定向验证（仓库根目录，使用项目 venv 的 Python）：`python core/test_runs.py -- node --test desktop/frontend/scripts/about.test.mjs`。整机验证先设 `$env:WITTYCODE_ABOUT_E2E='1'`，再运行 `python core/test_runs.py -- python -m pytest tests/test_about.py -n 0 -q -p no:cacheprovider`；它在临时目录分别构建空配置和示例配置，不读取本机的 `.env.local`，也不覆盖 `desktop/ui_dist`。
+- 定向验证（仓库根目录，使用项目 venv 的 Python）：`python core/test_runs.py -- node --test desktop/frontend/check/about.test.mjs`。整机验证先设 `$env:WITTYCODE_ABOUT_E2E='1'`，再运行 `python core/test_runs.py -- python -m pytest tests/test_about.py -n 0 -q -p no:cacheprovider`；它在临时目录分别构建空配置和示例配置，不读取本机的 `.env.local`，也不覆盖 `desktop/ui_dist`。
 
 ## 测试的坑
 

@@ -1,8 +1,8 @@
 // The memory star map (src/components/MemoryStarMap.tsx) rendered to one static HTML page with sample notes, light and
-// dark side by side, to look at without the app: `node scripts/starmap-preview.mjs [output.html]`
+// dark side by side, to look at without the app: `node check/starmap-preview.mjs [output.html]`
 // (default ../../sandbox/starmap-dist/preview.html; `?only=many-dark` on the page shows one card). The component is loaded
 // through Vite's SSR loader (no build output) and rendered with react-dom/server: no React runs in the page itself, so
-// it shows the first frame only (no hover, no zoom); scripts/check-starmap.mjs drives a real bundle.
+// it shows the first frame only (no hover, no zoom); check/check-starmap.mjs drives a real bundle.
 //
 // It also exports the sample notes the unit test and the interaction check use: `synthNotes(n, options)` (the same
 // notes for the same arguments) and `SAMPLES` (3 notes, ~25, ~300 and the odd cases).
@@ -121,7 +121,7 @@ export function fewNotes(now = NOW) {
   return [
     { ...base, id: "m1", title: "回答用中文，代码标识符保持英文", text: "和我说话用中文；变量名、函数名、命令、报错原文保持英文，不要翻译。", scope: "global", project: "", projectName: "", kind: "preference", created: now - 72 * HOUR, updated: now - 72 * HOUR, source: user, editor: user },
     { ...base, id: "m3", title: "PowerShell 5.1 不支持 && 和 ||", text: "这台机器的 shell 是 Windows PowerShell 5.1：用分号串联命令，用 $LASTEXITCODE 判断结果。", scope: "global", project: "", projectName: "", kind: "pitfall", created: now - 26 * HOUR, updated: now - 26 * HOUR, source: { kind: "agent", engine: "chatgpt", conversation: { title: "整理测试", rowId: "s-tests", projectId: PROJECTS[0].path } }, editor: { kind: "agent", engine: "chatgpt" } },
-    { ...base, id: "m5", title: "改了 frontend 要先 npm run build:app", text: "界面是单文件页面，不构建的话应用和 e2e 跑的都是旧页面。构建后再跑 node scripts/check.mjs。", scope: "project", project: PROJECTS[0].path, projectName: "wittycode", kind: "convention", created: now - 40 * MIN, updated: now - 40 * MIN, source: { kind: "agent", engine: "devin", conversation: { title: "修复缓存", rowId: "s-file-ops", projectId: PROJECTS[0].path } }, editor: { kind: "agent", engine: "devin" } },
+    { ...base, id: "m5", title: "改了 frontend 要先 npm run build:app", text: "界面是单文件页面，不构建的话应用和 e2e 跑的都是旧页面。构建后再跑 node check/check.mjs。", scope: "project", project: PROJECTS[0].path, projectName: "wittycode", kind: "convention", created: now - 40 * MIN, updated: now - 40 * MIN, source: { kind: "agent", engine: "devin", conversation: { title: "修复缓存", rowId: "s-file-ops", projectId: PROJECTS[0].path } }, editor: { kind: "agent", engine: "devin" } },
   ];
 }
 

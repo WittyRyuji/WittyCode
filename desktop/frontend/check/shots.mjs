@@ -1,4 +1,4 @@
-// Screenshots of every scene in both themes, for the review and for looking at the page: `node scripts/shots.mjs [filter]`.
+// Screenshots of every scene in both themes, for the review and for looking at the page: `node check/shots.mjs [filter]`.
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";

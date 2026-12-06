@@ -1,5 +1,5 @@
 // What Python's events do to the page's state, as pure functions: (state, event) -> the changed part of the state, plus
-// the side effects to run (a status bar message, the quit question). No React, no DOM, no store: `node scripts/unit.mjs`
+// the side effects to run (a status bar message, the quit question). No React, no DOM, no store: `node check/unit.mjs`
 // runs them as they are (Node strips the types), and live.ts applies them to the zustand store.
 //
 // Ids: a project is its folder path; a sidebar row is a saved session (own-loop conversations "cg:...", Devin sessions
@@ -23,7 +23,7 @@ import type {
   TurnHistory,
 } from "../types";
 import type { Events, FollowUp, InitResult, SavedRow, SettingsView } from "../protocol";
-import { pinnedOrder } from "./sessionOrder.ts"; // (with the extension: scripts/unit.mjs runs this file in Node)
+import { pinnedOrder } from "./sessionOrder.ts"; // (with the extension: check/unit.mjs runs this file in Node)
 
 /** The part of the store that Python owns in the live app. */
 export interface LiveData {

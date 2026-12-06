@@ -1,5 +1,5 @@
 // Unit tests of the live app's pure parts: how Python's events change the page's state (desktop/frontend/page/reducer.ts) and the
-// relative times of the session list (src/lib/time.ts). Plain Node, no dependencies: `node scripts/unit.mjs`
+// relative times of the session list (src/lib/time.ts). Plain Node, no dependencies: `node check/unit.mjs`
 // (Node 24 runs the .ts files as they are, it only strips the types).
 import assert from "node:assert/strict";
 import test from "node:test";

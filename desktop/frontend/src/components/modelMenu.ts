@@ -1,5 +1,5 @@
 import type { ApiProvider, ChatGPTAccount, DevinAccount, Engine, ModelChoice } from "../../types";
-import { baseModelForChoice, engineLabel, engineOfSource, GROK_SUBSCRIPTION_SOURCE, savedPlanSpeed } from "../lib/models.ts"; // (with the extension: scripts/unit.mjs runs this file in Node)
+import { baseModelForChoice, engineLabel, engineOfSource, GROK_SUBSCRIPTION_SOURCE, savedPlanSpeed } from "../lib/models.ts"; // (with the extension: check/unit.mjs runs this file in Node)
 import type { MenuItem } from "./ui";
 
 export interface ModelMenuInput {

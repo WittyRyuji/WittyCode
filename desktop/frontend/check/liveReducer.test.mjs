@@ -1,6 +1,6 @@
 // The pinned strip's declared order is authoritative: `app.init` and `sidebar` keep member ids whose
 // session details are still on the way (an open conversation's `session` event lands after them), and
-// the late event puts its row in the strip — not back in its project. Plain Node: `node scripts/liveReducer.test.mjs`.
+// the late event puts its row in the strip — not back in its project. Plain Node: `node check/liveReducer.test.mjs`.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { applyEvent, applyInit, emptyLiveData } from "../page/reducer.ts";

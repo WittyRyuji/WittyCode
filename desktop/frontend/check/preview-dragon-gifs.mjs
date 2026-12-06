@@ -1,4 +1,4 @@
-// From desktop/frontend/: node scripts/preview-dragon-gifs.mjs
+// From desktop/frontend/: node check/preview-dragon-gifs.mjs
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { DRAGON_FPS, DRAGON_SIZE, dragonColours, dragonFrames } from "../src/lib/dragonSprites.ts";

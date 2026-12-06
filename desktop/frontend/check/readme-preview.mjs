@@ -1,5 +1,5 @@
 // Renders a Markdown file (the README by default) to one self-contained HTML page that looks like the file on a repository
-// page, so it can be looked at before it is pushed: `node scripts/readme-preview.mjs [input.md] [output.html]`.
+// page, so it can be looked at before it is pushed: `node check/readme-preview.mjs [input.md] [output.html]`.
 // Pictures are inlined, relative links point at the files on disk, nothing is fetched from the network.
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, extname, isAbsolute, resolve } from "node:path";

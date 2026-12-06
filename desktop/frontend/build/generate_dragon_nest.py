@@ -8,7 +8,7 @@
 # --------------------------------------------------------------------------
 """Generate the four role nests and the labeled sheet with Python and Pillow.
 
-    python desktop/frontend/scripts/generate_dragon_nest.py
+    python desktop/frontend/build/generate_dragon_nest.py
 
 Pass --generic only to explicitly regenerate the original generic assets instead.
 """

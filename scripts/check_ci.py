@@ -55,14 +55,15 @@ def commands(
             (".", [python, "-m", "pytest", *files, "-q", "-p", "no:cacheprovider"]),
         ]
     if part in ("frontend", "all"):
+        # Building only builds: the static checks and the page checks are steps of their own.
         rows += [
             ("desktop/frontend", ["npm", "ci"]),
+            ("desktop/frontend", ["npm", "run", "check"]),
             ("desktop/frontend", ["npm", "run", "build:app"]),
-            ("desktop/frontend", ["npm", "run", "unit"]),
         ]
         rows += host
         rows += [
-            ("desktop/frontend", ["node", "scripts/" + name])
+            ("desktop/frontend", ["node", "check/" + name])
             for name in ("check-page-readiness.mjs", "check.mjs", "check-live.mjs")
         ]
     if part in ("python", "all"):

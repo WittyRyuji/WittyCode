@@ -1,4 +1,4 @@
-// Run via test_runs.py -- node desktop/frontend/scripts/preview-agents-flow.mjs <built index.html> [--narrow | --axes].
+// Run via test_runs.py -- node desktop/frontend/check/preview-agents-flow.mjs <built index.html> [--narrow | --axes].
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";

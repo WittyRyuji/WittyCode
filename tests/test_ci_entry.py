@@ -36,27 +36,35 @@ def test_ci_and_release_invoke_the_shared_entry_point():
     assert "../../scripts/check_ci.py --part frontend" in ci
     assert "scripts/check_ci.py --part python" in ci
     assert "scripts/check_ci.py --part all" in release
-    assert "node scripts/check.mjs" not in ci and "python -m pytest tests" not in ci
+    assert "node check/check.mjs" not in ci and "python -m pytest tests" not in ci
     assert NODE_VERSION.removeprefix("v") in ci
     assert ".".join(map(str, PYTHON_VERSION)) in ci
 
 
-def test_check_list_builds_before_tests_and_checks_both_real_pages():
+def test_check_list_checks_and_builds_apart_and_checks_both_real_pages():
     frontend = commands("frontend", "python")
+    # Building only builds; the type and unit checks are their own step (npm run check).
     assert frontend[:3] == [
         ("desktop/frontend", ["npm", "ci"]),
+        ("desktop/frontend", ["npm", "run", "check"]),
         ("desktop/frontend", ["npm", "run", "build:app"]),
-        ("desktop/frontend", ["npm", "run", "unit"]),
     ]
+    package = json.loads((ROOT / "desktop/frontend/package.json").read_text(encoding="utf-8"))
+    steps = package["scripts"]
+    assert "typecheck" not in steps["build"] and "typecheck" not in steps["build:app"]
+    assert steps["check"] == "npm run typecheck && npm run unit"
+    built = {p.name for p in (ROOT / "desktop/frontend/build").iterdir()}
+    assert not any(name.startswith("check") or ".test." in name for name in built)
+    assert not (ROOT / "desktop/frontend/scripts").exists()
     assert frontend[3:6] == [
         ("desktop/ui", ["npm", "ci"]),
         ("desktop/ui", ["node", "node_modules/electron/install.js"]),
         ("desktop/ui", ["npm", "run", "build"]),
     ]
     assert [args[-1] for _, args in frontend[6:]] == [
-        "scripts/check-page-readiness.mjs",
-        "scripts/check.mjs",
-        "scripts/check-live.mjs",
+        "check/check-page-readiness.mjs",
+        "check/check.mjs",
+        "check/check-live.mjs",
     ]
     python = commands("python", "python")
     assert python[:2] == [

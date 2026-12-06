@@ -38,7 +38,7 @@ let entries: MemoryEntry[] = [
   seed(2, { title: "旧结论：缓存数据在 ~/.cache/inventory", text: "这是旧目录。现在的缓存目录是 INVENTORY_CACHE=D:\\cache\\inventory。", kind: "fact", scope: "project", source: agent("devin", "修复缓存"), created: now - 48 * HOUR, status: "forgotten", updated: now - 10 * MIN, rev: 2 }),
   seed(3, { title: "PowerShell 5.1 不支持 && 和 ||", text: "这台机器的 shell 是 Windows PowerShell 5.1：用分号串联命令，用 $LASTEXITCODE 判断结果。", kind: "pitfall", source: agent("chatgpt", "整理测试", "s-tests"), created: now - 26 * HOUR, tags: ["shell", "windows"] }),
   seed(4, { title: "索引快照在 D:\\cache\\inventory\\snapshots", text: "读快照要用 index/list 给的 path，别去猜目录。时间戳是 UTC。", kind: "fact", source: agent("devin"), created: now - 3 * HOUR }),
-  seed(5, { title: "改了 frontend 要先 npm run build:app", text: "界面是单文件页面，不构建的话应用和 e2e 跑的都是旧页面。构建后再跑 node scripts/check.mjs。", kind: "convention", scope: "project", source: agent("devin", "修复缓存"), created: now - 40 * MIN, tags: ["frontend"] }),
+  seed(5, { title: "改了 frontend 要先 npm run build:app", text: "界面是单文件页面，不构建的话应用和 e2e 跑的都是旧页面。构建后再跑 node check/check.mjs。", kind: "convention", scope: "project", source: agent("devin", "修复缓存"), created: now - 40 * MIN, tags: ["frontend"] }),
 ];
 
 interface Logged {

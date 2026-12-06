@@ -20,6 +20,8 @@ desktop/ui_dist/
 dist/
 build/
 .venv-build/
+# the page's build tools (not output) live in desktop/frontend/build
+!desktop/frontend/build/
 
 # files handed to the user in the chat (reports, exports): not part of the project
 outputs/

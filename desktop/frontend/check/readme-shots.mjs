@@ -1,5 +1,5 @@
 // The screenshots of README.md, from the page with its demo data (no real conversation, no real account):
-// `npm run build` first, then `node scripts/readme-shots.mjs [filter]`. They are written to ../../docs/screenshots/readme-*.png.
+// `npm run build` first, then `node check/readme-shots.mjs [filter]`. They are written to ../../docs/screenshots/readme-*.png.
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";

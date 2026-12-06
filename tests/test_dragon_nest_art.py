@@ -35,7 +35,7 @@ def still_pixels(path: Path) -> tuple[int, ...]:
 
 
 def test_role_nests_regenerate_without_touching_generic(tmp_path):
-    script = run_path(str(ROOT / "desktop/frontend/scripts/generate_dragon_nest.py"))
+    script = run_path(str(ROOT / "desktop/frontend/build/generate_dragon_nest.py"))
     assets = tmp_path / "desktop/frontend/src/assets"
     script["generate"](tmp_path, sheet=False)
     assert not list(assets.glob("dragon-nest.*"))
