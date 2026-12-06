@@ -1044,7 +1044,9 @@ test("unavailable: why a command cannot run, and null when it can", () => {
   assert.equal(unavailable("compact", { ...own, engine: "chatgpt" }), null, "the own loop compacts");
   assert.match(unavailable("compact", { ...own, engine: "devin" }), /Devin 没有提供手动压缩/);
 
-  assert.match(unavailable("goal", { ...own, session: false }, "x"), /打开一个会话/);
+  assert.equal(unavailable("goal", { ...own, session: false }, "x"), null, "a blank conversation can start with a goal");
+  assert.match(unavailable("goal", { ...own, session: false, plan: true }, "x"), /Plan 模式/);
+  assert.match(unavailable("goal", { ...own, session: false }, ""), /用法/);
   assert.match(unavailable("goal", { ...own, running: true }, "x"), /运行/);
   for (const engine of ["devin", "chatgpt"]) assert.equal(unavailable("goal", { ...own, engine }, "x"), null, `a goal goes on any engine: ${engine}`);
   assert.match(unavailable("goal", { ...own, plan: true }, "x"), /Plan 模式/);
@@ -1053,7 +1055,7 @@ test("unavailable: why a command cannot run, and null when it can", () => {
   for (const word of ["off", "STOP", " clear ", "cancel", "关闭", "停止", "取消", "清除"]) {
     assert.equal(unavailable("goal", { ...own, running: true, plan: true }, word), null, `"${word}" cancels a goal whatever the state`);
   }
-  assert.match(unavailable("goal", { ...own, session: false }, "off"), /打开一个会话/);
+  assert.match(unavailable("goal", { ...own, session: false }, "off"), /没有进行中的目标/);
 
   for (const engine of ["devin", "chatgpt"]) assert.equal(unavailable("plan", { ...own, engine }), null, engine);
   assert.equal(unavailable("plan", { session: false, engine: "chatgpt", running: true, plan: false }), null, "Plan flips the next message, so it needs no session");

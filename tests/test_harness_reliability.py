@@ -86,7 +86,7 @@ def test_goal_never_accepts_a_marker_from_an_abnormal_turn(tmp_path, ending):
             assert conv.controller.saved.turns[-1].status in ("limit", "incomplete")
             assert len(plan.requests) == 1
             assert not any(
-                "目标完成了" in getattr(block, "text", "")
+                "目标已验收" in getattr(block, "text", "")
                 for block in conv.controller.transcript.turns[-1].blocks
             )
         finally:

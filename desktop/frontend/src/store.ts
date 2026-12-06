@@ -98,6 +98,12 @@ function assemblePage() {
         if (id) get().send(id);
       },
 
+      startLandingGoal: async (text) => {
+        if (get().landing.starting) return;
+        const id = await get().adoptLanding();
+        if (id) await get().startGoal(id, text);
+      },
+
       renameSession: (id) => {
         const s = get().sessions[id] ?? get().archived.find((r) => r.id === id);
         if (!s) return;

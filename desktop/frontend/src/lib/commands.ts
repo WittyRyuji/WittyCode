@@ -84,7 +84,7 @@ export function unavailable(name: string, scene: Scene, args = ""): string | nul
     case "plan":
       return null;
     case "goal":
-      if (!scene.session) return "先打开一个会话，再给它一个目标。";
+      if (!scene.session && STOP.test(args)) return "现在没有进行中的目标。";
       if (STOP.test(args)) return null;
       if (scene.running) return "本轮还在运行，结束后再设目标。";
       if (scene.plan) return "Plan 模式只出方案、不动手，做不了目标：先用 /plan 回到 Auto。";

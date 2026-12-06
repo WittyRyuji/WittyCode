@@ -8,10 +8,16 @@
 # --------------------------------------------------------------------------
 from __future__ import annotations
 
+import asyncio
+
 from core.prompt.input import SubmittedInput
 from core.session.goal import GoalCheckpoint, GoalRefused, GoalRun, ROUNDS, opening
 from core.session.messages import DeliveryUncertain
 from core.session.state import SessionState
+
+
+OPEN_WAIT = 180.0
+"""How long a goal sent as the first message waits for its new session to connect."""
 
 
 class GoalExecution:
@@ -81,6 +87,18 @@ class GoalExecution:
             )
         )
 
+    async def _opened(self, session, source):
+        """Wait for a new session to connect; a closed, replaced or failed one refuses the goal."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + OPEN_WAIT
+        while source.state is SessionState.OPENING:
+            if self._sessions.for_handle(source) is not session or loop.time() > deadline:
+                raise GoalRefused("会话没有连上，目标没有发出。")
+            await asyncio.sleep(0.05)
+        if self._sessions.for_handle(source) is not session:
+            raise GoalRefused("会话已经关闭，未启动目标。")
+        return source
+
     async def start(self, session, text):
         if not isinstance(text, str) or not text.strip():
             raise GoalRefused("用法：/goal 目标，例如 /goal 让所有测试通过。")
@@ -88,6 +106,8 @@ class GoalExecution:
         source = session.controller
         if self._sessions.for_handle(source) is not session:
             raise GoalRefused("会话已经关闭，未启动目标。")
+        if source.state is SessionState.OPENING and session.preparation.task is None:
+            source = await self._opened(session, source)  # A goal can be the first message.
         if source.state is not SessionState.READY or session.preparation.task is not None:
             raise GoalRefused("会话还没就绪，或这一轮还在运行：结束后再设目标。")
         if session.queue:
@@ -143,6 +163,8 @@ class GoalExecution:
         )
         if outcome.notice:
             self.pause(session, outcome.notice, finished=outcome.finished)
+        elif outcome.note:
+            source.transcript.add_notice(outcome.note)
         if not outcome.prompt:
             return
         turn = source.transcript.turns[-1]

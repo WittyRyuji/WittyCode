@@ -194,6 +194,8 @@ export interface Store<AttachmentFile> extends LiveData, PageCommands<Attachment
   setLandingFusion: (enabled: boolean) => void;
   /** send the first message box: the conversation is opened for it, then the message goes */
   startSession: () => Promise<void>;
+  /** A blank conversation whose first message is a goal: the new session starts it like `/goal` would. */
+  startLandingGoal: (text: string) => Promise<void>;
   /** the first message box needs a conversation to put files in: open it now, with what is typed so far */
   adoptLanding: () => Promise<string | null>;
   /** ask for a new name (a line of text), then `setSessionTitle` */

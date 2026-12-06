@@ -669,6 +669,14 @@ const newCalls = (await calls("session.new")).length;
 await press("n", "KeyN", 78, CTRL);
 await page.waitFor("!document.querySelector('.tab.current')", 2000);
 ok("Ctrl+N shows the first message box (in the current conversation's project) and creates nothing", (await calls("session.new")).length === newCalls && (await js("document.querySelectorAll('.tab').length")) === before && (await js("document.querySelector('.hint .chip-v').textContent")) === "demo-project" && (await js("document.activeElement === document.querySelector('.input')")));
+const goalsBefore = (await calls("session.goal")).length;
+const landingSends = (await calls("session.send")).length;
+await setInput(".input", "/goal ship the demo");
+await page.key("Enter");
+await waitCalls("session.new", newCalls + 1);
+await waitCalls("session.goal", goalsBefore + 1);
+const landingGoal = await lastCall("session.goal");
+ok("a blank conversation can start with /goal: session.new, then session.goal for that conversation, no ordinary message", landingGoal.text === "ship the demo" && typeof landingGoal.id === "string" && landingGoal.id.length > 0 && (await calls("session.send")).length === landingSends && (await draftIs("")), landingGoal);
 await page.click(".tab", 0);
 ok("a conversation is shown again", await js("!!document.querySelector('.tab.current')"));
 

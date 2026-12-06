@@ -207,7 +207,7 @@ export function Composer() {
   const fusionReasoning = useStore((s) => s.fusionReasoning);
   const fusionReady = useStore((s) => !!s.fusionMain && !!s.fusionLight && s.fusionWorkers.length > 0);
   const models = useStore((s) => s.models);
-  const { setDraft, setLandingDraft, setLandingFusion, openSettings, startSession, adoptLanding, send, stop, choose, attachFiles, pickAttachments, removeAttachment, say, reconnect, compact, startGoal } = useStore.getState();
+  const { setDraft, setLandingDraft, setLandingFusion, openSettings, startSession, adoptLanding, send, stop, choose, attachFiles, pickAttachments, removeAttachment, say, reconnect, compact, startGoal, startLandingGoal } = useStore.getState();
   const area = useRef<HTMLTextAreaElement>(null);
   // The command menu: which entry is lit, and the draft for which the user closed it with Esc.
   const [pick, setPick] = useState(0);
@@ -367,6 +367,7 @@ export function Composer() {
     }
     if (session && command.name === "compact") return void compact(session.id);
     if (session && command.name === "goal") return void startGoal(session.id, args);
+    if (command.name === "goal") return void startLandingGoal(args);
   };
   /** The send button with a command in the box runs it (as Enter does); `false`: the box holds a message. */
   const runTyped = () => {

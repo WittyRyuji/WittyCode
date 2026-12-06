@@ -188,7 +188,7 @@ def test_a_goal_goes_on_by_itself_until_the_model_says_it_is_done_and_each_round
             )
             shown = blocks(events, cid)
             assert any(
-                b["kind"] == "notice" and "目标完成了（用了 2 轮）" in b["text"] for b in shown
+                b["kind"] == "notice" and "目标已验收（用了 2 轮）" in b["text"] for b in shown
             )
             assert any(
                 b["kind"] == "notice" and b["text"].startswith("目标已设定：make the tests pass")
@@ -266,7 +266,7 @@ def test_a_goal_reads_the_last_message_of_a_turn_not_the_first(tmp_path):
             await core.call("session.goal", {"id": cid, "text": "ship it"})
             await until(
                 lambda: any(
-                    "目标完成了（用了 1 轮）" in b.get("text", "") for b in blocks(events, cid)
+                    "目标已验收（用了 1 轮）" in b.get("text", "") for b in blocks(events, cid)
                 )
             )
             await asyncio.sleep(0.2)
@@ -298,7 +298,7 @@ def test_a_goal_reads_how_a_turn_ends_and_a_round_that_used_tools_is_work(tmp_pa
             await core.call("session.goal", {"id": cid, "text": "finish"})
             await until(
                 lambda: any(
-                    "目标完成了（用了 4 轮）" in b.get("text", "") for b in blocks(events, cid)
+                    "目标已验收（用了 4 轮）" in b.get("text", "") for b in blocks(events, cid)
                 )
             )
             assert len(api.posts) == 8, (
@@ -604,6 +604,53 @@ def test_the_skills_list_is_for_the_conversations_project_else_the_one_asked_for
                 str(Path.home()),
             ]
             assert all(connections is core.extensions.connections for _, connections in seen)
+            await core.shutdown()
+
+    run(scenario())
+
+
+def test_a_blank_conversation_can_start_with_a_goal_through_the_same_goal_flow(tmp_path):
+    async def scenario():
+        with FakeApi() as api:
+            api.script(says("Working on it."), says("All passes.\nGOAL: DONE"))
+            core, _, events, _, _ = await api_core(tmp_path, api)
+            (tmp_path / "proj").mkdir(exist_ok=True)
+            cid = (
+                await core.call(
+                    "session.new",
+                    {"projectId": str(tmp_path / "proj"), "modelId": api_model_id(events)},
+                )
+            )["id"]
+            # No plain message first, and the session may still be connecting.
+            result = await core.call("session.goal", {"id": cid, "text": "make the tests pass"})
+            assert result == {"ok": True, "text": ""}
+            await until(lambda: len(api.posts) == 2 and core.sessions[cid].goals.active is None)
+            assert without_numbered_reply(last_words(api.posts[0])) == goals.opening(
+                "make the tests pass"
+            ), "the first request is the goal itself, not an ordinary message"
+            last = core.sessions[cid].goals.last
+            assert last.status == goals.ACCEPTED and last.rounds == 2
+            await core.shutdown()
+
+    run(scenario())
+
+
+def test_a_manually_stopped_goal_is_not_continued(tmp_path):
+    async def scenario():
+        core, plan, events, cid = await plan_core(tmp_path)
+        first, *rest = say("Started.")
+        plan.script([first, ("hold", "stop"), *rest], say("never sent"))
+        try:
+            assert (await core.call("session.goal", {"id": cid, "text": "ship it"}))["ok"]
+            await until(lambda: len(plan.requests) == 1)
+            await core.call("session.stop", {"id": cid})
+            plan.release("stop")
+            conv = core.sessions[cid]
+            await until(lambda: conv.goals.active is None and meta(events, cid)["mark"] == "ready")
+            await asyncio.sleep(0.3)
+            assert len(plan.requests) == 1, "a stopped round is not followed by another"
+            assert (conv.goals.last.status, conv.goals.last.reason) == (goals.NEEDS_USER, "stopped")
+        finally:
             await core.shutdown()
 
     run(scenario())

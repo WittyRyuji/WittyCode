@@ -14,7 +14,7 @@ import asyncio
 
 import pytest
 
-from core.session.goal import Goal
+from core.session.goal import NEEDS_USER, Goal
 from core.session.state import SessionState
 from tests.app_support import ready_core
 from tests.fake_responses import say
@@ -33,8 +33,8 @@ def test_goal_is_saved_paused_and_only_resumes_when_explicitly_requested(tmp_pat
             await until(lambda: conv.goals.active is None and bool(conv.controller.saved.goal))
             native = conv.controller.session_id
             assert Goal.from_json(engine.sessions.load(native).goal) == Goal(
-                "finish the demo", 1, 0
-            )
+                "finish the demo", 1, 0, status=NEEDS_USER, reason="blocked"
+            ), "a goal waiting for the user is saved with its state and why"
         finally:
             await core.shutdown()
         again, next_plan, next_events, _, next_engine = await ready_core(tmp_path)

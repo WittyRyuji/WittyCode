@@ -83,42 +83,50 @@ def test_the_messages_of_a_goal_put_the_goal_to_the_model_and_ask_for_the_marks_
 
 def test_a_round_that_ends_the_goal_or_carries_it_on():
     goal = goals.Goal("fix it")
-    carried = goals.step(goal, "Fixed two things, more to go.", True)
+    carried = goals.step(goal, goals.Round("Fixed two things, more to go.", True))
     assert (
         carried.prompt == goal.next_message()
         and "第 2/20 轮" in carried.prompt
         and carried.notice == ""
         and goal.rounds == 1
     )
-    done = goals.step(goal, "All green.\nGOAL: DONE", False)
-    assert done.prompt == "" and "完成" in done.notice and "2 轮" in done.notice
+    done = goals.step(goal, goals.Round("All green.\nGOAL: DONE", False))
+    assert (
+        done.prompt == ""
+        and "已验收" in done.notice
+        and "2 轮" in done.notice
+        and goal.status == goals.ACCEPTED
+    )
     blocked = goals.step(
-        goals.Goal("x"), "Cannot go on.\nGOAL: BLOCKED the repo is read-only", True
+        goals.Goal("x"), goals.Round("Cannot go on.\nGOAL: BLOCKED the repo is read-only", True)
     )
     assert (
         blocked.prompt == ""
         and "需要你" in blocked.notice
         and "the repo is read-only" in blocked.notice
     )
-    assert "见上一条回复" in goals.step(goals.Goal("x"), "GOAL: BLOCKED", True).notice
+    assert "见上一条回复" in goals.step(goals.Goal("x"), goals.Round("GOAL: BLOCKED", True)).notice
 
 
 def test_two_rounds_in_a_row_without_a_tool_call_end_the_goal_one_does_not():
     goal = goals.Goal("x")
-    assert goals.step(goal, "I think...", False).prompt, "one talking round is allowed"
-    assert goals.step(goal, "Working", True).prompt and goal.idle == 0, (
+    assert goals.step(goal, goals.Round("I think...", False)).prompt, "one talking round is allowed"
+    assert goals.step(goal, goals.Round("Working", True)).prompt and goal.idle == 0, (
         "a round that touched a tool starts the count again"
     )
-    assert goals.step(goal, "hmm", False).prompt
-    ended = goals.step(goal, "hmm again", False)
+    assert goals.step(goal, goals.Round("hmm", False)).prompt
+    ended = goals.step(goal, goals.Round("hmm again", False))
     assert ended.prompt == "" and f"{goals.IDLE} 轮" in ended.notice
 
 
 def test_the_goal_ends_after_its_round_limit(monkeypatch):
     monkeypatch.setattr(goals, "ROUNDS", 3)
     goal = goals.Goal("x")
-    assert goals.step(goal, "a", True).prompt and goals.step(goal, "b", True).prompt
-    ended = goals.step(goal, "c", True)
+    assert (
+        goals.step(goal, goals.Round("a", True)).prompt
+        and goals.step(goal, goals.Round("b", True)).prompt
+    )
+    ended = goals.step(goal, goals.Round("c", True))
     assert ended.prompt == "" and "3 轮" in ended.notice and goal.rounds == 3
     assert "第 2/3 轮" in goals.Goal("x", rounds=1).next_message()
 
