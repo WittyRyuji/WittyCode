@@ -267,6 +267,11 @@ def test_every_live_fusion_group_passes_its_verdict_on_test_doubles(tmp_path, mo
         calls = [c[0] for c in row["main_calls"] if c[1] == 0]
         assert calls.count("task_push") == 1 and calls.count("resume") == 1
         assert row["expert_sessions"] == 1 and row["delivered"]
+        # Main heard of each run before it read it: run 0, then the resumed run 1.
+        assert [n[0] for n in row["notices"]] == ["turn_ended", "turn_ended"]
+        assert [n[2] for n in row["notices"]] == [0, 1]
+    if name == "select-quality":
+        assert "preference 100" in row["selection_reason"][0], row["selection_reason"]
 
 
 def test_a_superseded_refused_write_keeps_the_formal_result_failed_though_the_file_is_right(
@@ -278,6 +283,10 @@ def test_a_superseded_refused_write_keeps_the_formal_result_failed_though_the_fi
     (run,) = row["runs"]
     assert run["outcome"] == "failed" and run["remaining"][0].startswith("Refused create_file")
     assert row["status"] == "not_verified"
+    # Each attempt is listed on its own: the later good write does not erase the refused one.
+    writes = [c for c in row["expert_calls"] if c[0] == "create_file"]
+    assert [(c[1], c[3]) for c in writes] == [("elsewhere.txt", True), (TARGET, False)]
+    assert writes[1][2] == "done"
 
 
 def test_a_main_asking_for_an_unnotified_run_is_refused_and_nothing_is_dispatched_again(
@@ -292,3 +301,30 @@ def test_a_main_asking_for_an_unnotified_run_is_refused_and_nothing_is_dispatche
     assert "work-order notification names" in refusal[2]
     assert [r["outcome"] for r in row["runs"]] == ["completed"] and row["expert_sessions"] == 1
     assert row["delivered"] and row["status"] == "not_verified"  # The verdict stays strict.
+    # The notice named run 0 before Main asked for run 1: a misread, not a missing notice.
+    assert row["notices"] == [["turn_ended", row["notices"][0][1], 0]]
+
+
+def test_a_live_group_is_blocked_before_any_request_while_a_reservation_has_no_receipt(
+    tmp_path, monkeypatch
+):
+    import sqlite3
+
+    import evals.live_fusion_pairs.__main__ as live
+    from evals.live_work_order.budget import initialize
+
+    ledger = tmp_path / "budget.sqlite"
+    initialize(ledger, 500_000)
+    with sqlite3.connect(ledger) as db:
+        db.execute("INSERT INTO posts(trial) VALUES('cut-off')")
+    monkeypatch.setattr(live, "LEDGER", ledger)
+    reached = []
+
+    async def engines(*_args, **_kwargs):
+        reached.append(True)
+        raise AssertionError("no sign-in, catalog or model request may happen")
+
+    monkeypatch.setattr(live, "engines", engines)
+    row = asyncio.run(live.trial(tmp_path / "profile", tmp_path / "work", "adaptive"))
+    assert row["status"] == "blocked" and row["pending_posts"] == [1] and not reached
+    assert row["reserved_without_receipt"] == 500_000 and row["budget_before"] == 1_000_000

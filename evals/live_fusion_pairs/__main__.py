@@ -33,6 +33,7 @@ from core.provider.openai.oauth import Endpoints
 from core.provider.openai.responses import BASE_URL
 from evals.live_fusion_pairs.scenario import BACKENDS, GROUPS, run_group
 from evals.live_single_model.wire import MeteredWire
+from evals.inventory_resume_case.plan_meter import MeterBlocked
 from evals.live_work_order.budget import LEDGER, LIMIT, RESERVE, CampaignBudget
 
 NATIVE = {"plan": "gpt-6-luna", "api": "deepseek-flash", "anthropic": "claude-sonnet-5-5"}
@@ -111,19 +112,23 @@ async def engines(profile: Path, work: Path, campaign, need: set[str]):
     return engine, devin, wire, pages, efforts, sorted(set(missing))
 
 
-def devin_used(engine, host) -> int:
-    """Tokens of every Devin seat in this run, Main included, as the sessions measured them."""
-    total = 0
-    seen = set()
+def devin_sessions(engine, host) -> list:
+    seen, found = set(), []
     for session in [host, *getattr(engine, "controllers", ())]:
         if session is None or id(session) in seen:
             continue
         seen.add(id(session))
-        model = str(getattr(session, "model", "") or "")
-        usage = getattr(session, "usage", None)
-        if model.startswith("devin") and usage is not None:
-            total += int(getattr(usage, "total", 0) or 0)
-    return total
+        if str(getattr(session, "model", "") or "").startswith("devin"):
+            found.append(session)
+    return found
+
+
+def devin_used(engine, host) -> int:
+    """Tokens of every Devin seat in this run, Main included, as its usage reports measured them."""
+    return sum(
+        int(getattr(getattr(s, "usage", None), "total", 0) or 0)
+        for s in devin_sessions(engine, host)
+    )
 
 
 async def trial(profile: Path, work: Path, name: str) -> dict:
@@ -132,7 +137,22 @@ async def trial(profile: Path, work: Path, name: str) -> dict:
     row: dict = {"group": name, "status": "not_verified", "backends": sorted(need)}
     if work.resolve().is_relative_to(profile.resolve()):
         return {**row, "error": "Work directory must be separate from the sign-in profile"}
-    campaign = CampaignBudget(LEDGER, ALLOWANCE)
+    try:
+        campaign = CampaignBudget(LEDGER, ALLOWANCE)
+    except MeterBlocked:
+        # Checked before any sign-in, catalog or model request: a pending post is not bypassed.
+        from evals.live_work_order.budget import report
+
+        seen = report(LEDGER)
+        return {
+            **row,
+            "status": "blocked",
+            "error": "The campaign ledger has a reservation without a receipt",
+            "pending_posts": seen["pending_posts"],
+            "measured": seen["measured"],
+            "reserved_without_receipt": seen["reserved_without_receipt"],
+            "budget_before": seen["charged"],
+        }
     before = campaign.totals()
     row["budget_before"] = before["charged"]
     if before["pending"] or before["invalid"] or before["charged"] + ALLOWANCE + RESERVE > LIMIT:
@@ -168,14 +188,23 @@ async def trial(profile: Path, work: Path, name: str) -> dict:
         row["error"] = type(error).__name__
     finally:
         native = devin_used(engine, host_box.get("host")) if engine is not None else 0
+        ran = bool(engine is not None and devin_sessions(engine, host_box.get("host")))
         if engine is not None:
             await engine.close_all()
         if devin is not None:
             await devin.close_all()
-        if native > 0:
-            # Devin is not on our wire: its measured use is recorded once the group is over.
-            post = campaign.begin(None, None)
-            campaign.settle(post, used=native)
+        if ran:
+            # Devin is not on our wire: its measured use is recorded once the group is over. A
+            # Devin run without a usage report leaves its reservation pending, like any request.
+            try:
+                post = campaign.begin(None, None)
+            except MeterBlocked:
+                row["error"] = "Devin usage could not be recorded: the campaign is blocked"
+            else:
+                if native > 0:
+                    campaign.settle(post, used=native)
+                else:
+                    row["error"] = "Devin ran without a usage receipt; its reservation is pending"
         row["tokens"] = {"http": wire.used if wire is not None else 0, "devin": native}
         row["tokens"]["total"] = row["tokens"]["http"] + native
         row["requests"] = wire.count if wire is not None else 0

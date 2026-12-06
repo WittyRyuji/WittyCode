@@ -6,6 +6,8 @@ Fusion 固定路由的分支交接见 [handoff-fusion-dev.md](handoff-fusion-dev
 
 ## 当前状态
 
+- 2026-12-07（`newgate`，第 5 轮）：按 Ryuji 的严格口径统一了评测账本：无实测回执即挂起并阻断；撤销整笔计入；新增审计和用回执结清的入口。第 105 笔（pair-api-anthropic 第 1 次的第 13 笔请求，无回执）已恢复为挂起，总额 4,028,307 不变。三项补测（Adaptive 回执链、质量优先多候选、DeepSeek 当主的 Adaptive）的场景和证据字段已就绪，合成运行通过，但真实运行都被预检拦下，**未测**。**下一步：** 拿到第 105 笔的实测用量回执后，用 `python -m evals.live_work_order.budget --reconcile 105 --measured N --source …` 结清，再分别运行 `--group adaptive`、`select-quality`、`adaptive-deepseek`。详见[架构核对](newgate-architecture-check.md)第 5 轮一节。
+
 - 2026-12-06 深夜（`newgate`，离线收尾，未发真实请求）：已补齐诊断，见[架构核对](newgate-architecture-check.md)的「离线收尾」一节。select 第 1 次的 failed 来自 V1.2 的保守评审（本轮有被拒或失败的编辑就判未解决），确切是哪一种已无法离线确认；Adaptive 的链路按回执和请求数重建，额度是推算值；DeepSeek 读错 run_turn 推断发生在通知送达之后；两条行为已补合成回归，产品代码未改。**待用户决定：** ① 中断请求按整笔 50 万计入（仅测试账本，与 Plan 工单线的「挂起并阻断」不一致）保留还是恢复；② 同一路径上后来的成功写入是否应消解先前失败的编辑；③ 是否另行批准补测真实的额度记录、质量偏好选择、DeepSeek 当 Main 的 Adaptive。总账 4,028,307 未动。
 
 - 2026-12-06 夜（`newgate`，Devin 第三轮）：F8 关闭/重连的状态迁移抽成中立的 `core/session/lifecycle.py`，`session/service.py` 与 ACP 共用，无头合同不变；空白新对话可用「目标」按钮首发（真窗验首轮与人工停止）；natural 维持原标准。Fusion/Adaptive：合成 8 组全过；真实六组两两配对、多候选选择、真实 Adaptive 两次停点后续跑完成、评审与交付均有通过记录，逐组明细与未验清单见 [架构核对](newgate-architecture-check.md) 末节；总账 4,028,307 / 1000 万。按证据修了：Claude 计划包在代码围栏里被拒、被中断的流卡住总账、场景的单任务约束/步数/无人值守授权/续跑次数。**未验：** Grok、Factory；select 第 1 次失败原因；质量偏好的真实选择；DeepSeek 当 Main 的 Adaptive 组；Goal/上下文真实测试（未批准）。

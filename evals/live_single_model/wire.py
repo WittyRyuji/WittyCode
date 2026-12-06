@@ -2,7 +2,7 @@
 # Info      :   Charge every live generation to the shared campaign before it reaches the wire.
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-12-06
-# Guide     :   Unknown terminal usage is charged the whole reservation; nothing stays pending.
+# Guide     :   Without a measured receipt the reservation stays pending and blocks the campaign.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
@@ -10,8 +10,8 @@
 
 ``MeteredWire`` admits only the hosts a backend needs, at most ``cap`` generations, one at a time.
 Each generation reserves its allowance in the campaign ledger first and is settled with the usage
-the provider reported in its stream; without a terminal usage figure (a cut-off stream) it is
-charged the whole reservation, an upper bound, so nothing is left pending. Catalog reads and token renewals pass through unmetered.
+the provider reported in its stream; without a measured receipt (a cut-off stream) the reservation
+stays pending and the campaign refuses every later request until a receipt reconciles it. Catalog reads and token renewals pass through unmetered.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from contextlib import aclosing
 from typing import Any
 from urllib.parse import urlparse
 
-from evals.inventory_resume_case.plan_meter import RESERVE, MeterBlocked
+from evals.inventory_resume_case.plan_meter import MeterBlocked
 
 _INPUT = ("input_tokens", "prompt_tokens")
 _OUTPUT = ("output_tokens", "completion_tokens")
@@ -83,7 +83,7 @@ class MeteredWire:
         self.count = 0
         self.used = 0
         self.unknown = 0
-        """Generations charged at the full reservation because no usage was reported."""
+        """Generations left pending because no usage was reported."""
         self.lock = asyncio.Lock()
 
     def _admit(self, url: str) -> None:
@@ -108,10 +108,10 @@ class MeteredWire:
                         tally.feed(line)
                         yield line
             finally:
-                used = tally.used()
-                if not used:
-                    # Cut off before the provider reported usage: charge the whole reservation,
-                    # which bounds what the request could have cost, instead of guessing less.
-                    used, self.unknown = RESERVE, self.unknown + 1
-                self.campaign.settle(post, used=used)
-                self.used += used
+                if used := tally.used():
+                    self.campaign.settle(post, used=used)
+                    self.used += used
+                else:
+                    # No measured receipt: the reservation stays pending and the campaign refuses
+                    # every later request until a receipt reconciles it (budget.reconcile).
+                    self.unknown += 1

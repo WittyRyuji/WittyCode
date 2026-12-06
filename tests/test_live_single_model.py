@@ -80,39 +80,63 @@ def drain(wire, url="https://api.example.invalid/v1/chat"):
     return asyncio.run(go())
 
 
-def test_each_generation_is_reserved_first_and_unknown_usage_is_charged_in_full(tmp_path):
+def test_each_generation_is_reserved_first_and_unknown_usage_blocks_the_next(tmp_path):
     ledger = tmp_path / "budget.sqlite"
     initialize(ledger, 500_000)
     campaign = CampaignBudget(ledger, 2_000_000)
-    peer = Peer([data({"usage": {"total_tokens": 1200}})], ["data: [DONE]"], ["data: [DONE]"])
+    peer = Peer([data({"usage": {"total_tokens": 1200}})], ["data: [DONE]"], ["never sent"])
     wire = MeteredWire(peer, campaign, hosts={"api.example.invalid"})
     with pytest.raises(MeterBlocked):
         asyncio.run(wire.request("GET", "https://elsewhere.invalid/models"))
     assert asyncio.run(wire.request("GET", "https://api.example.invalid/v1/models")) == "listed"
     drain(wire)
     assert campaign.totals()["charged"] == 501_200 and wire.used == 1200
-    drain(wire)  # No usage reported: the whole reservation is charged, nothing stays pending.
+    drain(wire)  # No measured receipt: the reservation stays pending.
     totals = campaign.totals()
-    assert totals["pending"] == 0 and totals["charged"] == 1_001_200 and wire.unknown == 1
-    drain(wire)
-    assert campaign.totals()["charged"] == 1_501_200
+    assert totals["pending"] == 1 and totals["charged"] == 1_001_200 and wire.unknown == 1
+    with pytest.raises(MeterBlocked):
+        drain(wire)
+    assert peer.streams == [["never sent"]]
 
 
-def test_a_reservation_left_pending_is_charged_in_full_and_never_refunded(tmp_path):
+def test_a_pending_reservation_is_cleared_only_by_a_measured_receipt_with_its_audit(tmp_path):
     import sqlite3
 
-    from evals.live_work_order.budget import charge_unsettled
+    from evals.live_work_order.budget import reconcile, report, restore_unmeasured
 
     ledger = tmp_path / "budget.sqlite"
     initialize(ledger, 500_000)
     with sqlite3.connect(ledger) as db:
         db.execute("INSERT INTO posts(trial, used) VALUES('old', 700)")
-        db.execute("INSERT INTO posts(trial) VALUES('cut-off')")
+        db.execute(
+            "INSERT INTO posts(trial, used) VALUES('cut-off', 500000)"
+        )  # charged, no receipt
+    restore_unmeasured(ledger, 2, "charged in full without a receipt earlier")
     with pytest.raises(MeterBlocked):
-        CampaignBudget(ledger, 1_000_000)  # A pending reservation blocks every new trial.
-    assert charge_unsettled(ledger) == 1 and charge_unsettled(ledger) == 0
-    totals = CampaignBudget(ledger, 1_000_000).totals()
-    assert totals["pending"] == 0 and totals["charged"] == 500_000 + 700 + 500_000
+        restore_unmeasured(ledger, 1, "a measured post is not a reservation")
+    seen = report(ledger)
+    assert (seen["measured"], seen["reserved_without_receipt"], seen["pending_posts"]) == (
+        700,
+        500_000,
+        [2],
+    )
+    assert seen["charged"] == 500_000 + 700 + 500_000, "nothing is refunded or reset"
+    with pytest.raises(MeterBlocked):
+        CampaignBudget(ledger, 1_000_000)  # The pending reservation blocks every new trial.
+    for measured, source in ((0, "x"), (600_000, "x"), (1234, " ")):
+        with pytest.raises(MeterBlocked):
+            reconcile(ledger, 2, measured, source)
+    reconcile(ledger, 2, 1234, "provider usage record for the request")
+    with pytest.raises(MeterBlocked):
+        reconcile(ledger, 2, 99, "a settled post cannot be reconciled twice")
+    seen = report(ledger)
+    assert seen["pending_posts"] == [] and seen["measured"] == 700 + 1234
+    assert [row[1] for row in seen["audit"]] == [
+        "charged-in-full-without-receipt",
+        "restored-to-pending",
+        "reconciled-with-receipt",
+    ]
+    assert CampaignBudget(ledger, 1_000_000).totals()["pending"] == 0
 
 
 def test_the_request_cap_and_destination_hold_before_anything_is_reserved(tmp_path):

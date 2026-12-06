@@ -144,3 +144,30 @@
 - 夹具与评测调整：`evals/live_fusion_pairs`（单任务约束、恢复产品的单轮步数上限、无人值守时拒绝授权和提问、最多续跑三次、Adaptive 组换成 Luna 当 Main、记录 remaining/额度/步数/检查点等诊断字段）；`evals/live_single_model/wire.py` 与 `evals/live_work_order/budget.py`（上面第 3 点的账本处理）；`tests/fake_fusion_acp.py`（Devin 替身会写入代号）；`tests/test_app_e2e.py`（排队消息测试先等输入框清空）；`tests/test_fusion_pair_matrix.py`（合成矩阵和本轮新增的两条诊断回归）。
 
 **未验清单（不能用 7/7 或 DONE 代替）：** Grok（暂缓）、Factory（跳过）；select 第 1 次的确切原因（被拒还是编辑失败）；真实 Adaptive 每段的额度和已用步数记录值（目前只有推断）；"DeepSeek 读到了通知"缺直接证据；质量偏好下的真实选择；DeepSeek 当 Main 的 Adaptive 组；Devin 专家的 Adaptive 停点（设计上不适用）；独立评审模型（V1.2 的评审只是证据核对）；Goal 与上下文预算的真实模型测试（未经批准）；账本规则的最终取舍（待你决定）。
+
+### 严格账本与三项补测（第 5 轮）
+
+Ryuji 确认按严格口径收尾：只统一评测账本，不改产品计费；没有实测回执，就挂起并阻断后续真实请求。上一轮"被中断的流按整笔预留计入""charge_unsettled"已撤销。
+
+**1. 账本统一（只动评测账本 `sandbox/live-work-order-budget.sqlite`）。**
+- 现在三条线规则一致：没有回报用量的请求，预留保持挂起，`CampaignBudget` 拒绝之后的所有请求。第四阶段 Plan 工单线（`WorkOrderWire`/`_MeteredHttp`）一直如此；`evals/live_single_model/wire.py` 的 `MeteredWire`（单模型和 Fusion 配对用）已恢复为这样；Fusion 配对里的 Devin 运行结束后如果没有用量报告，也留下一笔挂起预留。
+- 移除了 `--charge-unsettled`。新增 `audit` 表；`reconcile(post, measured, source)` 只能用实测回执结清挂起，并记下回执来源；`--report` 把实测和无回执预留分开列出。不能把预留当作实测、手工解锁，也不能换一条路径绕过。
+- 第 105 笔：pair-api-anthropic 第 1 次运行的第 13 笔请求，在该组关闭时被中断，没有任何用量回执。上一轮它被按整笔 50 万计入；现在按两条审计记录（`charged-in-full-without-receipt`、`restored-to-pending`）恢复为挂起。总额 4,028,307 不变，没有冲回也没有重置。分列为：期初（经核实的历史上界）1,000,000，本次活动实测 2,528,307，无回执预留 500,000。
+- 第 105 笔是哪个模型发出的没有记录。从该组前几笔的大小（DeepSeek 主约 7–10k，Sonnet 专家约 14–16k）和当时第二个任务的专家已开始运行来看，最可能是经 OpenOX 中转的 Sonnet 请求，这是推断。
+- 其余各笔：没有其他挂起或越界记录。Devin 的三笔（第 189 笔 64,901、第 198 笔 64,510、第 204 笔 132,642）来自 Devin 自己的用量报告，在组结束后补记，事前没有逐笔预留，只做了余量预检和看门狗，单列为"实测、事后记账"。
+- 同一路径后来写成功，不抹去前一次失败：产品评审维持原样；场景现在逐次列出专家每次工具调用的状态（`expert_calls`），合成回归验证了被拒的写入和随后成功的写入分开列出。
+
+**2. 预算预检。** 已计入 4,028,307，余量 5,971,693。每组的最坏情况是 1,500,000：每笔请求预留 50 万，单组已计入加一笔预留超过 150 万即拒绝。三组合计最坏 4,500,000，小于余量。参考实测：Luna→Sonnet Adaptive 171,765；select 65,023–72,098；DeepSeek 当主的 Adaptive 77,774（那次超时）。上限没有加，现金预算也没有加。
+
+**3. 三项补测：都没有测。** 预检被第 105 笔挂起拦下，三条命令都在登录、目录和任何模型请求之前就返回 blocked（证据：`outputs/test-runs/` 下的 `wittycode-test-l9jipq6u`、`wittycode-test-evi7o646`、`wittycode-test-wbcmgatv`）。证据采集已经准备好，合成运行都通过：
+- (a) `adaptive`：记录每张 `task_budget` 回执的额度、每段的步数/Token/是否取检查点、通知序列、每次 resume、绑定数和交付结果。
+- (b) `select-quality`：质量偏好 100，按测试画像应选 Sonnet；记录候选、实际选择和理由，单独成组，不拿成本偏好的结果顶替。
+- (c) `adaptive-deepseek`：DeepSeek 当主、Sonnet 当专家；记录通知里的 run_turn 和 Main 实际读取的 run_turn，用来区分模型误读和产品缺陷。
+
+**4. 解锁需要什么。** 需要第 105 笔请求的实测用量回执（推断应查 OpenOX 中转上的 Sonnet 用量记录，查不到再看 DeepSeek 的用量记录），然后用 `python -m evals.live_work_order.budget --reconcile 105 --measured <实测值> --source "<回执来源>"` 结清，审计会留痕。不能用预留值顶替。
+
+**5. 分类汇总。**
+- 真实通过：第三阶段四个后端（Plan Luna 6、DeepSeek Flash、Sonnet 5.5、Devin SWE 2.1）；第四阶段 explicit、natural（第 3 次，按原标准）；第五阶段三开关全开（单模型池）；Fusion 六组两两配对、select（成本偏好）、Luna→Sonnet Adaptive。
+- 合成通过：`tests/test_fusion_pair_matrix.py` 的 10 组（含 select-quality 和 adaptive-deepseek）及 3 条诊断/阻断回归；Goal、换模窗口、生命周期、账本审计等本地回归。
+- 未验：三项补测（被阻断）、Grok、Factory、select 第 1 次失败的确切原因、DeepSeek 读到通知的直接证据、独立评审模型、Goal 与上下文的真实测试、Devin 专家的 Adaptive 停点（设计上不适用）。
+- 历史失败：pair-api-anthropic 第 1 次、pair-api-plan 第 1 次、pair-anthropic-plan 第 1–2 次、select 第 1 次、DeepSeek 当主的 adaptive 第 1 次、Luna 当主的 adaptive 第 2 次、第四阶段 natural 第 1–2 次。

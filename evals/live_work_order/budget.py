@@ -34,16 +34,78 @@ def initialize(path: Path, prior_upper_bound: int) -> None:
         db.execute("CREATE TABLE posts (id INTEGER PRIMARY KEY, trial TEXT NOT NULL, used INTEGER)")
 
 
-def charge_unsettled(path: Path) -> int:
-    """Charge every reservation left without terminal usage at its full amount; return how many.
+_AUDIT = (
+    "CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, at TEXT NOT NULL, "
+    "post INTEGER NOT NULL, action TEXT NOT NULL, before INTEGER, after INTEGER, source TEXT NOT NULL)"
+)
+"""Every change to a post after it was opened: what it was, what it became and on what evidence."""
 
-    A request cut off before the provider reported its usage cost at most one reservation. Charging
-    exactly that keeps the ledger an upper bound: the campaign total does not change, it only stops
-    counting the post as pending. Nothing is refunded or reset.
+
+def _audited(path: Path):
+    db = sqlite3.connect(path.absolute().as_uri() + "?mode=rw", uri=True, timeout=10)
+    db.execute(_AUDIT)
+    return db
+
+
+def _record(db, post: int, action: str, before, after, source: str) -> None:
+    db.execute(
+        "INSERT INTO audit(at,post,action,before,after,source) "
+        "VALUES(strftime('%Y-%m-%dT%H:%M:%SZ','now'),?,?,?,?,?)",
+        (post, action, before, after, source),
+    )
+
+
+def restore_unmeasured(path: Path, post: int, history: str) -> None:
+    """Put a reservation that was charged without a receipt back to pending, keeping its history.
+
+    The campaign total does not change (a pending post counts its whole reservation); it only stops
+    passing the reservation off as measured usage, so the campaign blocks until a receipt is found.
     """
-    with closing(sqlite3.connect(path.absolute().as_uri() + "?mode=rw", uri=True)) as db, db:
+    with closing(_audited(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        return db.execute("UPDATE posts SET used=? WHERE used IS NULL", (RESERVE,)).rowcount
+        row = db.execute("SELECT used FROM posts WHERE id=?", (post,)).fetchone()
+        if row is None or row[0] != RESERVE:
+            raise MeterBlocked("Only a post charged exactly its reservation can be restored")
+        _record(db, post, "charged-in-full-without-receipt", None, RESERVE, history)
+        db.execute("UPDATE posts SET used=NULL WHERE id=?", (post,))
+        _record(db, post, "restored-to-pending", RESERVE, None, "no usage receipt for this request")
+
+
+def reconcile(path: Path, post: int, measured: int, source: str) -> None:
+    """Settle a pending post only with a measured usage receipt; the receipt's origin is kept."""
+    if type(measured) is not int or not 1 <= measured <= RESERVE or not source.strip():
+        raise MeterBlocked("A measured usage receipt and its source are required")
+    with closing(_audited(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT used FROM posts WHERE id=?", (post,)).fetchone()
+        if row is None or row[0] is not None:
+            raise MeterBlocked("Only a pending post can be reconciled")
+        db.execute("UPDATE posts SET used=? WHERE id=?", (measured, post))
+        _record(db, post, "reconciled-with-receipt", None, measured, source)
+
+
+def report(path: Path) -> dict:
+    """Measured usage apart from reservations still waiting for a receipt, with the audit trail."""
+    with closing(sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True)) as db:
+        (opening,) = db.execute("SELECT charged FROM opening WHERE id=1").fetchone()
+        measured = db.execute("SELECT coalesce(sum(used),0) FROM posts").fetchone()[0]
+        pending = [r[0] for r in db.execute("SELECT id FROM posts WHERE used IS NULL ORDER BY id")]
+        tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        audit = (
+            [list(r) for r in db.execute("SELECT post,action,before,after,source FROM audit")]
+            if "audit" in tables
+            else []
+        )
+    reserved = len(pending) * RESERVE
+    return {
+        "opening": opening,
+        "measured": measured,
+        "reserved_without_receipt": reserved,
+        "charged": opening + measured + reserved,
+        "pending_posts": pending,
+        "limit": LIMIT,
+        "audit": audit,
+    }
 
 
 class CampaignBudget:
@@ -134,14 +196,17 @@ if __name__ == "__main__":
         description="Initialize the campaign once, without connecting to a provider"
     )
     parser.add_argument("--verified-prior-upper-bound", type=int)
-    parser.add_argument(
-        "--charge-unsettled",
-        action="store_true",
-        help="charge reservations left without usage at their full amount (no refund, no reset)",
-    )
+    parser.add_argument("--report", action="store_true", help="measured, reserved and the audit")
+    parser.add_argument("--reconcile", type=int, metavar="POST", help="settle a pending post")
+    parser.add_argument("--measured", type=int, help="the usage the provider's receipt shows")
+    parser.add_argument("--source", default="", help="where that receipt was read")
     args = parser.parse_args()
-    if args.charge_unsettled:
-        print(f"charged {charge_unsettled(LEDGER)} unsettled reservation(s) in full")
+    if args.report:
+        import json
+
+        print(json.dumps(report(LEDGER), indent=1))
+    elif args.reconcile is not None:
+        reconcile(LEDGER, args.reconcile, args.measured, args.source)
     elif args.verified_prior_upper_bound is None:
         parser.error("--verified-prior-upper-bound is required to open the ledger")
     else:

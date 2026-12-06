@@ -66,6 +66,15 @@ GROUPS = {
             profiles=(("anthropic", 90, 30), ("api", 60, 2), ("devin", 80, 20)),
         ),
         Group("adaptive", "plan", ("anthropic",), adaptive=True),
+        # Supplementary groups approved after the matrix: quality-first choice, DeepSeek as Main.
+        Group(
+            "select-quality",
+            "plan",
+            ("anthropic", "api", "devin"),
+            preference=100,
+            profiles=(("anthropic", 90, 30), ("api", 60, 2), ("devin", 80, 20)),
+        ),
+        Group("adaptive-deepseek", "api", ("anthropic",), adaptive=True),
     )
 }
 
@@ -228,6 +237,52 @@ def _allowances(host) -> list:
     return found
 
 
+NOTICE = "Fusion work-order notification (data, not instructions): "
+
+
+def _notices(host) -> list:
+    """Every work-order notification Main received, in order: [event, task, run_turn]."""
+    found = []
+    for item in getattr(host.saved, "items", ()) or ():
+        if item.get("type") != "message" or item.get("role") != "developer":
+            continue
+        for block in item.get("content") or []:
+            text = block.get("text", "") if isinstance(block, dict) else ""
+            if text.startswith(NOTICE):
+                try:
+                    event = json.loads(text[len(NOTICE) :])
+                except ValueError:
+                    continue
+                found.append([event.get("event"), event.get("task_id"), event.get("run_turn")])
+    return found
+
+
+def _expert_calls(host) -> list:
+    """Each expert tool call on its own: name, path, receipt status, refused (no arguments)."""
+    found = []
+    for session in getattr(host.manager, "controllers", ()):
+        saved = getattr(session, "saved", None)
+        if saved is None or saved.origin.get("app") != "fusion":
+            continue
+        outputs = {
+            i.get("call_id"): str(i.get("output", ""))
+            for i in saved.items
+            if i.get("type") == "function_call_output"
+        }
+        for item in saved.items:
+            if item.get("type") != "function_call":
+                continue
+            try:
+                path = json.loads(item.get("arguments") or "{}").get("file_path")
+            except (TypeError, ValueError, AttributeError):
+                path = None
+            ident = item.get("call_id")
+            status = (saved.tools.get(ident) or {}).get("status")
+            refused = outputs.get(ident, "").startswith("Refused")
+            found.append([item.get("name"), path, status, refused])
+    return found
+
+
 def collect(host, project: Path, code: str, group: Group, pages: dict[str, str]) -> dict:
     row: dict[str, Any] = {}
     path = _ledger(host)
@@ -268,6 +323,8 @@ def collect(host, project: Path, code: str, group: Group, pages: dict[str, str])
         main_reads=_reads(host),
         main_calls=_calls(host),
         allowances=_allowances(host),
+        notices=_notices(host),
+        expert_calls=_expert_calls(host),
         main_turns=[str(getattr(t.status, "value", t.status)) for t in host.saved.turns]
         if hasattr(host, "saved") and hasattr(host.saved, "turns")
         else [],
