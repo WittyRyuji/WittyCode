@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.core.fusion.main_journal import MainJournal, PAGE_SIZE, READ_JOURNAL
+from core.fusion.main_journal import MainJournal, PAGE_SIZE, READ_JOURNAL
 from core.fusion.policy import FusionError, Policy
 from core.fusion.registry import FusionRegistry
 from desktop.core.fusion.runtime import FusionRuntime

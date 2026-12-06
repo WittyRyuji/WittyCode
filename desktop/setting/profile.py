@@ -20,8 +20,8 @@ from pathlib import Path
 from typing import Any
 
 from core.session import storage_policy
-from desktop.core.fusion.gates import GATES
-from desktop.core.fusion.preferences import FUSION_SEAT_MODEL_LIMIT
+from core.fusion.gates import GATES
+from core.fusion.preferences import FUSION_SEAT_MODEL_LIMIT
 from core.fusion.reasoning import reasoning_map
 from core.limits import (
     DEFAULT_MAX_STEPS,

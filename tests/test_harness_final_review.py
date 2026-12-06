@@ -24,7 +24,7 @@ from core.tool.builtin_tools import builtin_registry
 from core.provider.openai.errors import ChatGPTError
 from core.provider.openai.http import HttpClient, _StreamHTTPSHandler
 from core.prompt.items import user_message
-from desktop.core.harness.diagnostics import fingerprint
+from core.harness.diagnostics import fingerprint
 from core.extension.connections import ConnectionStore
 from core.extension.mcp import McpClient, McpError
 from core.harness.toolset import mcp_name

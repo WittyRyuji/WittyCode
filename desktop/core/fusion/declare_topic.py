@@ -87,7 +87,7 @@ def _commit(main, receipt: dict) -> Outcome:
 
 async def _route_topic(main, kind: str, intent: str, topic: str) -> Outcome:
     from desktop.core.fusion import debate_bridge
-    from desktop.core.fusion.debate import DebateError
+    from core.fusion.debate import DebateError
     from core.fusion.policy import FusionError
 
     if main.active_team is None:

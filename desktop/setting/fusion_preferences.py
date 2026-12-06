@@ -17,7 +17,7 @@ from typing import Any
 from core.fusion.backends import PREFIXES
 from core.fusion.continuity import RetainedTeam
 from core.fusion.policy import FusionError, Policy
-from desktop.core.fusion.preferences import FUSION_SEAT_MODEL_LIMIT, fusion_light_pool
+from core.fusion.preferences import FUSION_SEAT_MODEL_LIMIT, fusion_light_pool
 from desktop.setting.profile import AppSettings, STEP_BUDGET_RANGE
 from desktop.ui.platform import AppError
 

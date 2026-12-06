@@ -13,7 +13,7 @@ import time
 from copy import deepcopy
 
 from core.harness import compact
-from core.provider.openai.errors import ChatGPTError
+from core.provider.errors import InferenceError
 
 log = logging.getLogger(__name__)
 
@@ -32,7 +32,7 @@ class SummaryCommit:
             try:
                 self._pending = self.binding.prepare(history, self.start, self.synthetic)
             except Exception as error:
-                raise ChatGPTError(
+                raise InferenceError(
                     "会话归档暂存失败，未进行摘要；原始历史完整保留。请检查存储空间或归档目录。",
                     code="archive",
                 ) from error
@@ -101,8 +101,8 @@ class SummaryCommit:
                 self._writer.now(required=True)
         except BaseException as error:
             self.saved.compaction, self.saved.context_used = previous, used
-            if isinstance(error, Exception) and not isinstance(error, ChatGPTError):
-                raise ChatGPTError(
+            if isinstance(error, Exception) and not isinstance(error, InferenceError):
+                raise InferenceError(
                     "摘要已生成，但归档提交失败；压缩未生效，原始历史完整保留。", code="archive"
                 ) from error
             raise

@@ -13,7 +13,7 @@ import pytest
 
 from core.harness import compact
 from core.prompt.items import user_message
-from core.provider.openai.errors import ChatGPTError
+from core.provider.errors import InferenceError
 from core.session.record import SavedSession
 from core.session.summary_commit import SummaryCommit
 
@@ -78,7 +78,7 @@ def test_flush_precedes_archive_lock_and_only_a_saved_result_changes_the_live_vi
 
     binding.publish.side_effect = archive
     if disk_failure:
-        with pytest.raises(ChatGPTError, match="归档提交失败"):
+        with pytest.raises(InferenceError, match="归档提交失败"):
             publish()
         assert history == saved.items and saved.compaction is previous and saved.context_used == 40
     else:

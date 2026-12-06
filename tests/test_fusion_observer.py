@@ -13,7 +13,7 @@ from dataclasses import replace
 
 import pytest
 
-from desktop.core.fusion.observer import (
+from core.fusion.observer import (
     CONFIDENCE,
     REPEAT_LIMIT,
     STALL_ROUNDS,

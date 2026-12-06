@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Mapping
 
 from core.fusion.backends import GUARDED, PREFIXES, native_model
-from desktop.core.fusion.preferences import fusion_light_pool
+from core.fusion.preferences import fusion_light_pool
 from core.fusion.policy import FusionError
 from core.fusion.reasoning import configured_effort
 from core.session.lifetime import StartRequest

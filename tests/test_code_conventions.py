@@ -33,11 +33,32 @@ HARNESS_FORBIDDEN = re.compile(
 )
 
 
-def _sources() -> list[str]:
-    listed = subprocess.run(
-        ["git", "ls-files", "*.py"], cwd=ROOT, capture_output=True, text=True, check=True
+def _sources(root=ROOT) -> list[str]:
+    def paths(*args):
+        data = subprocess.check_output(["git", "ls-files", "-z", *args], cwd=root)
+        return {p.decode("utf-8") for p in data.split(b"\0") if p}
+
+    listed = paths("--cached", "--", "*.py")
+    listed.update(
+        paths(
+            "--others",
+            "--exclude-standard",
+            "--",
+            *(
+                f":(glob){base}/**/*.py"
+                for base in ("core", "desktop", "workspace", "tests", "scripts")
+            ),
+        )
     )
-    return [path for path in listed.stdout.split() if not path.startswith(SKIP)]
+    return sorted(path for path in listed if not path.startswith(SKIP) and (root / path).is_file())
+
+
+def test_conventions_also_cover_unstaged_new_product_sources(tmp_path):
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    source = tmp_path / "core" / "new module.py"
+    source.parent.mkdir()
+    source.write_text("from desktop import ui", encoding="utf-8")
+    assert _sources(tmp_path) == ["core/new module.py"]
 
 
 def _imports(path: str, source: str | None = None) -> list[tuple[int, str]]:

@@ -20,7 +20,7 @@ from shutil import copyfile
 from typing import Any
 
 from desktop.errors import error_text
-from desktop.core.provider.openai.input import user_item
+from core.provider.openai.input import user_item
 from core.session.record import SavedTurn
 from desktop.setting.profile import SETTINGS_ENV
 from desktop.ui.electron_platform import ElectronPlatform

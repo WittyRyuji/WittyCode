@@ -84,7 +84,7 @@ async def ask(
                 return None
             stream = engine.stream(request, speed=speed)
         elif fusion_host is not None:
-            from desktop.core.fusion.summary import seat_stream
+            from core.fusion.summary import seat_stream
 
             stream = seat_stream(fusion_host, model_id)(request)
         else:

@@ -32,10 +32,10 @@ from core.provider.inference import CallBegun, CallDone, Finished, Started, Text
 from core.provider.openai.responses import build_request
 from core.prompt.items import user_message
 from core.fusion.allocation import SEAT_ROLE
-from desktop.core.fusion.debate import STATUS_CONCLUDED, DebateError, DebateResult, run_debate
+from core.fusion.debate import STATUS_CONCLUDED, DebateError, DebateResult, run_debate
 from core.fusion.policy import FusionError
 from core.harness import compact
-from desktop.core.harness.diagnostics import MAX_RECORDS
+from core.harness.diagnostics import MAX_RECORDS
 
 if TYPE_CHECKING:
     from desktop.core.session.conversation import HarnessSession
@@ -281,7 +281,7 @@ async def discuss(controller: HarnessSession, topic: str) -> DebateResult:
         page = policy.seat_model(seat.upper())
         model = native_model(page)
         from core.fusion.backends import GUARDED
-        from desktop.core.fusion.summary import seat_stream
+        from core.fusion.summary import seat_stream
 
         native = model.startswith(GUARDED)
         items = [user_message(_bound(text))]

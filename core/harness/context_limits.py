@@ -10,7 +10,7 @@
 
 from __future__ import annotations
 
-from core.provider.openai.errors import ChatGPTError
+from core.provider.errors import InferenceError
 from core.session.context import format_tokens
 from core.harness import compact
 
@@ -18,17 +18,6 @@ CONTEXT_FULL = "context_full"
 """The code of the failure that ends a turn whose next request cannot be made to fit the model's window."""
 MANUAL_WINDOW = 128_000
 """The window a compaction the user asked for is measured against when the model's is not known."""
-
-
-def economic_window(spec, window: int | None) -> int | None:
-    """Only documented, direct API billing: do not impose an API surcharge policy on subscriptions/gateways."""
-    from urllib.parse import urlsplit
-    from core.provider.api.model_specs import long_context_threshold
-
-    if spec is None or urlsplit(spec.base_url).hostname != "api.openai.com":
-        return window
-    threshold = long_context_threshold(spec.native)
-    return min(window, threshold) if window and threshold else window
 
 
 def summary_effort(info) -> str | None:
@@ -77,7 +66,7 @@ def too_big(
     estimate: int,
     fixed: int,
     overflow: bool,
-) -> ChatGPTError:
+) -> InferenceError:
     """Why the turn ends: even compacted, its next request would not fit (the log keeps everything)."""
     need = result.after + fixed if result is not None else estimate
     where = f"「{name}」的窗口（{format_tokens(window)}）" if window else f"「{name}」能读的长度"
@@ -88,4 +77,4 @@ def too_big(
     if overflow:
         text = "服务器说对话太长。" + text
     text += "，所以没有发出。上面的完整记录还在；可以把消息缩短或分几次发、换一个窗口更大的模型，或开一个新会话。"
-    return ChatGPTError(text, code=CONTEXT_FULL)
+    return InferenceError(text, code=CONTEXT_FULL)

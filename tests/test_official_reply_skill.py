@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 
 from core.extension import skills
-from desktop.core.harness import official_skill
+from desktop import official_skill
 from core.extension.hooks import Hooks, PromptEvent
 from desktop.setting.profile import AppSettings, load_settings, save_settings, settings_from_dict
 from tests.app_support import ready_core

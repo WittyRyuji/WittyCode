@@ -21,7 +21,7 @@ from core.provider.inference import Shape, developer_message
 from core.provider.openai.responses import build_request, can_cache_developer_instructions
 from core.prompt.items import user_message
 from core.harness import compact
-from desktop.core.harness.diagnostics import RequestTrace, fingerprint
+from core.harness.diagnostics import RequestTrace, fingerprint
 from core.provider.openai.api_route import responses_body
 from core.provider.api.wire import RESPONSES, Route
 from evals.metrics import prefix_breaks

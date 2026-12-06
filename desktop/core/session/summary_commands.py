@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+from core.provider.errors import InferenceError
+
 import asyncio
 import logging
 from core.provider.openai.errors import ChatGPTError, friendly_failure
@@ -139,7 +141,7 @@ async def run_manual(source, turn: Turn, *, for_switch: bool = False, window: in
         log.warning("a compaction the user asked for failed: %s", failure)
         reason = (
             friendly_failure(failure)
-            if isinstance(failure, ChatGPTError)
+            if isinstance(failure, InferenceError)
             else f"{type(failure).__name__}: {failure}"
         )
         source.transcript.fail_turn(f"没有压缩，对话没有改动：{reason}")

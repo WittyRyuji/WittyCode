@@ -67,7 +67,7 @@ def test_devin_rating_uses_a_separate_guarded_process_with_no_tools(tmp_path) ->
         """Confirm rating did not run as a second prompt in the writable native session."""
 
         from functools import partial
-        from desktop.core.fusion.summary import devin_advisory
+        from core.fusion.summary import devin_advisory
 
         rig = make_guarded_engine(tmp_path)
         engine = rig.engine

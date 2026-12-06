@@ -21,7 +21,7 @@ from typing import Any
 from desktop.app_core import AppCore
 from desktop.assembly import assemble_desktop
 from core.prompt.context_envelope import wrap
-from desktop.core.harness import official_skill
+from desktop import official_skill
 from core.prompt.attachment import Attachment, Thumbnail
 from desktop.ui.files import FileProblem
 from desktop.setting.profile import AppSettings

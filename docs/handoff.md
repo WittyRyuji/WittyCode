@@ -6,6 +6,8 @@ Fusion 固定路由的分支交接见 [handoff-fusion-dev.md](handoff-fusion-dev
 
 ## 当前状态
 
+- 2026-12-05（`newgate`，第一阶段）：删除无生产调用的冻结任务首包组装器；实际 V1.2 工单只从 `core/fusion/drive/work_order.py` 取同任务、同会话且路径和指纹均匹配的旁证。Drive 不启动任务，不产生授权，不替代正式结果。辩论、闸门、Observer、原生摘要、请求诊断、输入编码等叶子模块已归所属域。架构检查现在也覆盖产品目录未暂存的新文件；据此移除 Harness 对具体 Provider 价格表与异常的依赖。最终托管非整机 5402 过、14 跳（已有 PIL 警告），无 Qt Electron 183 过，Ruff 及 822 文件格式检查通过。无真实请求。下一步是拆 `SessionTurns` 的轮次交付、投递回执与执行装配，迁余下 Fusion 宿主边界；仍不进入真实后端阶段。
+
 - 2026-12-05（`newgate`，第一阶段）：已移除 `SessionWindow` 继承。Harness 只生成摘要候选，Session 在原回合与归档仍匹配时才提交；先排空旧写入再进归档锁，提交失败保留原文。用量和跨轮测量由 `TurnMeter` 持有，交互应答由 `TurnPrompts` 在通知前登记，只接受原活动回合的应答。最终托管非整机 5401 过、14 跳；无 Qt Electron 183 过；前端单测 183 过；Ruff 及格式检查通过。未调用真实模型。仍需拆 `SessionTurns` 和剩余 Fusion 桌面适配器，核对 HTML 的目录与依赖，再验收第一阶段。
 
 - 2026-12-05（`newgate`，第一阶段）：已移除 `SessionCheckpoints` 继承。`core/session/checkpoint_writer.py` 按物理会话串行落盘，`archive_mirror.py` 在启动写入前固定归档身份；重复取消候选切换也要等实际写入结束，旧回执不能写进新归档。修正模拟 Main 的检查点计数与新接口同名后，托管非整机 5394 过、14 跳（已有 PIL 警告）；无 Qt Electron 183 过，实看历史窗口。未调用真实模型。接下来拆 `SessionWindow` 的摘要候选、提交和用量职责，以及 `SessionTurns` 的执行装配；架构阶段仍未验完。

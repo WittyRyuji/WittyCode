@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 from core.harness import compact
-from core.provider.openai.errors import ChatGPTError
+from core.provider.errors import InferenceError
 from core.session.summary_commit import SummaryCommit
 
 
@@ -69,7 +69,7 @@ async def reduce_context(
                 on_request=on_request,
             )
         except compact.CompactionFailed as error:
-            raise ChatGPTError(
+            raise InferenceError(
                 "摘要未完成，已暂停；原始历史和执行证据仍保留，没有用用户请求清单替代。可以重试压缩或换更大窗口的模型。",
                 code="compaction",
             ) from error

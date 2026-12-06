@@ -28,7 +28,7 @@ from core.extension.connections import ConnectionStore
 from core.extension.connector_auth import ConnectorStore
 from core.session.conversation_history import ConversationHistory
 from core.extension import skills
-from desktop.core.harness import official_skill
+from desktop import official_skill
 from core.extension.hooks import Hooks
 from desktop.managed_test_hook import MANAGED_TEST_HOOK
 from core.importer.workflow import ImportWorkflow
@@ -80,7 +80,7 @@ def _make_devin(settings: AppSettings, root: Path, open_url) -> Any:
 
     from core.provider.acp.engine import DevinEngine
 
-    from desktop.core.fusion.summary import devin_advisory
+    from core.fusion.summary import devin_advisory
 
     engine = DevinEngine(settings, profile_root=root, open_url=open_url)
     engine.rating_stream = partial(devin_advisory, engine, root)

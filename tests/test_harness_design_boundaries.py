@@ -154,7 +154,7 @@ def test_transport_continuation_is_bounded_and_user_stop_is_not_recovered(tmp_pa
 
 
 def test_diagnostic_hashes_reuse_unchanged_items_but_detect_nested_edits(monkeypatch):
-    from desktop.core.harness import diagnostics
+    from core.harness import diagnostics
 
     trace = diagnostics.RequestTrace()
     original = diagnostics.fingerprint

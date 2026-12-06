@@ -201,4 +201,6 @@ def friendly_failure(error: BaseException) -> str:
         if error.status and error.status >= 500:
             return f"OpenAI 暂时不可用（HTTP {error.status}），稍后再试。"
         return error.message or "请求失败。"
+    if isinstance(error, InferenceError):
+        return error.message
     return f"{type(error).__name__}: {error}"

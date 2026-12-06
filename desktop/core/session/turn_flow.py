@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+from core.provider.errors import InferenceError
+
 import asyncio
 import logging
 import contextlib
@@ -57,9 +59,9 @@ from core.session.record import SavedTurn
 from core.extension.hooks import PromptContext, PromptEvent
 from core.session.state import PLAN, SessionState, SteerOutcome
 from core.session.turn import Turn, TurnStatus
-from desktop.core.session.stop_note import stop_note
+from core.harness.stop_note import stop_note
 from desktop.core.session.observe import TurnObserver
-from desktop.core.provider.openai.input import user_item
+from core.provider.openai.input import user_item
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -688,7 +690,7 @@ class SessionTurns:
                     "fusion_factory_no_report",
                 ):
                     self.check_retry_reason = "incomplete run"
-        if isinstance(error, ChatGPTError):
+        if isinstance(error, InferenceError):
             message = friendly_failure(error)
             log.warning("a ChatGPT turn failed: %s", error)
             if isinstance(error, AuthError) and error.terminal:

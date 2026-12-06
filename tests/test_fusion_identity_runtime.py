@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 
 import pytest
 
-from desktop.core.fusion.gates import GATES
+from core.fusion.gates import GATES
 from core.fusion.policy import Policy
 from desktop.setting.profile import AppSettings, default_settings_path
 from tests.chatgpt_support import finish_turn, make_engine

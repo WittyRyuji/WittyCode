@@ -37,7 +37,7 @@ from core.harness.attempt import RunHandle
 from core.harness.result import TurnEnd
 from core.harness.runtime import Steer
 from core.extension.mcp_host import McpHost
-from desktop.core.harness.diagnostics import RequestTrace
+from core.harness.diagnostics import RequestTrace
 from core.session.store import FIRST_PROMPT
 from core.session.owned_sessions import require_public
 from core.session.checkpoint_repair import recover
@@ -54,7 +54,8 @@ from core.session.tokens import Tokens
 from core.session.turn_meter import TurnMeter
 from desktop.core.session.turn_flow import SessionTurns, INTERRUPT_GRACE_SECONDS
 from desktop.core.session import summary_commands
-from core.harness.context_limits import economic_window, summary_effort
+from core.harness.context_limits import summary_effort
+from core.provider.api.model_specs import economic_window
 from core.provider.inference import Usage
 from core.session.archive_mirror import ArchiveMirror, archive_segment
 from core.session.checkpoint_writer import CheckpointWriter, WriteState

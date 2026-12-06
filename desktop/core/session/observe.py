@@ -26,7 +26,7 @@ from core.harness import compact
 from core.prompt.history import prune_tool_images
 from core.harness.command_call import Call, Outcome, Verdict
 from core.harness.runtime import Observer, Steer
-from desktop.core.harness.diagnostics import MAX_RECORDS
+from core.harness.diagnostics import MAX_RECORDS
 from core.prompt.instructions import build_instructions, changed_context
 from core.tool.diffs import diff_to_json
 from core.tool.registry import ToolError

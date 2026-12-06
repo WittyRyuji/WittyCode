@@ -51,7 +51,7 @@ def _no_real_network(monkeypatch):
 @pytest.fixture(autouse=True)
 def _fusion_gates_off(request, monkeypatch):
     """Fusion gates are off in tests; ``@pytest.mark.fusion_gates`` turns all on, with names only those."""
-    from desktop.core.fusion import gates
+    from core.fusion import gates
 
     marker = request.node.get_closest_marker("fusion_gates")
     if marker is None or marker.args:

@@ -25,10 +25,10 @@ from typing import TYPE_CHECKING, Any
 from core.provider.openai.errors import ChatGPTError
 from core.provider.openai.models import split_speed_model
 from core.fusion import allocation
-from desktop.core.fusion import gates
+from core.fusion import gates
 from core.fusion.project_maps import ProjectMaps
-from core.fusion import model_selection, verification_case
-from desktop.core.fusion import task_assemble
+from core.fusion import model_selection
+from core.fusion.drive.work_order import WorkOrderDrive
 from core.fusion import identity, metrics
 from core.fusion import recovery_ledger as recovery
 from core.fusion.team_edits import TeamEdits
@@ -92,6 +92,17 @@ class FusionRuntime:
         ):
             raise FusionError("The retained Fusion owner or usage checkpoint is invalid.")
         self.agents = {key: ExpertView(expert) for key, expert in registry.agents.items()}
+        self.order_drive = WorkOrderDrive(
+            self.owner,
+            project=lambda: self.parent.project,
+            readable=lambda: self.drive_enabled,
+            writable=lambda: self.drive_writable,
+            candidates=lambda prefix: self.drive.candidates(
+                shared=False, retention=self.retention(), include_map=False, key_prefix=prefix
+            ),
+            put=lambda *args: self._put_record(*args),
+            warn=self._drive_notice,
+        )
         self.orders = MainOrders(self)
         self.metrics = TurnMetrics()
         self.declarations = TurnDeclaration()
@@ -247,7 +258,7 @@ class FusionRuntime:
         if tools := self.parent._tools:
             tools.recovery_ask = tools.recovery_guard = tools.recovery_pause = None
             tools.tool_started = tools.tool_recorded = None
-            from desktop.core.fusion.main_journal import READ_JOURNAL
+            from core.fusion.main_journal import READ_JOURNAL
 
             tools.turn_operations.remove(READ_JOURNAL["name"])
 
@@ -341,47 +352,6 @@ class FusionRuntime:
             self._drive_warned = True
             self.parent.transcript.add_notice("Fusion Drive 暂不可用；委派仍可继续。")
             self.parent._changed()
-
-    def _inject_from_drive(
-        self,
-        profile: identity.Identity,
-        workstream: str,
-        paths: tuple[str, ...],
-        own_brief: Record | None,
-    ) -> list[dict[str, str]]:
-        """Read only retained Drive records belonging to this frozen work item."""
-
-        drive, project = self.drive, self.parent.project
-        stamp = (lambda paths: fingerprint(project, paths)) if project is not None else None
-        candidates = drive.candidates(
-            shared=self.parent.manager.settings.fusion_drive_shared,
-            retention=self.retention(),
-            fingerprint=stamp,
-            include_map=False,
-        )
-        selection = task_assemble.select_records(
-            candidates, workstream, paths, expert=profile.name, own_brief=own_brief
-        )
-        if self.drive_writable:
-            for item in selection:
-                if item.foreign:
-                    drive.note_shared_hit(item.record.id)
-        return [{"id": item.record.id, "summary": item.record.summary[:800]} for item in selection]
-
-    def _read_bound_proof(self, proof, pointer):
-        from core.tool.registry import ToolError
-
-        # Reject a substituted pointer *before* touching the parent store. read() then verifies bytes on disk.
-        if pointer != "o-" + verification_case.digest(proof):
-            raise FusionError(
-                "Frozen evidence binding is missing or invalid; inspect before resuming."
-            )
-        try:
-            return self.parent._outputs.read(pointer)
-        except (OSError, ToolError) as error:
-            raise FusionError(
-                "Frozen evidence is unavailable or damaged; inspect before resuming."
-            ) from error
 
     async def read_record(self, pointer: str, *, used: set[str] | None = None) -> Outcome:
         if not self.drive_enabled:
@@ -645,7 +615,7 @@ class FusionRuntime:
         }
 
     def _global_preset(self) -> dict[str, Any]:
-        from desktop.core.fusion.preferences import fusion_light_pool
+        from core.fusion.preferences import fusion_light_pool
 
         settings = self.parent.manager.settings
         lights = fusion_light_pool(settings)
@@ -849,7 +819,7 @@ class FusionRuntime:
                 raise
 
     def bind_main_journal(self, tools, key, owner):
-        from desktop.core.fusion.main_journal import MainJournal, READ_JOURNAL
+        from core.fusion.main_journal import MainJournal, READ_JOURNAL
 
         effects = ("edit", "exec", "external")
         token = owner.get("journalToken")

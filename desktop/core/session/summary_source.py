@@ -21,7 +21,7 @@ from core.provider.openai.responses import build_request
 from core.provider.inference import Finished, Usage
 from core.fusion.backends import GUARDED
 from core.harness import compact
-from desktop.core.harness.diagnostics import MAX_RECORDS
+from core.harness.diagnostics import MAX_RECORDS
 from core.session.turn import Turn
 
 from core.harness.summary_run import reduce_context
@@ -122,7 +122,7 @@ async def compact_turn(
             source.saved.requests.append(entry)
             del source.saved.requests[:-MAX_RECORDS]
 
-    from desktop.core.fusion.summary import seat_stream
+    from core.fusion.summary import seat_stream
 
     stream = seat_stream(source, model)
 

@@ -31,3 +31,13 @@ def known_window(model_id: str) -> int | None:
 def long_context_threshold(model_id: str) -> int | None:
     """Documented API pricing boundary for exact ids only; subscription usage is not subject to it."""
     return _models().get(model_id.strip(), {}).get("longContextThreshold")
+
+
+def economic_window(spec, window: int | None) -> int | None:
+    """Only documented, direct API billing: do not impose an API surcharge policy on subscriptions/gateways."""
+    from urllib.parse import urlsplit
+
+    if spec is None or urlsplit(spec.base_url).hostname != "api.openai.com":
+        return window
+    threshold = long_context_threshold(spec.native)
+    return min(window, threshold) if window and threshold else window

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from core.fusion.authorize import resolve_write_paths
 from core.fusion.job_store import Binding, DomainError
-from desktop.core.fusion.task_assemble import retain_work_order_report, with_work_order_drive
+from core.fusion.drive.work_order import packet_limit
 from core.fusion.session_driver import Launch
 from core.fusion.task_push import StartRefused
 from core.harness.attempt import Status
@@ -59,7 +59,11 @@ class PreparedOrder:
         proposed = resolve_write_paths(project, requested)
         writes = resolve_write_paths(project, self.write_paths)
         paths = tuple(path.relative_to(project).as_posix() for path in proposed)
-        packet = await with_work_order_drive(runtime, child, task, paths, self.packet)
+        packet = self.packet
+        if runtime is not None:
+            packet = await runtime.order_drive.annotate(task, paths, packet, child._outputs)
+        else:
+            packet_limit(packet)
 
         def submit(steps, accept):
             tools.permission_parent = parent_tools
@@ -80,7 +84,8 @@ class PreparedOrder:
             return handle
 
         async def retain(run, report):
-            await retain_work_order_report(runtime, task, run, paths, report)
+            if runtime is not None:
+                await runtime.order_drive.retain(task, run, paths, report)
 
         return Launch(
             binding,

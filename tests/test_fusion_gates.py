@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from desktop.core.fusion import gates
+from core.fusion import gates
 from desktop.setting.profile import AppSettings, load_settings, save_settings, settings_from_dict
 
 
