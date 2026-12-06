@@ -52,11 +52,11 @@
 
 **尚未完全对齐（如实记录）：**
 
-- F8.02 停放与唤醒已归 `core/provider/acp/engine.py`（`WarmConnection`），与 HTML 一致；F8.08 一轮原生回合的发送、跟进、失败、完成与收尾归 `core/provider/acp/turn.py`（`NativeTurns`）；关闭时取消在途回合并关闭原生会话的连接动作归 `core/provider/acp/rpc.py`（`release_native`）。
-- F8.06 关闭、放弃、断线与重连的状态迁移抽成中立的 `core/session/lifecycle.py`（`HandleLifecycle`，不导入自有循环、Provider、Fusion 或桌面），`core/session/service.py` 的 `SessionLifecycle` 与 ACP 的 `DevinController` 都用它；各引擎要释放的进程、原生会话和存档锁仍作为步骤留在各自一侧。`tests/test_acp_headless.py` 的隔离合同保持不变并通过。
-- F5.01 自有会话的新建、重开、就绪、放弃、关闭与重连归 `core/session/service.py`（`SessionLifecycle`）；`HarnessSession` 保留记录、状态与监听者，设置与 Fusion 切换仍委托给已有所有者。
+- 会话句柄（F5.01/F5.02、F8.01/F8.03，2026-12-07 起）：两种引擎的会话都是 `core/session/handle.py` 的 `SessionHandle`（监听、后台任务、忙/开/被挤出、标题，以及经各自 `lifecycle` 的打开、关闭、重连和放弃），中立、不导入自有循环。状态迁移在 `core/session/lifecycle.py`（`HandleLifecycle`）；自有循环的步骤在 `core/session/service.py`（`SessionLifecycle`），ACP 的步骤在 `core/provider/acp/rpc.py`（`NativeLifecycle`：session/new、session/load、停放后恢复、设置、关闭、断线与重连）。HTML 的 F5/F8 归属已按此改写并重新生成。
+- `DevinController`（749 → 354 行）只剩 ACP 特有的字段、读数和一行入口；一轮原生回合及追加、停止归 `core/provider/acp/turn.py`（`NativeTurns`），停放与唤醒归 `engine.py`（`WarmConnection`）。`HarnessSession`（811 → 679 行）的计划模式归 `core/session/plan_mode.py`（`PlanMode`）；它仍是自有循环的会话记录、设置、工具与 Fusion 入口。`tests/test_acp_headless.py` 的隔离合同保持不变并通过。
+- 桌面装配：`desktop/assembly.py`（842 → 420 行）只留组合根（`Desktop` 及关闭顺序、`assemble_desktop`、`make_core`）；生产引擎在 `desktop/setting/backends.py`，会话所有者在 `desktop/ui/session_owners.py`，页面面板与命令桥在 `desktop/ui/page_wiring.py`，记忆整理与导入在 `desktop/ui/memory_wiring.py`。HTML 的 assembly 节点已同步。
 - `desktop/sandbox/` 的最终位置 HTML 写明另行评审，未动。原在 `desktop/` 根下的导入、记忆面板与错误文案已归 `desktop/ui/`，官方技能与受管测试提示归 `desktop/setting/`。
-- 页面工程的构建、mock 与检查脚本随页面留在 `desktop/frontend/`；HTML 注明不承诺把工具链都搬进同一目录。
+- 页面工程的构建与检查已分开：`desktop/frontend/build/` 只放构建工具，`desktop/frontend/check/` 放单元测试、页面检查和截图；`npm run build` 只构建，`npm run check` 做类型检查和单元测试，`npm run check:page` 做构建后的页面检查。
 
 验证：托管 Python 非整机 5479 过、14 跳；无 Qt 真窗 186 过；前端类型检查、构建、单测 186 过，页面检查三项通过；Ruff 检查与格式通过。
 
