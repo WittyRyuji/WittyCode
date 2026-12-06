@@ -3,7 +3,7 @@
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-12-04
 # Guide     :   Run under the managed runner: test_runs.py -- <python> -m evals.live_work_order
-#               --profile <application profile> [--model gpt-6.1-terra] [--budget 1000000].
+#               --profile <application profile> [--budget 1000000], after offline budget migration.
 #               The profile only supplies the sign-in (a renewed token is saved back to it);
 #               sessions, outputs and the project live in this run's work folder.
 # Version   :   0.1 dev
@@ -23,7 +23,6 @@ import time
 from pathlib import Path
 
 from core.fusion.policy import Policy
-from core.provider.openai.accounts import AccountStore
 from core.session.model_engine import ModelSessionEngine
 from core.provider.openai.http import HttpClient
 from core.provider.openai.models import models_from_result
@@ -35,7 +34,9 @@ from evals.live_work_order.evidence import (
     expected_file,
 )
 
-HARD_BUDGET = 10_000_000
+from evals.live_work_order.budget import CampaignBudget, LEDGER, LIMIT, RESERVE
+from evals.live_work_order.wire import ActiveSignIn, EFFORT, MODEL, WorkOrderWire
+
 PROMPTS = {
     "explicit": (
         "Run this as a Fusion work order: plan it with plan_init, then queue, estimate and push the task, "
@@ -45,47 +46,39 @@ PROMPTS = {
 }
 
 
-class CountedWire(HttpClient):
-    """Only the plan service's model list and responses; at most ``limit`` requests in the run."""
-
-    def __init__(self, base: str, limit: int) -> None:
-        super().__init__()
-        self.base, self.limit, self.count = base, limit, 0
-
-    def _check(self, url: str) -> None:
-        if not url.startswith(self.base) or self.count >= self.limit:
-            raise ValueError("Refused an unexpected destination or one request too many")
-        self.count += 1
-
-    async def request(self, method, url, **kw):
-        if url.startswith(self.base):
-            self._check(url)
-        return await super().request(method, url, **kw)
-
-    async def stream_lines(self, method, url, **kw):
-        self._check(url)
-        async for line in super().stream_lines(method, url, **kw):
-            yield line
-
-
 def _tokens(controller) -> int:
     usage = getattr(controller, "usage", None)
     return int(getattr(usage, "total", 0) or 0)
 
 
 async def trial(profile: Path, work: Path, model: str, budget: int, scenario: str) -> dict:
-    row: dict = {"scenario": scenario, "model": model, "status": "failed"}
+    row: dict = {"scenario": scenario, "model": model, "status": "not_verified"}
+    if model != MODEL:
+        return {**row, "error": "Model outside the approved work-order trial"}
+    if work.resolve().is_relative_to(profile.resolve()) or profile.resolve().is_relative_to(
+        work.resolve()
+    ):
+        return {**row, "error": "Work directory must be separate from the sign-in profile"}
+    try:
+        campaign = CampaignBudget(LEDGER, budget)
+    except Exception as error:
+        return {
+            **row,
+            "error": f"Campaign budget unavailable; sign-in not accessed ({type(error).__name__})",
+        }
+    try:
+        accounts = ActiveSignIn(profile / "chatgpt")
+    except Exception as error:
+        return {**row, "error": f"Active sign-in unavailable ({type(error).__name__})"}
     project = work / "project"
     project.mkdir(parents=True)
     settings = AppSettings(think_chinese=False)
-    from core.provider.openai.responses import BASE_URL
-
     engine = ModelSessionEngine(
         settings,
         work / "app" / "store",
         profile_root=work / "app",
-        http=CountedWire(BASE_URL, 80),
-        accounts=AccountStore(profile / "chatgpt"),
+        http=WorkOrderWire(HttpClient(), campaign),
+        accounts=accounts,
     )
     starts = ExpertStarts()
     engine.add_listener(starts.observe)
@@ -105,7 +98,7 @@ async def trial(profile: Path, work: Path, model: str, budget: int, scenario: st
         if engine.model_info(model) is None:
             raise ValueError("The requested model is not on this plan")
         page = "chatgpt:" + model
-        host = await engine.open_new(project, model=model, reasoning="low")
+        host = await engine.open_new(project, model=model, reasoning=EFFORT)
         host.autonomy = "code"
         host.team.enable(
             Policy(
@@ -115,7 +108,7 @@ async def trial(profile: Path, work: Path, model: str, budget: int, scenario: st
                 0,
                 max_tokens=budget,
                 max_seconds=300,
-                reasoning={f"{role}:{page}": "low" for role in ("main", "worker", "light")},
+                reasoning={f"{role}:{page}": EFFORT for role in ("main", "worker", "light")},
             )
         )
         if not host.send_prompt(PROMPTS[scenario]):
@@ -123,11 +116,6 @@ async def trial(profile: Path, work: Path, model: str, budget: int, scenario: st
         row["status"] = "attempted"
         async with asyncio.timeout(900):
             while host.busy or host._turn is not None:
-                experts = [c for c in engine.controllers if c.saved.origin.get("app") == "fusion"]
-                if _tokens(host) + sum(_tokens(c) for c in experts) > budget:
-                    await host.interrupt()
-                    row["stopped"] = "budget"
-                    break
                 await asyncio.sleep(0.5)
         calls = [i.get("name") for i in host.saved.items if i.get("type") == "function_call"]
         receipts = {}
@@ -200,7 +188,6 @@ async def trial(profile: Path, work: Path, model: str, budget: int, scenario: st
                     ]
                     for c in experts
                 ],
-                "project": str(project),
                 "experts": [
                     {
                         "model": c.model,
@@ -214,33 +201,38 @@ async def trial(profile: Path, work: Path, model: str, budget: int, scenario: st
                 "delivery_verified": delivery_verified(host, experts, starts, ledger, target),
                 "main_turn": [t.status for t in host.saved.turns],
                 "tokens": {"main": _tokens(host), "experts": sum(_tokens(c) for c in experts)},
-                "requests": engine.http.count,
                 "seconds": round(time.monotonic() - started, 1),
             }
         )
-        row["status"] = (
-            "passed"
-            if row["file_ready"] and row["delivery_verified"] and not row.get("stopped")
-            else "not_verified"
-        )
     except Exception as error:
-        row["error"] = (
-            f"{type(error).__name__}: {str(error)[:200]}"  # no model text, credentials or ids
-        )
+        row["error"] = type(error).__name__  # Never export provider or sign-in error text.
     finally:
         await engine.close_all()
+    totals = row["campaign"] = campaign.totals()
+    row["requests"] = totals["requests"]
+    row["status"] = (
+        "passed"
+        if (
+            row.get("file_ready")
+            and row.get("delivery_verified")
+            and not row.get("error")
+            and totals["requests"]
+            and not (totals["pending"] or totals["invalid"] or campaign.refused)
+        )
+        else "not_verified"
+    )
     return row
 
 
 async def main() -> int:
     parser = argparse.ArgumentParser(prog="python -m evals.live_work_order")
     parser.add_argument("--profile", type=Path, required=True)
-    parser.add_argument("--model", default="gpt-6.1-terra")
+    parser.add_argument("--model", choices=[MODEL], default=MODEL)
     parser.add_argument("--budget", type=int, default=1_000_000)
     parser.add_argument("--scenario", choices=sorted(PROMPTS), default="explicit")
     args = parser.parse_args()
-    if not 50_000 <= args.budget <= HARD_BUDGET or not (args.profile / "chatgpt").is_dir():
-        parser.error("Choose a budget up to 10M tokens and a profile with a ChatGPT sign-in")
+    if not RESERVE <= args.budget <= LIMIT:
+        parser.error("Choose a trial cap covering one reservation and not exceeding 10M tokens")
     work = Path(os.environ["WITTYCODE_TEST_WORK"]) / f"live-work-order-{args.scenario}"
     evidence = Path(os.environ.get("WITTYCODE_TEST_EVIDENCE", work))
     row = await trial(args.profile, work, args.model, args.budget, args.scenario)
