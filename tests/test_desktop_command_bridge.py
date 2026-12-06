@@ -16,10 +16,11 @@ import pytest
 from core.session.messages import DeliveryUncertain
 from desktop.ui.command_bridge import CommandBridge
 from desktop.ui.platform import AppError
-from tests.app_support import make_core, ready_core, save_conversation
 
 
 def test_every_service_command_has_one_named_renderer_entry(tmp_path):
+    from tests.app_support import make_core
+
     async def check():
         core, *_ = make_core(tmp_path, projects=False, plan=False)
         try:
@@ -41,7 +42,10 @@ def test_every_service_command_has_one_named_renderer_entry(tmp_path):
 def test_the_bridge_does_not_normalize_names_replace_owners_or_replay_uncertain_calls():
     async def check():
         send = AsyncMock(side_effect=DeliveryUncertain("未确认"))
-        table = {"session.send": send}
+        result = {"cursor": 5}
+        read = AsyncMock(return_value=result)
+        page = {"id": "fixture", "generation": 1, "before": "turn-5"}
+        table = {"session.send": send, "session.olderTurns": read}
         with pytest.raises(ValueError, match="Duplicate"):
             CommandBridge(table, table, closing=lambda: False)
         bridge = CommandBridge(table, closing=lambda: False)
@@ -49,6 +53,8 @@ def test_the_bridge_does_not_normalize_names_replace_owners_or_replay_uncertain_
             await bridge.call("session_send")
         with pytest.raises(AppError, match="参数"):
             await bridge.call("session.send", [])
+        assert await bridge.call("session.olderTurns", page) is result
+        read.assert_awaited_once_with(page)
         send.assert_not_awaited()
         with pytest.raises(AppError, match="未确认"):
             await bridge.call("session.send", {"text": "hello"})
@@ -58,6 +64,8 @@ def test_the_bridge_does_not_normalize_names_replace_owners_or_replay_uncertain_
 
 
 def test_invalid_tab_controls_preserve_a_read_only_history_handle(tmp_path, monkeypatch):
+    from tests.app_support import ready_core, save_conversation
+
     async def check():
         core, _, _, _, engine = await ready_core(tmp_path, projects=False)
         try:
