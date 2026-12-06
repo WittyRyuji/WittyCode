@@ -89,25 +89,39 @@ async def prepare_order(
     The plan's paths are not a grant by themselves: the expert may write them only when Main itself
     may edit without asking; otherwise it reads."""
 
+    from core.fusion.allocation import SEAT_ROLE
     from core.fusion.backends import native_model
+    from core.fusion.task_push import StartRefused
     from core.provider.openai.models import split_speed_model
     from core.fusion.expert_view import ExpertView
 
     parent = runtime.parent
     level = (await parent._ensure_tools()).level
     writes = tuple(task.get("paths") or ()) if level in WRITING_LEVELS else ()
-    model = runtime.registry.policy.seat_model("L2")
-    # One expert per pushed task, shown in the team bar like any Fusion expert and named by the task goal.
-    goal = " ".join(str(task.get("goal", "")).split())
-    label = goal if len(goal) <= 80 else goal[:79] + "…"
+    placement = task.get("placement")
+    if not placement:
+        raise StartRefused(409, "This work order has no frozen seat; create a new plan")
+    seat, model, effort = placement["seat"], placement["model"], placement["effort"]
+    role = SEAT_ROLE.get(seat, "")
+    if (
+        not runtime.registry.policy.allows_order(model, role, seat)
+        or parent.manager.model_info(native_model(model)) is None
+        or runtime.reasoning_for(model, role) != effort
+    ):
+        raise StartRefused(
+            409, "The frozen work-order model or reasoning level is no longer available"
+        )
     expert = runtime.registry.assign_workstream(
-        label or task["task_id"],
+        task["task_id"],
         tuple(task.get("paths") or ()),
         model,
-        "worker",
-        seat="L2",
-        reuse=False,
+        role,
+        seat=seat,
+        stage="work_order",
+        reuse=True,
     )
+    goal = " ".join(str(task.get("goal", "")).split())
+    expert.display_name = goal if len(goal) <= 80 else goal[:79] + "…"
     expert.task, expert.status, expert.started_at = (
         str(task.get("goal", "")),
         "running",
@@ -121,7 +135,7 @@ async def prepare_order(
             session_id=expert.session_id,
             expert=expert.id,
             requested_model=native_model(model),
-            reasoning=runtime._expert_effort(expert, None) or "",
+            reasoning=effort or "",
             speed=model if split_speed_model(model) else None,
             autonomy=parent.autonomy,
             expert_usage=runtime.record_expert_usage,

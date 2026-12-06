@@ -26,12 +26,12 @@ if TYPE_CHECKING:
 
 class MainOrders:
     def __init__(self, runtime: FusionRuntime) -> None:
+        policy = RuntimeWorkPolicy(
+            lambda: runtime.registry.policy,
+            lambda *args, **kwargs: runtime.parent.manager.stream(*args, **kwargs),
+        )
         self.driver = SessionDriver(
-            RuntimeWorkPolicy(
-                lambda: runtime.registry.policy,
-                lambda *args, **kwargs: runtime.parent.manager.stream(*args, **kwargs),
-            ),
-            prepare=partial(prepare_order, runtime),
+            policy, prepare=partial(prepare_order, runtime), place=policy.place
         )
         self._main = runtime.parent
         self._bound: MainTurnProtocol | None = None

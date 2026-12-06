@@ -92,6 +92,8 @@ class Expert:
 
     @property
     def label(self) -> str:
+        if self.stage == "work_order" and self.display_name:
+            return self.display_name
         workstream = self.workstream or self.scope
         return (
             display_name(self.display_name or self.identity, workstream)
@@ -119,6 +121,8 @@ class Expert:
             **(
                 {"plan": self.plan, "stage": self.stage, "revision": self.revision}
                 if self.plan
+                else {"stage": self.stage}
+                if self.stage
                 else {}
             ),
             **({"session": self.session, "generation": self.generation} if self.session else {}),

@@ -113,6 +113,48 @@ def _queue(api: FusionProtocol, task: str) -> Ticket:
     return capture(api, task)
 
 
+def test_order_seat_survives_amendment_takeover_and_revocation(tmp_path) -> None:
+    from dataclasses import replace
+
+    from core.fusion.policy import Policy
+    from core.fusion.work_policy import RuntimeWorkPolicy
+
+    async def scenario():
+        policy = Policy("devin:lead", ("api:first", "api:second"), "chatgpt:light", 0)
+        fixed = RuntimeWorkPolicy(lambda: policy, None)
+        driver = _Driver()
+        driver.place, driver.authorize = fixed.place, fixed.authorize
+        path = tmp_path / "ledger.sqlite"
+        api = _api(path, driver)
+        plan, first, second = await _plan(api)
+        driver.ids = ("b", "a", "c")
+        code, amended = await api.plan_init("Amend without reseating", plan_id=plan)
+        assert code == 0
+        assert all("placement" not in item for item in amended["tasks"])
+        for task in (first, second):
+            assert api.task_join(task) == 0
+        later = _api(path, driver, turn="next")
+        assert await later.resume(0, plan) == 0
+        with later.store.transaction() as db:
+            assert [
+                tuple(row)
+                for row in db.execute(
+                    "SELECT t.name,s.seat,s.model FROM tasks t JOIN order_seats s ON s.task=t.id ORDER BY t.name"
+                )
+            ] == [("a", "L2", "api:first"), ("b", "L3", "chatgpt:light"), ("c", "L2", "api:second")]
+        policy = replace(policy, workers=("api:second",), reasoning={"light:chatgpt:light": "low"})
+        for task in (first, second):
+            assert (
+                later.task_budget(task, 1)[0] == 0
+            )  # A new estimate cannot grant a different seat or effort.
+            _error(await later.task_push(task), 409)
+        assert not driver.starts
+        with later.store.transaction() as db:
+            assert not db.execute("SELECT 1 FROM delivery_bindings").fetchone()
+
+    asyncio.run(scenario())
+
+
 def test_v12_public_signatures_independent_join_and_notification_levels(tmp_path) -> None:
     required = {
         "plan_init": ["goal", "constraints", "plan_id"],

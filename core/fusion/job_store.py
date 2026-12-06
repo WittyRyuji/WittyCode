@@ -35,6 +35,10 @@ CREATE TABLE IF NOT EXISTS tasks (
     specification TEXT NOT NULL, state TEXT NOT NULL, generation INTEGER NOT NULL DEFAULT 0,
     estimate TEXT, professor TEXT, session TEXT, UNIQUE(plan, name)
 );
+CREATE TABLE IF NOT EXISTS order_seats (
+    task TEXT PRIMARY KEY REFERENCES tasks(id), seat TEXT NOT NULL CHECK (seat IN ('L2','L3')),
+    model TEXT NOT NULL, effort TEXT
+);
 CREATE TABLE IF NOT EXISTS members (
     plan TEXT NOT NULL REFERENCES plans(id), task TEXT NOT NULL REFERENCES tasks(id),
     PRIMARY KEY(plan, task)
@@ -230,6 +234,17 @@ def task_view(row: sqlite3.Row) -> dict[str, Any]:
         "professor_id": row["professor"],
         "session_id": row["session"],
     }
+
+
+def execution_view(db: sqlite3.Connection, task: sqlite3.Row) -> dict[str, Any]:
+    """Only the dispatch adapter sees the seat frozen by the host, never by the proposal."""
+    view = task_view(task)
+    row = db.execute(
+        "SELECT seat,model,effort FROM order_seats WHERE task=?", (task["id"],)
+    ).fetchone()
+    if row is not None:
+        view["placement"] = dict(row)
+    return view
 
 
 def dispatch_of(db: sqlite3.Connection, ticket: Ticket) -> sqlite3.Row | None:

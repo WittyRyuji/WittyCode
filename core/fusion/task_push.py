@@ -22,9 +22,9 @@ from core.fusion.job_store import (
     DomainError,
     Ticket,
     dispatch_of,
+    execution_view,
     key,
     task_of,
-    task_view,
 )
 from core.fusion.task_budget import existing_estimate
 from core.fusion.task_get_result import latest_result, record_result
@@ -258,9 +258,10 @@ async def task_push(api: FusionProtocol, ticket: Ticket) -> int:
             "UPDATE dispatch SET phase='reserved' WHERE task=? AND generation=?",
             (ticket.task, ticket.generation),
         )
+        packet = execution_view(db, task)
     delivery = Delivery(api, ticket)
     try:
-        binding = await api.driver.start(delivery, task_view(task))
+        binding = await api.driver.start(delivery, packet)
         delivery.accept(binding)
     except (Exception, asyncio.CancelledError) as error:
         with api.store.transaction(write=True) as db:

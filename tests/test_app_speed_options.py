@@ -193,7 +193,13 @@ def test_fusion_main_worker_and_light_choices_keep_native_models_and_selected_ti
 
                 # Prepare through the production work-order binding, without asking a model to plan.
                 work = await prepare_order(
-                    runtime, {"goal": "Read-only task.", "task_id": "sample"}, None
+                    runtime,
+                    {
+                        "goal": "Read-only task.",
+                        "task_id": "sample",
+                        "placement": {"seat": "L2", "model": LIGHT, "effort": None},
+                    },
+                    None,
                 )
                 child = work.session
                 assert child.send_prompt(work.packet)

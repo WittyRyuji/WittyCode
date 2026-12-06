@@ -89,6 +89,12 @@ class Policy:
             return self.light
         raise FusionError("The Fusion seat is invalid.")
 
+    def allows_order(self, model: str, role: str, seat: str) -> bool:
+        """Work orders bind one exact member of a configured pool, not just its first member."""
+        return (seat == "L2" and role == "worker" and model in self.workers) or (
+            seat == "L3" and role == "light" and model in self.lights
+        )
+
     def allowed(self, model: str, role: str, seat: str = "") -> bool:
         """A seated expert may only run its seat's policy model; tool permissions stay with the role."""
         if seat:

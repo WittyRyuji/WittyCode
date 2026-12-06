@@ -58,11 +58,13 @@ class SessionDriver:
         policy: WorkPolicy,
         *,
         prepare: Callable[[Mapping[str, Any], Mapping[str, Any] | None], Awaitable[Order]],
+        place: Callable[[int], tuple[str, str, str | None]] | None = None,
     ) -> None:
         """Share the existing workspace, tool permissions and Session supervisor."""
 
         self._policy = policy
         self._prepare = prepare
+        self.place = place
         self._live: dict[Ticket, _LiveOrder] = {}
         self._starting: set[asyncio.Task[Binding]] = set()
         self._retired = False

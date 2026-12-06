@@ -70,6 +70,8 @@ class FusionRegistry:
 
     def authorized(self, model, role, seat, identity, unit, plan, stage):
         if not plan:
+            if stage == "work_order":
+                return not identity and self.policy.allows_order(model, role, seat)
             return not stage and self.policy.allowed(model, role, seat)
         bound = self.binding(plan, unit, stage)
         pool = {"L1": (self.policy.main,), "L2": self.policy.workers, "L3": self.policy.lights}.get(

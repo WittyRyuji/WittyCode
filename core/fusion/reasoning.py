@@ -43,13 +43,17 @@ def reasoning_map(value: Any) -> dict[str, str]:
     return dict(value)
 
 
-def configured_effort(
-    values: Mapping[str, str], model: str, efforts: Iterable[str], *, role: str = "main"
-) -> str | None:
+def requested_effort(values: Mapping[str, str], model: str, role: str) -> str | None:
     """Role-specific values win; all speed variants use their base model's effort."""
     if speed := split_speed_model(model):
         model = f"chatgpt:{speed[0]}"
-    effort = values.get(f"{role}:{model}", values.get(model))
+    return values.get(f"{role}:{model}", values.get(model))
+
+
+def configured_effort(
+    values: Mapping[str, str], model: str, efforts: Iterable[str], *, role: str = "main"
+) -> str | None:
+    effort = requested_effort(values, model, role)
     if effort is not None and effort not in efforts:
         raise ValueError(
             "The configured Fusion reasoning level is no longer supported by this model."

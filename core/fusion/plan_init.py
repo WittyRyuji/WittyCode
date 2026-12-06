@@ -111,6 +111,8 @@ async def plan_init(
             spec["id"]: (old[spec["id"]]["id"] if spec["id"] in old else identifier())
             for spec in tasks
         }
+        next_slot = len(old)
+        place = getattr(api.driver, "place", None)
         for spec in tasks:
             name = spec["id"]
             facts = encode(
@@ -142,6 +144,12 @@ async def plan_init(
                     "INSERT INTO tasks(id,plan,name,specification,state) VALUES(?,?,?,?,'planned')",
                     (ids[name], plan_id, name, facts),
                 )
+                if place is not None:
+                    db.execute(
+                        "INSERT INTO order_seats(task,seat,model,effort) VALUES(?,?,?,?)",
+                        (ids[name], *place(next_slot)),
+                    )
+                    next_slot += 1
         for name in old.keys() - ids.keys():
             prior = old[name]
             if (

@@ -15,7 +15,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, Any
 
-from core.fusion.job_store import DomainError, task_view
+from core.fusion.job_store import DomainError, execution_view
 
 if TYPE_CHECKING:
     from core.fusion.protocol import FusionProtocol
@@ -68,7 +68,7 @@ def verify(
         "SELECT 1 FROM members WHERE plan=? AND task=?", (task["plan"], task["id"])
     ).fetchone():
         raise DomainError(409, "Task is not joined to its plan")
-    view = task_view(task)
+    view = execution_view(db, task)
     for dependency in view["deps"]:
         row = db.execute(
             "SELECT state FROM tasks WHERE id=? AND plan=?", (dependency, task["plan"])

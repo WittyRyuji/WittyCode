@@ -149,3 +149,74 @@ def test_v12_work_order_across_backends(tmp_path, monkeypatch, main_runner, work
             assert len(drafts) == 1
 
     asyncio.run(scenario())
+
+
+def test_one_v12_plan_runs_both_members_of_both_expert_pools(tmp_path, monkeypatch):
+    from core.fusion.registry import FusionRegistry
+    from evals.live_work_order.evidence import ExpertStarts
+
+    async def scenario():
+        async with peers(tmp_path, monkeypatch) as (core, models, plan, api):
+            project = tmp_path / "proj"
+            (project / "evidence.txt").write_text(EVIDENCE, encoding="utf-8")
+            await configure(core, models, "devin", "api", "plan")
+            for key, value in {
+                "fusionWorkers": [models["api"], models["factory"]],
+                "fusionLights": [models["plan"], models["api"]],
+                "fusionReasoning": {
+                    f"main:{models['devin']}": "medium",
+                    f"worker:{models['api']}": "low",
+                    f"worker:{models['factory']}": "low",
+                    f"light:{models['plan']}": "low",
+                    f"light:{models['api']}": "medium",
+                },
+            }.items():
+                await core.call("settings.set", {"key": key, "value": value})
+            cid = (await core.call("session.new", {"projectId": str(project), "fusion": True}))[
+                "id"
+            ]
+            main = core.sessions[cid].controller
+            starts = ExpertStarts()
+            main.manager.add_listener(starts.observe)
+            # Duplicate human labels are not an execution identity. The planner cannot pick a seat.
+            proposal = {"tasks": [{"id": name, "goal": GOAL} for name in "abcd"]}
+            api.script(says(json.dumps(proposal)), says("API first."), says("API last."))
+            plan.script(say("Plan expert."))
+            assert (
+                await core.call("session.send", {"id": cid, "text": "[fusion-v12-batch] " + GOAL})
+            )["ok"]
+            await finish_turn(main, timeout=50)
+            assert [turn.status for turn in main.saved.turns] == ["done"]
+            registry = main.active_team.registry
+            assert registry.policy.main == models["devin"]
+            restored = FusionRegistry.from_json(project, registry.to_json())
+            expected = [("L2", "api"), ("L3", "plan"), ("L2", "factory"), ("L3", "api")]
+            path = main.manager.sessions.outputs(main.session_id).root.parent / "work_orders.sqlite"
+            with sqlite3.connect(path) as db:
+                rows = db.execute(
+                    "SELECT t.id,s.seat,s.model,t.professor,t.session,d.run_turn,d.phase,r.facts "
+                    "FROM tasks t JOIN order_seats s ON s.task=t.id JOIN dispatch d ON d.task=t.id "
+                    "JOIN results r ON r.task=t.id AND r.run_turn=d.run_turn ORDER BY t.name"
+                ).fetchall()
+                assert db.execute("SELECT count(*) FROM dispatch").fetchone() == (4,)
+            assert [(row[1], row[2]) for row in rows] == [
+                (seat, models[key]) for seat, key in expected
+            ]
+            assert sorted(starts.submitted.values()) == sorted(row[4] for row in rows)
+            for task, seat, model, professor, sid, run, phase, raw in rows:
+                expert = restored.agents[professor]
+                assert (expert.workstream, expert.seat, expert.model, expert.label) == (
+                    task,
+                    seat,
+                    model,
+                    GOAL,
+                )
+                child = main.manager.owned.find(sid)
+                assert (
+                    child.model == model.removeprefix("chatgpt:")
+                    and child.saved.origin["expert"] == professor
+                )
+                assert [turn.status for turn in child.saved.turns] == ["done"]
+                assert (run, phase, json.loads(raw)["outcome"]) == (0, "ended", "completed")
+
+    asyncio.run(scenario())
