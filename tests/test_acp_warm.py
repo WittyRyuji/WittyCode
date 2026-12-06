@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 
 
-from core.provider.acp import rpc
+from core.provider.acp import engine as acp_engine
 from core.session.state import SessionState
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn as finish_own_turn
@@ -22,7 +22,7 @@ from tests.fake_responses import call
 
 
 def test_shared_devin_wakes_the_same_native_session_after_idle(tmp_path, monkeypatch):
-    monkeypatch.setattr(rpc, "ACP_WARM_SECONDS", 0.12)
+    monkeypatch.setattr(acp_engine, "ACP_WARM_SECONDS", 0.12)
 
     async def go():
         harness = make_engine(tmp_path)
@@ -63,7 +63,7 @@ def test_shared_devin_wakes_the_same_native_session_after_idle(tmp_path, monkeyp
 def test_failed_native_load_returns_new_message_without_dispatch(tmp_path, monkeypatch):
     from core.provider.acp.errors import DevinError
 
-    monkeypatch.setattr(rpc, "ACP_WARM_SECONDS", 0.1)
+    monkeypatch.setattr(acp_engine, "ACP_WARM_SECONDS", 0.1)
 
     async def go():
         harness = make_engine(tmp_path)

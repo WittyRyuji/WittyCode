@@ -61,7 +61,7 @@ from core.provider.acp.history import Replay
 from core.provider.acp.interaction import AcpInteraction
 from core.provider.acp.turn import PromptDelivery
 from core.provider.acp.session_options import SessionOptions
-from core.provider.acp.rpc import WarmConnection, close_native
+from core.provider.acp.rpc import close_native
 from core.provider.acp.wire_values import _text
 from core.provider.inference import Usage
 from core.session.context import ContextState
@@ -72,6 +72,7 @@ from core.session.transcript import Transcript
 from core.session.turn import Turn, TurnStatus, UserBlock
 
 if TYPE_CHECKING:
+    from core.provider.acp.engine import WarmConnection
     from core.provider.acp.engine import DevinEngine
 
 log = logging.getLogger("desktop.devin")
@@ -162,6 +163,8 @@ class DevinController(DevinEvents):
             changed=self._changed,
         )
         self.delivery = PromptDelivery(self.manager._set_new_draft, lambda: self._notify("history"))
+        from core.provider.acp.engine import WarmConnection  # The engine parks and wakes.
+
         self.transport = WarmConnection(
             quiet=self._idle_ready,
             session_id=lambda: self.session_id,
