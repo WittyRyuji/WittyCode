@@ -35,12 +35,16 @@ class BudgetStop(Exception):
 
 
 def devin_sessions(engine, host) -> list:
+    """Every Devin session of the run: the Devin engine's own, and Fusion seats running on Devin."""
+    from core.provider.acp.session import DevinController
+
     seen, found = set(), []
     for session in [host, *getattr(engine, "controllers", ())]:
         if session is None or id(session) in seen:
             continue
         seen.add(id(session))
-        if str(getattr(session, "model", "") or "").startswith("devin"):
+        model = str(getattr(session, "model", "") or "")
+        if isinstance(session, DevinController) or model.startswith("devin"):
             found.append(session)
     return found
 
@@ -106,13 +110,22 @@ async def run(kind: str, name: str, profile: Path, work: Path) -> dict:
         elif kind == "context":
             result = await single.run_context(engine, pages, efforts, work / "project")
         else:
-            result = await single.trial(engine, pages[name], efforts[name], work / "project")
+            owner = devin if name == "devin" else engine  # Devin conversations are its own.
+            result = await single.trial(owner, pages[name], efforts[name], work / "project")
         row.update(result)
     except Exception as error:
         row["error"] = type(error).__name__  # Never export provider or sign-in error text.
     finally:
-        native = devin_used(engine, box.get("host")) if engine is not None else 0
-        ran = bool(engine is not None and devin_sessions(engine, box.get("host")))
+        sessions_engine = devin if (kind == "single" and name == "devin") else engine
+        native = devin_used(sessions_engine, box.get("host")) if engine is not None else 0
+        ran = bool(
+            engine is not None
+            and any(
+                str(getattr(turn.status, "value", turn.status)) == "done"
+                for s in devin_sessions(sessions_engine, box.get("host"))
+                for turn in s.transcript.turns
+            )
+        )  # Only a Devin turn that ran to its end must have reported usage.
         if engine is not None:
             await engine.close_all()
         if devin is not None:
@@ -121,13 +134,13 @@ async def run(kind: str, name: str, profile: Path, work: Path) -> dict:
             try:
                 post = campaign.begin()
             except MeterBlocked:
-                row["error"] = "Devin usage could not be recorded: the campaign is blocked"
+                row["ledger_error"] = "Devin usage could not be recorded: the campaign is blocked"
             else:
                 if native > 0:
                     campaign.settle(post, used=native)  # Devin's own usage reports.
                 else:
                     campaign.unreceipted(post, {"reason": "Devin ran without a usage report"})
-                    row["error"] = "Devin ran without a usage receipt"
+                    row["ledger_error"] = "Devin ran without a usage receipt"
         campaign.close()
         row["tokens"] = {"http": wire.used if wire is not None else 0, "devin": native}
         row["tokens"]["total"] = row["tokens"]["http"] + native
@@ -136,7 +149,7 @@ async def run(kind: str, name: str, profile: Path, work: Path) -> dict:
         row["budget_after"] = after["charged"]
         if after["unreceipted"] or campaign.refused:
             row["status"] = "not_verified"
-            row.setdefault("error", "The campaign has an unreceipted or refused request")
+            row.setdefault("ledger_error", "The campaign has an unreceipted or refused request")
     return row
 
 
