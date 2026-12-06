@@ -19,7 +19,7 @@ BRIDGE = ROOT / "core/importer/workflow.py"
 PANEL = ROOT / "desktop/ui/import_panel.py"
 NOTES = ROOT / "core/memory/import_target.py"
 HISTORY = ROOT / "core/session/import_target.py"
-ASSEMBLY = ROOT / "desktop/assembly.py"
+ASSEMBLY = ROOT / "desktop/ui/memory_wiring.py"
 TESTS = ["tests/test_import_bridge.py", "tests/test_app_import.py", "tests/test_app_memory_curate.py", "tests/test_import_destinations.py"]
 
 M = [

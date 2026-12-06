@@ -18,7 +18,8 @@ import sys
 from typing import BinaryIO
 
 from desktop.ui.errors import error_text
-from desktop.assembly import load_profile, make_core
+from desktop.assembly import make_core
+from desktop.setting.backends import load_profile
 from desktop.setting.profile import SETTINGS_ENV
 from desktop.ui.electron_platform import ElectronPlatform
 from desktop.ui.service import Service
