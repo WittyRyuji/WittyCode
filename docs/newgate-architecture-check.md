@@ -13,7 +13,7 @@
 | F1.07 换绑 | `core/harness/{backend_change,switcher}.py` → `core/session/replacement.py` | `test_backend_switcher.py`、`test_session_replacement.py`：候选失败或失去原绑定时不发布，不改原账本。 |
 | F1.08 团队 | `core/fusion/protocol.py` → 六个操作；`SessionDriver` 绑定已有执行器 | `test_fusion_protocol.py`、`test_fusion_session_driver.py`：查询不启动。`plan_join` 在内部使用；`recovery.py` 中旧委派的字面量用来识别存档回执，不是工具注册。此处不验算法。 |
 | F1.09 文件 | `desktop/ui/file_panel.py` 用户预览；`core/prompt` 附件；`core/tool` 工作区读写 | `test_app_files.py`、`test_attachments.py` 和 Electron 预览用例分开验证。 |
-| F1.10 设置 | `desktop/setting/preferences.py`、各设置面板 → 装配时注入配置值 | `test_desktop_preferences.py`：偏好写入与运行时工具授权分开；核心导入由结构测试约束。 |
+| F1.10 设置 | `desktop/setting/preferences.py` 写配置，`engine_values.py` 在装配时为三种引擎提供各自的只读值 | `test_profile_data_layout.py`：生产引擎能看到后续设置变更，不能写回字段、修改团队席位列表或访问其他后端的路径和界面偏好；`test_desktop_preferences.py` 验证持久化。 |
 | F1.11 扩展 | `core/extension` 的发现、清单、主机和 Hook；桌面面板编辑配置 | `test_connections.py`、`test_app_connections_e2e.py`；扩展声明不代替工具授权。 |
 | F1.12 导入 | `core/importer` 协调候选；`core/{session,memory}/import_target.py` 持有各自写端 | `test_import_destinations.py`、`test_app_import.py` 区分预览、确认和撤销。 |
 | F1.13 记忆 | `SessionCuration` 消费已结算会话，`TurnCapture` 每个逻辑会话只观察一次；桌面负责复核展示 | `test_app_memory_curate.py`、`test_app_api.py`：没有合适的旁路不借另一种后端；Fusion 回合不另开无预算请求。 |
@@ -30,4 +30,6 @@
 - `fusion/registry`、`fusion/verification_case`、`fusion/expert_catalog`：恢复账本与冻结绑定 / 阶段证据、预算与正式结果 / 目录存储、身份与运行会话。
 - `connections`：来源、扩展清单、连接器身份验证、MCP 运行与会话 Hook。
 
-**验收界限：** F1.05 的生产/预览分流已在无 Qt 真窗复验。F1.08 核对到生产 `bind_main` 只向 V1.2 分派工单；`bind_main_journal` 是无生产调用者的旧副作用回执绑定，不是派工口。F1.10 尚有实质差距：`_make_chatgpt`、`_make_devin` 和 `_make_factory` 仍直接传入可写的整个 `AppSettings`，类型协议或没有反向 import 不等于运行时只取得配置值。完成配置值隔离前不签第一阶段，不启动真实工单。
+**第一阶段验收（合成）：** F1.05 的生产/预览分流已在无 Qt 真窗复验。F1.08 核对到生产 `bind_main` 只向 V1.2 分派工单；`bind_main_journal` 是无生产调用者的旧副作用回执绑定，不是派工口。F1.10 已在生产装配验证只读配置边界。静态复核启动入口、产品源码、依赖清单和构建脚本，没有 Qt、qasync 或 WebChannel 引用。
+
+`test_app_source_entry_e2e.py` 还在无 Qt 解释器实际运行 `python -m desktop`：真实主进程、preload、私有 Python 子进程、生产装配和构建页面，只把模型端指向本机合成 HTTP。页面观察到回复并结束发送后才登记见证目录，检查恰好一个对话请求及整条进程链正常退出。这项与注入后端的 185 项真窗回归分开运行。到这里仅签架构阶段；模块合同、单模型矩阵、分层工单及真实验证不据此通过。

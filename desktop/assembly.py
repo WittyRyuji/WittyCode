@@ -44,6 +44,7 @@ from core.session import side_request as chatgpt_side
 from core.extension.skill_marketplace import SkillMarketplace
 from core.provider.model_discovery import ModelSources
 from desktop.setting.devin_panel import DevinPanel
+from desktop.setting.engine_values import acp_values, factory_values, model_values
 from desktop.setting.model_menu import ModelMenu
 from desktop.setting.plan_panel import PlanPanel
 from desktop.setting.preferences import Preferences
@@ -82,7 +83,7 @@ def _make_devin(settings: AppSettings, root: Path, open_url) -> Any:
 
     from core.fusion.summary import devin_advisory
 
-    engine = DevinEngine(settings, profile_root=root, open_url=open_url)
+    engine = DevinEngine(acp_values(settings), profile_root=root, open_url=open_url)
     engine.rating_stream = partial(devin_advisory, engine, root)
     return engine
 
@@ -106,7 +107,7 @@ def _make_chatgpt(
         storage.professors if storage == layout(root, modern=True) else root / "configs" / "agents"
     )
     return ModelSessionEngine(
-        settings,
+        model_values(settings),
         root / "chatgpt",
         profile_root=root,
         open_browser=open_url,
@@ -123,7 +124,7 @@ def _make_factory(settings: AppSettings, root: Path) -> Any:
 
     from core.fusion.factory_seat import advisory
 
-    engine = FactoryEngine(settings, root / "factory")
+    engine = FactoryEngine(factory_values(settings), root / "factory")
     engine.rating_stream = partial(advisory, engine)
     return engine
 

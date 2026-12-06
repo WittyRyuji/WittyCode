@@ -106,3 +106,27 @@ def test_assembly_injects_the_selected_paths_without_a_core_dependency(tmp_path,
     assert app.chatgpt.archive_meter is app.preferences.storage.meter
     assert app.preferences.storage.meter.root == app.chatgpt.root.parent / "session"
     assert app.chatgpt.hooks is app.devin.hooks is app.factory.hooks is app.extensions.hooks
+
+
+def test_production_engines_only_receive_their_live_execution_values(tmp_path, monkeypatch):
+    from desktop.assembly import make_core
+    from desktop.setting.profile import AppSettings, SETTINGS_ENV
+    from tests.app_support import FakePlatform
+
+    monkeypatch.setenv(SETTINGS_ENV, str(tmp_path / "settings.json"))
+    profile = AppSettings(fusion_workers=["fixture"], fusion_gates={"drive": False})
+    app = make_core(profile, FakePlatform())
+    model, native, factory = (engine.settings for engine in (app.chatgpt, app.devin, app.factory))
+    for values in (model, native, factory):
+        assert values is not profile and not hasattr(values, "theme")
+        with pytest.raises(AttributeError):
+            values.max_steps = 1
+    assert not hasattr(native, "factory_path") and not hasattr(factory, "devin_path")
+    assert not hasattr(model, "devin_path") and not hasattr(native, "fusion_gates")
+    profile.max_steps += 1
+    profile.devin_path, profile.factory_path = "fixture-acp", "fixture-cli"
+    assert model.max_steps == profile.max_steps
+    assert (native.devin_path, factory.factory_path) == ("fixture-acp", "fixture-cli")
+    model.fusion_workers.clear()
+    model.fusion_gates["drive"] = True
+    assert profile.fusion_workers == ["fixture"] and model.fusion_gates == {"drive": False}
