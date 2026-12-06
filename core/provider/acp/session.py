@@ -59,6 +59,7 @@ from core.provider.acp.events import DevinEvents
 from core.provider.acp.history import Replay
 from core.provider.acp.interaction import AcpInteraction
 from core.provider.acp.turn import NativeTurns, PromptDelivery
+from core.session.lifecycle import HandleLifecycle
 from core.provider.acp.session_options import SessionOptions
 from core.provider.acp.rpc import close_native, release_native
 from core.provider.acp.wire_values import _text
@@ -156,6 +157,7 @@ class DevinController(DevinEvents):
             changed=self._changed,
         )
         self.turns = NativeTurns(self)
+        self.lifecycle = HandleLifecycle(self)
         self.delivery = PromptDelivery(self.manager._set_new_draft, lambda: self._notify("history"))
         from core.provider.acp.engine import WarmConnection  # The engine parks and wakes.
 
@@ -483,31 +485,26 @@ class DevinController(DevinEvents):
             self._usage_model = ""  # Mixed-model aggregate: don't attribute it to either model.
 
     def _give_up(self, message: str) -> None:
-        self.state = SessionState.DEAD
-        self.last_error = message
-        self.transcript.add_error(message, recoverable=True)
-        self._notify("state")
-        self._changed()
+        self.lifecycle.give_up(message)
 
     def _abandon(self, error: BaseException) -> None:
         """Opening raised before a session existed (e.g. no Devin CLI): there is nothing to close."""
         self._close_requested = True
-        if not isinstance(error, asyncio.CancelledError):
-            self.last_error = friendly_failure(error)
-        self.state = SessionState.CLOSED
-        self.interaction.expire()
-        self._notify("state")
-        self.manager.endpoints.detach(self)
-        self.manager._forget(self)
+
+        def forget() -> None:
+            self.manager.endpoints.detach(self)
+            self.manager._forget(self)
+
+        self.lifecycle.abandoned(
+            "" if isinstance(error, asyncio.CancelledError) else friendly_failure(error),
+            release=self.interaction.expire,
+            after=forget,
+        )
 
     # ------------------------------------------------------------------ closing and reconnecting
 
     async def close(self) -> None:
-        if self._close_task is None:
-            self._close_requested = True
-            self.transport.cancel_idle()
-            self._close_task = asyncio.ensure_future(self._do_close())
-        await asyncio.shield(self._close_task)
+        await self.lifecycle.close(self._do_close, first=self.transport.cancel_idle)
 
     async def _do_close(self) -> None:
         opening = self._opening
@@ -533,10 +530,10 @@ class DevinController(DevinEvents):
             for task in others:
                 task.cancel()
             await asyncio.gather(*others, return_exceptions=True)
-        self.manager.endpoints.detach(self)
-        self.state = SessionState.CLOSED
-        self._notify("state")
-        self.manager._forget(self)
+        self.lifecycle.closed(
+            before=lambda: self.manager.endpoints.detach(self),
+            after=lambda: self.manager._forget(self),
+        )
         await self.manager.release_idle()
 
     def _connection_lost(self, error: BaseException) -> None:
@@ -549,48 +546,25 @@ class DevinController(DevinEvents):
             return
         self.transport.client = None
         self.delivery.keep_possible_delivery()
-        self.state = SessionState.DEAD
-        self.last_error = friendly_failure(error)
-        message = f"{self.last_error} 可以点击「重新连接」恢复会话。"
-        turn = self._turn
-        if turn is not None and self.transcript.active_turn is turn:
-            self.transcript.fail_turn(message, recoverable=True)
-        else:
-            self.transcript.add_error(message, recoverable=True)
         self.interaction.expire()
-        if turn is not None:
-            self._end_turn(turn, quiet=True)
-        self._notify("state")
-        self._changed()
+        self.lifecycle.lost(
+            friendly_failure(error),
+            self._turn,
+            end_turn=lambda turn: self._end_turn(turn, quiet=True),
+        )
 
     async def reconnect(self) -> None:
         """Load the same session in a new process after the old one died."""
-        if self.state is not SessionState.DEAD or not self.session_id or self._close_requested:
+        if not self.session_id:
             return
-        self.transcript.resolve_recoverable_errors()
-        self.transcript.add_notice("正在重新连接…")
-        self.state = SessionState.OPENING
-        self._notify("state")
-        self._changed()
-        try:
+
+        async def restore() -> None:
             if self._background:
                 await asyncio.gather(*list(self._background), return_exceptions=True)
             async with self.transport.gate:
                 await self._restore_native(show_history=not self._history_loaded)
-        except asyncio.CancelledError:
-            if not self._close_requested:
-                self._give_up("已取消重新连接。")
-            raise
-        except Exception as error:
-            if not self._close_requested:
-                self._give_up(f"重新连接失败：{friendly_failure(error)}")
-            return
-        if self._close_requested:
-            return
-        self.state = SessionState.READY
-        self.transcript.add_notice("已重新连接，可以继续对话。")
-        self._notify("state")
-        self._changed()
+
+        await self.lifecycle.reconnect(restore, describe=friendly_failure)
 
     # ------------------------------------------------------------------ settings
 

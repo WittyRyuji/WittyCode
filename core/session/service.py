@@ -31,6 +31,7 @@ from core.provider.openai.errors import friendly_failure
 from core.session import replay as saved_history
 from core.session.checkpoint_repair import recover
 from core.session.context import ContextState
+from core.session.lifecycle import HandleLifecycle
 from core.session.owned_sessions import require_public
 from core.session.state import LiveSettings
 from core.session.state import PLAN
@@ -205,6 +206,7 @@ class SessionLifecycle:
 
     def __init__(self, host: Any) -> None:
         self.host = host
+        self.states = HandleLifecycle(host)
 
     async def open_new(self) -> None:
         host = self.host
@@ -328,23 +330,16 @@ class SessionLifecycle:
 
     def abandon(self, error: BaseException) -> None:
         host = self.host
-        host.checkpoints.release()
-        host.state = SessionState.CLOSED
-        host.last_error = (
+        self.states.abandoned(
             friendly_failure(error)
             if isinstance(error, ChatGPTError)
-            else f"{type(error).__name__}: {error}"
+            else f"{type(error).__name__}: {error}",
+            before=host.checkpoints.release,
+            release=lambda: host.manager.owned.release(host),
         )
-        host.manager.owned.release(host)
-        host._notify("state")
 
     async def close(self) -> None:
-        host = self.host
-        if host._close_task is None:
-            host._close_requested = True
-            host.servers.retire()
-            host._close_task = asyncio.ensure_future(self.do_close())
-        await asyncio.shield(host._close_task)
+        await self.states.close(self.do_close, first=self.host.servers.retire)
 
     async def do_close(self) -> None:
         host = self.host
@@ -378,14 +373,8 @@ class SessionLifecycle:
             await host.checkpoints.durable()
         finally:
             host.checkpoints.release()
-        host.state = SessionState.CLOSED
-        host.manager.owned.release(host)
-        host._notify("state")
+        self.states.closed(release=lambda: host.manager.owned.release(host))
 
     async def reconnect(self) -> None:
         """There is no process to lose; a conversation that was marked dead simply goes on."""
-        host = self.host
-        if host.state is SessionState.DEAD:
-            host.state = SessionState.READY
-            host._notify("state")
-            host._changed()
+        await self.states.reconnect()

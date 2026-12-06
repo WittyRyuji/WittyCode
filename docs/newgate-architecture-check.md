@@ -53,7 +53,7 @@
 **尚未完全对齐（如实记录）：**
 
 - F8.02 停放与唤醒已归 `core/provider/acp/engine.py`（`WarmConnection`），与 HTML 一致；F8.08 一轮原生回合的发送、跟进、失败、完成与收尾归 `core/provider/acp/turn.py`（`NativeTurns`）；关闭时取消在途回合并关闭原生会话的连接动作归 `core/provider/acp/rpc.py`（`release_native`）。
-- **与 HTML 仍有差异**：`DevinController` 的关闭、断线与重连的状态迁移仍在 `core/provider/acp/session.py`。HTML 把它归 `core/session/service.py`，但 `tests/test_acp_headless.py` 的合同要求原生执行不导入桌面、Fusion 与自有模型循环，而 `service.py` 组装自有会话时依赖这些模块；试搬后该合同失败，已撤回。要完全对齐，需要先把 `service.py` 拆成不带自有循环依赖的生命周期部分，请决定是否这样做。
+- F8.06 关闭、放弃、断线与重连的状态迁移抽成中立的 `core/session/lifecycle.py`（`HandleLifecycle`，不导入自有循环、Provider、Fusion 或桌面），`core/session/service.py` 的 `SessionLifecycle` 与 ACP 的 `DevinController` 都用它；各引擎要释放的进程、原生会话和存档锁仍作为步骤留在各自一侧。`tests/test_acp_headless.py` 的隔离合同保持不变并通过。
 - F5.01 自有会话的新建、重开、就绪、放弃、关闭与重连归 `core/session/service.py`（`SessionLifecycle`）；`HarnessSession` 保留记录、状态与监听者，设置与 Fusion 切换仍委托给已有所有者。
 - `desktop/sandbox/` 的最终位置 HTML 写明另行评审，未动。原在 `desktop/` 根下的导入、记忆面板与错误文案已归 `desktop/ui/`，官方技能与受管测试提示归 `desktop/setting/`。
 - 页面工程的构建、mock 与检查脚本随页面留在 `desktop/frontend/`；HTML 注明不承诺把工具链都搬进同一目录。
