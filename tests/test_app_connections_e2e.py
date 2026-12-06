@@ -23,7 +23,7 @@ pytestmark = pytest.mark.ui
 
 
 def test_qt_shows_the_bundled_test_hook_in_every_scope(tmp_path, monkeypatch):
-    from desktop.managed_test_hook import MANAGED_TEST_HOOK
+    from desktop.setting.managed_test_hook import MANAGED_TEST_HOOK
 
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
 

@@ -36,14 +36,14 @@ from core.extension.connections import ConnectionStore
 from core.extension.connector_auth import ConnectorStore
 from core.session.conversation_history import ConversationHistory
 from core.extension import skills
-from desktop import official_skill
+from desktop.setting import official_skill
 from core.extension.hooks import Hooks
-from desktop.managed_test_hook import MANAGED_TEST_HOOK
+from desktop.setting.managed_test_hook import MANAGED_TEST_HOOK
 from core.importer.workflow import ImportWorkflow
 from core.memory.import_target import ImportedNotes
 from core.session.import_target import ImportedHistory
-from desktop.import_panel import import_defaults
-from desktop.memory_view import MemoryBridge, explain
+from desktop.ui.import_panel import import_defaults
+from desktop.ui.memory_view import MemoryBridge, explain
 from core.memory.curator import Curator
 from core.memory.turn_capture import ExtractionChannels
 from core.provider.acp import side as devin_side
@@ -90,11 +90,11 @@ from desktop.ui.service_lifetime import ServiceLifetime
 from desktop.ui.command_bridge import CommandBridge
 from desktop.ui.session_controls import SessionControls
 from core.session import title as session_title
-from desktop.errors import error_text
+from desktop.ui.errors import error_text
 from desktop.setting.provider_panel import ProviderPanel
 from desktop.setting.grok_panel import GrokPanel
-from desktop.import_panel import ImportPanel
-from desktop.memory_panel import MemoryPanel
+from desktop.ui.import_panel import ImportPanel
+from desktop.ui.memory_panel import MemoryPanel
 from core.memory.turn_capture import SessionCuration
 from core.session.switch_intent import staged_sources
 from core.harness.backend_change import BackendChange

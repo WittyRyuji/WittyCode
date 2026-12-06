@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from core.extension.connections import ConnectionStore
 
 NAME = "numbered-reply"
-DIR = Path(__file__).resolve().parent / "asset" / "skills"
+DIR = Path(__file__).resolve().parents[1] / "asset" / "skills"
 """The folder of the bundled skills inside the client package (copied whole into the release, ``scripts/build_release``)."""
 FILE = DIR / NAME / "SKILL.md"
 

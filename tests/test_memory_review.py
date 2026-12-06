@@ -17,7 +17,7 @@ import threading
 import pytest
 
 from core.memory import store as store_module
-from desktop.memory_view import MESSAGES, MemoryBridge, explain
+from desktop.ui.memory_view import MESSAGES, MemoryBridge, explain
 from core.memory.launch import MemoryLaunch
 from core.memory.learn import MIN_LABELS, Learner
 from core.memory.proposals import ProposalStore, digest_of, make

@@ -17,7 +17,7 @@ from typing import Any
 
 from core.memory.review import migrate_proposals
 from core.memory.store import MemoryRejected
-from desktop.memory_view import MemoryBridge, explain
+from desktop.ui.memory_view import MemoryBridge, explain
 from desktop.ui.platform import AppError
 
 log = logging.getLogger(__name__)

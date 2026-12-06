@@ -22,7 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PY = str(ROOT / ".venv" / "Scripts" / "python.exe")
 MEM = Path("core") / "memory"
-BRIDGE = Path("desktop/memory_view.py")
+BRIDGE = Path("desktop/ui/memory_view.py")
 LEARN, REVIEW, CURATOR, LAUNCH, STORE, PROPOSALS = (
     MEM / name for name in ("learn.py", "review.py", "curator.py", "launch.py", "store.py", "proposals.py")
 )

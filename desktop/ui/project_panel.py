@@ -12,7 +12,7 @@ import asyncio
 from pathlib import Path
 
 from core.provider.openai.errors import ChatGPTError
-from desktop.errors import error_text
+from desktop.ui.errors import error_text
 from desktop.ui.platform import AppError
 from workspace.project import same_folder
 

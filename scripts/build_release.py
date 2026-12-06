@@ -75,6 +75,10 @@ HOST_PYTHON = frozenset(
         "sidebar_order.py",
         "history_projection.py",
         "video_files.py",
+        "errors.py",
+        "import_panel.py",
+        "memory_panel.py",
+        "memory_view.py",
     }
 )
 

@@ -15,7 +15,7 @@ import sys
 
 import pytest
 
-from desktop import memory_panel
+from desktop.ui import memory_panel
 from core.memory.launch import MemoryLaunch
 from core.memory.store import MemoryStore, agent
 from core.tool.description import Category, describe_input, memory_tool, tool_category

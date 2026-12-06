@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Literal, TypeVar
 
 from desktop.assembly import Desktop
-from desktop.errors import error_text
+from desktop.ui.errors import error_text
 from desktop.ui.electron_platform import ElectronPlatform
 from desktop.ui.service import MAX_FRAME, Service, write_frame
 from tests.app_support import Plan, make_core, save_conversation

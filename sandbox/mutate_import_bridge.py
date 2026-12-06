@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PY = str(ROOT / ".venv" / "Scripts" / "python.exe")
 BRIDGE = ROOT / "core/importer/workflow.py"
-PANEL = ROOT / "desktop/import_panel.py"
+PANEL = ROOT / "desktop/ui/import_panel.py"
 NOTES = ROOT / "core/memory/import_target.py"
 HISTORY = ROOT / "core/session/import_target.py"
 ASSEMBLY = ROOT / "desktop/assembly.py"

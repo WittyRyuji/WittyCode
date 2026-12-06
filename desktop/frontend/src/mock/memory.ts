@@ -1,4 +1,4 @@
-// The shared memory of the design page: a few notes and changes in the shape Python sends (desktop/memory_view.py),
+// The shared memory of the design page: a few notes and changes in the shape Python sends (desktop/ui/memory_view.py),
 // and the same rules in small: nothing is deleted, forgetting marks a note, every change has a number to undo it by.
 
 import type { Bridge } from "../../bridge";

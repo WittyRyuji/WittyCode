@@ -54,7 +54,7 @@
 
 - `DevinController`（`core/provider/acp/session.py`）仍自己驱动整轮的收尾、关闭与重连；`turn.py` 只负责一次发送与在途请求，`rpc.py` 负责路由与保温连接。F8.02 的停放与唤醒在 `rpc.py` 的 `WarmConnection`，不在 HTML 写的 `engine.py`。
 - `HarnessSession`（`core/session/conversation.py`）仍是每个自有会话的控制对象，F5 的生命周期、设置与 Fusion 切换已委托给各所有者，但没有并入 `service.py`。
-- `desktop/` 根下仍有 `import_panel.py`、`memory_panel.py`、`memory_view.py`、`official_skill.py`、`errors.py`、`managed_test_hook.py`；HTML 在这一层只列 `assembly.py`、`sidebar.py`。`desktop/sandbox/` 的最终位置 HTML 写明另行评审，未动。
+- `desktop/sandbox/` 的最终位置 HTML 写明另行评审，未动。原在 `desktop/` 根下的导入、记忆面板与错误文案已归 `desktop/ui/`，官方技能与受管测试提示归 `desktop/setting/`。
 - 页面工程的构建、mock 与检查脚本随页面留在 `desktop/frontend/`；HTML 注明不承诺把工具链都搬进同一目录。
 
 验证：托管 Python 非整机 5479 过、14 跳；无 Qt 真窗 186 过；前端类型检查、构建、单测 186 过，页面检查三项通过；Ruff 检查与格式通过。

@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from desktop.errors import error_text
+from desktop.ui.errors import error_text
 
 log = logging.getLogger(__name__)
 

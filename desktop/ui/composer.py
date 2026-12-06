@@ -27,7 +27,7 @@ from core.prompt.handoff import carried_attachments
 from core.prompt.input import InvalidInput, SubmittedInput
 from core.session.delivery import InputRefused
 from core.session.messages import EmptyMessage, restored_draft
-from desktop.errors import error_text
+from desktop.ui.errors import error_text
 from desktop.setting.profile import FOLLOW_UPS
 from desktop.ui.browse_session import BrowseSession, history_page
 from desktop.ui.platform import AppError
