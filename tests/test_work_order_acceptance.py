@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from evals.live_work_order.evidence import ExpertStarts, expected_file, transcript_matches
+from evals.live.evidence import ExpertStarts, expected_file, transcript_matches
 
 
 def exchange(name, args, result, ident=None):
@@ -133,7 +133,7 @@ def test_a_never_started_plan_task_fails_the_original_standard_and_passes_only_o
 ):
     import sqlite3
 
-    from evals.live_work_order.evidence import delivery_verified
+    from evals.live.evidence import delivery_verified
 
     plan, task, run = "plan", "task", 0
     facts = {

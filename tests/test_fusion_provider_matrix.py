@@ -164,7 +164,7 @@ def test_v12_work_order_across_backends(tmp_path, monkeypatch, main_runner, work
 
 def test_one_v12_plan_runs_both_members_of_both_expert_pools(tmp_path, monkeypatch):
     from core.fusion.registry import FusionRegistry
-    from evals.live_work_order.evidence import ExpertStarts
+    from evals.live.evidence import ExpertStarts
 
     async def scenario():
         async with peers(tmp_path, monkeypatch) as (core, models, plan, api):

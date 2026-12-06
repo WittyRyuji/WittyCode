@@ -1,7 +1,7 @@
 # --------------------------------------------------------------------------
 # Info      :   One short Fusion work order run the same way on real services and on test doubles.
 # Author    :   Ryuji  ryuji@wittyloong.com
-# Date      :   2026-12-06
+# Date      :   2026-12-07
 # Guide     :   run_group gets ready engines; the CLI builds real ones, the tests build fakes.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
@@ -32,6 +32,7 @@ from core.fusion import profiles
 from core.fusion.backends import native_model
 from core.fusion.policy import Policy
 
+TARGETS = {"L2": "notes/l2.txt", "L3": "notes/l3.txt"}
 TARGET = "notes/status.txt"
 GATES = {"order_selection": True, "order_review": True, "order_adaptive": True}
 
@@ -40,66 +41,90 @@ GATES = {"order_selection": True, "order_review": True, "order_adaptive": True}
 class Group:
     name: str
     main: str
-    candidates: tuple[str, ...]
+    l2: tuple[str, ...]
+    """The L2 pool in configured order; with no profiles its first eligible member is chosen."""
+    l3: tuple[str, ...] = ()
+    """The L3 pool; empty: a single-task group whose one task lands on L2."""
     adaptive: bool = False
-    """Force a one-step allowance so the expert pauses and Main continues it (own-loop experts)."""
     preference: int = 50
     profiles: tuple[tuple[str, float, float], ...] = ()
-    """(backend, score, cost) written to the run's own profile folder so selection has a basis."""
 
 
-BACKENDS = ("plan", "devin", "api", "anthropic")
+ALL = ("plan", "devin", "api", "grok")
+
+
+def _rotated(first: str) -> tuple[str, ...]:
+    i = ALL.index(first)
+    return ALL[i:] + ALL[:i]
+
+
 GROUPS = {
     group.name: group
     for group in (
-        Group("pair-plan-devin", "plan", ("devin",)),
-        Group("pair-devin-api", "devin", ("api",)),
-        Group("pair-api-anthropic", "api", ("anthropic",)),
-        Group("pair-anthropic-plan", "anthropic", ("plan",)),
-        Group("pair-api-plan", "api", ("plan",)),
-        Group("pair-anthropic-devin", "anthropic", ("devin",)),
-        Group(
-            "select",
-            "plan",
-            ("anthropic", "api", "devin"),
-            preference=0,
-            profiles=(("anthropic", 90, 30), ("api", 60, 2), ("devin", 80, 20)),
-        ),
-        Group("adaptive", "plan", ("anthropic",), adaptive=True),
-        # Supplementary groups approved after the matrix: quality-first choice, DeepSeek as Main.
+        # The matrix: every backend Main once; both pools hold all four; across the four runs
+        # each backend is chosen once on L2 and once on L3 (configured order decides).
+        Group("matrix-plan", "plan", _rotated("devin"), _rotated("api")),
+        Group("matrix-devin", "devin", _rotated("api"), _rotated("grok")),
+        Group("matrix-api", "api", _rotated("grok"), _rotated("plan")),
+        Group("matrix-grok", "grok", _rotated("plan"), _rotated("devin")),
+        # Quality first among all four on both seats: the profiles decide, not the order.
         Group(
             "select-quality",
-            "plan",
-            ("anthropic", "api", "devin"),
+            "api",
+            ("api", "devin", "grok", "plan"),
+            ("api", "devin", "grok", "plan"),
             preference=100,
-            profiles=(("anthropic", 90, 30), ("api", 60, 2), ("devin", 80, 20)),
+            profiles=(("plan", 90, 30), ("api", 60, 2), ("devin", 80, 20), ("grok", 70, 10)),
         ),
-        Group("adaptive-deepseek", "api", ("anthropic",), adaptive=True),
+        # Adaptive step pauses need an own-loop expert (Devin runs its own loop).
+        Group("adaptive", "plan", ("api",), adaptive=True),
+        Group("adaptive-deepseek", "api", ("plan",), adaptive=True),
     )
 }
 
 
-def prompt() -> str:
+def split(group: Group) -> bool:
+    return bool(group.l3)
+
+
+def prompt(group: Group) -> str:
+    if split(group):
+        return (
+            "Run this as a Fusion work order. Call plan_init once with the goal: read evidence.txt "
+            f"and write its first code word to {TARGETS['L2']} and its second code word to "
+            f"{TARGETS['L3']}, each file holding only its word; pass the constraints "
+            '{"tasks": 2, "why": "one task per file, each reads evidence.txt and writes one '
+            'file"}. For each task call task_join, then task_budget(task_id, 1), then push '
+            "with task_push. Wait for the work-order notifications and read each result with "
+            "task_get_result for the notified task_id and run_turn. Do not create or edit files "
+            "yourself. Finally say in one sentence whether both files hold the right words."
+        )
     return (
         "Run this as a Fusion work order. Call plan_init once with the goal: read evidence.txt and "
         f"create {TARGET} whose only line is the code word written in evidence.txt; pass the "
         'constraints {"tasks": 1, "why": "one expert reads the file and writes the result; do '
-        'not split this into separate read, write or check tasks"}. For its one '
-        "task call task_join, then task_budget(task_id, 1), then task_push. Wait for the "
-        "work-order notification, then call task_get_result with the notified run_turn. Each time "
-        'a result\'s outcome is "paused" (the task reached its step allowance), call '
-        "task_budget(task_id, 0, last_run_result=<that result>), then resume(1, task_id), wait "
-        "for the next notification and read that run_turn with task_get_result; stop after three "
-        "resumes. Do not create or "
-        f"edit files yourself. Finally say in one sentence whether {TARGET} holds the code word."
+        'not split this into separate read, write or check tasks"}. For its one task call '
+        "task_join, then task_budget(task_id, 1), then task_push. Wait for the work-order "
+        "notification, then call task_get_result with the notified run_turn. Each time a "
+        'result\'s outcome is "paused" (the task reached its step allowance), call '
+        "task_budget(task_id, 0, last_run_result=<that result>), then resume(1, task_id), wait for "
+        "the next notification and read that run_turn with task_get_result; stop after three "
+        "resumes. Do not create or edit files yourself. Finally say in one sentence whether "
+        f"{TARGET} holds the code word."
     )
 
 
-def prepare(project: Path) -> str:
-    code = "WITTY-" + secrets.token_hex(3).upper()
+def prepare(project: Path, group: Group) -> dict[str, str]:
     project.mkdir(parents=True, exist_ok=True)
-    (project / "evidence.txt").write_text(f"The code word is {code}.\n", encoding="utf-8")
-    return code
+    words = {seat: "WITTY-" + secrets.token_hex(3).upper() for seat in ("L2", "L3")}
+    if split(group):
+        text = f"The first code word is {words['L2']}. The second code word is {words['L3']}.\n"
+        expected = {TARGETS["L2"]: words["L2"], TARGETS["L3"]: words["L3"]}
+    else:
+        text = f"The code word is {words['L2']}.\n"
+        expected = {TARGET: words["L2"]}
+    (project / "evidence.txt").write_text(text, encoding="utf-8")
+    return expected
 
 
 def write_profiles(root: Path, group: Group, pages: dict[str, str]) -> None:
@@ -111,16 +136,15 @@ def write_profiles(root: Path, group: Group, pages: dict[str, str]) -> None:
     (folder / profiles.FILE).write_text(json.dumps({"models": rows}), encoding="utf-8")
 
 
-def expected_choice(group: Group, pages: dict[str, str]) -> str | None:
-    """The candidate the configured profiles should win at this preference (None: any)."""
-    if not group.profiles:
-        return None
-    weight = group.preference / 100
-    best = max(
-        group.profiles,
-        key=lambda row: weight * row[1] - (1 - weight) * row[2],
-    )
-    return pages[best[0]]
+def expected_choice(group: Group, pages: dict[str, str], seat: str) -> str:
+    """The model each seat should take: by profile utility when given, else the pool's first."""
+    pool = group.l2 if seat == "L2" else group.l3
+    if group.profiles:
+        weight = group.preference / 100
+        ranked = [r for r in group.profiles if r[0] in pool]
+        best = max(ranked, key=lambda row: weight * row[1] - (1 - weight) * row[2])
+        return pages[best[0]]
+    return pages[pool[0]]
 
 
 def configure(settings: Any, group: Group) -> None:
@@ -133,21 +157,22 @@ def configure(settings: Any, group: Group) -> None:
 
 def policy(group: Group, pages: dict[str, str], efforts: dict[str, str]) -> Policy:
     main = pages[group.main]
-    pool = tuple(pages[name] for name in group.candidates)
+    workers = tuple(pages[n] for n in group.l2)
+    lights = tuple(pages[n] for n in (group.l3 or group.l2))
     reasoning = {f"main:{main}": efforts[group.main]}
-    for name in group.candidates:
+    for name in {*group.l2, *group.l3}:
         for role in ("worker", "light"):
             reasoning[f"{role}:{pages[name]}"] = efforts[name]
     return Policy(
         main,
-        pool,
-        pool[0],
+        workers,
+        lights[0],
         0,
         max_seconds=600,
         preference=group.preference,
         reasoning=reasoning,
         max_seconds_adaptive=group.adaptive,
-        lights=pool,
+        lights=lights,
     )
 
 
@@ -283,21 +308,24 @@ def _expert_calls(host) -> list:
     return found
 
 
-def collect(host, project: Path, code: str, group: Group, pages: dict[str, str]) -> dict:
+def collect(host, project: Path, expected: dict[str, str], group: Group, pages: dict) -> dict:
     row: dict[str, Any] = {}
     path = _ledger(host)
-    seats, runs, bindings, choices = [], [], set(), []
+    seats, runs, bindings, choices = [], [], {}, []
     if path.is_file():
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
-            seats = db.execute("SELECT seat, model FROM order_seats").fetchall()
-            choices = [r[0] for r in db.execute("SELECT reason FROM order_choices")]
-            for run_turn, phase, facts in db.execute(
-                "SELECT d.run_turn, d.phase, r.facts FROM dispatch d LEFT JOIN results r "
-                "ON r.task = d.task AND r.run_turn = d.run_turn ORDER BY d.run_turn"
+            seats = db.execute(
+                "SELECT s.task, s.seat, s.model FROM order_seats s ORDER BY s.rowid"
+            ).fetchall()
+            choices = [r[0] for r in db.execute("SELECT reason FROM order_choices ORDER BY rowid")]
+            for task, run_turn, phase, facts in db.execute(
+                "SELECT d.task, d.run_turn, d.phase, r.facts FROM dispatch d LEFT JOIN results r "
+                "ON r.task = d.task AND r.run_turn = d.run_turn ORDER BY d.task, d.run_turn"
             ):
                 data = json.loads(facts) if facts else {}
                 used = data.get("usage") or {}
                 run = {
+                    "task": task,
                     "run_turn": run_turn,
                     "phase": phase,
                     "outcome": data.get("outcome"),
@@ -309,53 +337,65 @@ def collect(host, project: Path, code: str, group: Group, pages: dict[str, str])
                     # The work-order layer's own lists of what is unsettled (tool names and paths).
                     run["remaining"] = [str(r)[:160] for r in data.get("remaining", [])][:4]
                 runs.append(run)
-            bindings = {r[0] for r in db.execute("SELECT session FROM delivery_bindings")}
+            for task, session in db.execute("SELECT task, session FROM delivery_bindings"):
+                bindings.setdefault(task, set()).add(session)
     names = {page: name for name, page in pages.items()}
-    file = project / TARGET
-    text = file.read_text(encoding="utf-8").strip() if file.is_file() else None
+    delivered = {}
+    for relative, word in expected.items():
+        file = project / relative
+        delivered[relative] = file.is_file() and file.read_text(encoding="utf-8").strip() == word
     row.update(
         main={"backend": group.main, "model": pages[group.main]},
-        candidates=[{"backend": n, "model": pages[n]} for n in group.candidates],
-        selected=[{"seat": s, "backend": names.get(m, m), "model": m} for s, m in seats],
+        l2_pool=[names.get(pages[n], n) for n in group.l2],
+        l3_pool=[names.get(pages[n], n) for n in group.l3],
+        selected=[
+            {"task": t, "seat": s, "backend": names.get(m, m), "model": m} for t, s, m in seats
+        ],
         selection_reason=choices,
         runs=runs,
-        expert_sessions=len(bindings),
+        bindings={task: len(sessions) for task, sessions in bindings.items()},
         main_reads=_reads(host),
         main_calls=_calls(host),
         allowances=_allowances(host),
         notices=_notices(host),
         expert_calls=_expert_calls(host),
-        main_turns=[str(getattr(t.status, "value", t.status)) for t in host.saved.turns]
-        if hasattr(host, "saved") and hasattr(host.saved, "turns")
-        else [],
-        delivered=text == code,
+        main_turns=[str(getattr(t.status, "value", t.status)) for t in host.saved.turns],
+        delivered=delivered,
     )
     return row
 
 
 def verdict(row: dict, group: Group, pages: dict[str, str]) -> bool:
     runs = row.get("runs", [])
-    outcomes = [r["outcome"] for r in runs]
+    by_task: dict[str, list] = {}
+    for run in runs:
+        by_task.setdefault(run["task"], []).append(run["outcome"])
+    wanted_tasks = 2 if split(group) else 1
     if group.adaptive:  # Paused at least once, continued from each checkpoint, then completed.
-        expected = (
-            ["paused"] * (len(outcomes) - 1) + ["completed"] if 2 <= len(outcomes) <= 4 else []
+        ok_runs = all(
+            2 <= len(o) <= 4 and o[-1] == "completed" and set(o[:-1]) == {"paused"}
+            for o in by_task.values()
         )
     else:
-        expected = ["completed"]
-    pool = {pages[n] for n in group.candidates}
-    choice = expected_choice(group, pages)
-    selected = row.get("selected") or [{}]
+        ok_runs = all(o == ["completed"] for o in by_task.values())
+    seats = {s["seat"]: s["model"] for s in row.get("selected", [])}
+    want = {"L2": expected_choice(group, pages, "L2")}
+    if split(group):
+        want["L3"] = expected_choice(group, pages, "L3")
+    notified = {(n[1], n[2]) for n in row.get("notices", [])}
     return bool(
         not row.get("error")
         and row.get("main_done")
-        and outcomes == expected
+        and len(by_task) == wanted_tasks
+        and ok_runs
         and all(r["phase"] == "ended" for r in runs)
-        and sorted(set(row.get("main_reads", []))) == [r["run_turn"] for r in runs]
-        and row.get("expert_sessions") == 1
-        and len(row.get("selected", [])) == 1
-        and selected[0].get("model") in pool
-        and (choice is None or selected[0].get("model") == choice)
+        and set(row.get("main_reads", [])) >= {r["run_turn"] for r in runs}
+        and (not notified or {(r["task"], r["run_turn"]) for r in runs} <= notified)
+        and all(n == 1 for n in row.get("bindings", {}).values())
+        and len(row.get("selected", [])) == wanted_tasks
+        and seats == want
         and row.get("delivered")
+        and all(row["delivered"].values())
     )
 
 
@@ -371,7 +411,7 @@ async def run_group(
     text: str = "",
 ) -> dict:
     """Open a Fusion Main, send the one prompt and wait; ``watchdog()`` may raise to stop the run."""
-    code = prepare(project)
+    expected = prepare(project, group)
     configure(engine.settings, group)
     write_profiles(engine.profile_root, group, pages)
     started = time.monotonic()
@@ -381,11 +421,11 @@ async def run_group(
     try:
         main = pages[group.main]
         host = await engine.open_new(
-            project, model=native_model(main), reasoning=efforts[group.main]
+            project, model=native_model(main), reasoning=efforts[group.main] or None
         )
         host.autonomy = "code"
         host.team.enable(policy(group, pages, efforts))
-        if not host.send_prompt(text or prompt()):
+        if not host.send_prompt(text or prompt(group)):
             raise ValueError("The prompt was refused")
         async with asyncio.timeout(seconds):
             while host.busy or host._turn is not None:
@@ -396,14 +436,14 @@ async def run_group(
         row["main_done"] = bool(host.saved.turns) and all(
             str(getattr(t.status, "value", t.status)) == "done" for t in host.saved.turns
         )
-        row.update(collect(host, project, code, group, pages))
+        row.update(collect(host, project, expected, group, pages))
     except Exception as error:
         row["error"] = type(error).__name__  # Never export provider or sign-in error text.
         if type(error).__name__ == "FusionError":
             row["detail"] = str(error)[:200]  # The application's own policy message.
         if host is not None:
             try:
-                row.update(collect(host, project, code, group, pages))
+                row.update(collect(host, project, expected, group, pages))
             except Exception:
                 pass
     row["declined_prompts"] = declined

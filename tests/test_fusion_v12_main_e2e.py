@@ -311,7 +311,7 @@ def test_the_formal_result_carries_the_expert_answer_writes_and_refusals(
                 lambda body: call("task_push", {"task_id": _task(body)}, call_id="push"),
                 *[respond] * 6,
             )
-            from evals.live_work_order.evidence import ExpertStarts, delivery_verified
+            from evals.live.evidence import ExpertStarts, delivery_verified
 
             starts = ExpertStarts()
             main.manager.add_listener(starts.observe)

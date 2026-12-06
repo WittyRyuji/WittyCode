@@ -1,7 +1,7 @@
 # --------------------------------------------------------------------------
 # Info      :   Charge every live generation to the shared campaign before it reaches the wire.
 # Author    :   Ryuji  ryuji@wittyloong.com
-# Date      :   2026-12-06
+# Date      :   2026-12-07
 # Guide     :   Without a measured receipt the reservation stays pending and blocks the campaign.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
@@ -23,7 +23,7 @@ from contextlib import aclosing
 from typing import Any
 from urllib.parse import urlparse
 
-from evals.inventory_resume_case.plan_meter import MeterBlocked
+from evals.live.ledger import MeterBlocked
 
 
 def _count(value: Any) -> int | None:
@@ -143,7 +143,7 @@ class MeteredWire:
         async with self.lock:
             if method != "POST" or self.count >= self.cap:
                 raise MeterBlocked("Method or request count is outside this live check")
-            post = self.campaign.begin(None, None)
+            post = self.campaign.begin()
             started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
             self.count += 1
             tally = UsageTally()
@@ -161,7 +161,7 @@ class MeteredWire:
                     # reservation stays pending and the campaign refuses every later request until
                     # a receipt reconciles it. Note what a person needs to find that request.
                     self.unknown += 1
-                    self.campaign.note_pending(
+                    self.campaign.unreceipted(
                         post,
                         {
                             "started": started,
