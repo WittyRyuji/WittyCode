@@ -171,3 +171,22 @@ Ryuji 确认按严格口径收尾：只统一评测账本，不改产品计费�
 - 合成通过：`tests/test_fusion_pair_matrix.py` 的 10 组（含 select-quality 和 adaptive-deepseek）及 3 条诊断/阻断回归；Goal、换模窗口、生命周期、账本审计等本地回归。
 - 未验：三项补测（被阻断）、Grok、Factory、select 第 1 次失败的确切原因、DeepSeek 读到通知的直接证据、独立评审模型、Goal 与上下文的真实测试、Devin 专家的 Adaptive 停点（设计上不适用）。
 - 历史失败：pair-api-anthropic 第 1 次、pair-api-plan 第 1 次、pair-anthropic-plan 第 1–2 次、select 第 1 次、DeepSeek 当主的 adaptive 第 1 次、Luna 当主的 adaptive 第 2 次、第四阶段 natural 第 1–2 次。
+
+### 第 105 笔的对账线索与回执门槛（第 6 轮，离线）
+
+本轮没有发出任何请求，没有登录供应商后台，也没有动账本门槛；第 105 笔仍挂起。
+
+**能找到的证据（都不是实测用量）。**
+- 时间：那组运行的证据文件写于 2026-12-06 21:13:44.43（UTC+8），受管运行器记录全程 34.89 秒，所以整组的时间是 21:13:09.6–21:13:44.4（UTC+8），即 UTC 13:13:09.6–13:13:44.4。第 105 笔是该组最后一笔请求，在第 104 笔结算之后才开始，并在关闭引擎时被中断。中断发生在证据文件写入前不到半秒，约为 UTC 13:13:44。账本里没有逐笔时间，第 105 笔的开始时间只能落在上述范围内。
+- 模型/后端：当时 Main（DeepSeek）这一轮已经因步数上限结束；工单库记录里唯一处于 started 的派发，是第二个任务的 L2 席位，绑定的是 Sonnet 5.5（经 OpenOX 中转、Anthropic Messages 协议）。所以第 105 笔最可能是这位 Sonnet 专家的请求，但这只是推断。另外，旧的计量逻辑只要看到 `message_start` 里的 usage 就会结算；第 105 笔一点用量都没记，说明如果它确实是 Sonnet 请求，被中断前连 `message_start` 都还没收到。
+- 供应商请求 ID：没有记录。旧计量既不存响应 ID，`message_start` 也没到。缺少这一项。
+- 相邻请求的大小、该组的总量、历史上那 50 万预留，都不能当作这一笔的实测用量。
+
+**去后台定位这一笔需要的最少信息。** 用 WittyCode 里配置的那把 OpenOX API Key，查模型 `claude-sonnet-5-5`、Anthropic Messages 协议、流式请求，时间窗 UTC 2026-12-06 13:13:09–13:13:45，大概率是窗口里最后一笔、在约 13:13:44 被客户端中断的请求。需要拿回：该请求的 ID，以及输入、输出、缓存读写的 Token 数（可能是 0 或部分计费）。OpenOX 查不到时，再在同一时间窗查 DeepSeek（`deepseek-flash`，Chat Completions）。拿到之后，用 `python -m evals.live_work_order.budget --reconcile 105 --measured <实测值> --source "<供应商与请求 ID>"` 结清，审计会留痕。
+
+**回执门槛的核查与收紧。** 原来的 `UsageTally` 会在流里任何位置找名为 `usage` 的字典，并取各字段的最大值。这会把部分用量当成完整回执：Anthropic 流只收到 `message_start` 就断开时，会按"输入 + 1"结算；Chat Completions 的 usage 只有 prompt_tokens 时也会结算；没有 type 的 Responses 事件也会被读到。工单结果里自带的 `usage`（tokens/steps）虽然不会产生用量，但也会被当成"见过 usage"。现在按后端的实际字段，只认终止回执：
+- Responses：`response.completed` 或 `response.incomplete`，且有 input_tokens 和 output_tokens；
+- Messages：`message_start` 的输入（含缓存）加上 `message_delta` 的输出；
+- Chat Completions：带 `choices` 的 chunk（可以为空，也可以同时带最后一个 choice）加上同时含 prompt_tokens 和 completion_tokens 的 usage。
+
+规则细节：各字段明确给出 0 是合法的，可选字段缺失或为 null 按 0 计；缺失、null、空对象、部分 usage、布尔值都不算回执。工单步数这类 `usage` 不会被读入，Adaptive 的步数回执和供应商用量分开记录。总数为 0 的完整回执，账本仍不能结算（门槛未改），预留继续挂起。今后再有请求挂起时，审计表会记下请求开始时间（UTC）、主机与路径、模型和已收到的响应 ID，供人工对账。合成回归在 `tests/test_live_single_model.py`。按旧逻辑，已结算的各笔都来自正常结束的流，没有发现按部分用量结算的记录。第四阶段 Plan 工单线（`plan_meter`）本来就只认 `response.completed`/`incomplete` 里完整的 input 和 output，这次没有改。

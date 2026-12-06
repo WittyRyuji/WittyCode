@@ -115,6 +115,7 @@ class CampaignBudget:
                 "Trial allowance cannot cover a whole request or exceeds the campaign limit"
             )
         self._uri = path.absolute().as_uri() + "?mode=rw"
+        self._path = path
         self.trial, self.allowance = uuid4().hex, allowance
         self.refused = False
         self.check()  # Before reading the sign-in, not only when the first stream is opened.
@@ -183,6 +184,13 @@ class CampaignBudget:
             ).rowcount
             if changed != 1:
                 raise MeterBlocked("No matching unsettled reservation")
+
+    def note_pending(self, post_id: int, detail: dict) -> None:
+        """Keep, next to a pending post, what a person needs to find that request at the provider."""
+        import json
+
+        with closing(_audited(self._path)) as db, db:
+            _record(db, post_id, "pending-without-receipt", None, None, json.dumps(detail))
 
     def fail(self, post_id, error, seconds):
         # Nothing to refund, including after process restart. Do not persist provider error text.

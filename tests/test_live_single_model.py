@@ -25,38 +25,114 @@ def data(value) -> str:
     return "data: " + json.dumps(value)
 
 
+RESP = "response.completed"
+DONE_CHUNK = {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}
+
+
+def start_message(**usage):
+    return data({"type": "message_start", "message": {"id": "msg_1", "usage": usage}})
+
+
 @pytest.mark.parametrize(
     ("lines", "used"),
     [
-        (  # Responses: the completed event carries the total.
+        # Responses: only the terminal event, with both counts; total may be larger.
+        (
             [
-                data({"type": "response.created"}),
-                data({"response": {"usage": {"total_tokens": 900}}}),
+                data(
+                    {
+                        "type": RESP,
+                        "response": {"usage": {"input_tokens": 800, "output_tokens": 100}},
+                    }
+                )
             ],
             900,
         ),
-        (  # Chat Completions: the last chunk reports prompt and completion tokens.
+        (
             [
-                data({"choices": []}),
-                data({"usage": {"prompt_tokens": 700, "completion_tokens": 40}}),
+                data(
+                    {
+                        "type": "response.incomplete",
+                        "response": {"usage": {"input_tokens": 9, "output_tokens": 0}},
+                    }
+                )
             ],
-            740,
+            9,
         ),
-        (  # Messages: input with cache at the start, output at the end.
+        ([data({"type": RESP, "response": {"usage": {"total_tokens": 900}}})], 0),  # partial
+        ([data({"type": RESP, "response": {"usage": None}})], 0),
+        ([data({"type": RESP, "response": {"usage": {}}})], 0),
+        (
             [
-                data({"message": {"usage": {"input_tokens": 50, "cache_read_input_tokens": 600}}}),
-                data({"usage": {"output_tokens": 30}}),
+                data(
+                    {
+                        "type": RESP,
+                        "response": {"usage": {"input_tokens": True, "output_tokens": 1}},
+                    }
+                )
+            ],
+            0,
+        ),
+        (
+            [data({"response": {"usage": {"input_tokens": 5, "output_tokens": 5}}})],
+            0,
+        ),  # not terminal
+        # Chat Completions: the final chunk may carry the last choice and the usage together.
+        ([data({**DONE_CHUNK, "usage": {"prompt_tokens": 700, "completion_tokens": 40}})], 740),
+        ([data({"choices": [], "usage": {"prompt_tokens": 700, "completion_tokens": 0}})], 700),
+        ([data({"choices": [], "usage": {"prompt_tokens": 700}})], 0),  # partial
+        ([data({"choices": [], "usage": None}), "data: [DONE]"], 0),
+        (
+            [
+                data(
+                    {
+                        "choices": [],
+                        "usage": {"prompt_tokens": 7, "completion_tokens": 1, "total_tokens": None},
+                    }
+                )
+            ],
+            8,
+        ),
+        # Messages: the start's input (and cache) plus the delta's final output count.
+        ([start_message(input_tokens=50, cache_read_input_tokens=600, output_tokens=1)], 0),  # cut
+        (
+            [
+                start_message(input_tokens=50, cache_read_input_tokens=600, output_tokens=1),
+                data({"type": "message_delta", "usage": {"output_tokens": 30}}),
             ],
             680,
         ),
-        ([data({"choices": [{"delta": {"content": "hi"}}]}), "data: [DONE]"], 0),
+        (
+            [
+                start_message(input_tokens=50),
+                data({"type": "message_delta", "usage": {"output_tokens": 0}}),
+            ],
+            50,
+        ),
+        ([start_message(), data({"type": "message_delta", "usage": {"output_tokens": 3}})], 0),
+        # A work order's own figures are not provider usage, whatever they are called.
+        ([data({"outcome": "completed", "usage": {"tokens": 13, "steps": 1}})], 0),
     ],
 )
-def test_usage_comes_only_from_what_the_provider_reported(lines, used):
+def test_usage_comes_only_from_a_complete_terminal_receipt(lines, used):
     tally = UsageTally()
     for line in lines:
         tally.feed(line)
     assert tally.used() == used
+
+
+def test_a_receipt_of_zero_is_complete_but_cannot_settle_and_keeps_the_ids():
+    tally = UsageTally()
+    tally.feed(
+        data(
+            {
+                "id": "chatcmpl-9",
+                "choices": [],
+                "usage": {"prompt_tokens": 0, "completion_tokens": 0},
+            }
+        )
+    )
+    assert tally.complete and tally.used() == 0 and tally.response_id == "chatcmpl-9"
 
 
 class Peer:
@@ -84,7 +160,11 @@ def test_each_generation_is_reserved_first_and_unknown_usage_blocks_the_next(tmp
     ledger = tmp_path / "budget.sqlite"
     initialize(ledger, 500_000)
     campaign = CampaignBudget(ledger, 2_000_000)
-    peer = Peer([data({"usage": {"total_tokens": 1200}})], ["data: [DONE]"], ["never sent"])
+    peer = Peer(
+        [data({"choices": [], "usage": {"prompt_tokens": 1000, "completion_tokens": 200}})],
+        ["data: [DONE]"],
+        ["never sent"],
+    )
     wire = MeteredWire(peer, campaign, hosts={"api.example.invalid"})
     with pytest.raises(MeterBlocked):
         asyncio.run(wire.request("GET", "https://elsewhere.invalid/models"))
@@ -94,6 +174,12 @@ def test_each_generation_is_reserved_first_and_unknown_usage_blocks_the_next(tmp
     drain(wire)  # No measured receipt: the reservation stays pending.
     totals = campaign.totals()
     assert totals["pending"] == 1 and totals["charged"] == 1_001_200 and wire.unknown == 1
+    from evals.live_work_order.budget import report
+
+    (note,) = [row for row in report(ledger)["audit"] if row[1] == "pending-without-receipt"]
+    detail = json.loads(note[4])
+    assert note[0] == 2 and detail["host"] == "api.example.invalid" and detail["path"] == "/v1/chat"
+    assert detail["reason"] == "no terminal receipt" and detail["started"].endswith("Z")
     with pytest.raises(MeterBlocked):
         drain(wire)
     assert peer.streams == [["never sent"]]

@@ -18,39 +18,42 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from contextlib import aclosing
 from typing import Any
 from urllib.parse import urlparse
 
 from evals.inventory_resume_case.plan_meter import MeterBlocked
 
-_INPUT = ("input_tokens", "prompt_tokens")
-_OUTPUT = ("output_tokens", "completion_tokens")
-_CACHE = ("cache_creation_input_tokens", "cache_read_input_tokens")
+
+def _count(value: Any) -> int | None:
+    """A token count as the provider sent it: an integer, zero allowed; anything else is missing."""
+    return value if type(value) is int and value >= 0 else None
 
 
-def _usages(value: Any):
-    if isinstance(value, dict):
-        for key, child in value.items():
-            if key == "usage" and isinstance(child, dict):
-                yield child
-            elif isinstance(child, (dict, list)):
-                yield from _usages(child)
-    elif isinstance(value, list):
-        for child in value:
-            yield from _usages(child)
-
-
-def _count(usage: dict, keys: tuple[str, ...]) -> int:
-    return max((v for k in keys if type(v := usage.get(k)) is int and v >= 0), default=0)
+def _optional(usage: dict, key: str) -> int | None:
+    """An optional count: absent or null is zero, a present value must be a valid count."""
+    return 0 if usage.get(key) is None else _count(usage.get(key))
 
 
 class UsageTally:
-    """The largest usage figures seen in one stream: Responses, Chat Completions or Messages."""
+    """Provider usage only from a backend's terminal receipt, with every required count present.
+
+    Responses: ``response.completed`` or ``response.incomplete`` with input and output counts.
+    Messages: ``message_start`` input (and cache) counts plus the ``message_delta`` output count.
+    Chat Completions: a chunk with ``choices`` (empty, or carrying the final choice) and a usage with
+    prompt and completion counts. A missing, null, empty or partial usage is no receipt, and nothing
+    else that merely holds a ``usage`` key (such as a work order's step figures) is read.
+    """
 
     def __init__(self) -> None:
-        self.total = self.input = self.output = self.cache = 0
-        self.seen = False
+        self.complete = False
+        self.tokens = 0
+        self.response_id = ""
+        self._prompt: int | None = None
+
+    def _settle(self, tokens: int) -> None:
+        self.complete, self.tokens = True, tokens
 
     def feed(self, line: Any) -> None:
         text = line.decode("utf-8", "replace") if isinstance(line, bytes) else str(line)
@@ -63,18 +66,59 @@ class UsageTally:
             data = json.loads(text)
         except ValueError:
             return
-        for usage in _usages(data):
-            self.seen = True
-            self.total = max(self.total, _count(usage, ("total_tokens",)))
-            self.input = max(self.input, _count(usage, _INPUT))
-            self.output = max(self.output, _count(usage, _OUTPUT))
-            self.cache = max(self.cache, sum(_count(usage, (k,)) for k in _CACHE))
+        if not isinstance(data, dict):
+            return
+        kind = data.get("type")
+        response = data.get("response")
+        if isinstance(response, dict) and isinstance(response.get("id"), str):
+            self.response_id = response["id"]
+        if kind in ("response.completed", "response.incomplete"):
+            usage = response.get("usage") if isinstance(response, dict) else None
+            if isinstance(usage, dict):
+                tokens_in, tokens_out = (
+                    _count(usage.get("input_tokens")),
+                    _count(usage.get("output_tokens")),
+                )
+                total = _optional(usage, "total_tokens")
+                if None not in (tokens_in, tokens_out, total):
+                    self._settle(max(tokens_in + tokens_out, total))
+            return
+        if kind == "message_start":
+            message = data.get("message")
+            message = message if isinstance(message, dict) else {}
+            if isinstance(message.get("id"), str):
+                self.response_id = message["id"]
+            usage = message.get("usage")
+            if isinstance(usage, dict):
+                counts = [
+                    _count(usage.get("input_tokens")),
+                    _optional(usage, "cache_creation_input_tokens"),
+                    _optional(usage, "cache_read_input_tokens"),
+                ]
+                self._prompt = None if None in counts else sum(counts)
+            return
+        if kind == "message_delta":
+            usage = data.get("usage")
+            tokens_out = _count(usage.get("output_tokens")) if isinstance(usage, dict) else None
+            if self._prompt is not None and tokens_out is not None:
+                self._settle(self._prompt + tokens_out)
+            return
+        if isinstance(data.get("choices"), list):
+            if isinstance(data.get("id"), str):
+                self.response_id = data["id"]
+            usage = data.get("usage")
+            if isinstance(usage, dict):
+                prompt, completion = (
+                    _count(usage.get("prompt_tokens")),
+                    _count(usage.get("completion_tokens")),
+                )
+                total = _optional(usage, "total_tokens")
+                if None not in (prompt, completion, total):
+                    self._settle(max(prompt + completion, total))
 
     def used(self) -> int:
-        """Tokens to settle; 0 when the stream never reported a usable figure."""
-        if not self.seen:
-            return 0
-        return max(self.total, self.input + self.output + self.cache)
+        """Tokens of the complete receipt; 0 when there is none."""
+        return self.tokens if self.complete else 0
 
 
 class MeteredWire:
@@ -100,6 +144,7 @@ class MeteredWire:
             if method != "POST" or self.count >= self.cap:
                 raise MeterBlocked("Method or request count is outside this live check")
             post = self.campaign.begin(None, None)
+            started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
             self.count += 1
             tally = UsageTally()
             try:
@@ -112,6 +157,18 @@ class MeteredWire:
                     self.campaign.settle(post, used=used)
                     self.used += used
                 else:
-                    # No measured receipt: the reservation stays pending and the campaign refuses
-                    # every later request until a receipt reconciles it (budget.reconcile).
+                    # No measured receipt (or one of zero, which the ledger cannot settle): the
+                    # reservation stays pending and the campaign refuses every later request until
+                    # a receipt reconciles it. Note what a person needs to find that request.
                     self.unknown += 1
+                    self.campaign.note_pending(
+                        post,
+                        {
+                            "started": started,
+                            "host": urlparse(url).netloc,
+                            "path": urlparse(url).path,
+                            "model": (options.get("json_body") or {}).get("model"),
+                            "response_id": tally.response_id or None,
+                            "reason": "zero receipt" if tally.complete else "no terminal receipt",
+                        },
+                    )
