@@ -102,7 +102,8 @@ class Wire:
         self.fake.script(*turns)
 
 
-def script(group, wires, project):
+def script(group, wires, project, variant=""):
+    """``variant``: ``wrong_read`` (Main first asks for an un-notified run) or ``refused_write``."""
     main = wires.get(group.main)
     planner = next(
         (wires[n] for n in (group.main, *group.candidates) if n in LOCAL and n in wires), None
@@ -129,6 +130,12 @@ def script(group, wires, project):
             lambda b: main.tool("task_budget", {"task_id": task(b), "is_newrun": 1}, "budget"),
             lambda b: main.tool("task_push", {"task_id": task(b)}, "push"),
             main.text("Waiting for the expert."),
+        )
+        if variant == "wrong_read":  # As a DeepSeek Main did after the run-0 notice: ask for run 1.
+            main.script(
+                lambda b: main.tool("task_get_result", {"task_id": task(b), "run_turn": 1}, "wrong")
+            )
+        main.script(
             lambda b: main.tool("task_get_result", {"task_id": task(b), "run_turn": 0}, "result0"),
         )
         if group.adaptive:
@@ -151,6 +158,12 @@ def script(group, wires, project):
         main.script(main.text(f"{TARGET} holds the code word."))
     if expert is not None:
         expert.script(expert.tool("read_file", {"file_path": "evidence.txt"}, "read"))
+        if variant == "refused_write":  # A write outside the frozen paths, then the right one.
+            expert.script(
+                lambda _b: expert.tool(
+                    "create_file", {"file_path": "elsewhere.txt", "content": word()}, "stray"
+                )
+            )
         expert.script(
             lambda _b: expert.tool(
                 "create_file", {"file_path": TARGET, "content": word()}, "write"
@@ -159,89 +172,123 @@ def script(group, wires, project):
         )
 
 
+async def run_doubles(tmp_path, monkeypatch, group, variant=""):
+    """Run one group on the doubles and return its row (the assertions stay with the tests)."""
+    luna = {**DEFAULT_MODELS[0], "slug": "gpt-6-luna", "display_name": "Luna 6"}
+    with (
+        FakeResponses(models=[*DEFAULT_MODELS, luna]) as plan,
+        FakeApi() as api,
+        FakeApi() as anthropic,
+    ):
+        models = tmp_path / "models.json"
+        entries = [
+            ("deepseek-flash", api, "generic-chat-completion-api", "DeepSeek Flash"),
+            ("claude-sonnet-5-5", anthropic, "anthropic", "Sonnet 5.5"),
+        ]
+        models.write_text(
+            json.dumps(
+                {
+                    "customModels": [
+                        {
+                            "model": native,
+                            "displayName": label,
+                            "baseUrl": fake.base_url,
+                            "apiKey": "${PAIR_TEST_KEY}",
+                            "provider": kind,
+                            "maxContextLimit": 64000,
+                            "reasoningEffort": "medium",
+                        }
+                        for native, fake, kind, label in entries
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        providers = ProviderStore(
+            models_file=models,
+            sidecar=tmp_path / "providers.json",
+            environ={"PAIR_TEST_KEY": "test-fixture"},
+            registry_env=lambda: {},
+        )
+        http = HttpClient(urllib.request.build_opener(urllib.request.ProxyHandler({})))
+        engine = make_engine(tmp_path, plan, api=ApiBackend(providers, http=http))
+        devin = make_guarded_engine(
+            tmp_path, FAKE_FUSION_BRIDGE_NOTICE="id-only", FAKE_FUSION_MCP_WRAPPERS="1"
+        )
+        engine.devin = devin.engine
+        await devin.engine.list_models()
+        specs = {s.native: s.id for s in providers.api_models()}
+        pages = {
+            "plan": "chatgpt:gpt-6-luna",
+            "api": specs["deepseek-flash"],
+            "anthropic": specs["claude-sonnet-5-5"],
+            "devin": "devin:swe-2-high",
+        }
+        efforts = {"plan": "low", "api": "low", "anthropic": "low", "devin": "medium"}
+        project = tmp_path / "proj"
+        wires = {"plan": Wire("plan", plan), "api": Wire("api", api)}
+        wires["anthropic"] = Wire("anthropic", anthropic)
+        project.mkdir()
+        original = run_group.__globals__["prepare"]
+
+        def prepare_and_script(path: Path) -> str:
+            code = original(path)
+            script(group, wires, path, variant)
+            return code
+
+        monkeypatch.setitem(run_group.__globals__, "prepare", prepare_and_script)
+        # The guarded Devin double plans the first line after its marker as the goal.
+        text = (
+            f"[fusion-v12-matrix] Write the code word from evidence.txt to {TARGET}."
+            if group.main == "devin"
+            else ""
+        )
+        try:
+            row = await run_group(engine, group, pages, efforts, project, seconds=90, text=text)
+        finally:
+            await engine.close_all()
+            await devin.engine.close_all()
+        return row
+
+
 @pytest.mark.parametrize("name", sorted(GROUPS))
 def test_every_live_fusion_group_passes_its_verdict_on_test_doubles(tmp_path, monkeypatch, name):
     group = GROUPS[name]
+    row = asyncio.run(run_doubles(tmp_path, monkeypatch, group))
+    assert row["status"] == "passed", json.dumps(row)
+    selected = row["selected"][0]["backend"]
+    assert selected == ("api" if name == "select" else group.candidates[0])
+    if group.adaptive:
+        # The whole chain: one push, a step pause with its checkpoint, a repeat estimate that
+        # doubles the used steps, one resume on the same binding, then a completed delivery.
+        assert [r["outcome"] for r in row["runs"]] == ["paused", "completed"]
+        assert [r["checkpoint"] for r in row["runs"]] == [True, False]
+        assert row["runs"][0]["steps"] == 1 and row["allowances"] == [1, 2]
+        calls = [c[0] for c in row["main_calls"] if c[1] == 0]
+        assert calls.count("task_push") == 1 and calls.count("resume") == 1
+        assert row["expert_sessions"] == 1 and row["delivered"]
 
-    async def scenario():
-        luna = {**DEFAULT_MODELS[0], "slug": "gpt-6-luna", "display_name": "Luna 6"}
-        with (
-            FakeResponses(models=[*DEFAULT_MODELS, luna]) as plan,
-            FakeApi() as api,
-            FakeApi() as anthropic,
-        ):
-            models = tmp_path / "models.json"
-            entries = [
-                ("deepseek-flash", api, "generic-chat-completion-api", "DeepSeek Flash"),
-                ("claude-sonnet-5-5", anthropic, "anthropic", "Sonnet 5.5"),
-            ]
-            models.write_text(
-                json.dumps(
-                    {
-                        "customModels": [
-                            {
-                                "model": native,
-                                "displayName": label,
-                                "baseUrl": fake.base_url,
-                                "apiKey": "${PAIR_TEST_KEY}",
-                                "provider": kind,
-                                "maxContextLimit": 64000,
-                                "reasoningEffort": "medium",
-                            }
-                            for native, fake, kind, label in entries
-                        ]
-                    }
-                ),
-                encoding="utf-8",
-            )
-            providers = ProviderStore(
-                models_file=models,
-                sidecar=tmp_path / "providers.json",
-                environ={"PAIR_TEST_KEY": "test-fixture"},
-                registry_env=lambda: {},
-            )
-            http = HttpClient(urllib.request.build_opener(urllib.request.ProxyHandler({})))
-            engine = make_engine(tmp_path, plan, api=ApiBackend(providers, http=http))
-            devin = make_guarded_engine(
-                tmp_path, FAKE_FUSION_BRIDGE_NOTICE="id-only", FAKE_FUSION_MCP_WRAPPERS="1"
-            )
-            engine.devin = devin.engine
-            await devin.engine.list_models()
-            specs = {s.native: s.id for s in providers.api_models()}
-            pages = {
-                "plan": "chatgpt:gpt-6-luna",
-                "api": specs["deepseek-flash"],
-                "anthropic": specs["claude-sonnet-5-5"],
-                "devin": "devin:swe-2-high",
-            }
-            efforts = {"plan": "low", "api": "low", "anthropic": "low", "devin": "medium"}
-            project = tmp_path / "proj"
-            wires = {"plan": Wire("plan", plan), "api": Wire("api", api)}
-            wires["anthropic"] = Wire("anthropic", anthropic)
-            project.mkdir()
-            original = run_group.__globals__["prepare"]
 
-            def prepare_and_script(path: Path) -> str:
-                code = original(path)
-                script(group, wires, path)
-                return code
+def test_a_superseded_refused_write_keeps_the_formal_result_failed_though_the_file_is_right(
+    tmp_path, monkeypatch
+):
+    """What the first live select run showed: the file was right, the formal result failed."""
+    row = asyncio.run(run_doubles(tmp_path, monkeypatch, GROUPS["select"], "refused_write"))
+    assert row["delivered"] and row["expert_sessions"] == 1
+    (run,) = row["runs"]
+    assert run["outcome"] == "failed" and run["remaining"][0].startswith("Refused create_file")
+    assert row["status"] == "not_verified"
 
-            monkeypatch.setitem(run_group.__globals__, "prepare", prepare_and_script)
-            # The guarded Devin double plans the first line after its marker as the goal.
-            text = (
-                f"[fusion-v12-matrix] Write the code word from evidence.txt to {TARGET}."
-                if group.main == "devin"
-                else ""
-            )
-            try:
-                row = await run_group(engine, group, pages, efforts, project, seconds=90, text=text)
-            finally:
-                await engine.close_all()
-                await devin.engine.close_all()
-            assert row["status"] == "passed", json.dumps(row)
-            selected = row["selected"][0]["backend"]
-            assert selected == ("api" if name == "select" else group.candidates[0])
-            if group.adaptive:
-                assert [r["outcome"] for r in row["runs"]] == ["paused", "completed"]
 
-    asyncio.run(scenario())
+def test_a_main_asking_for_an_unnotified_run_is_refused_and_nothing_is_dispatched_again(
+    tmp_path, monkeypatch
+):
+    """What the DeepSeek Mains did after the run-0 notice: ask for run 1 (404), then read run 0."""
+    row = asyncio.run(run_doubles(tmp_path, monkeypatch, GROUPS["pair-api-plan"], "wrong_read"))
+    assert ["task_get_result", 404] == row["main_calls"][-2][:2] or any(
+        c[:2] == ["task_get_result", 404] for c in row["main_calls"]
+    )
+    refusal = next(c for c in row["main_calls"] if c[:2] == ["task_get_result", 404])
+    assert "work-order notification names" in refusal[2]
+    assert [r["outcome"] for r in row["runs"]] == ["completed"] and row["expert_sessions"] == 1
+    assert row["delivered"] and row["status"] == "not_verified"  # The verdict stays strict.

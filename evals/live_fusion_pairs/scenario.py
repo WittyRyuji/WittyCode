@@ -209,6 +209,25 @@ def decline_prompts(engine, declined: list) -> None:
                     declined.append("question")
 
 
+def _allowances(host) -> list:
+    """The step allowance of every accepted task_budget receipt, in order (initial, then repeats)."""
+    items = list(getattr(host.saved, "items", ()) or ())
+    calls = {i.get("call_id"): i.get("name") for i in items if i.get("type") == "function_call"}
+    found = []
+    for item in items:
+        if item.get("type") != "function_call_output":
+            continue
+        if calls.get(item.get("call_id")) != "task_budget":
+            continue
+        try:
+            value = json.loads(item.get("output") or "null")
+        except ValueError:
+            continue
+        if isinstance(value, list) and len(value) == 2 and value[0] == 0:
+            found.append((value[1] or {}).get("steps"))
+    return found
+
+
 def collect(host, project: Path, code: str, group: Group, pages: dict[str, str]) -> dict:
     row: dict[str, Any] = {}
     path = _ledger(host)
@@ -222,7 +241,15 @@ def collect(host, project: Path, code: str, group: Group, pages: dict[str, str])
                 "ON r.task = d.task AND r.run_turn = d.run_turn ORDER BY d.run_turn"
             ):
                 data = json.loads(facts) if facts else {}
-                run = {"run_turn": run_turn, "phase": phase, "outcome": data.get("outcome")}
+                used = data.get("usage") or {}
+                run = {
+                    "run_turn": run_turn,
+                    "phase": phase,
+                    "outcome": data.get("outcome"),
+                    "steps": used.get("steps"),
+                    "tokens": used.get("tokens"),
+                    "checkpoint": "checkpoint" in data,
+                }
                 if data.get("outcome") not in (None, "completed"):
                     # The work-order layer's own lists of what is unsettled (tool names and paths).
                     run["remaining"] = [str(r)[:160] for r in data.get("remaining", [])][:4]
@@ -240,6 +267,7 @@ def collect(host, project: Path, code: str, group: Group, pages: dict[str, str])
         expert_sessions=len(bindings),
         main_reads=_reads(host),
         main_calls=_calls(host),
+        allowances=_allowances(host),
         main_turns=[str(getattr(t.status, "value", t.status)) for t in host.saved.turns]
         if hasattr(host, "saved") and hasattr(host.saved, "turns")
         else [],

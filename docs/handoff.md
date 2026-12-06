@@ -6,6 +6,8 @@ Fusion 固定路由的分支交接见 [handoff-fusion-dev.md](handoff-fusion-dev
 
 ## 当前状态
 
+- 2026-12-06 深夜（`newgate`，离线收尾，未发真实请求）：已补齐诊断，见[架构核对](newgate-architecture-check.md)的「离线收尾」一节。select 第 1 次的 failed 来自 V1.2 的保守评审（本轮有被拒或失败的编辑就判未解决），确切是哪一种已无法离线确认；Adaptive 的链路按回执和请求数重建，额度是推算值；DeepSeek 读错 run_turn 推断发生在通知送达之后；两条行为已补合成回归，产品代码未改。**待用户决定：** ① 中断请求按整笔 50 万计入（仅测试账本，与 Plan 工单线的「挂起并阻断」不一致）保留还是恢复；② 同一路径上后来的成功写入是否应消解先前失败的编辑；③ 是否另行批准补测真实的额度记录、质量偏好选择、DeepSeek 当 Main 的 Adaptive。总账 4,028,307 未动。
+
 - 2026-12-06 夜（`newgate`，Devin 第三轮）：F8 关闭/重连的状态迁移抽成中立的 `core/session/lifecycle.py`，`session/service.py` 与 ACP 共用，无头合同不变；空白新对话可用「目标」按钮首发（真窗验首轮与人工停止）；natural 维持原标准。Fusion/Adaptive：合成 8 组全过；真实六组两两配对、多候选选择、真实 Adaptive 两次停点后续跑完成、评审与交付均有通过记录，逐组明细与未验清单见 [架构核对](newgate-architecture-check.md) 末节；总账 4,028,307 / 1000 万。按证据修了：Claude 计划包在代码围栏里被拒、被中断的流卡住总账、场景的单任务约束/步数/无人值守授权/续跑次数。**未验：** Grok、Factory；select 第 1 次失败原因；质量偏好的真实选择；DeepSeek 当 Main 的 Adaptive 组；Goal/上下文真实测试（未批准）。
 
 - 2026-12-06 晚（`newgate`，Devin 第二轮）：已完成并本地提交——Goal 由应用按每轮可验证结果判定继续/已验收/需人工（防重、无进展止损、可恢复失败重试一次、预算/权限/手动停止不续作）；空白新对话首条 `/goal` 直接走同一流程；换模/换后端时待定选择即显示目标窗口（后端预算与分段压缩原本正确，补三类回归）；ACP 停放/唤醒归 `engine.py`、一轮原生回合归 `turn.py`（`NativeTurns`）、关闭的连接动作归 `rpc.py`（`release_native`）；自有会话生命周期归 `session/service.py`（`SessionLifecycle`）；实时工单证据默认恢复原标准，新口径仅 `--allow-idle-plan-tasks`。复跑 Devin 与套餐单模型真实验证通过，总账累计 1,556,761。**待用户决定：** ① 是否接受 natural 的新口径；② `DevinController` 关闭/重连状态迁移要完全归 `session/service.py`，需先把 `service.py` 拆出不依赖自有循环的部分（无头合同 `tests/test_acp_headless.py` 禁止原生执行导入自有循环）；③ Grok 暂缓、Factory 跳过；④ 第五阶段 Adaptive 停点/续作的真实触发场景是否另行批准。

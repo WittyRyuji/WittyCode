@@ -100,3 +100,47 @@
 按证据做的返修：Claude 起草的计划包在 Markdown 代码围栏里导致 plan_init 400，现在只拆一层围栏；被中断的流按整笔预留计费、已留下的一笔按整笔计入，不再卡住总账；场景用 plan_init 的约束要求单任务、恢复产品自己的单轮步数上限、无人值守时拒绝授权和提问、允许最多续跑三次（真实 Adaptive 复估把 1 步加倍到 2 步，专家会再停一次）。
 
 **未验清单：** Grok（暂缓）、Factory（跳过）；select 第 1 次失败的原因（诊断字段是之后加的）；成本偏好之外的质量偏好真实选择；Devin 专家的 Adaptive 停点（设计上不适用）；DeepSeek 当 Main 时的 Adaptive 组（两次读错 run_turn，记为不稳定）；Goal 与上下文预算的真实模型测试（未经批准，不做）。画像是写在本次运行目录里的测试画像，没有读用户自己的画像。
+
+### 离线收尾（不发真实请求，2026-12-06 深夜）
+
+只用已有证据：`outputs/test-runs/` 里各组的行记录，以及总账 `sandbox/live-work-order-budget.sqlite` 的逐请求用量（只读）。各组运行目录（工单库、专家存档）已由受管运行器按规则清理，查不到的内容下面写为缺口。
+
+**1. select 第 1 次：选席与绑定正确、文件写对，正式结果却是 failed。** 候选为 Sonnet、DeepSeek、Devin；按测试画像在成本偏好 0 下选中 DeepSeek（L2），只有一个专家绑定，Main 用 `task_get_result(…, 0)` 读到了结果（回执 0）。当时没记录结果里的 remaining。总账里这一组 14 笔请求，比后两次通过时多一笔；按大小看，专家这次发了 5 次请求（后两次各 4 次），而且第二次请求的增量明显更大，符合"中途有一次工具调用失败或被拒，随后又写对"的情形。代码上，正式结果在文件写对时仍判 failed 只有两条路：本轮有被拒的动作（`Refused …`，例如写到冻结路径以外），或有一次编辑回执失败、未确认（`Unconfirmed …`）。这两类都会留在 remaining 里，`review_order` 就返回"有未解决的工具证据"。这是 V1.2 的保守设计：后来的成功写入不会抹掉前面被拒或失败的动作，结果退回 Main 检查，也不授权重试。所以不算产品缺陷，没有改。新增的本地合成回归 `test_a_superseded_refused_write_keeps_the_formal_result_failed_though_the_file_is_right` 重现了同样的现象（文件对、结果 failed、remaining 以 `Refused create_file` 开头）；场景现在会把每次未完成运行的 remaining 记下来。**缺口：** 第 1 次到底是"被拒"还是"编辑失败"，已无法离线确认。是否让同一路径上后来的成功写入消解前面的失败编辑，属于验收口径的选择，需要你决定。
+
+**2. Luna→Sonnet Adaptive（第 3 次）的完整链路。** 冻结与绑定：一个任务，席位 L2 选中 Sonnet，`order_seats` 里只有一行，全程只有一个专家会话（三段运行共用同一个绑定）；`task_push` 只调用一次。三段运行：
+- run 0：配置的额度是 1 步（`fusion_steps_min = max = 1`，Adaptive 只放开上限）；专家只发了 1 次请求（总账 16,357）就停在步数额度。停点类型是 step_limit 且没有未解决项，所以取了检查点，结果为 paused，remaining 只有"Finish the acceptance work that is not confirmed in this checkpoint"。
+- 继续决策：Main 读到 run 0 的结果后，`task_budget(task_id, 0, last_run_result)` 回执 0（这是复估），再单独调用 `resume(1, task_id)` 回执 0。
+- run 1：专家发了 2 次请求（17,394、17,742）后又停住，结果仍是 paused。Main 在通知前读了一次，回执 409（还在运行），等到通知后才正式读取。随后再复估一次、再单独 resume 一次。
+- run 2：专家只发了 1 次请求（18,583），给出最终回答，结果 completed；评审通过；交付验证器确认 `notes/status.txt` 里就是代号。
+- 额度的来历：按复估公式 `min(band.high, max(band.steps, 2 × 上次已用步数))`，run 1 的额度应为 2、run 2 应为 4。但那次运行没有记录 `task_budget` 的回执数值和每段的已用步数，所以真实链路里的额度是按请求数和公式推出来的，不是记录值。这个场景现在会记下每张回执的额度（`allowances`）、每段的 steps/tokens 和是否取了检查点。本地合成的 Adaptive 组已经断言这条链：一次 push、run 0 用 1 步并取检查点、额度依次为 1 和 2、一次 resume、同一绑定、交付完成。
+
+**DeepSeek 当 Main 时读了没收到通知的 run_turn。** 两份记录：
+- adaptive 第 1 次：Main 依次 push → `task_get_result(…, 1)` 回执 404 → 调 shell，之后一直等授权。总账显示专家的 run 0 请求（16,389，停在步数额度）排在 Main 下一次请求（8,022）之前；Main 从 push 那次（7,779）到这次多了 243 token，而它平时每一步只多约 80。按这个增量推断，run 0 的通知（约 150 token）当时已经送到，Main 是读到了通知、却把 run_turn 0 当成 1 去取（像是按 1 起数），并不是没收到通知。
+- pair-api-plan 第 1 次：Main 先读 run 1、再读 run 0；那次没有记录回执。
+产品端的 404 拒绝和指引都是对的，没有因此重复派工，所以不改产品。新增的合成回归 `test_a_main_asking_for_an_unnotified_run_is_refused_and_nothing_is_dispatched_again` 固定了这个阶段：先 404、提示只读通知里点名的轮次、只派一次工，之后照常交付；判定标准仍保持严格，这一组按原标准算未通过。**缺口：** Main 的原始请求正文没有保存，"通知已送到"只是从 token 增量推出来的，没有直接证据。
+
+**3. 中断请求按整笔 50 万计入（上一轮 c79b618 的改动，本轮没动）。**
+- 只影响评测用的测试总账 `sandbox/live-work-order-budget.sqlite`，产品应用本身没有这个账本。
+- 行为改在两处：`evals/live_single_model/wire.py` 的 `MeteredWire.stream_lines` 收尾时，没有回报用量的请求现在按整笔预留（50 万）结算；以前是让预留一直挂起，再由 `CampaignBudget._check` 拒绝下一笔请求。另一处是新增的 `evals/live_work_order/budget.py` 的 `charge_unsettled` 和命令行开关 `--charge-unsettled`，把已经挂起的预留按整笔计入。
+- 没变的部分：`CampaignBudget._check` 遇到挂起预留就拒绝，这条规则本身没改；第四阶段 Plan 工单用的 `WorkOrderWire`/`_MeteredHttp` 仍是"挂起并阻断"。所以现在两条线的处理方式不一样。
+- 实际数字：只有一笔受影响，是 pair-api-anthropic 第 1 次的第 13 笔请求（总账里唯一一笔恰好 50 万的记录）。该组已回报并结算的请求合计 122,862；被中断的那笔没有回报任何用量，保守计提 500,000；该组合计 622,862。这条规则改动之后，再没有出现按整笔计费的请求。
+- 账本规则由你决定：一是保留现状（按整笔计入、不阻断）；二是恢复为"挂起并阻断"，那笔记录保持已计入、不退回。
+
+**4. 六组配对与另两组的实际绑定。** 评审方面，所有组都没有绑定独立的评审模型或席位：`order_review` 对每个正式结果做证据核对（`core/fusion/review.py` 的 `review_order`），"通过"即结果为 completed。L3 池与 L2 相同，单任务每次都落在 L2。
+
+| 组 | Lead（L1 Main） | 起草计划 | 候选池 | Worker（实际绑定，1 个会话） | 结果 |
+| --- | --- | --- | --- | --- | --- |
+| pair-plan-devin | Luna 6 / Low | Luna（L1） | Devin SWE 2.1 | Devin `swe-2-1-medium` / Medium | 通过（1 次） |
+| pair-devin-api | Devin SWE 2.1 / Medium | DeepSeek（L1 是 Devin，不能起草，由 L2 起草） | DeepSeek Flash | DeepSeek / Low | 通过（1 次） |
+| pair-api-anthropic | DeepSeek / Low | DeepSeek | Sonnet 5.5 | Sonnet / Low | 第 2 次通过 |
+| pair-anthropic-plan | Sonnet / Low | Sonnet | Luna 6 | Luna / Low | 修复后第 3 次通过 |
+| pair-api-plan | DeepSeek / Low | DeepSeek | Luna 6 | Luna / Low | 第 2 次通过 |
+| pair-anthropic-devin | Sonnet / Low | Sonnet | Devin SWE 2.1 | Devin / Medium | 通过（1 次） |
+| select | Luna 6 / Low | Luna | Sonnet、DeepSeek、Devin | DeepSeek / Low（测试画像、成本偏好 0） | 3 次中 2 次通过 |
+| adaptive | Luna 6 / Low | Luna | Sonnet 5.5 | Sonnet / Low（三段共用一个绑定） | 第 3 次通过 |
+
+**产品修复与夹具调整分开列：**
+- 产品修复：`core/session/lifecycle.py`（F8，中立生命周期）；空白对话的"目标"按钮（`desktop/frontend`，之后改成纯图标）；`core/harness/planning.py` 能读包在一层代码围栏里的计划（来自 Sonnet 当 Main 时连续 400 的证据）。本轮离线收尾没有改产品代码。
+- 夹具与评测调整：`evals/live_fusion_pairs`（单任务约束、恢复产品的单轮步数上限、无人值守时拒绝授权和提问、最多续跑三次、Adaptive 组换成 Luna 当 Main、记录 remaining/额度/步数/检查点等诊断字段）；`evals/live_single_model/wire.py` 与 `evals/live_work_order/budget.py`（上面第 3 点的账本处理）；`tests/fake_fusion_acp.py`（Devin 替身会写入代号）；`tests/test_app_e2e.py`（排队消息测试先等输入框清空）；`tests/test_fusion_pair_matrix.py`（合成矩阵和本轮新增的两条诊断回归）。
+
+**未验清单（不能用 7/7 或 DONE 代替）：** Grok（暂缓）、Factory（跳过）；select 第 1 次的确切原因（被拒还是编辑失败）；真实 Adaptive 每段的额度和已用步数记录值（目前只有推断）；"DeepSeek 读到了通知"缺直接证据；质量偏好下的真实选择；DeepSeek 当 Main 的 Adaptive 组；Devin 专家的 Adaptive 停点（设计上不适用）；独立评审模型（V1.2 的评审只是证据核对）；Goal 与上下文预算的真实模型测试（未经批准）；账本规则的最终取舍（待你决定）。
