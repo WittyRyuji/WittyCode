@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
+from math import ceil
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -58,7 +59,7 @@ class SessionDriver:
         policy: WorkPolicy,
         *,
         prepare: Callable[[Mapping[str, Any], Mapping[str, Any] | None], Awaitable[Order]],
-        place: Callable[[int], tuple[str, str, str | None]] | None = None,
+        place: Callable[[int], tuple[str, str, str | None, str]] | None = None,
     ) -> None:
         """Share the existing workspace, tool permissions and Session supervisor."""
 
@@ -139,11 +140,14 @@ class SessionDriver:
             raise StartRefused(409, "The authorized write paths exceed the proposed task scope")
         binding = launch.binding
         budget = delivery.begin(binding, writes=writes)
+        loop = asyncio.get_running_loop()
+        started = loop.time()
         handle = launch.submit(budget.get("steps"), lambda: delivery.accept(binding))
-        deadline = asyncio.get_running_loop().time() + budget["seconds"]
-        result_ready = asyncio.get_running_loop().create_future()
+        result_ready = loop.create_future()
         settlement = asyncio.create_task(
-            self._settle(delivery, launch, handle, deadline, result_ready)
+            self._settle(
+                delivery, launch, handle, started, started + budget["seconds"], result_ready
+            )
         )
         self._live[delivery.ticket] = _LiveOrder(
             delivery, binding, handle, result_ready, settlement
@@ -170,20 +174,35 @@ class SessionDriver:
         delivery: Delivery,
         launch: Launch,
         handle: RunHandle[None],
+        started: float,
         deadline: float,
         result_ready: asyncio.Future[None],
     ) -> None:
         """Observe the exact attempt after its Session has settled; do not retry failures."""
 
         try:
+            timed_out = False
             try:
                 async with asyncio.timeout_at(deadline):
                     status = await handle.wait()
             except TimeoutError:
+                timed_out = True
                 handle.cancel()
-                status = await handle.wait()
+                await handle.wait()
+                status = (2, "The work-order time allowance expired")
             if handle.accepted:
-                report = launch.formal(handle, status)
+                elapsed = asyncio.get_running_loop().time() - started
+                report = dict(launch.formal(handle, status))
+                report["usage"] = {**report["usage"], "seconds": ceil(elapsed)}
+                if timed_out:
+                    report.pop("checkpoint", None)
+                    report.update(
+                        outcome="cancelled", reason="The work-order time allowance expired"
+                    )
+                    report["remaining"] = [
+                        *report["remaining"],
+                        "Inspect effects before replanning",
+                    ]
                 run_turn = delivery.finish(report)
                 result_ready.set_result(None)
                 await launch.retain(run_turn, report)

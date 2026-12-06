@@ -359,7 +359,7 @@ def test_configure_and_start_fusion_with_a_local_fake(tmp_path, monkeypatch):
             assert "×" not in pref["text"], (
                 "the retired cost/quality weights must not be shown as model-order semantics"
             )
-            assert "参与派工与审核时的偏好判断" in await rig.text(".settings-body")
+            assert "按已有的参考成本和质量给可用候选模型排序" in await rig.text(".settings-body")
             assert "不承诺价格、结果质量、费用上限或账单金额" in await rig.text(".settings-body")
 
             await rig.click(slider)
@@ -828,6 +828,8 @@ def test_the_step_band_saves_as_one_group_in_fusion_settings(tmp_path):
             button = steps + " .step-save"
             await rig.wait_for(button, 1)
             await rig.wait_for(seconds + " .step-save", 1)
+            copy = await rig.js('document.querySelector(".settings").textContent')
+            assert "续跑不会清零" in copy and "普通对话不受这个范围限制" in copy
             box = steps + ' input[aria-label="委派最小步数 Adaptive"]'
             low = steps + ' input[aria-label="委派最小步数"]'
             hi_box = steps + ' input[aria-label="委派最大步数 Adaptive"]'

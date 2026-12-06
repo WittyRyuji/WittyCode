@@ -39,6 +39,9 @@ CREATE TABLE IF NOT EXISTS order_seats (
     task TEXT PRIMARY KEY REFERENCES tasks(id), seat TEXT NOT NULL CHECK (seat IN ('L2','L3')),
     model TEXT NOT NULL, effort TEXT
 );
+CREATE TABLE IF NOT EXISTS order_choices (
+    task TEXT PRIMARY KEY REFERENCES order_seats(task), reason TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS members (
     plan TEXT NOT NULL REFERENCES plans(id), task TEXT NOT NULL REFERENCES tasks(id),
     PRIMARY KEY(plan, task)

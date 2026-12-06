@@ -156,3 +156,16 @@ def plan_review(
             "insufficient verification: nothing runs and no evidence is current, do not report success"
         )
     return ReviewPlan(runner, sampler, review, checks, sufficient, tuple(reasons))
+
+
+def review_order(answer: str, receipts: list[str], unresolved: list[str]) -> str | None:
+    """Check recorded evidence, not the truth of prose or arbitrary acceptance commands.
+
+    A concern returns the task to Main for inspection; it never authorizes another attempt.
+    """
+
+    if unresolved:
+        return "Unresolved tool evidence; inspect the receipts before reporting success."
+    if not answer and not receipts:
+        return "No answer or confirmed deliverable; inspect the attempt before replanning."
+    return None

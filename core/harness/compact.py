@@ -578,6 +578,7 @@ async def ask(
     *,
     request: dict[str, Any] | None = None,
     on_request: OnRequest | None = None,
+    retry: bool = True,
 ) -> str:
     repeats = 0
     while True:
@@ -613,7 +614,8 @@ async def ask(
             # Nothing of a summary is used before it is whole, so asking again is the same request; one whose answer was
             # finished (and counted) is not asked twice.
             if (
-                (
+                not retry
+                or (
                     acknowledged
                     and getattr(error, "code", None)
                     in ("network", "stream", "stream_idle", "timeout")

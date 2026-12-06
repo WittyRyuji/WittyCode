@@ -171,15 +171,7 @@ def test_incomplete_model_response_never_starts_an_expert(tmp_path):
             main.team.enable(
                 Policy("chatgpt:gpt-6.1-sol", ("chatgpt:gpt-6-luna",), "chatgpt:gpt-6-luna", 5)
             )
-            events = call(
-                "delegate_task",
-                {
-                    "scope": "src",
-                    "model": "chatgpt:gpt-6-luna",
-                    "role": "worker",
-                    "task": "Write code.",
-                },
-            )
+            events = call("plan_init", {"goal": "Write code."})
             events[-1] = {
                 "type": "response.incomplete",
                 "response": {
@@ -215,15 +207,7 @@ def test_unknown_main_usage_blocks_automatic_delegation_and_further_requests(tmp
                     "chatgpt:gpt-6.1-sol", ("chatgpt:gpt-6-luna",), "chatgpt:gpt-6-luna", 3, 50_000
                 )
             )
-            event = call(
-                "delegate_task",
-                {
-                    "scope": "src",
-                    "model": "chatgpt:gpt-6-luna",
-                    "role": "worker",
-                    "task": "Inspect.",
-                },
-            )
+            event = call("plan_init", {"goal": "Inspect."})
             event[-1]["response"]["usage"] = None
             fake.script(event, say("must not be sent"))
             try:

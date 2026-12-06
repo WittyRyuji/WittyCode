@@ -76,8 +76,10 @@ MAIN_GUIDE = (
     "estimate is not permission), and task_push starts it once. While pushed tasks run your turn waits; each ended "
     "task turn arrives as a work-order notification with task_id and run_turn: only then read it with "
     "task_get_result, never in the same step as task_push; a 404 or 409 there means wait, not re-plan or re-queue. "
-    "Answer from formal results. resume(0, plan_id) takes over a plan from an earlier user turn, resume(1, task_id) "
-    "continues a paused task. "
+    "Answer from formal results; check the acceptance criteria and report unresolved evidence. "
+    "Do not silently retry failed, cancelled, or unconfirmed delivery as new work. "
+    "resume(0, plan_id) takes over a plan from an earlier user turn. "
+    "On explicit continuation, resume(1, task_id) may continue only a paused task at its verified checkpoint. "
     "Do not choose models, experts or budgets."
 )
 SIMPLE_GUIDE = "Answer directly for Main-only work, or plan_init(goal) to run it as a work order."

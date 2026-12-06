@@ -419,6 +419,13 @@ def _offer_json(offer: _Offer, seat: str, identity: str, x: Fraction) -> dict[st
     }
 
 
+def rank_order_pool(preference: int, seat: str, offers: list[dict]) -> list[dict[str, object]]:
+    """Rank a configured V1.2 expert pool without introducing a new seat or an execution stage."""
+
+    weight = Fraction(_index("N", preference, 100), 100)
+    return [_offer_json(offer, seat, "", weight) for offer in _ranked_pool(offers, seat, weight)]
+
+
 def _independent(offer: _Offer, identity: str, authors: tuple[_Author, ...]) -> bool:
     author_models = {author.actual_key for author in authors}
     author_identities = {author.identity_key for author in authors}

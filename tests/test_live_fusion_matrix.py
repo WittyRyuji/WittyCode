@@ -51,6 +51,14 @@ def test_factory_cells_are_rejected(monkeypatch, cell):
         asyncio.run(entry.main())
 
 
+def test_legacy_live_cell_is_rejected_before_reading_the_profile(monkeypatch, capsys):
+    monkeypatch.setattr(entry, "trial", lambda *_: pytest.fail("The old wire must not run"))
+    monkeypatch.setattr(sys, "argv", ["prog", "--cell", "plan,devin,api", "--profile", "."])
+    with pytest.raises(SystemExit):
+        asyncio.run(entry.main())
+    assert "synthetic V1.2 matrix" in capsys.readouterr().err
+
+
 def test_no_factory_in_matrix():
     assert not any("factory" in cell for cell in entry.CELLS)
 

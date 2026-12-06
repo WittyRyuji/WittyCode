@@ -6,11 +6,10 @@
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""Opt-in, text-only live Fusion transport matrix. With no arguments, list cells without reading accounts.
+"""List the historical transport matrix without reading accounts.
 
-Run from the project root via desktop/core/test_runs.py -- <python> -m evals.live_fusion_matrix
---profile <application profile> --cell plan,devin,api. Repeat --cell to run additional distinct cells.
-The profile is a read-only credential source, not the session store. No token refresh or Factory client.
+The retired delegation wire is not an acceptance path. Run tests/test_fusion_provider_matrix.py
+for the synthetic V1.2 matrix, or use evals.live_work_order for the separately budgeted trial.
 """
 
 from __future__ import annotations
@@ -20,8 +19,6 @@ import asyncio
 from contextlib import aclosing
 from itertools import product
 import json
-import logging
-import os
 from pathlib import Path
 import time
 
@@ -260,19 +257,7 @@ async def main():
     if not args.cell:
         print("\n".join(CELLS))
         return True
-    if len(args.cell) != len(set(args.cell)) or not args.profile or not args.profile.is_dir():
-        parser.error("Choose distinct cells and an existing credential profile")
-    work, evidence = (
-        Path(os.environ[k]) for k in ("WITTYCODE_TEST_WORK", "WITTYCODE_TEST_EVIDENCE")
-    )
-    logging.disable(logging.CRITICAL)
-    semaphore = asyncio.Semaphore(3)
-
-    async def run(cell):
-        async with semaphore:
-            return await trial(cell, args.profile, work, evidence)
-
-    return all(await asyncio.gather(*(run(c) for c in args.cell)))
+    parser.error("Legacy live cells are retired; use the synthetic V1.2 matrix")
 
 
 if __name__ == "__main__":

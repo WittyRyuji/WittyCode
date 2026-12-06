@@ -69,18 +69,41 @@ class OwnedSessions:
             raise
         return ctl
 
-    async def worker(self, parent, *, session_id, expert, **options):
+    async def worker(self, parent, *, session_id, expert, resume_check=None, **options):
         if self.find(parent.session_id) is not parent:
             raise SessionScopeError("专家所属的主会话已关闭。")
+
+        def checkpoint(saved):
+            return (
+                saved is not None
+                and saved.project
+                and same_folder(saved.project, parent.project)
+                and saved.origin.get("app") == "fusion"
+                and saved.origin.get("parent") == parent.session_id
+                and saved.origin.get("expert") == expert
+                and resume_check(saved)
+            )
+
+        if resume_check is not None and (live := self.find(session_id)) is not None:
+            if (
+                live._fusion_parent is parent
+                and not live._close_requested
+                and checkpoint(live.saved)
+            ):
+                return live
+            raise SessionScopeError("专家会话已换绑，不能继续工单。")
         ctl = self._create(
             project=parent.project, session_id=session_id, _fusion_parent=parent, **options
         )
         ctl.saved.origin = {"app": "fusion", "parent": parent.session_id, "expert": expert}
         self.register(ctl)
         try:
-            await ctl.open_new()
-            if self.store.contains(session_id):
-                raise SessionScopeError("专家会话标识已被使用，未覆盖原存档。")
+            if resume_check is not None:
+                await ctl.open_saved(worker_checkpoint=checkpoint)
+            else:
+                await ctl.open_new()
+                if self.store.contains(session_id):
+                    raise SessionScopeError("专家会话标识已被使用，未覆盖原存档。")
             if self.find(parent.session_id) is not parent:
                 raise SessionScopeError("专家准备期间主会话已关闭。")
         except BaseException as error:

@@ -173,7 +173,8 @@ def test_work_order_accepts_and_commits_a_real_harness_attempt_through_the_ledge
 
             await until(lambda: api.task_get_result(task, 0)[0] == 0)
             code, result = api.task_get_result(task, 0)
-            assert code == 0 and result["usage"] == {"tokens": 14}
+            assert code == 0 and result["usage"]["tokens"] == 14
+            assert result["usage"]["seconds"] > 0
             assert result["task_id"] == task and result["run_turn"] == 0
             assert reopened.task_get_result(task, 0) == [0, result]
             assert len(facts_seen) == 1 and len(fake.requests) == 1
@@ -406,7 +407,7 @@ def test_work_order_packets_use_exact_drive_keys_and_project_paths(
             for task in (left, right):
                 result = api.task_get_result(task, 0)[1]
                 assert result["outcome"] == "completed"
-                assert result["usage"] == {"tokens": 150}
+                assert result["usage"]["tokens"] == 150 and result["usage"]["seconds"] > 0
                 assert result["checkpoint"] == "synthetic-checkpoint"
 
     asyncio.run(scenario())
@@ -498,7 +499,7 @@ def test_resume_uses_a_real_checkpoint_and_keeps_both_results(tmp_path: Path) ->
             assert api.task_get_result(task, 0) == original
             assert previous_inputs == [None, original[1]] and len(fake.requests) == 2
             assert "Inspect the second item" in str(fake.requests[1]["input"])
-            assert policy.usages[-1] == {"tokens": 150}
+            assert policy.usages[-1]["tokens"] == 150 and policy.usages[-1]["seconds"] > 0
 
     asyncio.run(scenario())
 

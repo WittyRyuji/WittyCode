@@ -143,21 +143,21 @@ export function FusionSettings() {
         <Field label="主模型" hint="主代理负责任务分析、分配和最终验收。更换基础模型时，下轮发送前交接上下文；只换速度档不交接。">
           {modelRow(s.fusionMain, "main", items([s.fusionMain], (id) => set("fusionMain", id), true, s.fusionMain))}
         </Field>
-        <Field label="工作模型" hint="供 Sub-Agent 执行工作任务使用；可以添加多位候选，主代理按任务和偏好选择。">
+        <Field label="工作模型" hint="供 Sub-Agent 执行工单；可以添加多位候选，由 Fusion 绑定具体模型。">
           {poolRows("worker")}
         </Field>
         <Field label="轻量模型" hint="供简单任务使用，不会为了保活定时调用；顺序保留优先级，第一个仍写入旧版兼容字段。">
           {poolRows("light")}
         </Field>
       </div>
-      <Field label="成本与质量倾向" hint="影响候选模型排序，并参与派工与审核时的偏好判断：0 是成本优先，100 是质量优先。它只表达偏好，不承诺价格、结果质量、费用上限或账单金额。">
+      <Field label="成本与质量倾向" hint="按已有的参考成本和质量给可用候选模型排序：0 是成本优先，100 是质量优先。不改变已绑定的工单，不承诺价格、结果质量、费用上限或账单金额。">
         <PreferenceInput value={s.fusionPreference} onChange={(v) => set("fusionPreference", v)} />
       </Field>
-      <Field label="单个专家最长运行秒数" hint="Adaptive 按每次委派估时，不受灰色数字限制。取消勾选可设置每次运行的硬上限；任务书或计划可再缩短。验收检查可有限次重试，不会重做写入任务。">
+      <Field label="单个专家最长运行秒数" hint="Adaptive 为本次工单执行估时，不使用灰色数字。取消勾选可为同一工单设累计秒数上限，续跑不会清零。超时会停止本次执行，不会自动重派。">
         <TimeoutInput seconds={s.fusionMaxSeconds} adaptive={s.fusionMaxSecondsAdaptive}
           onSave={(seconds, adaptive) => set("fusionMaxSeconds", { seconds, adaptive })} />
       </Field>
-      <Field label="委派步数范围" hint="对每次专家委派生效；勾选 Adaptive 的一侧由 Fusion 按任务规模计算，取消勾选手填（数字会记住）。主代理请求的步数夹在区间内，全局单轮步数上限始终优先；专家可提前交报告。">
+      <Field label="委派步数范围" hint="勾选 Adaptive 的一侧由 Fusion 估算，取消勾选则使用记住的手填值。手填最大步数是同一工单的累计上限；全局单轮步数上限仍生效。普通对话不受这个范围限制。">
         <FusionStepBudget min={s.fusionStepsMin} minAdaptive={s.fusionStepsMinAdaptive} max={s.fusionStepsMax} maxAdaptive={s.fusionStepsMaxAdaptive}
           onSave={(lo, loAd, hi, hiAd) => set("fusionSteps", { min: lo, minAdaptive: loAd, max: hi, maxAdaptive: hiAd })} />
       </Field>

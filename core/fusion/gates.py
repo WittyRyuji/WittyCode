@@ -30,6 +30,9 @@ GATES = (
     "observer",
     "v3",
     "unit_plan",
+    "order_selection",
+    "order_review",
+    "order_adaptive",
 )
 DEFAULT: bool | frozenset[str] = True
 """What a gate is when the settings do not name it. Tests narrow this to the gates they exercise."""

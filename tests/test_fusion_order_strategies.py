@@ -1,0 +1,262 @@
+# --------------------------------------------------------------------------
+# Info      :   Compare V1.2 work-order policies against the fixed baseline with synthetic peers.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-06
+# Guide     :   The production driver runs every task; only model responses and profiles are synthetic.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+from __future__ import annotations
+
+import asyncio
+import json
+from dataclasses import replace
+
+import pytest
+
+from core.fusion import profiles
+from core.fusion.task_get_result import total_usage
+from tests.chatgpt_support import finish_turn
+from tests.fake_responses import call, say, usage
+from tests.fakes import until
+from tests.test_fusion_identity_runtime import LIGHT, WORKER, _fusion
+
+
+async def _order(main, fake, *, paths=()):
+    api = main.active_team.orders.for_turn("first")
+    fake.script(
+        say(
+            json.dumps(
+                {
+                    "tasks": [
+                        {
+                            "id": "stock",
+                            "goal": "Count stock",
+                            "acceptance": "State the count",
+                            "paths": list(paths),
+                        }
+                    ]
+                }
+            )
+        )
+    )
+    code, plan = await api.plan_init("Count stock")
+    assert code == 0, plan
+    task = plan["tasks"][0]["task_id"]
+    assert api.task_join(task) == 0
+    code, budget = api.task_budget(task, 1)
+    assert code == 0, budget
+    return api, task, budget
+
+
+async def _result(api, task, run=0):
+    note = await asyncio.wait_for(api.next_notice(), 8)
+    assert (note["event"], note["task_id"], note["run_turn"]) == ("turn_ended", task, run)
+    code, result = api.task_get_result(task, run)
+    assert code == 0, result
+    return result
+
+
+def _change_policy(main, **updates):
+    runtime = main.active_team
+    target = replace(runtime.registry.policy, **updates)
+    runtime.apply_settings(runtime.prepare_settings(target), None)
+
+
+@pytest.mark.parametrize(
+    ("enabled", "preference", "selected", "tokens", "why"),
+    [
+        (False, 0, WORKER, 33, "fixed configured order"),
+        (True, 0, LIGHT, 14, "preference 0: utility"),
+        (True, 100, WORKER, 33, "preference 100: utility"),
+        (True, 50, WORKER, 33, "configured-order fallback"),
+    ],
+)
+def test_cost_quality_changes_only_the_frozen_candidate(
+    tmp_path, enabled, preference, selected, tokens, why
+):
+    async def scenario():
+        async with _fusion(tmp_path, active=("order_selection",) if enabled else ()) as (
+            main,
+            fake,
+        ):
+            _change_policy(main, workers=(WORKER, LIGHT), preference=preference)
+            if preference != 50:
+                folder = main.manager.profile_root / profiles.FOLDER
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / profiles.FILE).write_text(
+                    json.dumps(
+                        {
+                            "models": {
+                                WORKER: {"score": 80, "cost": 20},
+                                LIGHT: {"score": 50, "cost": 1},
+                            }
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+            api, task, budget = await _order(main, fake)
+            assert budget == {"tokens": 0, "steps": 24, "seconds": 30}
+            with api.store.transaction() as db:
+                row = db.execute(
+                    "SELECT seat,model,reason FROM order_seats JOIN order_choices USING(task)"
+                ).fetchone()
+                assert (row["seat"], row["model"]) == ("L2", selected) and why in row["reason"]
+
+            def respond(body):
+                assert body["model"] == selected.split(":", 1)[1]
+                return say("Four.", used=usage(tokens - 4, 4))
+
+            fake.script(respond)
+            assert await api.task_push(task) == 0
+            result = await _result(api, task)
+            assert result["outcome"] == "completed" and not result["remaining"]
+            assert result["usage"]["tokens"] == tokens and result["usage"]["seconds"] > 0
+            assert await api.task_push(task) == 0
+            assert len(fake.requests) == 2  # one planner call, one expert generation, no replay
+
+    asyncio.run(scenario())
+
+
+def test_fallback_is_only_before_plan_freeze(tmp_path, monkeypatch):
+    async def scenario():
+        async with _fusion(tmp_path, active=("order_selection",)) as (main, fake):
+            _change_policy(main, workers=(LIGHT,), lights=(WORKER,))
+            info = main.manager.model_info
+            disabled = {LIGHT.split(":", 1)[1]}
+            monkeypatch.setattr(
+                main.manager, "model_info", lambda m: None if m in disabled else info(m)
+            )
+            api, task, _ = await _order(main, fake)
+            with api.store.transaction() as db:
+                frozen = db.execute(
+                    "SELECT seat,model,reason FROM order_seats JOIN order_choices USING(task)"
+                ).fetchone()
+                assert tuple(frozen)[:2] == ("L3", WORKER)
+                assert frozen["reason"].startswith("L2 has no eligible candidate")
+            disabled.clear()
+            disabled.add(WORKER.split(":", 1)[1])
+            assert (await api.task_push(task))[0] == 409
+            assert not main.agents and len(fake.requests) == 1
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("review", [False, True])
+def test_review_withholds_a_refused_delivery_without_retry(tmp_path, review):
+    async def scenario():
+        async with _fusion(tmp_path, active=("order_review",) if review else ()) as (main, fake):
+            main.autonomy = "ask"
+            api, task, _ = await _order(main, fake, paths=("stock.txt",))
+            fake.script(
+                call("create_file", {"file_path": "stock.txt", "content": "4\n"}),
+                say("The file was written.", used=usage(10, 4)),
+            )
+            assert await api.task_push(task) == 0
+            result = await _result(api, task)
+            assert result["outcome"] == ("failed" if review else "completed")
+            assert result["remaining"] and not result["completed"]
+            assert not (main.project / "stock.txt").exists()
+            if review:
+                assert "Unresolved tool evidence" in result["reason"]
+                assert (await api.resume(1, task))[0] == 409
+            assert await api.task_push(task) == 0
+            assert len(fake.requests) == 3
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("variant", ["adaptive", "manual", "stale"])
+def test_adaptive_resumes_one_archived_boundary_without_resetting_usage(tmp_path, variant):
+    manual = variant == "manual"
+
+    async def scenario():
+        async with _fusion(tmp_path, active=("order_adaptive",)) as (main, fake):
+            settings = main.manager.settings
+            settings.max_steps = 4
+            settings.fusion_steps_min = settings.fusion_steps_max = 1
+            settings.fusion_steps_min_adaptive = False
+            settings.fusion_steps_max_adaptive = not manual
+            _change_policy(main, max_seconds_adaptive=True)
+            api, task, initial = await _order(main, fake)
+            assert initial == {"steps": 1, "seconds": 60, "tokens": 0}
+            fake.script(
+                call("list_dir", {"directory_path": "."}, call_id="first-step", used=usage(10, 3))
+            )
+            assert await api.task_push(task) == 0
+            first = await _result(api, task)
+            assert first["outcome"] == "paused", first
+            assert first["usage"]["steps"] == 1 and first["usage"]["tokens"] == 13
+            worker = main.manager.owned.find(first["checkpoint"]["session"])
+            await worker.close()
+            assert main.manager.owned.find(worker.session_id) is None
+            assert api.task_budget(task, 0, {**first, "run_turn": 1})[0] == 409
+            code, repeat = api.task_budget(task, 0, first)
+            assert code == 0 and repeat["steps"] == (0 if manual else 2)
+            if manual:
+                # Turning the strategy off cannot clear a fixed allowance already spent.
+                settings.fusion_gates["order_adaptive"] = False
+                assert (await api.resume(1, task))[0] == 409
+                assert len(fake.requests) == 2
+            elif variant == "stale":
+                store = main.manager.sessions
+                archived = store.load(worker.session_id)
+                archived.turns[-1].at += 1
+                store.save(archived)
+                assert (await api.resume(1, task))[0] == 409
+                assert api.task_get_result(task, 0) == [0, first]
+                assert len(fake.requests) == 2
+            else:
+
+                def continue_from_boundary(body):
+                    text = json.dumps(body["input"])
+                    assert "first-step" in text and "Do not repeat settled actions" in text
+                    return say("Four.", used=usage(17, 4))
+
+                fake.script(continue_from_boundary)
+                assert await api.resume(1, task) == 0
+                second = await _result(api, task, run=1)
+                assert second["outcome"] == "completed" and second["usage"]["tokens"] == 21
+                assert api.task_get_result(task, 0) == [0, first]
+                with api.store.transaction() as db:
+                    summed = total_usage(db, task)
+                    assert summed == {
+                        "tokens": 34,
+                        "steps": 2,
+                        "seconds": first["usage"]["seconds"] + second["usage"]["seconds"],
+                    }
+                    assert (
+                        db.execute(
+                            "SELECT COUNT(DISTINCT session) FROM delivery_bindings"
+                        ).fetchone()[0]
+                        == 1
+                    )
+                assert len(fake.requests) == 3
+            ordinary = await main.manager.open_new(main.project, model="gpt-6.1-sol")
+            fake.script(call("list_dir", {"directory_path": "."}, call_id="ordinary"), say("Four."))
+            assert ordinary.send_prompt("Count stock")
+            await finish_turn(ordinary)
+            assert ordinary.last_turn_end.reason == "done" and ordinary.last_turn_end.steps == 2
+            assert ordinary.execution.step_ceiling is None
+
+    asyncio.run(scenario())
+
+
+def test_deadline_cancels_only_the_owned_work_order(tmp_path):
+    async def scenario():
+        async with _fusion(tmp_path, active=("order_adaptive",), max_seconds=1) as (main, fake):
+            api, task, budget = await _order(main, fake)
+            assert budget["seconds"] == 1
+            first, *rest = say("must not complete")
+            fake.script([first, ("hold", "deadline"), *rest])
+            try:
+                assert await api.task_push(task) == 0
+                await until(lambda: fake.requests and len(fake.requests) == 2)
+                result = await _result(api, task)
+                assert result["outcome"] == "cancelled" and "time allowance" in result["reason"]
+                assert result["usage"]["seconds"] >= 1 and "checkpoint" not in result
+                assert (await api.resume(1, task))[0] == 409 and len(fake.requests) == 2
+            finally:
+                fake.release("deadline")
+
+    asyncio.run(scenario())

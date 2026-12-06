@@ -72,7 +72,10 @@ async def trial(profile: Path, work: Path, model: str, budget: int, scenario: st
         return {**row, "error": f"Active sign-in unavailable ({type(error).__name__})"}
     project = work / "project"
     project.mkdir(parents=True)
-    settings = AppSettings(think_chinese=False)
+    settings = AppSettings(
+        think_chinese=False,
+        fusion_gates={"order_selection": False, "order_review": False, "order_adaptive": False},
+    )
     engine = ModelSessionEngine(
         settings,
         work / "app" / "store",

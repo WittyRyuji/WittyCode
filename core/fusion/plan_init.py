@@ -145,9 +145,13 @@ async def plan_init(
                     (ids[name], plan_id, name, facts),
                 )
                 if place is not None:
+                    seat, model, effort, reason = place(next_slot)
                     db.execute(
                         "INSERT INTO order_seats(task,seat,model,effort) VALUES(?,?,?,?)",
-                        (ids[name], *place(next_slot)),
+                        (ids[name], seat, model, effort),
+                    )
+                    db.execute(
+                        "INSERT INTO order_choices(task,reason) VALUES(?,?)", (ids[name], reason)
                     )
                     next_slot += 1
         for name in old.keys() - ids.keys():

@@ -34,6 +34,9 @@ def test_default_and_independent_gate_overrides():
         "observer",
         "v3",
         "unit_plan",
+        "order_selection",
+        "order_review",
+        "order_adaptive",
     )
     settings = AppSettings()
     assert not settings.fusion_gates

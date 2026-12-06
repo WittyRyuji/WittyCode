@@ -13,11 +13,15 @@ from __future__ import annotations
 from functools import partial
 from typing import TYPE_CHECKING
 
-from core.fusion.job_store import JobStore
+from core.fusion import gates, order_checkpoint, profiles
+from core.fusion.backends import native_model
+from core.fusion.job_store import DomainError, JobStore
 from core.fusion.main_turn import MainTurnProtocol
-from core.fusion.session_driver import SessionDriver
-from core.fusion.work_policy import RuntimeWorkPolicy
+from core.fusion.policy import FusionError
 from core.fusion.prepare_order import prepare_order
+from core.fusion.session_driver import SessionDriver
+from core.fusion.step_budget import Side
+from core.fusion.work_policy import RuntimeWorkPolicy
 
 if TYPE_CHECKING:
     from core.harness.turn_operations import TurnOperations
@@ -26,9 +30,64 @@ if TYPE_CHECKING:
 
 class MainOrders:
     def __init__(self, runtime: FusionRuntime) -> None:
+        parent = runtime.parent
+
+        def eligible(model: str, role: str) -> bool:
+            if parent.manager.model_info(native_model(model)) is None:
+                return False
+            try:
+                runtime.reasoning_for(model, role)
+            except FusionError:
+                return False
+            return True
+
+        def offer(model: str, role: str) -> dict | None:
+            if not eligible(model, role):
+                return None
+            manager = parent.manager
+            candidate = {"id": model, **(profiles.load(manager.profile_root, model) or {})}
+            if model.startswith("api:"):
+                spec = manager.api.spec(model) if manager.api is not None else None
+                if spec is None:
+                    return None
+                candidate["actual_model"] = spec.native
+            return candidate
+
+        def admit(estimate: int) -> None:
+            try:
+                runtime.check_budget(estimate)
+            except FusionError as error:
+                raise DomainError(409, str(error)) from error
+
+        def record_request(request, finished, seconds, failed) -> None:
+            runtime.record_request(finished, failed)
+            if finished is not None and finished.usage is not None:
+                parent._add_usage(
+                    finished.usage,
+                    measures_context=False,
+                    counts_speed=False,
+                    model=request["model"],
+                )
+            parent.checkpoints.schedule()
+
+        def step_settings() -> tuple[Side, Side, int]:
+            settings = parent.manager.settings
+            return (
+                Side(settings.fusion_steps_min_adaptive, settings.fusion_steps_min),
+                Side(settings.fusion_steps_max_adaptive, settings.fusion_steps_max),
+                settings.max_steps,
+            )
+
         policy = RuntimeWorkPolicy(
             lambda: runtime.registry.policy,
-            lambda *args, **kwargs: runtime.parent.manager.stream(*args, **kwargs),
+            lambda request: parent.manager.stream(request),
+            offers=offer,
+            eligible=eligible,
+            enabled=lambda feature: gates.enabled(parent.manager.settings, feature),
+            step_settings=step_settings,
+            checkpoint=partial(order_checkpoint.valid, runtime),
+            admit=admit,
+            record_request=record_request,
         )
         self.driver = SessionDriver(
             policy, prepare=partial(prepare_order, runtime), place=policy.place

@@ -527,7 +527,7 @@ class HarnessSession:
         )
         self._ready()
 
-    async def open_saved(self) -> None:
+    async def open_saved(self, *, worker_checkpoint=None) -> None:
         self.checkpoints.claim()
         self._notify(
             "state"
@@ -535,8 +535,13 @@ class HarnessSession:
         saved = await asyncio.to_thread(self.manager.sessions.load, self.session_id)
         if saved is None:
             raise ChatGPTError("这个会话的存档找不到了。", code="missing_session")
-        require_public(self.project, saved.project, saved.origin)
+        if worker_checkpoint is None:
+            require_public(self.project, saved.project, saved.origin)
+        elif self._fusion_parent is None or not worker_checkpoint(saved):
+            raise ChatGPTError("工单检查点已变更，不能继续。", code="missing_checkpoint")
         recovered = await asyncio.to_thread(recover, saved)
+        if worker_checkpoint is not None and recovered:
+            raise ChatGPTError("工单检查点有未结算的动作，不能继续。", code="missing_checkpoint")
         if saved.origin.pop(FIRST_PROMPT, None) is True:
             # The process died before it could tell whether the first dispatch reached the model. Preserve it.
             recovered = True
@@ -552,7 +557,8 @@ class HarnessSession:
             }
             saved.mode = PLAN
         self.saved = saved
-        self.archive_mirror.reopen()
+        if worker_checkpoint is None:
+            self.archive_mirror.reopen()
         self.checkpoints.written = True
         self.requested_model = saved.model
         self.reasoning = saved.reasoning

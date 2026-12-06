@@ -32,7 +32,18 @@ LOCAL = (
     "plan",
     "api",
 )  # Backends this session requests directly; Devin and Factory run their own loop.
-pytestmark = pytest.mark.fusion_gates
+pytestmark = pytest.mark.fusion_gates(
+    "drive",
+    "brief",
+    "report",
+    "route",
+    "acceptance",
+    "inject",
+    "map",
+    "observer",
+    "v3",
+    "unit_plan",
+)
 
 
 def _task(body):
