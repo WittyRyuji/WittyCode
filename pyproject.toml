@@ -30,7 +30,7 @@ markers = [
 [tool.ruff]
 line-length = 100
 target-version = "py311"
-extend-exclude = ["sandbox", "outputs", "spikes", "fixtures", "evals/tasks", "desktop/ui/node_modules", "frontend/node_modules"]
+extend-exclude = ["sandbox", "outputs", "spikes", "fixtures", "evals/tasks", "desktop/ui/node_modules", "desktop/frontend/node_modules"]
 
 [tool.ruff.lint]
 # Assigned lambdas and the J/I/C or l names follow the code's own vocabulary.

@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from desktop.core.test_runs import ManagedTestRun  # noqa: E402 (after the root is on sys.path)
+from core.test_runs import ManagedTestRun  # noqa: E402 (after the root is on sys.path)
 
 
 def commands(
@@ -49,20 +49,20 @@ def commands(
         )
         files.extend(WINDOW_TESTS)
         return [
-            ("frontend", ["npm", "ci"]),
-            ("frontend", ["npm", "run", "build:app"]),
+            ("desktop/frontend", ["npm", "ci"]),
+            ("desktop/frontend", ["npm", "run", "build:app"]),
             *host,
             (".", [python, "-m", "pytest", *files, "-q", "-p", "no:cacheprovider"]),
         ]
     if part in ("frontend", "all"):
         rows += [
-            ("frontend", ["npm", "ci"]),
-            ("frontend", ["npm", "run", "build:app"]),
-            ("frontend", ["npm", "run", "unit"]),
+            ("desktop/frontend", ["npm", "ci"]),
+            ("desktop/frontend", ["npm", "run", "build:app"]),
+            ("desktop/frontend", ["npm", "run", "unit"]),
         ]
         rows += host
         rows += [
-            ("frontend", ["node", "scripts/" + name])
+            ("desktop/frontend", ["node", "scripts/" + name])
             for name in ("check-page-readiness.mjs", "check.mjs", "check-live.mjs")
         ]
     if part in ("python", "all"):

@@ -18,7 +18,7 @@ from pathlib import Path
 
 from PIL import Image
 
-ICON_FILE = Path(__file__).resolve().parents[1] / "desktop/assets/icon.ico"
+ICON_FILE = Path(__file__).resolve().parents[1] / "desktop/asset/icon.ico"
 
 
 class _IconInfo(ctypes.Structure):

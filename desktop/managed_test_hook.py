@@ -15,7 +15,7 @@ from core.extension.hooks import BuiltinPromptHook, PromptContext, PromptEvent
 
 def managed_test_prompt(_event: PromptEvent) -> PromptContext:
     from core.python_process import console_python
-    from desktop.core import test_runs
+    from core import test_runs
 
     def quote(value: str) -> str:
         return "'" + value.replace("'", "''") + "'"

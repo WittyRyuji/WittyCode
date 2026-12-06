@@ -133,7 +133,7 @@ def test_a_failed_icon_update_is_discarded(ico, tmp_path):
 
 
 def test_the_real_application_ico_has_small_and_high_dpi_images():
-    group, images = icon_resources(Path(__file__).resolve().parents[1] / "desktop/assets/icon.ico")
+    group, images = icon_resources(Path(__file__).resolve().parents[1] / "desktop/asset/icon.ico")
     count = struct.unpack_from("<HHH", group)[2]
     sizes = {struct.unpack_from("<BB", group, 6 + 14 * index)[0] or 256 for index in range(count)}
     assert {16, 24, 32, 48, 64, 128, 256} <= sizes
@@ -151,7 +151,7 @@ def test_release_notices_cover_electron_and_the_installer(tmp_path):
 
 def test_release_brands_only_the_copied_electron_executable(tmp_path, monkeypatch, ico):
     root = tmp_path / "repo"
-    asset = root / "desktop/assets/icon.ico"
+    asset = root / "desktop/asset/icon.ico"
     asset.parent.mkdir(parents=True)
     asset.write_bytes(ico.read_bytes())
     host = root / "desktop/ui"

@@ -10,10 +10,10 @@ __pycache__/
 .env.*
 
 # generated: `npm run build:app` writes the page the application loads
-frontend/node_modules/
+desktop/frontend/node_modules/
 desktop/ui/node_modules/
-frontend/shots/
-frontend/dist/
+desktop/frontend/shots/
+desktop/frontend/dist/
 desktop/ui_dist/
 
 # what the release script builds (scripts/build_release.py) and the folder it works in

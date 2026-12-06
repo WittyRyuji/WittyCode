@@ -29,7 +29,7 @@ from tests.ui_support import wait_for
 
 pytestmark = pytest.mark.ui
 
-FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
+FRONTEND = Path(__file__).resolve().parents[1] / "desktop" / "frontend"
 
 
 def build_page(tmp_path: Path) -> Path:

@@ -12,7 +12,7 @@ Runs three ways from the repository root::
 
     python -m desktop.sandbox.test_core -v
     python desktop/sandbox/test_core.py -v
-    python desktop/core/test_runs.py -- python -m desktop.sandbox.test_core -v
+    python core/test_runs.py -- python -m desktop.sandbox.test_core -v
 """
 
 from __future__ import annotations

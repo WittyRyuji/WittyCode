@@ -14,10 +14,15 @@ import asyncio
 import faulthandler
 import io
 import os
+import sys
 import threading
+from pathlib import Path
 
 import pytest
 from _pytest import faulthandler as faulthandler_plugin
+
+# Engineering tools live in the repository's dev-tool/ folder, which the product never imports.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dev-tool"))
 
 
 @pytest.fixture(autouse=True)

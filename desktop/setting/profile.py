@@ -167,7 +167,7 @@ class AppSettings:
     answer_language: str = "auto"
     thinking_language: str = ""
     numbered_reply: bool = True
-    """The bundled official skill ``numbered-reply`` (``desktop/assets/skills``): every engine's user-facing answer leads
+    """The bundled official skill ``numbered-reply`` (``desktop/asset/skills``): every engine's user-facing answer leads
     with the conclusion and numbers each matter; off stops the injection, nothing else."""
     sound_enabled: bool = True
     sound_question: str = ""

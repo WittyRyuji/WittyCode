@@ -51,7 +51,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "请先在 desktop/ui 安装并构建锁定版本的 Electron（见 docs/development.md）。"
         )
     if not page.is_file():
-        raise SystemExit("找不到前端页面，请先在 frontend 执行 npm run build:app。")
+        raise SystemExit("找不到前端页面，请先在 desktop/frontend 执行 npm run build:app。")
     service = Path(sys.executable)
     if service.name.lower() == "pythonw.exe":
         # The window is GUI-only, but the service must have stdin and stdout redirected by Electron.

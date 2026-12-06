@@ -401,7 +401,7 @@ class Overage:
         return self.count > HARD_ATTACHMENTS or self.total > HARD_TOTAL_BYTES
 
     def describe(self) -> str:
-        """By how much, in the words the page uses as well (``frontend/src/lib/carry.ts``): ``""`` when not over."""
+        """By how much, in the words the page uses as well (``desktop/frontend/src/lib/carry.ts``): ``""`` when not over."""
         if not self.over:
             return ""
         parts = []

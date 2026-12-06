@@ -18,7 +18,7 @@ first message. The newest messages are kept when the budget runs out.
 The budget follows the new model's context window (``budget_for_window``); the figures are an earlier client's
 (``context_recovery``) for a model whose window is not known, a starting point.
 
-Pure: no Qt, no SDK. ``frontend/src/lib/handoff.ts`` does the same count for the design page.
+Pure: no Qt, no SDK. ``desktop/frontend/src/lib/handoff.ts`` does the same count for the design page.
 """
 
 from __future__ import annotations

@@ -22,7 +22,7 @@ from tests.electron_clipboard import Clipboard
 from tests.electron_support import open_rig, run
 from tests.ui_support import wait_for
 
-FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
+FRONTEND = Path(__file__).resolve().parents[1] / "desktop" / "frontend"
 GITHUB = "https://github.com/WittyRyuji/WittyCode"
 CONTACT_ENV = "VITE_WITTYCODE_CONTACT_EMAIL"
 pytestmark = [

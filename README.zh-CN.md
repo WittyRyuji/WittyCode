@@ -35,7 +35,7 @@ git clone https://github.com/WittyRyuji/WittyCode.git
 cd WittyCode
 py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt -c constraints.txt
-cd frontend
+cd desktop/frontend
 npm ci
 npm run build:app
 cd ../desktop/ui

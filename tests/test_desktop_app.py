@@ -106,7 +106,7 @@ def png_upload(name, data=None, kind="image/png"):
 def pdf_bytes(words: str = "") -> bytes:
     """Use a minimal valid PDF so the production parser handles the attachment."""
 
-    from desktop.devtools.samples import make_pdf
+    from samples import make_pdf
 
     return make_pdf([words] if words else [])
 

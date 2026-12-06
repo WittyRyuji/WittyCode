@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FE = ROOT / "frontend"
+FE = ROOT / "desktop" / "frontend"
 SRC = FE / "src"
 
 

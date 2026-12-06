@@ -21,7 +21,7 @@ Runs three ways from the repository root::
 
     python -m desktop.sandbox.test_posix -v
     python desktop/sandbox/test_posix.py -v
-    python desktop/core/test_runs.py -- python -m desktop.sandbox.test_posix -v
+    python core/test_runs.py -- python -m desktop.sandbox.test_posix -v
 """
 
 from __future__ import annotations

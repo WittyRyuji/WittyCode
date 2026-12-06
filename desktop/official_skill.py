@@ -6,7 +6,7 @@
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""WittyCode's bundled official skills: real ``SKILL.md`` files that ship inside the client (``desktop/assets/skills``).
+"""WittyCode's bundled official skills: real ``SKILL.md`` files that ship inside the client (``desktop/asset/skills``).
 
 The first one is ``numbered-reply``: a standing output-format rule for replies the user reads — a conclusion-first
 paragraph, then each matter as its own numbered item, questions numbered as well. It is on by default and the user
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from core.extension.connections import ConnectionStore
 
 NAME = "numbered-reply"
-DIR = Path(__file__).resolve().parent / "assets" / "skills"
+DIR = Path(__file__).resolve().parent / "asset" / "skills"
 """The folder of the bundled skills inside the client package (copied whole into the release, ``scripts/build_release``)."""
 FILE = DIR / NAME / "SKILL.md"
 

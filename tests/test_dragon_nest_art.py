@@ -16,7 +16,7 @@ from PIL import Image, ImageSequence
 
 
 ROOT = Path(__file__).resolve().parents[1]
-ASSETS = ROOT / "frontend/src/assets"
+ASSETS = ROOT / "desktop/frontend/src/assets"
 ROLES = ("coder", "quality-sampler", "runner", "observer")
 
 
@@ -35,8 +35,8 @@ def still_pixels(path: Path) -> tuple[int, ...]:
 
 
 def test_role_nests_regenerate_without_touching_generic(tmp_path):
-    script = run_path(str(ROOT / "frontend/scripts/generate_dragon_nest.py"))
-    assets = tmp_path / "frontend/src/assets"
+    script = run_path(str(ROOT / "desktop/frontend/scripts/generate_dragon_nest.py"))
+    assets = tmp_path / "desktop/frontend/src/assets"
     script["generate"](tmp_path, sheet=False)
     assert not list(assets.glob("dragon-nest.*"))
     script["generate"](tmp_path, generic=True)

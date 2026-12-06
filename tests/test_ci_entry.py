@@ -33,7 +33,7 @@ def independent_runner(monkeypatch):
 def test_ci_and_release_invoke_the_shared_entry_point():
     ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-    assert "../scripts/check_ci.py --part frontend" in ci
+    assert "../../scripts/check_ci.py --part frontend" in ci
     assert "scripts/check_ci.py --part python" in ci
     assert "scripts/check_ci.py --part all" in release
     assert "node scripts/check.mjs" not in ci and "python -m pytest tests" not in ci
@@ -44,9 +44,9 @@ def test_ci_and_release_invoke_the_shared_entry_point():
 def test_check_list_builds_before_tests_and_checks_both_real_pages():
     frontend = commands("frontend", "python")
     assert frontend[:3] == [
-        ("frontend", ["npm", "ci"]),
-        ("frontend", ["npm", "run", "build:app"]),
-        ("frontend", ["npm", "run", "unit"]),
+        ("desktop/frontend", ["npm", "ci"]),
+        ("desktop/frontend", ["npm", "run", "build:app"]),
+        ("desktop/frontend", ["npm", "run", "unit"]),
     ]
     assert frontend[3:6] == [
         ("desktop/ui", ["npm", "ci"]),
@@ -75,7 +75,10 @@ def test_check_list_builds_before_tests_and_checks_both_real_pages():
 
 def test_local_windows_entry_builds_and_runs_every_module_excluded_by_ci():
     rows = commands("windows", "python")
-    assert rows[:2] == [("frontend", ["npm", "ci"]), ("frontend", ["npm", "run", "build:app"])]
+    assert rows[:2] == [
+        ("desktop/frontend", ["npm", "ci"]),
+        ("desktop/frontend", ["npm", "run", "build:app"]),
+    ]
     assert rows[2:5] == commands("frontend", "python")[3:6]
     selected = set(rows[-1][1][3:-3])
     explicit = {

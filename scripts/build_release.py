@@ -145,7 +145,7 @@ def copy_packages(dists: list[metadata.Distribution], target: Path) -> None:
 
 def copy_app(target: Path) -> None:
     if not (ROOT / "desktop" / "ui_dist" / "index.html").is_file():
-        raise SystemExit("the page is not built: cd frontend; npm run build:app")
+        raise SystemExit("the page is not built: cd desktop/frontend; npm run build:app")
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
     from core.extension.connector_clients import from_environment
@@ -239,7 +239,7 @@ def copy_electron(target: Path) -> None:
     )
     shutil.copy2(runtime / "electron.exe", target / "WittyCode.exe")
     icon = target / "WittyCode.ico"
-    shutil.copy2(ROOT / "desktop" / "assets" / "icon.ico", icon)
+    shutil.copy2(ROOT / "desktop" / "asset" / "icon.ico", icon)
     app = target / "resources" / "app"
     app.mkdir(parents=True)
     (app / "package.json").write_text(
@@ -278,7 +278,7 @@ def build_setup_exe(archive: Path, work: Path, version: str) -> None:
             "--name",
             "WittyCode-Setup",
             "--icon",
-            str(ROOT / "desktop" / "assets" / "icon.ico"),
+            str(ROOT / "desktop" / "asset" / "icon.ico"),
             "--distpath",
             str(work / "setup"),
             "--workpath",

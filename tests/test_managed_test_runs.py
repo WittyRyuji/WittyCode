@@ -20,7 +20,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.core import test_runs
+from core import test_runs
 from core.extension.hooks import Hooks, PromptEvent
 from desktop.managed_test_hook import MANAGED_TEST_HOOK
 

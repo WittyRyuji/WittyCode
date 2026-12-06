@@ -48,7 +48,7 @@ from core.prompt.attachment import (
     text_attachment,
     unique_name,
 )
-from desktop.devtools.samples import make_pdf, sample_picture
+from samples import make_pdf, sample_picture
 from desktop.ui import pictures
 from tests.support import tiny_png
 

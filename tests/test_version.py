@@ -18,8 +18,8 @@ from desktop import __version__
 def test_release_version_matches_python_and_frontend_metadata():
     root = Path(__file__).resolve().parents[1]
     python = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
-    frontend = json.loads((root / "frontend/package.json").read_text(encoding="utf-8"))
-    lock = json.loads((root / "frontend/package-lock.json").read_text(encoding="utf-8"))
+    frontend = json.loads((root / "desktop/frontend/package.json").read_text(encoding="utf-8"))
+    lock = json.loads((root / "desktop/frontend/package-lock.json").read_text(encoding="utf-8"))
     assert __version__ == "0.3.0b1"
     assert (
         python["project"]["version"]

@@ -12,7 +12,7 @@ These tests launch the real Microsoft MXC ProcessContainer through the
 official ``@microsoft/mxc-sdk`` Node SDK and are meant for the managed test
 runner::
 
-    python desktop/core/test_runs.py -- python -m desktop.sandbox.test_windows -v
+    python core/test_runs.py -- python -m desktop.sandbox.test_windows -v
 
 Bootstrap (per run, inside WITTYCODE_TEST_WORK only):
 

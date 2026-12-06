@@ -14,7 +14,7 @@ import wave
 from pathlib import Path
 
 KINDS = ("question", "complete", "error")
-SOUND_DIR = Path(__file__).resolve().parent.parent / "assets" / "sounds"
+SOUND_DIR = Path(__file__).resolve().parent.parent / "asset" / "sounds"
 MAX_BYTES = 10 * 1024 * 1024
 _MP3_SCAN_BYTES = 64 * 1024
 # Bitrates in kbit/s, indexed by the layer bits (3 = Layer I) and bitrate index minus one.

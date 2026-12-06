@@ -18,7 +18,7 @@ WittyCode 是 Windows 上的编程代理桌面应用。Electron 承载 React 页
 
 | 位置 | 作用 |
 | --- | --- |
-| `frontend/` | 界面的全部：React 19 + TS + Vite + zustand。所有用户动作在 `src/store.ts`，对 Python 的契约在 `src/bridge.ts` / `src/transport.ts`，数据结构在 `src/types.ts`（camelCase，和 `core/viewmodel.py` 对应） |
+| `desktop/frontend/` | 界面的全部：React 19 + TS + Vite + zustand。所有用户动作在 `src/store.ts`，对 Python 的契约在 `src/bridge.ts` / `src/transport.ts`，数据结构在 `src/types.ts`（camelCase，和 `core/viewmodel.py` 对应） |
 | `desktop/ui/{entry,main,preload,windowBounds}.ts` | Electron 入口、原生窗口、几何状态和受限 preload；独立设计预览没有应用桥。 |
 | `desktop/ui/{service_entry,service,electron_platform}.py` | Python 子进程在私有 stdio 上处理请求；原生对话框由主进程处理。普通附件走核心的字节接口。 |
 | `desktop/ui/{pdfview,imageview,pictures}.py` | PDFium 逐页渲染 PDF；Pillow 转换预览图片，生成缩略图及 GIF 首帧。 |
@@ -58,7 +58,7 @@ WittyCode 是 Windows 上的编程代理桌面应用。Electron 承载 React 页
 
 ## 发布包
 
-- 图标（2026-11-14）：入口 EXE 和包内 GUI 宿主 `python/pythonw.exe` 都使用 `desktop/assets/icon.ico`；根目录另附 `WittyCode.ico`，可供快捷方式使用。构建仅修改 GUI 宿主的图标资源，不修改系统 Python，修改说明随 `THIRD_PARTY_NOTICES.txt` 一起发布。
+- 图标（2026-11-14）：入口 EXE 和包内 GUI 宿主 `python/pythonw.exe` 都使用 `desktop/asset/icon.ico`；根目录另附 `WittyCode.ico`，可供快捷方式使用。构建仅修改 GUI 宿主的图标资源，不修改系统 Python，修改说明随 `THIRD_PARTY_NOTICES.txt` 一起发布。
 
 - Windows 发布候选：`WittyCode.exe` 是 Electron 宿主，主进程和 preload 在 `resources/app/`；内嵌 Python 和服务代码分别在 `python/`、`app/`。`site-packages/` 不打包 Qt。外层单文件安装器校验 ZIP 后释放到 `%LOCALAPPDATA%/WittyCode/electron/app-<版本>/`，在安装阶段切换用户数据布局和补齐默认专家；旧版目录不会被安装器清理。安装器自检和内嵌服务集成冒烟不代替安装后 G9。
 
@@ -67,7 +67,7 @@ WittyCode 是 Windows 上的编程代理桌面应用。Electron 承载 React 页
 下面是原 `AGENTS.md`「版本控制」一节的原文；其中的规则以 `AGENTS.md` 为准。
 
 - 仓库就是工程根目录（`git init` 已做，分支 `main`，远端 `origin` = `git@github.com:WittyRyuji/WittyCode.git`，**公开仓库**；2026-11-11 第一次推送（普通合并了远端只含 `LICENSE` 的 `Initial commit`），当晚用户要求清掉历史里的旧截图和旧名字，最后用户删库重建，历史是一个根提交（见「包改名 `desktop/`…」一条的 (e)）。以后推送仍然只在用户说推的时候做，且要先在同一条命令里重设 `GIT_SSH_COMMAND`（见「斜杠菜单去掉 `/new`…」一条的 (d)））。每个任务结束、测试通过后本地提交一次：标题用英文一行祈使句（如 `Add file links in the conversation`），正文写做了什么和为什么，结尾带 `Co-authored-by: factory-droid[bot] <138933559+factory-droid[bot]@users.noreply.github.com>`。提交前看一遍 `git status` 和暂存的差异，不要把无关文件带进去。
-- `.gitignore`：`.venv`、`frontend/node_modules`、`frontend/dist`、`desktop/ui_dist/`（生成物，克隆后先 `cd frontend; npm install; npm run build:app` 才能启动）、日志都不进库；`sandbox/` 是对真实程序做探针的草稿区（Codex CLI 副本约 460 MB、录像、截图），整个忽略，只放行文档里要求跑的脚本（`mutate_*.py`、`e2e_loop.ps1`、`real_window_smoke.py`、`chatgpt_real_probe.py`、`chatgpt_probe_dryrun.py`、`followup_real_probe.py`、`probe_review_links.py`）。新脚本如果文档要求别人跑，要在 `.gitignore` 里加放行。`.gitattributes` 是 `* text=auto`（库里统一 LF；Windows 工作区检出时是 CRLF，提示里的「LF will be replaced by CRLF」不是问题）。
+- `.gitignore`：`.venv`、`desktop/frontend/node_modules`、`desktop/frontend/dist`、`desktop/ui_dist/`（生成物，克隆后先 `cd desktop/frontend; npm install; npm run build:app` 才能启动）、日志都不进库；`sandbox/` 是对真实程序做探针的草稿区（Codex CLI 副本约 460 MB、录像、截图），整个忽略，只放行文档里要求跑的脚本（`mutate_*.py`、`e2e_loop.ps1`、`real_window_smoke.py`、`chatgpt_real_probe.py`、`chatgpt_probe_dryrun.py`、`followup_real_probe.py`、`probe_review_links.py`）。新脚本如果文档要求别人跑，要在 `.gitignore` 里加放行。`.gitattributes` 是 `* text=auto`（库里统一 LF；Windows 工作区检出时是 CRLF，提示里的「LF will be replaced by CRLF」不是问题）。
 - **仓库是公开的，不要把个人信息写进去**：演示数据和测试里的邮箱用 `demo@example.com`、用户名用 `me`（`C:\Users\me\…`）；真实路径、令牌、会话内容不要进测试和录像。已经替换过一次（2026-11-06）。
 - **公开仓库里不许出现的东西（2026-11-11，用户：「仓库文档里面要清理干净我本地的信息、授权等等私人信息」）**：(1) **本机信息**：真实的绝对路径（开发目录、`CODEX_HOME` 的真实目录、`C:\Users\<真名>\…`）、本机文件夹名、机器名、「这台机器有 / 没有什么」的叙述（写「测试时没有」，不写「这台机器没有」）、用户设置里的具体数值；(2) **授权与身份**：令牌、密钥、SSH 密钥的文件名、git 邮箱、机器上有哪些令牌环境变量（连变量名都不写）、账号邮箱、套餐等级（`Pro` / `Plus`）、会话 / 账号 id；(3) **用户的其他项目、私有仓库、个人技能名和个人学习内容**：演示数据和测试里一律用中性名字（项目 `wittycode`、`inventory-api`，技能 `weekly-report`，路径 `C:\Users\me\…`）；(4) 这些同样不许出现在截图、`fixtures/` 的录像、测试数据、代码注释、提交说明和文档里。文档里需要路径时写 `<项目根>`、`%CODEX_HOME%`、`<私钥路径>` 这类占位。**进库前自查**：用 `git grep` 查用户的其他项目名、Windows 用户名、本机开发目录的路径、邮箱、`id_rsa`、`TOKEN`；截图要看一遍；新录的 `fixtures/` 先把 `cwd` 和路径换掉（含被流式输出拆成几段的路径）。2026-11-11 全库清过一遍：文档里的本机路径和 Codex 数据目录、SSH 密钥名、git 邮箱、令牌环境变量名、套餐等级、Codex 沙盒密钥路径、另一个本地项目和私有仓库的叙述、另一个同类客户端的名字、个人技能名，`fixtures/` 里 45 个文件的 `cwd`，`sandbox/` 探针里写死的开发目录。剩下的旧产品名 `droid-desk`（设置迁移和历史叙述）、公开的 GitHub 用户名和测试里的假数据是有意留的。
 - **许可证（2026-11-11）**：Apache-2.0，版权人 `NiuXiao@WittyLoong Studio`（用户给的名字，原样写）。`LICENSE` 是 apache.org 的原文（构建时逐字核对过，不要改）；`NOTICE` 写版权行、DS Harness 的想法来源（MIT，没用它的代码）和第三方说明；`pyproject.toml` 有 `license` / `authors`；README 末尾有「许可证」一节。Electron 发布候选随包带 `LICENSE.electron.txt`、`LICENSES.chromium.html`、`THIRD_PARTY_NOTICES.txt` 和 `licenses/`。源码与安装候选均不依赖 Qt。`.gitignore` 还忽略 `dist/`、`build/`、`.venv-build/`（发布构建的产物和打包用的虚拟环境）和 `outputs/`（交给用户的报告和导出，不属于项目）。

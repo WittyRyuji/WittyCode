@@ -12,7 +12,7 @@ import { installWindowBounds, MIN_HEIGHT, MIN_WIDTH } from "./windowBounds";
 
 // Resolve the checked-in desktop icon from the compiled host, not from the page or working directory.
 const WINDOW_ICON = app.isPackaged ? resolve(process.resourcesPath, "../WittyCode.ico")
-  : resolve(__dirname, "../../assets/icon.ico");
+  : resolve(__dirname, "../../asset/icon.ico");
 
 function createWindow(preload?: string): BrowserWindow {
   const profile = session.fromPartition(preload ? "wittycode-desktop" : "wittycode-preview");
