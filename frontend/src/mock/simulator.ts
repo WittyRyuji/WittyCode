@@ -1,6 +1,7 @@
 // Stands in for the engine in the review page: answers a sent message with a thinking step, a read, an edit that may ask
 // for approval, and a streamed answer, so the live states (spinner, pulsing dot, cursor, approval card) can be seen.
 
+import { frontOfPartition } from "../../../desktop/frontend/page/sessionOrder";
 import { useStore } from "../store";
 import type { ActivityBlock, ActivityEntry, Block, PermissionPrompt, ThinkingEntry, ToolItem, Turn } from "../../../desktop/frontend/types";
 import { asksFirst, CONTEXT_DIFF, SIM_ANSWER } from "./data";
@@ -18,6 +19,16 @@ let n = 0;
 const nid = (p: string) => `${p}-sim-${++n}`;
 const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
 const st = () => useStore.getState();
+
+function recordDemoActivity(id: string) {
+  useStore.setState((s) => {
+    const row = s.sessions[id];
+    if (!row?.mark || row.pinned) return s;
+    return { projects: s.projects.map((p) => p.id !== row.projectId ? p : {
+      ...p, sessionIds: frontOfPartition(p.sessionIds, id, false, (item) => !!s.sessions[item]?.pinned),
+    }) };
+  });
+}
 
 function setWorking(sessionId: string, label: string) {
   st().patchSession(sessionId, (s) => ({ ...s, workingLabel: label }));
@@ -69,7 +80,7 @@ export function runTurn(sessionId: string) {
     title: x.turns.length === 0 && x.title === "新会话" ? text.slice(0, 40) : x.title,
     turns: [...x.turns, turn],
   }));
-  st().recordDemoActivity(sessionId);
+  recordDemoActivity(sessionId);
 
   void (async () => {
     const alive = () => !run.aborted;
@@ -209,7 +220,7 @@ function finish(sessionId: string, turnId: string, status: Turn["status"], secon
       },
     };
   });
-  if (status === "done") st().recordDemoActivity(sessionId);
+  if (status === "done") recordDemoActivity(sessionId);
 }
 
 export function cancelRun(sessionId: string, interrupt = false) {

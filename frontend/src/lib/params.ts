@@ -1,5 +1,6 @@
 import { QUEUED_SAMPLE } from "../mock/data";
-import { buildModels, openKey, useStore } from "../store";
+import { buildModels } from "../mock/page";
+import { openKey, useStore } from "../store";
 import type { ThemeChoice } from "../../../desktop/frontend/types";
 
 const SCENES: Record<string, string | null> = {

@@ -6,6 +6,7 @@ import test from "node:test";
 import "./screenshot.test.mjs";
 import "./mock-devin-login.test.mjs";
 import "./liveReducer.test.mjs";
+import "./page-startup.test.mjs";
 import { COMPACT_AT_DEFAULT, COMPACT_AT_MAX, COMPACT_AT_MIN, NO_CHATGPT, applyEvent, applyInit, chatgptView, clampCompactAt, emptyLiveData, selectWhenKnown } from "../../desktop/frontend/page/reducer.ts";
 import { upsertTurns } from "../../desktop/frontend/page/turns.ts";
 import { chatgptReady, chatgptState, planUsage, usageLevel } from "../src/lib/chatgpt.ts";

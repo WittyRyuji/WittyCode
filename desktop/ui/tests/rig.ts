@@ -6,7 +6,7 @@ import { writeSync } from "node:fs";
 import { createConnection, type Socket } from "node:net";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { PassThrough, type Readable } from "node:stream";
-import { desktopWindow } from "../main";
+import { desktopWindow, previewWindow } from "../main";
 
 const MAX_FRAME = 280 * 1024 * 1024;
 const inputMethods = new Set([
@@ -50,7 +50,7 @@ function reply(socket: Socket, value: Record<string, unknown>): Promise<void> {
 }
 
 async function testWindow(): Promise<void> {
-  const [page, profile, width, height, port] = process.argv.slice(2);
+  const [page, profile, width, height, mode, port] = process.argv.slice(2);
   const work = process.env.WITTYCODE_TEST_WORK;
   const nonce = process.env.WITTYCODE_TEST_RIG_NONCE;
   if (!work || !page || !profile || !nonce || !port) {
@@ -80,9 +80,13 @@ async function testWindow(): Promise<void> {
     stdin, stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null, signalCode: null,
     kill: () => { stdin.end(); return true; },
   });
-  const { win, loaded, finished } = desktopWindow(
-    resolve(page), resolve(__dirname, "../preload.js"), peer, resolve(profile, "window.json"),
+  const opened = mode === "preview" ? previewWindow(resolve(page)) : desktopWindow(
+    resolve(page), mode === "missing-preload" ? resolve(profile, "missing-preload.js") : resolve(__dirname, "../preload.js"),
+    peer, resolve(profile, "window.json"),
   );
+  const { win, loaded } = opened;
+  // A preview has no service pipe: release the rig's synthetic peer when its window closes.
+  const finished = "finished" in opened ? opened.finished : once(win, "closed").then(() => { stdin.end(); });
   const copyCalls = (async () => {
     try {
       for await (const { value } of frames(stdin)) await reply(socket, value);

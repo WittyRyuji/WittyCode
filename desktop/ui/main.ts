@@ -45,7 +45,8 @@ type ServiceProcess = ServicePipe & {
 };
 
 export function desktopWindow(pageFile: string, preload: string, child: ServiceProcess, boundsFile?: string) {
-  const page = pathToFileURL(pageFile).href;
+  // The production window stays a live page even if its preload fails. Only previewWindow opens the demo.
+  const page = `${pathToFileURL(pageFile).href}?live=1`;
   const win = createWindow(preload);
   const contents = win.webContents;
   const publish = (name: string, payload: unknown) => {

@@ -21,7 +21,7 @@ import sys
 from collections.abc import Coroutine
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar
 
 from desktop.app_core import AppCore
 from desktop.errors import error_text
@@ -503,6 +503,7 @@ async def open_rig(
     size: tuple[int, int] | None = (1320, 860),
     chatgpt_welcomed: bool = True,
     page_file: Path | None = None,
+    window: Literal["app", "missing-preload", "preview"] = "app",
     **options: Any,
 ) -> Rig:
     """Launch only the project's pinned Electron from a run-owned profile with a local fake model."""
@@ -539,6 +540,7 @@ async def open_rig(
             str(page),
             str(profile),
             *(str(value) for value in size or (0, 0)),
+            window,
         ],
         log,
     )
@@ -564,7 +566,10 @@ async def open_rig(
             await core.shutdown()
         raise
     try:
-        await rig.ready()
+        if window != "missing-preload":
+            await rig.ready()
+        else:
+            await rig.wait_for(".boot")
     except BaseException:
         with contextlib.suppress(Exception):
             await rig.finish()

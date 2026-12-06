@@ -8,7 +8,7 @@
 | F1.02 项目/侧栏 | `desktop/ui/project_panel.py` → `workspace/project.py`；`desktop/sidebar.py` 消费显示行 | `test_workspace_project.py`、`test_app_project_order.py`：移除登记不删项目；侧栏排序不改变会话身份。 |
 | F1.03 会话 | `SessionLifetime`、`OwnedSessions`、`Replacement` → 归档、重开与候选提交 | `test_session_lifetime.py`、`test_session_replacement.py`：历史和用量在绑定提交时一起接管，不需要页面回调补写。 |
 | F1.04 回合 | Composer → Prompt → `SessionOutbox` / `TurnDispatch` → Harness | `test_submitted_turn_isolation.py`、`test_session_delivery.py`：旧流、旧速度查询、旧目标回调不能更新新绑定；静默 EOF 不重发。 |
-| F1.05 页面 | `desktop/frontend/page/{reducer,turns,navigation,sessionOrder}.ts`；Python 只提供分页与投影 | `test_app_turn_window_e2e.py` 实测首开 96–100、空闲无正文读、向上再读 91–95。**仍需收口**：`frontend/src/live.ts` 仍持有首屏前的事件队列，`store.ts` 仍同时装配生产和演示动作。不能据归约器已迁移断言生产页面边界已完整。 |
+| F1.05 页面 | `desktop/frontend/page` 持有状态合同、首屏事件交付、归约、分页与导航；`store.ts` 只组装选中的动作集 | `page-startup.test.mjs`：快照前缓存会话增量，断线、拒收后丢弃迟到的快照及增量，窗口仍可关闭。`test_shell.py`：生产窗口缺 preload 只报错；显式预览无桥也能用演示数据发送。`test_app_turn_window_e2e.py` 实测首开 96–100、空闲无正文读、向上再读 91–95。 |
 | F1.06 账号/模型 | `core/provider` 管认证和发现；`openai/{directory,plan_transport}.py` 不创建会话 | `test_chatgpt_engine.py`、`test_app_speed_options.py`、`test_fusion_backend_contract.py`：过期目录不授权速度档；非套餐模型按实际后端查能力。 |
 | F1.07 换绑 | `core/harness/{backend_change,switcher}.py` → `core/session/replacement.py` | `test_backend_switcher.py`、`test_session_replacement.py`：候选失败或失去原绑定时不发布，不改原账本。 |
 | F1.08 团队 | `core/fusion/protocol.py` → 六个操作；`SessionDriver` 绑定已有执行器 | `test_fusion_protocol.py`、`test_fusion_session_driver.py`：查询不启动。`plan_join` 在内部使用；`recovery.py` 中旧委派的字面量用来识别存档回执，不是工具注册。此处不验算法。 |
@@ -30,4 +30,4 @@
 - `fusion/registry`、`fusion/verification_case`、`fusion/expert_catalog`：恢复账本与冻结绑定 / 阶段证据、预算与正式结果 / 目录存储、身份与运行会话。
 - `connections`：来源、扩展清单、连接器身份验证、MCP 运行与会话 Hook。
 
-**验收界限：** 以上是架构阶段的合成回归。在 F1.05 收口并重新验生产/预览入口之前，不签第一阶段整体通过，不据此开始真实工单或策略比较。
+**验收界限：** F1.05 的生产/预览分流已在无 Qt 真窗复验。F1.08 核对到生产 `bind_main` 只向 V1.2 分派工单；`bind_main_journal` 是无生产调用者的旧副作用回执绑定，不是派工口。F1.10 尚有实质差距：`_make_chatgpt`、`_make_devin` 和 `_make_factory` 仍直接传入可写的整个 `AppSettings`，类型协议或没有反向 import 不等于运行时只取得配置值。完成配置值隔离前不签第一阶段，不启动真实工单。

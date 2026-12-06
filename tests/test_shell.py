@@ -65,6 +65,40 @@ def test_the_preload_is_there_before_the_page_runs_and_is_not_a_generic_channel(
     run(scenario())
 
 
+def test_a_live_window_with_a_missing_preload_cannot_enter_design_review(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        rig = await open_rig(tmp_path, window="missing-preload")
+        await rig.wait_text(".boot", "桌面桥不可用")
+        assert await rig.js("typeof window.wittycode === 'undefined'")
+        assert not await rig.exists(".sidebar, .input")
+
+        # The boot error is synchronous; its DOM can exist before the native window has a surface.
+        async def visible() -> bool:
+            return (await rig.window_state())["visible"]
+
+        await wait_for(visible, message="the missing-preload window to become visible")
+        await rig.js("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        await rig.capture(Path(os.environ["WITTYCODE_TEST_EVIDENCE"]) / "missing-preload.png")
+
+    run(scenario())
+
+
+def test_the_explicit_preview_loads_design_actions_without_the_service(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        rig = await open_rig(tmp_path, window="preview")
+        assert await rig.js("typeof window.wittycode === 'undefined'")
+        await rig.wait_for(".srow")
+        await rig.click(".newbtn")
+        await rig.wait_for(".input:enabled")
+        await rig.click(".input")
+        await rig.type("Preview only")
+        await rig.press("Enter")
+        await rig.wait_text(".transcript", "Preview only")
+        assert not rig.core.order
+
+    run(scenario())
+
+
 def test_a_call_from_the_page_reaches_the_core_and_its_events_come_back(tmp_path: Path) -> None:
     async def scenario() -> None:
         rig = await _open(tmp_path)
