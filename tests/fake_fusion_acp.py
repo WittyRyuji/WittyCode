@@ -263,10 +263,17 @@ class GuardedFake(Fake):
                     return (await invoke(name, arguments))["content"][0]["text"]
 
                 if action == "v12-expert":
-                    assert "Matrix evidence" in await text_of(
-                        "read_file", {"file_path": "evidence.txt"}
-                    )
-                    answer = "Matrix evidence from the worktree."
+                    evidence = await text_of("read_file", {"file_path": "evidence.txt"})
+                    word = re.search(r"The code word is ([A-Z0-9-]+)", evidence)
+                    if word:  # The live Fusion pair scenario: deliver the code word to the file.
+                        await text_of(
+                            "create_file",
+                            {"file_path": "notes/status.txt", "content": word.group(1)},
+                        )
+                        answer = "Wrote the code word."
+                    else:
+                        assert "Matrix evidence" in evidence
+                        answer = "Matrix evidence from the worktree."
                 elif action == "v12-main" and "Fusion work-order notification" in current:
                     notice = json.loads(current.split("): ", 1)[1].splitlines()[0])
                     answer = "Reviewed: " + await text_of(
