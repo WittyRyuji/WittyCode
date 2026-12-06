@@ -374,6 +374,10 @@ class SessionPresentation:
             controller.context,
             window_hint=(model or {}).get("window") or self.index.windows.get(model_id),
         )
+        selection = getattr(conv, "selection", None)
+        if getattr(selection, "target", None) is not None and (model or {}).get("window"):
+            # A chosen model takes effect with the next message: show the window it will have to fit.
+            context = {**context, "window": int(model["window"]), "model": model_id}
         if (
             context.get("used") is None
             and not context.get("compacted")
