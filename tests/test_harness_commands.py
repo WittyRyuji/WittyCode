@@ -12,6 +12,8 @@ do not touch)."""
 
 from __future__ import annotations
 
+import asyncio
+
 import json
 from typing import Any
 
@@ -654,3 +656,26 @@ def test_the_mode_is_kept_in_the_file_and_a_file_without_it_reads_as_auto(tmp_pa
     del older["mode"]
     path.write_text(json.dumps(older), encoding="utf-8")
     assert store.load("a" * 32).mode == "", "a conversation saved before Plan mode existed"
+
+
+def test_closing_during_compact_waits_for_the_summary_instead_of_stopping_it(tmp_path):
+    """Closing the window while /compact runs used to cancel it ("压缩已停止"): the summary the
+    user asked for was lost. Closing now waits for the compaction to finish."""
+
+    async def go() -> None:
+        with FakeResponses(token=ACCESS_TOKEN) as fake:
+            summary = say("SUMMARY OF EVERYTHING", used=usage(900, 40))
+            fake.script([summary[0], ("hold", "summary"), *summary[1:]])
+            engine, controller = await opened(tmp_path, fake)
+            fill(controller)
+            engine.plan_directory.windows[SOL] = 400_000
+            assert controller.start_compaction() is None
+            closing = asyncio.ensure_future(controller.close())
+            await asyncio.sleep(0.3)
+            assert not closing.done(), "closing waits while the compaction runs"
+            fake.release("summary")
+            await asyncio.wait_for(closing, 15)
+            assert "SUMMARY OF EVERYTHING" in controller.saved.compaction["summary"]
+            assert controller.state is SessionState.CLOSED
+
+    asyncio.run(go())

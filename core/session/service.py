@@ -197,6 +197,17 @@ class SessionService:
         return [session for session in self.registry.values() if session.controller.busy]
 
 
+COMPACT_CLOSE_SECONDS = 180.0
+"""How long closing waits for a running /compact before it stops it."""
+
+
+async def _settled(task: Any) -> None:
+    if isinstance(task, RunHandle):
+        await task.wait()
+    else:
+        await asyncio.wait({task})
+
+
 class SessionLifecycle:
     """One own-loop session's lifecycle (F5.01): open, reopen, ready, abandon, close and reconnect.
 
@@ -345,6 +356,10 @@ class SessionLifecycle:
         host = self.host
         title_task = host.team.title.cancel()
         task = host.slot.task
+        if task is not None and not task.done() and getattr(host.slot, "compacting", False):
+            # A /compact the user asked for finishes before the session closes; it is not lost.
+            with contextlib.suppress(asyncio.TimeoutError, asyncio.CancelledError, Exception):
+                await asyncio.wait_for(asyncio.shield(_settled(task)), COMPACT_CLOSE_SECONDS)
         if task is not None and not task.done():
             host.approvals.expire()
             host.questions.expire()

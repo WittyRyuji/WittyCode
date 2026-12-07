@@ -31,6 +31,7 @@ class ExecutionSlot:
     end: TurnEnd | None = None
     blocked: bool = False
     retry_reason: str = ""
+    compacting: bool = False
 
     def begin(self, turn, saved, *, model, reasoning, mode):
         if self.turn is not None:
@@ -39,6 +40,7 @@ class ExecutionSlot:
         self.record, self.done = AttemptRecord(saved), asyncio.Event()
         self.dispatch = self.end = self.task = None
         self.blocked, self.retry_reason = False, ""
+        self.compacting = False  # A /compact turn: closing waits for it instead of cancelling it.
 
     def release(self, turn):
         if self.turn is not turn:

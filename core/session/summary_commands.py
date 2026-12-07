@@ -196,6 +196,7 @@ def start_summary_turn(source, for_switch, window):
         turn, source.saved, model=source.model, reasoning=source.reasoning, mode=source.mode
     )
     source.transcript.set_working_state("compacting_conversation")
+    source.slot.compacting = True
     source.slot.task = source._spawn(run_manual(source, turn, for_switch=for_switch, window=window))
     source._notify("state")
     source._changed()
