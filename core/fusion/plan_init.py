@@ -29,7 +29,7 @@ def _proposal(raw: object) -> list[dict[str, Any]]:
     if not isinstance(raw, Mapping) or set(raw) != {"tasks"}:
         raise ValueError("Plan proposal must contain only tasks")
     tasks = raw["tasks"]
-    fields = {"id", "goal", "paths", "constraints", "acceptance", "deps"}
+    fields = {"id", "goal", "paths", "constraints", "acceptance", "deps", "risk", "checks"}
     if not isinstance(tasks, list) or not 1 <= len(tasks) <= 128:
         raise ValueError("Plan proposal must describe between 1 and 128 tasks")
     clean = []
@@ -38,7 +38,7 @@ def _proposal(raw: object) -> list[dict[str, Any]]:
             extra = sorted(task.keys() - fields) if isinstance(task, dict) else []
             raise ValueError(
                 f"Plan task contains an unknown field {', '.join(map(str, extra))}; a task has "
-                "only id, goal, paths, acceptance, deps and constraints"
+                "only id, goal, paths, acceptance, deps, constraints, risk and checks"
             )
         if any(not isinstance(task.get(k), str) or not task[k].strip() for k in ("id", "goal")):
             raise ValueError("Every proposed task requires a local id and a goal")
@@ -46,6 +46,14 @@ def _proposal(raw: object) -> list[dict[str, Any]]:
             values = task.get(field, [])
             if not isinstance(values, list) or not all(isinstance(v, str) and v for v in values):
                 raise ValueError(f"Task {field} must be an array of nonempty strings")
+        risk = task.get("risk", 0)
+        if type(risk) is not int or not 0 <= risk <= 100:
+            raise ValueError("Task risk must be an integer from 0 to 100")
+        checks = task.get("checks", [])
+        if not isinstance(checks, list) or not set(checks) <= set(CHECK_KINDS):
+            raise ValueError('Task checks must be a list of "runner" and "qs"')
+        if "~" in task["id"]:
+            raise ValueError("A task id cannot contain ~ (it names the checks WittyCode adds)")
         clean.append(
             {**task, "deps": list(task.get("deps", [])), "paths": list(task.get("paths", []))}
         )
@@ -54,6 +62,35 @@ def _proposal(raw: object) -> list[dict[str, Any]]:
     if problem := check_deps(clean):
         raise ValueError(problem)
     return clean
+
+
+CHECK_KINDS = ("runner", "qs")
+"""The checks of a writing task that WittyCode dispatches once it completes: a Runner that runs its acceptance checks
+and a QualitySampler that reviews the delivery, on another model (``review_seat``)."""
+
+
+def with_checks(tasks: list[dict[str, Any]], kinds: Any) -> list[dict[str, Any]]:
+    """The tasks, each writing one followed by the checks ``kinds(task)`` gives it, as tasks of their own."""
+
+    if kinds is None:
+        return tasks
+    out = []
+    for task in tasks:
+        out.append(task)
+        for kind in kinds(task):
+            verb = "Run the acceptance checks of" if kind == "runner" else "Review the delivery of"
+            out.append(
+                {
+                    "id": f"{task['id']}~{kind}",
+                    "goal": f"{verb} task {task['id']}: {task['goal']}",
+                    "acceptance": str(task.get("acceptance", "")),
+                    "paths": [],
+                    "deps": [task["id"]],
+                    "check": kind,
+                    "target": task["id"],
+                }
+            )
+    return out
 
 
 def plan_view(db: sqlite3.Connection, owner: str, plan_id: str) -> dict[str, Any]:
@@ -97,7 +134,10 @@ async def plan_init(
         proposal = (
             {"tasks": own} if isinstance(own, list) else await api.driver.draft(goal, constraints)
         )
-        tasks = parse_plan(proposal, validate=_proposal, structured=True)
+        tasks = with_checks(
+            parse_plan(proposal, validate=_proposal, structured=True),
+            getattr(api.driver, "checks", None),
+        )
     except ValueError as error:
         raise DomainError(400, str(error)) from error
     with api.store.transaction(write=True) as db:
@@ -120,12 +160,15 @@ async def plan_init(
         }
         next_slot = len(old)
         place = getattr(api.driver, "place", None)
+        review_place = getattr(api.driver, "review_place", None)
         for spec in tasks:
             name = spec["id"]
-            facts = encode(
-                {k: v for k, v in spec.items() if k not in ("id", "deps")}
-                | {"deps": [ids[dep] for dep in spec["deps"]]}
-            )
+            data = {k: v for k, v in spec.items() if k not in ("id", "deps")} | {
+                "deps": [ids[dep] for dep in spec["deps"]]
+            }
+            if spec.get("check"):
+                data["target"] = ids[spec["target"]]
+            facts = encode(data)
             if name in old:
                 prior = old[name]
                 # A withdrawn task that never ran may return in the same plan under its old id.
@@ -147,6 +190,27 @@ async def plan_init(
                         (facts, ids[name]),
                     )
             else:
+                if spec.get("check"):
+                    author = db.execute(
+                        "SELECT seat,model FROM order_seats WHERE task=?", (data["target"],)
+                    ).fetchone()
+                    chosen = (
+                        review_place(author["model"], author["seat"])
+                        if author is not None and review_place is not None
+                        else None
+                    )
+                    if chosen is None:
+                        continue  # (no model other than the author's: there is no independent check)
+                    db.execute(
+                        "INSERT INTO tasks(id,plan,name,specification,state) VALUES(?,?,?,?,'planned')",
+                        (ids[name], plan_id, name, facts),
+                    )
+                    # (a check may sit on Main's own L1 model, so it has a seat table of its own)
+                    db.execute(
+                        "INSERT INTO check_seats(task,seat,model,effort,reason) VALUES(?,?,?,?,?)",
+                        (ids[name], *chosen),
+                    )
+                    continue
                 db.execute(
                     "INSERT INTO tasks(id,plan,name,specification,state) VALUES(?,?,?,?,'planned')",
                     (ids[name], plan_id, name, facts),

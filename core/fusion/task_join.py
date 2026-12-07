@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from typing import TYPE_CHECKING
 
@@ -38,14 +39,21 @@ def enqueue(db: sqlite3.Connection, task: sqlite3.Row) -> bool:
     return True
 
 
-def task_join(api: FusionProtocol, task_id: str) -> int:
-    """Enqueue a task without running an estimate, checking authority or allocating a turn."""
+def task_join(api: FusionProtocol, task_id: str, *, internal: bool = False) -> int:
+    """Enqueue a task without running an estimate, checking authority or allocating a turn. A check WittyCode added
+    (``plan_init.CHECK_KINDS``) is joined only by ``check_dispatch``, once the task it checks completed."""
 
     key(task_id, "task_id")
     with api.store.transaction(write=True) as db:
         task = task_of(db, api.owner, task_id)
         if task["user_turn"] != api.user_turn:
             raise DomainError(409, "Take over the plan before joining in another user turn")
+        if not internal and json.loads(task["specification"]).get("check"):
+            raise DomainError(
+                403,
+                "WittyCode starts this check itself, on another model, once the task it checks "
+                "completes; wait for its work-order notification",
+            )
         changed = enqueue(db, task)
     if changed:
         api._notice("task_queued", task["plan"], task_id)

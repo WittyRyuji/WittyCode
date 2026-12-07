@@ -88,8 +88,16 @@ def settle(
         "refused",
         "artifacts",
         "checkpoint",
+        "review",
     }:
         raise DomainError(400, "Formal result has unsupported fields")
+    judged = data.get("review")
+    if judged is not None and (
+        not isinstance(judged, dict)
+        or judged.get("status") not in ("passed", "failed")
+        or not isinstance(judged.get("result"), str)
+    ):
+        raise DomainError(400, "A check's review needs a passed or failed status and a result")
     outcome, reason, usage = (data.get(k) for k in ("outcome", "reason", "usage"))
     if (
         not isinstance(outcome, str)

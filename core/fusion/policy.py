@@ -91,8 +91,12 @@ class Policy:
 
     def allows_order(self, model: str, role: str, seat: str) -> bool:
         """Work orders bind one exact member of a configured pool, not just its first member."""
-        return (seat == "L2" and role == "worker" and model in self.workers) or (
-            seat == "L3" and role == "light" and model in self.lights
+        return (
+            (seat == "L2" and role == "worker" and model in self.workers)
+            or (seat == "L3" and role == "light" and model in self.lights)
+            or (
+                seat == "L1" and role == "main" and model == self.main
+            )  # (a check, on Main's model)
         )
 
     def allowed(self, model: str, role: str, seat: str = "") -> bool:

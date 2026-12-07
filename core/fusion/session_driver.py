@@ -68,6 +68,8 @@ class SessionDriver:
         self._policy = policy
         self._prepare = prepare
         self.place = place
+        self.checks = getattr(policy, "checks", None)
+        self.review_place = getattr(policy, "review_place", None)
         self._live: dict[Ticket, _LiveOrder] = {}
         self._starting: set[asyncio.Task[Binding]] = set()
         self._retired = False

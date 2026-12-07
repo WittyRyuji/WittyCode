@@ -32,9 +32,40 @@ from core.prompt.estimate import estimate_text
 from core.tool.registry import ToolError
 
 
+CHECK_VERDICT = (
+    'End your answer with one JSON object and nothing after it: {"status": "passed" or "failed", "result": '
+    '"your verdict and its reasons, at most about 700 words"}. There is no third status: decide.'
+)
+
+
+def check_packet(task: Mapping[str, Any]) -> str:
+    """A check's first message: what was delivered, by whom, and the verdict it must end with."""
+
+    subject = task.get("subject") or {}
+    runner = task.get("check") == "runner"
+    lines = [
+        "Check task: run the acceptance checks of another expert's delivery and report whether they pass."
+        if runner
+        else "Check task: review another expert's delivery against its goal and acceptance, for "
+        "correctness and quality.",
+        "Do not create, edit or delete any file; read, run read-only commands and report.",
+        "Delivered task: " + str(subject.get("goal", "")),
+    ]
+    if subject.get("acceptance"):
+        lines.append("Acceptance: " + str(subject["acceptance"]))
+    if subject.get("completed"):
+        lines.append("Files written: " + ", ".join(map(str, subject["completed"])))
+    if subject.get("reason"):
+        lines.append("The expert's report: " + str(subject["reason"]))
+    lines.append(CHECK_VERDICT)
+    return "\n".join(lines)
+
+
 def task_packet(task: Mapping[str, Any], previous: Mapping[str, Any] | None) -> str:
     """The expert's first message: the task facts only, with the earlier formal result when resuming."""
 
+    if task.get("check"):
+        return check_packet(task)
     lines = ["Work order task.", "Goal: " + str(task.get("goal", ""))]
     if task.get("acceptance"):
         lines.append("Acceptance: " + str(task["acceptance"]))

@@ -45,6 +45,10 @@ CREATE TABLE IF NOT EXISTS order_seats (
 CREATE TABLE IF NOT EXISTS order_choices (
     task TEXT PRIMARY KEY REFERENCES order_seats(task), reason TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS check_seats (
+    task TEXT PRIMARY KEY REFERENCES tasks(id), seat TEXT NOT NULL CHECK (seat IN ('L1','L2','L3')),
+    model TEXT NOT NULL, effort TEXT, reason TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS members (
     plan TEXT NOT NULL REFERENCES plans(id), task TEXT NOT NULL REFERENCES tasks(id),
     PRIMARY KEY(plan, task)
@@ -281,9 +285,14 @@ def task_view(row: sqlite3.Row) -> dict[str, Any]:
 def execution_view(db: sqlite3.Connection, task: sqlite3.Row) -> dict[str, Any]:
     """Only the dispatch adapter sees the seat frozen by the host, never by the proposal."""
     view = task_view(task)
-    row = db.execute(
-        "SELECT seat,model,effort FROM order_seats WHERE task=?", (task["id"],)
-    ).fetchone()
+    row = (
+        db.execute(
+            "SELECT seat,model,effort FROM order_seats WHERE task=?", (task["id"],)
+        ).fetchone()
+        or db.execute(
+            "SELECT seat,model,effort FROM check_seats WHERE task=?", (task["id"],)
+        ).fetchone()
+    )
     if row is not None:
         view["placement"] = dict(row)
     return view

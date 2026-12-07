@@ -15,7 +15,7 @@ from collections.abc import Mapping
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from core.fusion import gates, order_checkpoint
+from core.fusion import check_verdict, gates, order_checkpoint
 from core.fusion.order_evidence import evidence
 from core.fusion.review import review_order
 from core.fusion.task_assemble import task_packet
@@ -45,6 +45,8 @@ def _formal(
     writes: bool,
     facts: ExecutionFacts,
     status: Status,
+    *,
+    check: Mapping[str, str] | None = None,
 ) -> Mapping[str, Any]:
     """Settle one attempt into the protocol's formal result; nothing is inferred beyond the facts.
 
@@ -71,6 +73,19 @@ def _formal(
     )
     if review:
         done, answer, reason = False, "", review
+    judged = None
+    if check is not None and done:
+        found = check_verdict.verdict(answer)
+        if found is None:
+            done, answer, reason = False, "", "The check ended without a passed or failed verdict"
+        else:
+            judged = check_verdict.review(
+                check["kind"],
+                found,
+                model=check["model"],
+                author=check["author"],
+                root=runtime.parent.manager.profile_root,
+            )
     checkpoint = None
     if (
         code == 0
@@ -111,6 +126,7 @@ def _formal(
         # (a refused step is that step's failure: a completed result does not report it, a failed or paused one does)
         **({"refused": refused} if refused and outcome != "completed" else {}),
         **({"checkpoint": checkpoint} if checkpoint is not None else {}),
+        **({"review": judged} if judged is not None else {}),
     }
 
 
@@ -214,7 +230,21 @@ async def prepare_order(
         expert.id,
         child,
         task_packet(task, previous),
-        partial(_formal, runtime, expert, child, spent, bool(task.get("paths"))),
+        partial(
+            _formal,
+            runtime,
+            expert,
+            child,
+            spent,
+            bool(task.get("paths")),
+            check={
+                "kind": str(task["check"]),
+                "model": model,
+                "author": str((task.get("subject") or {}).get("author", "")),
+            }
+            if task.get("check")
+            else None,
+        ),
         write_paths=writes,
         release=release,
     )

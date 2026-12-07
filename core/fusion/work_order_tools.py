@@ -43,9 +43,14 @@ def _tool(
 _TOOLS = {
     "plan_init": _tool(
         "Record your work-order plan, or amend it in this user turn. Make the plan yourself and pass "
-        'its tasks as constraints.tasks: [{"id", "goal", "paths", "acceptance", "deps"}], where paths '
-        "are only the files or folders the task may create or change (tasks whose paths do not "
-        "overlap run at the same time). Does not authorize work.",
+        'its tasks as constraints.tasks: [{"id", "goal", "paths", "acceptance", "deps", "risk", '
+        '"checks"}], where paths are only the files or folders the task may create or change (tasks '
+        "whose paths do not overlap run at the same time), risk is your 0-100 estimate of how hard "
+        'and risky the task is, and checks may ask for ["runner", "qs"]. WittyCode adds the checks a '
+        "writing task needs (yours, and those its risk and the session's quality setting call for) as "
+        "tasks of their own on another model, and starts them itself once the task completes; their "
+        "results carry a review with the reviewer's and the author's model and index. Does not "
+        "authorize work.",
         {"goal": {"type": "string"}, "constraints": {}, "plan_id": _ID},
         ("goal",),
     ),
@@ -81,6 +86,8 @@ MAIN_GUIDE = (
     "failed or cancelled): only then read it with "
     "task_get_result, never in the same step as task_push; a 404 or 409 there means wait, not re-plan or re-queue. "
     "Answer from formal results; check the acceptance criteria and report unresolved evidence. "
+    "Never join or push a check (an id ending in ~runner or ~qs): it starts on its own; weigh its review, "
+    "and a reviewer whose index is below the author's counts for less. "
     "Do not silently retry failed, cancelled, or unconfirmed delivery as new work. "
     "resume(0, plan_id) takes over a plan from an earlier user turn. "
     "On explicit continuation, resume(1, task_id) may continue only a paused task at its verified checkpoint. "
