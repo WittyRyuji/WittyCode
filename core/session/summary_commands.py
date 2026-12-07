@@ -77,13 +77,15 @@ async def compact_for_switch(source, window: int = 0) -> str:
         and record.get("summary")
         and (
             not window
-            or compact.estimate_items(compact.view_of(source.saved.items, record))
+            or compact.estimate_items(
+                compact.view_of(source.saved.items, record, source.saved.masked)
+            )
             <= compact.budget(window)
         )
     ):
         return str(record["summary"])
     with switch_turn(source) as turn:
-        view = compact.view_of(source.saved.items, source.saved.compaction)
+        view = compact.view_of(source.saved.items, source.saved.compaction, source.saved.masked)
         done = await compact_turn(
             source,
             turn,
@@ -120,7 +122,7 @@ async def run_manual(source, turn: Turn, *, for_switch: bool = False, window: in
     failure: BaseException | None = None
     done = False
     try:
-        view = compact.view_of(source.saved.items, source.saved.compaction)
+        view = compact.view_of(source.saved.items, source.saved.compaction, source.saved.masked)
         done = await compact_turn(
             source,
             turn,

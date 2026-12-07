@@ -4,7 +4,7 @@ import type { PageCommands, Store } from "../page/state";
 import { initializePage } from "../page/startup";
 import { confirmClose, confirmDeleteProvider, confirmQuit, confirmRemoveProject } from "./lib/pageDialogs";
 import { connectTransport, liveCall } from "./liveBridge";
-import { applyEvent, applyInit, chatgptView, clampCompactAt, selectWhenKnown, settingsFields } from "../page/reducer";
+import { applyEvent, applyInit, chatgptView, clampCompactAt, clampMaskAt, clampMaskKeep, selectWhenKnown, settingsFields } from "../page/reducer";
 import { ElectronTransport, type Transport } from "./transport";
 import { messageOf } from "./lib/errors";
 import { baseModelForChoice, savedPlanSpeed } from "./lib/models";
@@ -510,6 +510,9 @@ export function desktopPage(store: StoreApi<Store<File>>) {
       },
       previewSound: (kind) => void attempt(liveCall("sounds.preview", { kind })),
       setCompactAt: (percent) => void setting("compactAt", clampCompactAt(percent)),
+      setMaskAuto: (on) => void setting("maskAuto", on),
+      setMaskKeep: (turns) => void setting("maskKeep", clampMaskKeep(turns)),
+      setMaskAt: (percent) => void setting("maskAt", clampMaskAt(percent)),
       setDevinPath: (path) => void setting("devinPath", path),
       setSidebarWidth: (px, commit = false) => {
         set({ sidebarWidth: px });

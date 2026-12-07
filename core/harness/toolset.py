@@ -487,7 +487,7 @@ class HarnessTools:
             text = await asyncio.to_thread(bound, question, reason)
             outcome = Outcome(text, text.startswith("[recall] denied"))
             store = getattr(self.context, "outputs", None)
-            if store is not None and len(text) > outputs.RETAIN_CHARS:
+            if store is not None and outputs.retained(text):
                 # The result would be retained wholesale; attach a real reference to the non-evidence note instead,
                 # so the archive text never enters the store and read_output cannot replay it past the ledger.
                 try:

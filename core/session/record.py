@@ -78,6 +78,8 @@ class SavedSession:
     """The summary the model reads in place of the start of ``items`` (``harness.compact``): ``{"upto", "summary", "at",
     "before", "after", "model", "mechanical"}``, ``upto`` being the index in ``items`` where the unsummarised part begins.
     Empty: the model reads all of ``items``. ``items`` itself is never shortened, the page is rebuilt from all of it."""
+    masked: int = 0
+    """The index in ``items`` before which retained tool results are sent as their records (``harness.mask``)."""
 
     @property
     def messages(self) -> int:

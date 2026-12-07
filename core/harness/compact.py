@@ -84,6 +84,8 @@ CHUNK_FLOOR = 12_000
 CHUNK_CEILING = 150_000
 """What goes to the model in one summarising request, in tokens (a share of the window, between these)."""
 IMAGE_TOKENS = 1_500
+MASK_KEY = "wc_masked"
+"""The field of a log item that holds the record its tool result is sent as once masked (``harness.mask``)."""
 PROGRESS = 1.2
 """A second compaction in the same turn waits until the view has grown by this factor since the first one."""
 
@@ -272,12 +274,28 @@ def kept_of(compaction: Mapping[str, Any]) -> str:
     return kept if isinstance(kept, str) else ""
 
 
+def masked_item(item: dict[str, Any]) -> dict[str, Any]:
+    """What the view sends for a masked tool result (``harness.mask``): its record, without its text or pictures."""
+    record = item.get(MASK_KEY)
+    if not record or item.get("type") != "function_call_output":
+        return item
+    return {**{k: v for k, v in item.items() if k != "wc_images"}, "output": record}
+
+
+def _log_part(items: Sequence[dict[str, Any]], upto: int, masked: int) -> list[dict[str, Any]]:
+    part = list(items[upto:])
+    for index in range(upto, min(masked, len(items))):
+        part[index - upto] = masked_item(part[index - upto])
+    return part
+
+
 def view_of(
-    items: Sequence[dict[str, Any]], compaction: Mapping[str, Any] | None
+    items: Sequence[dict[str, Any]], compaction: Mapping[str, Any] | None, masked: int = 0
 ) -> list[dict[str, Any]]:
-    """What the next request sends: the log, or the summary and the log after what it covers. A new list."""
+    """What the next request sends: the log, or the summary and the log after what it covers, with the tool results
+    before ``masked`` (``SavedSession.masked``) sent as their records. A new list."""
     if not compaction:
-        return list(items)
+        return _log_part(items, 0, masked)
     upto = max(0, min(int(compaction.get("upto") or 0), len(items)))
     rules = str(compaction.get("rules") or "")
     continuity = "\n\n".join(
@@ -287,7 +305,7 @@ def view_of(
         summary_item(str(compaction.get("summary") or ""), kept_of(compaction)),
         *([context_update(rules)] if rules else []),
         *([continuity_item(continuity)] if continuity else []),
-        *items[upto:],
+        *_log_part(items, upto, masked),
     ]
 
 

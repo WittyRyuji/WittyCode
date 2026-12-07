@@ -352,7 +352,7 @@ def test_retention_failure_does_not_repeat_a_completed_write(tmp_path, monkeypat
 
             def write(args, ctx):
                 writes.append("done")
-                return ToolResult("WRITE COMPLETED\n" + "x" * 2000)
+                return ToolResult("WRITE COMPLETED\n" + "x" * 5000)
 
             engine.registry.register(
                 ToolSpec(
@@ -448,7 +448,7 @@ def test_output_preview_is_stable_across_repeated_save_and_load(tmp_path, legacy
     note = outputs.hint(reference)
     text = full + "\n" + note
     if legacy_preview:
-        text = clip_output(text, outputs.RETAIN_CHARS) + "\n" + note
+        text = clip_output(text, outputs.PREVIEW_CHARS) + "\n" + note
     session.items = [
         {
             "type": "function_call_output",

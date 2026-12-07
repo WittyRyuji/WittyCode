@@ -107,6 +107,12 @@ export interface SettingsView {
   compactAuto: boolean;
   /** ... when the conversation is this percent of the window (50 to 95) */
   compactAt: number;
+  /** ChatGPT Plan: old tool results are sent as their id and result (absent from an older sender: on, 1 turn, 10%) */
+  maskAuto?: boolean;
+  /** earlier turns kept word for word besides the one that just ended (0 to 5) */
+  maskKeep?: number;
+  /** ... once what would be masked reaches this percent of the window (5 to 50) */
+  maskAt?: number;
   /** every model is asked to write its thinking in Chinese */
   thinkChinese?: boolean;
   answerLanguage?: Language;
@@ -124,7 +130,7 @@ export interface SettingsView {
 export type FollowUp = "queue" | "steer";
 export type Language = "auto" | "zh-CN" | "en";
 export type FusionSettingKey = "fusionMain" | "fusionWorkers" | "fusionLights" | "fusionLight" | "fusionReasoning" | "fusionPreference" | "fusionMaxSeconds" | "fusionSteps";
-export type SettingKey = "theme" | "fontScale" | "followUp" | "maxOpen" | "maxSteps" | "reconnectInterval" | "reconnectLimit" | "sidebarWidth" | "conversationWidth" | "inspectorWidth" | "devinPath" | "memoryEnabled" | "memoryRecall" | "memoryCapture" | "memoryCurate" | "memoryEngines" | "compactAuto" | "compactAt" | "thinkChinese" | "answerLanguage" | "thinkingLanguage" | "numberedReply" | "soundEnabled" | SoundKey | FusionSettingKey;
+export type SettingKey = "theme" | "fontScale" | "followUp" | "maxOpen" | "maxSteps" | "reconnectInterval" | "reconnectLimit" | "sidebarWidth" | "conversationWidth" | "inspectorWidth" | "devinPath" | "memoryEnabled" | "memoryRecall" | "memoryCapture" | "memoryCurate" | "memoryEngines" | "compactAuto" | "compactAt" | "maskAuto" | "maskKeep" | "maskAt" | "thinkChinese" | "answerLanguage" | "thinkingLanguage" | "numberedReply" | "soundEnabled" | SoundKey | FusionSettingKey;
 export type SoundKind = "question" | "complete" | "error";
 export type SoundKey = "soundQuestion" | "soundComplete" | "soundError";
 export type SettingValue = string | number | boolean | string[] | Record<string, string> | Record<string, number | boolean>;

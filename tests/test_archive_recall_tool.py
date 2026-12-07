@@ -280,11 +280,11 @@ def test_the_room_cap_limits_what_a_call_may_deliver(tmp_path):
 def test_a_big_result_is_never_replayable_through_read_output(tmp_path):
     secret = (
         "机密决定原文 " + "超时上限定为 30 秒，" * 300
-    )  # > RETAIN_CHARS, so retention would want it
+    )  # over RETAIN_TOKENS, so retention would want it
     ctl = controller(tmp_path, {1: gen(None, [rec("e1", secret)])})
     t = tools(tmp_path, ctl, outputs=outputs.OutputStore(tmp_path / "store"))
     outcome = run(t.run(call("超时上限", "核对超时上限的原始决定")))
-    assert "30 秒" in outcome.output and len(outcome.output) > outputs.RETAIN_CHARS
+    assert "30 秒" in outcome.output and outputs.retained(outcome.output)
     # What got attached is a real, readable reference — to the non-evidence note, never to the archive text.
     assert outcome.reference
     kept = t.context.outputs.read(outcome.reference)

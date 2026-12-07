@@ -26,7 +26,7 @@ import { handoffOf } from "../lib/handoff";
 import { frontOfPartition, pinnedOrder, sameSessionPartition } from "../../page/sessionOrder";
 import { moveBefore, orderProjects } from "../lib/projectOrder";
 import { effortLabel, permissionsFor } from "../lib/vocab";
-import { COMPACT_AT_DEFAULT, DEFAULT_RECONNECT_INTERVAL, DEFAULT_RECONNECT_LIMIT, clampCompactAt, type LiveData } from "../../page/reducer";
+import { COMPACT_AT_DEFAULT, DEFAULT_RECONNECT_INTERVAL, DEFAULT_RECONNECT_LIMIT, MASK_AT_DEFAULT, MASK_KEEP_DEFAULT, clampCompactAt, clampMaskAt, clampMaskKeep, type LiveData } from "../../page/reducer";
 
 /** The skills and commands the design page shows after a slash (the live app reads the user's files). */
 const DEMO_SKILLS: SkillItem[] = [
@@ -91,6 +91,9 @@ export function mockData(): LiveData {
     memoryEngines: ["devin", "chatgpt", "factory"],
     compactAuto: true,
     compactAt: COMPACT_AT_DEFAULT,
+    maskAuto: true,
+    maskKeep: MASK_KEEP_DEFAULT,
+    maskAt: MASK_AT_DEFAULT,
     fusionMain: "",
     fusionWorkers: [],
     fusionLights: [],
@@ -539,6 +542,9 @@ export function previewCommands({ setState: set, getState: get }: StoreApi<Store
     pickSound: () => get().say("演示界面不选择本机声音文件。"),
     previewSound: () => get().say("演示界面不播放声音。"),
     setCompactAt: (percent) => set({ compactAt: clampCompactAt(percent) }),
+    setMaskAuto: (maskAuto) => set({ maskAuto }),
+    setMaskKeep: (turns) => set({ maskKeep: clampMaskKeep(turns) }),
+    setMaskAt: (percent) => set({ maskAt: clampMaskAt(percent) }),
     setDevinPath: (devinPath) => set({ devinPath }),
     setSidebarWidth: (sidebarWidth) => set({ sidebarWidth }),
     setConversationWidth: (conversationWidth) => set({ conversationWidth }),

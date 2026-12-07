@@ -724,17 +724,17 @@ ok("it stops at 95 (the button is disabled)", isDeepStrictEqual(await lastCall("
 await page.click(".settings-body .field .switch", 0);
 await waitCalls("settings.set", 5);
 ok("the switch for automatic compaction is saved (compactAuto)", isDeepStrictEqual(await lastCall("settings.set"), { key: "compactAuto", value: false }));
-await page.waitFor("document.querySelectorAll('.stepper').length === 1", 2000);
+await page.waitFor("document.querySelectorAll('.stepper').length === 3", 2000);
 ok("with it off the percent is not offered", true);
 await page.click(".settings-body .field .switch", 0);
 await waitCalls("settings.set", 6);
 ok("and back on", isDeepStrictEqual(await lastCall("settings.set"), { key: "compactAuto", value: true }));
-await page.waitFor("document.querySelectorAll('.stepper').length === 2 && document.querySelector('.stepper span').textContent === '95%'", 2000);
+await page.waitFor("document.querySelectorAll('.stepper').length === 4 && document.querySelector('.stepper span').textContent === '95%'", 2000);
 ok("the percent is still what it was", true);
-await page.click(".stepper button", 3);
+await page.click(".stepper button", 7); // after the compaction percent and the two masking steppers
 await waitCalls("settings.set", 7);
 ok("the session limit too", isDeepStrictEqual(await lastCall("settings.set"), { key: "maxOpen", value: 5 }));
-await page.waitFor("document.querySelectorAll('.stepper span')[1].textContent === '5'", 2000);
+await page.waitFor("document.querySelectorAll('.stepper span')[3].textContent === '5'", 2000);
 await clickText(".snav", "外部程序");
 ok("the 外部程序 page has CLI paths only, without model controls", await js("[...document.querySelectorAll('.program-path .field-label')].map(e => e.textContent).join() === 'Factory 命令行,Devin 命令行' && !document.querySelector('.programs :is(.switch, .mvis, .btn)')"));
 await page.click(".devin-program .segc button", 1); // Devin 命令行: 指定路径 starts from the one that was found

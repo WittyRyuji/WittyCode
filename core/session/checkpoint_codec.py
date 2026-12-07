@@ -78,7 +78,7 @@ def _turn_from(raw: Mapping[str, Any]) -> SavedTurn:
 
 
 def _session_json(session: SavedSession) -> dict[str, Any]:
-    from core.session.output_store import RETAIN_CHARS, hint
+    from core.session.output_store import PREVIEW_CHARS, hint
     from core.harness.command_call import clip_output
 
     # Full results are immutable sidecars written once, not re-encoded at every checkpoint. Remove the reference
@@ -93,8 +93,8 @@ def _session_json(session: SavedSession) -> dict[str, Any]:
         text = str(item.get("output") or "")
         while text.endswith(suffix):
             text = text[: -len(suffix)]
-        if len(text) > RETAIN_CHARS + 64:
-            text = clip_output(text, RETAIN_CHARS)
+        if len(text) > PREVIEW_CHARS + 64:
+            text = clip_output(text, PREVIEW_CHARS)
         return {**item, "output": text + suffix}
 
     items = bounded_tool_images([preview(item) for item in session.items])
@@ -132,7 +132,14 @@ def _session_json(session: SavedSession) -> dict[str, Any]:
         data["origin"] = session.origin
     if session.compaction:
         data["compaction"] = session.compaction
+    if session.masked:
+        data["masked"] = session.masked
     return data
+
+
+def _masked_from(raw: Any, count: int) -> int:
+    """The masking boundary of a file, or none when it is not a place in its log."""
+    return raw if type(raw) is int and 0 <= raw <= count else 0
 
 
 def _compaction_from(raw: Any, count: int) -> dict[str, Any]:
@@ -244,6 +251,7 @@ def _session_from(raw: Any) -> SavedSession | None:
             recalled=[str(x) for x in raw.get("recalled") or ()],
             origin=dict(raw["origin"]) if isinstance(raw.get("origin"), Mapping) else {},
             compaction=_compaction_from(raw.get("compaction"), len(items)),
+            masked=_masked_from(raw.get("masked"), len(items)),
         )
     except (KeyError, TypeError, ValueError):
         return None

@@ -77,6 +77,12 @@ MAX_SESSION_TITLE = 120
 COMPACT_AT_RANGE = (50, 95)
 DEFAULT_COMPACT_AT = 85
 """Percent of a model's context window at which a ChatGPT Plan conversation is summarised (``harness/compact``)."""
+MASK_KEEP_RANGE = (0, 5)
+DEFAULT_MASK_KEEP = 1
+"""Turns before the one that just ended whose tool results stay word for word (``harness/mask``)."""
+MASK_AT_RANGE = (5, 50)
+DEFAULT_MASK_AT = 10
+"""Percent of the window the old tool results must reach before they are masked at once (``harness/mask``)."""
 MEMORY_ENGINES = ("devin", "chatgpt", "factory")
 
 
@@ -128,6 +134,12 @@ class AppSettings:
     Off: only when the server has refused a request as too big (a conversation must not get stuck)."""
     chatgpt_compact_at: int = DEFAULT_COMPACT_AT
     """The percent of the window at which that happens (``COMPACT_AT_RANGE``)."""
+    chatgpt_mask: bool = True
+    """Send old tool results as their id and result instead of their text (``harness/mask``)."""
+    chatgpt_mask_keep: int = DEFAULT_MASK_KEEP
+    """``MASK_KEEP_RANGE``: earlier turns kept word for word besides the one that just ended."""
+    chatgpt_mask_at: int = DEFAULT_MASK_AT
+    """``MASK_AT_RANGE``: percent of the window that what would be masked must reach first."""
     max_steps: int = DEFAULT_MAX_STEPS
     """Model decision steps allowed in one turn of the own loop; read again between steps."""
     reconnect_interval: int = DEFAULT_RECONNECT_INTERVAL
@@ -352,6 +364,9 @@ def settings_from_dict(raw: object) -> AppSettings:
     chatgpt_compact = raw.get("chatgpt_compact")
     if not isinstance(chatgpt_compact, bool):
         chatgpt_compact = defaults.chatgpt_compact
+    chatgpt_mask = raw.get("chatgpt_mask")
+    if not isinstance(chatgpt_mask, bool):
+        chatgpt_mask = defaults.chatgpt_mask
     compact_at = raw.get("chatgpt_compact_at")
     low_at, high_at = COMPACT_AT_RANGE
     if (
@@ -595,6 +610,9 @@ def settings_from_dict(raw: object) -> AppSettings:
         chatgpt_welcomed=chatgpt_welcomed,
         chatgpt_compact=chatgpt_compact,
         chatgpt_compact_at=compact_at,
+        chatgpt_mask=chatgpt_mask,
+        chatgpt_mask_keep=integer("chatgpt_mask_keep", MASK_KEEP_RANGE),
+        chatgpt_mask_at=integer("chatgpt_mask_at", MASK_AT_RANGE),
         max_steps=max_steps,
         reconnect_interval=integer("reconnect_interval", RECONNECT_INTERVAL_RANGE),
         reconnect_limit=integer("reconnect_limit", RECONNECT_LIMIT_RANGE),

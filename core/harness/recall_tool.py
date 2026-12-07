@@ -158,7 +158,10 @@ class HistoryRecall:
         if not isinstance(items, list):
             return ()
         try:
-            return compact.view_of(items, getattr(saved, "compaction", None))
+            masked = getattr(saved, "masked", 0)
+            return compact.view_of(
+                items, getattr(saved, "compaction", None), masked if type(masked) is int else 0
+            )
         except Exception:
             return ()
 

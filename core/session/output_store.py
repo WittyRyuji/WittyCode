@@ -21,9 +21,14 @@ import tempfile
 import threading
 from pathlib import Path
 
+from core.prompt.estimate import estimate_text
 from core.tool.registry import ToolError
 
-RETAIN_CHARS = 1200
+RETAIN_TOKENS = 1000
+"""A tool result estimated above this many tokens gets a full immutable copy here, and may later be masked
+(``harness.mask``); a smaller one stays only in the conversation."""
+PREVIEW_CHARS = 1200
+"""What a session file keeps of a retained result's text (the copy holds all of it)."""
 MAX_OUTPUT_BYTES = 16 * 1024 * 1024
 MAX_SESSION_BYTES = 256 * 1024 * 1024
 MAX_OUTPUTS = 4096
@@ -42,6 +47,11 @@ NOT_REPLAYABLE = (
 """What a ``recall_history`` outcome carries instead of its result when that result is large enough to be
 retained: the observer keeps recovery evidence elsewhere, so a real reference is attached — to this note, never
 to the archive text the ledger charged for."""
+
+
+def retained(text: str) -> bool:
+    """Whether a tool result is big enough to get a full copy (``RETAIN_TOKENS``)."""
+    return estimate_text(text) > RETAIN_TOKENS
 
 
 def hint(reference: str) -> str:

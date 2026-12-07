@@ -66,6 +66,10 @@ export interface LiveData {
   /** ChatGPT Plan: summarise the early part of a long conversation at this percent of the model's window (off: only after the server refuses) */
   compactAuto: boolean;
   compactAt: number;
+  /** ChatGPT Plan: send old tool results as their id and result once they reach maskAt percent of the window; the turn that just ended and maskKeep before it stay word for word */
+  maskAuto: boolean;
+  maskKeep: number;
+  maskAt: number;
   fusionMain: string;
   fusionWorkers: string[];
   fusionLights: string[];
@@ -123,6 +127,15 @@ export const COMPACT_AT_DEFAULT = 85;
 export const DEFAULT_RECONNECT_INTERVAL = 30;
 export const DEFAULT_RECONNECT_LIMIT = 5;
 export const clampCompactAt = (percent: number): number => Math.max(COMPACT_AT_MIN, Math.min(COMPACT_AT_MAX, Math.round(percent)));
+/** Masking old tool results: earlier turns kept word for word, and the percent of the window that must be reached first. */
+export const MASK_KEEP_MIN = 0;
+export const MASK_KEEP_MAX = 5;
+export const MASK_KEEP_DEFAULT = 1;
+export const MASK_AT_MIN = 5;
+export const MASK_AT_MAX = 50;
+export const MASK_AT_DEFAULT = 10;
+export const clampMaskKeep = (turns: number): number => Math.max(MASK_KEEP_MIN, Math.min(MASK_KEEP_MAX, Math.round(turns)));
+export const clampMaskAt = (percent: number): number => Math.max(MASK_AT_MIN, Math.min(MASK_AT_MAX, Math.round(percent)));
 export const NO_MEMORY: MemoryState = { latest: 0, unseen: 0, seen: 0, pending: 0 };
 
 /** Before the backend has said anything: no account, and (not yet) no engine to offer. */
@@ -169,6 +182,9 @@ export function emptyLiveData(theme: ThemeChoice = "system", fontScale: FontScal
     memoryEngines: [...ALL_ENGINES],
     compactAuto: true,
     compactAt: COMPACT_AT_DEFAULT,
+    maskAuto: true,
+    maskKeep: MASK_KEEP_DEFAULT,
+    maskAt: MASK_AT_DEFAULT,
     fusionMain: "",
     fusionWorkers: [],
     fusionLights: [],
@@ -277,6 +293,9 @@ export function settingsFields(v: SettingsView): Partial<LiveData> {
     memoryEngines: v.memoryEngines ?? [...ALL_ENGINES],
     compactAuto: v.compactAuto ?? true,
     compactAt: v.compactAt ?? COMPACT_AT_DEFAULT,
+    maskAuto: v.maskAuto ?? true,
+    maskKeep: v.maskKeep ?? MASK_KEEP_DEFAULT,
+    maskAt: v.maskAt ?? MASK_AT_DEFAULT,
     fusionMain: v.fusionMain ?? "",
     fusionWorkers: v.fusionWorkers ?? [],
     fusionLights: v.fusionLights ?? (v.fusionLight ? [v.fusionLight] : []),

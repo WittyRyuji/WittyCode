@@ -37,6 +37,7 @@ from core.provider.openai.errors import (
 from core.provider.openai.input import user_item
 from core.provider.openai.responses import build_request
 from core.provider.process_errors import EngineRpcError
+from core.session.masking import mask_after_turn
 from core.session.attempt_record import AttemptRecord
 from core.session.record import SavedTurn
 from core.session.state import PLAN
@@ -155,7 +156,9 @@ class SubmittedTurn:
             pack = prepare_instructions(
                 session.saved.prompt,
                 session.project,
-                visible=lambda: compact.view_of(session.saved.items, session.saved.compaction),
+                visible=lambda: compact.view_of(
+                    session.saved.items, session.saved.compaction, session.saved.masked
+                ),
                 extra_sections=sections_for(session.active_team, tools),
                 model=model,
                 level=session.autonomy,
@@ -246,7 +249,9 @@ class SubmittedTurn:
             )
             loop = binding.loop
             end = await binding.run(
-                compact.view_of(session.saved.items, session.saved.compaction),
+                compact.view_of(
+                    session.saved.items, session.saved.compaction, session.saved.masked
+                ),
                 native_input=sent,
                 attachments=attachments,
             )
@@ -261,7 +266,9 @@ class SubmittedTurn:
                     binding=binding,
                     watcher=watch,
                     save=partial(session.checkpoints.durable, required=True),
-                    history=lambda: compact.view_of(session.saved.items, session.saved.compaction),
+                    history=lambda: compact.view_of(
+                        session.saved.items, session.saved.compaction, session.saved.masked
+                    ),
                     next_notice=pending_notice if native is not None else None,
                 )
             receipt.ensure_current()
@@ -393,6 +400,7 @@ class SubmittedTurn:
         finally:
             await settle(session, turn)
             session.refresh_context()
+        session._spawn(mask_after_turn(session))
         if record is not None and turn.user_block is not None and not session._close_requested:
             # The completed response is already visible and durable before the advisory starts.
             if answer := rating.text_of(turn):

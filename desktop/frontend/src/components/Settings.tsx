@@ -11,7 +11,7 @@ import { messageOf } from "../lib/errors";
 import type { FontScale, ThemeChoice } from "../../types";
 import type { FactoryState, FollowUp } from "../../protocol";
 import { LogoVertical } from "./Brand";
-import { COMPACT_AT_MAX, COMPACT_AT_MIN } from "../../page/reducer";
+import { COMPACT_AT_MAX, COMPACT_AT_MIN, MASK_AT_MAX, MASK_AT_MIN, MASK_KEEP_MAX, MASK_KEEP_MIN } from "../../page/reducer";
 import { Field, Select, Seg, Switch } from "./formkit";
 import { buildModelMenu } from "./modelMenu";
 import { MemoryPage } from "./MemoryPage";
@@ -163,6 +163,38 @@ function SessionsPage() {
             </button>
           </div>
         </Field>
+      )}
+      <Field
+        label="遮蔽旧工具输出"
+        hint="每轮结束后，把更早轮次的大段工具输出换成编号和结果发给模型；全文仍保留，可按编号读回。"
+      >
+        <Switch on={s.maskAuto} onChange={s.setMaskAuto} label="遮蔽旧工具输出" />
+      </Field>
+      {s.maskAuto && (
+        <>
+          <Field label="原样保留轮数" hint="刚结束的一轮之外再保留几轮，0–5，默认 1。">
+            <div className="stepper">
+              <button type="button" aria-label="少保留一轮" onClick={() => s.setMaskKeep(s.maskKeep - 1)} disabled={s.maskKeep <= MASK_KEEP_MIN}>
+                <Minus size={14} />
+              </button>
+              <span className="num">{s.maskKeep}</span>
+              <button type="button" aria-label="多保留一轮" onClick={() => s.setMaskKeep(s.maskKeep + 1)} disabled={s.maskKeep >= MASK_KEEP_MAX}>
+                <Plus size={14} />
+              </button>
+            </div>
+          </Field>
+          <Field label="遮蔽时机" hint="可遮内容达到上下文窗口的 5–50% 时一次遮完，默认 10%。">
+            <div className="stepper">
+              <button type="button" aria-label="提早遮蔽" onClick={() => s.setMaskAt(s.maskAt - 5)} disabled={s.maskAt <= MASK_AT_MIN}>
+                <Minus size={14} />
+              </button>
+              <span className="num">{s.maskAt}%</span>
+              <button type="button" aria-label="推迟遮蔽" onClick={() => s.setMaskAt(s.maskAt + 5)} disabled={s.maskAt >= MASK_AT_MAX}>
+                <Plus size={14} />
+              </button>
+            </div>
+          </Field>
+        </>
       )}
       <StepLimitSetting />
       <Field label="同时打开的会话上限" hint="超出时自动关闭最久未用的空闲会话，内容仍保留。">

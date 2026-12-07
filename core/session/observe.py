@@ -219,13 +219,13 @@ class TurnObserver(Observer):
             self.ctl._changed()
 
     async def retain_output(self, call: Call, outcome: Outcome) -> None:
-        from core.session.output_store import RETAIN_CHARS, UNRETAINED
+        from core.session.output_store import UNRETAINED, retained
 
         if (
             not self.current
             or call.name in UNRETAINED
             or outcome.reference
-            or len(outcome.output) <= RETAIN_CHARS
+            or not retained(outcome.output)
         ):
             return
         work = asyncio.create_task(asyncio.to_thread(self.ctl._outputs.put, outcome.output))

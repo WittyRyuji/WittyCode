@@ -7,7 +7,7 @@ import "./screenshot.test.mjs";
 import "./mock-devin-login.test.mjs";
 import "./liveReducer.test.mjs";
 import "./page-startup.test.mjs";
-import { COMPACT_AT_DEFAULT, COMPACT_AT_MAX, COMPACT_AT_MIN, NO_CHATGPT, applyEvent, applyInit, chatgptView, clampCompactAt, emptyLiveData, selectWhenKnown } from "../page/reducer.ts";
+import { COMPACT_AT_DEFAULT, COMPACT_AT_MAX, COMPACT_AT_MIN, MASK_AT_DEFAULT, MASK_KEEP_DEFAULT, NO_CHATGPT, applyEvent, applyInit, chatgptView, clampCompactAt, clampMaskAt, clampMaskKeep, emptyLiveData, selectWhenKnown } from "../page/reducer.ts";
 import { upsertTurns } from "../page/turns.ts";
 import { chatgptReady, chatgptState, planUsage, usageLevel } from "../src/lib/chatgpt.ts";
 import { buildModelMenu } from "../src/components/modelMenu.ts";
@@ -830,6 +830,17 @@ test("ChatGPT Plan compaction: the switch and the percent come with the settings
   assert.deepEqual([init.compactAuto, init.compactAt], [false, 95], "app.init carries them too");
   assert.deepEqual([40, 50, 52.4, 52.5, 87, 95, 100, 1e9].map(clampCompactAt), [50, 50, 52, 53, 87, 95, 95, 95], "whole points, inside the range the bridge accepts");
   assert.deepEqual([COMPACT_AT_MIN, COMPACT_AT_MAX], [50, 95]);
+});
+
+test("Masking old tool results: on, one earlier turn and 10% by default; the settings carry them; whole numbers in range", () => {
+  const empty = emptyLiveData();
+  assert.deepEqual([empty.maskAuto, empty.maskKeep, empty.maskAt, MASK_KEEP_DEFAULT, MASK_AT_DEFAULT], [true, 1, 10, 1, 10]);
+  const { state } = play(started(), ["settings", { settings: { ...SETTINGS, maskAuto: false, maskKeep: 3, maskAt: 25 } }]);
+  assert.deepEqual([state.maskAuto, state.maskKeep, state.maskAt], [false, 3, 25]);
+  const defaults = play(state, ["settings", { settings: SETTINGS }]).state;
+  assert.deepEqual([defaults.maskAuto, defaults.maskKeep, defaults.maskAt], [true, 1, 10], "an older sender without the keys");
+  assert.deepEqual([-1, 0, 2.4, 5, 9].map(clampMaskKeep), [0, 0, 2, 5, 5]);
+  assert.deepEqual([0, 5, 12.6, 50, 80].map(clampMaskAt), [5, 5, 13, 50, 50]);
 });
 
 test("shared memory: switches come with the settings, the badge with app.init and the memory event", () => {

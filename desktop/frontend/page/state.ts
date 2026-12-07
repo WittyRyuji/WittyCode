@@ -146,6 +146,9 @@ export interface PageCommands<AttachmentFile> {
   /** ChatGPT Plan: summarise a long conversation before it outgrows the model's window (switch), at this percent of it (50 to 95) */
   setCompactAuto: (on: boolean) => void;
   setCompactAt: (percent: number) => void;
+  setMaskAuto: (on: boolean) => void;
+  setMaskKeep: (turns: number) => void;
+  setMaskAt: (percent: number) => void;
   setFusionSetting: (key: FusionSettingKey, value: SettingValue) => void;
   /** ask every model to write its thinking in Chinese */
   setThinkChinese: (on: boolean) => void;

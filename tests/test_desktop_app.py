@@ -1091,6 +1091,39 @@ def test_the_compaction_threshold_is_set_validated_and_announced(tmp_path):
     run(scenario())
 
 
+def test_masking_old_tool_results_is_set_validated_and_announced(tmp_path):
+    async def scenario():
+        core, _, events, _, _ = await ready_core(tmp_path)
+        init = (await core.call("app.init"))["settings"]
+        assert (init["maskAuto"], init["maskKeep"], init["maskAt"]) == (True, 1, 10)
+        for key, value, field in (
+            ("maskKeep", 3, "chatgpt_mask_keep"),
+            ("maskAt", 25, "chatgpt_mask_at"),
+            ("maskAuto", False, "chatgpt_mask"),
+        ):
+            view = await core.call("settings.set", {"key": key, "value": value})
+            assert view[key] == value and getattr(core.settings, field) == value
+            assert events.last("settings")["settings"][key] == value
+        for key, value in (
+            ("maskKeep", -1),
+            ("maskKeep", 6),
+            ("maskAt", 4),
+            ("maskAt", 51),
+            ("maskAt", 10.5),
+            ("maskAuto", 1),
+        ):
+            with pytest.raises(AppError):
+                await core.call("settings.set", {"key": key, "value": value})
+        assert (
+            core.settings.chatgpt_mask,
+            core.settings.chatgpt_mask_keep,
+            core.settings.chatgpt_mask_at,
+        ) == (False, 3, 25), "a refused value changes nothing"
+        await core.shutdown()
+
+    run(scenario())
+
+
 def test_models_are_hidden_and_shown_for_the_model_menu(tmp_path):
     async def scenario():
         core, _, events, _, _ = await ready_core(tmp_path)

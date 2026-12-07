@@ -79,7 +79,7 @@ class SummaryCommit:
             for_switch
             and upto != len(self.saved.items)
             or not compact.boundary_ok(self.saved.items, upto, after_turn=for_switch)
-            or compact.view_of(self.saved.items, entry) != result.view
+            or compact.view_of(self.saved.items, entry, self.saved.masked) != result.view
         ):
             return False
         # A previous async save may itself append to this archive. Drain it outside publish's archive lock.
