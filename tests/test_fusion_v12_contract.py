@@ -210,6 +210,8 @@ def test_v12_public_signatures_independent_join_and_notification_levels(tmp_path
                 expected_ids.add("task_id")
             if event["event"].startswith("turn_"):
                 expected_ids.add("run_turn")
+            if event["event"] == "turn_ended":
+                expected_ids.add("status")
             assert set(event) - {"event"} == expected_ids
 
     asyncio.run(scenario())

@@ -108,7 +108,8 @@ def _formal(
         },
         "completed": wrote,
         "remaining": remaining,
-        **({"refused": refused} if refused else {}),
+        # (a refused step is that step's failure: a completed result does not report it, a failed or paused one does)
+        **({"refused": refused} if refused and outcome != "completed" else {}),
         **({"checkpoint": checkpoint} if checkpoint is not None else {}),
     }
 

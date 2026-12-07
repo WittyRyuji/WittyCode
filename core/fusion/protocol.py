@@ -99,9 +99,15 @@ class FusionProtocol:
         )
 
     def _notice(
-        self, event: str, plan_id: str, task_id: str | None = None, run_turn: int | None = None
+        self,
+        event: str,
+        plan_id: str,
+        task_id: str | None = None,
+        run_turn: int | None = None,
+        status: str | None = None,
     ) -> None:
-        """Publish identity fields only at the notification's own object level."""
+        """Publish identity fields only at the notification's own object level; a ``turn_ended`` notice also says the
+        formal result's outcome (``status``), so Main knows it before reading the result."""
 
         if self._notify is None:
             return
@@ -110,6 +116,8 @@ class FusionProtocol:
             value["task_id"] = task_id
         if run_turn is not None:
             value["run_turn"] = run_turn
+        if status is not None:
+            value["status"] = status
         try:
             self._notify(value)
         except Exception:

@@ -119,7 +119,9 @@ async def _resume_plan(api: FusionProtocol, plan_id: str) -> int:
                 current = task_of(db, api.owner, ticket.task)
                 _, new = settle(db, ticket, current, observation.result)
                 if new:
-                    notices.append(("turn_ended", plan_id, ticket.task, turn))
+                    notices.append(
+                        ("turn_ended", plan_id, ticket.task, turn, observation.result["outcome"])
+                    )
         source = plan_of(db, api.owner, plan_id)
         if source["user_turn"] == api.user_turn:
             successor = plan_id

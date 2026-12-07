@@ -62,6 +62,7 @@ def transcript_matches(items, plan, task, run, facts, *, idle=()) -> bool:
                             "plan_id": plan,
                             "task_id": task,
                             "run_turn": run,
+                            "status": facts.get("outcome"),
                         }
                         or type(event["run_turn"]) is not int
                     ):

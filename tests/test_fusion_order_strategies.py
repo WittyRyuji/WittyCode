@@ -54,6 +54,9 @@ async def _result(api, task, run=0):
     assert (note["event"], note["task_id"], note["run_turn"]) == ("turn_ended", task, run)
     code, result = api.task_get_result(task, run)
     assert code == 0, result
+    assert note["status"] == result["outcome"], (
+        "the notice says the outcome before the result is read"
+    )
     return result
 
 
@@ -155,8 +158,12 @@ def test_review_withholds_a_refused_delivery_without_retry(tmp_path, review):
             assert await api.task_push(task) == 0
             result = await _result(api, task)
             assert result["outcome"] == ("failed" if review else "completed")
+            assert not result["completed"]
+            # (a completed result does not report its refused steps; a failed one says what was refused)
             assert (
-                result["refused"][0].startswith("Refused create_file") and not result["completed"]
+                result["refused"][0].startswith("Refused create_file")
+                if review
+                else "refused" not in result
             )
             assert not (main.project / "stock.txt").exists()
             if review:  # The refused write left nothing delivered: the result, not the step, fails.
@@ -394,7 +401,7 @@ def test_a_refused_step_is_the_steps_failure_and_the_result_is_judged_by_its_del
             result = await _result(api, task)
             assert result["outcome"] == "completed", result
             assert result["completed"] == ["create_file stock.txt"] and result["remaining"] == []
-            assert len(result["refused"]) == 1 and result["refused"][0].startswith("Refused shell")
+            assert "refused" not in result, "a completed result does not report the refused step"
             assert (main.project / "stock.txt").read_text(encoding="utf-8") == "4\n"
 
     asyncio.run(scenario())

@@ -342,8 +342,10 @@ def test_the_formal_result_carries_the_expert_answer_writes_and_refusals(
                     result["completed"] == []
                     and not (tmp_path / "proj" / "notes" / "a.txt").exists()
                 )
-                assert len(result["refused"]) == 1
-                assert result["refused"][0].startswith("Refused create_file: Refused")
+                # (a completed result does not report its refused steps; a failed or paused one does)
+                assert result["outcome"] != "completed" or "refused" not in result
+                if result["outcome"] != "completed":
+                    assert result["refused"][0].startswith("Refused create_file: Refused")
         finally:
             await core.shutdown()
 
