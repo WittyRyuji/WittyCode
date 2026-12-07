@@ -36,11 +36,14 @@ OpenOX 和 Factory 不在本轮。
 | matrix-devin | 真实通过（第二次） | L2 DeepSeek、L3 Grok；第一次 DeepSeek 专家的一条 shell 被只读命令规则拒绝，正式结果按规则记为失败 |
 | select-quality | 真实通过 | 质量优先两席都选 Terra；之后一次重跑因 Terra 流约 10 分钟无终止回执被取消（第 624 笔，按"忽略、重来"豁免，预留照计） |
 | adaptive | 真实通过 | 额度 1→2→4，两次暂停、两次 resume，第三段完成，绑定不变 |
-| adaptive-deepseek | 未通过（最后三次） | 专家各段正常；DeepSeek 当 Main 在工单通知结束一段后返回 400「reasoning_text must be passed back」，见下 |
+| adaptive-deepseek | 真实通过（372d742） | DeepSeek 当 Main：通知改为 `work_order_notice` 工具结果后，额度 1→2→4、两次暂停、两次 resume、完成 |
 | context（DeepSeek→Terra） | 真实通过 | 窗口 1,049,000→500,000，第二轮完成 |
 | goal（plan、api） | 真实通过 | |
 | single（plan、devin、api、grok） | 真实通过 | |
 
-未解决：DeepSeek 的 Responses 端点在一个开发者通知（工单通知）结束一段后，要求这段里每一步都带推理；它自己有的步骤不返回推理项，
-应用把它返回的推理原样送回仍被拒绝，补空推理项也被拒绝（已试，未保留）。可选方向：该后端改用 Chat Completions、通知改为工具结果，
-或这类主模型关闭思考。
+2026-12-07 第二批（372d742，通知改为工具结果、Main 自己做计划、被拒步骤只算该步失败）：adaptive-deepseek、matrix-api、
+select-quality、adaptive、matrix-devin 真实通过，四组都用 `work_order_notice` 等通知。matrix-plan、matrix-grok、goal-api 最近一次真实通过是在
+通知改为工具结果、但尚未声明 `work_order_notice` 工具的那版代码上。
+
+已解决：DeepSeek 的 Responses 端点在一条新消息（原先的开发者通知）结束一段后，要求这段里每一步都带推理，而它自己有的步骤不返回推理；
+通知改为工具结果后不再开启新消息。

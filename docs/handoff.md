@@ -6,8 +6,6 @@ Fusion 固定路由的分支交接见 [handoff-fusion-dev.md](handoff-fusion-dev
 
 ## 当前状态
 
-- 2026-12-07（`newgate`，第 9 轮）：本轮修复与重构都已提交（3d7c906…7e9a73d），全量测试与真实矩阵见 [fusion-live-matrix.md](fusion-live-matrix.md)。还差：DeepSeek 当 Main 时，工单通知结束一段后 DeepSeek 的 Responses 端点返回 400「reasoning_text must be passed back」（adaptive-deepseek 连续三次；matrix-api 时有时无）。已确认应用把它返回的推理原样送回，补空推理项无效。下一步：等用户在「改用 Chat Completions / 通知改为工具结果 / 关闭思考」中选一个方向再改，改完重跑 adaptive-deepseek。
-
 - 2026-12-07（`newgate`，第 6 轮，离线）：第 105 笔仍挂起。本地没有它的请求 ID 和实测用量；时间窗为 UTC 2026-12-06 13:13:09–13:13:45，最可能是经 OpenOX 中转的 `claude-sonnet-5-5` 流式请求（推断），后台定位所需信息见[架构核对](newgate-architecture-check.md)第 6 轮一节。评测回执门槛已收紧为按后端只认完整的终止回执，挂起时会记下定位信息，并补了合成回归。**下一步：** 由人在供应商后台取得该笔的用量和请求 ID，用 `--reconcile 105` 结清，再跑三组补测。
 
 - 2026-12-07（`newgate`，第 5 轮）：按 Ryuji 的严格口径统一了评测账本：无实测回执即挂起并阻断；撤销整笔计入；新增审计和用回执结清的入口。第 105 笔（pair-api-anthropic 第 1 次的第 13 笔请求，无回执）已恢复为挂起，总额 4,028,307 不变。三项补测（Adaptive 回执链、质量优先多候选、DeepSeek 当主的 Adaptive）的场景和证据字段已就绪，合成运行通过，但真实运行都被预检拦下，**未测**。**下一步：** 拿到第 105 笔的实测用量回执后，用 `python -m evals.live_work_order.budget --reconcile 105 --measured N --source …` 结清，再分别运行 `--group adaptive`、`select-quality`、`adaptive-deepseek`。详见[架构核对](newgate-architecture-check.md)第 5 轮一节。
