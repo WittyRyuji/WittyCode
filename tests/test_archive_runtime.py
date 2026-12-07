@@ -356,7 +356,7 @@ def test_a_compacted_conversation_recalls_the_evicted_original_text(tmp_path):
             )
             engine, controller = await opened(tmp_path, fake)
             fill_marked(controller)
-            engine.plan_directory.windows["gpt-6.1-sol"] = await roomy(controller)
+            engine.plan_directory.windows["gpt-6.1-sol"] = await roomy(controller, 6000)
             controller.send_prompt("please continue")
             await finish_turn(controller)
 

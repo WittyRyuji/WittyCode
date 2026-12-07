@@ -107,7 +107,10 @@ def test_compaction_drops_covered_tool_picture_bytes_but_keeps_unsummarised_tail
             prefix_request={"model": "model", "instructions": "original instructions"},
         )
     )
-    assert result is not None and result.cut == 3
+    assert result is not None and result.cut == 4, (
+        "the newest step stays whole, the rest is summarised"
+    )
+    assert result.kept == "What about this other one?", "the user's words go with the summary"
     [request] = script.requests
     rendered = json.dumps(request["input"])
     assert (

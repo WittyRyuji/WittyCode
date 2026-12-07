@@ -357,18 +357,18 @@ class TurnObserver(Observer):
     def tool_room(self, estimate: int, step: int) -> int | None:
         if not self.current:
             return None
-        window = self.ctl.manager.model_window(self.ctl.running_model)
+        window = self.ctl.context_window()
         if window is None:
             return None
         if not self.ctl.manager.settings.chatgpt_compact:
             # (no summary comes first: the request that carries them is sent as it is, and has to fit the window)
             return max(0, compact.budget(window) - estimate)
         # (below the point where the conversation is compacted, so that the model reads them before any summary; when that
-        # point is near or past, what a compaction keeps word for word, with the answer that asked for them)
+        # point is near or past, what one step may hold: a compaction keeps the newest step word for word)
         return max(
             0,
             self._compact_at(window) - 1 - estimate,
-            compact.keep_tokens(self.ctl._economic_window(window) or window) - step,
+            compact.step_tokens(self.ctl._economic_window(window) or window) - step,
         )
 
     def retry_allowed(self) -> bool:
@@ -454,7 +454,7 @@ class TurnObserver(Observer):
                     "Fusion 预算不足或用量未知，已暂停后续请求；请检查预算及模型用量。",
                     code="fusion_budget",
                 ) from error
-        window = self.ctl.manager.model_window(self.ctl.running_model)
+        window = self.ctl.context_window()
         over = False
         if not overflow:
             settings = self.ctl.manager.settings

@@ -109,7 +109,8 @@ class PlanDirectory:
                 (model.id, tier) for model in self._models or () for tier in model.service_tiers
             }
             self._models, self._models_at, self._models_for = models, self._clock(), active
-            self.windows.clear()
+            # (a list that says nothing of a model's window, such as the fallback when the list could not be read,
+            # does not make a window that was known unknown: compaction would stop while the page still shows it)
             for model in models:
                 if model.context_window:
                     self.windows[model.id] = model.context_window

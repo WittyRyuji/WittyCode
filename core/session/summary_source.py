@@ -58,7 +58,7 @@ async def compact_turn(
     if source._turn is not owner:
         return False
     model = source.running_model
-    window = source.manager.model_window(model)
+    window = source.context_window(model)
     if not for_switch and source._tools is not None and source.saved.prompt.get("current"):
         fixed = compact.fixed_tokens(
             source.saved.prompt["current"], source._tools.declarations(), source.manager.shape

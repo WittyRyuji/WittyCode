@@ -187,12 +187,13 @@ def test_partial_compaction_keeps_recent_tool_turns_before_the_refresh(tmp_path)
 
             assert await ctl.update_settings(mode="auto")
             enable_fusion(ctl, OLDER)
-            rebuilt, reply = await send(ctl, fake, "Continue in Fusion.", used=usage(25_000))
+            rebuilt, reply = await send(ctl, fake, "Continue in Fusion.", used=usage(160_000))
             assert rebuilt["input"][-2] == developer(REFRESH)
             assert not ctl.saved.compaction
 
-            # The reported usage crosses the threshold on the next turn. The 8,000-token tail can hold all three reads.
-            ctl.manager.plan_directory.windows[OLDER] = 32_000
+            # The reported usage crosses the threshold on the next turn. The tail a compaction keeps
+            # (4% of the window, 8,000 tokens) can hold all three reads.
+            ctl.manager.plan_directory.windows[OLDER] = 200_000
             ctl.manager.settings.chatgpt_compact_at = 75
             count = len(fake.requests)
             summary = "The earlier work concluded with a plan to read the batches."

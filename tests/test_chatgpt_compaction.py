@@ -260,6 +260,112 @@ def test_a_window_that_is_not_known_is_not_compared_with_anything(tmp_path):
     run(go())
 
 
+def test_a_model_list_that_cannot_be_read_again_keeps_the_window_compaction_goes_by(tmp_path):
+    """The page keeps showing the window it was given; a refresh of the model list that fails (offline, a refused
+    request) must not leave compaction and the tool room without it, or the conversation grows past what is shown."""
+
+    async def go() -> None:
+        with FakeResponses(token=ACCESS_TOKEN) as fake:
+            fake.script(say("SUMMARY OF THE EARLIER PART", used=usage(900, 40)), say("answer"))
+            engine, controller = await opened(tmp_path, fake)
+            fill(controller)
+            window = await roomy(controller)
+            fake.models = [
+                {**entry, "context_window": window} if entry["slug"] == SOL else entry
+                for entry in fake.models
+            ]
+            await engine.list_models(refresh=True)
+            controller.refresh_context()
+            assert engine.model_window(SOL) == window and controller.context.window == window
+            fake.models_status = 503
+            await engine.list_models(refresh=True)
+            controller.refresh_context()
+            assert controller.context.window == window, "the page still shows the window"
+            assert engine.model_window(SOL) == window, (
+                "a failed read does not forget a known window"
+            )
+            controller.send_prompt("next question")
+            await finish_turn(controller)
+            assert is_summary_request(fake.requests[0]), (
+                "compacted before the request, by the window shown"
+            )
+            assert controller.saved.compaction
+            await engine.close_all()
+
+    run(go())
+
+
+def test_compaction_goes_by_the_window_the_page_shows_while_the_list_has_none(tmp_path):
+    async def go() -> None:
+        with FakeResponses(token=ACCESS_TOKEN) as fake:
+            fake.script(say("SUMMARY OF THE EARLIER PART", used=usage(900, 40)), say("answer"))
+            engine, controller = await opened(tmp_path, fake)
+            fill(controller)
+            window = engine.plan_directory.windows[SOL] = await roomy(controller)
+            controller.refresh_context()
+            engine.plan_directory.invalidate_models()  # (another account signed in; its list is not read yet)
+            assert engine.model_window(SOL) is None and controller.context.window == window
+            controller.send_prompt("next question")
+            await finish_turn(controller)
+            assert is_summary_request(fake.requests[0])
+            await engine.close_all()
+
+    run(go())
+
+
+def test_a_model_list_that_cannot_be_read_again_keeps_the_window_compaction_goes_by(tmp_path):
+    """The page keeps showing the window it was given; a refresh of the model list that fails (offline, a refused
+    request) must not leave compaction and the tool room without it, or the conversation grows past what is shown."""
+
+    async def go() -> None:
+        with FakeResponses(token=ACCESS_TOKEN) as fake:
+            fake.script(say("SUMMARY OF THE EARLIER PART", used=usage(900, 40)), say("answer"))
+            engine, controller = await opened(tmp_path, fake)
+            fill(controller)
+            window = await roomy(controller)
+            fake.models = [
+                {**entry, "context_window": window} if entry["slug"] == SOL else entry
+                for entry in fake.models
+            ]
+            await engine.list_models(refresh=True)
+            controller.refresh_context()
+            assert engine.model_window(SOL) == window and controller.context.window == window
+            fake.models_status = 503
+            await engine.list_models(refresh=True)
+            controller.refresh_context()
+            assert controller.context.window == window, "the page still shows the window"
+            assert engine.model_window(SOL) == window, (
+                "a failed read does not forget a known window"
+            )
+            controller.send_prompt("next question")
+            await finish_turn(controller)
+            assert is_summary_request(fake.requests[0]), (
+                "compacted before the request, by the window shown"
+            )
+            assert controller.saved.compaction
+            await engine.close_all()
+
+    run(go())
+
+
+def test_compaction_goes_by_the_window_the_page_shows_while_the_list_has_none(tmp_path):
+    async def go() -> None:
+        with FakeResponses(token=ACCESS_TOKEN) as fake:
+            fake.script(say("SUMMARY OF THE EARLIER PART", used=usage(900, 40)), say("answer"))
+            engine, controller = await opened(tmp_path, fake)
+            fill(controller)
+            window = engine.plan_directory.windows[SOL] = await roomy(controller)
+            controller.refresh_context()
+            engine.plan_directory.invalidate_models()  # (another account signed in; its list is not read yet)
+            assert engine.model_window(SOL) is None and controller.context.window == window
+            controller.send_prompt("next question")
+            await finish_turn(controller)
+            assert is_summary_request(fake.requests[0])
+            await engine.close_all()
+
+    run(go())
+
+
 # ----------------------------------------------------------------------------------------------- the server says it is too big
 
 

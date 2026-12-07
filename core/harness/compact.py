@@ -65,12 +65,19 @@ from core.prompt.instructions import context_refresh, context_update
 
 log = logging.getLogger("desktop.harness.compact")
 
-TAIL_SHARE = 0.25
-"""The newest part of the conversation that stays word for word: up to this share of the window."""
+AFTER_SHARE = 0.10
+"""What a compacted request is aimed at, its instructions and tools included: this share of the window. The summary is
+short and points to where the rest is kept (the session archive, the output store, the files), so little of the
+conversation needs to stay word for word, and the next compaction is far away."""
+TAIL_FLOOR_SHARE = 0.04
+"""The least of the newest part that may stay word for word, whatever the instructions and the tools take."""
+STEP_SHARE = 0.25
+"""What the results of one step may hold together when the point of compacting is near (``step_tokens``): a compaction
+keeps the newest step word for word, so the model reads them before any summary."""
 RESERVE_SHARE = 0.05
 """The share of the window a request leaves for the model's answer (its reasoning and its text)."""
 SUMMARY_ROOM = 4_000
-"""What the summary is expected to take when the place of the cut is chosen (it is asked to stay under about 1,500
+"""What the summary is expected to take when the place of the cut is chosen (it is asked to stay under about 800
 words); at most a twentieth of the window."""
 CHUNK_SHARE = 0.40
 CHUNK_FLOOR = 12_000
@@ -82,7 +89,8 @@ PROGRESS = 1.2
 
 SUMMARY_PREFIX = (
     "[Summary of the earlier part of this conversation. WittyCode wrote it because the conversation had grown past what "
-    "the model can read at once. It is the record of what happened before; the messages after it are the latest.]"
+    "the model can read at once. It is the record of what happened before; the messages after it are the latest. What "
+    "it leaves out is still kept: its pointers say what to look up again when a detail is needed.]"
 )
 KEPT_HEAD = (
     "[What the user wrote in the turn where this summary stops, word for word. The summary above says what was done "
@@ -98,7 +106,11 @@ INSTRUCTIONS = (
     "run and what they showed, what works and what does not); exact names that will be needed again (paths, identifiers, "
     "commands, error messages, numbers); open problems and the next step. Drop greetings, repetition, and tool output "
     "that did not matter. Do not invent anything and do not answer the user. Write in the language the user mostly used. "
-    "Use short headed sections or bullets, and stay under about 1,500 words."
+    "Be brief: the summary is sent with every next request, and the original stays in this session's archive.\n\n"
+    "End with a section headed Pointers: one line for each thing a later step may need in full (a long tool result, a "
+    "file's content, a decision and its reason, an error), with the exact terms to find it by (paths, identifiers, the "
+    "error text, the output reference shown in parentheses after TOOL RESULT), so that it is looked up again rather than "
+    "repeated here. Use short headed sections or bullets, and stay under about 800 words."
 )
 
 RESULT_LIMIT = 1_200
@@ -180,9 +192,19 @@ def budget(window: int) -> int:
     return window - reserve(window)
 
 
-def keep_tokens(window: int) -> int:
-    """The most of the newest part of the conversation a compaction keeps word for word."""
-    return int(window * TAIL_SHARE)
+def keep_tokens(window: int, fixed: int = 0) -> int:
+    """The most of the newest part of the conversation a compaction aims to keep word for word: what is left of
+    ``AFTER_SHARE`` of the window after the instructions and the tools (``fixed``) and the summary. The newest step stays
+    whole even when it is bigger (``choose_cut``)."""
+    return max(
+        int(window * TAIL_FLOOR_SHARE),
+        int(window * AFTER_SHARE) - fixed - min(SUMMARY_ROOM, window // 20),
+    )
+
+
+def step_tokens(window: int) -> int:
+    """What the results of one step may hold together near the point of compacting (``STEP_SHARE``)."""
+    return int(window * STEP_SHARE)
 
 
 # ---------------------------------------------------------------------- the view
@@ -780,7 +802,10 @@ async def compact(
         cut = len(view)
     else:
         cut = choose_cut(
-            view, keep_tokens(window), room - min(SUMMARY_ROOM, window // 20), synthetic=synthetic
+            view,
+            keep_tokens(window, fixed),
+            room - min(SUMMARY_ROOM, window // 20),
+            synthetic=synthetic,
         )
     if cut is None:
         return None

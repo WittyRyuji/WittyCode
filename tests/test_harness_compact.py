@@ -258,7 +258,7 @@ def test_the_front_of_the_view_becomes_a_summary_and_the_rest_stays_word_for_wor
     seen = []
     result = run(
         compact.compact(
-            view, stream=script, model=model, reasoning="low", window=4000, on_usage=seen.append
+            view, stream=script, model=model, reasoning="low", window=12_000, on_usage=seen.append
         )
     )
     assert result is not None and not result.mechanical and result.problem == ""
@@ -280,11 +280,62 @@ def test_the_front_of_the_view_becomes_a_summary_and_the_rest_stays_word_for_wor
     assert [spent.input_tokens for spent in seen] == [900], "the request is counted"
 
 
+def working_turns(turns: int, result: int = 2500) -> list[dict[str, Any]]:
+    view: list[dict[str, Any]] = []
+    for number in range(turns):
+        view += [
+            u(f"task {number} {words(80)}"),
+            fc(f"c{number}"),
+            fo(f"c{number}", f"output {number} {words(result)}"),
+            a(f"done {number} {words(150)}"),
+        ]
+    return view
+
+
+def test_a_full_256k_window_is_compacted_to_about_a_tenth_of_it_with_pointers_for_the_rest():
+    """The summary points into the archive, so a compacted request is aimed at about a tenth of the window: the next
+    compaction is far away, and what was left out is looked up again rather than carried along."""
+    window, fixed = 256_000, 12_000
+    view = working_turns(56)
+    assert compact.estimate_items(view) + fixed > window * 0.85
+    script = Script(
+        *[say("The summary.\n\nPointers:\n- output 3: (ref) read_output") for _ in range(6)]
+    )
+    result = run(
+        compact.compact(view, stream=script, model="m", reasoning="low", window=window, fixed=fixed)
+    )
+    assert result is not None and result.fits and not result.mechanical
+    kept = compact.estimate_items(result.view[1:])
+    assert kept <= compact.keep_tokens(window, fixed) and len(result.view) > 1
+    assert result.after + fixed <= window * 0.11, (result.after, fixed)
+    request = script.requests[0]
+    assert request["instructions"] == compact.INSTRUCTIONS and "Pointers" in compact.INSTRUCTIONS
+    assert "pointers" in compact.SUMMARY_PREFIX
+
+
+def test_the_newest_step_stays_whole_even_when_it_is_bigger_than_the_tenth():
+    window, fixed = 256_000, 12_000
+    view = working_turns(40) + [u("read the big log"), fc("big"), fo("big", words(30_000))]
+    script = Script(*[say("The summary.") for _ in range(6)])
+    result = run(
+        compact.compact(view, stream=script, model="m", reasoning="low", window=window, fixed=fixed)
+    )
+    assert result is not None and result.fits
+    assert result.view[-2:] == view[-2:], "the model reads the step it asked for before any summary"
+    assert compact.estimate_items(result.view[1:]) > compact.keep_tokens(window, fixed)
+
+
+def test_the_results_of_one_step_keep_their_room_near_the_point_of_compacting():
+    assert compact.step_tokens(256_000) == 64_000
+    assert compact.keep_tokens(256_000, 12_000) < compact.step_tokens(256_000)
+    assert compact.keep_tokens(32_000, 20_000) == int(32_000 * compact.TAIL_FLOOR_SHARE)
+
+
 def test_the_previous_summary_goes_into_the_next_one_and_is_not_rendered_as_a_message():
     view = [compact.summary_item("Before: the user wants a parser.")] + long_view(4)
     script = Script(say("New summary."))
     result = run(
-        compact.compact(view, stream=script, model="m", reasoning=None, window=4000, synthetic=1)
+        compact.compact(view, stream=script, model="m", reasoning=None, window=12_000, synthetic=1)
     )
     assert result is not None
     body = script.requests[0]["input"][0]["content"][0]["text"]

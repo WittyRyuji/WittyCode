@@ -166,8 +166,13 @@ class HistoryRecall:
         """The context margin the next request still has; ``None`` leaves the ledger's own ceiling in charge."""
         try:
             manager = getattr(self.controller, "manager", None)
+            shown = getattr(self.controller, "context_window", None)
             window = (
-                manager.model_window(self.controller.running_model) if manager is not None else None
+                shown()
+                if callable(shown)
+                else manager.model_window(self.controller.running_model)
+                if manager is not None
+                else None
             )
             if not window:
                 return None

@@ -409,11 +409,17 @@ class HarnessSession(SessionHandle):
             series.update(runtime.budget.usage_model_series())
         return series
 
-    def refresh_context(self) -> None:
-        model = self.running_model
-        window = self.manager.model_window(model) or (
+    def context_window(self, model: str | None = None) -> int | None:
+        """The window of ``model`` (the running one): the engine's, else the one the page shows for it. Compaction and the
+        tool room go by this same figure, so the conversation cannot grow past what is shown."""
+        model = model or self.running_model
+        return self.manager.model_window(model) or (
             self.context.window if self.context.model in ("", model) else None
         )
+
+    def refresh_context(self) -> None:
+        model = self.running_model
+        window = self.context_window(model)
         if window != self.context.window or model != self.context.model:
             self._publish_context(replace(self.context, window=window, model=model))
 
@@ -443,7 +449,7 @@ class HarnessSession(SessionHandle):
             return
         self.saved.context_used = usage.context
         model = self.running_model
-        window = self.manager.model_window(model) or self.context.window
+        window = self.context_window(model)
         self._publish_context(
             replace(self.context, used=usage.context, window=window, model=model, compacted=False)
         )
