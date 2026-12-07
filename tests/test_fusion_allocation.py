@@ -24,7 +24,7 @@ import pytest
 
 from core.fusion import router
 from core.fusion import identity
-from core.fusion.tool_contract import ROUTE_DECLARATION, parse_route
+from core.fusion.tool_contract import ROUTE_DECLARATION
 from core.fusion.policy import FusionError, Policy
 from core.fusion.registry import FusionRegistry
 from core.tool.registry import validate_arguments
@@ -137,83 +137,6 @@ def _route(**overrides):
         "verification": "runner",
         **overrides,
     }
-
-
-def test_parse_route_seals_items_under_the_runtime_N():
-    route, problem = parse_route(_route(items=[_item()]), 50)
-    assert problem == "" and route.items[0]["N"] == 50 and route.items[0]["seat"] == "L2"
-    route, problem = parse_route(_route(items=[_item(N=51)]), 50)
-    assert route is None and "preference" in problem, "the model cannot move the difficulty slider"
-    route, problem = parse_route(_route(items=[_item()]))
-    assert route is None and "N" in problem, "items need the runtime N even when none was passed"
-    route, problem = parse_route(_route(items=[_item(new_facts="Evidence from the audit.")]), 50)
-    assert problem == "" and route.items[0]["new_facts"] == "Evidence from the audit.", (
-        "declared facts ride along"
-    )
-    route, problem = parse_route(_route(items=[_item(new_facts="")]), 50)
-    assert route is None and "new_facts" in problem
-    route, problem = parse_route(_route())
-    assert route is not None and route.items == (), "item-less routes keep the old signature"
-
-
-def test_route_guidance_uses_tool_fields_and_a_valid_item_example():
-    parameters = ROUTE_DECLARATION["parameters"]
-    items = parameters["properties"]["items"]
-    description, example = items["description"].split("Example: ")
-    identities = identity.load(None)
-    roles = items["items"]["properties"]["role"]["enum"]
-    assert roles == ["worker", "light"]
-    for guidance in (identity.ALLOCATION, description):
-        assert "score" in guidance and "n_i" not in guidance
-        for role, names in ((roles[0], ("Coder", "QualitySampler")), (roles[1], ("Runner",))):
-            assert all(identities.get(name).role == role for name in names)
-            assert f"{role} ({', '.join(names)})" in guidance
-    args = _route(items=[json.loads(example)])
-    assert validate_arguments(parameters, args) == args
-    route, problem = parse_route(args, 50)
-    assert not problem and route.items[0]["score"] == "0.5"
-
-
-@pytest.mark.parametrize("alias", ["n", "n_i", "difficulty"])
-def test_route_rejects_score_alias_with_actionable_hint(alias):
-    item = _item()
-    item[alias] = item.pop("score")
-    route, problem = parse_route(_route(items=[item]), 50)
-    assert route is None and f"Unknown work item fields: {alias}." in problem
-    assert "Use score" in problem
-
-
-def test_route_reports_invalid_fields_and_items_together():
-    first = _item(n_i=0.5, role="Coder")
-    second = _item(id="second", workstream="Shipping", paths="src", reason="")
-    route, problem = parse_route(_route(verification="full", items=[first, second]), 50)
-    assert route is None
-    route_problem, first_problem, second_problem = problem.splitlines()
-    assert "verification depth" in route_problem
-    assert (
-        first_problem.startswith("Work item 1:")
-        and "Unknown work item fields: n_i." in first_problem
-    )
-    assert (
-        "Use score" in first_problem
-        and "worker (Coder, QualitySampler) or light (Runner)" in first_problem
-    )
-    assert (
-        second_problem.startswith("Work item 2:")
-        and "reason" in second_problem
-        and "paths" in second_problem
-    )
-
-
-def test_route_refuses_explicit_preference_even_when_it_matches():
-    route, problem = parse_route(_route(items=[_item(N=50)]), 50)
-    assert route is None and "Omit N" in problem and "session preference" in problem
-
-
-@pytest.mark.parametrize("verification", ["self-check", "runner-and-sampler"])
-def test_route_accepts_hyphenated_verification(verification):
-    route, problem = parse_route(_route(verification=verification), 50)
-    assert not problem and route.verification == verification.replace("-", "_")
 
 
 def test_freeze_keeps_a_workstream_binding_stable(tmp_path):

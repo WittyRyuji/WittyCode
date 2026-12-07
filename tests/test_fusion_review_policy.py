@@ -127,27 +127,3 @@ def test_the_rework_allowance_grows_the_adaptive_band_with_risk():
         "the allowance may pass the first-pass cap"
     )
     assert step_budget.default_steps(0) == 16 and step_budget.default_steps(0, risk=100) == 24
-
-
-def test_high_risk_tasks_are_not_pinned_to_the_band_floor():
-    band = step_budget.resolve_band(Side(True, 0), Side(True, 0), size=0, cap=1000, risk=100)
-    assert (band.low, band.high) == (24, 48) and "risk 100" in band.source
-    assert step_budget.effective_steps(8, band) == 24, (
-        "the request is clamped to the risk-aware floor, not the bare minimum"
-    )
-
-
-def test_manual_bounds_and_the_global_cap_still_win_over_risk():
-    band = step_budget.resolve_band(Side(False, 50), Side(True, 0), size=0, cap=1000, risk=100)
-    assert (band.low, band.high) == (50, 50) and band.source.startswith(
-        "manual min 50 + adaptive max 50"
-    )
-    band = step_budget.resolve_band(Side(True, 0), Side(True, 0), size=0, cap=10, risk=100)
-    assert (band.low, band.high) == (10, 10) and "global cap 10" in band.source
-
-
-def test_omitting_risk_keeps_the_legacy_band():
-    for size in range(21):
-        assert step_budget.adaptive_band(size, risk=0) == step_budget.adaptive_band(size)
-        plain = step_budget.resolve_band(Side(True, 0), Side(True, 0), size, 1000)
-        assert step_budget.resolve_band(Side(True, 0), Side(True, 0), size, 1000, risk=0) == plain

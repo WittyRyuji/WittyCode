@@ -250,15 +250,6 @@ def _git_prefix(project: Path) -> str:
     return prefix.removesuffix("\n")
 
 
-def workspace_kind(project: Path) -> str:
-    """Recognize a working tree, including a folder below its root."""
-    try:
-        _git_prefix(project)
-    except _GitError:
-        return "plain"
-    return "git"
-
-
 def _head(project: Path) -> str:
     revision = _git(
         project, "rev-parse", "--verify", "--quiet", "HEAD^{commit}", allow_missing=True
@@ -376,42 +367,3 @@ def fingerprint(
             if _under(name, scope)
         ]
         return _digest(("plain", manifest.truncated, entries))
-
-
-def changed_since(project: Path, commit: str) -> list[str] | None:
-    """List committed and current dirty paths, relative to the project rather than the Git root."""
-    try:
-        prefix = _git_prefix(project)
-        revision = _git(
-            project,
-            "rev-parse",
-            "--verify",
-            "--quiet",
-            "--end-of-options",
-            commit + "^{commit}",
-            allow_missing=True,
-        )
-        if revision is None:
-            return None
-        _check_git_config(project)
-        head = _head(project)
-        names = {name for _, paths in _status(project, prefix, ()) for name in paths}
-        if head and head != revision.strip():
-            diff = _git(
-                project,
-                "diff",
-                "--name-only",
-                "-z",
-                "--relative",
-                "--no-renames",
-                "--no-ext-diff",
-                "--no-textconv",
-                revision.strip(),
-                head,
-                "--",
-                ".",
-            )
-            names.update(name for name in (diff or "").split("\0") if name)
-        return sorted(names)
-    except (_GitError, OSError):
-        return None

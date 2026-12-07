@@ -68,14 +68,6 @@ def in_use(age_days: float, period_days: float, q: float, settings: Retention) -
     return temperature(age_days, period_days, q, settings) >= settings.warm
 
 
-def exit_age_days(period_days: float, settings: Retention) -> float:
-    """The age past which an unprotected record leaves use; ``inf`` when it never does."""
-    if settings.warm <= 0 or period_days <= settings.keep_days:
-        return math.inf
-    place = max(OLD_FROM, 1.0 - (1.0 - OLD_FROM) * settings.warm)
-    return settings.keep_days * (period_days / settings.keep_days) ** place
-
-
 def next_q(q: float, score: int) -> float:
     """The quality after one explicit rating. Being injected or read without a rating never calls this."""
     if isinstance(score, bool) or score not in SCORES:

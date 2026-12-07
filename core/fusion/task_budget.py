@@ -113,20 +113,6 @@ def task_budget(
     return [0, estimated]
 
 
-def approved_first_estimate(
-    api: FusionProtocol, task_id: str, *, recalculate: bool
-) -> dict[str, int]:
-    """Consume an already authenticated first-run user decision without dispatching."""
-
-    with api.store.transaction(write=True) as db:
-        task = task_of(db, api.owner, task_id)
-        if task["state"] != "queued" or task["held"] or task["user_turn"] != api.user_turn:
-            raise DomainError(409, "First-run approval does not apply to this task now")
-        if latest_result(db, task_id) is not None:
-            raise DomainError(409, "Task has an earlier formal result; use repeat estimation")
-        return estimate_for(db, api, task, None, refresh=recalculate)
-
-
 class TeamBudget:
     """The team's token ledger. Execution reports usage facts; this decides whether a request fits."""
 

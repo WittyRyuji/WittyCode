@@ -15,11 +15,17 @@ import json
 
 import pytest
 
-from core.fusion.planning import unit_facts
 from core.fusion.work_policy import PLAN_FORMAT
 from core.harness import planning
 from core.harness import plan_approval
 from core.harness import rating
+
+
+def unit_facts(raw):
+    """A caller's own validator: the shared parser leaves the plan's format to it."""
+    if not isinstance(raw, dict) or set(raw) != {"units"}:
+        raise ValueError("A plan holds only units")
+    return raw["units"], None
 
 
 def test_shared_plan_validation_preserves_the_callers_format_and_authority() -> None:
@@ -33,7 +39,21 @@ def test_shared_plan_validation_preserves_the_callers_format_and_authority() -> 
     assert plan_approval.parse({"plan": "z" * 100_001})[1]
     assert planning.parse_plan('{"units":[]}', validate=unit_facts, structured=True)[0] == []
     with pytest.raises(ValueError, match="only units"):
-        unit_facts({"units": [], "approved": True})
+        planning.parse_plan('{"units": [], "approved": true}', validate=unit_facts, structured=True)
+
+
+def test_a_structured_plan_inside_one_code_fence_is_read_and_other_text_is_still_refused():
+    fenced = '```json\n{"units":[]}\n```'
+    assert planning.parse_plan(fenced, validate=unit_facts, structured=True)[0] == []
+    assert (
+        planning.parse_plan('```\n{"units":[]}\n```', validate=unit_facts, structured=True)[0] == []
+    )
+    with pytest.raises(ValueError):
+        planning.parse_plan('Here it is: {"units":[]}', validate=unit_facts, structured=True)
+    with pytest.raises(ValueError):
+        planning.parse_plan(
+            '```json\n{"units":[]}\n```\nand more', validate=unit_facts, structured=True
+        )
 
 
 def test_rating_cites_only_observed_evidence_and_never_accepts_a_result() -> None:
@@ -71,17 +91,3 @@ def test_rating_cites_only_observed_evidence_and_never_accepts_a_result() -> Non
     assert rating.requested("Rate this result.")
     assert rating.requested("请给这份报告打分。")
     assert rating.requested("Deliver the design.", approved_design=True)
-
-
-def test_a_structured_plan_inside_one_code_fence_is_read_and_other_text_is_still_refused():
-    fenced = '```json\n{"units":[]}\n```'
-    assert planning.parse_plan(fenced, validate=unit_facts, structured=True)[0] == []
-    assert (
-        planning.parse_plan('```\n{"units":[]}\n```', validate=unit_facts, structured=True)[0] == []
-    )
-    with pytest.raises(ValueError):
-        planning.parse_plan('Here it is: {"units":[]}', validate=unit_facts, structured=True)
-    with pytest.raises(ValueError):
-        planning.parse_plan(
-            '```json\n{"units":[]}\n```\nand more', validate=unit_facts, structured=True
-        )

@@ -31,13 +31,7 @@ from core.fusion.expert_catalog import (
     split_tags,
 )
 from core.fusion.identity import load
-from core.fusion.first_pack import (
-    FIRST_PACK_SECTION_TOKENS,
-    FIRST_PACK_TOKENS,
-    AuthorizedLink,
-    ReferencedText,
-    build_first_pack,
-)
+from core.fusion.first_pack import FIRST_PACK_SECTION_TOKENS, FIRST_PACK_TOKENS
 
 
 def test_desktop_and_execution_can_open_one_lazy_catalog_concurrently(tmp_path):
@@ -64,20 +58,6 @@ def _catalog(tmp_path):
 
 def _markdown(body="Do the controlled work.", header="tools: read, exec\n"):
     return f"---\n{header}---\n{body}"
-
-
-def _full_referenced(ref, limit):
-    return ReferencedText("x" * (limit - len(f"ref={ref}\n".encode("utf-8"))), ref)
-
-
-def _full_link(kind, limit):
-    filler = limit - len(f"{kind}:@v1 auth=g".encode("utf-8"))
-    return AuthorizedLink(kind, "t" * filler, 1, "g")
-
-
-def _full_memory(limit):
-    overhead = len("- ref=mem:x\n  ".encode("utf-8"))
-    return ReferencedText("x" * (limit - overhead), "mem:x")
 
 
 def test_builtin_identities_are_visible_legacy_resolvable_and_protected(tmp_path):
@@ -406,33 +386,6 @@ def test_multibyte_body_uses_the_utf8_upper_bound_not_the_character_estimate(tmp
             markdown=_markdown("界" * 1400),
         )
     assert catalog.get("unicode-over") is None
-
-
-def test_body_at_the_conservative_cap_fits_a_worst_case_8192_first_pack(tmp_path):
-    catalog = _catalog(tmp_path)
-    boundary = len("\nDo not delegate or write to long-term memory.".encode("utf-8"))
-    body = "x" * (MAX_P1_SERIALIZED_UTF8 - boundary)
-    summary = catalog.create(
-        stable_id="exact-cap", name="Exact cap", work_type="execute", markdown=_markdown(body)
-    )
-    resolved = catalog.resolve(summary.stable_id)
-    assert len(resolved.instructions.encode("utf-8")) == MAX_P1_SERIALIZED_UTF8
-
-    expert_ref = "e" * 19 + ":" + "r" * 160
-    pack = build_first_pack(
-        resolved.identity,
-        expert_ref=expert_ref,
-        goal=_full_referenced("goal:x", FIRST_PACK_SECTION_TOKENS["P2"]),
-        task=_full_referenced("task:x", FIRST_PACK_SECTION_TOKENS["P3"]),
-        authority=_full_referenced("auth:x", FIRST_PACK_SECTION_TOKENS["P4"]),
-        acceptance=_full_referenced("acc:x", FIRST_PACK_SECTION_TOKENS["P5"]),
-        rule_memory_links=(_full_link("rules", FIRST_PACK_SECTION_TOKENS["P6"]),),
-        upstream_links=(_full_link("upstream", FIRST_PACK_SECTION_TOKENS["P7"]),),
-        handoff_links=(_full_link("handoff", FIRST_PACK_SECTION_TOKENS["P8"]),),
-        memory=(_full_memory(FIRST_PACK_SECTION_TOKENS["P9"]),),
-    )
-    assert pack.ok and not pack.problems
-    assert pack.tokens == FIRST_PACK_TOKENS
 
 
 def test_legacy_oversize_version_stays_readable_but_new_versions_are_rejected(

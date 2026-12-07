@@ -24,7 +24,6 @@ import pytest
 from core.fusion.job_store import Binding, DomainError, JobStore, Observation, Ticket
 from core.fusion.plan_init import plan_view
 from core.fusion.protocol import FusionProtocol
-from core.fusion.task_budget import approved_first_estimate
 from core.fusion.task_get_result import record_result
 from core.fusion.task_push import Delivery, capture
 
@@ -240,31 +239,6 @@ def test_report_text_cannot_finish_a_running_ticket_or_replace_its_formal_result
         _error(api.task_get_result(other, 0), 404)
         assert len([n for n in notices if n["event"] == "turn_ended"]) == 1
         assert driver.starts == [ticket]
-
-    asyncio.run(scenario())
-
-
-def test_initial_budget_approval_does_not_start_and_only_recalculates_as_required(tmp_path) -> None:
-    async def scenario() -> None:
-        driver = _Driver()
-        driver.allowance = 5
-        api = _api(tmp_path / "ledger.sqlite", driver)
-        _, task, _ = await _plan(api)
-        ticket = _queue(api, task)
-        assert api.task_join(task) == 0
-        assert len(driver.usages) == 1
-        _error(await api.task_push(task), 409)
-        _error(await api.resume(1, task), 409)
-        approved_first_estimate(api, task, recalculate=True)
-        assert len(driver.usages) == 2 and not driver.starts
-        driver.allowance = 80
-        approved_first_estimate(api, task, recalculate=False)
-        assert len(driver.usages) == 2 and not driver.starts
-        driver.input_version = 2
-        approved_first_estimate(api, task, recalculate=False)
-        assert len(driver.usages) == 3 and not driver.starts
-        _error(api.task_get_result(task, 0), 404)
-        assert await api.task_push(task) == 0 and driver.starts == [ticket]
 
     asyncio.run(scenario())
 

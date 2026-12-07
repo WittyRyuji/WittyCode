@@ -32,7 +32,6 @@ from pathlib import Path
 from weakref import WeakValueDictionary
 from core.harness.command_call import clip_tokens
 from core.file_lock import transaction_lock
-from .drive.filter import scrub
 from .inject import ENTRY_TOKENS
 import asyncio
 import contextlib
@@ -505,33 +504,6 @@ def entries_for(project_map: ProjectMap, paths: Sequence[str]) -> tuple[MapEntry
     )
 
 
-def apply_result(current: ProjectMap, paths: Sequence[str], goal: str, summary: str) -> ProjectMap:
-    """Describe the finished scope without replacing descriptions for wider or unrelated modules."""
-    wanted = _paths(paths)
-    if not wanted or "." in wanted:
-        return current
-    role_data, method_data = map(scrub, (goal, summary))
-    role, method = (
-        clip_tokens(" ".join(data.text.split()), ENTRY_TOKENS) for data in (role_data, method_data)
-    )
-    if role_data.suspect or method_data.suspect or not method:
-        return current
-    scope = {os.path.normcase(path) for path in wanted}
-    entries = list(current.entries)
-    for i, entry in enumerate(entries):
-        if {os.path.normcase(path) for path in entry.paths} == scope:
-            entries[i] = replace(entry, role=role or entry.role, method=method)
-            return replace(current, entries=tuple(entries))
-    # Plan unit IDs and workstream names can repeat across plans. Key a new entry by its actual scope.
-    base = ", ".join(wanted)
-    module, suffix = base, 1
-    existing = {entry.module for entry in entries}
-    while module in existing:
-        suffix += 1
-        module = f"{base} ({suffix})"
-    return replace(current, entries=(*entries, MapEntry(module, wanted, role, method)))
-
-
 def update(
     project_map: ProjectMap,
     module: str,
@@ -565,12 +537,6 @@ def update(
         else (*project_map.entries, entry)
     )
     return replace(project_map, entries=entries)
-
-
-def needs_review(entry: MapEntry, changed: Sequence[str]) -> bool:
-    """A change affects an entry when it lies inside one of the entry's paths."""
-    bases = _paths(entry.paths)
-    return any(_under(path, base) for path in _paths(changed) for base in bases)
 
 
 def entry_text(entry: MapEntry) -> str:

@@ -37,23 +37,3 @@ def _git(project, *arguments):
         check=True,
         capture_output=True,
     )
-
-
-@pytest.mark.parametrize("git", [False, True])
-def test_caches_left_by_a_test_run_are_not_out_of_scope_changes(tmp_path, git):
-    # Found with a real model: in a git project a Coder's test run left __pycache__ behind, and a sampler was demanded for it.
-    from core.fusion.drive.fingerprint import Manifest, _head, changed_since
-
-    (tmp_path / "stats.py").write_text("x = 1\n", encoding="utf-8")
-    if git:
-        _git(tmp_path, "init", "-q")
-        _git(tmp_path, "add", "-A")
-        _git(tmp_path, "commit", "-qm", "Fixture baseline")
-    start = Manifest.scan(tmp_path)
-    head = _head(tmp_path) if git else None
-    (tmp_path / "__pycache__").mkdir()
-    (tmp_path / "__pycache__" / "stats.cpython-311.pyc").write_bytes(b"compiled")
-    (tmp_path / "stats.py").write_text("x = 2\n", encoding="utf-8")
-    assert Manifest.changed(start, Manifest.scan(tmp_path, previous=start)) == ["stats.py"]
-    if git:
-        assert changed_since(tmp_path, head) == ["stats.py"]

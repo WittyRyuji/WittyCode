@@ -13,7 +13,6 @@ from __future__ import annotations
 import json
 import re
 import math
-import time
 from dataclasses import asdict, replace
 
 from core.fusion import verification_case as ledger
@@ -163,23 +162,6 @@ def pending_permissions(owner):
     )
 
 
-def wait_record(owner, delay, *, now=None):
-    """Only a trusted backend delay can create a timed wait; no model-specified polling."""
-    if type(delay) not in (int, float) or not math.isfinite(delay) or not 0 < delay <= MAX_BACKOFF:
-        return None
-    old = owner.get("externalWait") or {}
-    version = owner_version(owner)
-    retries = old.get("retries", 0) if old.get("version") == version else 0
-    if retries >= MAX_RETRIES:
-        return None
-    return {
-        "version": version,
-        "until": (time.time() if now is None else now) + delay,
-        "retries": retries + 1,
-        "status": "waiting",
-    }
-
-
 def waiting(owner):
     wait = owner.get("externalWait") or {}
     return wait.get("status") == "waiting" and wait.get("version") == owner_version(owner)
@@ -190,27 +172,6 @@ def incomplete_evidence(journal):
         row["status"] == "started" or row.get("outputPending") or row.get("truncated")
         for row in journal.get("calls", {}).values()
     )
-
-
-def progress_stamp(plan):
-    """Ignore mere retries and model prose; only material cursor/retained evidence changes permit another pass."""
-    facts = []
-    for name, case in plan["cases"].items():
-        seen = sorted(
-            {fid for row in case.get("history", ()) for fid in row.get("progressIds", ())}
-        )
-        facts.append(
-            (
-                name,
-                case["next"],
-                case["revision"],
-                sorted(case["receipts"]),
-                seen,
-                [row["review"] for row in case.get("decisions", ()) if row["action"] == "continue"],
-                [row["to"]["model"] for row in case.get("rebindings", ())],
-            )
-        )
-    return ledger.digest(facts)
 
 
 def runnable(plan):

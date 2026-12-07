@@ -21,7 +21,6 @@ from core.fusion.observer import (
     Event,
     Watch,
     agreed,
-    false_report_rate,
     judgement,
     judgement_prompt,
     parse_verdict,
@@ -253,26 +252,3 @@ def test_judgement_asks_exactly_twice_only_after_precondition(answers, reported)
         assert (report.kind, report.category) == ("stuck", "judgement")
     else:
         assert report is None
-
-
-def test_replay_keeps_only_judgement_reports_and_scores_against_all_runs():
-    runs = {
-        "reported": [FAILED] * STALL_ROUNDS,
-        "no-precondition": [READ],
-        "rejected": [FAILED] * STALL_ROUNDS,
-    }
-    prompted = []
-
-    def ask(prompt):
-        task = json.loads(prompt.split("\n", 1)[1])["task"]
-        prompted.append(task)
-        return YES if task == "reported" else '{"stuck": false, "confidence": 1}'
-
-    reports = replay(runs, ask, task=str)
-    assert list(reports) == ["reported"]
-    assert reports["reported"].category == "judgement"
-    assert prompted == ["reported", "reported", "rejected", "rejected"]
-    assert false_report_rate(reports, {"reported", "rejected"}, len(runs)) == pytest.approx(1 / 3)
-    assert false_report_rate(["reported", "reported"], ["reported"], 100) == TARGET_RATE == 0.01
-    assert false_report_rate(reports, {"no-precondition"}, len(runs)) == 0.0
-    assert false_report_rate({}, (), 0) == 0.0

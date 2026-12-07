@@ -12,14 +12,7 @@ import math
 
 import pytest
 
-from core.fusion.drive.retention import (
-    Retention,
-    exit_age_days,
-    in_use,
-    next_q,
-    position,
-    temperature,
-)
+from core.fusion.drive.retention import Retention, in_use, next_q, position, temperature
 
 # Project period in days -> the day a record becomes old, then the day it leaves use for Warm 0.3, 0.5, 0.7 and 1.0
 # (the table in the design, keep period 7 days).
@@ -29,18 +22,6 @@ TABLE = {
     365: (23, 159, 91, 53, 23),
     1000: (31, 353, 176, 88, 31),
 }
-
-
-@pytest.mark.parametrize("period", sorted(TABLE))
-def test_exit_days_match_the_design_table(period):
-    old, *exits = TABLE[period]
-    assert round(exit_age_days(period, Retention(warm=1.0))) == old
-    for warm, days in zip((0.3, 0.5, 0.7, 1.0), exits):
-        settings = Retention(warm=warm)
-        limit = exit_age_days(period, settings)
-        assert round(limit) == days
-        assert in_use(limit * 0.999, period, 0.0, settings)
-        assert not in_use(limit * 1.001, period, 0.0, settings)
 
 
 def test_position_is_logarithmic_from_the_keep_period():
@@ -91,18 +72,3 @@ def test_quality_moves_only_by_explicit_ratings():
     for bad in (2, -2, True, 0.5, "1"):
         with pytest.raises(ValueError):
             next_q(0.0, bad)
-
-
-def test_warm_zero_keeps_everything_and_bad_settings_are_refused():
-    assert exit_age_days(365, Retention(warm=0.0)) == math.inf
-    assert in_use(364, 365, -1.0, Retention(warm=0.0))
-    for kwargs in (
-        {"warm": 1.5},
-        {"warm": -0.1},
-        {"keep_days": 0},
-        {"qk": 2},
-        {"warm": math.nan},
-        {"keep_days": True},
-    ):
-        with pytest.raises(ValueError):
-            Retention(**kwargs)

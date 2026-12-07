@@ -8,7 +8,6 @@
 # --------------------------------------------------------------------------
 from __future__ import annotations
 
-import math
 
 from core.fusion import step_budget
 
@@ -34,18 +33,6 @@ def usage(case, stage, start=0):
 DIMENSIONS = ("steps", "seconds")
 PLAN_DIMENSIONS = {"steps": "turns", "seconds": "seconds"}
 MAX_DIMENSION = {"steps": 2**53 - 1, "seconds": step_budget.MAX_SECONDS}
-
-
-def budget_sources(unit, requested):
-    b = unit["budget"]
-    return {
-        d: "fixed"
-        if type(requested.get(PLAN_DIMENSIONS[d])) is int or not b.get("adaptive_" + d)
-        else "adaptive"
-        if requested.get(PLAN_DIMENSIONS[d]) == "adaptive"
-        else "unknown"
-        for d in DIMENSIONS
-    }
 
 
 def hard_limits(unit, *, case=None, stage=None, step_cap=None, seconds_cap=None):
@@ -75,43 +62,6 @@ def remaining(case, unit, stage, **caps):
         if b.get("adaptive_" + d) or d in grant
     }
     return hard, soft, current["attempts"]
-
-
-def reforecast(case, unit, stage, requested, demand, *, step_cap, seconds_cap):
-    """Estimate and authorization are separate. Return a quote without changing any cursor or spending anything."""
-    band = unit["budget"]
-    sources = budget_sources(unit, requested)
-    totals = hard_limits(unit, case=case, stage=stage, step_cap=step_cap, seconds_cap=seconds_cap)
-    used = usage(case, stage)
-    grant = {"start": len(case.get("history", ())), "repairs": case["repairs"], "stage": stage}
-    changes = {}
-    for d, initial, run_cap in [
-        ("steps", "high", step_cap),
-        ("seconds", "seconds", step_budget.MAX_SECONDS),
-    ]:
-        left = max(0, math.floor(totals[d] - used[d]))
-        if sources[d] != "adaptive" and d not in demand and left:
-            continue  # Keep the existing authorization for a fixed dimension that was not requested.
-        needed = demand.get(d, band[initial])
-        if not 1 <= needed <= run_cap:
-            raise ValueError(
-                f"The new {d} allowance must be between 1 and {run_cap} for one run; split larger work."
-            )
-        required = math.ceil(used[d] + needed)
-        if required > MAX_DIMENSION[d]:
-            raise ValueError(
-                f"The absolute {d} limit cannot be raised; choose a compliant next action."
-            )
-        if required > totals[d]:
-            changes[d] = {
-                "old": totals[d],
-                "new": required,
-                "needed": needed,
-                "left": left,
-                "source": sources[d],
-            }
-        grant[d] = needed
-    return grant, changes
 
 
 def reached_limits(case, unit, stages, *, stage=None, cause="", **caps):

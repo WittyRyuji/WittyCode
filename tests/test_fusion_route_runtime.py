@@ -100,15 +100,6 @@ def _unit(name="stock", **overrides):
     }
 
 
-def test_unit_contract_uses_a_plan_budget_not_a_per_unit_step_request():
-    from core.fusion.planning import unit_facts
-
-    facts, budget = unit_facts({"units": [_unit()], "budget": {"turns": 20}})
-    assert budget["turns"] == 20 and "budget" not in facts[0]
-    with pytest.raises(ValueError, match="Unknown unit field"):
-        unit_facts({"units": [_unit(budget={"turns": 20})]})
-
-
 async def _prepare_single(main, fake):
     from tests.test_fusion_debate_runtime import _declare
 

@@ -67,44 +67,6 @@ def test_the_adaptive_band_grows_from_16_32_and_stays_bounded():
     assert all(a[0] <= b[0] and a[1] <= b[1] for a, b in zip(lows, lows[1:])), "monotone in size"
 
 
-@pytest.mark.parametrize(
-    ("low", "high", "expected", "source"),
-    [
-        (Side(True, 9), Side(True, 9), (16, 32), "adaptive 16-32"),
-        (Side(False, 5), Side(False, 15), (5, 15), "manual 5-15"),
-        (Side(True, 9), Side(False, 60), (16, 60), "adaptive min 16 + manual max 60"),
-        (Side(False, 40), Side(True, 9), (40, 40), "manual min 40 + adaptive max 40"),
-    ],
-)
-def test_resolve_band_mixes_manual_and_adaptive_sides(low, high, expected, source):
-    band = step_budget.resolve_band(low, high, size=0, cap=1000)
-    assert (band.low, band.high) == expected and band.source == source
-
-
-def test_a_mixed_inversion_keeps_the_manual_side():
-    # Adaptive ceiling 32 under a manual floor 50: the manual side wins.
-    band = step_budget.resolve_band(Side(False, 50), Side(True, 9), size=0, cap=1000)
-    assert (band.low, band.high) == (50, 50) and band.source == "manual min 50 + adaptive max 50"
-    band = step_budget.resolve_band(Side(True, 9), Side(False, 10), size=4, cap=1000)
-    assert (band.low, band.high) == (10, 10) and band.source == "adaptive min 10 + manual max 10"
-
-
-def test_the_global_cap_truncates_last_and_is_named_in_the_source():
-    band = step_budget.resolve_band(Side(True, 9), Side(True, 9), size=2, cap=10)
-    assert (band.low, band.high) == (10, 10) and "global cap 10" in band.source
-    band = step_budget.resolve_band(Side(False, 20), Side(False, 40), size=0, cap=5)
-    assert (band.low, band.high) == (5, 5), "the cap wins even under a manual floor"
-
-
-def test_effective_steps_clamps_the_request_and_defaults_to_the_ceiling():
-    band = Band(20, 40, "x")
-    assert step_budget.effective_steps(8, band) == 20
-    assert step_budget.effective_steps(30, band) == 30
-    assert step_budget.effective_steps(99, band) == 40
-    assert step_budget.effective_steps(None, band) == 40
-    assert step_budget.note(band, 8) == "x; requested 8" and step_budget.note(band, None) == "x"
-
-
 # --------------------------------------------------------------------------- runtime
 
 

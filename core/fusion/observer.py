@@ -14,7 +14,7 @@ import json
 import ntpath
 import os
 from collections import deque
-from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
@@ -224,15 +224,6 @@ def judgement(task: str, events: Sequence[Event], ask: Callable[[str], str]) -> 
     return _judgement_report(ask(prompt), ask(prompt))
 
 
-async def judgement_async(
-    task: str, events: Sequence[Event], ask: Callable[[str], Awaitable[str | None]]
-) -> Report | None:
-    if not precondition(events):
-        return None
-    prompt = judgement_prompt(task, events)
-    return _judgement_report((await ask(prompt)) or "", (await ask(prompt)) or "")
-
-
 def replay(
     runs: Mapping[str, Sequence[Event]],
     ask: Callable[[str], str],
@@ -246,8 +237,3 @@ def replay(
         if report is not None:
             reports[run] = report
     return reports
-
-
-def false_report_rate(reported: Collection[str], wrong: Collection[str], runs: int) -> float:
-    """Judge false reports against all runs, not just against raised reports."""
-    return len(set(reported).intersection(wrong)) / runs if runs else 0.0
