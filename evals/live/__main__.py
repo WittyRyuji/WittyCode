@@ -58,7 +58,7 @@ def devin_used(engine, host) -> int:
 
 
 async def run(kind: str, name: str, profile: Path, work: Path) -> dict:
-    from evals.live import compaction, engines, fusion, goal, single
+    from evals.live import compaction, engines, fusion, goal, masking, single
 
     row: dict = {"suite": kind, "name": name, "status": "not_verified"}
     if work.resolve().is_relative_to(profile.resolve()):
@@ -75,7 +75,7 @@ async def run(kind: str, name: str, profile: Path, work: Path) -> dict:
     if kind == "fusion":
         group = fusion.GROUPS[name]
         need = {group.main, *group.l2, *group.l3}
-    elif kind == "compact":
+    elif kind in ("compact", "mask"):
         need = {"plan"}
     else:
         need = set(single.NEEDS.get(name, {name})) if kind != "goal" else {name}
@@ -115,6 +115,8 @@ async def run(kind: str, name: str, profile: Path, work: Path) -> dict:
             result = await single.run_context(engine, pages, efforts, work / "project")
         elif kind == "compact":
             result = await compaction.run(engine, work / "project")
+        elif kind == "mask":
+            result = await masking.run(engine, work / "project")
         else:
             owner = devin if name == "devin" else engine  # Devin conversations are its own.
             result = await single.trial(owner, pages[name], efforts[name], work / "project")
@@ -163,7 +165,7 @@ async def main() -> int:
     from evals.live import fusion, single
 
     parser = argparse.ArgumentParser(prog="python -m evals.live")
-    parser.add_argument("suite", choices=("fusion", "single", "goal", "context", "compact"))
+    parser.add_argument("suite", choices=("fusion", "single", "goal", "context", "compact", "mask"))
     parser.add_argument("--group", choices=sorted(fusion.GROUPS))
     parser.add_argument("--backend", choices=sorted((*single.BACKENDS, "astra")))
     parser.add_argument("--profile", type=Path, required=True)

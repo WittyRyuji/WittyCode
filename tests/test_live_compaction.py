@@ -19,7 +19,7 @@ import random
 from core.harness import compact
 from evals.live import compaction
 from tests.chatgpt_support import ACCESS_TOKEN, make_engine
-from tests.fake_responses import FakeResponses, say, usage
+from tests.fake_responses import FakeResponses, call, say, usage
 from tests.test_chatgpt_compaction import is_summary_request
 
 WINDOW = 256_000
@@ -63,3 +63,36 @@ def test_the_live_compaction_check_compacts_a_full_256k_window_to_about_a_tenth(
     assert is_summary_request(requests[0]) and not is_summary_request(requests[1])
     sent = compact.estimate_items(requests[1]["input"]) + row["fill"]["fixed"]
     assert sent <= WINDOW * compaction.AFTER, sent
+
+
+def test_the_live_masking_check_runs_on_and_off_and_compares_the_fourth_turn(tmp_path, monkeypatch):
+    from evals.live import masking
+
+    monkeypatch.setattr(masking.secrets, "randbelow", lambda _: 1)
+    monkeypatch.setattr(masking.secrets, "token_hex", lambda _: "abcd1234")
+    astra = {**ASTRA, "context_window": 272_000}
+
+    def turns(fourth: int) -> list:
+        return [
+            call("read_file", {"file_path": "a.log"}, call_id="a"),
+            call("read_file", {"file_path": "b.log"}, call_id="b"),
+            say("a: 9, b: 8", used=usage(40_000, 10)),
+            call("read_file", {"file_path": "c.log"}, call_id="c"),
+            say("c: 7", used=usage(60_000, 10)),
+            call("read_file", {"file_path": "d.log"}, call_id="d"),
+            say("job 1", used=usage(80_000, 10)),
+            say("R-ABCD1234", used=usage(fourth, 10)),
+        ]
+
+    async def go() -> dict:
+        with FakeResponses(models=[astra], token=ACCESS_TOKEN) as fake:
+            fake.script(*turns(50_000), *turns(90_000))
+            engine = make_engine(tmp_path, fake)
+            await engine.list_models()
+            row = await masking.run(engine, tmp_path / "project")
+            await engine.close_all()
+            return row
+
+    row = asyncio.run(go())
+    assert row["status"] == "passed", row
+    assert row["on"]["masked_before_turn4"] > 0 and row["off"]["masked_before_turn4"] == 0
