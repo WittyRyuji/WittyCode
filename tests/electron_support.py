@@ -65,6 +65,9 @@ def run(coroutine: Coroutine[Any, Any, _T], timeout: float = 75.0) -> _T:
     return asyncio.run(bounded())
 
 
+EXIT_SECONDS = 20
+
+
 class _Output:
     def __init__(self, writer: asyncio.StreamWriter) -> None:
         self._writer = writer
@@ -407,7 +410,9 @@ class Rig:
                 write_frame(self._input, {"kind": "rigExit"})
                 await self._writer.drain()
                 exiting = True
-            await asyncio.to_thread(self._process.wait, timeout=8)
+            # Electron's own quit tears down the renderer; under a full parallel window suite
+            # that takes longer than when one test runs alone.
+            await asyncio.to_thread(self._process.wait, timeout=EXIT_SECONDS)
         except subprocess.TimeoutExpired as error:
             diagnostic = self._log.read_text(encoding="utf-8", errors="replace")[-2500:]
             raise RuntimeError(
