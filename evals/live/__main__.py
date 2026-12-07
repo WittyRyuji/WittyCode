@@ -9,7 +9,8 @@
 """Live checks of this round, every generation charged to the campaign ledger first.
 
 ``fusion`` runs one Fusion group, ``single`` one backend's plain conversation, ``goal`` a goal of
-several rounds and ``context`` a switch between backends with different windows. Each run checks
+several rounds, ``context`` a switch between backends with different windows and ``compact`` the
+automatic compaction of a long Plan conversation (``--backend astra``). Each run checks
 the ledger before any sign-in or model request and is refused while a post has no receipt. Devin
 runs its own loop: its measured use is recorded once the run is over, and a Devin run without a
 usage report leaves an unreceipted post. The evidence keeps no model text, key or account id.
@@ -57,7 +58,7 @@ def devin_used(engine, host) -> int:
 
 
 async def run(kind: str, name: str, profile: Path, work: Path) -> dict:
-    from evals.live import engines, fusion, goal, single
+    from evals.live import compaction, engines, fusion, goal, single
 
     row: dict = {"suite": kind, "name": name, "status": "not_verified"}
     if work.resolve().is_relative_to(profile.resolve()):
@@ -74,6 +75,8 @@ async def run(kind: str, name: str, profile: Path, work: Path) -> dict:
     if kind == "fusion":
         group = fusion.GROUPS[name]
         need = {group.main, *group.l2, *group.l3}
+    elif kind == "compact":
+        need = {"plan"}
     else:
         need = set(single.NEEDS.get(name, {name})) if kind != "goal" else {name}
     engine = devin = wire = None
@@ -110,6 +113,8 @@ async def run(kind: str, name: str, profile: Path, work: Path) -> dict:
             result = await goal.run_goal(engine, pages[name], efforts[name], work / "project")
         elif kind == "context":
             result = await single.run_context(engine, pages, efforts, work / "project")
+        elif kind == "compact":
+            result = await compaction.run(engine, work / "project")
         else:
             owner = devin if name == "devin" else engine  # Devin conversations are its own.
             result = await single.trial(owner, pages[name], efforts[name], work / "project")
@@ -158,9 +163,9 @@ async def main() -> int:
     from evals.live import fusion, single
 
     parser = argparse.ArgumentParser(prog="python -m evals.live")
-    parser.add_argument("suite", choices=("fusion", "single", "goal", "context"))
+    parser.add_argument("suite", choices=("fusion", "single", "goal", "context", "compact"))
     parser.add_argument("--group", choices=sorted(fusion.GROUPS))
-    parser.add_argument("--backend", choices=sorted(single.BACKENDS))
+    parser.add_argument("--backend", choices=sorted((*single.BACKENDS, "astra")))
     parser.add_argument("--profile", type=Path, required=True)
     args = parser.parse_args()
     name = args.group if args.suite == "fusion" else args.backend or "switch"

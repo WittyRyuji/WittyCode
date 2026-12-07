@@ -1,6 +1,6 @@
 # Fusion 真实验证（evals/live）
 
-`python -m evals.live <fusion|single|goal|context> [--group|--backend] --profile <用户资料目录>` 是显式开启的真实入口，
+`python -m evals.live <fusion|single|goal|context|compact> [--group|--backend] --profile <用户资料目录>` 是显式开启的真实入口，
 经受管测试运行器在前台运行。它只用本机已登录的凭据（Plan 与 Grok 只把刷新后的令牌写回各自的登录记录），
 每个生成请求发出前在 `sandbox/live-budget.sqlite` 预留 50 万并在完整终止回执后结清；没有回执的预留挂起并阻断之后的请求
 （本轮硬上限 1 亿 Token）。证据写到 `WITTYCODE_TEST_EVIDENCE`，只含代码与类型、合成暗号、相对路径，不含凭据和供应商原文。
@@ -52,3 +52,17 @@ select-quality、adaptive、matrix-devin 真实通过，四组都用 `work_order
 single（plan、devin、api、grok）真实通过；adaptive-deepseek、matrix-api、select-quality、adaptive 在 372d742 上真实通过。
 证据里新增 `efforts`，各后端均为 `low`（含 Devin）。账本 11,145,735 / 1 亿，无挂起。
 
+## 2026-12-08 自动压缩（`compact --backend astra`，2da29e8）
+
+新会话的日志不发请求直接填入一段编码对话（读日志的工具调用和结果），按应用自己的估算填到窗口约 89%；然后问两题：
+开头给的暗号，和中间几百个服务里某一个的端口。判定读引擎与供应商用量，不读模型自述。
+
+| 项 | 结果 |
+|----|------|
+| 模型 | `gpt-6-astra`，`low`；模型列表给的窗口 272,000 |
+| 压缩前 | 估算 238,019（窗口的 87.5%），第一笔请求是摘要请求，非退化摘要 |
+| 压缩后第一轮 | 供应商实测上下文（输入+输出）21,748（窗口的 8.0%；估算 16,912 + 指令工具 4,516） |
+| 最大实测上下文 | 21,988，没有请求超过窗口 |
+| 开头暗号 | 答对，未用工具（摘要保留了） |
+| 中间端口 | 答对，调用两次 `recall_history` 从存档取回 |
+| 用量 | 5 笔请求共 332,935；账本 11,478,670 / 1 亿，无挂起 |
