@@ -8,6 +8,8 @@
 # --------------------------------------------------------------------------
 from __future__ import annotations
 
+from core.harness.runtime import NOTICE_TOOL
+
 from collections.abc import Mapping
 from functools import partial
 import json
@@ -56,6 +58,22 @@ def arguments(handler):
     return lambda call: handler(call.args)
 
 
+NOTICE_DECLARATION = {
+    "name": NOTICE_TOOL,
+    "description": (
+        "Wait for the next work-order notification and return it. Call this instead of ending your "
+        "answer while pushed tasks still run; read the notified result with task_get_result."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": False,
+    },
+    "strict": False,
+}
+
+
 def bind_main(main, protocol) -> TurnOperations:
     runtime = main.active_team
     operations = TurnOperations()
@@ -68,6 +86,14 @@ def bind_main(main, protocol) -> TurnOperations:
     for schema in work_order_tools.declarations():
         operations.add(schema, work_order, allow_plan=schema["name"] not in ("task_push", "resume"))
     operations.next_notice = partial(next_work_notice, protocol.next_notice)
+
+    async def wait_notice(_call):
+        # Waiting is Main's own tool call: the notification comes back as its result, inside the
+        # same model turn (a new message there would close it; DeepSeek then refuses the turn).
+        notice = await operations.next_notice()
+        return Outcome(notice or "No work order is running; nothing to wait for.", False)
+
+    operations.add(NOTICE_DECLARATION, wait_notice)
     operations.guard = partial(intent_guard, lambda: runtime.declarations.state(main._turn))
 
     if runtime.drive_io.enabled:

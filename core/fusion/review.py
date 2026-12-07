@@ -158,14 +158,25 @@ def plan_review(
     return ReviewPlan(runner, sampler, review, checks, sufficient, tuple(reasons))
 
 
-def review_order(answer: str, receipts: list[str], unresolved: list[str]) -> str | None:
+def review_order(
+    answer: str,
+    receipts: list[str],
+    unresolved: list[str],
+    refused: list[str] = (),
+    *,
+    writes: bool = False,
+) -> str | None:
     """Check recorded evidence, not the truth of prose or arbitrary acceptance commands.
 
-    A concern returns the task to Main for inspection; it never authorizes another attempt.
+    A refused step is that step's failure: the result is judged by what was delivered. A task that
+    was to write and has no confirmed write after a refusal delivered nothing. A concern returns the
+    task to Main for inspection; it never authorizes another attempt.
     """
 
     if unresolved:
         return "Unresolved tool evidence; inspect the receipts before reporting success."
+    if refused and writes and not receipts:
+        return "A refused step left no confirmed write; inspect the attempt before replanning."
     if not answer and not receipts:
         return "No answer or confirmed deliverable; inspect the attempt before replanning."
     return None

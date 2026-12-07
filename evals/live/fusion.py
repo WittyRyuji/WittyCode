@@ -93,21 +93,21 @@ def prompt(group: Group) -> str:
         return (
             "Run this as a Fusion work order. Call plan_init once with the goal: read evidence.txt "
             f"and write its first code word to {TARGETS['L2']} and its second code word to "
-            f"{TARGETS['L3']}, each file holding only its word; pass the constraints "
-            '{"tasks": 2, "why": "one task per file, each reads evidence.txt and writes one '
-            'file"}. For each task call task_join, then task_budget(task_id, 1). Then call '
+            f"{TARGETS['L3']}, each file holding only its word. Make the plan yourself: two "
+            "tasks, one per file, each reads evidence.txt and writes only its own file; pass them "
+            "as constraints.tasks. For each task call task_join, then task_budget(task_id, 1). Then call "
             "task_push for both tasks, one after the other, so the two run at the same time. "
-            "Wait for the work-order notifications and read each result with "
+            "Wait for the work-order notifications with work_order_notice and read each result with "
             "task_get_result for the notified task_id and run_turn. Do not create or edit files "
             "yourself. Finally say in one sentence whether both files hold the right words."
         )
     return (
         "Run this as a Fusion work order. Call plan_init once with the goal: read evidence.txt and "
-        f"create {TARGET} whose only line is the code word written in evidence.txt; pass the "
-        'constraints {"tasks": 1, "why": "one expert reads the file and writes the result; do '
-        'not split this into separate read, write or check tasks"}. For its one task call '
+        f"create {TARGET} whose only line is the code word written in evidence.txt. Make the "
+        "plan yourself: one task that reads the file and writes the result (do not split it into "
+        "read, write or check tasks); pass it as constraints.tasks. For its one task call "
         "task_join, then task_budget(task_id, 1), then task_push. Wait for the work-order "
-        "notification, then call task_get_result with the notified run_turn. Each time a "
+        "notification with work_order_notice, then call task_get_result with the notified run_turn. Each time a "
         'result\'s outcome is "paused" (the task reached its step allowance), call '
         "task_budget(task_id, 0, last_run_result=<that result>), then resume(1, task_id), wait for "
         "the next notification and read that run_turn with task_get_result; stop after three "
@@ -271,9 +271,13 @@ def _notices(host) -> list:
     """Every work-order notification Main received, in order: [event, task, run_turn]."""
     found = []
     for item in getattr(host.saved, "items", ()) or ():
-        if item.get("type") != "message" or item.get("role") != "developer":
+        if item.get("type") == "function_call_output":  # delivered as a tool result
+            blocks = [{"text": str(item.get("output", ""))}]
+        elif item.get("type") == "message" and item.get("role") == "developer":
+            blocks = item.get("content") or []
+        else:
             continue
-        for block in item.get("content") or []:
+        for block in blocks:
             text = block.get("text", "") if isinstance(block, dict) else ""
             if text.startswith(NOTICE):
                 try:

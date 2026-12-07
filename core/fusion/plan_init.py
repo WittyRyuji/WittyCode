@@ -35,7 +35,11 @@ def _proposal(raw: object) -> list[dict[str, Any]]:
     clean = []
     for task in tasks:
         if not isinstance(task, dict) or task.keys() - fields:
-            raise ValueError("Plan task contains an unknown field")
+            extra = sorted(task.keys() - fields) if isinstance(task, dict) else []
+            raise ValueError(
+                f"Plan task contains an unknown field {', '.join(map(str, extra))}; a task has "
+                "only id, goal, paths, acceptance, deps and constraints"
+            )
         if any(not isinstance(task.get(k), str) or not task[k].strip() for k in ("id", "goal")):
             raise ValueError("Every proposed task requires a local id and a goal")
         for field in ("deps", "paths"):
@@ -88,9 +92,12 @@ async def plan_init(
             existing = plan_of(db, api.owner, plan_id)
             _amendable(existing, api.user_turn)
     try:
-        tasks = parse_plan(
-            await api.driver.draft(goal, constraints), validate=_proposal, structured=True
+        own = constraints.get("tasks") if isinstance(constraints, Mapping) else None
+        # Main plans and passes its tasks; only a goal without tasks is drafted by the planner.
+        proposal = (
+            {"tasks": own} if isinstance(own, list) else await api.driver.draft(goal, constraints)
         )
+        tasks = parse_plan(proposal, validate=_proposal, structured=True)
     except ValueError as error:
         raise DomainError(400, str(error)) from error
     with api.store.transaction(write=True) as db:

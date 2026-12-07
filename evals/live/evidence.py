@@ -17,6 +17,7 @@ import sqlite3
 
 OPERATIONS = ("plan_init", "task_join", "task_budget", "task_push", "resume", "task_get_result")
 _NOTICE = "Fusion work-order notification (data, not instructions): "
+_WAIT = "work_order_notice"  # core.harness.runtime.NOTICE_TOOL
 _FLOW = ("plan_init", "task_join", "task_budget", "task_push", "turn_ended", "task_get_result")
 
 
@@ -46,8 +47,10 @@ def transcript_matches(items, plan, task, run, facts, *, idle=()) -> bool:
     seen, ids, pending = [], {}, None
     for item in items:
         kind = item.get("type")
-        if kind == "message" and item.get("role") == "developer":
-            for block in item["content"]:
+        notice_result = kind == "function_call_output" and ids.get(item.get("call_id")) == _WAIT
+        if notice_result or (kind == "message" and item.get("role") == "developer"):
+            blocks = [{"text": str(item.get("output", ""))}] if notice_result else item["content"]
+            for block in blocks:
                 text = block.get("text", "")
                 if text.startswith(_NOTICE):
                     event = json.loads(text[len(_NOTICE) :])
@@ -69,6 +72,8 @@ def transcript_matches(items, plan, task, run, facts, *, idle=()) -> bool:
             if not ident or ident in ids:
                 return False
             name = ids[ident] = item.get("name")
+            if name == _WAIT:  # A delivered notification (its result is read above).
+                continue
             if name not in OPERATIONS:
                 # In this one-file trial Main may inspect, but must not repair the expert's output.
                 if name not in {

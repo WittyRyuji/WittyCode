@@ -42,7 +42,10 @@ def _tool(
 
 _TOOLS = {
     "plan_init": _tool(
-        "Propose a work-order plan, or amend one in this user turn. Does not authorize work.",
+        "Record your work-order plan, or amend it in this user turn. Make the plan yourself and pass "
+        'its tasks as constraints.tasks: [{"id", "goal", "paths", "acceptance", "deps"}], where paths '
+        "are only the files or folders the task may create or change (tasks whose paths do not "
+        "overlap run at the same time). Does not authorize work.",
         {"goal": {"type": "string"}, "constraints": {}, "plan_id": _ID},
         ("goal",),
     ),

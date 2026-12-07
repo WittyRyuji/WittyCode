@@ -145,7 +145,7 @@ class SessionDriver:
             if any(not any(path.is_relative_to(root) for root in proposed) for path in writes):
                 raise StartRefused(409, "The authorized write paths exceed the proposed task scope")
             binding = launch.binding
-            budget = delivery.begin(binding, writes=writes)
+            budget = delivery.begin(binding, writes=writes, root=project)
         except BaseException:
             await work.release()  # Refused before the expert's prompt went out.
             raise

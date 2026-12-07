@@ -52,6 +52,7 @@ def test_earlier_calls_failed_edits_and_unpublished_text_are_not_work_order_evid
             },
         ]
     )
-    answer, writes, remaining = evidence(saved, start, tools)
+    answer, writes, remaining, refused = evidence(saved, start, tools)
     assert answer == "Checked." and writes == ["write note"]
     assert len(remaining) == 5 and all(line.startswith("Unconfirmed write:") for line in remaining)
+    assert refused == []

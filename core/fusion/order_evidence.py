@@ -14,13 +14,17 @@ from collections import Counter
 from core.session.record import CANDIDATE, SavedSession
 
 
-def evidence(saved: SavedSession, start: int, registry) -> tuple[str, list[str], list[str]]:
+def evidence(
+    saved: SavedSession, start: int, registry
+) -> tuple[str, list[str], list[str], list[str]]:
+    """The answer, confirmed writes, unconfirmed edits, and refused steps (a refused step is the step's
+    failure, not the result's: the result is judged by what was delivered)."""
     if start < 0 or start >= len(saved.items):
-        return "", [], []
+        return "", [], [], []
     counts = Counter(
         item.get("call_id") for item in saved.items if item.get("type") == "function_call"
     )
-    pending, wrote, remaining = {}, [], []
+    pending, wrote, remaining, refused = {}, [], [], []
     answer = ""
     for item in saved.items[start:]:
         kind, ident = item.get("type"), item.get("call_id")
@@ -38,7 +42,7 @@ def evidence(saved: SavedSession, start: int, registry) -> tuple[str, list[str],
             status = saved.tools.get(ident, {}).get("status") if counts[ident] == 1 else None
             output = str(item.get("output", ""))[:160]
             if status in ("error", "cancelled") and output.startswith("Refused"):
-                remaining.append(f"Refused {name}: {output}")
+                refused.append(f"Refused {name}: {output}")
             elif spec is not None and spec.kind == "edit":
                 if status != "done":
                     remaining.append(f"Unconfirmed {name}: {status or 'missing receipt'}")
@@ -52,4 +56,4 @@ def evidence(saved: SavedSession, start: int, registry) -> tuple[str, list[str],
     for call in pending.values():
         if registry and (spec := registry.get(call.get("name"))) and spec.kind == "edit":
             remaining.append(f"Unconfirmed {call.get('name')}: missing receipt")
-    return answer, wrote, remaining
+    return answer, wrote, remaining, refused

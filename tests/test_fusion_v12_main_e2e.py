@@ -175,12 +175,18 @@ def test_main_runs_one_work_order_through_the_v12_operations(tmp_path: Path, aut
             assert _receipt(last, "join") == 0 and _receipt(last, "push") == 0
             code, estimated = _receipt(last, "budget")
             assert code == 0 and estimated["seconds"] > 0
+            # The notification is a tool result, so it does not open a new message in Main's turn.
             notices = [
                 i
                 for i in last["input"]
-                if i.get("role") == "developer" and "work-order notification" in json.dumps(i)
+                if i.get("type") == "function_call_output"
+                and "work-order notification" in str(i.get("output"))
             ]
-            assert len(notices) == 1 and '"event": "turn_ended"' in notices[0]["content"][0]["text"]
+            assert len(notices) == 1 and '"event": "turn_ended"' in notices[0]["output"]
+            assert not any(
+                i.get("role") == "developer" and "work-order notification" in json.dumps(i)
+                for i in last["input"]
+            )
             code, result = _receipt(last, "result")
             assert code == 0 and result["outcome"] == "completed", result
             assert [str(getattr(t.status, "value", t.status)) for t in main.saved.turns] == ["done"]
@@ -336,8 +342,8 @@ def test_the_formal_result_carries_the_expert_answer_writes_and_refusals(
                     result["completed"] == []
                     and not (tmp_path / "proj" / "notes" / "a.txt").exists()
                 )
-                assert len(result["remaining"]) == 1
-                assert result["remaining"][0].startswith("Refused create_file: Refused")
+                assert len(result["refused"]) == 1
+                assert result["refused"][0].startswith("Refused create_file: Refused")
         finally:
             await core.shutdown()
 

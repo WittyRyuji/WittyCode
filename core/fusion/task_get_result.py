@@ -85,6 +85,7 @@ def settle(
         "usage",
         "completed",
         "remaining",
+        "refused",
         "artifacts",
         "checkpoint",
     }:
@@ -101,7 +102,7 @@ def settle(
         not isinstance(k, str) or type(v) is not int or v < 0 for k, v in usage.items()
     ):
         raise DomainError(400, "Formal result usage must have nonnegative integer amounts")
-    for field in ("completed", "remaining"):
+    for field in ("completed", "remaining", *(("refused",) if "refused" in data else ())):
         if not isinstance(data.get(field), list) or not all(
             isinstance(v, str) for v in data[field]
         ):

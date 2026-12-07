@@ -42,6 +42,7 @@ def _formal(
     expert: Expert,
     child: Any,
     spent: int,
+    writes: bool,
     facts: ExecutionFacts,
     status: Status,
 ) -> Mapping[str, Any]:
@@ -60,11 +61,11 @@ def _formal(
     done = code == 0 and facts.committed
     used = getattr(child, "usage", None)
     steps = facts.end.steps if facts.end is not None else 0
-    answer, wrote, remaining = evidence(
+    answer, wrote, remaining, refused = evidence(
         child.saved, child.execution_log_start, child._tools.registry
     )
     review = (
-        review_order(answer, wrote, remaining)
+        review_order(answer, wrote, remaining, refused, writes=writes)
         if done and gates.enabled(runtime.parent.manager.settings, "order_review")
         else None
     )
@@ -107,6 +108,7 @@ def _formal(
         },
         "completed": wrote,
         "remaining": remaining,
+        **({"refused": refused} if refused else {}),
         **({"checkpoint": checkpoint} if checkpoint is not None else {}),
     }
 
@@ -211,7 +213,7 @@ async def prepare_order(
         expert.id,
         child,
         task_packet(task, previous),
-        partial(_formal, runtime, expert, child, spent),
+        partial(_formal, runtime, expert, child, spent, bool(task.get("paths"))),
         write_paths=writes,
         release=release,
     )

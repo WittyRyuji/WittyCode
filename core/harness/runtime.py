@@ -34,6 +34,7 @@ import contextlib
 import logging
 import random
 import time
+import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from typing import Any
 
@@ -74,6 +75,9 @@ from core.provider.inference import (
 from core.session.steering import Steer
 
 log = logging.getLogger("desktop.harness")
+
+NOTICE_TOOL = "work_order_notice"
+"""The name a delivered work-order notification takes in the history: the result of a wait."""
 
 MAX_STEPS = DEFAULT_MAX_STEPS
 RETRY_DELAYS = (1.5, 4.0, 10.0, 25.0)
@@ -329,13 +333,20 @@ class AgentLoop(ToolDispatcher):
                     and self.pending_input is not None
                     and (notice := await self.pending_input()) is not None
                 ):
-                    update = {
-                        "type": "message",
-                        "role": "developer",
-                        "content": [{"type": "input_text", "text": notice}],
-                    }
-                    history.append(update)
-                    self.observer.history_grew([update])
+                    # A tool result, not a new message: a message would close the model's turn,
+                    # and DeepSeek then wants reasoning for every step it answered without one.
+                    call_id = f"call_notice_{uuid.uuid4().hex[:16]}"
+                    updates = [
+                        {
+                            "type": "function_call",
+                            "call_id": call_id,
+                            "name": NOTICE_TOOL,
+                            "arguments": "{}",
+                        },
+                        {"type": "function_call_output", "call_id": call_id, "output": notice},
+                    ]
+                    history.extend(updates)
+                    self.observer.history_grew(updates)
                     continue
                 if not incomplete and not self._visible_text:
                     if recovered_empty:

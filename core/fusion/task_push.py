@@ -73,18 +73,33 @@ def _check_binding(task: sqlite3.Row, binding: Binding) -> None:
         raise DomainError(409, "The adapter could not confirm the existing expert and session")
 
 
-def _lease_writes(db: sqlite3.Connection, ticket: Ticket, writes: tuple[Path, ...]) -> None:
+def _shown(path: Path, root: Path | None) -> str:
+    return path.relative_to(root).as_posix() if root and path.is_relative_to(root) else path.name
+
+
+def _lease_writes(
+    db: sqlite3.Connection, ticket: Ticket, writes: tuple[Path, ...], root: Path | None = None
+) -> None:
     """Exclude overlapping active writers in this ledger, even after process restart."""
 
     if not writes:
         return
-    rows = db.execute("""SELECT w.path FROM delivery_writes w JOIN dispatch d
+    rows = db.execute("""SELECT w.task, w.path FROM delivery_writes w JOIN dispatch d
                          ON d.task=w.task AND d.generation=w.generation
                          WHERE d.phase IN ('claimed','started')""").fetchall()
-    for row in rows:
-        active = Path(row[0])
-        if any(path.is_relative_to(active) or active.is_relative_to(path) for path in writes):
-            raise DomainError(409, "A different delivery still owns an overlapping write path")
+    for owner, leased in rows:
+        active = Path(leased)
+        mine = next(
+            (path for path in writes if path.is_relative_to(active) or active.is_relative_to(path)),
+            None,
+        )
+        if mine is not None:
+            raise DomainError(
+                409,
+                f"Write path {_shown(mine, root)} overlaps {_shown(active, root)} of task {owner}, "
+                "which is still running; nothing was sent. Wait for that task's work-order "
+                "notification, then task_join, task_budget and task_push this task again",
+            )
     db.executemany(
         "INSERT INTO delivery_writes(task,generation,path) VALUES(?,?,?)",
         ((ticket.task, ticket.generation, str(path)) for path in writes),
@@ -121,7 +136,9 @@ class Delivery:
                 raise DomainError(409, "The enqueue batch no longer owns this task")
             return latest_result(db, ticket.task)
 
-    def begin(self, binding: Binding, *, writes: tuple[Path, ...] = ()) -> dict[str, int]:
+    def begin(
+        self, binding: Binding, *, writes: tuple[Path, ...] = (), root: Path | None = None
+    ) -> dict[str, int]:
         """Fence the exact adapter binding and its canonical absolute write paths."""
 
         api, ticket = self._api, self.ticket
@@ -151,7 +168,7 @@ class Delivery:
                 "INSERT INTO delivery_bindings(task,generation,professor,session) VALUES(?,?,?,?)",
                 (ticket.task, ticket.generation, binding.professor_id, binding.session_id),
             )
-            _lease_writes(db, ticket, writes)
+            _lease_writes(db, ticket, writes, root)
             db.execute(
                 "UPDATE dispatch SET phase='claimed' WHERE task=? AND generation=?",
                 (ticket.task, ticket.generation),

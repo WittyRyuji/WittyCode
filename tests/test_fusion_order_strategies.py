@@ -155,10 +155,12 @@ def test_review_withholds_a_refused_delivery_without_retry(tmp_path, review):
             assert await api.task_push(task) == 0
             result = await _result(api, task)
             assert result["outcome"] == ("failed" if review else "completed")
-            assert result["remaining"] and not result["completed"]
+            assert (
+                result["refused"][0].startswith("Refused create_file") and not result["completed"]
+            )
             assert not (main.project / "stock.txt").exists()
-            if review:
-                assert "Unresolved tool evidence" in result["reason"]
+            if review:  # The refused write left nothing delivered: the result, not the step, fails.
+                assert "refused step left no confirmed write" in result["reason"]
                 assert (await api.resume(1, task))[0] == 409
             assert await api.task_push(task) == 0
             assert len(fake.requests) == 3
@@ -288,7 +290,12 @@ def test_an_overlapping_second_push_is_refused_and_the_task_runs_once_the_first_
             fake.script([held[0], ("hold", "l2"), *held[1:]])
             assert await api.task_push(first) == 0
             refused = await asyncio.wait_for(api.task_push(second), 5)
-            assert refused == [409, "A different delivery still owns an overlapping write path"]
+            assert refused[0] == 409
+            assert refused[1] == (
+                f"Write path notes/l3.txt overlaps notes of task {first}, which is still running; "
+                "nothing was sent. Wait for that task's work-order notification, then task_join, "
+                "task_budget and task_push this task again"
+            )
             fake.release("l2")
             assert (await _result(api, first))["outcome"] == "completed"
             assert api.task_join(second) == 0 and api.task_budget(second, 1)[0] == 0
@@ -367,5 +374,40 @@ def test_disjoint_writers_and_a_read_only_check_run_at_the_same_time(tmp_path):
                 ended.add(note["task_id"])
                 assert api.task_get_result(note["task_id"], 0)[1]["outcome"] == "completed"
             assert ended == set(tasks)
+
+    asyncio.run(scenario())
+
+
+def test_a_refused_step_is_the_steps_failure_and_the_result_is_judged_by_its_delivery(tmp_path):
+    """What a live DeepSeek expert did: a shell write refused as not read-only, then the file
+    written with create_file. The refusal is listed; the delivered file decides the outcome."""
+
+    async def scenario():
+        async with _fusion(tmp_path, active=("order_review",)) as (main, fake):
+            api, task, _ = await _order(main, fake, paths=("stock.txt",))
+            fake.script(
+                call("shell", {"command": "echo 4 > stock.txt"}, call_id="sh"),
+                call("create_file", {"file_path": "stock.txt", "content": "4\n"}),
+                say("Wrote stock.txt.", used=usage(10, 4)),
+            )
+            assert await api.task_push(task) == 0
+            result = await _result(api, task)
+            assert result["outcome"] == "completed", result
+            assert result["completed"] == ["create_file stock.txt"] and result["remaining"] == []
+            assert len(result["refused"]) == 1 and result["refused"][0].startswith("Refused shell")
+            assert (main.project / "stock.txt").read_text(encoding="utf-8") == "4\n"
+
+    asyncio.run(scenario())
+
+
+def test_main_records_its_own_plan_and_no_planner_request_is_sent(tmp_path):
+    async def scenario():
+        async with _fusion(tmp_path) as (main, fake):
+            api = main.active_team.orders.for_turn("first")
+            own = {"tasks": [{"id": "a", "goal": "Count stock", "paths": [], "acceptance": "a"}]}
+            code, plan = await api.plan_init("Count stock", own)
+            assert code == 0, plan
+            assert [t["goal"] for t in plan["tasks"]] == ["Count stock"]
+            assert fake.requests == []  # the plan is Main's: nothing was drafted
 
     asyncio.run(scenario())
