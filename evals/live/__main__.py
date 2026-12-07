@@ -83,6 +83,7 @@ async def run(kind: str, name: str, profile: Path, work: Path) -> dict:
             profile, work, campaign, need
         )
         row["models"] = {k: pages[k].rsplit(":", 1)[-1] for k in sorted(pages)}
+        row["efforts"] = {k: efforts.get(k, "") for k in sorted(pages)}
         if missing:
             return {
                 **row,

@@ -10,7 +10,7 @@
 | 后端 | 型号 | effort |
 |------|------|--------|
 | `plan` | `gpt-6.1-terra` | `low` |
-| `devin` | SWE 2.1（目录只提供 `swe-2-1-medium`） | 引擎档 |
+| `devin` | SWE 2.1（目录 ID `swe-2-1-medium`，思考档可选 low…max） | `low` |
 | `api` | `deepseek-flash`（DeepSeek 官方端点，Responses 协议） | `low` |
 | `grok` | `grok-4.7`（订阅） | `low` |
 
@@ -47,3 +47,8 @@ select-quality、adaptive、matrix-devin 真实通过，四组都用 `work_order
 
 已解决：DeepSeek 的 Responses 端点在一条新消息（原先的开发者通知）结束一段后，要求这段里每一步都带推理，而它自己有的步骤不返回推理；
 通知改为工具结果后不再开启新消息。
+
+2026-12-07 最终代码上的全量重跑（最后一次改动之后）：matrix-plan、matrix-grok、matrix-devin、context、goal（plan、api）、
+single（plan、devin、api、grok）真实通过；adaptive-deepseek、matrix-api、select-quality、adaptive 在 372d742 上真实通过。
+证据里新增 `efforts`，各后端均为 `low`（含 Devin）。账本 11,145,735 / 1 亿，无挂起。
+
