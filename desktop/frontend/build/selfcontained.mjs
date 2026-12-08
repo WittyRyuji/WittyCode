@@ -11,14 +11,10 @@ const inline = (value) => value === "" || value.startsWith("data:") || value.sta
  *  the Content-Security-Policy blocks whatever they might try to load, and the checks watch for violations. */
 export function externalReferences(html) {
   const out = [];
-  const scripts = [];
   const styles = [];
   const markup = html
-    .replace(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi, (_, attrs, body) => {
-      scripts.push(body);
-      return `<script${attrs}></script>`;
-    })
-    .replace(/<style\b([^>]*)>([\s\S]*?)<\/style>/gi, (_, attrs, body) => {
+    .replace(/<script\b([^>]*)>[\s\S]*?<\/script(?:[\s/][^>]*)?>/gi, (_, attrs) => `<script${attrs}></script>`)
+    .replace(/<style\b([^>]*)>([\s\S]*?)<\/style(?:[\s/][^>]*)?>/gi, (_, attrs, body) => {
       styles.push(body);
       return `<style${attrs}></style>`;
     });

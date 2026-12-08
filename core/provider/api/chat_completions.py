@@ -188,9 +188,8 @@ def chat_body(request: Mapping[str, Any], route: Route) -> dict[str, Any]:
     if effort:
         body["reasoning_effort"] = effort
     if route.max_output:
-        body["max_completion_tokens" if "api.openai.com" in route.base_url else "max_tokens"] = (
-            route.max_output
-        )
+        official = route.origin in ("api.openai.com", "api.openai.com:443")
+        body["max_completion_tokens" if official else "max_tokens"] = route.max_output
     apply_reasoning_args(body, request, route)
     body.update(route.extra_args)
     return body

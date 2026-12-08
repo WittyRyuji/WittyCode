@@ -223,6 +223,16 @@ def test_the_body_declares_the_tools_the_level_the_room_and_asks_for_the_usage()
     assert "max_completion_tokens" not in body
 
 
+def test_the_token_limit_field_follows_the_authority_not_the_gateway_path():
+    for base, field in [
+        ("https://api.openai.com:443/v1", "max_completion_tokens"),
+        ("https://gateway.example/api.openai.com", "max_tokens"),
+    ]:
+        body = chat_body({}, Route(CHAT, base, "model", max_output=40))
+        assert body[field] == 40
+        assert body.keys() & {"max_completion_tokens", "max_tokens"} == {field}
+
+
 def test_openai_itself_wants_max_completion_tokens_and_the_users_own_arguments_have_the_last_word():
     route = Route(
         CHAT,

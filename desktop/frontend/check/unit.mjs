@@ -4,6 +4,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import "./screenshot.test.mjs";
+import { externalReferences } from "../build/selfcontained.mjs";
+
+test("standalone page checks honor whitespace on script and style end tags", () => {
+  const html = `<script>const example = '<img src="example.png">';</SCRIPT >
+    <style>.icon { background: url(icon.png); }</style\n><img src="actual.png">`;
+  const refs = externalReferences(html);
+  assert.equal(refs.length, 2);
+  assert(refs.some(ref => ref.includes("actual.png")));
+  assert(refs.includes("url(icon.png)"));
+});
 import "./mock-devin-login.test.mjs";
 import "./liveReducer.test.mjs";
 import "./page-startup.test.mjs";

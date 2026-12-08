@@ -114,6 +114,19 @@ class SessionStore:
         """Preview existence without parsing or recovering a transcript."""
         return self._path(session_id).is_file()
 
+    def legacy_import_ids(self) -> dict[str, str]:
+        """Recognize pre-upgrade imports by their stored origin without renaming a session."""
+        found = {}
+        for path in (self.root / SESSIONS).glob("im-*-" + "?" * 28 + ".json"):
+            if not SESSION_ID.fullmatch(path.stem):
+                continue
+            session = self.load(path.stem)
+            if session is not None:
+                app, native = session.origin.get("app"), session.origin.get("native")
+                if isinstance(app, str) and isinstance(native, str):
+                    found[f"{app}:{native}"] = session.id
+        return found
+
     def save_import(self, session: SavedSession) -> bool:
         """Never replace a local continuation, including one that is open in another process."""
         if self.contains(session.id):
