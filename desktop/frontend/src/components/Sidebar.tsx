@@ -294,6 +294,14 @@ export function Sidebar() {
   const ref = useRef<HTMLElement>(null);
   useTick();
 
+  const copySessionId = async (s: Session) => {
+    try {
+      await navigator.clipboard.writeText(nativeIdOf(s));
+      say("已复制会话 ID。");
+    } catch {
+      say("未能复制会话 ID，请重试。");
+    }
+  };
   const onSessionMenu = (s: Session, anchor: Anchor) =>
     setMenu({
       anchor,
@@ -301,7 +309,7 @@ export function Sidebar() {
         { id: "open", label: "打开", onSelect: () => openSaved(s.id) },
         { id: "pin", label: s.pinned ? "取消置顶" : "置顶", icon: s.pinned ? <PinOff size={14} /> : <Pin size={14} />, onSelect: () => setSessionPinned(s.projectId, s.id, !s.pinned) },
         { id: "rename", label: "重命名…", icon: <Pencil size={14} />, onSelect: () => renameSession(s.id) },
-        { id: "copy", label: "复制会话 ID", icon: <Copy size={14} />, onSelect: () => { void navigator.clipboard?.writeText(nativeIdOf(s)); say("已复制会话 ID。"); } },
+        { id: "copy", label: "复制会话 ID", icon: <Copy size={14} />, onSelect: () => void copySessionId(s) },
         { id: "sep", separator: true },
         { id: "archive", label: "归档", icon: <Archive size={14} />, onSelect: () => archiveSession(s.id) },
       ],

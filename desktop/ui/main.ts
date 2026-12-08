@@ -14,13 +14,8 @@ import { installWindowBounds, MIN_HEIGHT, MIN_WIDTH } from "./windowBounds";
 const WINDOW_ICON = app.isPackaged ? resolve(process.resourcesPath, "../WittyCode.ico")
   : resolve(__dirname, "../../asset/icon.ico");
 
-function createWindow(preload?: string): BrowserWindow {
+function createWindow(preload?: string, trustedPage?: string): BrowserWindow {
   const profile = session.fromPartition(preload ? "wittycode-desktop" : "wittycode-preview");
-  profile.setPermissionRequestHandler((_wc, _permission, done) => done(false));
-  profile.setPermissionCheckHandler((webContents, permission, _details) => {
-    // Allow clipboard-sanitized-write for copy-paste features; deny everything else.
-    return permission === "clipboard-sanitized-write";
-  });
   const win = new BrowserWindow({
     title: preload ? "WittyCode" : "WittyCode · 设计预览", width: 1320, height: 860, show: false,
     icon: WINDOW_ICON,
@@ -31,6 +26,13 @@ function createWindow(preload?: string): BrowserWindow {
       additionalArguments: preload ? [`--wittycode-commands=${Object.keys(commands).join(",")}`, `--wittycode-build-id=${getBuildId()}`] : [],
       autoplayPolicy: preload ? "no-user-gesture-required" : "user-gesture-required" },
   });
+  // Chromium requests permission at write time, separately from checking permission state.
+  const allowWrite = (wc: Electron.WebContents | null, permission: string,
+    details: { isMainFrame: boolean; requestingUrl?: string }) =>
+    permission === "clipboard-sanitized-write" && wc === win.webContents && details.isMainFrame &&
+    !!trustedPage && details.requestingUrl === trustedPage;
+  profile.setPermissionCheckHandler((wc, permission, _origin, details) => allowWrite(wc, permission, details));
+  profile.setPermissionRequestHandler((wc, permission, done, details) => done(allowWrite(wc, permission, details)));
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", event => event.preventDefault());
   win.webContents.on("will-attach-webview", event => event.preventDefault());
@@ -50,7 +52,7 @@ type ServiceProcess = ServicePipe & {
 export function desktopWindow(pageFile: string, preload: string, child: ServiceProcess, boundsFile?: string) {
   // The production window stays a live page even if its preload fails. Only previewWindow opens the demo.
   const page = `${pathToFileURL(pageFile).href}?live=1`;
-  const win = createWindow(preload);
+  const win = createWindow(preload, page);
   const contents = win.webContents;
   const publish = (name: string, payload: unknown) => {
     if (!contents.isDestroyed() && contents.getURL() === page) contents.send("witty:event", name, payload);

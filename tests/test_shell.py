@@ -188,6 +188,24 @@ def test_shell_does_not_offer_stock_context_menus_or_scripted_clipboard_reads(
     run(scenario())
 
 
+@pytest.mark.parametrize("window", ["live", "preview"])
+def test_only_the_live_window_can_request_clipboard_writes(tmp_path: Path, window: str) -> None:
+    async def scenario() -> None:
+        rig = await _open(tmp_path, window=window)
+        # A deliberately mismatched Blob fails validation *after* the permission request,
+        # but cannot be committed to the user's system clipboard.
+        await rig.js("""document.querySelector('.titlebar').addEventListener('click', () => {
+            const item = new ClipboardItem({'text/plain': new Blob(['probe'], {type:'image/png'})});
+            window.probe = navigator.clipboard.write([item]).then(() => 'written', e => e.message);
+        }, {once:true});""")
+        await rig.click(".titlebar")
+        result = await rig.js("window.probe")
+        expected = "blob's type" if window == "live" else "write permission denied"
+        assert expected in result.lower(), result
+
+    run(scenario())
+
+
 def test_only_web_links_leave_the_application(tmp_path: Path) -> None:
     async def scenario() -> None:
         rig = await _open(tmp_path)

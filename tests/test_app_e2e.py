@@ -732,6 +732,18 @@ def test_the_copy_buttons_request_the_session_id_on_the_clipboard(tmp_path):
             await rig.wait_for(".menu-item")
             await rig.click_text(".menu-item", "复制会话 ID")
             await clipboard.wait_text(sid)
+            await rig.wait_text(".notice-text", "已复制会话 ID。")
+
+            await rig.js(
+                "navigator.clipboard.writeText = async () => { throw Error('denied'); }; 0"
+            )
+            await clipboard.write_text("unchanged")
+            await rig.click(row, right=True)
+            await rig.click_text(".menu-item", "复制会话 ID")
+            await rig.wait_text(".notice-text", "未能复制会话 ID，请重试。")
+            assert await clipboard.text() == "unchanged"
+            if evidence := os.getenv("WITTYCODE_TEST_EVIDENCE"):
+                await rig.shot(".notice-text", Path(evidence) / "copy-session-id-failure.png")
         finally:
             await rig.finish()
 
