@@ -31,6 +31,8 @@
 
 ## 测试的坑
 
+- Windows 上用托管入口 `core/test_runs.py` 或 `scripts/check_ci.py` 跑窗口检查。它们从独立的 Win32 桌面启动测试进程树，不切换输入桌面；窗口可以正常显示、接收 CDP 输入和截图，但不出现在用户屏幕上。不要直接运行会显示窗口的 Electron 测试脚本。创建测试桌面失败时停止，不退回用户桌面。
+
 - 变异脚本 `sandbox/mutate_*.py` 有两种：**在副本里跑**的（`mutate_llm.py`、`mutate_commands.py`、`mutate_harness_g*.py`……，有 `--check`）可以直接跑；**直接改工作树**的老脚本（`mutate_compaction.py`、`mutate_chatgpt.py`、`mutate_curate.py`……）没有 `--check` 保护，`import` 就开跑，被超时杀掉会把变异留在源码里：要跑就完整地跑、不设短超时，最好在仓库的临时副本里跑，跑完用全量 pytest 确认工作树完好。只读地查模式串用 `sandbox/check_old_patterns.py`。细节见 `docs/knowledge.md`「变异脚本两种」。
 - 整机用例用 `tests/electron_support.py` 的 `Rig`，等待可观察的页面、模型或窗口状态，不假定服务回执和 React 提交同帧发生。测试剪贴板由 renderer 夹具接管。
 - 无 Qt 的源码验收（Windows）：先构建前端和 Electron 宿主，在仓库根目录用托管测试运行器执行 `python -m scripts.check_no_qt`（这里的 `python` 是项目 venv）。它只在本次工作目录创建环境，复制测试所需白名单包，确认没有 Qt 绑定或 qasync，再串行跑 CI 的整机用例；不下载依赖或打开真实账号。

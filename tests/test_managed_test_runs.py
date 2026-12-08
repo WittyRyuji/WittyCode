@@ -110,7 +110,33 @@ def test_cli_defaults_only_python_pytest_to_16_workers(tmp_path, monkeypatch, co
     monkeypatch.setattr(test_runs.subprocess, "run", lambda argv, **kwargs: invoked.append(argv))
 
     assert test_runs.main(["--", *command]) == 0
-    assert invoked == [expected]
+    assert invoked == [test_runs.desktop_command(expected)]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows desktop objects")
+def test_managed_workers_and_their_children_use_a_non_input_desktop():
+    probe = """import ctypes as c
+u = c.windll.user32
+k = c.windll.kernel32
+u.GetThreadDesktop.restype = u.OpenInputDesktop.restype = c.c_void_p
+def name(handle):
+    buf = c.create_unicode_buffer(256)
+    assert u.GetUserObjectInformationW(c.c_void_p(handle), 2, buf, c.sizeof(buf), c.byref(c.c_ulong()))
+    return buf.value
+own = name(u.GetThreadDesktop(k.GetCurrentThreadId()))
+print(own, flush=True)
+assert own.startswith('WittyCodeTest-') and own != name(u.OpenInputDesktop(0, False, 1))
+"""
+    child = subprocess.check_output([sys.executable, "-c", probe], text=True).strip()
+    grandchild = subprocess.check_output(
+        [
+            sys.executable,
+            "-c",
+            f"import subprocess,sys; subprocess.run([sys.executable,'-c',{probe!r}],check=True)",
+        ],
+        text=True,
+    ).strip()
+    assert child == grandchild
 
 
 def test_interrupt_cleans_only_its_run_while_another_thread_is_active(isolated_runner, tmp_path):

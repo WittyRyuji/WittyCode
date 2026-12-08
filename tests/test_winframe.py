@@ -46,6 +46,28 @@ def test_missing_malformed_or_disallowed_window_profiles_do_not_break_startup(
     run(scenario())
 
 
+def test_real_window_belongs_to_the_managed_desktop(tmp_path: Path) -> None:
+    import ctypes
+    import sys
+
+    if sys.platform != "win32":
+        pytest.skip("Windows desktop objects")
+
+    async def scenario() -> None:
+        rig = await open_rig(tmp_path)
+        user = ctypes.windll.user32
+        thread = user.GetWindowThreadProcessId(ctypes.c_void_p(await rig.native_handle()), None)
+        assert thread
+        user.GetThreadDesktop.restype = ctypes.c_void_p
+        name = ctypes.create_unicode_buffer(256)
+        assert user.GetUserObjectInformationW(
+            ctypes.c_void_p(user.GetThreadDesktop(thread)), 2, name, ctypes.sizeof(name), None
+        )
+        assert name.value.startswith("WittyCodeTest-")
+
+    run(scenario())
+
+
 def test_oversized_offscreen_geometry_is_clamped_to_the_active_work_area(tmp_path: Path) -> None:
     _window_file(tmp_path).write_text(
         json.dumps(

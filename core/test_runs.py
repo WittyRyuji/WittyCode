@@ -197,6 +197,12 @@ class ManagedTestRun:
             )
 
 
+def desktop_command(command: list[str]) -> list[str]:
+    if os.name == "nt":
+        return [sys.executable, str(Path(__file__).with_name("test_desktop.py")), *command]
+    return command
+
+
 def _test_command(command: list[str]) -> list[str]:
     executable = Path(command[0]).name.lower().removesuffix(".exe")
     module = 2 if command[1:2] == ["-B"] else 1
@@ -219,7 +225,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         with ManagedTestRun(Path.cwd()) as run:
             subprocess.run(
-                _test_command(args[1:]), env={**os.environ, **run.environment()}, check=True
+                desktop_command(_test_command(args[1:])),
+                env={**os.environ, **run.environment()},
+                check=True,
             )
     except KeyboardInterrupt:
         return 130

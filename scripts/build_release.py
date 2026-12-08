@@ -164,12 +164,15 @@ def copy_app(target: Path) -> None:
     ignore = shutil.ignore_patterns("__pycache__", "*.pyc", "connector-clients.json")
 
     def exclude(folder: str, names: list[str]) -> set[str]:
+        if Path(folder) == ROOT / "desktop" / "asset":
+            return set(ignore(folder, names)) | {"sound"}
         if Path(folder) == ROOT / "desktop" / "ui":
             return set(names) - HOST_PYTHON
         if Path(folder) == ROOT / "desktop":
             return set(ignore(folder, names)) | {"__main__.py", "frontend"}
         return set(ignore(folder, names))
 
+    shutil.copytree(ROOT / "desktop/asset/sound", target.parent / "desktop/asset/sound")
     for name in ("desktop", "workspace", "core", "config"):
         shutil.copytree(ROOT / name, target / name, ignore=exclude)
     if clients:

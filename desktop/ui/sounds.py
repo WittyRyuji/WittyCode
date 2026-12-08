@@ -14,7 +14,15 @@ import wave
 from pathlib import Path
 
 KINDS = ("question", "complete", "error")
-SOUND_DIR = Path(__file__).resolve().parent.parent / "asset" / "sounds"
+_CODE_ROOT = Path(__file__).resolve().parents[2]
+# Releases keep Python modules in app/ but install user-facing sounds beside the executable.
+_HOME = (
+    _CODE_ROOT.parent
+    if _CODE_ROOT.name == "app" and (_CODE_ROOT.parent / "WittyCode.exe").is_file()
+    else _CODE_ROOT
+)
+SOUND_DIR = _HOME / "desktop" / "asset" / "sound"
+_OLD_NAMES = {"question": "top1.wav", "complete": "2tone.wav", "error": "error.wav"}
 MAX_BYTES = 10 * 1024 * 1024
 _MP3_SCAN_BYTES = 64 * 1024
 # Bitrates in kbit/s, indexed by the layer bits (3 = Layer I) and bitrate index minus one.
@@ -34,7 +42,13 @@ class SoundProblem(ValueError):
 def sound_path(kind: str, custom: str = "") -> str:
     if kind not in KINDS:
         raise SoundProblem("没有这种提示音。")
-    return custom or str(SOUND_DIR / f"{kind}.wav")
+    default = SOUND_DIR / f"{kind}.wav"
+    if custom:
+        path = Path(custom)
+        old_dirs = (_CODE_ROOT / "desktop" / asset / "sounds" for asset in ("asset", "assets"))
+        if path.parent not in old_dirs or path.name.lower() not in {default.name, _OLD_NAMES[kind]}:
+            return custom
+    return str(default)
 
 
 def _mpeg_frame(data: bytes, offset: int) -> tuple[int, int, int, int] | None:

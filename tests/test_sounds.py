@@ -110,6 +110,29 @@ def test_mp3_must_be_local_and_absolute(path):
         sounds.validate_path(path)
 
 
+def test_only_known_old_bundled_selections_follow_the_new_defaults(tmp_path):
+    for kind, old in (("question", "top1.wav"), ("complete", "2tone.wav"), ("error", "error.wav")):
+        default = Path(sounds.sound_path(kind))
+        assert default.parts[-4:] == ("desktop", "asset", "sound", f"{kind}.wav")
+        legacy = default.parents[1] / "sounds" / old
+        assert sounds.sound_path(kind, str(legacy)) == str(default)
+        custom = str(tmp_path / old)
+        assert sounds.sound_path(kind, custom) == custom
+
+
+def test_installed_defaults_live_beside_the_launcher_not_under_app(tmp_path):
+    import runpy
+    import shutil
+
+    (tmp_path / "WittyCode.exe").touch()
+    module = tmp_path / "app/desktop/ui/sounds.py"
+    module.parent.mkdir(parents=True)
+    shutil.copyfile(sounds.__file__, module)
+    installed = runpy.run_path(str(module))["sound_path"]
+    for kind in sounds.KINDS:
+        assert Path(installed(kind)) == tmp_path / "desktop/asset/sound" / f"{kind}.wav"
+
+
 def test_bundled_sounds_are_distinct_short_pcm_wavs_without_metadata():
     contents = []
     for kind in sounds.KINDS:

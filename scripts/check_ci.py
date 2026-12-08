@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.test_runs import ManagedTestRun  # noqa: E402 (after the root is on sys.path)
+from core.test_runs import ManagedTestRun, desktop_command  # noqa: E402 (after the root is on sys.path)
 
 
 def commands(
@@ -96,7 +96,7 @@ def run(argv: list[str], cwd: Path, env: dict[str, str]) -> None:
     if not executable:
         raise RuntimeError(f"Executable not found: {argv[0]}")
     print("RUN", cwd.name, *argv, flush=True)
-    subprocess.run([executable, *argv[1:]], cwd=cwd, env=env, check=True)
+    subprocess.run(desktop_command([executable, *argv[1:]]), cwd=cwd, env=env, check=True)
 
 
 def clean_copy(source: Path, destination: Path) -> None:

@@ -49,6 +49,15 @@ def test_notification_controls_are_last_show_paths_and_select_reset_preview_and_
                 assert await rig.js(
                     f"document.querySelector('#sound-{kind}').value"
                 ) == sounds.sound_path(kind)
+            if evidence := os.getenv("WITTYCODE_TEST_EVIDENCE"):
+                # Keep the checked asset paths but omit the machine-specific prefix in evidence.
+                await rig.js(r"""document.querySelectorAll('.sound-setting input').forEach(input => {
+                    input.value = input.value.replace(/^.*(?=[\\/]desktop[\\/]asset[\\/]sound[\\/])/i, '%WittyCodeHome%');
+                });""")
+                await rig.js(
+                    "document.querySelector('.sound-settings').scrollIntoView({behavior:'instant'})"
+                )
+                await rig.shot(".sound-settings", Path(evidence) / "default-sounds.png")
             assert await rig.count('.sound-settings [role="switch"]') == 1
             await rig.click('[aria-label="选择问题提示音"]')
             await wait_for(lambda: rig.core.settings.sound_question == str(custom))

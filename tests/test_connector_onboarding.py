@@ -375,9 +375,17 @@ def test_public_clients_are_injected_into_the_release_copy_only(tmp_path, monkey
     monkeypatch.setenv(
         connector_clients.CLIENT_ENV["google-workspace"], "demo.apps.googleusercontent.com"
     )
-    target = tmp_path / "release"
-    target.mkdir()
+    target = tmp_path / "release/app"
+    target.mkdir(parents=True)
+    sound = root / "desktop/asset/sound"
+    sound.mkdir(parents=True)
+    for kind in ("question", "complete", "error"):
+        (sound / f"{kind}.wav").write_bytes(kind.encode())
     build_release.copy_app(target)
+    assert not (target / "desktop/asset/sound").exists()
+    for bundled_sound in sound.iterdir():
+        installed = target.parent / "desktop/asset/sound" / bundled_sound.name
+        assert installed.read_bytes() == bundled_sound.read_bytes()
     assert (target / "desktop/ui_dist/index.html").is_file()
     assert not (target / "desktop/frontend").exists()
     assert (target / "workspace/project.py").read_text(encoding="utf-8") == "pass\n"
