@@ -114,8 +114,8 @@ def test_the_memory_index_gives_only_what_is_not_a_link_to_a_topic_file(home):
     index = [
         note for note in found if note.origin.endswith("MEMORY.md") or "MEMORY.md ›" in note.origin
     ]
-    texts = " ".join(note.text for note in index)
-    assert "staging.example.com" in texts
+    texts = "\n".join(note.text for note in index)
+    assert "The staging server is staging.example.com." in texts.splitlines()
     assert "user_role.md" not in texts and "feedback_testing.md" not in texts
 
 

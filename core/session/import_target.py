@@ -34,7 +34,7 @@ def saved_id(key: str) -> str:
     """The id of the imported conversation in the harness store (``harness.store`` ids are ``[A-Za-z0-9_-]{1,64}``):
     the same key always gives the same id, so a second import of a conversation finds the first."""
     app = re.sub(r"[^a-z]", "", key.partition(":")[0].lower())[:12] or "app"
-    return f"im-{app}-{hashlib.sha1(key.encode('utf-8')).hexdigest()[:28]}"
+    return f"im-{app}-{hashlib.sha256(key.encode('utf-8')).hexdigest()[:40]}"
 
 
 def to_saved_session(
@@ -84,6 +84,7 @@ def to_saved_session(
 class Destination(Protocol):
     def contains(self, session_id: str) -> bool: ...
     def save_import(self, session: SavedSession) -> bool: ...
+    def legacy_import_ids(self) -> dict[str, str]: ...
 
 
 class ImportedHistory:
@@ -92,11 +93,19 @@ class ImportedHistory:
     def __init__(self, store: Destination, defaults: Callable[[], Mapping[str, str]]):
         self._store = store
         self._defaults = defaults
+        self._legacy: dict[str, str] | None = None
 
     def contains(self, key: str) -> bool:
-        return self._store.contains(saved_id(key))
+        if self._store.contains(saved_id(key)):
+            return True
+        if self._legacy is None:
+            self._legacy = self._store.legacy_import_ids()
+        legacy = self._legacy.get(key)
+        return legacy is not None and self._store.contains(legacy)
 
     def add(self, info: SessionInfo, messages: Sequence[Message]) -> Receipt | None:
+        if self.contains(info.key):
+            return None
         settings = self._defaults()
         conversation = to_saved_session(
             info,

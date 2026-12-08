@@ -9,7 +9,7 @@ mkdirSync(resolve("shots"), { recursive: true });
 for (const theme of ["light", "dark"]) {
   const page = await openPage(`${index}?scene=done&settings=sessions&theme=${theme}&review=0`, { width: 1100 });
   const value = () => page.eval("document.querySelector('.step-limit-setting input').value");
-  const fill = (text) => page.eval(`(() => { const e = document.querySelector('.step-limit-setting input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, ${JSON.stringify(text)}); e.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  const fill = (text) => page.setInput('.step-limit-setting input', text);
   try {
     await page.waitFor("!!document.querySelector('.step-limit-setting')", 3000);
     assert.equal(await value(), "80");

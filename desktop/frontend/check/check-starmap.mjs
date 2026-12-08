@@ -123,7 +123,7 @@ const wheel = async (page, x, y, deltaY) => {
   await page.send("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: 0, deltaY });
   await page.wait(150);
 };
-const centerOf = (page, selector) => page.eval(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+const centerOf = (page, selector) => page.call((css) => { const r = document.querySelector(css).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, selector);
 
 // ------------------------------------------------------------------------------------------- ~25 notes, light
 
@@ -225,14 +225,15 @@ await page.click(`.sm-cluster[data-branch="${project.replace(/\\/g, "\\\\")}"]`)
 await page.wait(150);
 ok("clicking the folded star opens the branch again", (await page.eval(`document.querySelectorAll('.sm-star[data-scope="${project.replace(/\\/g, "\\\\\\\\")}"]').length`)) === inProject);
 const kind = await page.eval("document.querySelector('.sm-node.sm-kind').getAttribute('data-id')");
-const kindCount = await page.eval(`(() => { const id = ${JSON.stringify(kind)}; return [...document.querySelectorAll('.sm-star')].filter((s) => s.getAttribute('data-scope') + '/k:' + s.getAttribute('data-kind') === id).length; })()`);
-await page.eval(`document.querySelector('.sm-node[data-id=' + JSON.stringify(${JSON.stringify(kind)}) + ']').focus()`);
+const countKind = () => page.call((id) => [...document.querySelectorAll('.sm-star')].filter((s) => s.getAttribute('data-scope') + '/k:' + s.getAttribute('data-kind') === id).length, kind);
+const kindCount = await countKind();
+await page.call((id) => document.querySelector(`.sm-node[data-id="${CSS.escape(id)}"]`).focus(), kind);
 await page.key("Enter");
-const kindAfter = await page.eval(`(() => { const id = ${JSON.stringify(kind)}; return [...document.querySelectorAll('.sm-star')].filter((s) => s.getAttribute('data-scope') + '/k:' + s.getAttribute('data-kind') === id).length; })()`);
+const kindAfter = await countKind();
 ok("Enter on a kind node folds that kind", kindCount > 0 && kindAfter === 0, `${kindCount} -> ${kindAfter}`);
 ok("the focus stays on the node", await page.eval(`document.activeElement.getAttribute('data-node') === ${JSON.stringify(kind)}`));
 await page.key("Enter");
-ok("and Enter again opens it", (await page.eval(`(() => { const id = ${JSON.stringify(kind)}; return [...document.querySelectorAll('.sm-star')].filter((s) => s.getAttribute('data-scope') + '/k:' + s.getAttribute('data-kind') === id).length; })()`)) === kindCount);
+ok("and Enter again opens it", (await countKind()) === kindCount);
 
 // colours
 const fillOf = (id) => page.eval(`document.querySelector('.sm-star[data-id="${id}"] .sm-core').getAttribute('fill') || document.querySelector('.sm-star[data-id="${id}"] .sm-core').getAttribute('stroke')`);
@@ -247,11 +248,11 @@ await page.click(".sm-seg button", 0);
 
 // search
 const hits = mid.slice(0, 4).map((e) => e.id);
-await page.eval(`window.__sm.setMatch(${JSON.stringify(hits)})`);
+await page.call(ids => window.__sm.setMatch(ids), hits);
 await page.wait(150);
 ok(
   "a search dims every star but the matches",
-  await page.eval(`[...document.querySelectorAll('.sm-star')].every((s) => ${JSON.stringify(hits)}.includes(s.getAttribute('data-id')) !== s.classList.contains('sm-dim'))`),
+  await page.call(ids => [...document.querySelectorAll('.sm-star')].every(s => ids.includes(s.getAttribute('data-id')) !== s.classList.contains('sm-dim')), hits),
 );
 await page.eval("window.__sm.setMatch(null)");
 ok("no console errors (light, ~25 notes)", page.consoleErrors().length === 0, page.errorTexts().join(" | "));

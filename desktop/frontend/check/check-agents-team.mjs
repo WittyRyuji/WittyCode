@@ -706,15 +706,19 @@ async function checkNestArt(page, patch, label, ok) {
     ...agents[0], id: `art-${i}-${j}`, name: "Coder", fusionIdentity, status: "done",
   })));
   await patch({ agents: team });
-  const readImages = `(() => Object.fromEntries(${JSON.stringify([...identities.keys()])}.map((identity) => {
-    const img = document.querySelector('${flow} [data-id="group:' + identity + '"] img');
-    return [identity, img?.complete && img.naturalWidth === 48 && img.naturalHeight === 48 ? img.currentSrc : null];
-  })))()`;
+  const readImages = (ids, root, prefix) => {
+    const images = Object.fromEntries(ids.map((identity) => {
+      const img = document.querySelector(`${root} [data-id="group:${CSS.escape(identity)}"] img`);
+      return [identity, img?.complete && img.naturalWidth === 48 && img.naturalHeight === 48 ? img.currentSrc : null];
+    }));
+    return prefix ? Object.values(images).every(src => src?.startsWith(prefix)) : images;
+  };
+  const args = [[...identities.keys()], flow];
   for (const [motion, ext] of [["no-preference", "gif"], ["reduce", "png"]]) {
     await setMotion(page, motion);
     const prefix = `data:image/${ext};base64,`;
-    await page.waitFor(`Object.values(${readImages}).every((src) => src?.startsWith('${prefix}'))`);
-    const selected = await page.eval(readImages);
+    await page.waitForCall(readImages, [...args, prefix]);
+    const selected = await page.call(readImages, ...args);
     const mismatches = [...identities].filter(([identity, path]) => {
       const expected = readFileSync(new URL(`../src/assets/${path}.${ext}`, import.meta.url));
       return selected[identity] !== prefix + expected.toString("base64");

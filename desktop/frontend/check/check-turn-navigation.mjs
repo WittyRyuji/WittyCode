@@ -35,7 +35,7 @@ for (const [theme, width] of [["light", 1500], ["dark", 900]]) {
     assert(await page.eval("document.querySelector('.turn-nav').getBoundingClientRect().right < document.querySelector('.transcript').getBoundingClientRect().left"), "the outline belongs in the left gutter, not on top of the messages");
     assert(await page.eval("(() => { const a = [...document.querySelectorAll('.turn-marker')].map(e => e.getBoundingClientRect()); return a.every((r, i) => r.height <= 6 && (!i || r.top - a[i - 1].top <= 6)); })()"), "markers use a compact 6px pitch");
     const centered = "(() => { const n=document.querySelector('.turn-nav').getBoundingClientRect(), s=document.querySelector('.stage').getBoundingClientRect(); return Math.abs(n.top+n.height/2-s.top-s.height/2)<1; })()";
-    const fillDraft = (text) => page.eval(`(() => { const e = document.querySelector('.input'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(e, ${JSON.stringify(text)}); e.dispatchEvent(new Event('input', {bubbles: true})); })()`);
+    const fillDraft = (text) => page.setInput('.input', text);
     await fillDraft("输入多行草稿，导航保持固定。\n".repeat(12));
     await page.wait(180);
     assert(await page.eval(centered), "growing the input keeps the outline centered");

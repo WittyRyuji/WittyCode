@@ -113,6 +113,22 @@ def test_the_id_is_the_same_for_the_same_conversation_and_valid_for_the_store():
     assert saved_id(session_key("codex", "11111111-2222")) != first.id
 
 
+def test_old_imports_are_recognized_without_rewriting_the_archive(tmp_path):
+    from core.session.import_target import ImportedHistory
+
+    store = SessionStore(tmp_path)
+    old = saved()
+    old.id = "im-claude-" + "1" * 28
+    store.save(old)
+    history = ImportedHistory(store, lambda: {})
+    assert history.contains(INFO.key)
+    assert history.add(INFO, MESSAGES) is None
+    assert [row.id for row in store.rows()] == [old.id]
+    store.delete(old.id)
+    assert not history.contains(INFO.key)
+    assert history.add(INFO, MESSAGES).id == saved_id(INFO.key)
+
+
 def test_importing_twice_replaces_the_conversation_in_the_store(tmp_path):
     store = SessionStore(tmp_path)
     store.save(saved())
