@@ -1,10 +1,19 @@
+# --------------------------------------------------------------------------
+# Info      :   A Devin account whose guarded Fusion processes use a local scripted ACP + real MCP…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-16
+# Guide     :   Imported by tests only; product code never imports it.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """A Devin account whose guarded Fusion processes use a local scripted ACP + real MCP bridge."""
+
 from __future__ import annotations
 
 import sys
 from pathlib import Path
 
-from desktop.core.devin.rpc import AcpClient
+from core.provider.ordered_rpc import OrderedRpcClient
 from tests.devin_support import make_engine
 
 
@@ -21,8 +30,15 @@ def make_guarded_engine(tmp_path, *, main_release=None, **options):
         if main_release is not None:
             env["FAKE_FUSION_MAIN_RELEASE"] = str(main_release)
         config = binary.command[binary.command.index("--config") + 1]
-        argv = [sys.executable, "-m", "tests.fake_fusion_acp", "--config", config, *handlers.pop("acp_args", ())]
-        client = AcpClient(argv, env=env, cwd=cwd, **handlers)
+        argv = [
+            sys.executable,
+            "-m",
+            "tests.fake_fusion_acp",
+            "--config",
+            config,
+            *handlers.pop("acp_args", ()),
+        ]
+        client = OrderedRpcClient(argv, env=env, cwd=cwd, **handlers)
         harness.clients.append(client)
         return client
 

@@ -21,12 +21,13 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from desktop.core.chatgpt.errors import ChatGPTError
-from desktop.core.chatgpt.responses import call_output, user_message
+from core.provider.openai.errors import ChatGPTError
+from core.provider.inference import call_output
+from core.prompt.items import user_message
 from desktop.core.harness import compact
-from desktop.core.harness.permissions import decide, git_runs_own_programs
-from desktop.core.harness.shell import SHELL
-from desktop.core.harness.store import SavedTurn
+from core.harness.permissions import decide, git_runs_own_programs
+from core.tool.shell import SHELL
+from core.session.record import SavedTurn
 from desktop.core.harness.tools import ToolContext, ToolRegistry
 from tests.chatgpt_support import finish_turn, until
 from tests.fake_responses import FakeResponses, call, calls, say, usage
@@ -187,19 +188,19 @@ async def cache_state(root):
         core, _, events, engine = await chatgpt_core(root, fake)
         try:
             cid = await new_chatgpt(core, events, root)
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             ctl = conv.controller
             core.settings.memory_curate = False
             engine._windows[SOL] = 272_000
             old = {"used": 383_000, "window": 272_000, "model": SOL, "compacted": False}
-            conv.cached_meta = {"context": old}
+            conv.frame.cached = {"context": old}
             for n in range(3):
                 ctl.saved.turns.append(SavedTurn(len(ctl.saved.items), float(n + 1), float(n + 2), "done", "", SOL))
                 ctl.saved.items += [user_message("\u6587" * 50_000), assistant("\u6587" * 50_000)]
             fake.script(say("SUMMARY"), [("hold", "after-summary"), *say("answer")])
             ctl.send_prompt("continue")
             await until(lambda: len(fake.requests) >= 2)
-            sent = core._session_meta(conv)["context"]
+            sent = core.views.metadata(conv)["context"]
             result = {"controller_compacted": ctl.context.compacted, "controller_used": ctl.context.used,
                       "page_context": sent, "old_cache_wins": sent == old}
             fake.release("after-summary")

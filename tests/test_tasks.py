@@ -1,110 +1,176 @@
-"""Timers a qasync loop leaves armed (``desktop/ui/tasks.py``)."""
+# --------------------------------------------------------------------------
+# Info      :   A desktop request cannot block independent input or outlive the service connection.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""A desktop request cannot block independent input or outlive the service connection."""
 
 from __future__ import annotations
 
 import asyncio
-import gc
-import time
+from io import BytesIO
+from typing import Any
 
 import pytest
-from PySide6.QtCore import QPoint
-from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QWidget
 
-from desktop.ui.tasks import kill_pending_timers
-from tests.ui_support import outside_task
-
-pytestmark = pytest.mark.ui
+from desktop.ui.service import Service, read_frame
 
 
-def pump(app, seconds: float) -> None:
-    end = time.monotonic() + seconds
-    while time.monotonic() < end:
-        app.processEvents()
-        time.sleep(0.005)
+def _call(number: int, method: str) -> dict[str, Any]:
+    return {"kind": "call", "id": number, "method": method, "params": {}}
 
 
-def test_a_timer_that_is_still_armed_fires_without_the_helper(qapp, loop):
-    """The hazard itself: qasync delivers a pending ``call_later`` whether or not the loop is running."""
-    fired: list[int] = []
-    loop.call_later(0.02, fired.append, 1)
-    pump(qapp, 0.3)
-    assert fired == [1], "if this stops being true, qasync changed and kill_pending_timers may be unnecessary"
-
-
-def test_pending_timers_are_killed_and_never_fire(qapp, loop):
-    fired: list[int] = []
-    loop.call_later(0.05, fired.append, 1)
-    loop.call_later(0.1, fired.append, 2)
-    assert loop._timer._SimpleTimer__callbacks, "the handles are armed on qasync's timer"
-    kill_pending_timers(loop)
-    assert not loop._timer._SimpleTimer__callbacks
-    pump(qapp, 0.4)
-    assert fired == []
-
-
-def run_background_while_clicking(loop, qapp, click) -> tuple[str, list[str]]:
-    """A task that wakes up all the time, while another task makes Qt's synchronous mouse input (``click(widget)``)."""
-    errors: list[str] = []
-    loop.set_exception_handler(lambda _loop, context: errors.append(str(context.get("exception") or context.get("message"))))
-    widget = QWidget()
-    widget.resize(100, 100)
-    widget.show()
-    steps = [0]
-
-    async def background() -> None:
-        for _ in range(300):
-            await asyncio.sleep(0)
-            steps[0] += 1
-
-    async def scenario() -> str:
-        task = asyncio.ensure_future(background())
-        for _ in range(100):
-            await click(widget)
-            await asyncio.sleep(0)
-        try:
-            await asyncio.wait_for(asyncio.shield(task), 1.5)
-        except asyncio.TimeoutError:
-            return f"lost after {steps[0]} steps"
-        return "finished"
-
-    try:
-        return loop.run_until_complete(scenario()), errors
-    finally:
-        widget.close()
-        gc.collect()  # a lost task nobody refers to is dropped here, not waited for in the fixture's teardown
-
-
-@pytest.mark.filterwarnings("ignore:coroutine .* was never awaited:RuntimeWarning")  # the lost task is the point
-def test_qt_input_inside_a_task_step_loses_other_tasks(qapp, loop):
-    """The hazard ``outside_task`` exists for: QTest.mouseMove processes events nested inside the calling task's step."""
-
-    async def nested(widget) -> None:
-        QTest.mouseMove(widget, QPoint(5, 5))
-
-    result, errors = run_background_while_clicking(loop, qapp, nested)
-    assert result.startswith("lost"), "if this stops being true, Qt or qasync changed and outside_task may be unnecessary"
-    assert any("Cannot enter into task" in error for error in errors)
-
-
-def test_qt_input_through_outside_task_loses_nothing(qapp, loop):
-    async def outside(widget) -> None:
-        await outside_task(lambda: QTest.mouseMove(widget, QPoint(5, 5)))
-
-    result, errors = run_background_while_clicking(loop, qapp, outside)
-    assert result == "finished" and not errors, (result, errors)
-
-
-def test_a_failing_call_is_raised_in_the_awaiting_task(qapp, loop):
+def test_a_published_result_is_retained_before_end_of_stream() -> None:
     async def scenario() -> None:
-        with pytest.raises(ZeroDivisionError):
-            await outside_task(lambda: 1 / 0)
-        assert await outside_task(lambda: 42) == 42
+        output = BytesIO()
+        service = Service(output)
+        done = asyncio.Event()
+        requests = 0
 
-    loop.run_until_complete(scenario())
+        async def read():
+            nonlocal requests
+            requests += 1
+            if requests == 1:
+                return _call(1, "demo.read")
+            await done.wait()
+            return None
+
+        async def invoke(_method, _params):
+            done.set()
+            return "observed"
+
+        await service.serve_frames(read, invoke, str)
+        output.seek(0)
+        assert read_frame(output) == {"kind": "reply", "id": 1, "ok": True, "payload": "observed"}
+
+    asyncio.run(scenario())
 
 
-def test_a_loop_with_nothing_pending_is_left_alone(qapp, loop):
-    kill_pending_timers(loop)
-    kill_pending_timers(loop)
-    kill_pending_timers(object())  # not a qasync loop: nothing to do, nothing raised
+def test_pending_request_timers_never_fire_after_the_pipe_closes() -> None:
+    async def scenario() -> None:
+        service = Service(BytesIO())
+        announced = asyncio.Event()
+        stopped = asyncio.Event()
+        fired = []
+        inputs = asyncio.Queue()
+
+        async def invoke(_method, _params):
+            timer = asyncio.get_running_loop().call_later(0.02, fired.append, 1)
+            announced.set()
+            try:
+                await asyncio.Future()
+            finally:
+                timer.cancel()
+                stopped.set()
+
+        task = asyncio.create_task(service.serve_frames(inputs.get, invoke, str))
+        inputs.put_nowait(_call(1, "demo.start"))
+        await asyncio.wait_for(announced.wait(), 1)
+        inputs.put_nowait(None)
+        await asyncio.wait_for(task, 1)
+        await asyncio.sleep(0.04)
+        assert stopped.is_set() and not fired
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("count", [1, 30])
+def test_click_requests_and_background_work_both_keep_advancing(count: int) -> None:
+    async def scenario() -> None:
+        inputs = asyncio.Queue()
+        output = BytesIO()
+        service = Service(output)
+        background_released, stopped = asyncio.Event(), asyncio.Event()
+        clicks = []
+
+        async def invoke(method, params):
+            if method == "demo.hold":
+                await background_released.wait()
+                return "background completed"
+            clicks.append(params["index"])
+            if len(clicks) == count:
+                background_released.set()
+            return "click completed"
+
+        async def read():
+            frame = await inputs.get()
+            if frame is None:
+                await stopped.wait()
+            return frame
+
+        async def invoke_and_check(method, params):
+            try:
+                return await invoke(method, params)
+            finally:
+                if method == "demo.hold":
+                    stopped.set()
+
+        inputs.put_nowait(_call(1, "demo.hold"))
+        for index in range(count):
+            inputs.put_nowait({**_call(index + 2, "demo.click"), "params": {"index": index}})
+        inputs.put_nowait(None)
+        await asyncio.wait_for(service.serve_frames(read, invoke_and_check, str), 2)
+        assert clicks == list(range(count))
+        output.seek(0)
+        replied = {}
+        while frame := read_frame(output):
+            assert frame["ok"]
+            replied[frame["id"]] = frame["payload"]
+        assert replied == {
+            1: "background completed",
+            **{index: "click completed" for index in range(2, count + 2)},
+        }
+
+    asyncio.run(scenario())
+
+
+def test_a_failing_call_reports_its_own_error_without_poisoning_the_next_request() -> None:
+    async def scenario() -> None:
+        output = BytesIO()
+        service = Service(output)
+        finished = asyncio.Event()
+        work = iter((_call(1, "demo.fail"), _call(2, "demo.next"), None))
+
+        async def read():
+            result = next(work)
+            if result is None:
+                await finished.wait()
+            return result
+
+        async def invoke(method, _params):
+            if method == "demo.fail":
+                raise ValueError("synthetic refusal")
+            finished.set()
+            return 42
+
+        await asyncio.wait_for(service.serve_frames(read, invoke, str), 2)
+        output.seek(0)
+        assert read_frame(output) == {
+            "kind": "reply",
+            "id": 1,
+            "ok": False,
+            "payload": "synthetic refusal",
+        }
+        assert read_frame(output) == {"kind": "reply", "id": 2, "ok": True, "payload": 42}
+
+    asyncio.run(scenario())
+
+
+def test_eof_without_a_pending_request_is_a_clean_shutdown() -> None:
+    async def scenario() -> None:
+        output = BytesIO()
+        service = Service(output)
+
+        async def eof():
+            return None
+
+        async def invalid(*_args):
+            pytest.fail("EOF must not dispatch a request")
+
+        await asyncio.wait_for(service.serve_frames(eof, invalid, str), 1)
+        assert output.getvalue() == b""
+
+    asyncio.run(scenario())

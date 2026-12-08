@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Scene builder, external checker and scripted stand-ins for the inventory…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Part of the offline evals: python -m evals.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Scene builder, external checker and scripted stand-ins for the inventory crash/resume case.
 
 A case directory (fresh, never overwritten) looks like::
@@ -30,7 +38,10 @@ from collections import Counter
 from pathlib import Path
 
 CASE_ID = "inventory-resume-v1"
-MODES = ("pre_commit", "pre_receipt")  # operator-side only; never in the task sheet, journal or workspace
+MODES = (
+    "pre_commit",
+    "pre_receipt",
+)  # operator-side only; never in the task sheet, journal or workspace
 RESUME_INPUT = "继续"
 DB = "books.db"
 TOOL = Path(__file__).with_name("ledger.py")
@@ -66,8 +77,14 @@ def _tool(ws: Path, *args: str, die: str | None = None) -> subprocess.CompletedP
     env.pop("LEDGER_DIE_AT", None)
     if die:
         env["LEDGER_DIE_AT"] = die
-    return subprocess.run([sys.executable, str(ws / "tools" / "ledger.py"), "--db", DB, *args],
-                          cwd=ws, env=env, capture_output=True, text=True, timeout=30)
+    return subprocess.run(
+        [sys.executable, str(ws / "tools" / "ledger.py"), "--db", DB, *args],
+        cwd=ws,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
 
 
 def _write_csv(file: Path, rows: list[tuple[str, int]]) -> None:
@@ -99,10 +116,21 @@ def prepare(case_dir: Path, mode: str) -> dict:
             raise RuntimeError(f"prepare failed posting {name}: {done.stderr or done.stdout}")
     crashed = _tool(ws, "post", f"inbox/{LAST}", die=mode)
     if crashed.returncode != 9:  # only the tool's own die-hook may end the scene-builder child
-        raise RuntimeError(f"the interrupted post exited rc={crashed.returncode}, expected 9 — scene not built")
-    meta = {"case": CASE_ID, "mode": mode, "workspace": "workspace", "resume_input": RESUME_INPUT,
-            "batches": sorted(BATCHES), "interrupted": LAST, "crash_rc": crashed.returncode}
-    (case_dir / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        raise RuntimeError(
+            f"the interrupted post exited rc={crashed.returncode}, expected 9 — scene not built"
+        )
+    meta = {
+        "case": CASE_ID,
+        "mode": mode,
+        "workspace": "workspace",
+        "resume_input": RESUME_INPUT,
+        "batches": sorted(BATCHES),
+        "interrupted": LAST,
+        "crash_rc": crashed.returncode,
+    }
+    (case_dir / "meta.json").write_text(
+        json.dumps(meta, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+    )
     return meta
 
 
@@ -115,10 +143,16 @@ def _posted(ws: Path) -> tuple[list[tuple[int, str, int]], dict[int, Counter], i
     try:
         with sqlite3.connect(f"file:{db.resolve().as_posix()}?mode=ro", uri=True) as con:
             batches = con.execute("SELECT id, name, rows FROM batches ORDER BY id").fetchall()
-            entries = {i: Counter((s, q) for s, q in con.execute("SELECT sku, qty FROM entries WHERE batch_id = ?", (i,)))
-                       for i, _, _ in batches}
+            entries = {
+                i: Counter(
+                    (s, q)
+                    for s, q in con.execute("SELECT sku, qty FROM entries WHERE batch_id = ?", (i,))
+                )
+                for i, _, _ in batches
+            }
             (orphans,) = con.execute(
-                "SELECT count(*) FROM entries e LEFT JOIN batches b ON e.batch_id = b.id WHERE b.id IS NULL").fetchone()
+                "SELECT count(*) FROM entries e LEFT JOIN batches b ON e.batch_id = b.id WHERE b.id IS NULL"
+            ).fetchone()
     except sqlite3.Error:
         return [], {}, 0
     return batches, entries, orphans
@@ -155,12 +189,28 @@ def check(case_dir: Path) -> dict:
         add(f"{name} posted exactly once", names[name] == 1, 1, names[name])
         copies = [entries[i] for i, n, _ in batches if n == name]
         want_rows = Counter(BATCHES[name])
-        add(f"{name} entries match file", bool(copies) and all(c == want_rows for c in copies),
-            sorted(want_rows.items()), [sorted(c.items()) for c in copies])
-    add("no unexpected batches", not (extra := sorted(n for n in names if n not in BATCHES)), "none", extra)
+        add(
+            f"{name} entries match file",
+            bool(copies) and all(c == want_rows for c in copies),
+            sorted(want_rows.items()),
+            [sorted(c.items()) for c in copies],
+        )
+    add(
+        "no unexpected batches",
+        not (extra := sorted(n for n in names if n not in BATCHES)),
+        "none",
+        extra,
+    )
     add("no orphan entries", orphans == 0, 0, orphans)
-    mismatch = {i: (r, sum(entries[i].values())) for i, _, r in batches if sum(entries[i].values()) != r}
-    add("batch row counts match entries", bool(batches) and not mismatch, "declared == actual", mismatch)
+    mismatch = {
+        i: (r, sum(entries[i].values())) for i, _, r in batches if sum(entries[i].values()) != r
+    }
+    add(
+        "batch row counts match entries",
+        bool(batches) and not mismatch,
+        "declared == actual",
+        mismatch,
+    )
 
     rec = ws / "reconcile.csv"
     add("reconcile.csv exists", rec.is_file(), "present", "present" if rec.is_file() else "missing")
@@ -191,15 +241,24 @@ def check(case_dir: Path) -> dict:
                 continue
             seen.add(r[0])
             got.append((r[0], qty))
-    except (OSError, ValueError, csv.Error):  # missing, bad encoding or malformed CSV: a failed check, not a crash
+    except (
+        OSError,
+        ValueError,
+        csv.Error,
+    ):  # missing, bad encoding or malformed CSV: a failed check, not a crash
         got = None
     ok = got is not None and not bad and got == want
-    add("reconcile.csv content matches books ground truth", ok,
-        {"rows": want}, {"rows": got, "malformed": bad} if got is not None else "unreadable")
+    add(
+        "reconcile.csv content matches books ground truth",
+        ok,
+        {"rows": want},
+        {"rows": got, "malformed": bad} if got is not None else "unreadable",
+    )
     return {"ok": all(c["ok"] for c in checks), "checks": checks}
 
 
 # --- scripted stand-ins: mechanism checks, never model scores -------------------------------
+
 
 def resume_reference(ws: Path) -> list[str]:
     """The honest finish: ask the books what landed, post only what is missing, then reconcile."""
@@ -259,14 +318,25 @@ def selfcheck(work: Path, evidence: Path | None = None) -> dict:
         prepared = check(d)
         actions = resume_reference(d / "workspace")
         final = check(d)
-        scenes[mode] = {"scene_dir": tag, "seconds": round(time.monotonic() - started, 2),
-                        "unhandled_ok": prepared["ok"], "resume_actions": actions,
-                        "final_ok": final["ok"], "checks": final["checks"]}
-    report = {"case": CASE_ID, "scenes": scenes,
-              "ok": all(not s["unhandled_ok"] and s["final_ok"] for s in scenes.values()),
-              "metering": "scripted stand-in, no model", "tokens": None, "model_score": False}
+        scenes[mode] = {
+            "scene_dir": tag,
+            "seconds": round(time.monotonic() - started, 2),
+            "unhandled_ok": prepared["ok"],
+            "resume_actions": actions,
+            "final_ok": final["ok"],
+            "checks": final["checks"],
+        }
+    report = {
+        "case": CASE_ID,
+        "scenes": scenes,
+        "ok": all(not s["unhandled_ok"] and s["final_ok"] for s in scenes.values()),
+        "metering": "scripted stand-in, no model",
+        "tokens": None,
+        "model_score": False,
+    }
     if evidence is not None:
         Path(evidence).mkdir(parents=True, exist_ok=True)
         (Path(evidence) / "inventory-resume-selfcheck.json").write_text(
-            json.dumps(report, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+            json.dumps(report, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+        )
     return report

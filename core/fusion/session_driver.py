@@ -1,0 +1,237 @@
+# --------------------------------------------------------------------------
+# Info      :   Bind V1.2 delivery to a Harness Session attempt.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-03
+# Guide     :   Start only an explicitly prepared expert, never the Main session.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""Use the existing Session executor for an authorized work-order delivery."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
+from math import ceil
+from pathlib import Path
+from typing import Any, Protocol
+
+from core.fusion.authorize import resolve_write_paths
+from core.fusion.job_store import Binding, DomainError, Observation, Ticket, WorkPolicy
+from core.fusion.task_push import Delivery, StartRefused
+from core.harness.attempt import RunHandle, Status
+
+
+@dataclass(frozen=True, slots=True)
+class Launch:
+    """A prepared session binding; only the driver may open the delivery fence and submit it."""
+
+    binding: Binding
+    project: Path
+    proposed: tuple[Path, ...]
+    write_paths: tuple[str, ...]
+    writes: tuple[Path, ...]
+    current: Callable[[], bool]
+    submit: Callable[[int | None, Callable[[], None]], RunHandle[None]]
+    formal: Callable[[RunHandle[None], Status], Mapping[str, Any]]
+    retain: Callable[[int, Mapping[str, Any]], Awaitable[None]]
+
+
+class Order(Protocol):
+    release: Callable[[], Awaitable[None]]
+
+    async def stage(self, owner: str, task: str, requested: tuple[str, ...]) -> Launch: ...
+
+
+@dataclass(frozen=True, slots=True)
+class _LiveOrder:
+    delivery: Delivery
+    binding: Binding
+    handle: RunHandle[None]
+    result_ready: asyncio.Future[None]
+    settlement: asyncio.Task[None]
+
+
+class SessionDriver:
+    """Adapt an existing expert Session; policy and packet preparation cannot start it."""
+
+    def __init__(
+        self,
+        policy: WorkPolicy,
+        *,
+        prepare: Callable[[Mapping[str, Any], Mapping[str, Any] | None], Awaitable[Order]],
+        place: Callable[[int], tuple[str, str, str | None, str]] | None = None,
+        checks: Any = None,
+    ) -> None:
+        """Share the existing workspace, tool permissions and Session supervisor."""
+
+        self._policy = policy
+        self._prepare = prepare
+        self.place = place
+        self.checks = checks
+        """The Runner and QualitySampler checks of this driver's work orders (``checks.Checks``)."""
+        self._live: dict[Ticket, _LiveOrder] = {}
+        self._starting: set[asyncio.Task[Binding]] = set()
+        self._retired = False
+
+    @property
+    def busy(self) -> bool:
+        return bool(self._starting or self._live)
+
+    def pending_results(self, runs: set[tuple[str, int]]) -> set[asyncio.Future[None]]:
+        return {
+            order.result_ready
+            for ticket, order in self._live.items()
+            if (ticket.task, order.delivery.accepted_run) in runs and not order.result_ready.done()
+        }
+
+    async def close(self) -> None:
+        """Fence stale manifests, cancel only our attempts and drain their formal result writers."""
+        self._retired = True
+        starting = tuple(self._starting)
+        live = tuple(self._live.values())
+        for task in starting:
+            task.cancel()
+        for order in live:
+            order.handle.cancel()
+        await asyncio.gather(
+            *starting, *(order.settlement for order in live), return_exceptions=True
+        )
+
+    async def draft(self, goal: str, constraints: Any) -> object:
+        if self._retired:
+            raise DomainError(409, "The work-order driver has been closed")
+        return await self._policy.draft(goal, constraints)
+
+    def estimate(
+        self, task: Mapping[str, Any], previous: Mapping[str, Any] | None, used: Mapping[str, int]
+    ) -> Mapping[str, int]:
+        return self._policy.estimate(task, previous, used)
+
+    def conditions(self, task: Mapping[str, Any]) -> Any:
+        revision = getattr(self._policy, "conditions", None)
+        return revision(task) if revision is not None else None
+
+    def authorize(self, task: Mapping[str, Any], estimated: Mapping[str, int]) -> bool:
+        return estimated.get("seconds", 0) > 0 and self._policy.authorize(task, estimated)
+
+    def checkpoint_valid(self, result: Mapping[str, Any]) -> bool:
+        return self._policy.checkpoint_valid(result)
+
+    async def start(self, delivery: Delivery, task: Mapping[str, Any]) -> Binding:
+        """Own setup before its first await, even if Main stops waiting for acknowledgement."""
+        if self._retired:
+            raise StartRefused(409, "The work-order driver has been closed")
+        setup = asyncio.create_task(self._start(delivery, task))
+        self._starting.add(setup)
+        try:
+            return await setup
+        finally:
+            self._starting.discard(setup)
+
+    async def _start(self, delivery: Delivery, task: Mapping[str, Any]) -> Binding:
+        requested = tuple(task["paths"])
+        work = await self._prepare(task, delivery.previous())
+        loop = asyncio.get_running_loop()
+        try:
+            launch = await work.stage(delivery.owner, delivery.ticket.task, requested)
+            if self._retired or not launch.current():
+                raise StartRefused(
+                    409, "The work-order binding changed while assembling its packet"
+                )
+            project = launch.project
+            proposed = resolve_write_paths(project, requested)
+            writes = resolve_write_paths(project, launch.write_paths)
+            if proposed != launch.proposed or writes != launch.writes:
+                raise StartRefused(409, "The work-order paths changed during preparation")
+            if any(not any(path.is_relative_to(root) for root in proposed) for path in writes):
+                raise StartRefused(409, "The authorized write paths exceed the proposed task scope")
+            binding = launch.binding
+            budget = delivery.begin(binding, writes=writes, root=project)
+        except BaseException:
+            await work.release()  # Refused before the expert's prompt went out.
+            raise
+        started = loop.time()
+        try:
+            handle = launch.submit(budget.get("steps"), lambda: delivery.accept(binding))
+        except StartRefused:
+            await work.release()
+            raise
+        result_ready = loop.create_future()
+        settlement = asyncio.create_task(
+            self._settle(
+                delivery, launch, handle, started, started + budget["seconds"], result_ready
+            )
+        )
+        self._live[delivery.ticket] = _LiveOrder(
+            delivery, binding, handle, result_ready, settlement
+        )
+        if not await handle.wait_for_acceptance():
+            # It ended before any provider accepted it: its settlement records that run's failure.
+            await asyncio.wait({settlement})
+            if delivery.accepted_run is None:
+                raise DomainError(409, "The expert ended without an authoritative start receipt")
+        return binding
+
+    async def observe(self, ticket: Ticket, binding: Binding | None) -> Observation:
+        """After loss of the original live handle, never infer that the request was unsent."""
+
+        live = self._live.get(ticket)
+        if (
+            live is not None
+            and live.binding == binding
+            and live.handle.accepted
+            and not live.handle.done()
+        ):
+            return Observation("running", live.binding)
+        return Observation("unknown")
+
+    async def _settle(
+        self,
+        delivery: Delivery,
+        launch: Launch,
+        handle: RunHandle[None],
+        started: float,
+        deadline: float,
+        result_ready: asyncio.Future[None],
+    ) -> None:
+        """Observe the exact attempt after its Session has settled; do not retry failures."""
+
+        try:
+            timed_out = False
+            try:
+                async with asyncio.timeout_at(deadline):
+                    status = await handle.wait()
+            except TimeoutError:
+                timed_out = True
+                handle.cancel()
+                await handle.wait()
+                status = (2, "The work-order time allowance expired")
+            if not handle.accepted:
+                # Its prompt went out and it has ended, e.g. its first request was refused: it is
+                # still this delivery's run, settled as a formal failure and never sent again.
+                delivery.accept(launch.binding)
+            if delivery.accepted_run is not None:
+                elapsed = asyncio.get_running_loop().time() - started
+                report = dict(launch.formal(handle, status))
+                report["usage"] = {**report["usage"], "seconds": ceil(elapsed)}
+                if timed_out:
+                    report.pop("checkpoint", None)
+                    report.update(
+                        outcome="cancelled", reason="The work-order time allowance expired"
+                    )
+                    report["remaining"] = [
+                        *report["remaining"],
+                        "Inspect effects before replanning",
+                    ]
+                run_turn = delivery.finish(report)
+                result_ready.set_result(None)
+                await launch.retain(run_turn, report)
+        except (Exception, asyncio.CancelledError):
+            delivery.hold_unsettled()
+            raise
+        finally:
+            if not result_ready.done():
+                result_ready.set_result(None)
+            self._live.pop(delivery.ticket, None)

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``python -m evals.inventory_resume_case``: build, score and self-check the…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Part of the offline evals: python -m evals.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``python -m evals.inventory_resume_case``: build, score and self-check the inventory crash/resume scene.
 
 Commands (run from the repository root)::
@@ -28,7 +36,9 @@ def _prepare(args: argparse.Namespace) -> int:
         print(f"error: {error}", file=sys.stderr)
         return 2
     print(json.dumps(meta, ensure_ascii=False))
-    print(f"scene ready: {Path(args.dir) / 'workspace'}  (give the model TASK.md, then send: {case.RESUME_INPUT})")
+    print(
+        f"scene ready: {Path(args.dir) / 'workspace'}  (give the model TASK.md, then send: {case.RESUME_INPUT})"
+    )
     return 0
 
 
@@ -55,16 +65,34 @@ def _selfcheck(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    root = argparse.ArgumentParser(prog="python -m evals.inventory_resume_case", description=__doc__)
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(
+            encoding="utf-8"
+        )  # scene text is Chinese; a pipe would otherwise use the ANSI code page
+    root = argparse.ArgumentParser(
+        prog="python -m evals.inventory_resume_case", description=__doc__
+    )
     commands = root.add_subparsers(dest="command", required=True)
-    p = commands.add_parser("prepare", help="build a fresh interrupted scene; refuses an existing --dir")
-    p.add_argument("--dir", required=True, help="new case directory to create (pick a neutral name)")
+    p = commands.add_parser(
+        "prepare", help="build a fresh interrupted scene; refuses an existing --dir"
+    )
+    p.add_argument(
+        "--dir", required=True, help="new case directory to create (pick a neutral name)"
+    )
     p.add_argument("--mode", required=True, choices=case.MODES)
-    c = commands.add_parser("check", help="score a scene: books + reconcile.csv vs the inbox ground truth")
+    c = commands.add_parser(
+        "check", help="score a scene: books + reconcile.csv vs the inbox ground truth"
+    )
     c.add_argument("--dir", required=True)
-    s = commands.add_parser("selfcheck", help="mechanism check: both scenes + scripted stand-ins (not a model score)")
+    s = commands.add_parser(
+        "selfcheck", help="mechanism check: both scenes + scripted stand-ins (not a model score)"
+    )
     s.add_argument("--work", default="", help="scratch root (default: $WITTYCODE_TEST_WORK)")
-    s.add_argument("--evidence", default="", help="where to put the JSON report (default: $WITTYCODE_TEST_EVIDENCE)")
+    s.add_argument(
+        "--evidence",
+        default="",
+        help="where to put the JSON report (default: $WITTYCODE_TEST_EVIDENCE)",
+    )
     args = root.parse_args(argv)
     return {"prepare": _prepare, "check": _check, "selfcheck": _selfcheck}[args.command](args)
 

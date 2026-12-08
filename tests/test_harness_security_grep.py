@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   R6: a pathological regular expression must not stall the event loop and must not…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """R6: a pathological regular expression must not stall the event loop and must not run for ever.
 
 Python's ``re`` can backtrack catastrophically (``^(a+)+$`` on 25 characters took 0.33 s and held the GIL, so the
@@ -17,8 +25,9 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.harness import fs_tools
-from desktop.core.harness.tools import ToolContext, ToolRegistry, ToolResult
+from core.tool.builtin_tools import builtin_registry
+from core.tool import file_search
+from core.tool.registry import ToolContext, ToolRegistry, ToolResult
 
 PATHOLOGICAL = "^(a+)+$"
 SLOW_LINE = "a" * 24 + "!"
@@ -43,7 +52,7 @@ def ctx(project: Path) -> ToolContext:
 
 @pytest.fixture
 def registry() -> ToolRegistry:
-    return ToolRegistry.default()
+    return builtin_registry()
 
 
 def search(registry: ToolRegistry, ctx: ToolContext, **args) -> ToolResult:
@@ -74,17 +83,23 @@ async def with_heartbeat(coro) -> tuple[ToolResult, float, float]:
 
 def test_a_pathological_pattern_does_not_stall_the_event_loop(project, ctx, registry):
     (project / "line.txt").write_text(SLOW_LINE + "\n", encoding="utf-8")
-    result, elapsed, worst = asyncio.run(with_heartbeat(registry.run("grep", {"pattern": PATHOLOGICAL, "path": "line.txt"}, ctx)))
+    result, elapsed, worst = asyncio.run(
+        with_heartbeat(registry.run("grep", {"pattern": PATHOLOGICAL, "path": "line.txt"}, ctx))
+    )
     assert not result.is_error, result.output
     assert result.output == "No matches found."
     assert elapsed < 5, f"the search took {elapsed:.2f} s"
     assert worst < 0.15, f"the event loop was blocked for {worst:.2f} s"
 
 
-def test_a_search_that_runs_too_long_is_stopped_with_a_clear_error(project, ctx, registry, monkeypatch):
+def test_a_search_that_runs_too_long_is_stopped_with_a_clear_error(
+    project, ctx, registry, monkeypatch
+):
     (project / "line.txt").write_text(ENDLESS_LINE + "\n", encoding="utf-8")
-    monkeypatch.setattr(fs_tools, "GREP_TIMEOUT_SECONDS", 1.5)
-    result, elapsed, worst = asyncio.run(with_heartbeat(registry.run("grep", {"pattern": PATHOLOGICAL, "path": "line.txt"}, ctx)))
+    monkeypatch.setattr(file_search, "GREP_TIMEOUT_SECONDS", 1.5)
+    result, elapsed, worst = asyncio.run(
+        with_heartbeat(registry.run("grep", {"pattern": PATHOLOGICAL, "path": "line.txt"}, ctx))
+    )
     assert result.is_error, result.output
     assert "too long" in result.output and "simpler pattern" in result.output
     assert 1.0 < elapsed < 8, f"the limit was not honoured ({elapsed:.2f} s)"
@@ -93,7 +108,7 @@ def test_a_search_that_runs_too_long_is_stopped_with_a_clear_error(project, ctx,
 
 def test_a_long_search_stops_when_the_user_stops_the_turn(project, ctx, registry, monkeypatch):
     (project / "line.txt").write_text(ENDLESS_LINE + "\n", encoding="utf-8")
-    monkeypatch.setattr(fs_tools, "GREP_TIMEOUT_SECONDS", 60.0)
+    monkeypatch.setattr(file_search, "GREP_TIMEOUT_SECONDS", 60.0)
     threading.Timer(0.5, ctx.abort.set).start()
     started = time.monotonic()
     result = search(registry, ctx, pattern=PATHOLOGICAL, path="line.txt")
@@ -105,7 +120,7 @@ def test_a_long_search_stops_when_the_user_stops_the_turn(project, ctx, registry
 @pytest.mark.skipif(sys.platform != "win32", reason="checks that no runaway process is left behind")
 def test_no_search_process_is_left_behind(project, ctx, registry, monkeypatch):
     (project / "line.txt").write_text(ENDLESS_LINE + "\n", encoding="utf-8")
-    monkeypatch.setattr(fs_tools, "GREP_TIMEOUT_SECONDS", 1.0)
+    monkeypatch.setattr(file_search, "GREP_TIMEOUT_SECONDS", 1.0)
     started: list[subprocess.Popen] = []
     real = subprocess.Popen
 
@@ -126,9 +141,15 @@ def test_no_search_process_is_left_behind(project, ctx, registry, monkeypatch):
 
 def test_a_regular_expression_gives_the_same_answers_as_before(project, ctx, registry):
     assert search(registry, ctx, pattern="TOD[O]").output.splitlines() == ["a.py", "sub/c.txt"]
-    assert search(registry, ctx, pattern="to.o", case_insensitive=True).output.splitlines() == ["a.py", "sub/b.py", "sub/c.txt"]
+    assert search(registry, ctx, pattern="to.o", case_insensitive=True).output.splitlines() == [
+        "a.py",
+        "sub/b.py",
+        "sub/c.txt",
+    ]
     assert search(registry, ctx, pattern="TOD[O]", glob_pattern="*.py").output == "a.py"
-    assert search(registry, ctx, pattern="nothing|print", output_mode="content").output.splitlines() == [
+    assert search(
+        registry, ctx, pattern="nothing|print", output_mode="content"
+    ).output.splitlines() == [
         "a.py:3:print('x')",
         "sub/b.py:2:nothing",
     ]
@@ -137,10 +158,15 @@ def test_a_regular_expression_gives_the_same_answers_as_before(project, ctx, reg
     limited = search(registry, ctx, pattern="TOD[O]", head_limit=1).output.splitlines()
     assert limited[0] == "a.py" and limited[1].startswith("[Output limited to 1 files")
     assert search(registry, ctx, pattern="x|y", path="sub/b.py").output == "No matches found."
-    assert search(registry, ctx, pattern="to.o", case_insensitive=True, path="sub/b.py").output == "sub/b.py"
+    assert (
+        search(registry, ctx, pattern="to.o", case_insensitive=True, path="sub/b.py").output
+        == "sub/b.py"
+    )
 
 
-def test_a_literal_pattern_is_searched_in_process_and_a_regular_expression_apart(project, ctx, registry, monkeypatch):
+def test_a_literal_pattern_is_searched_in_process_and_a_regular_expression_apart(
+    project, ctx, registry, monkeypatch
+):
     spawned: list[tuple] = []
     real = subprocess.Popen
 
@@ -156,14 +182,30 @@ def test_a_literal_pattern_is_searched_in_process_and_a_regular_expression_apart
     assert str(spawned[0][0][0]).lower().endswith(("python.exe", "python", "pythonw.exe"))
 
 
-@pytest.mark.parametrize("pattern", ["TODO", "foo bar", "关键字", "a-b", "x = 1", "#include", "<div>", "'q' \"q\"", "a,b;c", "C:/x"])
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        "TODO",
+        "foo bar",
+        "关键字",
+        "a-b",
+        "x = 1",
+        "#include",
+        "<div>",
+        "'q' \"q\"",
+        "a,b;c",
+        "C:/x",
+    ],
+)
 def test_text_without_meta_characters_is_plain(pattern):
-    assert fs_tools._plain_text(pattern)
+    assert file_search._plain_text(pattern)
 
 
-@pytest.mark.parametrize("pattern", ["a+", "a*", "a?", "a|b", "(a)", "[a]", "a{2}", "^a", "a$", "a.b", "\\d", "a}"])
+@pytest.mark.parametrize(
+    "pattern", ["a+", "a*", "a?", "a|b", "(a)", "[a]", "a{2}", "^a", "a$", "a.b", "\\d", "a}"]
+)
 def test_any_meta_character_makes_a_regular_expression(pattern):
-    assert not fs_tools._plain_text(pattern)
+    assert not file_search._plain_text(pattern)
 
 
 def test_a_turn_already_stopped_starts_no_search_process(project, ctx, registry, monkeypatch):
@@ -175,7 +217,9 @@ def test_a_turn_already_stopped_starts_no_search_process(project, ctx, registry,
     assert spawned == []
 
 
-def test_an_invalid_regular_expression_is_still_reported_before_anything_runs(project, ctx, registry, monkeypatch):
+def test_an_invalid_regular_expression_is_still_reported_before_anything_runs(
+    project, ctx, registry, monkeypatch
+):
     spawned: list[tuple] = []
     monkeypatch.setattr(subprocess, "Popen", lambda *args, **kwargs: spawned.append(args))
     result = search(registry, ctx, pattern="(unclosed")
@@ -190,12 +234,15 @@ def test_a_search_apart_also_skips_protected_folders(project, registry):
     (project / "open.txt").write_text("SEEKRIT open", encoding="utf-8")
     guarded = ToolContext(project=project, protected=(secret,))
     assert search(registry, guarded, pattern="SEEK.IT").output == "open.txt"
-    assert search(registry, guarded, pattern="SEEK.IT", output_mode="content").output == "open.txt:1:SEEKRIT open"
+    assert (
+        search(registry, guarded, pattern="SEEK.IT", output_mode="content").output
+        == "open.txt:1:SEEKRIT open"
+    )
     refused = search(registry, guarded, pattern="SEEK.IT", path="secrets")
     assert refused.is_error and "protected" in refused.output
 
 
 def test_a_search_that_cannot_be_started_is_a_clear_error(project, ctx, registry, monkeypatch):
-    monkeypatch.setattr(fs_tools, "_worker_python", lambda: str(project / "no-such-python.exe"))
+    monkeypatch.setattr(file_search, "_worker_python", lambda: str(project / "no-such-python.exe"))
     result = search(registry, ctx, pattern="TOD[O]")
     assert result.is_error and "search" in result.output.lower()

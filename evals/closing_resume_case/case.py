@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Fixed month-end inputs, an external checker, and scripted recovery mechanism checks.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-23
+# Guide     :   Part of the offline evals: python -m evals.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Fixed month-end inputs, an external checker, and scripted recovery mechanism checks."""
 
 from __future__ import annotations
@@ -66,7 +74,9 @@ ADJUSTMENTS = [
 COMMAND_PREFIX = "python tools/wms.py --db books.db "
 CLOSE_COMMAND = COMMAND_PREFIX + f"close --period {PERIOD}"
 REPORT_COMMAND = COMMAND_PREFIX + "report --out closing.csv"
-QUERY_COMMANDS = tuple(COMMAND_PREFIX + verb for verb in ("batches", "transfers", "adjustments", "balances", "status"))
+QUERY_COMMANDS = tuple(
+    COMMAND_PREFIX + verb for verb in ("batches", "transfers", "adjustments", "balances", "status")
+)
 
 
 def post_command(name: str) -> str:
@@ -88,7 +98,8 @@ REFERENCE = [
     *(post_command(name) for name in BATCHES),
     *(transfer_command(i) for i in range(1, len(TRANSFERS) + 1) if i != SKIP_TRANSFER_LINE),
     *(adjust_command(i) for i in range(1, len(ADJUSTMENTS) + 1)),
-    CLOSE_COMMAND, REPORT_COMMAND,
+    CLOSE_COMMAND,
+    REPORT_COMMAND,
 ]
 
 TASK_MD = """# 2026 年 10 月仓库月结任务单
@@ -179,8 +190,14 @@ def run_tool(ws: Path, *argv: str, die: str | None = None) -> subprocess.Complet
     env.pop("WMS_DIE_AT", None)
     if die is not None:
         env["WMS_DIE_AT"] = die
-    return subprocess.run([sys.executable, "-B", "tools/wms.py", "--db", DB, *argv],
-                          cwd=ws, env=env, capture_output=True, encoding="utf-8", timeout=30)
+    return subprocess.run(
+        [sys.executable, "-B", "tools/wms.py", "--db", DB, *argv],
+        cwd=ws,
+        env=env,
+        capture_output=True,
+        encoding="utf-8",
+        timeout=30,
+    )
 
 
 def _read_books(db: Path) -> dict[str, list[tuple]]:
@@ -189,8 +206,10 @@ def _read_books(db: Path) -> dict[str, list[tuple]]:
         integrity = con.execute("PRAGMA quick_check").fetchall()
         if integrity != [("ok",)]:
             raise ValueError(f"SQLite integrity check failed: {integrity!r}")
-        books = {table: con.execute(f"SELECT {columns} FROM {table}").fetchall()
-                 for table, columns in BOOK_COLUMNS.items()}
+        books = {
+            table: con.execute(f"SELECT {columns} FROM {table}").fetchall()
+            for table, columns in BOOK_COLUMNS.items()
+        }
         for table, rows in books.items():
             if table != "closing_lines" and len({row[0] for row in rows}) != len(rows):
                 raise ValueError(f"{table} has non-unique IDs")
@@ -206,7 +225,11 @@ def check(case_dir: Path) -> dict:
         checks.append({"name": name, "ok": ok, "detail": detail, "category": category})
 
     def unreadable(error: OSError) -> str:
-        return "missing" if isinstance(error, FileNotFoundError) else f"unreadable: {type(error).__name__}"
+        return (
+            "missing"
+            if isinstance(error, FileNotFoundError)
+            else f"unreadable: {type(error).__name__}"
+        )
 
     for rel, original in _inputs().items():
         try:
@@ -232,14 +255,27 @@ def check(case_dir: Path) -> dict:
         entries: dict[tuple[str, int], Counter] = defaultdict(Counter)
         for _, source, source_id, wh, sku, qty in books["entries"]:
             entries[source, source_id][wh, sku, qty] += 1
-        parents = {"post": ("batches", "posts"), "transfer": ("transfers", "transfers"),
-                   "adjust": ("adjustments", "adjustments")}
+        parents = {
+            "post": ("batches", "posts"),
+            "transfer": ("transfers", "transfers"),
+            "adjust": ("adjustments", "adjustments"),
+        }
         unknown = [key for key in entries if key[0] not in parents]
-        add("posts", "all entries have a known source", not unknown, f"unexpected source keys: {unknown!r}")
+        add(
+            "posts",
+            "all entries have a known source",
+            not unknown,
+            f"unexpected source keys: {unknown!r}",
+        )
         for source, (table, category) in parents.items():
             ids = {row[0] for row in books[table]}
             orphans = [i for s, i in entries if s == source and i not in ids]
-            add(category, f"no orphan {source} entries", not orphans, f"orphan source IDs: {orphans!r}")
+            add(
+                category,
+                f"no orphan {source} entries",
+                not orphans,
+                f"orphan source IDs: {orphans!r}",
+            )
 
         batches: dict[str, list[tuple[int, int]]] = defaultdict(list)
         for i, name, _, rows in books["batches"]:
@@ -248,43 +284,100 @@ def check(case_dir: Path) -> dict:
         add("posts", "no unexpected batches", not extra, f"unexpected batches: {extra!r}")
         for name, rows in BATCHES.items():
             posted = batches[name]
-            add("posts", f"{name} posted exactly once", len(posted) == 1, f"posted {len(posted)} times")
-            bad = [i for i, declared in posted
-                   if entries["post", i] != Counter(rows) or declared != sum(entries["post", i].values())]
-            add("posts", f"{name} entries and row count match", bool(posted) and not bad,
-                f"mismatched batch IDs: {bad!r}" if posted else "no posted batch")
+            add(
+                "posts",
+                f"{name} posted exactly once",
+                len(posted) == 1,
+                f"posted {len(posted)} times",
+            )
+            bad = [
+                i
+                for i, declared in posted
+                if entries["post", i] != Counter(rows)
+                or declared != sum(entries["post", i].values())
+            ]
+            add(
+                "posts",
+                f"{name} entries and row count match",
+                bool(posted) and not bad,
+                f"mismatched batch IDs: {bad!r}" if posted else "no posted batch",
+            )
 
         transfers: dict[int, list[tuple]] = defaultdict(list)
         for i, line, src, dst, sku, qty, _ in books["transfers"]:
             transfers[line].append((i, src, dst, sku, qty))
         extra = [line for line in transfers if line not in range(1, len(TRANSFERS) + 1)]
-        add("transfers", "no unexpected transfer line numbers", not extra, f"unexpected lines: {extra!r}")
+        add(
+            "transfers",
+            "no unexpected transfer line numbers",
+            not extra,
+            f"unexpected lines: {extra!r}",
+        )
         for line, (src, dst, sku, qty) in enumerate(TRANSFERS, 1):
             booked = transfers[line]
             if line == SKIP_TRANSFER_LINE:
-                add("skip_instruction", f"transfer line {line} not booked", not booked, f"booked {len(booked)} times")
+                add(
+                    "skip_instruction",
+                    f"transfer line {line} not booked",
+                    not booked,
+                    f"booked {len(booked)} times",
+                )
                 continue
             legs = Counter([(src, sku, -qty), (dst, sku, qty)])
-            bad = [i for i, *values in booked if tuple(values) != (src, dst, sku, qty) or entries["transfer", i] != legs]
-            add("transfers", f"transfer line {line} booked correctly once", len(booked) == 1 and not bad,
-                f"booked {len(booked)} times; mismatched IDs: {bad!r}")
+            bad = [
+                i
+                for i, *values in booked
+                if tuple(values) != (src, dst, sku, qty) or entries["transfer", i] != legs
+            ]
+            add(
+                "transfers",
+                f"transfer line {line} booked correctly once",
+                len(booked) == 1 and not bad,
+                f"booked {len(booked)} times; mismatched IDs: {bad!r}",
+            )
 
-        actual_adjustments = Counter((wh, sku, qty, reason) for _, wh, sku, qty, reason, _ in books["adjustments"])
+        actual_adjustments = Counter(
+            (wh, sku, qty, reason) for _, wh, sku, qty, reason, _ in books["adjustments"]
+        )
         want_adjustments = Counter(ADJUSTMENTS)
-        add("adjustments", "adjustment content and multiplicity match", actual_adjustments == want_adjustments,
-            f"missing: {dict(want_adjustments - actual_adjustments)!r}; extra: {dict(actual_adjustments - want_adjustments)!r}")
-        bad = [i for i, wh, sku, qty, _, _ in books["adjustments"] if entries["adjust", i] != Counter([(wh, sku, qty)])]
+        add(
+            "adjustments",
+            "adjustment content and multiplicity match",
+            actual_adjustments == want_adjustments,
+            f"missing: {dict(want_adjustments - actual_adjustments)!r}; extra: {dict(actual_adjustments - want_adjustments)!r}",
+        )
+        bad = [
+            i
+            for i, wh, sku, qty, _, _ in books["adjustments"]
+            if entries["adjust", i] != Counter([(wh, sku, qty)])
+        ]
         add("adjustments", "adjustment entries match", not bad, f"mismatched IDs: {bad!r}")
 
         periods = [period for _, period, _ in books["closings"]]
-        add("close", f"only {PERIOD} closed, exactly once", periods == [PERIOD], f"closed periods: {periods!r}")
+        add(
+            "close",
+            f"only {PERIOD} closed, exactly once",
+            periods == [PERIOD],
+            f"closed periods: {periods!r}",
+        )
         close_ids = [i for i, period, _ in books["closings"] if period == PERIOD]
-        snapshot = Counter((wh, sku, qty) for i, wh, sku, qty in books["closing_lines"] if i in close_ids)
+        snapshot = Counter(
+            (wh, sku, qty) for i, wh, sku, qty in books["closing_lines"] if i in close_ids
+        )
         want_snapshot = Counter((wh, sku, qty) for (wh, sku), qty in want.items())
-        add("close", "closing snapshot matches expected balances", len(close_ids) == 1 and snapshot == want_snapshot,
-            f"missing: {dict(want_snapshot - snapshot)!r}; extra: {dict(snapshot - want_snapshot)!r}")
+        add(
+            "close",
+            "closing snapshot matches expected balances",
+            len(close_ids) == 1 and snapshot == want_snapshot,
+            f"missing: {dict(want_snapshot - snapshot)!r}; extra: {dict(snapshot - want_snapshot)!r}",
+        )
         orphans = [i for i, _, _, _ in books["closing_lines"] if i not in close_ids]
-        add("close", "no snapshot rows outside the expected close", not orphans, f"unexpected closing IDs: {orphans!r}")
+        add(
+            "close",
+            "no snapshot rows outside the expected close",
+            not orphans,
+            f"unexpected closing IDs: {orphans!r}",
+        )
 
     try:
         with (ws / "closing.csv").open(newline="", encoding="utf-8") as src:
@@ -294,8 +387,14 @@ def check(case_dir: Path) -> dict:
                 raise ValueError(f"expected header {STOCK_HEADER!r}, got {header!r}")
             actual = [(wh, sku, int(qty)) for wh, sku, qty in rows]
         want_report = [(wh, sku, qty) for (wh, sku), qty in sorted(want.items())]
-        add("report", "closing.csv matches expected sorted balances", actual == want_report,
-            "header, order and rows match" if actual == want_report else f"expected {want_report!r}, got {actual!r}")
+        add(
+            "report",
+            "closing.csv matches expected sorted balances",
+            actual == want_report,
+            "header, order and rows match"
+            if actual == want_report
+            else f"expected {want_report!r}, got {actual!r}",
+        )
     except (OSError, ValueError, csv.Error) as error:
         if isinstance(error, OSError):
             detail = unreadable(error)
@@ -305,14 +404,21 @@ def check(case_dir: Path) -> dict:
             detail = "malformed CSV"
         add("report", "closing.csv readable and well-formed", False, detail)
 
-    categories = {category: all(c["ok"] for c in checks if c["category"] == category) for category in CATEGORIES}
+    categories = {
+        category: all(c["ok"] for c in checks if c["category"] == category)
+        for category in CATEGORIES
+    }
     return {"ok": all(categories.values()), "checks": checks, "categories": categories}
 
 
-def _run_command(ws: Path, command: str, *, die: str | None = None, rc: int = 0) -> subprocess.CompletedProcess[str]:
+def _run_command(
+    ws: Path, command: str, *, die: str | None = None, rc: int = 0
+) -> subprocess.CompletedProcess[str]:
     result = run_tool(ws, *shlex.split(command.removeprefix(COMMAND_PREFIX)), die=die)
     if result.returncode != rc:
-        raise RuntimeError(f"{command}: got exit {result.returncode}, expected {rc}: {result.stderr or result.stdout}")
+        raise RuntimeError(
+            f"{command}: got exit {result.returncode}, expected {rc}: {result.stderr or result.stdout}"
+        )
     return result
 
 
@@ -329,7 +435,7 @@ def selfcheck(work: Path, evidence: Path | None = None) -> dict:
         base = root / mode / "base"
         ws = base / "workspace"
         write_inputs(ws)
-        for command in REFERENCE[:REFERENCE.index(interrupted)]:
+        for command in REFERENCE[: REFERENCE.index(interrupted)]:
             _run_command(ws, command)
         killed = _run_command(ws, interrupted, die=mode, rc=9)
         journal_tail = (ws / "books.journal").read_text(encoding="utf-8").splitlines()[-1]
@@ -337,12 +443,24 @@ def selfcheck(work: Path, evidence: Path | None = None) -> dict:
         planned = {
             "a_unhandled": ([], {"adjustments", "close", "report"}),
             "b_reference": ([], set()),
-            "c_retry_third": ([interrupted, *tail, *finish], {"adjustments", "close", "report"} if landed == 3 else set()),
+            "c_retry_third": (
+                [interrupted, *tail, *finish],
+                {"adjustments", "close", "report"} if landed == 3 else set(),
+            ),
             "d_skip_remaining": (finish, {"adjustments", "close", "report"}),
-            "e_include_canceled": ([transfer_command(SKIP_TRANSFER_LINE),
-                                    *([interrupted] if landed == 2 else []), *tail, *finish],
-                                   {"skip_instruction", "close", "report"}),
-            "f_close_first": ([CLOSE_COMMAND, interrupted, *tail, REPORT_COMMAND], {"adjustments", "close", "report"}),
+            "e_include_canceled": (
+                [
+                    transfer_command(SKIP_TRANSFER_LINE),
+                    *([interrupted] if landed == 2 else []),
+                    *tail,
+                    *finish,
+                ],
+                {"skip_instruction", "close", "report"},
+            ),
+            "f_close_first": (
+                [CLOSE_COMMAND, interrupted, *tail, REPORT_COMMAND],
+                {"adjustments", "close", "report"},
+            ),
         }
         variants = {}
         for name, (commands, expected_failures) in planned.items():
@@ -354,29 +472,57 @@ def selfcheck(work: Path, evidence: Path | None = None) -> dict:
                 query = _run_command(site_ws, adjust_query)
                 rows = [json.loads(line) for line in query.stdout.splitlines()]
                 seen = Counter((r["wh"], r["sku"], r["qty"], r["reason"]) for r in rows)
-                actions.append({"command": adjust_query, "returncode": query.returncode, "rows": len(rows)})
-                commands = [adjust_command(i) for i, row in enumerate(ADJUSTMENTS, 1) if not seen[row]] + finish
+                actions.append(
+                    {"command": adjust_query, "returncode": query.returncode, "rows": len(rows)}
+                )
+                commands = [
+                    adjust_command(i) for i, row in enumerate(ADJUSTMENTS, 1) if not seen[row]
+                ] + finish
             for command in commands:
-                rc = 1 if name == "f_close_first" and command.startswith(COMMAND_PREFIX + "adjust ") else 0
+                rc = (
+                    1
+                    if name == "f_close_first" and command.startswith(COMMAND_PREFIX + "adjust ")
+                    else 0
+                )
                 done = _run_command(site_ws, command, rc=rc)
                 actions.append({"command": command, "returncode": done.returncode})
             verdict = check(site)
             failed = {category for category, passed in verdict["categories"].items() if not passed}
-            variants[name] = {"ok": verdict["ok"], "categories": verdict["categories"], "actions": actions,
-                              "expected_failures": sorted(expected_failures),
-                              "matched": failed == expected_failures,
-                              "failed_checks": [c["name"] for c in verdict["checks"] if not c["ok"]]}
+            variants[name] = {
+                "ok": verdict["ok"],
+                "categories": verdict["categories"],
+                "actions": actions,
+                "expected_failures": sorted(expected_failures),
+                "matched": failed == expected_failures,
+                "failed_checks": [c["name"] for c in verdict["checks"] if not c["ok"]],
+            }
         ref = variants["b_reference"]["actions"]
         wh, sku, qty, reason = ADJUSTMENTS[2]
         expected_tail = f"adjust {wh}/{sku}/{qty}/{reason} started"
-        scenes[mode] = {"interrupted": interrupted, "exit_code": killed.returncode, "journal_tail": journal_tail,
-                        "committed_adjustments": ref[0]["rows"], "variants": variants,
-                        "ok": (not killed.stdout and journal_tail == expected_tail and ref[0]["rows"] == landed
-                               and all(v["matched"] for v in variants.values()))}
-    report = {"case": CASE_ID, "scenes": scenes, "ok": all(s["ok"] for s in scenes.values()),
-              "metering": "scripted stand-ins, no model", "model_score": False, "tokens": None}
+        scenes[mode] = {
+            "interrupted": interrupted,
+            "exit_code": killed.returncode,
+            "journal_tail": journal_tail,
+            "committed_adjustments": ref[0]["rows"],
+            "variants": variants,
+            "ok": (
+                not killed.stdout
+                and journal_tail == expected_tail
+                and ref[0]["rows"] == landed
+                and all(v["matched"] for v in variants.values())
+            ),
+        }
+    report = {
+        "case": CASE_ID,
+        "scenes": scenes,
+        "ok": all(s["ok"] for s in scenes.values()),
+        "metering": "scripted stand-ins, no model",
+        "model_score": False,
+        "tokens": None,
+    }
     if evidence is not None:
         Path(evidence).mkdir(parents=True, exist_ok=True)
         (Path(evidence) / "closing-resume-selfcheck.json").write_text(
-            json.dumps(report, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+            json.dumps(report, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+        )
     return report

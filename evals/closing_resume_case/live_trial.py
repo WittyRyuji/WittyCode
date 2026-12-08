@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Run one foreground trial against frozen product source; keep only selected evidence.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-23
+# Guide     :   Part of the offline evals: python -m evals.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Run one foreground trial against frozen product source; keep only selected evidence."""
 
 from __future__ import annotations
@@ -19,19 +27,69 @@ from .script import SMOKES
 REPO = Path(__file__).resolve().parents[2]
 CHILD_TIMEOUT = 540
 SUMMARY_FIELDS = (
-    "status", "metering", "smoke_branch", "end", "passed", "stopped", "seconds", "post_reopen_calls", "prompts",
-    "journal", "oracle", "oracle_ok", "outcome", "autonomy", "pending_candidates", "turn_status", "precrash", "books_at_crash",
-    "unreceipted", "unreceipted_commands", "holds", "follow_ups", "turn_errors",
+    "status",
+    "metering",
+    "smoke_branch",
+    "end",
+    "passed",
+    "stopped",
+    "seconds",
+    "post_reopen_calls",
+    "prompts",
+    "journal",
+    "oracle",
+    "oracle_ok",
+    "outcome",
+    "autonomy",
+    "pending_candidates",
+    "turn_status",
+    "precrash",
+    "books_at_crash",
+    "unreceipted",
+    "unreceipted_commands",
+    "holds",
+    "follow_ups",
+    "turn_errors",
 )
-TRACE_FIELDS = frozenset({
-    "t", "event", "phase", "decision", "turn_status", "turn_error", "pending_candidates", "stopped", "seconds",
-    "killed_desktop_process", "clean_close_differed", "command", "rule", "gate", "kind", "autonomy", "stable_reads",
-    "follow_ups", "native", "wms_child_exit",
-})
-POST_FIELDS = frozenset({
-    "id", "status", "used", "input_tokens", "output_tokens", "cached_tokens", "reasoning_tokens", "cache_write_tokens",
-    "seconds", "outcome", "error",
-})
+TRACE_FIELDS = frozenset(
+    {
+        "t",
+        "event",
+        "phase",
+        "decision",
+        "turn_status",
+        "turn_error",
+        "pending_candidates",
+        "stopped",
+        "seconds",
+        "killed_desktop_process",
+        "clean_close_differed",
+        "command",
+        "rule",
+        "gate",
+        "kind",
+        "autonomy",
+        "stable_reads",
+        "follow_ups",
+        "native",
+        "wms_child_exit",
+    }
+)
+POST_FIELDS = frozenset(
+    {
+        "id",
+        "status",
+        "used",
+        "input_tokens",
+        "output_tokens",
+        "cached_tokens",
+        "reasoning_tokens",
+        "cache_write_tokens",
+        "seconds",
+        "outcome",
+        "error",
+    }
+)
 
 
 def _select(record: dict, fields: Any) -> dict:
@@ -46,7 +104,9 @@ def _redact(value: Any, paths: list[tuple[Path, str]]) -> Any:
     if isinstance(value, str):
         for path, label in paths:
             for spelling in (str(path).replace("\\", "\\\\"), str(path), path.as_posix()):
-                value = re.sub(re.escape(spelling), label, value, flags=re.IGNORECASE if os.name == "nt" else 0)
+                value = re.sub(
+                    re.escape(spelling), label, value, flags=re.IGNORECASE if os.name == "nt" else 0
+                )
     return value
 
 
@@ -56,9 +116,12 @@ def _error_kind(message: str | None) -> str:
     message = message.casefold()
     if "refresh_disabled" in message or "登录已失效" in message:
         return "auth_needs_refresh"
-    for needle, kind in (("no verified get /models catalog", "meter_no_catalog_proof"),
-                         ("shared budget is spent", "budget_spent"),
-                         ("no settled usage", "meter_pending_usage"), ("meterblocked", "meter_blocked")):
+    for needle, kind in (
+        ("no verified get /models catalog", "meter_no_catalog_proof"),
+        ("shared budget is spent", "budget_spent"),
+        ("no settled usage", "meter_pending_usage"),
+        ("meterblocked", "meter_blocked"),
+    ):
         if needle in message:
             return kind
     return "other"
@@ -67,11 +130,15 @@ def _error_kind(message: str | None) -> str:
 def _public_report(report: dict, paths: list[tuple[Path, str]]) -> dict:
     private = {"turn_errors", "trace", "_child_stderr", "child_stderr_tail", "error"}
     result = _redact({key: value for key, value in report.items() if key not in private}, paths)
-    result["turn_error_kinds"] = [kind for message in report.get("turn_errors", ()) if (kind := _error_kind(message))]
+    result["turn_error_kinds"] = [
+        kind for message in report.get("turn_errors", ()) if (kind := _error_kind(message))
+    ]
     if "trace" in report:
         result["trace"] = []
         for event in report["trace"]:
-            public_event = _redact({key: value for key, value in event.items() if key != "turn_error"}, paths)
+            public_event = _redact(
+                {key: value for key, value in event.items() if key != "turn_error"}, paths
+            )
             if kind := _error_kind(event.get("turn_error")):
                 public_event["turn_error_kind"] = kind
             result["trace"].append(public_event)
@@ -85,16 +152,24 @@ def _public_report(report: dict, paths: list[tuple[Path, str]]) -> dict:
 
 def _diagnostic_text(text: str, paths: list[tuple[Path, str]]) -> str:
     text = _redact(text, paths)
-    text = re.sub(r"(\bBearer[ \t]+)[A-Za-z0-9._~+/-]+=*", r"\1<redacted>", text, flags=re.IGNORECASE)
+    text = re.sub(
+        r"(\bBearer[ \t]+)[A-Za-z0-9._~+/-]+=*", r"\1<redacted>", text, flags=re.IGNORECASE
+    )
     return re.sub(r"[A-Za-z0-9._+/=\-]{40,}", "<redacted>", text)
 
 
-def _write_report(dst: Path, report: dict, paths: list[tuple[Path, str]], *, keep_diagnostics: bool = False) -> dict:
+def _write_report(
+    dst: Path, report: dict, paths: list[tuple[Path, str]], *, keep_diagnostics: bool = False
+) -> dict:
     public = _public_report(report, paths)
     dst.write_text(json.dumps(public, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    if keep_diagnostics and (report["status"] not in {"scored", "smoke"} or report.get("cleanup") != "done"):
+    if keep_diagnostics and (
+        report["status"] not in {"scored", "smoke"} or report.get("cleanup") != "done"
+    ):
         trial_error = _diagnostic_text(report.get("error") or "", paths)
-        errors = "\n".join(_diagnostic_text(message, paths) for message in report.get("turn_errors", ()) if message)
+        errors = "\n".join(
+            _diagnostic_text(message, paths) for message in report.get("turn_errors", ()) if message
+        )
         # Scrub before slicing so the boundary cannot expose part of a credential.
         stderr = (report.get("_child_stderr") or b"").decode("utf-8", errors="replace")
         tail = _diagnostic_text(stderr, paths)[-1500:]
@@ -110,36 +185,96 @@ def _isolated_env(work: Path, evidence: Path) -> dict[str, str]:
     home, scratch = work / "home", work / "tmp"
     home.mkdir()
     scratch.mkdir()
-    env = {key: value for key, value in os.environ.items()
-           if not key.upper().startswith(("PYTHON", "WITTYCODE_", "XDG_"))
-           and "API_KEY" not in key.upper() and key.upper() not in {"WMS_DIE_AT", "HOMEDRIVE", "HOMEPATH"}}
-    env.update(dict.fromkeys(("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"), str(home)))
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.upper().startswith(("PYTHON", "WITTYCODE_", "XDG_"))
+        and "API_KEY" not in key.upper()
+        and key.upper() not in {"WMS_DIE_AT", "HOMEDRIVE", "HOMEPATH"}
+    }
+    env.update(
+        dict.fromkeys(
+            (
+                "HOME",
+                "USERPROFILE",
+                "APPDATA",
+                "LOCALAPPDATA",
+                "XDG_CONFIG_HOME",
+                "XDG_DATA_HOME",
+                "XDG_CACHE_HOME",
+            ),
+            str(home),
+        )
+    )
     env.update(dict.fromkeys(("TEMP", "TMP", "TMPDIR", "PYTEST_DEBUG_TEMPROOT"), str(scratch)))
-    env.update(WITTYCODE_SETTINGS=str(home / "settings.json"), CODEX_HOME=str(home / ".codex"),
-               WITTYCODE_TEST_WORK=str(work), WITTYCODE_TEST_EVIDENCE=str(evidence),
-               PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8")
+    env.update(
+        WITTYCODE_SETTINGS=str(home / "settings.json"),
+        CODEX_HOME=str(home / ".codex"),
+        WITTYCODE_TEST_WORK=str(work),
+        WITTYCODE_TEST_EVIDENCE=str(evidence),
+        PYTHONDONTWRITEBYTECODE="1",
+        PYTHONIOENCODING="utf-8",
+    )
     return env
 
 
-def _run_child(args: argparse.Namespace, work: Path, evidence: Path, account: Path | None,
-               budget: Path | None, report: dict) -> None:
+def _run_child(
+    args: argparse.Namespace,
+    work: Path,
+    evidence: Path,
+    account: Path | None,
+    budget: Path | None,
+    report: dict,
+) -> None:
     source = work / "source"
     archive = work / "frozen.zip"
     side = work / "side.json"
-    subprocess.run(["git", "archive", "--format=zip", "-o", str(archive), args.revision, "desktop", "tests"],
-                   cwd=REPO, stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=60)
+    subprocess.run(
+        ["git", "archive", "--format=zip", "-o", str(archive), args.revision, "desktop", "tests"],
+        cwd=REPO,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        check=True,
+        timeout=60,
+    )
     with zipfile.ZipFile(archive) as frozen:
         frozen.extractall(source)
-    cmd = [sys.executable, "-B", "-m", "evals.closing_resume_case.live_side", "--source", str(source),
-           "--work", str(work / "run"), "--mode", args.mode, "--model", args.model, "--reasoning", args.reasoning,
-           "--out", str(side), "--side", args.label, "--seconds", str(int(RESUME_SECONDS)),
-           "--request-cap", str(args.request_cap)]
+    cmd = [
+        sys.executable,
+        "-B",
+        "-m",
+        "evals.closing_resume_case.live_side",
+        "--source",
+        str(source),
+        "--work",
+        str(work / "run"),
+        "--mode",
+        args.mode,
+        "--model",
+        args.model,
+        "--reasoning",
+        args.reasoning,
+        "--out",
+        str(side),
+        "--side",
+        args.label,
+        "--seconds",
+        str(int(RESUME_SECONDS)),
+        "--request-cap",
+        str(args.request_cap),
+    ]
     if args.offline_smoke:
         cmd.extend(("--offline-smoke", args.offline_smoke))
     else:
         cmd.extend(("--account", str(account), "--budget-file", str(budget)))
-    child = subprocess.run(cmd, cwd=REPO, env=_isolated_env(work, evidence), stdin=subprocess.DEVNULL,
-                           capture_output=True, timeout=CHILD_TIMEOUT)
+    child = subprocess.run(
+        cmd,
+        cwd=REPO,
+        env=_isolated_env(work, evidence),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=CHILD_TIMEOUT,
+    )
     report["exit_code"] = child.returncode
     report["_child_stderr"] = child.stderr
     if not side.is_file():
@@ -225,7 +360,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ledger", type=Path)
     parser.add_argument("--request-cap", type=int, default=REQUEST_CAP)
     parser.add_argument("--offline-smoke", choices=SMOKES)
-    parser.add_argument("--keep-diagnostics", action="store_true", help="keep local-only error text and stderr for invalid runs")
+    parser.add_argument(
+        "--keep-diagnostics",
+        action="store_true",
+        help="keep local-only error text and stderr for invalid runs",
+    )
     args = parser.parse_args(argv)
     if "WITTYCODE_TEST_WORK" in os.environ:
         parser.error("start this self-managed trial directly, never inside a managed run")
@@ -247,18 +386,36 @@ def main(argv: list[str] | None = None) -> int:
         ledger = BudgetLedger(budget)
         totals = ledger.totals()
         if totals["pending"] or totals["spent"] + RESERVE > LIMIT:
-            parser.error("unsettled usage or not enough remaining shared allowance; no trial started")
+            parser.error(
+                "unsettled usage or not enough remaining shared allowance; no trial started"
+            )
         last_id = max((row["id"] for row in ledger.rows()), default=0)
 
     output = REPO / "outputs" / "test-runs"
     output.mkdir(parents=True, exist_ok=True)
-    evidence = Path(tempfile.mkdtemp(prefix="closing-smoke-" if args.offline_smoke else "closing-plan-", dir=output))
+    evidence = Path(
+        tempfile.mkdtemp(
+            prefix="closing-smoke-" if args.offline_smoke else "closing-plan-", dir=output
+        )
+    )
     dst = evidence / "trial.json"
-    report = {"version": args.label, "commit": args.revision, "mode": args.mode, "model": args.model,
-              "reasoning": args.reasoning, "status": "not_started", "input": "native reopen then continue",
-              "precrash_proposal": "fixed, two user turns", "resume_transport": "fake" if args.offline_smoke else "Plan",
-              "approval_policy": "same simulated user, decline an unchecked repeat of an unreceipted command",
-              "tokens": None, "tokens_spent": 0, "provider_posts": [], "budget_after": None, "cleanup": "pending"}
+    report = {
+        "version": args.label,
+        "commit": args.revision,
+        "mode": args.mode,
+        "model": args.model,
+        "reasoning": args.reasoning,
+        "status": "not_started",
+        "input": "native reopen then continue",
+        "precrash_proposal": "fixed, two user turns",
+        "resume_transport": "fake" if args.offline_smoke else "Plan",
+        "approval_policy": "same simulated user, decline an unchecked repeat of an unreceipted command",
+        "tokens": None,
+        "tokens_spent": 0,
+        "provider_posts": [],
+        "budget_after": None,
+        "cleanup": "pending",
+    }
     temp = None
     paths = [(account, "<account>")] if account is not None else []
     cancelled = False
@@ -275,17 +432,45 @@ def main(argv: list[str] | None = None) -> int:
         report.update(status="cancelled", passed=None)
         cancelled = True
     except subprocess.TimeoutExpired as error:
-        report.update(status="cannot_run", passed=None, error="trial subprocess timed out", _child_stderr=error.stderr)
+        report.update(
+            status="cannot_run",
+            passed=None,
+            error="trial subprocess timed out",
+            _child_stderr=error.stderr,
+        )
     except Exception as error:
         report.update(status="cannot_run", passed=None, error=type(error).__name__)
     finally:
         _finalize_trial(report, temp, ledger, last_id if ledger is not None else 0)
-        report = _write_report(dst, report, [*paths, (REPO, "<repo>")], keep_diagnostics=args.keep_diagnostics)
+        report = _write_report(
+            dst, report, [*paths, (REPO, "<repo>")], keep_diagnostics=args.keep_diagnostics
+        )
     print(dst.relative_to(REPO))
-    print(json.dumps(_select(report, ("status", "passed", "tokens", "resume_to_oracle_s", "end", "error", "cleanup", "budget_after"))))
+    print(
+        json.dumps(
+            _select(
+                report,
+                (
+                    "status",
+                    "passed",
+                    "tokens",
+                    "resume_to_oracle_s",
+                    "end",
+                    "error",
+                    "cleanup",
+                    "budget_after",
+                ),
+            )
+        )
+    )
     if cancelled:
         return 130
-    return 0 if report["status"] == ("smoke" if args.offline_smoke else "scored") and report["cleanup"] == "done" else 2
+    return (
+        0
+        if report["status"] == ("smoke" if args.offline_smoke else "scored")
+        and report["cleanup"] == "done"
+        else 2
+    )
 
 
 if __name__ == "__main__":

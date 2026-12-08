@@ -7,7 +7,7 @@ folder the shortcut starts in:
 
 Opening this file on its own runs whichever interpreter Windows associates with .pyw, usually one that has not
 got the packages in .venv. A program without a console has nowhere to print an error, so a failure to start is
-shown in a message box. Once running, the application logs to WittyCode.log next to its settings file.
+shown in a message box. For diagnostics, start from a console with ``python -m desktop --debug``.
 """
 
 import sys
@@ -24,9 +24,9 @@ def show_failure(text: str) -> None:
 
 
 try:
-    from desktop.ui.app import main
+    from desktop.__main__ import main
 
-    code = main(sys.argv)
+    code = main()
 except SystemExit as stop:
     if isinstance(stop.code, str):  # the Python version guard refuses to start this way
         show_failure(stop.code)

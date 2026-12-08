@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT))
 
 from desktop import _pyguard  # noqa: E402,F401
 from desktop.core.session_manager import SessionManager, SessionState  # noqa: E402
-from desktop.core.settings import AppSettings  # noqa: E402
+from desktop.setting.profile import AppSettings  # noqa: E402
 
 WORK = ROOT / "sandbox" / "window-probe"
 

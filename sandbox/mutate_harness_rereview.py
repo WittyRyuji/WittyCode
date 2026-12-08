@@ -15,7 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PY = str(ROOT / ".venv" / "Scripts" / "python.exe")
 H = ROOT / "desktop" / "core" / "harness"
-SHELL, PERM, TOOLS, FS = H / "shell.py", H / "permissions.py", H / "tools.py", H / "fs_tools.py"
+T = ROOT / "core" / "tool"
+SHELL, PERM, TOOLS = H / "shell.py", H / "permissions.py", T / "registry.py"
 LINKS = ["tests/test_harness_rereview_links.py"]
 CANCEL = ["tests/test_harness_rereview_cancel.py"]
 GIT = ["tests/test_harness_rereview_git.py"]
@@ -36,7 +37,7 @@ M = [
     ("F1 a spent listing budget counts as known", SHELL, "        if listings > _EXPANSION_LISTINGS:\n            return [*targets, None]", "        if listings > _EXPANSION_LISTINGS:\n            return targets", LINKS),
     ("F1 the target budget is not kept", SHELL, "            if len(targets) >= _EXPANSION_TARGETS:\n                return [*targets, None]", "            if False:\n                return [*targets, None]", LINKS),
     ("F1 a cut-off listing counts as complete", SHELL, "            targets.append(None)\n            names = names[:_LISTING_LIMIT]", "            names = names[:_LISTING_LIMIT]", LINKS),
-    ("F1 read-only check ignores what a wildcard picks", PERM, "        for target in argument_targets(value, cwd):\n            if target is None or not fs_tools.is_within(target, project):", "        for target in argument_targets(value, cwd)[:1]:\n            if target is None or not fs_tools.is_within(target, project):", LINKS),
+    ("F1 read-only check ignores what a wildcard picks", PERM, "        for target in argument_targets(value, cwd):\n            if target is None or not file_access.is_within(target, project):", "        for target in argument_targets(value, cwd)[:1]:\n            if target is None or not file_access.is_within(target, project):", LINKS),
     ("F1 protected check ignores what a wildcard picks", SHELL, "            for target in argument_targets(piece, cwd):\n                yield piece, target", "            for target in argument_targets(piece, cwd)[:1]:\n                yield piece, target", LINKS),
     ("F1 rg may follow links", PERM, " or _follows_links(item) for item in rest):", " for item in rest):", LINKS),
     ("F1 rg --follow is missed", PERM, '    return item == "--follow" or (item.startswith("-")', '    return item == "--follow-links" or (item.startswith("-")', LINKS),
@@ -44,10 +45,10 @@ M = [
     ("F1 rg -l is taken for -L", PERM, ' and not item.startswith("--") and "L" in item)', ' and not item.startswith("--") and "l" in item.lower())', LINKS),
     ("F1 where /r is allowed", PERM, '        if name == "where" and any(item.lower() in ("/r", "-r") for item in rest):', "        if False:", LINKS),
     # F2
-    ("F2 the replace attempts are not guarded", FS, "        with ctx.writes.commit(ctx.abort) as written:\n            try:\n                os.replace(temporary, path)", "        with contextlib.nullcontext(lambda: None) as written:\n            try:\n                os.replace(temporary, path)", CANCEL),
-    ("F2 a stopped call still writes a temporary file", FS, "    _refuse_if_stopped(ctx)\n    try:\n        mode: int | None", "    try:\n        mode: int | None", CANCEL),
-    ("F2 the in-place fallback is not guarded", FS, "    with ctx.writes.commit(ctx.abort) as written:\n        path.write_bytes(data)\n        written()", "    path.write_bytes(data)", CANCEL),
-    ("F2 a replace is not recorded as written", FS, "                written()\n                return True", "                return True", CANCEL),
+    ("F2 the replace attempts are not guarded", T / "file_write.py", "        with ctx.writes.commit(ctx.abort) as written:\n            try:\n                os.replace(temporary, path)", "        with contextlib.nullcontext(lambda: None) as written:\n            try:\n                os.replace(temporary, path)", CANCEL),
+    ("F2 a stopped call still writes a temporary file", T / "file_write.py", "    _refuse_if_stopped(ctx)\n    try:\n        mode: int | None", "    try:\n        mode: int | None", CANCEL),
+    ("F2 the in-place fallback is not guarded", T / "file_write.py", "    with ctx.writes.commit(ctx.abort) as written:\n        path.write_bytes(data)\n        written()", "    path.write_bytes(data)", CANCEL),
+    ("F2 a replace is not recorded as written", T / "file_write.py", "                written()\n                return True", "                return True", CANCEL),
     ("F2 the commit ignores abort", TOOLS, "            if self.stopped or abort.is_set():", "            if self.stopped:", CANCEL),
     ("F2 the commit ignores a stop", TOOLS, "            if self.stopped or abort.is_set():", "            if abort.is_set():", CANCEL),
     ("F2 a stop does not mark the call stopped", TOOLS, "            self.stopped = True\n            return not (self.writing or self.written)", "            return not (self.writing or self.written)", CANCEL),
@@ -63,12 +64,12 @@ M = [
     # context" and "no in-place fallback"). The guard now refuses what the copy of the context used to, so sharing the
     # context shows only as a cancel that stops every later write: that round's tests cannot see it, this round's can.
     ("F2 the handler shares the turn's context", TOOLS, "    call = replace(ctx, writes=CommitGuard())", "    call = ctx", [*CANCEL, *R2_CANCEL]),
-    ("F2 no in-place fallback", FS, "    with ctx.writes.commit(ctx.abort) as written:\n        path.write_bytes(data)\n        written()", '    raise PermissionError(13, "locked")', R2_CANCEL),
+    ("F2 no in-place fallback", T / "file_write.py", "    with ctx.writes.commit(ctx.abort) as written:\n        path.write_bytes(data)\n        written()", '    raise PermissionError(13, "locked")', R2_CANCEL),
     # F4
-    ("F4 Git starts without the neutral settings", SHELL, "    _git_env(env)\n    if IS_WINDOWS:", "    if IS_WINDOWS:", GIT),
-    ("F4 fsmonitor is not neutralised", SHELL, '    ("core.fsmonitor", "false"),\n', "", GIT),
-    ("F4 settings the environment carries are overwritten", SHELL, '        start = int(env.get("GIT_CONFIG_COUNT", "0"))', "        start = 0", GIT),
-    ("F4 the count covers only the neutral settings", SHELL, '    env["GIT_CONFIG_COUNT"] = str(start + len(_GIT_NEUTRAL))', '    env["GIT_CONFIG_COUNT"] = str(len(_GIT_NEUTRAL))', GIT),
+    ("F4 Git starts without the neutral settings", SHELL, "    neutralize_git_environment(env)\n    if IS_WINDOWS:", "    if IS_WINDOWS:", GIT),
+    ("F4 fsmonitor is not neutralised", T / "git_environment.py", '    ("core.fsmonitor", "false"),\n', "", GIT),
+    ("F4 settings the environment carries are overwritten", T / "git_environment.py", '        start = int(env.get("GIT_CONFIG_COUNT", "0"))', "        start = 0", GIT),
+    ("F4 the count covers only the neutral settings", T / "git_environment.py", '    env["GIT_CONFIG_COUNT"] = str(start + len(_GIT_NEUTRAL))', '    env["GIT_CONFIG_COUNT"] = str(len(_GIT_NEUTRAL))', GIT),
     ("F4 a broken count breaks every command", SHELL, "    except ValueError:\n        start = 0\n    for offset", "    except ZeroDivisionError:\n        start = 0\n    for offset", GIT),
     ("F4 a read-only Git command is not checked", PERM, "                setting = git_runs_own_programs(cwd) if _runs_git(command) else None", "                setting = None", GIT),
     ("F4 only a command that starts with Git is checked", PERM, '    return any(_program(token) == "git" for token in command_tokens(command))', '    return any(_program(token) == "git" for token in command_tokens(command)[:1])', GIT),
@@ -96,28 +97,28 @@ M = [
     ("F4 one approval covers every Git folder", PERM, '            return "edit:" + os.path.normcase(str(internals.parent)) if internals is not None else "edit"', '            return "edit:.git" if internals is not None else "edit"', GIT),
     ("F4 .git is matched with its case", PERM, 'any(os.path.normcase(part) == ".git" for part in path.parts)', 'any(part == ".git" for part in path.parts)', GIT),
     # F5
-    ("F5 a network path is resolved", FS, "    if is_remote_path(text):\n        raise ToolError(REMOTE_REFUSED.format(path=text))", "    if False:\n        raise ToolError(REMOTE_REFUSED.format(path=text))", PATHS),
-    ("F5 only backslashes count as separators", FS, r'_REMOTE_PATH = re.compile(r"[\\/]{2}")', r'_REMOTE_PATH = re.compile(r"\\\\")', PATHS),
-    ("F5 two separators anywhere count", FS, "    return _REMOTE_PATH.match(_unquoted(raw)) is not None", "    return _REMOTE_PATH.search(_unquoted(raw)) is not None", PATHS),
-    ("F5 quotes hide a network path", FS, "    return _REMOTE_PATH.match(_unquoted(raw)) is not None", "    return _REMOTE_PATH.match(raw) is not None", PATHS),
+    ("F5 a network path is resolved", T / "file_access.py", "    if is_remote_path(text):\n        raise ToolError(REMOTE_REFUSED.format(path=text))", "    if False:\n        raise ToolError(REMOTE_REFUSED.format(path=text))", PATHS),
+    ("F5 only backslashes count as separators", T / "paths.py", r'_REMOTE_PATH = re.compile(r"[\\/]{2}")', r'_REMOTE_PATH = re.compile(r"\\\\")', PATHS),
+    ("F5 two separators anywhere count", T / "paths.py", "    return _REMOTE_PATH.match(unquoted(raw)) is not None", "    return _REMOTE_PATH.search(unquoted(raw)) is not None", PATHS),
+    ("F5 quotes hide a network path", T / "paths.py", "    return _REMOTE_PATH.match(unquoted(raw)) is not None", "    return _REMOTE_PATH.match(raw) is not None", PATHS),
     ("F5 decide leaves a network path to the level", PERM, "    remote = _remote_path(spec, args)\n    if remote is not None:", "    remote = None\n    if remote is not None:", PATHS),
     ("F5 an unknown tool's path is not checked", PERM, "    key = _PATH_ARGS.get(spec.name) or next((name for name in _FALLBACK_ARGS if _text(args, name)), None)\n    raw = _text(args, key) if key else None\n    return raw", "    key = _PATH_ARGS.get(spec.name)\n    raw = _text(args, key) if key else None\n    return raw", PATHS),
     # F6
-    ("F6 brace expansion has no budget", FS, "    budget[0] -= 1\n    if budget[0] < 0:\n        return None", "    if False:\n        return None", GLOB),
-    ("F6 every group gets a budget of its own", FS, "                    more = _expand_braces(head + part + tail, budget)", "                    more = _expand_braces(head + part + tail, [MAX_BRACE_STEPS])", GLOB),
-    ("F6 a pattern of any length is expanded", FS, "    if len(pattern) > MAX_PATTERN_CHARS:\n        return [pattern]\n    budget", "    if False:\n        return [pattern]\n    budget", GLOB),
-    ("F6 the filter matches with a backtracking regex", FS, '        rules.append((_glob_matcher(item), "/" in item))', r'        rules.append((re.compile("".join("[^/]*" if char == "*" else re.escape(char) for char in item) + r"\Z", re.IGNORECASE).match, "/" in item))', GLOB),
-    ("F6 a star crosses folders", FS, ' and text.endswith(tail) and "/" not in text', " and text.endswith(tail)", GLOB),
-    ("F6 the head and the tail may overlap", FS, "    return lambda text: len(text) >= least and ", "    return lambda text: ", GLOB),
-    ("F6 a run cannot stand for nothing", FS, "        if index < len(steps) and steps[index][0] == _RUN:\n            stack.append(index + 1)", "        if False:\n            stack.append(index + 1)", GLOB),
-    ("F6 a run stands for exactly one item", FS, "            if step[0] == _RUN:\n                moved.add(index)", "            if step[0] == _RUN:\n                moved.add(index + 1)", GLOB),
-    ("F6 a negated class is not negated", FS, "    return any(low <= char <= high for low, high in ranges) != negated", "    return any(low <= char <= high for low, high in ranges)", GLOB),
-    ("F6 a range is read as three characters", FS, '        if index + 2 < len(body) and body[index + 1] == "-":', "        if False:", GLOB),
-    ("F6 the pattern keeps its case on Windows", FS, "    folded = pattern.lower() if IS_WINDOWS else pattern", "    folded = pattern", GLOB),
-    ("F6 the name keeps its case on Windows", FS, "        if IS_WINDOWS:\n            text = text.lower()\n        if last_segment:", "        if last_segment:", GLOB),
-    ("F6 **/x is matched against the whole path", FS, '            text = text.rsplit("/", 1)[-1]', "            pass", GLOB),
-    ("F6 src/** matches src itself", FS, '    if len(parts) > 1 and parts[-1] == "**":\n        steps.insert(-1, ("segment", [(_RUN, None)]))', '    if False:\n        steps.insert(-1, ("segment", [(_RUN, None)]))', GLOB),
-    ("F6 a bare name is matched against the whole path", FS, "        return any(matches(rel if anchored else base) for matches, anchored in rules)", "        return any(matches(rel) for matches, anchored in rules)", GLOB),
+    ("F6 brace expansion has no budget", T / "file_patterns.py", "    budget[0] -= 1\n    if budget[0] < 0:\n        return None", "    if False:\n        return None", GLOB),
+    ("F6 every group gets a budget of its own", T / "file_patterns.py", "                    more = _expand_braces(head + part + tail, budget)", "                    more = _expand_braces(head + part + tail, [MAX_BRACE_STEPS])", GLOB),
+    ("F6 a pattern of any length is expanded", T / "file_patterns.py", "    if len(pattern) > MAX_PATTERN_CHARS:\n        return [pattern]\n    budget", "    if False:\n        return [pattern]\n    budget", GLOB),
+    ("F6 the filter matches with a backtracking regex", T / "file_patterns.py", '        rules.append((_glob_matcher(item), "/" in item))', r'        rules.append((re.compile("".join("[^/]*" if char == "*" else re.escape(char) for char in item) + r"\Z", re.IGNORECASE).match, "/" in item))', GLOB),
+    ("F6 a star crosses folders", T / "file_patterns.py", ' and text.endswith(tail) and "/" not in text', " and text.endswith(tail)", GLOB),
+    ("F6 the head and the tail may overlap", T / "file_patterns.py", "    return lambda text: len(text) >= least and ", "    return lambda text: ", GLOB),
+    ("F6 a run cannot stand for nothing", T / "file_patterns.py", "        if index < len(steps) and steps[index][0] == _RUN:\n            stack.append(index + 1)", "        if False:\n            stack.append(index + 1)", GLOB),
+    ("F6 a run stands for exactly one item", T / "file_patterns.py", "            if step[0] == _RUN:\n                moved.add(index)", "            if step[0] == _RUN:\n                moved.add(index + 1)", GLOB),
+    ("F6 a negated class is not negated", T / "file_patterns.py", "    return any(low <= char <= high for low, high in ranges) != negated", "    return any(low <= char <= high for low, high in ranges)", GLOB),
+    ("F6 a range is read as three characters", T / "file_patterns.py", '        if index + 2 < len(body) and body[index + 1] == "-":', "        if False:", GLOB),
+    ("F6 the pattern keeps its case on Windows", T / "file_patterns.py", "    folded = pattern.lower() if IS_WINDOWS else pattern", "    folded = pattern", GLOB),
+    ("F6 the name keeps its case on Windows", T / "file_patterns.py", "        if IS_WINDOWS:\n            text = text.lower()\n        if last_segment:", "        if last_segment:", GLOB),
+    ("F6 **/x is matched against the whole path", T / "file_patterns.py", '            text = text.rsplit("/", 1)[-1]', "            pass", GLOB),
+    ("F6 src/** matches src itself", T / "file_patterns.py", '    if len(parts) > 1 and parts[-1] == "**":\n        steps.insert(-1, ("segment", [(_RUN, None)]))', '    if False:\n        steps.insert(-1, ("segment", [(_RUN, None)]))', GLOB),
+    ("F6 a bare name is matched against the whole path", T / "file_patterns.py", "        return any(matches(rel if anchored else base) for matches, anchored in rules)", "        return any(matches(rel) for matches, anchored in rules)", GLOB),
     # F1, the link nobody names (a recursive walk into it)
     ("F1b a walk that reads what it finds is read-only", PERM, "    if len(parts) == 2 and _reads_walked_files(parts[0], parts[1]):\n        return False\n", "", NESTED),
     ("F1b findstr /s is read-only", PERM, '        if name == "findstr" and any(item.lower().startswith("/s") for item in rest):\n            return False', "        if False:\n            return False", NESTED),

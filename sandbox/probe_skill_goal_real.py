@@ -15,11 +15,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from desktop.core.chatgpt.engine import ChatGPTEngine  # noqa: E402
+from desktop.core.provider.openai.engine import ChatGPTEngine  # noqa: E402
 from desktop.core.harness import skills  # noqa: E402
-from desktop.core.harness.store import SessionStore  # noqa: E402
+from core.session.store import SessionStore  # noqa: E402
 from desktop.core.session_manager import SessionState  # noqa: E402
-from desktop.core.settings import AppSettings, default_settings_path  # noqa: E402
+from desktop.setting.profile import AppSettings, default_settings_path  # noqa: E402
 from tests.app_support import make_core  # noqa: E402
 from tests.fakes import until  # noqa: E402
 
@@ -40,25 +40,25 @@ SKILL.mkdir(parents=True)
 
 
 def texts(core, cid: str) -> list[str]:
-    turns = core._by_cid[cid].controller.transcript.turns
+    turns = core.sessions[cid].controller.transcript.turns
     return [b.text for t in turns for b in t.blocks if b.kind == "text"]
 
 
 def tools(core, cid: str) -> list[str]:
-    turns = core._by_cid[cid].controller.transcript.turns
+    turns = core.sessions[cid].controller.transcript.turns
     return [getattr(call, "name", None) or getattr(call, "tool_name", "?") for t in turns for call in (t.tools.values() if isinstance(t.tools, dict) else t.tools)]
 
 
 def notices(core, cid: str) -> list[str]:
-    turns = core._by_cid[cid].controller.transcript.turns
+    turns = core.sessions[cid].controller.transcript.turns
     return [b.text for t in turns for b in t.blocks if b.kind == "notice"]
 
 
 async def idle(core, cid: str, timeout: float = 240.0) -> None:
     end = time.monotonic() + timeout
-    controller = core._by_cid[cid].controller
+    controller = core.sessions[cid].controller
     await asyncio.sleep(0.5)
-    while not (controller.state is SessionState.READY and getattr(controller, "_turn", None) is None and core._by_cid[cid].goal is None):
+    while not (controller.state is SessionState.READY and getattr(controller, "_turn", None) is None and core.sessions[cid].goal is None):
         if time.monotonic() > end:
             raise TimeoutError("did not settle")
         await asyncio.sleep(0.2)
@@ -68,14 +68,14 @@ async def main() -> None:
     api = "--api" in sys.argv
     providers = None
     if api:
-        from desktop.core.llm.backend import ApiBackend
-        from desktop.core.providers import ProviderStore
+        from core.provider.api.backend import ApiBackend
+        from core.provider.api.store import ProviderStore
 
-        providers = ProviderStore()
+        providers = ProviderStore(profile_root=default_settings_path().parent)
         engine = ChatGPTEngine(AppSettings(), WORK / "chatgpt", api=ApiBackend(providers))
     else:
         engine = ChatGPTEngine(AppSettings(), default_settings_path().parent / "chatgpt")
-        await engine.ensure_ready()
+        await engine.subscription.require_ready()
     engine.sessions = SessionStore(WORK / "sessions")
     core, _factory, events, _platform, _ = make_core(WORK, chatgpt_engine=engine, providers=providers)
     await core.call("app.init")
@@ -112,7 +112,7 @@ async def main() -> None:
         result = await core.call("session.goal", {"id": cid, "text": "Create a file named goal_test.txt in the project containing exactly the word done, read it back to check it, then finish."})
         print("  start:", result)
         await idle(core, cid, timeout=420.0)
-        controller = core._by_cid[cid].controller
+        controller = core.sessions[cid].controller
         print("  turns:", len(controller.transcript.turns), "| file:", target.exists() and target.read_text(encoding="utf-8").strip())
         print("  notices:", [n[:100] for n in notices(core, cid)])
 

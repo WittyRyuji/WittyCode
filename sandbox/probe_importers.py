@@ -19,14 +19,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from desktop.core.importers import ImportFailed, sources, to_saved_session  # noqa: E402
-from desktop.core.harness.store import pair_calls  # noqa: E402
+from core.importer import ImportFailed, sources
+from core.session.import_target import to_saved_session
+from core.session.checkpoint_repair import pair_calls  # noqa: E402
 
 
 def counts(report) -> str:
-    return f"secret lines {report.secret_lines}, bad records {report.bad_records}, skipped {report.skipped}" + (
-        f", problems {report.problems}" if report.problems else ""
-    )
+    return f"bad records {report.bad_records}, skipped {report.skipped}, problems {len(report.problems)}"
 
 
 def main() -> int:
@@ -67,8 +66,8 @@ def main() -> int:
             started = time.perf_counter()
             try:
                 messages = source.read(info)
-            except ImportFailed as error:
-                print(f"      #{number}: read() failed: {error.message}")
+            except ImportFailed:
+                print(f"      #{number}: read() failed")
                 continue
             except Exception as error:
                 print(f"      #{number}: read() ERROR {type(error).__name__}")

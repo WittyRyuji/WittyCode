@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The single-file download: unpacks its bundled copy of the release once, then…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-21
+# Guide     :   Run from the repository root with the project's Python.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 r"""The single-file download: unpacks its bundled copy of the release once, then starts it.
 
     WittyCode-<version>-win-x64.exe = this program (frozen with PyInstaller) + the release zip + a footer.
@@ -38,7 +46,11 @@ def own_payload(exe: Path) -> tuple[int, int, str]:
     with exe.open("rb") as handle:
         handle.seek(-FOOTER_SIZE, os.SEEK_END)
         footer = handle.read(FOOTER_SIZE)
-    size, version, magic = struct.unpack("<Q", footer[:8])[0], footer[8:40].rstrip(b"\0").decode("utf-8"), footer[40:]
+    size, version, magic = (
+        struct.unpack("<Q", footer[:8])[0],
+        footer[8:40].rstrip(b"\0").decode("utf-8"),
+        footer[40:],
+    )
     if magic != MAGIC or not version:
         raise SystemExit(say("这个文件不完整或不是 WittyCode 的单文件包。") or 1)
     end = exe.stat().st_size - FOOTER_SIZE
@@ -50,12 +62,19 @@ def own_payload(exe: Path) -> tuple[int, int, str]:
 def console() -> None:
     """A console for first-run progress only; later runs never see one (the stub is a GUI program)."""
     if ctypes.windll.kernel32.AllocConsole():
-        sys.stdout = sys.stderr = open("CONOUT$", "w", encoding="utf-8", errors="replace", buffering=1)
+        sys.stdout = sys.stderr = open(
+            "CONOUT$", "w", encoding="utf-8", errors="replace", buffering=1
+        )
         ctypes.windll.kernel32.SetConsoleTitleW("WittyCode")
 
 
 def extract(exe: Path, version: str) -> Path:
-    target = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) / "WittyCode" / f"app-{version}"
+    target = (
+        Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local")))
+        / "WittyCode"
+        / "electron"
+        / f"app-{version}"
+    )
     if (target / ".complete").is_file():
         return target
     console()
@@ -84,14 +103,14 @@ def extract(exe: Path, version: str) -> Path:
             if not (target / ".complete").is_file():
                 raise
             shutil.rmtree(work, ignore_errors=True)  # another run finished first
-        for sibling in target.parent.glob("app-*"):
-            if sibling != target and sibling.is_dir():
-                shutil.rmtree(sibling, ignore_errors=True)
-        print("完成，正在启动…")
+        print("释放完成。")
         return target
     except Exception as error:
         shutil.rmtree(work, ignore_errors=True)
-        raise SystemExit(say(f"释放文件失败：{error}\n\n可以改用压缩包版本，解压后运行其中的 WittyCode.exe。") or 1)
+        raise SystemExit(
+            say(f"释放文件失败：{error}\n\n可以改用压缩包版本，解压后运行其中的 WittyCode.exe。")
+            or 1
+        )
 
 
 def selftest(report: Path) -> int:
@@ -105,7 +124,10 @@ def selftest(report: Path) -> int:
             launcher = any(name.endswith("/WittyCode.exe") for name in names)
             bad = archive.testzip()
         ok = launcher and bad is None
-        report.write_text(f"{'OK' if ok else 'FAIL'} version={version} files={len(names)} launcher={launcher} corrupt={bad}\n", encoding="utf-8")
+        report.write_text(
+            f"{'OK' if ok else 'FAIL'} version={version} files={len(names)} launcher={launcher} corrupt={bad}\n",
+            encoding="utf-8",
+        )
         return 0 if ok else 1
     except Exception as error:
         report.write_text(f"FAIL {error}\n", encoding="utf-8")
@@ -122,14 +144,34 @@ def main() -> int:
     except SystemExit:
         raise
     except Exception as error:
-        return say(f"释放文件失败：{error}\n\n可以改用压缩包版本，解压后运行其中的 WittyCode.exe。") or 1
+        return (
+            say(f"释放文件失败：{error}\n\n可以改用压缩包版本，解压后运行其中的 WittyCode.exe。")
+            or 1
+        )
     launcher = target / "WittyCode.exe"
     if not launcher.is_file():
         return say(f"找不到 {launcher}：释放的文件不完整，请删除 {target} 后重试。") or 1
+    settings = next(
+        (value for flag, value in zip(sys.argv[1:], sys.argv[2:]) if flag == "--settings"), None
+    )
+    env = os.environ.copy()
+    if settings:
+        env["WITTYCODE_SETTINGS"] = str(Path(settings).resolve())
     try:
-        subprocess.Popen([str(launcher), *sys.argv[1:]], cwd=str(target))
-    except OSError as error:
-        return say(f"启动失败：{error}") or 1
+        subprocess.run(
+            [str(target / "python" / "python.exe"), "-B", "-m", "desktop.setting.install"],
+            cwd=str(target),
+            env=env,
+            check=True,
+            timeout=120,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        if sys.argv[1:] != ["--install-only"]:
+            subprocess.Popen([str(launcher), *sys.argv[1:]], cwd=str(target), env=env)
+    except (OSError, subprocess.SubprocessError) as error:
+        if sys.argv[1:] != ["--install-only"]:
+            say(f"安装或启动失败：{error}")
+        return 1
     return 0
 
 

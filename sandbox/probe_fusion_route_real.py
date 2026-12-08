@@ -21,13 +21,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from desktop.core.chatgpt.engine import ChatGPTEngine  # noqa: E402
-from desktop.core.fusion.drive.retention import Retention  # noqa: E402
-from desktop.core.fusion.drive.store import Drive  # noqa: E402
+from desktop.core.provider.openai.engine import ChatGPTEngine  # noqa: E402
+from core.fusion.drive.retention import Retention  # noqa: E402
+from core.fusion.drive.store import Drive  # noqa: E402
 from desktop.core.fusion.runtime import FusionRuntime  # noqa: E402
-from desktop.core.harness.store import SessionStore  # noqa: E402
-from desktop.core.session_state import SessionState  # noqa: E402
-from desktop.core.settings import AppSettings, default_settings_path  # noqa: E402
+from core.session.store import SessionStore  # noqa: E402
+from core.session.state import SessionState  # noqa: E402
+from desktop.setting.profile import AppSettings, default_settings_path  # noqa: E402
 from tests.app_support import make_core  # noqa: E402
 from tests.fakes import until  # noqa: E402
 
@@ -91,7 +91,7 @@ def used(mains: list) -> int:
 
 async def run_turn(core, cid: str, mains: list, timeout: float = 1500.0) -> str:
     """Wait for the turn; answer question cards (the map question: keep it in the project for `coder`, local otherwise)."""
-    main = core._by_cid[cid].controller
+    main = core.sessions[cid].controller
     end = time.monotonic() + timeout
     await asyncio.sleep(0.5)
     while not (main.state is SessionState.READY and getattr(main, "_turn", None) is None):
@@ -127,7 +127,7 @@ def blocks(controller, kind: str) -> list[str]:
 
 async def main() -> None:
     engine = ChatGPTEngine(AppSettings(), default_settings_path().parent / "chatgpt")
-    await engine.ensure_ready()
+    await engine.subscription.require_ready()
     engine.sessions = SessionStore(WORK / "sessions")
     settings = AppSettings(max_open_sessions=8, think_chinese=False, fusion_max_seconds=900)
     if "--off" in ARGS:  # (the comparison: the same tasks with every gate off, i.e. Fusion as it was before the fixed route)
@@ -174,11 +174,11 @@ async def main() -> None:
         started = time.monotonic()
         cid = (await core.call("session.new", {"projectId": str(project), "fusion": True}))["id"]
         await core.call("session.choose", {"id": cid, "field": "autonomy", "value": "full"})
-        controller = core._by_cid[cid].controller
+        controller = core.sessions[cid].controller
         mains.append(controller)
         await core.call("session.send", {"id": cid, "text": request})
         ended = await run_turn(core, cid, mains)
-        fusion = controller._fusion
+        fusion = controller.active_team
         records = await asyncio.to_thread(lambda: [c.record for c in fusion.drive.candidates(shared=False, retention=Retention())])
         traces = await asyncio.to_thread(lambda: fusion.drive.stats(Retention()))
         after = digest(project)

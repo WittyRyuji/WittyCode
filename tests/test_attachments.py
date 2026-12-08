@@ -1,17 +1,27 @@
+# --------------------------------------------------------------------------
+# Info      :   Attachments without a window: what each kind of file becomes and the limits.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Attachments without a window: what each kind of file becomes and the limits."""
 
 from __future__ import annotations
 
 import base64
 import os
+import subprocess
+import sys
+from io import BytesIO
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QMimeData, QUrl
-from PySide6.QtGui import QColor, QImage
+from PIL import Image
 
-from desktop.core import attachments as core
-from desktop.core.attachments import (
+from core.prompt import attachment as core
+from core.prompt.attachment import (
     DEFAULT_PROMPT,
     HARD_ATTACHMENTS,
     HARD_TOTAL_BYTES,
@@ -38,12 +48,9 @@ from desktop.core.attachments import (
     text_attachment,
     unique_name,
 )
-from desktop.devtools.samples import make_pdf, sample_picture
-from desktop.ui import attachments as loading
-from desktop.ui import imaging
+from samples import make_pdf, sample_picture
+from desktop.ui import pictures
 from tests.support import tiny_png
-
-pytestmark = pytest.mark.usefixtures("qapp")
 
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 ONE_PIXEL_GIF = (
@@ -55,29 +62,28 @@ SECRET = "Invoice 4417: the secret word is PELICAN-ORCHID."
 
 def picture_file(tmp_path: Path, name: str, fmt: str, width: int = 96, height: int = 64) -> Path:
     path = tmp_path / name
-    assert sample_picture(width=width, height=height).save(str(path), fmt)
+    sample_picture(width=width, height=height).save(path, fmt)
     return path
 
 
-def noise(width: int, height: int) -> QImage:
+def noise(width: int, height: int) -> Image.Image:
     """Pictures of random pixels do not compress: the way to a file above a size limit without a huge picture."""
-    return QImage(os.urandom(width * height * 4), width, height, QImage.Format.Format_RGB32).copy()
+    return Image.frombytes("RGB", (width, height), os.urandom(width * height * 3))
 
 
 def limit_pictures(monkeypatch, limit: int) -> None:
     """A small size limit for pictures, so that tests need no multi-megabyte files."""
-    monkeypatch.setattr(loading, "MAX_IMAGE_BYTES", limit)
-    monkeypatch.setattr(imaging, "MAX_IMAGE_BYTES", limit)
+    monkeypatch.setattr(core, "MAX_IMAGE_BYTES", limit)
 
 
 def loaded(path: Path) -> Attachment:
-    outcome = loading.load_path(path)
+    outcome = core.load_path(path)
     assert isinstance(outcome, Attachment), outcome
     return outcome
 
 
 def refused(path: Path) -> Rejection:
-    outcome = loading.load_path(path)
+    outcome = core.load_path(path)
     assert isinstance(outcome, Rejection), outcome
     return outcome
 
@@ -87,15 +93,23 @@ def refused(path: Path) -> Rejection:
 
 @pytest.mark.parametrize(
     ("name", "fmt", "media_type"),
-    [("a.png", "PNG", "image/png"), ("b.jpg", "JPEG", "image/jpeg"), ("c.webp", "WEBP", "image/webp")],
+    [
+        ("a.png", "PNG", "image/png"),
+        ("b.jpg", "JPEG", "image/jpeg"),
+        ("c.webp", "WEBP", "image/webp"),
+    ],
 )
-def test_pictures_in_the_formats_models_accept_are_sent_as_they_are(tmp_path, name, fmt, media_type):
+def test_pictures_in_the_formats_models_accept_are_sent_as_they_are(
+    tmp_path, name, fmt, media_type
+):
     path = picture_file(tmp_path, name, fmt)
     item = loaded(path)
     assert (item.kind, item.media_type, item.name, item.note) == (IMAGE, media_type, name, "")
     assert item.data == path.read_bytes() and item.size == len(item.data)
     assert item.path == str(path.absolute())
-    assert core.sniff_image(item.data) == item.media_type  # a picture the models take, as its signature says
+    assert (
+        core.sniff_image(item.data) == item.media_type
+    )  # a picture the models take, as its signature says
 
 
 def test_a_gif_is_sent_as_it_is(tmp_path):
@@ -114,7 +128,10 @@ def test_the_kind_of_picture_comes_from_the_bytes_not_from_the_name(tmp_path):
     wrong.write_bytes(jpeg.read_bytes())
     assert loaded(disguised).media_type == "image/png" and loaded(disguised).kind == IMAGE
     assert loaded(wrong).media_type == "image/jpeg"
-    assert sniff_image(b"RIFF\x00\x00\x00\x00WEBPVP8 ") == "image/webp" and sniff_image(b"plain text") is None
+    assert (
+        sniff_image(b"RIFF\x00\x00\x00\x00WEBPVP8 ") == "image/webp"
+        and sniff_image(b"plain text") is None
+    )
 
 
 def test_image_size_reads_the_header_of_every_format_models_accept(tmp_path):
@@ -132,7 +149,9 @@ def test_other_pictures_are_converted_to_png(tmp_path, name):
     item = loaded(path)
     assert (item.kind, item.media_type, item.note) == (IMAGE, "image/png", "已转为 PNG")
     assert item.data.startswith(PNG_MAGIC) and item.name == name
-    assert core.sniff_image(item.data) == item.media_type  # a picture the models take, as its signature says
+    assert (
+        core.sniff_image(item.data) == item.media_type
+    )  # a picture the models take, as its signature says
 
 
 def test_a_pdf_goes_with_the_text_it_contains(tmp_path):
@@ -141,7 +160,9 @@ def test_a_pdf_goes_with_the_text_it_contains(tmp_path):
     item = loaded(path)
     assert (item.kind, item.media_type, item.size) == (PDF, "application/pdf", path.stat().st_size)
     assert item.data == path.read_bytes()
-    assert SECRET in (item.parsed_text or "") and "Second line (with parens)" in (item.parsed_text or "")
+    assert SECRET in (item.parsed_text or "") and "Second line (with parens)" in (
+        item.parsed_text or ""
+    )
     assert item.badge == "PDF"
 
 
@@ -152,12 +173,18 @@ def test_a_pdf_without_a_text_layer_is_still_attached(tmp_path):
     assert item.kind == PDF and item.parsed_text is None
 
 
-@pytest.mark.parametrize("name", ["tool.py", "notes.md", "data.csv", "Makefile", ".gitignore", "page.svg"])
+@pytest.mark.parametrize(
+    "name", ["tool.py", "notes.md", "data.csv", "Makefile", ".gitignore", "page.svg"]
+)
 def test_text_and_source_files_are_read_as_text(tmp_path, name):
     path = tmp_path / name
     path.write_bytes("第一行\nprint('héllo')\n".encode("utf-8"))
     item = loaded(path)
-    assert (item.kind, item.media_type, item.text) == (TEXT, "text/plain", "第一行\nprint('héllo')\n")
+    assert (item.kind, item.media_type, item.text) == (
+        TEXT,
+        "text/plain",
+        "第一行\nprint('héllo')\n",
+    )
     assert item.size == len(item.text.encode()) and item.note == ""
 
 
@@ -180,7 +207,7 @@ def test_a_legacy_encoded_text_file_is_read_with_a_note(tmp_path, monkeypatch):
     item = loaded(path)
     assert item.kind == TEXT and item.text == "你好，世界" and "GBK" in item.note.upper()
     # The same bytes under an unknown extension are not trusted to be text.
-    assert isinstance(loading.load_path(_copy(path, tmp_path / "notes.zzz")), Rejection)
+    assert isinstance(core.load_path(_copy(path, tmp_path / "notes.zzz")), Rejection)
 
 
 def _copy(source: Path, target: Path) -> Path:
@@ -202,7 +229,7 @@ def test_other_binary_files_are_refused_with_a_reason_and_their_path(tmp_path, n
     path.write_bytes(content)
     rejection = refused(path)
     assert rejection.name == name and rejection.path == str(path.absolute())
-    assert rejection.reason == loading.BINARY and "二进制" in rejection.reason
+    assert rejection.reason == core.BINARY and "二进制" in rejection.reason
 
 
 def test_folders_missing_and_empty_files_are_refused(tmp_path):
@@ -227,13 +254,17 @@ def test_an_oversize_pdf_is_refused_but_its_path_is_kept(tmp_path):
     path = tmp_path / "big.pdf"
     path.write_bytes(make_pdf(["x"]) + b"\x00" * (core.MAX_PDF_BYTES + 1))
     rejection = refused(path)
-    assert "PDF" in rejection.reason and "超过 3 MB" in rejection.reason and rejection.path == str(path.absolute())
+    assert (
+        "PDF" in rejection.reason
+        and "超过 3 MB" in rejection.reason
+        and rejection.path == str(path.absolute())
+    )
 
 
 def test_a_corrupt_picture_is_refused(tmp_path):
     path = tmp_path / "broken.png"
     path.write_bytes(PNG_MAGIC + b"this is not a png body")
-    assert refused(path).reason == loading.BROKEN_IMAGE
+    assert refused(path).reason == core.BROKEN_IMAGE
 
 
 # --------------------------------------------------------------------------- shrinking pictures
@@ -241,15 +272,14 @@ def test_a_corrupt_picture_is_refused(tmp_path):
 
 def test_a_picture_with_a_side_beyond_the_model_limit_is_scaled_down(tmp_path):
     path = tmp_path / "banner.png"
-    wide = QImage(9000, 300, QImage.Format.Format_RGB32)
-    wide.fill(QColor("#3a7bd5"))
-    assert wide.save(str(path), "PNG")
+    Image.new("RGB", (9000, 300), "#3a7bd5").save(path)
     assert path.stat().st_size < core.MAX_IMAGE_BYTES, "small in bytes, too long in pixels"
     item = loaded(path)
-    size = imaging.probe_size(item.data)
-    assert max(size.width(), size.height()) <= imaging.MAX_SIDE
+    assert max(image_size(item.data)) <= core.MAX_SIDE
     assert item.note == "已压缩" and item.media_type == "image/png"
-    assert core.sniff_image(item.data) == item.media_type  # a picture the models take, as its signature says
+    assert (
+        core.sniff_image(item.data) == item.media_type
+    )  # a picture the models take, as its signature says
 
 
 @pytest.mark.parametrize(
@@ -257,49 +287,74 @@ def test_a_picture_with_a_side_beyond_the_model_limit_is_scaled_down(tmp_path):
     [(150_000, True), (60_000, False)],
     ids=["lower-jpeg-quality", "smaller-picture"],
 )
-def test_a_picture_above_the_size_limit_is_shrunk_until_it_fits(tmp_path, monkeypatch, limit, keeps_its_size):
+def test_a_picture_above_the_size_limit_is_shrunk_until_it_fits(
+    tmp_path, monkeypatch, limit, keeps_its_size
+):
     limit_pictures(monkeypatch, limit)
     path = tmp_path / "grainy.png"
-    assert noise(600, 450).save(str(path), "PNG") and path.stat().st_size > limit
+    noise(600, 450).save(path)
+    assert path.stat().st_size > limit
     item = loaded(path)
     assert item.size <= limit and len(item.data) == item.size
     assert item.note == "已压缩" and item.media_type == "image/jpeg"
-    size = imaging.probe_size(item.data)
-    assert (size.width() == 600) is keeps_its_size
-    assert core.sniff_image(item.data) == item.media_type  # a picture the models take, as its signature says
+    assert (image_size(item.data)[0] == 600) is keeps_its_size
+    assert (
+        core.sniff_image(item.data) == item.media_type
+    )  # a picture the models take, as its signature says
 
 
 def test_a_picture_that_cannot_be_made_small_enough_is_refused(tmp_path, monkeypatch):
     limit_pictures(monkeypatch, 100)
     path = tmp_path / "grainy.png"
-    assert noise(200, 200).save(str(path), "PNG")
+    noise(200, 200).save(path)
     rejection = refused(path)
     assert "图片太大" in rejection.reason and rejection.path == str(path.absolute())
 
 
-def test_fit_image_prefers_lossless_and_only_then_jpeg():
+def test_fit_image_prefers_lossless_and_only_then_jpeg(monkeypatch):
     small = sample_picture(width=80, height=60)
-    fitted = imaging.fit_image(small)
-    assert (fitted.media_type, fitted.compressed) == ("image/png", False)
+    fitted = core._fit_image(small, lossless=True)
+    assert fitted is not None and fitted[1:] == ("image/png", False)
     grainy = noise(300, 300)
-    squeezed = imaging.fit_image(grainy, limit=60_000)
-    assert squeezed is not None and len(squeezed.data) <= 60_000 and squeezed.compressed
-    assert imaging.fit_image(grainy, limit=60_000, lossless=False).media_type == "image/jpeg"
-    assert imaging.fit_image(grainy, limit=10) is None
+    limit_pictures(monkeypatch, 60_000)
+    squeezed = core._fit_image(grainy, lossless=True)
+    assert (
+        squeezed is not None and len(squeezed[0]) <= 60_000 and squeezed[1:] == ("image/jpeg", True)
+    )
+    photo = core._fit_image(grainy, lossless=False)
+    assert photo is not None and photo[1] == "image/jpeg"
+    limit_pictures(monkeypatch, 10)
+    assert core._fit_image(grainy, lossless=True) is None
+
+
+def _encode_png(image: Image.Image) -> bytes:
+    buffer = BytesIO()
+    image.save(buffer, "PNG")
+    return buffer.getvalue()
 
 
 def test_a_clipboard_picture_becomes_a_named_png():
-    item = loading.load_image(sample_picture(width=120, height=80))
-    assert (item.kind, item.media_type, item.name, item.note) == (IMAGE, "image/png", "粘贴的图片.png", "")
+    item = core.load_bytes("粘贴的图片.png", _encode_png(sample_picture(width=120, height=80)))
+    assert (item.kind, item.media_type, item.name, item.note) == (
+        IMAGE,
+        "image/png",
+        "粘贴的图片.png",
+        "",
+    )
     assert item.data.startswith(PNG_MAGIC) and item.path == ""
-    assert isinstance(loading.load_image(QImage()), Rejection)
+    assert isinstance(core.load_bytes("粘贴的图片.png", b""), Rejection)
 
 
 def test_a_clipboard_picture_that_is_too_large_is_compressed(monkeypatch):
     limit_pictures(monkeypatch, 150_000)
-    item = loading.load_image(noise(500, 400))
+    item = core.load_bytes("粘贴的图片.png", _encode_png(noise(500, 400)))
     assert isinstance(item, Attachment), item
-    assert item.size <= 150_000 and item.note == "已压缩" and item.name == "粘贴的图片.jpg"
+    assert (
+        item.size <= 150_000
+        and item.note == "已压缩"
+        and item.name == "粘贴的图片.png"
+        and item.path == ""
+    )
     assert item.media_type == "image/jpeg"
 
 
@@ -324,7 +379,9 @@ def test_only_the_safety_ceiling_refuses_files():
     existing = [make(f"f{number}.txt", 10) for number in range(HARD_ATTACHMENTS - 1)]
     accepted, rejected = admit(existing, [make("last.txt", 10), make("over.txt", 10)])
     assert [item.name for item in accepted] == ["last.txt"]
-    assert [item.name for item in rejected] == ["over.txt"] and f"最多附加 {HARD_ATTACHMENTS}" in rejected[0].reason
+    assert [item.name for item in rejected] == [
+        "over.txt"
+    ] and f"最多附加 {HARD_ATTACHMENTS}" in rejected[0].reason
     assert HARD_ATTACHMENTS == 5 * SOFT_ATTACHMENTS and HARD_TOTAL_BYTES == 10 * SOFT_TOTAL_BYTES
 
 
@@ -339,20 +396,39 @@ def test_overage_says_by_how_much_a_message_is_over_what_it_usually_holds():
     usual = overage([make(f"f{n}.txt", MIB) for n in range(SOFT_ATTACHMENTS)])
     assert not usual.over and usual.files == 0 and usual.bytes == 0 and usual.describe() == ""
     held = overage([make(f"f{n}.txt", 2 * MIB) for n in range(12)])
-    assert (held.count, held.total, held.files, held.bytes) == (12, 24 * MIB, 2, 4 * MIB) and held.over and not held.beyond_ceiling
-    assert held.describe() == "比一条消息通常带的量多 2 个文件、多 4.0 MB（这条消息有 12 个附件、24.0 MB；通常最多 10 个、20 MB）"
+    assert (
+        (held.count, held.total, held.files, held.bytes) == (12, 24 * MIB, 2, 4 * MIB)
+        and held.over
+        and not held.beyond_ceiling
+    )
+    assert (
+        held.describe()
+        == "比一条消息通常带的量多 2 个文件、多 4.0 MB（这条消息有 12 个附件、24.0 MB；通常最多 10 个、20 MB）"
+    )
     only_files = overage([make(f"f{n}.txt", 10) for n in range(11)])
-    assert only_files.describe() == "比一条消息通常带的量多 1 个文件（这条消息有 11 个附件、110 B；通常最多 10 个、20 MB）"
+    assert (
+        only_files.describe()
+        == "比一条消息通常带的量多 1 个文件（这条消息有 11 个附件、110 B；通常最多 10 个、20 MB）"
+    )
     only_size = overage([make("big.txt", 21 * MIB)])
-    assert only_size.describe() == "比一条消息通常带的量多 1.0 MB（这条消息有 1 个附件、21.0 MB；通常最多 10 个、20 MB）"
+    assert (
+        only_size.describe()
+        == "比一条消息通常带的量多 1.0 MB（这条消息有 1 个附件、21.0 MB；通常最多 10 个、20 MB）"
+    )
 
 
 def test_a_picture_without_a_recorded_size_counts_by_its_bytes_and_past_the_ceiling_it_is_refused_in_words():
     picture = Attachment(kind=IMAGE, name="p.png", data=b"x" * 1000, media_type="image/png")
     assert overage([picture]).total == 1000
     many = Overage(HARD_ATTACHMENTS + 1, 10)
-    assert many.beyond_ceiling and Overage(1, HARD_TOTAL_BYTES + 1).beyond_ceiling and not Overage(HARD_ATTACHMENTS, HARD_TOTAL_BYTES).beyond_ceiling
-    assert f"最多 {HARD_ATTACHMENTS} 个、{HARD_TOTAL_BYTES // MIB} MB" in too_many(many) and f"现在有 {HARD_ATTACHMENTS + 1} 个" in too_many(many)
+    assert (
+        many.beyond_ceiling
+        and Overage(1, HARD_TOTAL_BYTES + 1).beyond_ceiling
+        and not Overage(HARD_ATTACHMENTS, HARD_TOTAL_BYTES).beyond_ceiling
+    )
+    assert f"最多 {HARD_ATTACHMENTS} 个、{HARD_TOTAL_BYTES // MIB} MB" in too_many(
+        many
+    ) and f"现在有 {HARD_ATTACHMENTS + 1} 个" in too_many(many)
 
 
 def test_load_paths_does_not_even_open_files_beyond_the_room(tmp_path):
@@ -361,7 +437,7 @@ def test_load_paths_does_not_even_open_files_beyond_the_room(tmp_path):
         path = tmp_path / f"f{number}.txt"
         path.write_text(f"file {number}")
         paths.append(path)
-    result = loading.load_paths(paths, room=3)
+    result = core.load_paths(paths, room=3)
     assert [item.name for item in result.attachments] == ["f0.txt", "f1.txt", "f2.txt"]
     assert [item.name for item in result.rejections] == ["f3.txt", "f4.txt"]
     assert all("最多附加" in item.reason and item.path for item in result.rejections)
@@ -376,7 +452,13 @@ def test_names_that_clash_get_a_number():
 
 def test_sizes_read_like_a_file_manager():
     assert [format_size(value) for value in (None, 0, 1023, 1024, 1536, MIB, int(2.5 * MIB))] == [
-        "", "0 B", "1023 B", "1.0 KB", "1.5 KB", "1.0 MB", "2.5 MB",
+        "",
+        "0 B",
+        "1023 B",
+        "1.0 KB",
+        "1.5 KB",
+        "1.0 MB",
+        "2.5 MB",
     ]
 
 
@@ -393,14 +475,18 @@ def test_a_path_with_spaces_is_quoted_when_typed_into_the_prompt():
 
 
 def test_text_decoding_is_strict_unless_the_name_says_it_is_text():
-    assert decode_text(b"\xff\xfe\x00\x01 binary \x00") is None  # a UTF-16 BOM over an odd number of bytes
+    assert (
+        decode_text(b"\xff\xfe\x00\x01 binary \x00") is None
+    )  # a UTF-16 BOM over an odd number of bytes
     assert decode_text("héllo".encode("latin-1")) is None
     assert decode_text(b"abc\x00def") is None
     assert decode_text("héllo".encode("latin-1"), trusted=True) is not None
     assert decode_text("宽字符 text".encode("utf-16")) == ("宽字符 text", "UTF-16")
     cut = "多字节".encode("utf-8")[:-1]
     assert decode_text(cut) is None, "a character cut in half is not valid text for a whole file"
-    assert decode_text(cut, partial=True) == ("多字", "UTF-8"), "but it is for the head of a bigger file"
+    assert decode_text(cut, partial=True) == ("多字", "UTF-8"), (
+        "but it is for the head of a bigger file"
+    )
 
 
 # --------------------------------------------------------------------------- what a message gets
@@ -413,37 +499,24 @@ def test_a_message_with_only_attachments_gets_the_default_prompt():
 # --------------------------------------------------------------------------- clipboard and drag data
 
 
-def mime_with(**parts) -> QMimeData:
-    mime = QMimeData()
-    if "urls" in parts:
-        mime.setUrls([QUrl(url) for url in parts["urls"]])
-    if "text" in parts:
-        mime.setText(parts["text"])
-    if "image" in parts:
-        mime.setImageData(parts["image"])
-    return mime
+def test_renderer_uploads_are_classified_by_bytes_and_do_not_grant_a_path():
+    image = core.load_bytes("image.png", _encode_png(sample_picture(width=40, height=30)))
+    text = core.load_bytes("a.txt", b"hi")
+    assert isinstance(image, Attachment) and (image.kind, image.name, image.path) == (
+        IMAGE,
+        "image.png",
+        "",
+    )
+    assert isinstance(text, Attachment) and (text.kind, text.text, text.path) == (TEXT, "hi", "")
 
 
-def test_pasted_or_dropped_data_attaches_files_and_pictures_but_not_text(tmp_path):
-    path = tmp_path / "a.txt"
-    path.write_text("hi")
-    local = QUrl.fromLocalFile(str(path)).toString()
-    picture = sample_picture(width=40, height=30)
-    assert loading.wants_attachments(mime_with(urls=[local]))
-    assert loading.wants_attachments(mime_with(image=picture))
-    assert not loading.wants_attachments(mime_with(text="plain words"))
-    assert not loading.wants_attachments(mime_with(urls=["https://example.com/page"])), "web links are text"
-    assert not loading.wants_attachments(mime_with(image=picture, text="1\t2\t3")), "spreadsheet cells come with a picture"
-    assert not loading.wants_attachments(QMimeData())
-
-
-def test_load_mime_reads_files_or_the_picture(tmp_path):
-    path = tmp_path / "a.txt"
-    path.write_text("hi")
-    result = loading.load_mime(mime_with(urls=[QUrl.fromLocalFile(str(path)).toString()]))
-    assert [item.name for item in result.attachments] == ["a.txt"] and not result.rejections
-    result = loading.load_mime(mime_with(image=sample_picture(width=40, height=30)))
-    assert [item.name for item in result.attachments] == ["粘贴的图片.png"]
+def test_renderer_upload_of_a_web_link_is_text_not_a_file():
+    url = "https://example.invalid/page"
+    item = core.load_bytes("link.txt", url.encode())
+    assert (
+        isinstance(item, Attachment) and item.kind == TEXT and item.text == url and item.path == ""
+    )
+    assert isinstance(core.load_bytes("image.png", b""), Rejection)
 
 
 # --------------------------------------------------------------------------- thumbnails and PDF text
@@ -451,27 +524,65 @@ def test_load_mime_reads_files_or_the_picture(tmp_path):
 
 def test_a_thumbnail_is_a_small_data_uri_with_its_size():
     big = sample_picture(width=1600, height=900)
-    buffer = imaging.encode(big, "PNG")
-    thumb = imaging.thumbnail(buffer)
+    buffer = _encode_png(big)
+    thumb = pictures.thumbnail(buffer)
     assert thumb.uri.startswith("data:image/jpeg;base64,")
     assert (thumb.width, thumb.height) == (320, 180) and len(thumb.uri) < 60_000
     assert base64.b64decode(thumb.uri.split(",", 1)[1])[:3] == b"\xff\xd8\xff"
 
 
 def test_a_thumbnail_keeps_transparency_by_staying_png():
-    clear = QImage(100, 100, QImage.Format.Format_ARGB32)
-    clear.fill(QColor(0, 0, 0, 0))
-    thumb = imaging.thumbnail(imaging.encode(clear, "PNG"))
+    clear = Image.new("RGBA", (100, 100), (0, 0, 0, 0))
+    thumb = pictures.thumbnail(_encode_png(clear))
     assert thumb.uri.startswith("data:image/png;base64,")
 
 
 def test_a_thumbnail_of_something_that_is_not_a_picture_is_none():
-    assert imaging.thumbnail(b"not a picture") is None
+    assert pictures.thumbnail(b"not a picture") is None
+
+
+def test_release_copy_includes_both_attachment_parsers(tmp_path: Path) -> None:
+    """The package manifest and copy step must both include the parsers."""
+
+    from scripts import build_release
+
+    wanted = {"pillow", "pypdf"}
+    dists = [
+        dist
+        for dist in build_release.runtime_distributions()
+        if dist.metadata["Name"].lower() in wanted
+    ]
+    assert {dist.metadata["Name"].lower() for dist in dists} == wanted
+    build_release.copy_packages(dists, tmp_path)
+    assert (tmp_path / "PIL/Image.py").is_file()
+    assert (tmp_path / "pypdf/__init__.py").is_file()
+
+
+def test_attachment_admission_never_loads_a_window_host(tmp_path: Path) -> None:
+    """A clean Python process handles image and PDF admissions without importing a window toolkit."""
+
+    png = tmp_path / "upload.dat"
+    png.write_bytes(tiny_png())
+    pdf = tmp_path / "document.dat"
+    pdf.write_bytes(make_pdf(["Headless document"]))
+    script = (
+        "import sys\n"
+        "from core.prompt.attachment import load_path\n"
+        "assert load_path(sys.argv[1]).kind == 'image'\n"
+        "assert load_path(sys.argv[2]).parsed_text == 'Headless document'\n"
+        "assert not any(name.split('.')[0] in {'desktop', 'PySide6', 'qasync'} for name in sys.modules)\n"
+    )
+    subprocess.run(
+        [sys.executable, "-B", "-c", script, str(png), str(pdf)],
+        cwd=Path(__file__).resolve().parents[1],
+        check=True,
+        timeout=20,
+    )
 
 
 def test_pdf_text_is_limited_and_unreadable_pdfs_give_none():
     long_pdf = make_pdf([f"line {number} " + "word " * 10 for number in range(40)])
-    text = imaging.pdf_text(long_pdf, limit=200)
-    assert text.endswith(imaging.TRUNCATED) and len(text) < 260
-    assert imaging.pdf_text(b"%PDF-1.4 garbage") is None
-    assert imaging.pdf_text(make_pdf([])) is None
+    text = core.pdf_text(long_pdf, limit=200)
+    assert text.endswith(core.TRUNCATED) and len(text) < 260
+    assert core.pdf_text(b"%PDF-1.4 garbage") is None
+    assert core.pdf_text(make_pdf([])) is None

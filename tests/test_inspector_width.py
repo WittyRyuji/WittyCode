@@ -1,9 +1,17 @@
+# --------------------------------------------------------------------------
+# Info      :   Tests of inspector width.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-19
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 import asyncio
 
 import pytest
 
-from desktop.core.app_core import AppError
-from desktop.core.settings import settings_from_dict, settings_to_dict
+from desktop.ui.platform import AppError
+from desktop.setting.profile import settings_from_dict, settings_to_dict
 from tests.app_support import ready_core
 
 
@@ -23,15 +31,16 @@ def test_inspector_width_rpc_and_saved_preference(tmp_path):
     async def scenario():
         core, _, _, _, _ = await ready_core(tmp_path)
         try:
-            assert core.settings_view()["inspectorWidth"] == 0
+            assert core.preferences.view()["inspectorWidth"] == 0
             await core.call("settings.set", {"key": "inspectorWidth", "value": 592})
-            assert core.settings_view()["inspectorWidth"] == 592
+            assert core.preferences.view()["inspectorWidth"] == 592
             for value in (True, 339, 4001):
                 with pytest.raises(AppError):
                     await core.call("settings.set", {"key": "inspectorWidth", "value": value})
             assert settings_from_dict(settings_to_dict(core.settings)).inspector_width == 592
             await core.call("settings.set", {"key": "inspectorWidth", "value": 0})
-            assert core.settings_view()["inspectorWidth"] == 0
+            assert core.preferences.view()["inspectorWidth"] == 0
         finally:
             await core.shutdown()
+
     asyncio.run(scenario())

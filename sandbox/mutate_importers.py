@@ -15,9 +15,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PY = str(ROOT / ".venv" / "Scripts" / "python.exe")
-PKG = ROOT / "desktop" / "core" / "importers"
+PKG = ROOT / "core" / "importer"
 ZSTD, SPLIT, BASE = PKG / "zstd.py", PKG / "split.py", PKG / "base.py"
-CLAUDE, CODEX, DEVIN, FACTORY, CONVERT = PKG / "claude.py", PKG / "codex.py", PKG / "devin.py", PKG / "factory.py", PKG / "convert.py"
+CLAUDE, CODEX, DEVIN, FACTORY, CONVERT = PKG / "claude.py", PKG / "codex.py", PKG / "devin.py", PKG / "factory.py", ROOT / "core/session/import_target.py"
 STORE = ROOT / "desktop" / "core" / "harness" / "store.py"
 TESTS = sorted(str(p.relative_to(ROOT)) for p in (ROOT / "tests").glob("test_importers_*.py")) + ["tests/test_harness_origin.py"]
 
@@ -63,7 +63,7 @@ M = [
     ("base: the head limit is ignored", BASE, "            if limit is not None and seen >= limit:\n                return\n            seen += len(line)\n", "            if False:\n                return\n            seen += len(line)\n"),
     ("base: the cut first line of a tail is kept", BASE, "    if start > 0:\n        parts = parts[1:]", "    if False:\n        parts = parts[1:]"),
     ("base: a database without a log is opened so that files appear", BASE, "return uri + (\"?mode=ro\" if Path(f\"{path}-wal\").exists() else \"?mode=ro&immutable=1\")", "return uri + \"?mode=ro\""),
-    ("base: imported ids differ every time", BASE, "hashlib.sha1(key.encode('utf-8')).hexdigest()[:28]", "hashlib.sha1(repr(object()).encode('utf-8')).hexdigest()[:28]"),
+    ("session: imported ids differ every time", CONVERT, "hashlib.sha1(key.encode('utf-8')).hexdigest()[:28]", "hashlib.sha1(repr(object()).encode('utf-8')).hexdigest()[:28]"),
     ("claude: meta lines are the user's words", CLAUDE, "if record.get(\"isSidechain\") or record.get(\"isMeta\") or", "if record.get(\"isSidechain\") or"),
     ("claude: the generated title beats the rename", CLAUDE, "return first_words(self.custom or self.ai or self.summary)", "return first_words(self.ai or self.custom or self.summary)"),
     ("claude: synthetic API errors are answers", CLAUDE, "if record.get(\"isApiErrorMessage\") or message.get(\"model\") == \"<synthetic>\":", "if False:"),

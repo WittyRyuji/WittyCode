@@ -14,7 +14,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PY = str(ROOT / ".venv" / "Scripts" / "python.exe")
 H = ROOT / "desktop" / "core" / "harness"
-SHELL, PERM, TOOLS, FS = H / "shell.py", H / "permissions.py", H / "tools.py", H / "fs_tools.py"
+T = ROOT / "core" / "tool"
+SHELL, PERM, TOOLS = H / "shell.py", H / "permissions.py", T / "registry.py"
 LINKS = ["tests/test_harness_security_links.py"]
 CANCEL = ["tests/test_harness_security_cancel.py"]
 GREP = ["tests/test_harness_security_grep.py"]
@@ -34,7 +35,7 @@ M = [
     ("R1 drive-relative names count as known", SHELL, "        if path.drive and not path.is_absolute():\n            return None", "        if False:\n            return None", LINKS),
     ("R1 lists are not split", SHELL, "_GLUED = re.compile(r\"[;|&,]+\")", "_GLUED = re.compile(r\"[;|&]+\")", LINKS),
     ("R1 nested commands are not looked into", SHELL, "_NESTED_DEPTH = 2", "_NESTED_DEPTH = 0", LINKS),
-    ("R1 read-only: an unknown target counts as inside", PERM, "        if target is None or not fs_tools.is_within(target, project):", "        if target is not None and not fs_tools.is_within(target, project):", LINKS),
+    ("R1 read-only: an unknown target counts as inside", PERM, "        if target is None or not file_access.is_within(target, project):", "        if target is not None and not file_access.is_within(target, project):", LINKS),
     ("R1 read-only: only the whole token is checked", PERM, "    for value in argument_pieces(token):", "    for value in argument_pieces(token)[:1]:", LINKS),
     ("R1 wildcard matching is case-sensitive", SHELL, "fnmatch.fnmatch(name, segments[index])", "fnmatch.fnmatchcase(name, segments[index])", LINKS),
     ("R1 the expansion lists the current folder", SHELL, "    folder = resolved_argument(\"/\".join(segments[:index]) or \".\", cwd)", "    folder = resolved_argument(\".\", cwd)", LINKS),
@@ -42,21 +43,21 @@ M = [
     ("R2 cancellation does not set abort", TOOLS, "        call.abort.set()\n", "", CANCEL),
     ("R2 cancellation does not wait for the thread", TOOLS, "        deadline = time.monotonic() + THREAD_WAIT_SECONDS", "        deadline = time.monotonic()", CANCEL),
     ("R2 the wait is not bounded", TOOLS, "            if remaining <= 0:\n                break", "            if False:\n                break", CANCEL),
-    ("R2 no barrier before the folders are made", FS, "            _refuse_if_stopped(ctx)\n            path.parent.mkdir", "            path.parent.mkdir", CANCEL),
-    ("R2 no lock per file", FS, "    with writer.lock:\n        yield", "    yield", CANCEL),
-    ("R2 a new lock for every call", FS, "        writer = _writers.get(key)", "        writer = None", CANCEL),
-    ("R2 no atomic replace", FS, "    temporary = _temporary_beside(path, data)", "    temporary = None", CANCEL),
-    ("R2 a refused replace leaves its temporary file", FS, "            if not replaced:\n                with contextlib.suppress(OSError):\n                    os.unlink(temporary)", "            if not replaced:\n                pass", CANCEL),
+    ("R2 no barrier before the folders are made", T / "file_write.py", "            _refuse_if_stopped(ctx)\n            path.parent.mkdir", "            path.parent.mkdir", CANCEL),
+    ("R2 no lock per file", T / "file_write.py", "    with writer.lock:\n        yield", "    yield", CANCEL),
+    ("R2 a new lock for every call", T / "file_write.py", "        writer = _writers.get(key)", "        writer = None", CANCEL),
+    ("R2 no atomic replace", T / "file_write.py", "    temporary = _temporary_beside(path, data)", "    temporary = None", CANCEL),
+    ("R2 a refused replace leaves its temporary file", T / "file_write.py", "            if not replaced:\n                with contextlib.suppress(OSError):\n                    os.unlink(temporary)", "            if not replaced:\n                pass", CANCEL),
     # R6
-    ("R6 every pattern in a process", FS, "    if _plain_text(pattern):\n        out, truncated", "    if False:\n        out, truncated", GREP),
-    ("R6 every pattern in this process", FS, "    if _plain_text(pattern):\n        out, truncated", "    if True:\n        out, truncated", GREP),
-    ("R6 + is not a meta character", FS, "_REGEX_META = frozenset(\"\\\\^$.|?*+()[]{}\")", "_REGEX_META = frozenset(\"\\\\^$.|?*()[]{}\")", GREP),
-    ("R6 no time limit", FS, "        if time.monotonic() >= deadline:\n            raise ToolError(\n                f\"The search took too long", "        if False:\n            raise ToolError(\n                f\"The search took too long", GREP),
-    ("R6 a stop does not end the search", FS, "        if abort.is_set():\n            raise ToolError(\"Stopped by the user.\")\n        if time.monotonic() >= deadline:", "        if time.monotonic() >= deadline:", GREP),
-    ("R6 the process is not killed", FS, "                process.kill()\n", "", GREP),
-    ("R6 protected folders not passed on", FS, "        \"blocked\": [_fold(str(root)) for root in protected_roots(ctx)],", "        \"blocked\": [],", GREP),
-    ("R6 a failed start is not reported", FS, "        except OSError as error:\n            raise ToolError(f\"The search could not be started", "        except ZeroDivisionError as error:\n            raise ToolError(f\"The search could not be started", GREP),
-    ("R6 a process even when already stopped", FS, "    if abort.is_set():\n        raise ToolError(\"Stopped by the user.\")\n    folder = ", "    folder = ", GREP),
+    ("R6 every pattern in a process", T / "file_search.py", "    if _plain_text(pattern):\n        out, truncated", "    if False:\n        out, truncated", GREP),
+    ("R6 every pattern in this process", T / "file_search.py", "    if _plain_text(pattern):\n        out, truncated", "    if True:\n        out, truncated", GREP),
+    ("R6 + is not a meta character", T / "file_search.py", "_REGEX_META = frozenset(\"\\\\^$.|?*+()[]{}\")", "_REGEX_META = frozenset(\"\\\\^$.|?*()[]{}\")", GREP),
+    ("R6 no time limit", T / "file_search.py", "        if time.monotonic() >= deadline:\n            raise ToolError(\n                f\"The search took too long", "        if False:\n            raise ToolError(\n                f\"The search took too long", GREP),
+    ("R6 a stop does not end the search", T / "file_search.py", "        if abort.is_set():\n            raise ToolError(\"Stopped by the user.\")\n        if time.monotonic() >= deadline:", "        if time.monotonic() >= deadline:", GREP),
+    ("R6 the process is not killed", T / "file_search.py", "                process.kill()\n", "", GREP),
+    ("R6 protected folders not passed on", T / "file_search.py", "        \"blocked\": [_fold(str(root)) for root in protected_roots(ctx)],", "        \"blocked\": [],", GREP),
+    ("R6 a failed start is not reported", T / "file_search.py", "        except OSError as error:\n            raise ToolError(f\"The search could not be started", "        except ZeroDivisionError as error:\n            raise ToolError(f\"The search could not be started", GREP),
+    ("R6 a process even when already stopped", T / "file_search.py", "    if abort.is_set():\n        raise ToolError(\"Stopped by the user.\")\n    folder = ", "    folder = ", GREP),
 ]
 
 check_only = "--check" in sys.argv[1:]

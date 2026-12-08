@@ -1,8 +1,16 @@
+# --------------------------------------------------------------------------
+# Info      :   Tests of timefmt.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from desktop.core.timefmt import format_relative
+from desktop.ui.timefmt import format_relative
 
 NOW = datetime(2026, 3, 15, 12, 0, 0).astimezone()  # aware, local zone
 

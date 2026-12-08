@@ -1,4 +1,12 @@
-"""Metered session-archive usage and the write gate (``desktop.core.storage_meter`` + archive wiring).
+# --------------------------------------------------------------------------
+# Info      :   Metered session-archive usage and the write gate (``core.session.storage_meter`` +…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""Metered session-archive usage and the write gate (``core.session.storage_meter`` + archive wiring).
 
 Synthetic roots only — nothing outside ``tmp_path`` is touched. Covered: per-write evidence counters
 for history/dump/index (sqlite + WAL + the ledger file), the serialized ledger shared by several
@@ -18,11 +26,12 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core import session_archive_io as io
-from desktop.core import storage_meter, storage_policy
-from desktop.core.session_archive import SessionArchive
-from desktop.core.storage_meter import ArchiveMeter, QuotaExceeded
-from desktop.core.storage_policy import StoragePolicy, check_write
+from core.session import archive_io as io
+from core.session import storage_policy
+from core.session import storage_meter
+from core.session.archive import SessionArchive
+from core.session.storage_meter import ArchiveMeter, QuotaExceeded
+from core.session.storage_policy import StoragePolicy, check_write
 
 
 @pytest.fixture
@@ -49,7 +58,7 @@ def manifest_bytes(root: Path, sid: str) -> int:
 
 
 def events_path(root: Path, archive: SessionArchive, instance) -> Path:
-    return root / archive.sid / instance.backend / instance.iid / "events.jsonl"
+    return root / archive.sid / instance.backend / instance.iid / "events.0001.jsonl"
 
 
 def bind(archive: SessionArchive, backend="gpt", connection="conn-a", native="native-1"):
@@ -83,7 +92,10 @@ def test_every_archive_write_is_credited_to_its_category(root: Path):
     archive.publish(prepared, {"summary": "s"})
     final = root / archive.sid / "gpt" / inst.iid / "dumps" / "g000001.jsonl.gz"
     assert meter.usage()["dump"] == final.stat().st_size
-    assert meter.usage()["history"] == manifest_bytes(root, archive.sid) + events_path(root, archive, inst).stat().st_size
+    assert (
+        meter.usage()["history"]
+        == manifest_bytes(root, archive.sid) + events_path(root, archive, inst).stat().st_size
+    )
 
 
 def test_index_usage_covers_sqlite_wal_sidecars_and_the_ledger(root: Path):
@@ -92,8 +104,15 @@ def test_index_usage_covers_sqlite_wal_sidecars_and_the_ledger(root: Path):
     bind(archive)
     expected = sum(
         (root / name).stat().st_size
-        for name in ("index.sqlite", "index.sqlite-wal", "index.sqlite-shm", "index.sqlite-journal", "usage.json")
-        if (root / name).exists())
+        for name in (
+            "index.sqlite",
+            "index.sqlite-wal",
+            "index.sqlite-shm",
+            "index.sqlite-journal",
+            "usage.json",
+        )
+        if (root / name).exists()
+    )
     assert expected > 0
     assert meter.usage()["index"] == expected
 
@@ -126,7 +145,10 @@ def test_refused_append_leaves_the_log_and_index_untouched(root: Path):
     archive.append_event(inst, {"type": "user", "text": "first"})
     before = meter.usage()
 
-    gate.policy = StoragePolicy(max_bytes=before["history"], shares={"history": 100.0, "dump": 0.0, "cache": 0.0, "index": 0.0})
+    gate.policy = StoragePolicy(
+        max_bytes=before["history"],
+        shares={"history": 100.0, "dump": 0.0, "cache": 0.0, "index": 0.0},
+    )
     path = events_path(root, archive, inst)
     old = path.read_bytes()
     with pytest.raises(QuotaExceeded) as caught:
@@ -139,8 +161,11 @@ def test_refused_append_leaves_the_log_and_index_untouched(root: Path):
 
 
 def test_refused_dump_leaves_no_staging_file(root: Path):
-    gate = Gate(StoragePolicy(max_bytes=10**9,
-                              shares={"history": 100.0, "dump": 0.0, "cache": 0.0, "index": 0.0}))
+    gate = Gate(
+        StoragePolicy(
+            max_bytes=10**9, shares={"history": 100.0, "dump": 0.0, "cache": 0.0, "index": 0.0}
+        )
+    )
     meter = meter_for(root, gate)
     archive = SessionArchive.create(root, meter=meter)
     inst = bind(archive)
@@ -161,10 +186,14 @@ def test_refused_publish_keeps_the_staged_dump_and_the_old_latest(root: Path):
     event = archive.append_event(inst, {"type": "user", "text": "x"})
     prepared = archive.prepare_dump(inst, [{"id": event["id"], "seq": 1}], evicted=[event["id"]])
 
-    gate.policy = StoragePolicy(max_bytes=1, shares={"history": 100.0, "dump": 0.0, "cache": 0.0, "index": 0.0})
+    gate.policy = StoragePolicy(
+        max_bytes=1, shares={"history": 100.0, "dump": 0.0, "cache": 0.0, "index": 0.0}
+    )
     with pytest.raises(QuotaExceeded):
         archive.publish(prepared, {"summary": "s"})
-    assert prepared.staging.is_file(), "a refused publish keeps the prepared snapshot for retry or abort"
+    assert prepared.staging.is_file(), (
+        "a refused publish keeps the prepared snapshot for retry or abort"
+    )
     assert meter.usage()["dump"] == prepared.staging.stat().st_size
     assert archive.latest() == (None, None)
 
@@ -227,7 +256,9 @@ def test_refused_output_put_writes_nothing(root: Path):
     bind(archive)
     store = archive.outputs
     store.put("kept")
-    gate.policy = StoragePolicy(max_bytes=1, shares={"history": 100.0, "dump": 0.0, "cache": 0.0, "index": 0.0})
+    gate.policy = StoragePolicy(
+        max_bytes=1, shares={"history": 100.0, "dump": 0.0, "cache": 0.0, "index": 0.0}
+    )
     with pytest.raises(QuotaExceeded):
         store.put("denied")
     output = root / archive.sid / "output"
@@ -244,7 +275,9 @@ def test_unmetered_sessions_are_a_boundary_until_reopened(root: Path):
 
     meter = meter_for(root)
     usage = meter.usage()
-    assert usage["history"] is None and usage["dump"] is None, "unmetered content is a boundary, not zero"
+    assert usage["history"] is None and usage["dump"] is None, (
+        "unmetered content is a boundary, not zero"
+    )
     assert meter.describe()["unmetered"] == [plain.sid]
 
     SessionArchive.open(root, plain.sid, meter=meter)
@@ -260,7 +293,9 @@ def test_reconcile_resyncs_the_ledger_to_real_bytes(root: Path):
     inst = bind(archive)
     archive.append_event(inst, {"type": "user", "text": "x"})
     path = events_path(root, archive, inst)
-    with path.open("ab") as stream:  # bytes that arrived outside the meter — a crash window's orphan
+    with path.open(
+        "ab"
+    ) as stream:  # bytes that arrived outside the meter — a crash window's orphan
         stream.write(b'{"type": "note"}\n')
     assert meter.usage()["history"] < path.stat().st_size + manifest_bytes(root, archive.sid)
 
@@ -279,9 +314,12 @@ def test_two_archives_share_one_ledger(root: Path):
     first.append_event(ia, {"type": "user", "text": "a"})
     second.append_event(ib, {"type": "user", "text": "b"})
     usage = meter.usage()
-    expected = (manifest_bytes(root, first.sid) + manifest_bytes(root, second.sid)
-                + events_path(root, first, ia).stat().st_size
-                + events_path(root, second, ib).stat().st_size)
+    expected = (
+        manifest_bytes(root, first.sid)
+        + manifest_bytes(root, second.sid)
+        + events_path(root, first, ia).stat().st_size
+        + events_path(root, second, ib).stat().st_size
+    )
     assert usage["history"] == expected
 
 
@@ -304,10 +342,13 @@ def test_threads_serialize_on_the_shared_index_lock(root: Path):
     for thread in threads:
         thread.join(60)
     assert not errors
-    assert all(not thread.is_alive() for thread in threads), "no writer may wedge on the shared lock"
+    assert all(not thread.is_alive() for thread in threads), (
+        "no writer may wedge on the shared lock"
+    )
     assert len(archive.events(inst)) == 20
-    assert meter.usage()["history"] == (manifest_bytes(root, archive.sid)
-                                        + events_path(root, archive, inst).stat().st_size)
+    assert meter.usage()["history"] == (
+        manifest_bytes(root, archive.sid) + events_path(root, archive, inst).stat().st_size
+    )
 
 
 def test_the_ledger_is_consistent_across_processes(root: Path):
@@ -315,17 +356,22 @@ def test_the_ledger_is_consistent_across_processes(root: Path):
     shared index's writer transaction is the serialization point, not in-process state."""
     script = (
         "import sys; sys.path.insert(0, sys.argv[1]);"
-        "from desktop.core.storage_meter import ArchiveMeter;"
-        "from desktop.core.session_archive import SessionArchive;"
+        "from core.session.storage_meter import ArchiveMeter;"
+        "from core.session.archive import SessionArchive;"
         "a = SessionArchive.create(sys.argv[2], meter=ArchiveMeter(sys.argv[2]));"
         "i = a.enter('gpt', 'conn-sub', 'native-sub');"
         "a.append_event(i, {'type': 'user', 'text': 'from-subprocess'});"
-        "print(a.sid)")
-    out = subprocess.run([sys.executable, "-c", script, str(Path(__file__).resolve().parents[1]), str(root)],
-                         capture_output=True, text=True, timeout=60)
+        "print(a.sid)"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", script, str(Path(__file__).resolve().parents[1]), str(root)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
     assert out.returncode == 0, out.stderr
     sid = out.stdout.strip()
-    events = list((root / sid).glob("gpt/*/events.jsonl"))
+    events = list((root / sid).glob("gpt/*/events.0001.jsonl"))
     assert len(events) == 1
     meter = meter_for(root)
     assert meter.usage()["history"] == manifest_bytes(root, sid) + events[0].stat().st_size

@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FE = ROOT / "frontend"
+FE = ROOT / "desktop" / "frontend"
 SRC = FE / "src"
 
 
@@ -23,7 +23,7 @@ def check():
     built = run("npm run build:app", FE)
     if built.returncode != 0:
         return False, "DID NOT BUILD"
-    result = run("node scripts/check.mjs", FE)
+    result = run("node check/check.mjs", FE)
     lines = [l for l in result.stdout.splitlines() if "FAIL" in l]
     return result.returncode != 0, lines[0] if lines else ""
 

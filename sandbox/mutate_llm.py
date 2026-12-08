@@ -19,7 +19,7 @@ import mutate_harness_g678 as base  # noqa: E402
 CORE = Path("desktop") / "core"
 CHAT, ANTHROPIC, BACKEND, RESPONSES_API = (CORE / "llm" / name for name in ("chat.py", "anthropic.py", "backend.py", "responses_api.py"))
 RESPONSES, ENGINE, ERRORS = CORE / "chatgpt" / "responses.py", CORE / "chatgpt" / "engine.py", CORE / "chatgpt" / "errors.py"
-CATALOG, APP, PROVIDERS, SESSIONS, LIMITS = CORE / "catalog.py", CORE / "app_core.py", CORE / "providers.py", CORE / "session_manager.py", CORE / "droid_limits.py"
+CATALOG, APP, PROVIDERS, SESSIONS, LIMITS = CORE / "catalog.py", CORE / "app_core.py", Path("core/provider/api/store.py"), CORE / "session_manager.py", CORE / "droid_limits.py"
 TODO, LOOP, PERMISSIONS = CORE / "harness" / "todo.py", CORE / "harness" / "loop.py", CORE / "harness" / "permissions.py"
 
 NEW = [
@@ -120,8 +120,8 @@ M = [
     ("providers: every model takes pictures", PROVIDERS, 'images=not (entry["noImageSupport"] if isinstance(entry.get("noImageSupport"), bool) else entry["provider"] == "generic-chat-completion-api"),', "images=True,"),
     ("providers: the files never seem to change", PROVIDERS, "        return stamp(self.factory_settings), stamp(self.sidecar)\n", "        return 0, 0\n"),
     ("providers: the page loses the models without figures", PROVIDERS, '        return [figures.get(model_id, {"id": model_id}) for model_id in result.get("models") or ()]\n', "        return list(figures.values())\n"),
-    ("providers: figures only on the entry", PROVIDERS, '_FIGURE_SOURCES = (None, "top_provider", "capabilities", "limits")', "_FIGURE_SOURCES = (None,)"),
-    ("providers: an answer limit as big as the window is kept", PROVIDERS, "        if window and output and output >= window:\n            output = None", "        if False:\n            output = None"),
+    ("providers: figures only on the entry", Path("core/provider/api/discovery.py"), '_FIGURE_SOURCES = (None, "top_provider", "capabilities", "limits")', "_FIGURE_SOURCES = (None,)"),
+    ("providers: an answer limit as big as the window is kept", Path("core/provider/api/discovery.py"), "        if window and output and output >= window:\n            output = None", "        if False:\n            output = None"),
     ("providers: the per-model compaction point is ignored", PROVIDERS, "            if value:\n                return value\n        return _positive_int(doc.get(\"compactionTokenLimit\"))", "            if False:\n                return value\n        return _positive_int(doc.get(\"compactionTokenLimit\"))"),
     # ---- todo_write and the reminder
     ("todo: two steps may be in progress", TODO, '    if sum(1 for todo in todos if todo["status"] == "in_progress") > 1:\n', "    if False:\n"),

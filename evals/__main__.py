@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``python -m evals``: list the tasks, check them without a model, give them to the…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-15
+# Guide     :   Part of the offline evals: python -m evals.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``python -m evals``: list the tasks, check them without a model, give them to the loop, compare two runs."""
 
 from __future__ import annotations
@@ -28,7 +36,10 @@ def tokens(text: str) -> int:
     found = re.fullmatch(r"([0-9][0-9_]*(?:\.[0-9]+)?)([kKmM]?)", text.strip())
     if not found:
         raise argparse.ArgumentTypeError(f"not a number of tokens: {text!r}")
-    return int(float(found.group(1).replace("_", "")) * {"": 1, "k": 1_000, "m": 1_000_000}[found.group(2).lower()])
+    return int(
+        float(found.group(1).replace("_", ""))
+        * {"": 1, "k": 1_000, "m": 1_000_000}[found.group(2).lower()]
+    )
 
 
 def model_id(text: str) -> str:
@@ -39,15 +50,22 @@ def model_id(text: str) -> str:
 def price(text: str) -> Price:
     """``read=0.1,write=1.25,output=5``."""
     try:
-        return Price(**{name.strip(): float(value) for name, _, value in (part.partition("=") for part in text.split(","))})
+        return Price(
+            **{
+                name.strip(): float(value)
+                for name, _, value in (part.partition("=") for part in text.split(","))
+            }
+        )
     except (TypeError, ValueError) as error:
-        raise argparse.ArgumentTypeError(f"a price is read=...,write=...,output=... ({error})") from error
+        raise argparse.ArgumentTypeError(
+            f"a price is read=...,write=...,output=... ({error})"
+        ) from error
 
 
 def settings_from(pairs: list[str]) -> tuple[Any, dict[str, Any]]:
     """The application's default settings with ``name=value`` changes (a number, ``true`` / ``false`` or a word, as the
     setting is), and the changes."""
-    from desktop.core.settings import AppSettings
+    from desktop.setting.profile import AppSettings
 
     settings, changes = AppSettings(), {}
     for pair in pairs:
@@ -88,7 +106,10 @@ def _verify(options: argparse.Namespace) -> int:
         for task in taskset.select(options.suite, options.task):
             problems = taskset.verify(task, Path(folder))
             failed += bool(problems)
-            print(f"{task.id:22} {'ok' if not problems else 'PROBLEM: ' + '; '.join(problems)}", flush=True)
+            print(
+                f"{task.id:22} {'ok' if not problems else 'PROBLEM: ' + '; '.join(problems)}",
+                flush=True,
+            )
     return 1 if failed else 0
 
 
@@ -98,13 +119,21 @@ def _run(options: argparse.Namespace) -> int:
     try:
         settings, changes = settings_from(options.set)
         chosen = runner.Options(
-            model=model, reasoning=options.reasoning, autonomy=options.autonomy, budget=options.budget, task_budget=options.task_budget,
-            steps=options.steps, seconds=options.seconds, price=options.price,
+            model=model,
+            reasoning=options.reasoning,
+            autonomy=options.autonomy,
+            budget=options.budget,
+            task_budget=options.task_budget,
+            steps=options.steps,
+            seconds=options.seconds,
+            price=options.price,
         )
     except ValueError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
-    label = re.sub(r"[^A-Za-z0-9._-]+", "-", f"{model}-{options.name}" if options.name else model).strip("-")
+    label = re.sub(
+        r"[^A-Za-z0-9._-]+", "-", f"{model}-{options.name}" if options.name else model
+    ).strip("-")
     out = Path(options.out) / f"{time.strftime('%Y%m%d-%H%M%S')}-{label}"
     about = {
         "suite": "custom" if options.task else options.suite,
@@ -115,14 +144,30 @@ def _run(options: argparse.Namespace) -> int:
     }
 
     async def go() -> int:
-        engine = runner.real_engine(model, settings, account=Path(options.account), models=Path(options.models) if options.models else None, sessions=out / "sessions")
+        engine = runner.real_engine(
+            model,
+            settings,
+            account=Path(options.account),
+            models=Path(options.models) if options.models else None,
+            sessions=out / "sessions",
+        )
         problem = await runner.preflight(engine, model, options.reasoning)
         if problem:
             print(f"error: {problem}", file=sys.stderr)
             return 2
-        print(f"{len(tasks)} tasks, model {model}, budget {chosen.budget:,} tokens; writing to {out}", flush=True)
+        print(
+            f"{len(tasks)} tasks, model {model}, budget {chosen.budget:,} tokens; writing to {out}",
+            flush=True,
+        )
         try:
-            await runner.run_tasks(engine, tasks, chosen, out, about=about, progress=lambda line: print(line, flush=True))
+            await runner.run_tasks(
+                engine,
+                tasks,
+                chosen,
+                out,
+                about=about,
+                progress=lambda line: print(line, flush=True),
+            )
         finally:
             await engine.close_all()
         return 0
@@ -144,26 +189,91 @@ def _compare(options: argparse.Namespace) -> int:
 
 
 def parser() -> argparse.ArgumentParser:
-    root = argparse.ArgumentParser(prog="python -m evals", description="A small task set for measuring WittyCode's own agent loop.")
+    root = argparse.ArgumentParser(
+        prog="python -m evals",
+        description="A small task set for measuring WittyCode's own agent loop.",
+    )
     commands = root.add_subparsers(dest="command", required=True)
     commands.add_parser("list", help="the tasks and the suites")
-    verify = commands.add_parser("verify", help="check the tasks themselves, without a model: each check fails as given and passes on the reference solution")
-    run = commands.add_parser("run", help="give the tasks to the loop (calls the model; stops at the token budget)")
+    verify = commands.add_parser(
+        "verify",
+        help="check the tasks themselves, without a model: each check fails as given and passes on the reference solution",
+    )
+    run = commands.add_parser(
+        "run", help="give the tasks to the loop (calls the model; stops at the token budget)"
+    )
     for command, suite in ((verify, "all"), (run, "core")):
-        command.add_argument("--suite", default=suite, help=f"which tasks (default: {suite}); see list")
-        command.add_argument("--task", action="append", default=[], help="a task by id instead of a suite (may be given several times)")
-    run.add_argument("--model", required=True, help="a model of the ChatGPT plan (gpt-...) or of an API provider (api:<provider>:<id>)")
-    run.add_argument("--reasoning", default="", help="the reasoning effort (default: the model's own)")
-    run.add_argument("--autonomy", default="code", choices=runner.AUTONOMIES, help="the permission level of the conversations (default: code, the application's)")
-    run.add_argument("--budget", type=tokens, default=runner.DEFAULT_BUDGET, help=f"tokens the whole run may use (default 1m, at most {runner.HARD_BUDGET // 1_000_000}m)")
-    run.add_argument("--task-budget", type=tokens, default=runner.DEFAULT_TASK_BUDGET, help="tokens one task may use unless it says otherwise (default 200k)")
-    run.add_argument("--steps", type=int, default=runner.DEFAULT_STEPS, help=f"requests one task may make (default 30, at most {runner.MAX_STEPS})")
-    run.add_argument("--seconds", type=float, default=runner.DEFAULT_SECONDS, help="seconds one task may take (default 900)")
-    run.add_argument("--set", action="append", default=[], metavar="NAME=VALUE", help="a setting of the application other than its default, e.g. chatgpt_compact_at=70")
-    run.add_argument("--price", type=price, default=Price(), help="token prices in uncached input tokens (default read=0.1,write=1.25,output=5)")
-    run.add_argument("--account", default=str(PROFILE / "chatgpt"), help="the folder with the ChatGPT sign-in (default: the evaluation's own profile in sandbox/)")
-    run.add_argument("--models", default="", help="the models.json of the API providers, for an api: model")
-    run.add_argument("--out", default=str(RUNS), help="where runs are kept (default: sandbox/eval/runs)")
+        command.add_argument(
+            "--suite", default=suite, help=f"which tasks (default: {suite}); see list"
+        )
+        command.add_argument(
+            "--task",
+            action="append",
+            default=[],
+            help="a task by id instead of a suite (may be given several times)",
+        )
+    run.add_argument(
+        "--model",
+        required=True,
+        help="a model of the ChatGPT plan (gpt-...) or of an API provider (api:<provider>:<id>)",
+    )
+    run.add_argument(
+        "--reasoning", default="", help="the reasoning effort (default: the model's own)"
+    )
+    run.add_argument(
+        "--autonomy",
+        default="code",
+        choices=runner.AUTONOMIES,
+        help="the permission level of the conversations (default: code, the application's)",
+    )
+    run.add_argument(
+        "--budget",
+        type=tokens,
+        default=runner.DEFAULT_BUDGET,
+        help=f"tokens the whole run may use (default 1m, at most {runner.HARD_BUDGET // 1_000_000}m)",
+    )
+    run.add_argument(
+        "--task-budget",
+        type=tokens,
+        default=runner.DEFAULT_TASK_BUDGET,
+        help="tokens one task may use unless it says otherwise (default 200k)",
+    )
+    run.add_argument(
+        "--steps",
+        type=int,
+        default=runner.DEFAULT_STEPS,
+        help=f"requests one task may make (default 30, at most {runner.MAX_STEPS})",
+    )
+    run.add_argument(
+        "--seconds",
+        type=float,
+        default=runner.DEFAULT_SECONDS,
+        help="seconds one task may take (default 900)",
+    )
+    run.add_argument(
+        "--set",
+        action="append",
+        default=[],
+        metavar="NAME=VALUE",
+        help="a setting of the application other than its default, e.g. chatgpt_compact_at=70",
+    )
+    run.add_argument(
+        "--price",
+        type=price,
+        default=Price(),
+        help="token prices in uncached input tokens (default read=0.1,write=1.25,output=5)",
+    )
+    run.add_argument(
+        "--account",
+        default=str(PROFILE / "chatgpt"),
+        help="the folder with the ChatGPT sign-in (default: the evaluation's own profile in sandbox/)",
+    )
+    run.add_argument(
+        "--models", default="", help="the models.json of the API providers, for an api: model"
+    )
+    run.add_argument(
+        "--out", default=str(RUNS), help="where runs are kept (default: sandbox/eval/runs)"
+    )
     run.add_argument("--name", default="", help="a word added to the run's folder name")
     compare = commands.add_parser("compare", help="two runs side by side, task by task")
     compare.add_argument("before", help="a run's folder or its result.json")
@@ -175,7 +285,9 @@ def parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
-            stream.reconfigure(errors="replace")  # (a console that cannot show a character must not end a run)
+            stream.reconfigure(
+                errors="replace"
+            )  # (a console that cannot show a character must not end a run)
     options = parser().parse_args(argv)
     try:
         if options.command == "list":

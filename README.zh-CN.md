@@ -35,10 +35,14 @@ git clone https://github.com/WittyRyuji/WittyCode.git
 cd WittyCode
 py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt -c constraints.txt
-cd frontend
+cd desktop/frontend
 npm ci
 npm run build:app
-cd ..
+cd ../desktop/ui
+npm ci
+node node_modules/electron/install.js
+npm run build
+cd ../..
 .\.venv\Scripts\python.exe -m desktop
 ```
 
@@ -61,15 +65,15 @@ API Provider 默认推荐使用**环境变量**。如选择「**直接输入（�
 
 [GitHub Releases](https://github.com/WittyRyuji/WittyCode/releases) 集中展示按版本发布的下载包和更新说明。推送与 `pyproject.toml` 版本匹配的 `v*` 标签会触发[发布流程](.github/workflows/release.yml)。验证和构建通过后，流程发布 Windows ZIP、SHA-256 校验文件及构建来源证明；有 `docs/releases/<标签>.md` 就用其中的说明，否则让 GitHub 自动生成。普通分支推送不会新增 Release。
 
-应用使用 Python 后端和 React／TypeScript 界面，通过 Qt WebChannel 通信。目录结构见[项目概况](docs/project.md)，构建和测试见[开发指南](docs/development.md)，计划见[路线图](ROADMAP.zh-CN.md)。参与贡献和报告漏洞分别见 [CONTRIBUTING.md](CONTRIBUTING.md) 和 [SECURITY.md](SECURITY.md)。
+应用在 Electron 中运行 React／TypeScript 界面，通过私有管道连接 Python 服务。目录结构见[项目概况](docs/project.md)，构建和测试见[开发指南](docs/development.md)，计划见[路线图](ROADMAP.zh-CN.md)。参与贡献和报告漏洞分别见 [CONTRIBUTING.md](CONTRIBUTING.md) 和 [SECURITY.md](SECURITY.md)。
 
 ```powershell
 .\.venv\Scripts\python.exe scripts/check_ci.py --clean
 .\.venv\Scripts\python.exe scripts/check_ci.py --clean --part windows
 ```
 
-第一条在隔离副本里运行 CI 检查；第二条运行不纳入 CI 的 Qt 整机测试。两个入口均不调用真实模型。
+第一条在隔离副本里运行 CI 检查；第二条运行不纳入 CI 的 Electron 整机测试。两个入口均不调用真实模型。
 
 ## 许可证
 
-[Apache License 2.0](LICENSE)，版权所有 © 2026 NiuXiao@WittyLoong Studio（见 [NOTICE](NOTICE)）。第三方软件遵循各自的许可证，清单在 ZIP 内的 `THIRD_PARTY_NOTICES.txt` 和 `licenses/`。PySide6／Qt 按 LGPL-3.0 作为独立可替换的 DLL 分发。
+[Apache License 2.0](LICENSE)，版权所有 © 2026 NiuXiao@WittyLoong Studio（见 [NOTICE](NOTICE)）。第三方软件遵循各自的许可证，清单在 ZIP 内的 `THIRD_PARTY_NOTICES.txt` 和 `licenses/`。

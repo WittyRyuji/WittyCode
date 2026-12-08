@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   A loopback stand-in for OpenAI's sign-in server and for the user's browser, for…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Imported by tests only; product code never imports it.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """A loopback stand-in for OpenAI's sign-in server and for the user's browser, for the tests of ``core.chatgpt``.
 
 ``FakeOpenAIAuth`` serves on 127.0.0.1 what WittyCode talks to at ``auth.openai.com``: the discovery document, the
@@ -36,9 +44,17 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from desktop.core.chatgpt.accounts import AccountRecord
-from desktop.core.chatgpt.http import HttpClient
-from desktop.core.chatgpt.oauth import CALLBACK_HOST, CALLBACK_PATH, REGISTRATION_CLIENT_ID, RESOURCE, SCOPES, Endpoints, SignIn
+from core.provider.openai.accounts import AccountRecord
+from core.provider.openai.http import HttpClient
+from core.provider.openai.oauth import (
+    CALLBACK_HOST,
+    CALLBACK_PATH,
+    REGISTRATION_CLIENT_ID,
+    RESOURCE,
+    SCOPES,
+    Endpoints,
+    SignIn,
+)
 
 APP_NAME = "WittyCode"
 HOST_ID = "urn:uuid:5b0f8a3e-2c1d-4e6f-9a7b-0c1d2e3f4a5b"
@@ -98,7 +114,10 @@ def _prime(bits: int, rng: random.Random, exponent: int) -> int:
     while True:
         # (the top two bits set: the product of two such primes has exactly twice the bits)
         candidate = rng.getrandbits(bits) | (3 << (bits - 2)) | 1
-        if any(candidate % small == 0 for small in _SMALL_PRIMES) or (candidate - 1) % exponent == 0:
+        if (
+            any(candidate % small == 0 for small in _SMALL_PRIMES)
+            or (candidate - 1) % exponent == 0
+        ):
             continue
         if _probably_prime(candidate, rng):
             return candidate
@@ -116,7 +135,15 @@ class RsaKey:
         return self.n.bit_length()
 
     def public_jwk(self, **extra: Any) -> dict[str, Any]:
-        return {"kty": "RSA", "kid": self.kid, "use": "sig", "alg": "RS256", "n": b64url(_octets(self.n)), "e": b64url(_octets(self.e)), **extra}
+        return {
+            "kty": "RSA",
+            "kid": self.kid,
+            "use": "sig",
+            "alg": "RS256",
+            "n": b64url(_octets(self.n)),
+            "e": b64url(_octets(self.e)),
+            **extra,
+        }
 
     def sign(self, message: bytes) -> bytes:
         """RSASSA-PKCS1-v1_5 with SHA-256 (RFC 8017 section 8.2.1)."""
@@ -134,7 +161,9 @@ def generate_rsa_key(bits: int = 2048, *, kid: str = "test", seed: str = "") -> 
         second = _prime(bits - bits // 2, rng, exponent)
         if first != second:
             break
-    return RsaKey(n=first * second, e=exponent, d=pow(exponent, -1, (first - 1) * (second - 1)), kid=kid)
+    return RsaKey(
+        n=first * second, e=exponent, d=pow(exponent, -1, (first - 1) * (second - 1)), kid=kid
+    )
 
 
 @functools.lru_cache(maxsize=None)
@@ -147,7 +176,9 @@ def _json_part(value: Mapping[str, Any]) -> str:
     return b64url(json.dumps(value, separators=(",", ":")).encode("utf-8"))
 
 
-def make_jwt(header: Mapping[str, Any], claims: Mapping[str, Any], signer: Callable[[bytes], bytes] | None) -> str:
+def make_jwt(
+    header: Mapping[str, Any], claims: Mapping[str, Any], signer: Callable[[bytes], bytes] | None
+) -> str:
     signing_input = f"{_json_part(header)}.{_json_part(claims)}"
     signature = signer(signing_input.encode("ascii")) if signer is not None else b""
     return f"{signing_input}.{b64url(signature)}"
@@ -158,7 +189,11 @@ def sign_rs256(claims: Mapping[str, Any], key: RsaKey, **header: Any) -> str:
 
 
 def sign_hs256(claims: Mapping[str, Any], secret: bytes, **header: Any) -> str:
-    return make_jwt({"alg": "HS256", "typ": "JWT", **header}, claims, lambda data: hmac.new(secret, data, hashlib.sha256).digest())
+    return make_jwt(
+        {"alg": "HS256", "typ": "JWT", **header},
+        claims,
+        lambda data: hmac.new(secret, data, hashlib.sha256).digest(),
+    )
 
 
 def unsigned_jwt(claims: Mapping[str, Any], **header: Any) -> str:
@@ -211,7 +246,10 @@ class FakeOpenAIAuth:
         key: RsaKey | None = None,
     ) -> None:
         self.key = key or rsa_key()
-        self.jwks_keys: list[dict[str, Any]] = [rsa_key("other").public_jwk(), self.key.public_jwk()]
+        self.jwks_keys: list[dict[str, Any]] = [
+            rsa_key("other").public_jwk(),
+            self.key.public_jwk(),
+        ]
         self.issued_client_id = issued_client_id
         self.subject = subject
         self.email = email
@@ -251,7 +289,9 @@ class FakeOpenAIAuth:
         server.fake = self  # type: ignore[attr-defined]
         self._server = server
         # (a short poll: shutdown waits for the next one, and every test stops a server)
-        self._thread = threading.Thread(target=server.serve_forever, args=(0.02,), name="fake-openai-auth", daemon=True)
+        self._thread = threading.Thread(
+            target=server.serve_forever, args=(0.02,), name="fake-openai-auth", daemon=True
+        )
         self._thread.start()
 
     def stop(self) -> None:
@@ -337,12 +377,19 @@ class FakeOpenAIAuth:
             "code_challenge_methods_supported": ["S256"],
             "grant_types_supported": ["authorization_code", "refresh_token"],
             "id_token_signing_alg_values_supported": ["RS256"],
-            "token_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post", "none"],
+            "token_endpoint_auth_methods_supported": [
+                "client_secret_basic",
+                "client_secret_post",
+                "none",
+            ],
         }
 
     def token(self, form: Mapping[str, str]) -> tuple[int, Any]:
         if "client_secret" in form:
-            return 400, {"error": "invalid_request", "error_description": "a public client has no secret"}
+            return 400, {
+                "error": "invalid_request",
+                "error_description": "a public client has no secret",
+            }
         grant_type = form.get("grant_type")
         if grant_type == "authorization_code":
             return self._exchange(form)
@@ -356,20 +403,32 @@ class FakeOpenAIAuth:
             grant = self.grants.pop(form.get("code", ""), None)  # (a code is good for one exchange)
             self.issued.add(verifier)
         if grant is None:
-            return 400, {"error": "invalid_grant", "error_description": "unknown or already used code"}
+            return 400, {
+                "error": "invalid_grant",
+                "error_description": "unknown or already used code",
+            }
         wrong = [
             name
             for name, holds in (
                 ("client_id", form.get("client_id") == grant.client_id),
                 ("redirect_uri", form.get("redirect_uri") == grant.redirect_uri),
                 ("resource", form.get("resource") == grant.resource),
-                ("code_verifier", 43 <= len(verifier) <= 128 and b64url(hashlib.sha256(verifier.encode()).digest()) == grant.challenge),
+                (
+                    "code_verifier",
+                    43 <= len(verifier) <= 128
+                    and b64url(hashlib.sha256(verifier.encode()).digest()) == grant.challenge,
+                ),
             )
             if not holds
         ]
         if wrong:
-            return 400, {"error": "invalid_grant", "error_description": "not the authorization request's: " + ", ".join(wrong)}
-        return 200, self._issue(grant.client_id, grant.scope, grant.subject, grant.email, nonce=grant.nonce)
+            return 400, {
+                "error": "invalid_grant",
+                "error_description": "not the authorization request's: " + ", ".join(wrong),
+            }
+        return 200, self._issue(
+            grant.client_id, grant.scope, grant.subject, grant.email, nonce=grant.nonce
+        )
 
     def _refresh(self, form: Mapping[str, str]) -> tuple[int, Any]:
         if self.refresh_delay:
@@ -379,14 +438,20 @@ class FakeOpenAIAuth:
         token = form.get("refresh_token", "")
         with self.lock:
             if "scope" in form:
-                return 400, {"error": "invalid_request", "error_description": "a refresh keeps the grant: no scope"}
+                return 400, {
+                    "error": "invalid_request",
+                    "error_description": "a refresh keeps the grant: no scope",
+                }
             family = self.spent.get(token)
             if family is not None:
                 # A rotated token came back: the whole family ends (what OAuth 2.1 advises for reuse).
                 for live, session in list(self.live.items()):
                     if session.family == family:
                         del self.live[live]
-                return 400, {"error": "refresh_token_reused", "error_description": "this refresh token was used already"}
+                return 400, {
+                    "error": "refresh_token_reused",
+                    "error_description": "this refresh token was used already",
+                }
             session = self.live.get(token)
             if session is None:
                 return 400, {"error": "invalid_grant", "error_description": "unknown refresh token"}
@@ -396,9 +461,20 @@ class FakeOpenAIAuth:
                 return 400, {"error": "invalid_target", "error_description": "unknown resource"}
             del self.live[token]
             self.spent[token] = session.family
-        return 200, self._issue(session.client_id, session.scope, session.subject, session.email, family=session.family)
+        return 200, self._issue(
+            session.client_id, session.scope, session.subject, session.email, family=session.family
+        )
 
-    def _issue(self, client_id: str, scope: str, subject: str, email: str, *, nonce: str | None = None, family: str | None = None) -> dict[str, Any]:
+    def _issue(
+        self,
+        client_id: str,
+        scope: str,
+        subject: str,
+        email: str,
+        *,
+        nonce: str | None = None,
+        family: str | None = None,
+    ) -> dict[str, Any]:
         now = int(time.time())
         refresh_token = "rt_" + secrets.token_urlsafe(24)
         access_token = sign_rs256(
@@ -407,7 +483,10 @@ class FakeOpenAIAuth:
                 "aud": self.resource,
                 "client_id": client_id,
                 "scope": scope,
-                "https://api.openai.com/auth": {"per_user_salt": "salt", "encrypted_auth_metadata": "opaque"},
+                "https://api.openai.com/auth": {
+                    "per_user_salt": "salt",
+                    "encrypted_auth_metadata": "opaque",
+                },
                 "iss": self.base_url,
                 "iat": now,
                 "exp": now + self.expires_in,
@@ -430,7 +509,9 @@ class FakeOpenAIAuth:
             claims["nonce"] = nonce
         id_token = self.mint_id_token({"alg": "RS256", "typ": "JWT", "kid": self.key.kid}, claims)
         with self.lock:
-            self.live[refresh_token] = _Session(client_id, scope, subject, email, family or secrets.token_hex(8))
+            self.live[refresh_token] = _Session(
+                client_id, scope, subject, email, family or secrets.token_hex(8)
+            )
             self.issued.update({refresh_token, access_token, id_token})
         return {
             "access_token": access_token,
@@ -573,23 +654,38 @@ class FakeBrowser:
         callback = self.auth.authorize(self.params)
         if self.answer is not None:
             callback = self.answer(callback)
-        thread = threading.Thread(target=self._follow, args=(self.params["redirect_uri"], callback), name="fake-browser", daemon=True)
+        thread = threading.Thread(
+            target=self._follow,
+            args=(self.params["redirect_uri"], callback),
+            name="fake-browser",
+            daemon=True,
+        )
         self._threads.append(thread)
         thread.start()
 
     def check(self, url: str) -> dict[str, str]:
         """The authorization request's parameters, after checking them against the documentation."""
         authorize = self.auth.endpoints.authorize
-        assert url.startswith(authorize + "?"), f"not the authorize endpoint: {url[: len(authorize) + 1]}"
+        assert url.startswith(authorize + "?"), (
+            f"not the authorize endpoint: {url[: len(authorize) + 1]}"
+        )
         pairs = urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query, keep_blank_values=True)
         params = dict(pairs)
         assert len(params) == len(pairs), "a parameter appears twice"
-        assert set(params) <= _AUTHORIZE_PARAMS, f"unexpected parameters: {sorted(set(params) - _AUTHORIZE_PARAMS)}"
+        assert set(params) <= _AUTHORIZE_PARAMS, (
+            f"unexpected parameters: {sorted(set(params) - _AUTHORIZE_PARAMS)}"
+        )
         registering = self.client_id is None
         assert params.get("response_type") == "code"
-        assert params.get("client_id") == (REGISTRATION_CLIENT_ID if registering else self.client_id)
+        assert params.get("client_id") == (
+            REGISTRATION_CLIENT_ID if registering else self.client_id
+        )
         redirect = urllib.parse.urlsplit(params.get("redirect_uri", ""))
-        assert (redirect.scheme, redirect.hostname, redirect.path) == ("http", "127.0.0.1", CALLBACK_PATH), params.get("redirect_uri")
+        assert (redirect.scheme, redirect.hostname, redirect.path) == (
+            "http",
+            "127.0.0.1",
+            CALLBACK_PATH,
+        ), params.get("redirect_uri")
         assert redirect.port and not redirect.query and not redirect.fragment
         assert params.get("scope", "").split() == list(SCOPES)
         assert params.get("resource") == self.auth.resource
@@ -597,8 +693,12 @@ class FakeBrowser:
         assert params["state"] != params["nonce"]
         assert params.get("code_challenge_method") == "S256"
         challenge = params.get("code_challenge", "")
-        assert len(challenge) == 43 and set(challenge) <= set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
-        assert params.get("ext_agent_host_id") == self.host_id  # (every sign-in, not only the first)
+        assert len(challenge) == 43 and set(challenge) <= set(
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+        )
+        assert (
+            params.get("ext_agent_host_id") == self.host_id
+        )  # (every sign-in, not only the first)
         if registering:
             assert params.get("agent_name_hint") == self.app_name
             assert "id_token_hint" not in params and "login_hint" not in params
@@ -642,7 +742,15 @@ def signed_in(auth: FakeOpenAIAuth, store: Any = None, **options: Any) -> Accoun
         login_hint=options.get("login_hint"),
         consent=options.get("force_consent", False),
     )
-    attempt = SignIn(no_proxy_client(), auth.endpoints, host_id=HOST_ID, app_name=APP_NAME, open_browser=browser, store=store, **options)
+    attempt = SignIn(
+        no_proxy_client(),
+        auth.endpoints,
+        host_id=HOST_ID,
+        app_name=APP_NAME,
+        open_browser=browser,
+        store=store,
+        **options,
+    )
     record = asyncio.run(attempt.run(20.0))
     browser.wait()
     return record

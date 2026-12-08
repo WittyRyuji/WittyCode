@@ -1,4 +1,13 @@
+# --------------------------------------------------------------------------
+# Info      :   Protocol termination, goal completion and durable execution gates (local fake…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-15
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Protocol termination, goal completion and durable execution gates (local fake services only)."""
+
 from __future__ import annotations
 
 import asyncio
@@ -7,8 +16,9 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.chatgpt import http
-from desktop.core.chatgpt.responses import Finished, read_events
+from core.provider.openai import http
+from core.provider.inference import Finished
+from core.provider.openai.responses import read_events
 from tests.app_support import ready_core
 from tests.chatgpt_support import finish_turn, make_engine, until
 from tests.fake_responses import FakeResponses, call, cut, say
@@ -22,8 +32,10 @@ def test_terminal_event_does_not_consume_a_late_transport_error(event):
             yield 'data: {"type": "' + event + '", "response": {}}'
             yield ""
             raise AssertionError("the terminal response must not wait for EOF")
+
         events = [item async for item in read_events(lines())]
         assert len(events) == 1 and isinstance(events[0], Finished)
+
     asyncio.run(go())
 
 
@@ -33,7 +45,11 @@ def test_completed_response_closes_connection_without_recovery(tmp_path, monkeyp
         monkeypatch.setattr(http, "STREAM_IDLE_SECONDS", 0.15)
         (tmp_path / "project").mkdir()
         with FakeResponses() as fake:
-            complete = say("Finished.") if kind == "text" else call("create_file", {"file_path": "acceptance.txt", "content": "PASS"})
+            complete = (
+                say("Finished.")
+                if kind == "text"
+                else call("create_file", {"file_path": "acceptance.txt", "content": "PASS"})
+            )
             fake.script([*complete, ("hold", "connection")], say("Verified."))
             engine = make_engine(tmp_path, fake)
             ctl = await engine.open_new(tmp_path / "project", model="gpt-6.1-sol", reasoning="low")
@@ -47,6 +63,7 @@ def test_completed_response_closes_connection_without_recovery(tmp_path, monkeyp
             finally:
                 fake.release("connection")
                 await engine.close_all()
+
     asyncio.run(go())
 
 
@@ -63,14 +80,18 @@ def test_goal_never_accepts_a_marker_from_an_abnormal_turn(tmp_path, ending):
                 answer = cut("GOAL: DONE", reason=ending)
             plan.script(answer)
             assert (await core.call("session.goal", {"id": cid, "text": "Verify demo"}))["ok"]
-            conv = core._by_cid[cid]
-            await until(lambda: conv.goal is None)
+            conv = core.sessions[cid]
+            await until(lambda: conv.goals.active is None)
             assert conv.controller.saved.goal["rounds"] == 1
             assert conv.controller.saved.turns[-1].status in ("limit", "incomplete")
             assert len(plan.requests) == 1
-            assert not any("目标完成了" in getattr(block, "text", "") for block in conv.controller.transcript.turns[-1].blocks)
+            assert not any(
+                "目标已验收" in getattr(block, "text", "")
+                for block in conv.controller.transcript.turns[-1].blocks
+            )
         finally:
             await core.shutdown()
+
     asyncio.run(go())
 
 
@@ -81,11 +102,12 @@ def test_content_filter_does_not_restart_the_goal(tmp_path):
             cid = await new(core, events, tmp_path)
             plan.script(cut("Filtered.", reason="content_filter"))
             await core.call("session.goal", {"id": cid, "text": "Verify demo"})
-            conv = core._by_cid[cid]
-            await until(lambda: conv.goal is None)
+            conv = core.sessions[cid]
+            await until(lambda: conv.goals.active is None)
             assert len(plan.requests) == 1 and conv.controller.saved.goal
         finally:
             await core.shutdown()
+
     asyncio.run(go())
 
 
@@ -94,9 +116,15 @@ def test_goal_and_running_input_are_saved_before_the_first_answer(tmp_path):
         core, plan, events, _, engine = await ready_core(tmp_path)
         try:
             cid = await new(core, events, tmp_path)
-            plan.script([{"type": "response.created", "response": {}}, ("hold", "answer"), *say("GOAL: DONE")])
+            plan.script(
+                [
+                    {"type": "response.created", "response": {}},
+                    ("hold", "answer"),
+                    *say("GOAL: DONE"),
+                ]
+            )
             await core.call("session.goal", {"id": cid, "text": "Verify demo"})
-            ctl = core._by_cid[cid].controller
+            ctl = core.sessions[cid].controller
             await until(lambda: len(plan.requests) == 1)
             saved = engine.sessions.load(ctl.session_id)
             assert saved.goal["text"] == "Verify demo"
@@ -105,6 +133,7 @@ def test_goal_and_running_input_are_saved_before_the_first_answer(tmp_path):
             await finish_turn(ctl)
         finally:
             await core.shutdown()
+
     asyncio.run(go())
 
 
@@ -117,10 +146,12 @@ def test_failed_tool_checkpoint_prevents_the_write_and_can_recover(tmp_path, mon
             engine = make_engine(tmp_path, fake)
             ctl = await engine.open_new(tmp_path / "project", model="gpt-6.1-sol")
             save = engine.sessions.save
+
             def broken(saved):
                 if any(item.get("type") == "function_call" for item in saved.items):
                     raise OSError(failure, "demo storage failure")
                 save(saved)
+
             monkeypatch.setattr(engine.sessions, "save", broken)
             try:
                 ctl.send_prompt("Create acceptance.txt")
@@ -128,14 +159,21 @@ def test_failed_tool_checkpoint_prevents_the_write_and_can_recover(tmp_path, mon
                 assert not (tmp_path / "project" / "acceptance.txt").exists()
                 assert len(fake.requests) == 1
                 assert ctl.saved.turns[-1].status == "failed"
-                assert any("保存失败" in getattr(block, "text", "") for block in ctl.transcript.turns[-1].blocks)
+                assert any(
+                    "保存失败" in getattr(block, "text", "")
+                    for block in ctl.transcript.turns[-1].blocks
+                )
                 monkeypatch.setattr(engine.sessions, "save", save)
-                fake.script(call("create_file", {"file_path": "acceptance.txt", "content": "PASS"}), say("Verified."))
+                fake.script(
+                    call("create_file", {"file_path": "acceptance.txt", "content": "PASS"}),
+                    say("Verified."),
+                )
                 ctl.send_prompt("Storage is available; create acceptance.txt")
                 await finish_turn(ctl)
                 assert (tmp_path / "project" / "acceptance.txt").read_text() == "PASS"
             finally:
                 await engine.close_all()
+
     asyncio.run(go())
 
 
@@ -145,15 +183,16 @@ def test_a_reopened_goal_only_checkpoint_can_be_cleared(tmp_path):
             engine = make_engine(tmp_path, fake)
             ctl = await engine.open_new(tmp_path / "project", model="gpt-6.1-sol")
             ctl.saved.goal = {"text": "Verify demo", "rounds": 0}
-            assert ctl._save_now()
+            assert ctl.checkpoints.now()
             sid = ctl.session_id
             await ctl.close()
             reopened = await engine.open_saved(tmp_path / "project", sid)
             assert reopened.saved.goal and not reopened.saved.turns
             reopened.saved.goal = {}
-            assert reopened._save_now()
+            assert reopened.checkpoints.now()
             assert engine.sessions.load(sid).goal == {} and not fake.requests
             await engine.close_all()
+
     asyncio.run(go())
 
 
@@ -162,14 +201,20 @@ def test_failed_first_checkpoint_never_sends_a_model_request(tmp_path, monkeypat
         with FakeResponses() as fake:
             engine = make_engine(tmp_path, fake)
             ctl = await engine.open_new(tmp_path / "project", model="gpt-6.1-sol")
+
             def broken(saved):
                 raise OSError(errno.ENOSPC, "demo storage failure")
+
             monkeypatch.setattr(engine.sessions, "save", broken)
             try:
                 ctl.send_prompt("Do not start without a checkpoint")
                 await finish_turn(ctl)
                 assert not fake.requests
-                assert any("保存失败" in getattr(block, "text", "") for block in ctl.transcript.turns[-1].blocks)
+                assert any(
+                    "保存失败" in getattr(block, "text", "")
+                    for block in ctl.transcript.turns[-1].blocks
+                )
             finally:
                 await engine.close_all()
+
     asyncio.run(go())

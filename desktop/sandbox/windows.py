@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Windows 11 backend for desktop.sandbox: Microsoft MXC ProcessContainer.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-21
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Windows 11 backend for desktop.sandbox: Microsoft MXC ProcessContainer.
 
 Runs one command inside Microsoft's official MXC sandbox

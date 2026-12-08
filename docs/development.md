@@ -6,14 +6,15 @@
 
 - 本地与 CI 验收使用 Python 3.11.9、Node 24.22.3；Python 入口：`.\.venv\Scripts\python.exe`（`_pyguard` 会拒绝其他版本）。
 - **提交前与 CI 对齐**：`.\.venv\Scripts\python.exe scripts/check_ci.py --clean`。在仓库外建立一次性的副本、独立 Git 根与 venv，安装 `requirements-dev.txt -c constraints.txt` 和 `npm ci`，再调用 CI / release 共用的构建、单测、页面检查和 Python 测试。退出时自动回收本次副本和依赖，结果留在 `outputs/test-runs/<本次运行>/result.json`。`--part frontend|python` 可只跑一个 CI 作业；`--part windows` 会重建页面并运行全部被 CI 排除的整机模块（按同一个 glob 自动选取），不要只跑主 e2e 文件。
-- 本地 Python 测试（不调用模型）：`.\.venv\Scripts\python.exe desktop/core/test_runs.py -- .\.venv\Scripts\python.exe -m pytest tests -q -p no:cacheprovider --ignore-glob=tests/test_app*e2e*.py --ignore=tests/test_shell.py`。托管入口默认 `-n 16`，可显式传 `-n 0` 串行或 `-n 8` 降低并发。已有 `.venv` 如需补装插件，用 `-m pip install -r requirements-dev.txt -c constraints.txt`。CI 并发设置不变。整机测试用上面的 `--part windows`，使用真 Qt、真 React 页和本机假服务；变异测试也只在本地跑。尚未定位的测试失败见[已知问题](known-issues.md)。
-- 构建页面（改 `frontend/` 后必须做，否则应用和 e2e 跑的是旧页面）：`cd frontend; npm run build:app`。界面检查在 `frontend/` 里运行：`node scripts/check-page-readiness.mjs`、`node scripts/check.mjs`（模拟数据与新连接页）、`node scripts/check-live.mjs`（真 QWebChannel 客户端接假后端，不调用模型）、`npm run unit`、`npm run typecheck`。统一入口会强制使用选定 Python 的真实 Qt 客户端，不静默换成 stand-in。
-- 启动：`.\.venv\Scripts\python.exe -m desktop`；无控制台：`.\.venv\Scripts\pythonw.exe WittyCode.pyw`。
+- **格式与静态检查**：`ruff check .` 和 `ruff format --check .`（行宽 100，配置在 `pyproject.toml`），`check_ci.py --part python` 先跑这两项，只检查不改文件。推送前检查：每个克隆执行一次 `git config core.hooksPath .githooks`，`.githooks/pre-push` 会跑同样两项；要改格式时手动运行 `.\.venv\Scripts\python.exe -m ruff format .`。`evals/tasks/` 是题目数据，按源文件校验字节，不参与格式化。
+- 本地 Python 测试（不调用模型）：`.\.venv\Scripts\python.exe scripts/check_ci.py --clean --part python`。定向测试走 `core/test_runs.py -- <Python> -m pytest <用例>`，默认 `-n 16`，可显式传 `-n 0` 串行或 `-n 8` 降低并发。已有 `.venv` 如需补装插件，用 `-m pip install -r requirements-dev.txt -c constraints.txt`。整机测试用上面的 `--part windows`，构建锁定版本的 Electron，使用真实窗口、preload 和本机假服务。变异测试也只在本地跑。尚未定位的测试失败见[已知问题](known-issues.md)。
+- 构建页面（改 `desktop/frontend/` 后必须做，否则应用和 e2e 跑的是旧页面）：`cd desktop/frontend; npm run build:app`。构建只构建；检查另跑：`npm run check`（类型检查 + 单元测试），页面检查在 `check/`（构建工具在 `build/`）。`scripts/check_ci.py --part frontend` 构建锁定版本的 Electron，再运行 `check-page-readiness.mjs`、`check.mjs`（设计页）和 `check-live.mjs`（真实 Electron 渲染器、模拟 preload）。这组前端检查不依赖 Qt、不调用真实模型；私有管道和生产 preload 另由 Electron 整机用例覆盖。前端还可单独运行 `npm run unit` 和 `npm run typecheck`。
+- 源码启动与安装包使用同一个 Electron 主机。先按下文构建前端和锁定版本的 `desktop/ui`，再从仓库根运行 `.\.venv\Scripts\python.exe -m desktop`；无控制台用 `.\.venv\Scripts\pythonw.exe WittyCode.pyw`。`--debug` 在控制台显示后台日志；`--preview` 打开不带应用桥的设计预览。
 - 自己开窗口试用时把设置指到 `sandbox/`：`.\.venv\Scripts\python.exe -m desktop --settings sandbox/try/settings.json --project .`（不动 `%APPDATA%\WittyCode\`）。
-- 发布包冒烟（离屏，不调用模型，设置在临时目录）：`$env:PYTHONPATH='.'; .\.venv\Scripts\python.exe scripts\smoke_release.py`。
-- 真实窗口冒烟（不调用模型，会在屏幕上开一个窗口再自己关掉）：`.\.venv\Scripts\python.exe sandbox\real_window_smoke.py`
-- README 截图重拍（演示数据，不含真实对话）：`cd frontend; npm run build; node scripts/readme-shots.mjs`
-- 发布包：先 `cd frontend; npm run build:app`，再 `.\.venv\Scripts\python.exe scripts\build_release.py`（`--no-smoke` / `--no-zip` / `--keep-work`），产物在 `dist/`。包的结构和验证见 `docs/project.md`「发布包」。
+- 发布包预检：在托管运行中执行 `python scripts/smoke_release.py <发布目录>`。使用包内 Python，验证私有管道 `app.init` 和正常退出；不用 Qt，也不代替安装后的 G9。
+- 真实窗口冒烟包含在 `scripts/check_ci.py --clean --part windows`：检查原生窗口状态、图标和关闭；不调用真实模型，不使用系统剪贴板。
+- README 截图重拍（演示数据，不含真实对话）：`cd desktop/frontend; npm run build; node check/readme-shots.mjs`
+- 发布候选：在 `desktop/frontend/` 执行 `npm ci` 和 `npm run build:app`；在 `desktop/ui/` 执行 `npm ci`、`node node_modules/electron/install.js` 和 `npm run build`。回到仓库根运行 `.\.venv\Scripts\python.exe scripts\build_release.py`（`--no-smoke` / `--no-zip` / `--keep-work`）。产物在 `dist/`，包结构见 [项目概况](project.md)。安装及窗口验收都用隔离的合成数据根；安装器 `--install-only` 只安装，不启动 Electron。
 - 实机探针用便宜的模型，轮数按任务给的上限。
 - **评测集**（`evals/`：衡量自有循环的任务通过率、Token 和用时；设计和读法见 `docs/knowledge.md`「Harness 评测集」）：
   - 不调用模型：`.\.venv\Scripts\python.exe -m evals list`（任务和套件）、`-m evals verify`（每个任务原样必须不通过、套上参考解必须通过）、`-m evals compare <运行 A> <运行 B>`（两次运行逐任务对比）。
@@ -24,15 +25,18 @@
 
 ## 关于页联系方式
 
-- 本机构建前，可在 Git 已忽略的 `frontend/.env.local` 中设置 `VITE_WITTYCODE_CONTACT_EMAIL=demo@example.com`，保留文件中的其他配置。修改后要重新运行 `npm run build:app`；未配置或配置不符合单个邮箱格式时，「联系方式」指向项目的 GitHub Issues。
+- 本机构建前，可在 Git 已忽略的 `desktop/frontend/.env.local` 中设置 `VITE_WITTYCODE_CONTACT_EMAIL=demo@example.com`，保留文件中的其他配置。修改后要重新运行 `npm run build:app`；未配置或配置不符合单个邮箱格式时，「联系方式」指向项目的 GitHub Issues。
 - GitHub 发布由维护者在仓库 **Settings → Secrets and variables → Actions → Variables** 中设置 `WITTYCODE_CONTACT_EMAIL`。Release 工作流将它映射为 `VITE_WITTYCODE_CONTACT_EMAIL`，注入执行 `scripts/check_ci.py --part all` 的步骤；该步骤构建随后打包的页面。变量未设置时，发布版一样可用 GitHub Issues 联系。邮箱会写进前端发布产物，只填愿意公开的地址；不要把真实地址放进 Git、示例或测试证据。
-- 定向验证（仓库根目录，使用项目 venv 的 Python）：`python desktop/core/test_runs.py -- node --test frontend/scripts/about.test.mjs`。整机验证先设 `$env:WITTYCODE_ABOUT_E2E='1'`，再运行 `python desktop/core/test_runs.py -- python -m pytest tests/test_about.py -n 0 -q -p no:cacheprovider`；它在临时目录分别构建空配置和示例配置，不读取本机的 `.env.local`，也不覆盖 `desktop/ui_dist`。
+- 定向验证（仓库根目录，使用项目 venv 的 Python）：`python core/test_runs.py -- node --test desktop/frontend/check/about.test.mjs`。整机验证先设 `$env:WITTYCODE_ABOUT_E2E='1'`，再运行 `python core/test_runs.py -- python -m pytest tests/test_about.py -n 0 -q -p no:cacheprovider`；它在临时目录分别构建空配置和示例配置，不读取本机的 `.env.local`，也不覆盖 `desktop/ui_dist`。
 
 ## 测试的坑
 
+- Windows 上用托管入口 `core/test_runs.py` 或 `scripts/check_ci.py` 跑窗口检查。它们从独立的 Win32 桌面启动测试进程树，不切换输入桌面；窗口可以正常显示、接收 CDP 输入和截图，但不出现在用户屏幕上。不要直接运行会显示窗口的 Electron 测试脚本。创建测试桌面失败时停止，不退回用户桌面。
+
 - 变异脚本 `sandbox/mutate_*.py` 有两种：**在副本里跑**的（`mutate_llm.py`、`mutate_commands.py`、`mutate_harness_g*.py`……，有 `--check`）可以直接跑；**直接改工作树**的老脚本（`mutate_compaction.py`、`mutate_chatgpt.py`、`mutate_curate.py`……）没有 `--check` 保护，`import` 就开跑，被超时杀掉会把变异留在源码里：要跑就完整地跑、不设短超时，最好在仓库的临时副本里跑，跑完用全量 pytest 确认工作树完好。只读地查模式串用 `sandbox/check_old_patterns.py`。细节见 `docs/knowledge.md`「变异脚本两种」。
-- 写 e2e 测试前先读 `docs/knowledge.md` 的「e2e 踩出的前三个坑」「e2e 的第四个坑」；崩溃排查见「崩溃排查流程（Windows）」。
-- 聊天公式（`frontend/src/lib/markdownMath.ts` 的分隔符归一化）改后跑 `cd frontend; npm run unit`；真 Qt 排版回归在 `tests/test_app_math_e2e.py`（需先 `npm run build:app`，KaTeX 输出 MathML 由 Qt Chromium 原生绘制），公式截图留在 `WITTYCODE_TEST_EVIDENCE/math-chat.png`。
+- 整机用例用 `tests/electron_support.py` 的 `Rig`，等待可观察的页面、模型或窗口状态，不假定服务回执和 React 提交同帧发生。测试剪贴板由 renderer 夹具接管。
+- 无 Qt 的源码验收（Windows）：先构建前端和 Electron 宿主，在仓库根目录用托管测试运行器执行 `python -m scripts.check_no_qt`（这里的 `python` 是项目 venv）。它只在本次工作目录创建环境，复制测试所需白名单包，确认没有 Qt 绑定或 qasync，再串行跑 CI 的整机用例；不下载依赖或打开真实账号。
+- 聊天公式（`desktop/frontend/src/lib/markdownMath.ts` 的分隔符归一化）改后跑 `cd desktop/frontend; npm run unit`；Electron 排版回归在 `tests/test_app_math_e2e.py`（需构建前端和 Electron 主机，KaTeX 输出的 MathML 由 Chromium 原生绘制），公式截图留在 `WITTYCODE_TEST_EVIDENCE/math-chat.png`。
 - 测试**不许碰用户的目录**：`tests/conftest.py` 的 autouse `_no_files_of_the_real_user` 把每个测试的 `WITTYCODE_SETTINGS` 指到临时目录；测默认位置的测试自己再 `monkeypatch` `WITTYCODE_SETTINGS` 和 `Path.home`（见 `docs/knowledge.md` 第 67 条）。
 - 往工具声明或系统提示里加东西会抬高每个请求的固定 token，按窗口大小调好的压缩测试可能要跟着调（`test_chatgpt_compaction.roomy`）。
 
@@ -50,7 +54,7 @@
 - **语言**：代码只用 Python 和 React（TypeScript）。任何用途都不许引入 C#、C++、Rust 等其他语言，小工具、启动器、安装器也不行；需要的东西用 Python 或前端工具链做。
 - **不许改的文件**：`spikes/ctx_long_session.py`、`fixtures/long_session/` 和 `LICENSE`。
 - **用户的数据和设置**在 `%APPDATA%\WittyCode\` 和旧位置 `%APPDATA%\droid-desk\`。自己开的窗口用 `--settings` 指到 `sandbox/` 里，并尽快关掉；真实模型调用的工作目录放在 `sandbox/` 下。
-- **公开仓库**：下面这些不许进库，截图、录像、测试数据、代码注释、提交说明和文档里都不行——真实路径和用户名、机器信息、令牌和密钥、SSH 密钥文件名、邮箱、账号和会话 id、套餐等级、用户的其他项目和个人内容。演示和测试用中性名字（`demo@example.com`、`C:\Users\me\…`、项目 `wittycode` / `inventory-api`）。测试里的假密钥拆开写（`"sk-" + "…"`），不要绕过密钥扫描。进库前用 `git grep` 自查；更细的清单在 `docs/project.md`「仓库与许可证」。
+- **公开仓库**：下面这些不许进库，截图、录像、测试数据、代码注释、提交说明和文档里都不行——真实路径和用户名、机器信息、令牌和密钥、SSH 密钥文件名、邮箱、账号和会话 id、套餐等级、用户的其他项目和个人内容。演示和测试用中性名字（`demo@example.com`、`C:\Users\me\…`、项目 `wittycode` / `inventory-api`）。测试里的假密钥拆开写（`"sk-" + "…"`），不要绕过密钥扫描。进库前用 `git grep` 自查；更细的清单在 `docs/project.md`「仓库与许可证」。唯一的例外是 Python 文件头的 `Author` 一行：照用户给的文件头格式写作者名和邮箱（2026-12-01 用户确认）；别处仍不许出现邮箱。
 - **提交格式**：见下面「Git」一节。
 
 ## Git

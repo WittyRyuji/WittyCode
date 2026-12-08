@@ -93,9 +93,9 @@ result = run(
 托管测试运行器（仓库根目录、项目 venv）：
 
 ```powershell
-python desktop/core/test_runs.py -- python -m desktop.sandbox.test_core -v
-python desktop/core/test_runs.py -- python -m desktop.sandbox.test_posix -v
-python desktop/core/test_runs.py -- python -m desktop.sandbox.test_windows -v
+python core/test_runs.py -- python -m desktop.sandbox.test_core -v
+python core/test_runs.py -- python -m desktop.sandbox.test_posix -v
+python core/test_runs.py -- python -m desktop.sandbox.test_windows -v
 ```
 
 `test_core.py`/`test_posix.py` 的编译与 plumbing 用例任何主机可跑（`test_core` 也可 `python -m desktop.sandbox.test_core` 直跑）；POSIX 原生集成用例只在真实 Linux/macOS 主机且 `probe()` 通过时执行，否则 SKIPPED；`test_windows` 会下载并校验 `@microsoft/mxc-sdk`、定位 Node ≥ 24，全在 `WITTYCODE_TEST_WORK` 内。CLI 冒烟：`python -m desktop.sandbox --probe`。
