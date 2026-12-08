@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``core.chatgpt.jwt``: RS256 verification (RFC 7515's own example, and keys the…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``core.chatgpt.jwt``: RS256 verification (RFC 7515's own example, and keys the tests make), what is refused (other
 algorithms, other keys, small keys, changed tokens), and the checks of an ID token's claims."""
 
@@ -7,9 +15,18 @@ import time
 
 import pytest
 
-from desktop.core.chatgpt import jwt
-from desktop.core.chatgpt.errors import AuthError
-from tests.fake_openai_auth import RsaKey, b64url, make_jwt, rsa_key, sign_hs256, sign_rs256, swap_payload, unsigned_jwt
+from core.provider.openai import jwt
+from core.provider.openai.errors import AuthError
+from tests.fake_openai_auth import (
+    RsaKey,
+    b64url,
+    make_jwt,
+    rsa_key,
+    sign_hs256,
+    sign_rs256,
+    swap_payload,
+    unsigned_jwt,
+)
 
 # RFC 7515 appendix A.2: a JWS signed with RS256 by another implementation, with its key (lines as printed there).
 RFC_N = "".join(
@@ -33,7 +50,9 @@ RFC_D = "".join(
     )
 )
 RFC_HEADER = "eyJhbGciOiJSUzI1NiJ9"
-RFC_PAYLOAD = "eyJpc3MiOiJqb2UiLA0KICJleHAiOjEzMDA4MTkzODAsDQogImh0dHA6Ly9leGFtcGxlLmNvbS9pc19yb290Ijp0cnVlfQ"
+RFC_PAYLOAD = (
+    "eyJpc3MiOiJqb2UiLA0KICJleHAiOjEzMDA4MTkzODAsDQogImh0dHA6Ly9leGFtcGxlLmNvbS9pc19yb290Ijp0cnVlfQ"
+)
 RFC_SIGNATURE = "".join(
     (
         "cC4hiUPoj9Eetdgtv3hF80EGrhuB__dzERat0XF9g2VtQgr9PJbu3XOiZj5RZmh7",
@@ -57,7 +76,15 @@ def keys(*members: RsaKey) -> dict:
 
 def claims(**changes) -> dict:
     now = int(time.time())
-    base = {"iss": ISSUER, "aud": CLIENT, "sub": "user-1", "exp": now + 3600, "iat": now, "nonce": NONCE, "email": "a@b.c"}
+    base = {
+        "iss": ISSUER,
+        "aud": CLIENT,
+        "sub": "user-1",
+        "exp": now + 3600,
+        "iat": now,
+        "nonce": NONCE,
+        "email": "a@b.c",
+    }
     base.update(changes)
     return {key: value for key, value in base.items() if value is not None}
 
@@ -70,7 +97,9 @@ def refused(token: str, jwks: dict, **options) -> str:
 
 
 def test_the_rfc_7515_example_verifies():
-    header, payload = jwt.verify_rs256(RFC_TOKEN, {"keys": [{"kty": "RSA", "n": RFC_N, "e": "AQAB"}]})
+    header, payload = jwt.verify_rs256(
+        RFC_TOKEN, {"keys": [{"kty": "RSA", "n": RFC_N, "e": "AQAB"}]}
+    )
     assert header == {"alg": "RS256"}
     assert payload == {"iss": "joe", "exp": 1300819380, "http://example.com/is_root": True}
 
@@ -87,8 +116,12 @@ def test_the_key_is_chosen_by_kid_among_several():
     token = sign_rs256(claims(), main)
     assert jwt.verify_rs256(token, keys(other, main))[1]["sub"] == "user-1"
     # the same signature presented as the other key's
-    assert "does not verify" in refused(sign_rs256(claims(), main, kid=other.kid), keys(other, main))
-    assert "kid 'kid-nobody'" in refused(sign_rs256(claims(), main, kid="kid-nobody"), keys(other, main))
+    assert "does not verify" in refused(
+        sign_rs256(claims(), main, kid=other.kid), keys(other, main)
+    )
+    assert "kid 'kid-nobody'" in refused(
+        sign_rs256(claims(), main, kid="kid-nobody"), keys(other, main)
+    )
 
 
 def test_a_token_without_kid_needs_exactly_one_key():
@@ -103,7 +136,9 @@ def test_a_token_without_kid_needs_exactly_one_key():
 
 def test_changed_claims_do_not_verify():
     token = sign_rs256(claims(), rsa_key())
-    assert "does not verify" in refused(swap_payload(token, claims(sub="someone-else")), keys(rsa_key()))
+    assert "does not verify" in refused(
+        swap_payload(token, claims(sub="someone-else")), keys(rsa_key())
+    )
     head, payload, signature = token.split(".")
     flipped = signature[:100] + ("A" if signature[100] != "A" else "B") + signature[101:]
     assert "does not verify" in refused(f"{head}.{payload}.{flipped}", keys(rsa_key()))
@@ -118,7 +153,12 @@ def test_changed_claims_do_not_verify():
         (lambda key: sign_hs256(claims(), key.public_jwk()["n"].encode(), kid=key.kid), "'HS256'"),
         (lambda key: make_jwt({"alg": "RS512", "kid": key.kid}, claims(), key.sign), "'RS512'"),
         (lambda key: make_jwt({"kid": key.kid}, claims(), key.sign), "None"),
-        (lambda key: make_jwt({"alg": "RS256", "kid": key.kid, "crit": ["exp"]}, claims(), key.sign), "crit"),
+        (
+            lambda key: make_jwt(
+                {"alg": "RS256", "kid": key.kid, "crit": ["exp"]}, claims(), key.sign
+            ),
+            "crit",
+        ),
     ],
 )
 def test_other_algorithms_are_refused_before_any_key(make, text):
@@ -186,7 +226,13 @@ def test_base64url_is_strict():
 
 
 def validate(token_claims: dict, **options) -> None:
-    arguments = {"issuer": ISSUER, "client_id": CLIENT, "nonce": NONCE, "now": time.time(), **options}
+    arguments = {
+        "issuer": ISSUER,
+        "client_id": CLIENT,
+        "nonce": NONCE,
+        "now": time.time(),
+        **options,
+    }
     jwt.validate_id_token_claims(token_claims, **arguments)
 
 

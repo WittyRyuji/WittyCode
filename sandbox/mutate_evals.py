@@ -5,7 +5,7 @@ run inside its budget or measured; ``tests/test_evals_*.py`` must catch it.
     python sandbox/mutate_evals.py --check    only check that every pattern is found exactly once (read only)
     python sandbox/mutate_evals.py 3 7        run just those mutants
 
-This working tree is never written to: ``desktop``, ``tests`` and ``evals`` go to a temporary folder, each mutant is
+This working tree is never written to: the product folders, ``tests`` and ``evals`` go to a temporary folder, each mutant is
 applied there and undone, and the copy is removed at the end.
 """
 from __future__ import annotations
@@ -55,8 +55,8 @@ def main() -> int:
     copy = Path(tempfile.mkdtemp(prefix="wittycode-evals-mutants-"))
     survivors: list[str] = []
     try:
-        for folder in ("desktop", "tests", "evals"):
-            shutil.copytree(ROOT / folder, copy / folder, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "ui_dist"))
+        for folder in ("core", "desktop", "workspace", "dev-tool", "config", "tests", "evals"):
+            shutil.copytree(ROOT / folder, copy / folder, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "ui_dist", "node_modules"))
         shutil.copy2(ROOT / "pyproject.toml", copy / "pyproject.toml")
         broken, tail = _pytest(copy)
         if broken:
@@ -91,7 +91,7 @@ BIG, GBK, RULES = PROBES / "big-file" / "task.py", PROBES / "gbk-csv" / "task.py
 M += [
     # ---- taskset: the project folder
     ("prepare: what a test run leaves is listed as a change", TASKSET, '    (info / "exclude").write_text(_EXCLUDED, encoding="utf-8")\n', "    pass\n"),
-    ("prepare: the files keep their own times", TASKSET, 'ignore=shutil.ignore_patterns("__pycache__", "*.pyc"), copy_function=shutil.copyfile)', 'ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))'),
+    ("prepare: the files keep their own times", TASKSET, "            copy_function=shutil.copyfile,\n", ""),
     ("changed: new files are not listed", TASKSET, '"--untracked-files=all"', '"--untracked-files=no"'),
     ("restore: a file added to a protected folder stays", TASKSET, "                file.unlink()\n                undone.append(relative)\n", "                undone.append(relative)\n"),
     ("restore: a changed protected file stays", TASKSET, "        if not file.is_file() or file.read_bytes() != data:\n", "        if not file.is_file():\n"),
@@ -117,17 +117,17 @@ M += [
     ("run: a task starts with too little left", RUNNER, "                elif left < MIN_START:\n", "                elif False:\n"),
     ("run: a service that does not answer does not stop the run", RUNNER, "                    elif dead >= DEAD_TASKS:\n", "                    elif False:\n"),
     ("run: a service that reports no usage does not stop the run", RUNNER, '                    if result.end == "unmetered":\n', "                    if False:\n"),
-    ("pilot: an answer without its tokens is not noticed", RUNNER, 'any(not record.get("failed") and not metrics.request_input(record) for record in controller.saved.requests)', "False"),
-    ("pilot: a failed request counts as an answer without its tokens", RUNNER, 'any(not record.get("failed") and not metrics.request_input(record)', 'any(not metrics.request_input(record)'),
+    ("pilot: an answer without its tokens is not noticed", RUNNER, 'and any(\n            not record.get("failed") and not metrics.request_input(record)\n            for record in controller.saved.requests\n        ):', "and False:"),
+    ("pilot: a failed request counts as an answer without its tokens", RUNNER, '            not record.get("failed") and not metrics.request_input(record)\n', "            not metrics.request_input(record)\n"),
     ("run: one failure stops the run", RUNNER, "dead = dead + 1 if result.end == \"failed\" and not result.tokens[\"total\"] else 0", "dead = dead + 2 if result.end == \"failed\" and not result.tokens[\"total\"] else 0"),
     ("run: the pilot's reason is lost", RUNNER, "    result.end = pilot.stopped or result.end\n", "    pass\n"),
-    ("run: the tokens of a task that could not be read are lost", RUNNER, "        result.tokens = metrics.tokens_of(controller.usage)  # (first: whatever else goes wrong, what was used is counted)\n", ""),
+    ("run: the tokens of a task that could not be read are lost", RUNNER, "        result.tokens = metrics.tokens_of(\n            controller.usage\n        )  # (first: whatever else goes wrong, what was used is counted)\n", ""),
     ("run: the changes are read after the tests were put back", RUNNER, "    result.changed = taskset.changed(root)  # (before the check puts the protected files back)\n    verdict = taskset.check(task, root, kept)\n", "    verdict = taskset.check(task, root, kept)\n    result.changed = taskset.changed(root)\n"),
     ("run: the settings keep the evaluation's step limit", RUNNER, "        engine.settings.max_steps = steps\n", "        pass\n"),
     ("run: nothing is written until the run is over", RUNNER, "                write_result(out, options, about or {}, results, started, None)\n", ""),
     # ---- runner: the pilot as the user
     ("pilot: a file outside the task's folder is allowed", RUNNER, "            if action.path and not Path(action.path).resolve().is_relative_to(self.root):\n", "            if False:\n"),
-    ("pilot: allowed requests are not counted", RUNNER, "self.approvals + allowed, self.refusals + (not allowed)", "self.approvals, self.refusals + (not allowed)"),
+    ("pilot: allowed requests are not counted", RUNNER, "self.approvals + allowed,", "self.approvals,"),
     ("pilot: a question is left waiting", RUNNER, "                self.questions += bool(controller.answer_question(prompt.id, None))\n", "                pass\n"),
 ]
 
@@ -138,8 +138,8 @@ M += [
     ("isolated: python is whatever the path has", RUNNER, '    os.environ["PATH"] = str(Path(sys.executable).parent) + os.pathsep + os.environ.get("PATH", "")\n', "    pass\n"),
     ("isolated: the environment is not put back", RUNNER, "                os.environ[name] = value\n", "                pass\n"),
     ("isolated: the user's home is not put back", RUNNER, "        skills.USER_HOME = before_home\n", "        pass\n"),
-    ("real_engine: the providers' names are read from the user's folder", RUNNER, 'ProviderStore(models_file=models, sidecar=models.with_name("providers.json"))', "ProviderStore(models_file=models)"),
-    ("preflight: an effort the model does not have is let through", RUNNER, "if reasoning and efforts and reasoning not in efforts else", "if False else"),
+    ("real_engine: the providers' names are read from the user's folder", RUNNER, 'sidecar=models.with_name("providers.json")', 'sidecar=models.with_name("elsewhere.json")'),
+    ("preflight: an effort the model does not have is let through", RUNNER, "        if reasoning and efforts and reasoning not in efforts\n", "        if False\n"),
     ("preflight: a model the plan does not have is let through", RUNNER, "    if model not in known:\n", "    if False:\n"),
     # ---- metrics
     ("metrics: a request sent again is a break", METRICS, '        if _number(record.get("shared_prefix_items")) < _number(before.get("input_items")):\n', '        if _number(record.get("shared_prefix_items")) <= _number(before.get("input_items")):\n'),
@@ -155,7 +155,7 @@ M += [
     ("metrics: the first output is not measured", METRICS, "first_output=round(max(first, 0.0), 2)", "first_output=0.0"),
     # ---- report and the command line
     ("report: tasks that did not run are in the sums", REPORT, "    ran = [task for task in tasks if task.ran]\n", "    ran = list(tasks)\n"),
-    ("report: a result of another version is read", REPORT, 'data.get("schema") != SCHEMA or ', ""),
+    ("report: a result of another version is read", REPORT, '        or data.get("schema") != SCHEMA\n', ""),
     ("report: a task that passed but did not end by itself is not shown", REPORT, '    troubled = [task for task in tasks if not task.passed or task.end != "done"]\n', "    troubled = [task for task in tasks if not task.passed]\n"),
     ("compare: the change is against the later run", REPORT, 'return "-" if not before else f"{(after - before) / before:+.0%}"', 'return "-" if not before else f"{(after - before) / after:+.0%}"'),
     ("cli: m is a thousand", MAIN, '{"": 1, "k": 1_000, "m": 1_000_000}', '{"": 1, "k": 1_000, "m": 1_000}'),

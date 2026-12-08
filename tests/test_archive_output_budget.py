@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Tests of archive output budget.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``read_output`` inside an archive-bound session: this turn's own tool output reads directly because the
 runtime — not the model — proved the reference belongs to the live turn. A reference an earlier turn's log
 recorded is session-archive evidence and passes only through the turn's shared recall ledger: need-gated,
@@ -15,12 +23,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from desktop.core.harness import outputs, recall_tool
-from desktop.core.harness.loop import Call
-from desktop.core.harness.outputs import OutputStore
-from desktop.core.harness.recall_budget import FILENAME, LIMIT, RecallLedger
-from desktop.core.harness.tools import ToolContext, ToolRegistry
-from desktop.core.harness.toolset import HarnessTools
+from core.tool.builtin_tools import builtin_registry
+from core.harness import recall_tool
+from core.harness.command_call import Call
+from core.session.output_store import OutputStore
+from core.session.recall_budget import FILENAME, LIMIT, RecallLedger
+from core.tool.registry import ToolContext
+from core.harness.toolset import HarnessTools
 
 run = asyncio.run
 
@@ -38,9 +47,16 @@ class FakeArchive:
         return None
 
 
-def controller(tmp_path: Path, *, user_text: str = "继续", items: list[dict] | None = None,
-               start: int | None = 0, window: int | None = None, archive: bool = True,
-               turn: Any = "default") -> Any:
+def controller(
+    tmp_path: Path,
+    *,
+    user_text: str = "继续",
+    items: list[dict] | None = None,
+    start: int | None = 0,
+    window: int | None = None,
+    archive: bool = True,
+    turn: Any = "default",
+) -> Any:
     """A controller stub with the attributes ``HistoryRecall`` reads. ``saved.turns[-1].start`` is where the
     live turn's log begins; ``items[:start]`` are earlier turns'."""
     if turn == "default":
@@ -52,7 +68,11 @@ def controller(tmp_path: Path, *, user_text: str = "继续", items: list[dict] |
         session_id="s-1",
         running_model="model-x",
         manager=SimpleNamespace(model_window=lambda model: window),
-        _archive_binding=SimpleNamespace(archive=FakeArchive(tmp_path) if archive else None),
+        archive_mirror=SimpleNamespace(
+            pending=False,
+            broken=False,
+            binding=SimpleNamespace(archive=FakeArchive(tmp_path) if archive else None),
+        ),
     )
 
 
@@ -61,7 +81,7 @@ def tools(tmp_path: Path, ctl: Any | None = None, **context: Any) -> HarnessTool
     ctx = ToolContext(project=tmp_path, **context)
     if ctl is not None:
         recall_tool.bind_history(ctx, ctl)
-    return HarnessTools(ToolRegistry.default(), ctx, "code")
+    return HarnessTools(builtin_registry(), ctx, "code")
 
 
 def read_call(reference: str, **args: Any) -> Call:
@@ -71,13 +91,17 @@ def read_call(reference: str, **args: Any) -> Call:
 def _this_turn(ctl: Any, *refs: str) -> None:
     """Make ``refs`` provable outputs of the live turn: logged at indices at or after ``turns[-1].start``."""
     start = ctl.saved.turns[-1].start
-    ctl.saved.items = ([{}] * start + [{"type": "function_call_output", "wc_output_ref": ref} for ref in refs])
+    ctl.saved.items = [{}] * start + [
+        {"type": "function_call_output", "wc_output_ref": ref} for ref in refs
+    ]
 
 
 def _older(ctl: Any, ref: str) -> None:
     """Make ``ref`` a provable output of an earlier turn: logged before ``turns[-1].start``."""
-    ctl.saved.items = [{"type": "function_call_output", "wc_output_ref": ref},
-                       {"type": "message", "role": "user"}]
+    ctl.saved.items = [
+        {"type": "function_call_output", "wc_output_ref": ref},
+        {"type": "message", "role": "user"},
+    ]
     ctl.saved.turns[-1].start = 1
 
 
@@ -92,7 +116,9 @@ def test_this_turns_output_reads_directly(tmp_path):
     outcome = run(t.run(read_call(ref, limit=2000)))
     assert not outcome.is_error
     assert "line one" in outcome.output and "line two" in outcome.output
-    assert not (tmp_path / FILENAME).exists()  # the live turn's own output needs no ledger and opens no book
+    assert not (
+        tmp_path / FILENAME
+    ).exists()  # the live turn's own output needs no ledger and opens no book
 
 
 def test_an_older_turns_output_is_ledger_charged(tmp_path):
@@ -136,7 +162,9 @@ def test_an_unbound_context_keeps_the_plain_read(tmp_path):
     t = tools(tmp_path)  # never bound: no archive authorization, the legacy read stays
     ref = t.context.outputs.put("plain " + "q" * 2500)
     assert "plain" in run(t.run(read_call(ref, limit=100))).output
-    ctl._archive_binding.archive = None  # a binding without an archive disables the gate, not the read
+    ctl.archive_mirror.binding.archive = (
+        None  # a binding without an archive disables the gate, not the read
+    )
     t2 = tools(tmp_path, ctl)
     t2.context.outputs = t.context.outputs
     assert "plain" in run(t2.run(read_call(ref, limit=100))).output
@@ -176,7 +204,9 @@ def test_the_same_page_is_not_delivered_twice(tmp_path):
     spent = RecallLedger(tmp_path / FILENAME, "t-1").total
     again = run(t.run(read_call(ref, **args)))
     assert "already delivered" in again.output and "SSS" not in again.output
-    assert RecallLedger(tmp_path / FILENAME, "t-1").total == spent  # a retried block is not billed twice
+    assert (
+        RecallLedger(tmp_path / FILENAME, "t-1").total == spent
+    )  # a retried block is not billed twice
 
 
 def test_paging_an_old_output_is_bounded_by_the_turn_budget(tmp_path):
@@ -184,10 +214,14 @@ def test_paging_an_old_output_is_bounded_by_the_turn_budget(tmp_path):
     t = tools(tmp_path, ctl)
     ref = t.context.outputs.put("P" * 6000)
     _older(ctl, ref)
-    RecallLedger(tmp_path / FILENAME, "t-1").spend("#out:seed:1-10", "s" * 7900)  # earlier evidence already spent
+    RecallLedger(tmp_path / FILENAME, "t-1").spend(
+        "#out:seed:1-10", "s" * 7900
+    )  # earlier evidence already spent
     out = run(t.run(read_call(ref, limit=1500, reason="核对上一回合长输出的原值")))
     assert not out.is_error
-    assert "insufficient" in out.output and "PPP" not in out.output  # the page did not fit the turn's budget
+    assert (
+        "insufficient" in out.output and "PPP" not in out.output
+    )  # the page did not fit the turn's budget
 
 
 def test_restart_keeps_the_book_and_the_dedupe(tmp_path):

@@ -63,11 +63,11 @@ core.run → windows.execute ─┐
 
 ```powershell
 # 默认：全部跳过、零下载、零网络
-python desktop/core/test_runs.py -- python -m desktop.sandbox.test_windows -v
+python core/test_runs.py -- python -m desktop.sandbox.test_windows -v
 
 # 本机原生验证：下载固定摘要的 Node 与 npm 包到 WITTYCODE_TEST_WORK 后实测
 $env:WITTYCODE_TEST_MXC='1'
-python desktop/core/test_runs.py -- python -m desktop.sandbox.test_windows -v
+python core/test_runs.py -- python -m desktop.sandbox.test_windows -v
 ```
 
 固定的包（npm tgz，sha512 校验后解包，不跑安装脚本）：`@microsoft/mxc-sdk@1.1.0`、`koffi@3.3.8`、`semver@7.7.4`、`node-pty@1.1.0`、`@koromix/koffi-win32-x64@3.3.8`。本机 Node 低于 24.21 时，测试再从 nodejs.org 下载 latest-v24.x 的 win-x64 zip（`SHASUMS256.txt` 固定摘要 + Authenticode 验签）。

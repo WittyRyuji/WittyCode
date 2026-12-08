@@ -1,6 +1,14 @@
+# --------------------------------------------------------------------------
+# Info      :   Minimal real-Plan transport for the inventory resume eval, with one shared serial…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Part of the offline evals: python -m evals.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Minimal real-Plan transport for the inventory resume eval, with one shared serial budget ledger.
 
-``make_engine(account, root, budget, *, model, reasoning)`` builds the frozen ``ChatGPTEngine`` of the
+``make_engine(account, root, budget, *, model, reasoning)`` builds the frozen ``ModelSessionEngine`` of the
 current ``sys.path``: sessions and every other engine state live under ``root``, the single saved active
 authorization is read (never written, never refreshed, never echoed) from the ``AccountStore`` at
 ``account``, and every generation ``POST https://api.openai.com/v1/responses`` is gated by the SQLite
@@ -85,12 +93,16 @@ class BudgetLedger:
         try:
             con.execute("BEGIN IMMEDIATE")
             if con.execute("SELECT count(*) FROM posts WHERE status = 'pending'").fetchone()[0]:
-                raise MeterBlocked("an earlier generation POST has no settled usage; later requests stop here")
+                raise MeterBlocked(
+                    "an earlier generation POST has no settled usage; later requests stop here"
+                )
             spent = con.execute(
                 "SELECT COALESCE(SUM(CASE WHEN status = 'settled' THEN used ELSE reserved END), 0) FROM posts"
             ).fetchone()[0]
             if spent + RESERVE > LIMIT:
-                raise MeterBlocked(f"the shared budget is spent ({int(spent)} of {LIMIT}); later requests stop here")
+                raise MeterBlocked(
+                    f"the shared budget is spent ({int(spent)} of {LIMIT}); later requests stop here"
+                )
             cur = con.execute(
                 "INSERT INTO posts (status, reserved, model, effort, created_at) VALUES ('pending', ?, ?, ?, ?)",
                 (RESERVE, model, effort, time.time()),
@@ -125,8 +137,19 @@ class BudgetLedger:
                 "UPDATE posts SET status='settled', used=?, input_tokens=?, output_tokens=?, cached_tokens=?, "
                 "reasoning_tokens=?, cache_write_tokens=?, seconds=?, response_id=?, outcome=?, settled_at=? "
                 "WHERE id=? AND status='pending'",
-                (used, input_tokens, output_tokens, cached_tokens, reasoning_tokens, cache_write_tokens,
-                 seconds, response_id, outcome, time.time(), post_id),
+                (
+                    used,
+                    input_tokens,
+                    output_tokens,
+                    cached_tokens,
+                    reasoning_tokens,
+                    cache_write_tokens,
+                    seconds,
+                    response_id,
+                    outcome,
+                    time.time(),
+                    post_id,
+                ),
             )
             con.commit()
         finally:
@@ -154,7 +177,12 @@ class BudgetLedger:
             pending, settled = con.execute(
                 "SELECT COALESCE(SUM(status = 'pending'), 0), COALESCE(SUM(status = 'settled'), 0) FROM posts"
             ).fetchone()
-            return {"spent": int(spent), "pending": int(pending), "settled": int(settled), "limit": LIMIT}
+            return {
+                "spent": int(spent),
+                "pending": int(pending),
+                "settled": int(settled),
+                "limit": LIMIT,
+            }
         finally:
             con.close()
 
@@ -168,7 +196,11 @@ class BudgetLedger:
 
 
 def _number(value: Any) -> int:
-    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else 0
+    return (
+        int(value)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
+        else 0
+    )
 
 
 def _terminal_event(data_lines: list[str]) -> dict[str, Any] | None:
@@ -180,7 +212,10 @@ def _terminal_event(data_lines: list[str]) -> dict[str, Any] | None:
         event = json.loads(text)
     except ValueError:
         return None
-    if isinstance(event, Mapping) and event.get("type") in ("response.completed", "response.incomplete"):
+    if isinstance(event, Mapping) and event.get("type") in (
+        "response.completed",
+        "response.incomplete",
+    ):
         return dict(event)
     return None
 
@@ -200,7 +235,12 @@ def _usage_of(event: Mapping[str, Any], model: str) -> dict[str, Any] | None:
     raw_input, raw_output = usage.get("input_tokens"), usage.get("output_tokens")
     # Strictly integers (a bool is not one here): input must be positive, output nonnegative; either
     # missing or mistyped is unknown usage, and unknown usage never settles.
-    if type(raw_input) is not int or type(raw_output) is not int or raw_input <= 0 or raw_output < 0:
+    if (
+        type(raw_input) is not int
+        or type(raw_output) is not int
+        or raw_input <= 0
+        or raw_output < 0
+    ):
         return None
     input_tokens, output_tokens = raw_input, raw_output
     total = usage.get("total_tokens")
@@ -214,7 +254,9 @@ def _usage_of(event: Mapping[str, Any], model: str) -> dict[str, Any] | None:
         "output_tokens": output_tokens,
         "cached_tokens": _number(details_in.get("cached_tokens")),
         "reasoning_tokens": _number(details_out.get("reasoning_tokens")),
-        "cache_write_tokens": _number(details_in["cache_write_tokens"]) if "cache_write_tokens" in details_in else None,
+        "cache_write_tokens": _number(details_in["cache_write_tokens"])
+        if "cache_write_tokens" in details_in
+        else None,
         "response_id": str(response.get("id") or ""),
         "outcome": "incomplete" if event.get("type") == "response.incomplete" else "completed",
     }
@@ -234,9 +276,13 @@ class _MeteredHttp:
 
     async def request(self, method: str, url: str, **kwargs: Any) -> Any:
         if method.upper() != "GET" or url != OFFICIAL_MODELS:
-            raise MeterBlocked(f"plan_meter: only GET {_safe_url(OFFICIAL_MODELS)} is allowed ({method} {_safe_url(url)})")
+            raise MeterBlocked(
+                f"plan_meter: only GET {_safe_url(OFFICIAL_MODELS)} is allowed ({method} {_safe_url(url)})"
+            )
         response = await self._inner.request(method, url, **kwargs)
-        self._window = None  # every catalog answer re-decides the proof; a stale one never survives it
+        self._window = (
+            None  # every catalog answer re-decides the proof; a stale one never survives it
+        )
         if getattr(response, "status", 0) == 200:
             self.note_catalog(response.json())
         return response
@@ -260,10 +306,14 @@ class _MeteredHttp:
         timeout: float = 120.0,
     ) -> AsyncIterator[str]:
         if method.upper() != "POST" or url != OFFICIAL_RESPONSES:
-            raise MeterBlocked(f"plan_meter: only POST {_safe_url(OFFICIAL_RESPONSES)} is allowed ({method} {_safe_url(url)})")
+            raise MeterBlocked(
+                f"plan_meter: only POST {_safe_url(OFFICIAL_RESPONSES)} is allowed ({method} {_safe_url(url)})"
+            )
         post_id = self._begin(json_body)
         started = time.monotonic()
-        inner = self._inner.stream_lines("POST", url, headers=headers, json_body=json_body, body=body, timeout=timeout)
+        inner = self._inner.stream_lines(
+            "POST", url, headers=headers, json_body=json_body, body=body, timeout=timeout
+        )
         terminal: dict[str, Any] | None = None
         data: list[str] = []
         try:
@@ -295,7 +345,9 @@ class _MeteredHttp:
         if usage is not None:
             self._ledger.settle(post_id, seconds=seconds, **usage)
         else:
-            self._ledger.fail(post_id, "no_terminal_event" if terminal is None else "invalid_usage", seconds)
+            self._ledger.fail(
+                post_id, "no_terminal_event" if terminal is None else "invalid_usage", seconds
+            )
 
     def _begin(self, json_body: Any) -> int:
         """Freeze-check the request, then take the reservation — the last step before the wire."""
@@ -306,9 +358,13 @@ class _MeteredHttp:
         effort = reasoning.get("effort") if isinstance(reasoning, Mapping) else None
         expected = self._effort if self._effort and self._effort != "off" else None
         if effort != expected:
-            raise MeterBlocked("plan_meter: the request reasoning effort is not the eval's frozen effort")
+            raise MeterBlocked(
+                "plan_meter: the request reasoning effort is not the eval's frozen effort"
+            )
         if self._window is None:
-            raise MeterBlocked("plan_meter: no verified GET /models catalog yet; the POST is refused")
+            raise MeterBlocked(
+                "plan_meter: no verified GET /models catalog yet; the POST is refused"
+            )
         return self._ledger.begin(self._model, self._effort)
 
     def __getattr__(self, name: str) -> Any:
@@ -321,19 +377,27 @@ def _catalog_window(payload: Any, model: str, effort: str) -> int:
     RESERVE is this eval's confirmed ceiling, not a constant to hand future models or sign-ins: the
     model must be in the real catalog, its declared window must exist and not exceed ``RESERVE``, and a
     frozen effort must be among the declared levels. Anything less is unknown, and unknown is refused."""
-    from desktop.core.chatgpt.models import models_from_result
+    from core.provider.openai.models import models_from_result
 
     entry = next((item for item in models_from_result(payload) if item.id == model), None)
     if entry is None:
-        raise MeterBlocked("plan_meter: the frozen model is not in the account's real model catalog")
+        raise MeterBlocked(
+            "plan_meter: the frozen model is not in the account's real model catalog"
+        )
     window = entry.context_window
     if window is None:
-        raise MeterBlocked("plan_meter: the catalog declares no context window for the frozen model")
+        raise MeterBlocked(
+            "plan_meter: the catalog declares no context window for the frozen model"
+        )
     if window > RESERVE:
-        raise MeterBlocked(f"plan_meter: the catalog window {window} exceeds the eval reservation {RESERVE}")
+        raise MeterBlocked(
+            f"plan_meter: the catalog window {window} exceeds the eval reservation {RESERVE}"
+        )
     expected = effort if effort and effort != "off" else None
     if expected is not None and expected not in entry.efforts:
-        raise MeterBlocked("plan_meter: the catalog does not declare the frozen reasoning effort for the model")
+        raise MeterBlocked(
+            "plan_meter: the catalog does not declare the frozen reasoning effort for the model"
+        )
     return window
 
 
@@ -344,7 +408,7 @@ def _safe_url(url: str) -> str:
 
 
 def make_engine(account: Path, root: Path, budget: Path, *, model: str, reasoning: str) -> Any:
-    """The frozen ``ChatGPTEngine`` of the current ``sys.path``, bound to the saved active Plan
+    """The frozen ``ModelSessionEngine`` of the current ``sys.path``, bound to the saved active Plan
     authorization under ``account`` (read-only) and metered by the shared ledger at ``budget``.
 
     - sessions and all other engine state live under ``root`` (``SessionStore`` at ``root/chatgpt``);
@@ -354,12 +418,12 @@ def make_engine(account: Path, root: Path, budget: Path, *, model: str, reasonin
       rewriting the account;
     - ``model`` and ``reasoning`` are frozen into the transport guard: a request carrying anything
       else never reaches the wire."""
-    from desktop.core.chatgpt.accounts import AccountStore, TokenProvider
-    from desktop.core.chatgpt.engine import ChatGPTEngine
-    from desktop.core.chatgpt.errors import AuthError
-    from desktop.core.chatgpt.http import HttpClient
-    from desktop.core.harness.store import SessionStore
-    from desktop.core.settings import AppSettings
+    from core.provider.openai.accounts import AccountStore, TokenProvider
+    from core.session.model_engine import ModelSessionEngine
+    from core.provider.openai.errors import AuthError
+    from core.provider.openai.http import HttpClient
+    from core.session.store import SessionStore
+    from desktop.setting.profile import AppSettings
 
     class _ReadOnlyStore(AccountStore):
         """``AccountStore`` restricted to the saved active authorization: read verbs only, no mutation."""
@@ -384,11 +448,12 @@ def make_engine(account: Path, root: Path, budget: Path, *, model: str, reasonin
         def clear_tokens(self, client_id: str, **kwargs: Any) -> None:
             raise MeterBlocked("plan_meter: the account store is read-only")
 
+    from core.provider.openai.oauth import Endpoints
+
     root = Path(root)
-    engine = ChatGPTEngine(AppSettings(), root, http=HttpClient())
-    engine.sessions = SessionStore(root / "chatgpt")
-    engine.accounts = _ReadOnlyStore(Path(account))
-    tokens = TokenProvider(engine.accounts, engine.http, engine.endpoints)
+    http = _MeteredHttp(HttpClient(), BudgetLedger(budget), model=model, effort=reasoning)
+    accounts = _ReadOnlyStore(Path(account))
+    tokens = TokenProvider(accounts, http, Endpoints.default())
 
     async def _no_renewal(client_id: str, rejected: str | None = None) -> str:
         raise AuthError(
@@ -402,6 +467,11 @@ def make_engine(account: Path, root: Path, budget: Path, *, model: str, reasonin
 
     tokens._renewal = _no_renewal  # type: ignore[method-assign]
     tokens.sign_out = _no_sign_out  # type: ignore[method-assign]
-    engine.tokens = tokens
-    engine.http = _MeteredHttp(engine.http, BudgetLedger(budget), model=model, effort=reasoning)
-    return engine
+    return ModelSessionEngine(
+        AppSettings(),
+        root,
+        sessions=SessionStore(root / "chatgpt"),
+        http=http,
+        accounts=accounts,
+        tokens=tokens,
+    )

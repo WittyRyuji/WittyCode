@@ -1,4 +1,13 @@
+# --------------------------------------------------------------------------
+# Info      :   A rebuilt instruction snapshot supersedes context updates still in the Responses…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-24
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """A rebuilt instruction snapshot supersedes context updates still in the Responses history."""
+
 from __future__ import annotations
 
 import asyncio
@@ -7,11 +16,12 @@ from copy import deepcopy
 
 import pytest
 
-from desktop.core.chatgpt.controller import PLAN
-from desktop.core.chatgpt.responses import Shape, user_message
-from desktop.core.fusion.registry import Policy
-from desktop.core.harness.compact import continuity_item, summary_item
-from desktop.core.harness.prompt import context_update
+from core.session.conversation import PLAN
+from core.provider.inference import Shape
+from core.prompt.input import user_message
+from core.fusion.policy import Policy
+from core.harness.compact import continuity_item, summary_item
+from core.prompt.instructions import context_update
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import DEFAULT_MODELS, FakeResponses, call, say, usage
 
@@ -49,12 +59,19 @@ async def send(ctl, fake, text, *, used=None):
 
 
 def developer(text):
-    return {"type": "message", "role": "developer", "content": [{"type": "input_text", "text": text}]}
+    return {
+        "type": "message",
+        "role": "developer",
+        "content": [{"type": "input_text", "text": text}],
+    }
 
 
 def enable_fusion(ctl, model):
     worker = "chatgpt:gpt-6-luna"
-    ctl.enable_fusion(Policy(main=f"chatgpt:{model}", workers=(worker,), light=worker, max_calls=4))
+    ctl.manager.settings.fusion_gates = {
+        key: True for key in ("route", "v3", "brief", "report", "inject", "acceptance")
+    }
+    ctl.team.enable(Policy(main=f"chatgpt:{model}", workers=(worker,), light=worker, max_calls=4))
     assert ctl.model == model and not ctl.saved.prompt
 
 
@@ -73,7 +90,10 @@ def test_refresh_follows_the_old_update_and_precedes_the_user(tmp_path, model):
             assert ctl.saved.prompt["instructions"] == initial
 
             ordinary, ordinary_reply = await send(ctl, fake, "Continue planning.")
-            assert ordinary == {**plan, "input": [*plan["input"], reply, user_message("Continue planning.")]}
+            assert ordinary == {
+                **plan,
+                "input": [*plan["input"], reply, user_message("Continue planning.")],
+            }
 
             history = deepcopy(ctl.saved.items)
             assert await ctl.update_settings(mode="auto")
@@ -81,7 +101,7 @@ def test_refresh_follows_the_old_update_and_precedes_the_user(tmp_path, model):
             rebuilt, _ = await send(ctl, fake, "Continue in Fusion Auto.")
             assert rebuilt["model"] == model
             refreshed = ctl.saved.prompt["instructions"]
-            assert "Fusion mode: you are the fixed main agent" in refreshed
+            assert "plan_init(goal) proposes work-order tasks" in refreshed
             assert "Auto mode is on." in refreshed and "Plan mode is on." not in refreshed
             if model == NEWER:
                 assert "instructions" not in rebuilt
@@ -90,9 +110,14 @@ def test_refresh_follows_the_old_update_and_precedes_the_user(tmp_path, model):
             else:
                 assert rebuilt["instructions"] == refreshed
                 tail, previous = rebuilt["input"], ordinary["input"]
-            assert tail == [*previous, ordinary_reply, developer(REFRESH), user_message("Continue in Fusion Auto.")]
+            assert tail == [
+                *previous,
+                ordinary_reply,
+                developer(REFRESH),
+                user_message("Continue in Fusion Auto."),
+            ]
             saved = ctl.manager.sessions.load(ctl.session_id)
-            assert saved is not None and saved.items[:len(history)] == history
+            assert saved is not None and saved.items[: len(history)] == history
             assert saved.items[len(history)] == {**developer(REFRESH), "wc_context_refresh": True}
 
     asyncio.run(go())
@@ -126,9 +151,9 @@ def test_refresh_checks_the_compacted_view_not_the_log(tmp_path, history):
             log = deepcopy(ctl.saved.items)
             enable_fusion(ctl, OLDER)
             rebuilt, _ = await send(ctl, fake, "Continue in Fusion Auto.")
-            assert "Fusion mode: you are the fixed main agent" in rebuilt["instructions"]
+            assert "plan_init(goal) proposes work-order tasks" in rebuilt["instructions"]
             assert rebuilt["input"] == [*expected, user_message("Continue in Fusion Auto.")]
-            assert ctl.saved.items[:len(log)] == log
+            assert ctl.saved.items[: len(log)] == log
 
     asyncio.run(go())
 
@@ -144,21 +169,31 @@ def test_partial_compaction_keeps_recent_tool_turns_before_the_refresh(tmp_path)
             recent_start = len(ctl.saved.items)
             for number in range(3):
                 name = f"batch-{number}.txt"
-                (ctl.project / name).write_text("Recorded tool evidence for the current batch.\n" * 100, encoding="utf-8")
-                fake.script(call("read_file", {"file_path": name}, call_id=f"call_{number}", item_id=f"fc_{number}"),
-                            say("Read the batch.", item_id=f"msg_batch_{number}"))
+                (ctl.project / name).write_text(
+                    "Recorded tool evidence for the current batch.\n" * 100, encoding="utf-8"
+                )
+                fake.script(
+                    call(
+                        "read_file",
+                        {"file_path": name},
+                        call_id=f"call_{number}",
+                        item_id=f"fc_{number}",
+                    ),
+                    say("Read the batch.", item_id=f"msg_batch_{number}"),
+                )
                 assert ctl.send_prompt(f"Read batch {number}.")
                 await finish_turn(ctl)
                 assert ctl.saved.items[-2]["wc_output_ref"]
 
             assert await ctl.update_settings(mode="auto")
             enable_fusion(ctl, OLDER)
-            rebuilt, reply = await send(ctl, fake, "Continue in Fusion.", used=usage(25_000))
+            rebuilt, reply = await send(ctl, fake, "Continue in Fusion.", used=usage(160_000))
             assert rebuilt["input"][-2] == developer(REFRESH)
             assert not ctl.saved.compaction
 
-            # The reported usage crosses the threshold on the next turn. The 8,000-token tail can hold all three reads.
-            ctl.manager._windows[OLDER] = 32_000
+            # The reported usage crosses the threshold on the next turn. The tail a compaction keeps
+            # (4% of the window, 8,000 tokens) can hold all three reads.
+            ctl.manager.plan_directory.windows[OLDER] = 200_000
             ctl.manager.settings.chatgpt_compact_at = 75
             count = len(fake.requests)
             summary = "The earlier work concluded with a plan to read the batches."
@@ -169,13 +204,20 @@ def test_partial_compaction_keeps_recent_tool_turns_before_the_refresh(tmp_path)
             record = ctl.saved.compaction
             cut = record["upto"]
             assert old_update < cut <= recent_start
-            assert first_summary["tool_choice"] == "none", "the retained tool results must not force a chunked summary"
+            assert first_summary["tool_choice"] == "none", (
+                "the retained tool results must not force a chunked summary"
+            )
             assert first_summary["input"][:-1] == [*rebuilt["input"][:cut], developer(REFRESH)]
-            assert continued["input"] == [summary_item(summary), continuity_item(record["continuity"]),
-                                           *rebuilt["input"][cut:], reply, user_message("Continue after compaction.")]
+            assert continued["input"] == [
+                summary_item(summary),
+                continuity_item(record["continuity"]),
+                *rebuilt["input"][cut:],
+                reply,
+                user_message("Continue after compaction."),
+            ]
 
             # Only the old refresh remains in the view, so another rebuild must not add a second one.
-            ctl.disable_fusion(OLDER, "low")
+            ctl.team.disable(OLDER, "low")
             assert not ctl.saved.prompt
             again, _ = await send(ctl, fake, "Continue outside Fusion.")
             assert again["input"].count(developer(REFRESH)) == 1
@@ -195,7 +237,7 @@ def test_a_rule_change_after_a_refresh_is_still_a_context_update(tmp_path):
             await send(ctl, fake, "Continue in Fusion Auto.")
 
             # The original update is still visible, so rebuilding again needs a new refresh.
-            ctl.disable_fusion(OLDER, "low")
+            ctl.team.disable(OLDER, "low")
             rebuilt, reply = await send(ctl, fake, "Continue outside Fusion.")
             assert rebuilt["input"].count(developer(REFRESH)) == 2
             assert rebuilt["input"][-2] == developer(REFRESH)
@@ -207,7 +249,15 @@ def test_a_rule_change_after_a_refresh_is_still_a_context_update(tmp_path):
             update = changed["input"][-2]
             assert update["role"] == "developer"
             assert rules in update["content"][0]["text"]
-            assert changed == {**rebuilt, "input": [*rebuilt["input"], reply, update, user_message("Continue with the new project rule.")]}
+            assert changed == {
+                **rebuilt,
+                "input": [
+                    *rebuilt["input"],
+                    reply,
+                    update,
+                    user_message("Continue with the new project rule."),
+                ],
+            }
             assert ctl.saved.items[-3] == {**update, "wc_context_update": True}
 
     asyncio.run(go())

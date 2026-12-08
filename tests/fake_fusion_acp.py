@@ -1,4 +1,13 @@
+# --------------------------------------------------------------------------
+# Info      :   Scripted ACP process that really starts the private MCP child and execution guard…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-16
+# Guide     :   Imported by tests only; product code never imports it.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Scripted ACP process that really starts the private MCP child and execution guard, never a model."""
+
 from __future__ import annotations
 
 import asyncio
@@ -9,8 +18,8 @@ import shlex
 import sys
 from pathlib import Path
 
-from desktop.core.fusion.acp_server import MCP_CALL, MCP_LIST, MCP_WRAPPERS, PREFIX, SERVER
-from desktop.core.session_title import FIRST_SYSTEM, SYSTEM
+from core.fusion.acp_server import MCP_CALL, MCP_LIST, MCP_WRAPPERS, PREFIX, SERVER
+from core.session.title import FIRST_SYSTEM, SYSTEM
 from tests.fake_devin import HOME, Fake, RpcError
 
 
@@ -22,17 +31,24 @@ class GuardedFake(Fake):
         self.replayed = {}
 
     def config(self):
-        return json.loads(Path(sys.argv[sys.argv.index("--config") + 1]).read_text(encoding="utf-8"))
+        return json.loads(
+            Path(sys.argv[sys.argv.index("--config") + 1]).read_text(encoding="utf-8")
+        )
 
     async def run_hook(self, sid, event, **fields):
         command = self.config()["hooks"][event][0]["hooks"][0]["command"]
-        process = await asyncio.create_subprocess_exec(*shlex.split(command), stdin=asyncio.subprocess.PIPE,
-                                                      stdout=asyncio.subprocess.PIPE)
-        out, _ = await process.communicate(json.dumps({"hook_event_name": event, "session_id": sid, **fields}).encode())
+        process = await asyncio.create_subprocess_exec(
+            *shlex.split(command), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE
+        )
+        out, _ = await process.communicate(
+            json.dumps({"hook_event_name": event, "session_id": sid, **fields}).encode()
+        )
         return process.returncode, json.loads(out)
 
     async def bridge(self, sid, params):
-        assert {"read", "write", "edit", "exec", "grep", "glob"} <= set(self.config()["permissions"]["deny"])
+        assert {"read", "write", "edit", "exec", "grep", "glob"} <= set(
+            self.config()["permissions"]["deny"]
+        )
         if os.environ.get("FAKE_FUSION_NO_GUARD") != "1":
             assert await self.run_hook(sid, "SessionStart") == (0, {})
         if os.environ.get("FAKE_FUSION_NO_BRIDGE") == "1":
@@ -45,8 +61,13 @@ class GuardedFake(Fake):
                 return  # The real CLI can reuse a cached description without starting the MCP child.
             cache.write_text(json.dumps([*seen, command]), encoding="utf-8")
         env = {**os.environ, **{item["name"]: item["value"] for item in command["env"]}}
-        child = await asyncio.create_subprocess_exec(command["command"], *command["args"], env=env,
-                                                     stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
+        child = await asyncio.create_subprocess_exec(
+            command["command"],
+            *command["args"],
+            env=env,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+        )
         self.bridges[sid] = child
         await self.mcp(sid, "initialize", {"protocolVersion": "2025-11-25"})
         manifest = (await self.mcp(sid, "tools/list", {}))["result"]["tools"]
@@ -56,31 +77,74 @@ class GuardedFake(Fake):
     async def mcp(self, sid, method, params, identifier=None):
         self.ids += 1
         child = self.bridges[sid]
-        child.stdin.write((json.dumps({"jsonrpc": "2.0", "id": self.ids if identifier is None else identifier, "method": method, "params": params}) + "\n").encode())
+        child.stdin.write(
+            (
+                json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": self.ids if identifier is None else identifier,
+                        "method": method,
+                        "params": params,
+                    }
+                )
+                + "\n"
+            ).encode()
+        )
         await child.stdin.drain()
         return json.loads(await child.stdout.readline())
 
     async def approve_tool(self, sid, name, arguments):
-        call = {"toolCallId": name + ":0#1", "title": "Private MCP call", "kind": "other", "rawInput": arguments}
+        call = {
+            "toolCallId": name + ":0#1",
+            "title": "Private MCP call",
+            "kind": "other",
+            "rawInput": arguments,
+        }
         if os.environ.get("FAKE_FUSION_BRIDGE_NOTICE") != "id-only":
             call["_meta"] = {"cognition.ai/inferenceToolName": name}
         if os.environ.get("FAKE_FUSION_STAGED") == "1":
             # A pending wrapper call is reported first; a later update completes its input.
-            pending = {"sessionUpdate": "tool_call", "toolCallId": call["toolCallId"], "title": call["title"],
-                       "kind": "other", "status": "pending"}
+            pending = {
+                "sessionUpdate": "tool_call",
+                "toolCallId": call["toolCallId"],
+                "title": call["title"],
+                "kind": "other",
+                "status": "pending",
+            }
             if "_meta" in call:
                 pending["_meta"] = call["_meta"]
             self.update(sid, pending)
-            self.update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": call["toolCallId"],
-                              "status": "in_progress", "rawInput": arguments})
+            self.update(
+                sid,
+                {
+                    "sessionUpdate": "tool_call_update",
+                    "toolCallId": call["toolCallId"],
+                    "status": "in_progress",
+                    "rawInput": arguments,
+                },
+            )
         else:
             self.update(sid, {"sessionUpdate": "tool_call", **call})
         # The real CLI repeats only the call id and approval meta here, never the raw input.
-        answer = await self.ask("session/request_permission", {"sessionId": sid, "options": [
-            {"optionId": "always", "kind": "allow_always"}, {"optionId": "once", "kind": "allow_once"}],
-            "toolCall": {"toolCallId": call["toolCallId"], "_meta": {"cognition.ai/permissionRule": "MCP"}}})
+        answer = await self.ask(
+            "session/request_permission",
+            {
+                "sessionId": sid,
+                "options": [
+                    {"optionId": "always", "kind": "allow_always"},
+                    {"optionId": "once", "kind": "allow_once"},
+                ],
+                "toolCall": {
+                    "toolCallId": call["toolCallId"],
+                    "_meta": {"cognition.ai/permissionRule": "MCP"},
+                },
+            },
+        )
         assert answer == {"outcome": {"outcome": "selected", "optionId": "once"}}, answer
-        assert await self.run_hook(sid, "PreToolUse", tool_name=name, tool_input=arguments) == (0, {})
+        assert await self.run_hook(sid, "PreToolUse", tool_name=name, tool_input=arguments) == (
+            0,
+            {},
+        )
 
     async def m_session_new(self, params):
         result = super().m_session_new(params)
@@ -104,24 +168,65 @@ class GuardedFake(Fake):
         try:
             current = text.rsplit("Current request:\n", 1)[-1]
             match = re.search(r"\[fusion-([a-z-]+)\]", current)
-            summary = "--agent-type" in sys.argv and sys.argv[sys.argv.index("--agent-type") + 1] == "summarizer"
-            assert summary == ("Do not call any tools. Return only the summary." in text)
+            summary = (
+                "--agent-type" in sys.argv
+                and sys.argv[sys.argv.index("--agent-type") + 1] == "summarizer"
+            )
+            advisory = summary and text.startswith("Assess the finished deliverable")
+            assert summary == (
+                advisory or "Do not call any tools. Return only the summary." in text
+            )
+            if advisory:
+                assert (await self.mcp(sid, "tools/list", {}))["result"]["tools"] == []
+                code, result = await self.run_hook(
+                    sid, "PreToolUse", tool_name=PREFIX + "read_file", tool_input={}
+                )
+                assert code == 2 and result["decision"] == "block"
             title = summary and text.startswith((FIRST_SYSTEM, SYSTEM))
             if title:
-                code, result = await self.run_hook(sid, "PreToolUse", tool_name=PREFIX + "read_file", tool_input={})
+                code, result = await self.run_hook(
+                    sid, "PreToolUse", tool_name=PREFIX + "read_file", tool_input={}
+                )
                 assert code == 2 and result["decision"] == "block"
             action = "summary" if summary else match[1] if match else "report"
+            if (
+                not summary
+                and not match
+                and "请执行我刚批准的方案。" in current
+                and "[fusion-batch-run]" in text
+            ):
+                action = "batch-run"
+            if not summary and (
+                "[fusion-v12-matrix] " in current
+                or "[fusion-v12-batch] " in current
+                or "Fusion work-order notification" in current
+            ):
+                action = "v12-main"
+            elif not summary and "Work order task." in current:
+                action = "v12-expert"
+            if not summary and "@@FPACK v1" in current:
+                if "[fusion-matrix-evidence]" in current:
+                    action = (
+                        "matrix-evidence"  # The packet's goal may contain the Main marker as data.
+                    )
+                elif "[fusion-frozen-recheck]" in current:
+                    action = "frozen-recheck"
             if action in ("shell-results", "shell-repeat"):
                 target = {"server_name": SERVER, "tool_name": "shell"}
                 # The model flattened command; Devin forwards only the nested arguments object.
                 flattened = {**target, "command": "echo unexpected > unexpected.txt"}
                 empty = flattened.get("arguments", {})
-                inputs = ([empty] * 3 if action == "shell-repeat"
-                          else [empty, {"command": "exit 7"}, {"command": "echo wrapped-shell-ok"}])
+                inputs = (
+                    [empty] * 3
+                    if action == "shell-repeat"
+                    else [empty, {"command": "exit 7"}, {"command": "echo wrapped-shell-ok"}]
+                )
                 replies = []
                 for arguments in inputs:
                     await self.approve_tool(sid, MCP_CALL, {**target, "arguments": arguments})
-                    reply = await self.mcp(sid, "tools/call", {"name": "shell", "arguments": arguments})
+                    reply = await self.mcp(
+                        sid, "tools/call", {"name": "shell", "arguments": arguments}
+                    )
                     replies.append(reply["result"])
                 (HOME / "shell-replies.json").write_text(json.dumps(replies), encoding="utf-8")
                 if action == "shell-repeat":
@@ -129,36 +234,260 @@ class GuardedFake(Fake):
                     stop = "cancelled"
                     return
             tool, arguments = "", {}
-            if action == "write":
-                tool, arguments = "create_file", {"file_path": "marker.txt", "content": "guarded ACP write"}
+            if action in (
+                "frozen-matrix",
+                "matrix-evidence",
+                "frozen-recheck",
+                "batch-plan",
+                "batch-run",
+                "v12-main",
+                "v12-expert",
+            ):
+
+                async def invoke(name, arguments):
+                    manifest = (await self.mcp(sid, "tools/list", {}))["result"]["tools"]
+                    assert any(item["name"] == name for item in manifest), name
+                    if os.environ.get("FAKE_FUSION_MCP_WRAPPERS") == "1":
+                        await self.approve_tool(
+                            sid,
+                            MCP_CALL,
+                            {"server_name": SERVER, "tool_name": name, "arguments": arguments},
+                        )
+                    else:
+                        await self.approve_tool(sid, PREFIX + name, arguments)
+                    return (
+                        await self.mcp(sid, "tools/call", {"name": name, "arguments": arguments})
+                    )["result"]
+
+                async def text_of(name, arguments):
+                    return (await invoke(name, arguments))["content"][0]["text"]
+
+                if action == "v12-expert":
+                    evidence = await text_of("read_file", {"file_path": "evidence.txt"})
+                    word = re.search(r"The code word is ([A-Z0-9-]+)", evidence)
+                    if word:  # The live Fusion pair scenario: deliver the code word to the file.
+                        await text_of(
+                            "create_file",
+                            {"file_path": "notes/status.txt", "content": word.group(1)},
+                        )
+                        answer = "Wrote the code word."
+                    else:
+                        assert "Matrix evidence" in evidence
+                        answer = "Matrix evidence from the worktree."
+                elif action == "v12-main" and "Fusion work-order notification" in current:
+                    notice = json.loads(current.split("): ", 1)[1].splitlines()[0])
+                    answer = "Reviewed: " + await text_of(
+                        "task_get_result",
+                        {"task_id": notice["task_id"], "run_turn": notice["run_turn"]},
+                    )
+                elif action == "v12-main":
+                    marker = (
+                        "[fusion-v12-batch] "
+                        if "[fusion-v12-batch] " in current
+                        else "[fusion-v12-matrix] "
+                    )
+                    goal = current.split(marker, 1)[1].splitlines()[0]
+                    await invoke(
+                        "declare_topic",
+                        {"kind": "simple", "intent": "execute", "topic": "Check matrix evidence."},
+                    )
+                    receipt = json.loads(await text_of("plan_init", {"goal": goal}))
+                    if receipt[0] != 0:
+                        answer = "Planning refused: " + json.dumps(receipt)
+                    else:
+                        tasks = [item["task_id"] for item in receipt[1]["tasks"]]
+                        for task in tasks:
+                            await invoke("task_join", {"task_id": task})
+                            await invoke("task_budget", {"task_id": task, "is_newrun": 1})
+                        answer = "Pushed: " + " ".join(
+                            [await text_of("task_push", {"task_id": task}) for task in tasks]
+                        )
+                if action in ("v12-main", "v12-expert"):
+                    self.update(
+                        sid,
+                        {
+                            "sessionUpdate": "agent_message_chunk",
+                            "content": {"type": "text", "text": answer},
+                        },
+                    )
+                    self.call(sid, session, turn, 1200, 20, 400)
+                    return
+                if action == "batch-plan":
+                    units = json.loads(current.split("[fusion-batch-plan] ", 1)[1].splitlines()[0])
+                    await invoke(
+                        "declare_topic",
+                        {"kind": "simple", "intent": "plan", "topic": "Plan two deliverables."},
+                    )
+                    await invoke("submit_work_plan", {"data": {"units": units}})
+                    await invoke(
+                        "submit_plan",
+                        {"plan": "[fusion-batch-run] Deliver and check both modules."},
+                    )
+                    return
+                if action == "batch-run":
+                    result = await invoke(
+                        "delegate_tasks", {"tasks": [{"unit": "login"}, {"unit": "icons"}]}
+                    )
+                    answer = json.dumps(result)
+                elif action == "frozen-matrix":
+                    unit = json.loads(
+                        current.split("[fusion-frozen-matrix] ", 1)[1].splitlines()[0]
+                    )
+                    await invoke(
+                        "declare_topic",
+                        {"kind": "simple", "intent": "execute", "topic": "Check matrix evidence."},
+                    )
+                    result = await invoke("delegate_task", unit)
+                    answer = "Reviewed both expert reports. " + json.dumps(result)
+                else:
+                    recheck = action == "frozen-recheck"
+                    supplement = recheck and "Supplement the missing evidence only" in current
+                    evidence = (
+                        "Counted 7 units." if recheck else "Matrix evidence from the worktree."
+                    )
+                    if not supplement:
+                        read = await invoke("read_file", {"file_path": "evidence.txt"})
+                        assert evidence in json.dumps(read)
+                    result = await invoke(
+                        "submit_report",
+                        {
+                            "status": "done",
+                            "summary": "File checked.",
+                            "evidence": [evidence] if not recheck or supplement else [],
+                        },
+                    )
+                    answer = json.dumps(result)
+                self.update(
+                    sid,
+                    {
+                        "sessionUpdate": "agent_message_chunk",
+                        "content": {"type": "text", "text": answer},
+                    },
+                )
+                self.call(sid, session, turn, 1200, 20, 400)
+                return
+            if action == "warm-checkpoint":
+                tool, arguments = (
+                    "submit_report",
+                    {"status": "needs_context", "summary": "Waiting on stock inputs."},
+                )
+            elif action == "write":
+                tool, arguments = (
+                    "create_file",
+                    {"file_path": "marker.txt", "content": "guarded ACP write"},
+                )
             elif action == "shell":
                 tool, arguments = "shell", {"command": "New-Item marker.txt"}
             elif action == "matrix":
-                tool, arguments = "delegate_tasks", json.loads(current.splitlines()[0].removeprefix("[fusion-matrix] "))
+                tool, arguments = (
+                    "delegate_tasks",
+                    json.loads(current.splitlines()[0].removeprefix("[fusion-matrix] ")),
+                )
             elif action == "delegate-parallel":
-                tool, arguments = "delegate_tasks", {"tasks": [
-                    {"workstream": name, "paths": paths, "model": "chatgpt:gpt-6-luna", "role": "worker", "task": "Report on the independent workstream."}
-                    for name, paths in (("Login flow", ["frontend/auth", "desktop/auth.py"]), ("Icon design", ["assets/icons"]))
-                ]}
+                tool, arguments = (
+                    "delegate_tasks",
+                    {
+                        "tasks": [
+                            {
+                                "workstream": name,
+                                "paths": paths,
+                                "model": "chatgpt:gpt-6-luna",
+                                "role": "worker",
+                                "task": "Report on the independent workstream.",
+                            }
+                            for name, paths in (
+                                ("Login flow", ["frontend/auth", "desktop/auth.py"]),
+                                ("Icon design", ["assets/icons"]),
+                            )
+                        ]
+                    },
+                )
             elif action == "delegate-shell":
-                tool, arguments = "delegate_task", {"scope": "src", "model": "chatgpt:gpt-6-luna", "role": "worker", "task": "Create the marker with a command."}
+                tool, arguments = (
+                    "delegate_task",
+                    {
+                        "scope": "src",
+                        "model": "chatgpt:gpt-6-luna",
+                        "role": "worker",
+                        "task": "Create the marker with a command.",
+                    },
+                )
             elif action == "delegate-acp-shell":
-                tool, arguments = "delegate_task", {"scope": "src", "model": "devin:swe-2-high", "role": "worker", "task": "[fusion-shell] Create the marker with a command."}
+                tool, arguments = (
+                    "delegate_task",
+                    {
+                        "scope": "src",
+                        "model": "devin:swe-2-high",
+                        "role": "worker",
+                        "task": "[fusion-shell] Create the marker with a command.",
+                    },
+                )
             elif action == "delegate-acp-slow":
-                tool, arguments = "delegate_task", {"scope": "src", "model": "devin:swe-2-high", "role": "worker", "task": "[fusion-slow] Wait for cancellation."}
+                tool, arguments = (
+                    "delegate_task",
+                    {
+                        "scope": "src",
+                        "model": "devin:swe-2-high",
+                        "role": "worker",
+                        "task": "[fusion-slow] Wait for cancellation.",
+                    },
+                )
             elif action == "recheck" and "Continue only this incomplete check." in current:
-                tool, arguments = "submit_report", {"status": "done", "summary": "Count confirmed.",
-                                                     "evidence": ["evidence.txt: Counted 7 units."]}
+                tool, arguments = (
+                    "submit_report",
+                    {
+                        "status": "done",
+                        "summary": "Count confirmed.",
+                        "evidence": ["evidence.txt: Counted 7 units."],
+                    },
+                )
             elif action in ("read", "recheck", "truncated-tools"):
                 tool, arguments = "read_file", {"file_path": "evidence.txt"}
             elif action == "plan":
-                tool, arguments = "submit_plan", {"plan": "Inspect the module, implement the change, and run tests."}
+                manifest = (await self.mcp(sid, "tools/list", {}))["result"]["tools"]
+                if any(item["name"] == "declare_topic" for item in manifest):
+                    for name, pre_arguments in (
+                        (
+                            "declare_topic",
+                            {"kind": "simple", "intent": "plan", "topic": "Inspect module."},
+                        ),
+                        ("submit_work_plan", {"data": {"units": []}}),
+                    ):
+                        await self.approve_tool(sid, PREFIX + name, pre_arguments)
+                        await self.mcp(
+                            sid, "tools/call", {"name": name, "arguments": pre_arguments}
+                        )
+                tool, arguments = (
+                    "submit_plan",
+                    {"plan": "Inspect the module, implement the change, and run tests."},
+                )
             elif action == "delegate":
-                tool, arguments = "delegate_task", {"scope": "src", "model": "chatgpt:gpt-6-luna", "role": "worker", "task": "Review the module."}
+                tool, arguments = (
+                    "delegate_task",
+                    {
+                        "scope": "src",
+                        "model": "chatgpt:gpt-6-luna",
+                        "role": "worker",
+                        "task": "Review the module.",
+                    },
+                )
             elif action == "delegate-acp":
-                tool, arguments = "delegate_task", {"scope": "src", "model": "devin:swe-2-high", "role": "worker", "task": "[fusion-write] Create the marker."}
+                tool, arguments = (
+                    "delegate_task",
+                    {
+                        "scope": "src",
+                        "model": "devin:swe-2-high",
+                        "role": "worker",
+                        "task": "[fusion-write] Create the marker.",
+                    },
+                )
             elif action in ("duplicate", "picture"):
-                params = {"name": "read_file", "arguments": {"file_path": "picture.png" if action == "picture" else "evidence.txt"}}
+                params = {
+                    "name": "read_file",
+                    "arguments": {
+                        "file_path": "picture.png" if action == "picture" else "evidence.txt"
+                    },
+                }
                 key = sid, action
                 if key not in self.replayed:
                     first = await self.mcp(sid, "tools/call", params)
@@ -167,13 +496,36 @@ class GuardedFake(Fake):
                 repeated = await self.mcp(sid, "tools/call", params, identifier)
                 assert repeated["result"] == original
                 if action == "picture":
-                    (HOME / "picture-replies.json").write_text(json.dumps([original, repeated["result"]]), encoding="utf-8")
-                changed = await self.mcp(sid, "tools/call", {"name": "create_file", "arguments": {"file_path": "forbidden.txt", "content": "not run"}}, identifier)
+                    (HOME / "picture-replies.json").write_text(
+                        json.dumps([original, repeated["result"]]), encoding="utf-8"
+                    )
+                changed = await self.mcp(
+                    sid,
+                    "tools/call",
+                    {
+                        "name": "create_file",
+                        "arguments": {"file_path": "forbidden.txt", "content": "not run"},
+                    },
+                    identifier,
+                )
                 assert "error" in changed
             elif action in ("native", "unknown-bridge"):
-                self.update(sid, {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "Private reasoning"}})
+                self.update(
+                    sid,
+                    {
+                        "sessionUpdate": "agent_thought_chunk",
+                        "content": {"type": "text", "text": "Private reasoning"},
+                    },
+                )
                 name = "write" if action == "native" else PREFIX + "unregistered"
-                self.tool(sid, name + ":0#1", "Attempted unguarded write", "edit", {"file_path": "forbidden.txt"}, name)
+                self.tool(
+                    sid,
+                    name + ":0#1",
+                    "Attempted unguarded write",
+                    "edit",
+                    {"file_path": "forbidden.txt"},
+                    name,
+                )
                 await turn["cancel"].wait()
                 stop = "cancelled"
                 return
@@ -182,8 +534,17 @@ class GuardedFake(Fake):
                 stop = "cancelled"
             elif action == "unresolved":
                 # A pending wrapper call that never completes its input; the turn must not pass unverified.
-                self.update(sid, {"sessionUpdate": "tool_call", "toolCallId": MCP_CALL + ":0#9", "title": "Private MCP call",
-                                  "kind": "other", "status": "pending", "_meta": {"cognition.ai/inferenceToolName": MCP_CALL}})
+                self.update(
+                    sid,
+                    {
+                        "sessionUpdate": "tool_call",
+                        "toolCallId": MCP_CALL + ":0#9",
+                        "title": "Private MCP call",
+                        "kind": "other",
+                        "status": "pending",
+                        "_meta": {"cognition.ai/inferenceToolName": MCP_CALL},
+                    },
+                )
             if tool:
                 if os.environ.get("FAKE_FUSION_MCP_WRAPPERS") == "1":
                     await self.approve_tool(sid, MCP_LIST, {"server_name": SERVER})
@@ -194,26 +555,69 @@ class GuardedFake(Fake):
                         assert len(json.dumps(manifest)) > 256
                         header = "Private tool index (tool name, required arguments, optional arguments):\n"
                         if header not in text:
-                            self.update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "The tool list was truncated."}})
-                            self.tool(sid, "get_output:0#1", "Retrieve truncated tool list", "read", {"id": "preview"}, "get_output")
+                            self.update(
+                                sid,
+                                {
+                                    "sessionUpdate": "agent_message_chunk",
+                                    "content": {
+                                        "type": "text",
+                                        "text": "The tool list was truncated.",
+                                    },
+                                },
+                            )
+                            self.tool(
+                                sid,
+                                "get_output:0#1",
+                                "Retrieve truncated tool list",
+                                "read",
+                                {"id": "preview"},
+                                "get_output",
+                            )
                             await turn["cancel"].wait()
                             stop = "cancelled"
                             return
-                        index = {name: (required, optional) for name, required, optional in json.loads(text.split(header, 1)[1].splitlines()[0])}
+                        index = {
+                            name: (required, optional)
+                            for name, required, optional in json.loads(
+                                text.split(header, 1)[1].splitlines()[0]
+                            )
+                        }
                         assert index[tool][0] == ["file_path"]
-                        assert "get_output" not in index and set(index) == {item["name"] for item in manifest}
-                        code, result = await self.run_hook(sid, "PreToolUse", tool_name="get_output", tool_input={"id": "preview"})
+                        assert "get_output" not in index and set(index) == {
+                            item["name"] for item in manifest
+                        }
+                        code, result = await self.run_hook(
+                            sid, "PreToolUse", tool_name="get_output", tool_input={"id": "preview"}
+                        )
                         assert code == 2 and result["decision"] == "block"
-                    await self.approve_tool(sid, MCP_CALL, {"server_name": SERVER, "tool_name": tool, "arguments": arguments})
+                    await self.approve_tool(
+                        sid,
+                        MCP_CALL,
+                        {"server_name": SERVER, "tool_name": tool, "arguments": arguments},
+                    )
                 else:
                     await self.approve_tool(sid, PREFIX + tool, arguments)
                 result = await self.mcp(sid, "tools/call", {"name": tool, "arguments": arguments})
                 answer = json.dumps(result)
+            elif advisory:
+                answer = json.dumps(
+                    {"goal": 8, "evidence": 0, "citations": [], "reason": "No tool evidence."}
+                )
             elif title:
                 answer = "库存事务与去重"
             else:
-                answer = "ACP summary: earlier work and evidence are retained; continue from the checkpoint." if summary else "ACP report."
-            self.update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": answer}})
+                answer = (
+                    "ACP summary: earlier work and evidence are retained; continue from the checkpoint."
+                    if summary
+                    else "ACP report."
+                )
+            self.update(
+                sid,
+                {
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": {"type": "text", "text": answer},
+                },
+            )
             self.call(sid, session, turn, 1200, 20, 400)
             if not summary and (release := os.environ.get("FAKE_FUSION_MAIN_RELEASE")):
                 while not Path(release).exists() and not turn["cancel"].is_set():

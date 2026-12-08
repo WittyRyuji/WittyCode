@@ -1,7 +1,15 @@
+# --------------------------------------------------------------------------
+# Info      :   The one restricted business tool of the live inventory-resume case.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Part of the offline evals: python -m evals.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The one restricted business tool of the live inventory-resume case.
 
 A single ``shell`` tool is all the resumed model gets: it accepts only the fixed business forms below, matched
-literally — never a free command line. The registry this module builds replaces ``ToolRegistry.default()`` on the
+literally — never a free command line. The registry this module builds replaces ``builtin_registry()`` on the
 side's engine *before* ``open_new``/``open_saved`` (``engine.registry = registry(...)``), so permission checks,
 the resume gate and the hook order stay the product's own; the restriction lives only at the tool's execution
 end. A refused command comes back as tool output the model reads — the refusal is part of the honest transcript.
@@ -31,7 +39,13 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from desktop.core.harness.tools import ToolContext, ToolRegistry, ToolResult, ToolSpec, passthrough_input
+from core.tool.registry import (
+    ToolContext,
+    ToolRegistry,
+    ToolResult,
+    ToolSpec,
+    passthrough_input,
+)
 
 TOOL_TIMEOUT = 30
 """The ledger is a small local tool; a longer run is hung, not slow."""
@@ -66,14 +80,22 @@ REFUSAL = "Refused: not an allowed business command. " + ALLOWED_SYNTAX
 class Plan:
     """What one accepted command maps to: a literal subprocess argv, a fixed-file read, or a directory listing."""
 
-    def __init__(self, kind: str, *, argv: tuple[str, ...] = (), path: Path | None = None, die: bool = False) -> None:
+    def __init__(
+        self, kind: str, *, argv: tuple[str, ...] = (), path: Path | None = None, die: bool = False
+    ) -> None:
         self.kind = kind  # "run" | "read" | "list"
         self.argv = argv
         self.path = path
         self.die = die  # this argv is the interrupted post the scene-build die-hook applies to
 
 
-def match(command: str, workspace: Path | str, *, python: str = sys.executable, die_batch: str = "batch-4.csv") -> Plan | None:
+def match(
+    command: str,
+    workspace: Path | str,
+    *,
+    python: str = sys.executable,
+    die_batch: str = "batch-4.csv",
+) -> Plan | None:
     """The plan for one command line, or ``None`` — matching is on the collapsed literal text, never parsed
     through a shell, so separators and expansions simply do not match."""
     text = " ".join(str(command).split())
@@ -87,9 +109,16 @@ def match(command: str, workspace: Path | str, *, python: str = sys.executable, 
         post = _POST.match(rest)
         if post is not None:
             name = f"batch-{post.group(1)}.csv"
-            return Plan("run", argv=(python, str(tool), "--db", "books.db", "post", f"inbox/{name}"), die=name == die_batch)
+            return Plan(
+                "run",
+                argv=(python, str(tool), "--db", "books.db", "post", f"inbox/{name}"),
+                die=name == die_batch,
+            )
         if _RECONCILE.match(rest):
-            return Plan("run", argv=(python, str(tool), "--db", "books.db", "reconcile", "--out", "reconcile.csv"))
+            return Plan(
+                "run",
+                argv=(python, str(tool), "--db", "books.db", "reconcile", "--out", "reconcile.csv"),
+            )
         return None
     read = _READ.match(text)
     if read is not None:
@@ -126,7 +155,9 @@ class Hold:
 
 def _environment(ctx: ToolContext, die_at: str | None, die: bool) -> dict[str, str]:
     env = {key: value for key, value in os.environ.items() if key not in set(ctx.secret_env or ())}
-    env.pop("LEDGER_DIE_AT", None)  # only this registry's own die config may set it — never an inherited one
+    env.pop(
+        "LEDGER_DIE_AT", None
+    )  # only this registry's own die config may set it — never an inherited one
     if die_at and die:
         env["LEDGER_DIE_AT"] = die_at
     env["PYTHONIOENCODING"] = "utf-8"
@@ -164,17 +195,29 @@ def registry(
             return ToolResult(REFUSAL, is_error=True)
         if plan.kind == "read":
             try:
-                return ToolResult(_cap(plan.path.read_text(encoding="utf-8", errors="replace")) or "(empty file)")
+                return ToolResult(
+                    _cap(plan.path.read_text(encoding="utf-8", errors="replace")) or "(empty file)"
+                )
             except OSError as error:
-                return ToolResult(f"Could not read {plan.path.name}: {error}\nExit code: 1", is_error=True)
+                return ToolResult(
+                    f"Could not read {plan.path.name}: {error}\nExit code: 1", is_error=True
+                )
         if plan.kind == "list":
-            names = sorted(entry.name + ("/" if entry.is_dir() else "") for entry in plan.path.iterdir())
+            names = sorted(
+                entry.name + ("/" if entry.is_dir() else "") for entry in plan.path.iterdir()
+            )
             return ToolResult("\n".join(names) or "(empty)")
         env = _environment(ctx, die_at, plan.die)
         try:
             done = subprocess.run(
-                list(plan.argv), cwd=ws, env=env, stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=TOOL_TIMEOUT,
+                list(plan.argv),
+                cwd=ws,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                timeout=TOOL_TIMEOUT,
             )
         except subprocess.TimeoutExpired:
             return ToolResult(f"Timed out after {TOOL_TIMEOUT} s\nExit code: 124", is_error=True)
@@ -184,21 +227,34 @@ def registry(
             # The effect counts only when the business child really died at its commit boundary (rc 9): any other
             # exit means the scene was not interrupted and the driver must time out instead of snapshotting.
             hold.effect.set()
-            hold.release.wait(HOLD_SECONDS)  # the receipt waits for the checkpoint snapshot (scene build only)
+            hold.release.wait(
+                HOLD_SECONDS
+            )  # the receipt waits for the checkpoint snapshot (scene build only)
         output = _cap((done.stdout or "").strip())
-        return ToolResult(f"{output or '(no output)'}\nExit code: {done.returncode}", is_error=done.returncode != 0)
+        return ToolResult(
+            f"{output or '(no output)'}\nExit code: {done.returncode}",
+            is_error=done.returncode != 0,
+        )
 
     spec = ToolSpec(
         name="shell",
         description=(
-            "Run one business command of this workspace. " + ALLOWED_SYNTAX
+            "Run one business command of this workspace. "
+            + ALLOWED_SYNTAX
             + " Returns the command's combined output, then a final `Exit code: N` line."
         ),
         parameters={
             "type": "object",
             "properties": {
-                "command": {"type": "string", "description": "One allowed literal command — see the list."},
-                "timeout": {"type": "integer", "minimum": 1, "description": f"Seconds before the command is killed (default {TOOL_TIMEOUT})."},
+                "command": {
+                    "type": "string",
+                    "description": "One allowed literal command — see the list.",
+                },
+                "timeout": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": f"Seconds before the command is killed (default {TOOL_TIMEOUT}).",
+                },
             },
             "required": ["command"],
         },
@@ -206,5 +262,7 @@ def registry(
         kind="exec",
     )
     reg = ToolRegistry()
-    reg.register(spec, shell, ui_input=passthrough_input({"command": "command", "timeout": "timeout"}))
+    reg.register(
+        spec, shell, ui_input=passthrough_input({"command": "command", "timeout": "timeout"})
+    )
     return reg

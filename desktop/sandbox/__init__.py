@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Standalone OS sandbox: shared policy, backend dispatch and scratch lifecycle.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-21
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Standalone OS sandbox: shared policy, backend dispatch and scratch lifecycle.
 
 Qt-free and safe to import without the platform backends installed; the

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The launcher and its GUI interpreter must not fall back to a Python icon.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-14
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The launcher and its GUI interpreter must not fall back to a Python icon."""
 
 from pathlib import Path
@@ -61,17 +69,31 @@ class Resources:
     def EndUpdateResource(self, handle, discard):
         self.finished.append(discard)
         if not discard:
-            self.values.update({(kind, name, language): data for kind, name, language, data in self.updates})
+            self.values.update(
+                {(kind, name, language): data for kind, name, language, data in self.updates}
+            )
 
 
 def test_ico_images_become_a_group_with_matching_resource_ids(ico):
     group, images = icon_resources(ico)
     assert struct.unpack_from("<HHH", group) == (0, 1, 2)
     assert images == [b"small-icon-image", b"large-icon-image"]
-    assert [struct.unpack_from("<BBBBHHIH", group, 6 + 14 * index)[-1] for index in range(2)] == [1, 2]
+    assert [struct.unpack_from("<BBBBHHIH", group, 6 + 14 * index)[-1] for index in range(2)] == [
+        1,
+        2,
+    ]
 
 
-@pytest.mark.parametrize("content", [b"", b"not-an-icon", struct.pack("<HHH", 0, 1, 0), struct.pack("<HHH", 0, 1, 2), struct.pack("<HHHBBBBHHII", 0, 1, 1, 16, 16, 0, 0, 1, 32, 100, 22)])
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"",
+        b"not-an-icon",
+        struct.pack("<HHH", 0, 1, 0),
+        struct.pack("<HHH", 0, 1, 2),
+        struct.pack("<HHHBBBBHHII", 0, 1, 1, 16, 16, 0, 0, 1, 32, 100, 22),
+    ],
+)
 def test_invalid_or_truncated_ico_is_rejected_before_updating_an_executable(tmp_path, content):
     file = tmp_path / "broken.ico"
     file.write_bytes(content)
@@ -79,7 +101,9 @@ def test_invalid_or_truncated_ico_is_rejected_before_updating_an_executable(tmp_
         set_icon(tmp_path / "app.exe", file, api=SimpleNamespace())
 
 
-def test_all_existing_icon_groups_and_languages_are_replaced_without_changing_other_resources(ico, tmp_path):
+def test_all_existing_icon_groups_and_languages_are_replaced_without_changing_other_resources(
+    ico, tmp_path
+):
     api = Resources()
     original = dict(api.values)
     group, images = icon_resources(ico)
@@ -109,35 +133,55 @@ def test_a_failed_icon_update_is_discarded(ico, tmp_path):
 
 
 def test_the_real_application_ico_has_small_and_high_dpi_images():
-    group, images = icon_resources(Path(__file__).resolve().parents[1] / "desktop/assets/icon.ico")
+    group, images = icon_resources(Path(__file__).resolve().parents[1] / "desktop/asset/icon.ico")
     count = struct.unpack_from("<HHH", group)[2]
     sizes = {struct.unpack_from("<BB", group, 6 + 14 * index)[0] or 256 for index in range(count)}
     assert {16, 24, 32, 48, 64, 128, 256} <= sizes
     assert len(images) == count
 
 
-def test_release_notices_disclose_the_gui_interpreter_icon_change(tmp_path):
+def test_release_notices_cover_electron_and_the_installer(tmp_path):
     target = tmp_path / "release"
     target.mkdir()
     build_release.write_notices([], target, tmp_path / "python")
     notices = (target / "THIRD_PARTY_NOTICES.txt").read_text(encoding="utf-8")
-    assert "pythonw.exe" in notices and "icon resources" in notices
+    assert "LICENSE.electron.txt" in notices and "LICENSES.chromium.html" in notices
+    assert "PyInstaller" in notices and "PySide6" not in notices
 
 
-def test_release_copies_the_ico_and_brands_only_its_own_gui_interpreter(tmp_path, monkeypatch, ico):
+def test_release_brands_only_the_copied_electron_executable(tmp_path, monkeypatch, ico):
     root = tmp_path / "repo"
-    asset = root / "desktop/assets/icon.ico"
+    asset = root / "desktop/asset/icon.ico"
     asset.parent.mkdir(parents=True)
     asset.write_bytes(ico.read_bytes())
+    host = root / "desktop/ui"
+    runtime = host / "node_modules/electron/dist"
+    (runtime / "resources").mkdir(parents=True)
+    (runtime / "electron.exe").write_bytes(b"Synthetic executable")
+    (runtime / "resources/default_app.asar").touch()
+    (host / "build").mkdir()
+    (host / "build/entry.js").touch()
     target = tmp_path / "release"
-    target.mkdir()
     monkeypatch.setattr(build_release, "ROOT", root)
-    monkeypatch.setattr(build_release, "build_venv_python", lambda: root / ".venv-build" / "Scripts" / "python.exe")
+    build_python = root / ".venv-build/Scripts/python.exe"
+    monkeypatch.setattr(build_release, "build_venv_python", lambda: build_python)
     calls = []
-    monkeypatch.setattr(build_release.subprocess, "run", lambda argv, **kwargs: calls.append((argv, kwargs)))
-    build_release.brand_gui_runtime(target)
+    monkeypatch.setattr(
+        build_release.subprocess, "run", lambda argv, **kwargs: calls.append((argv, kwargs))
+    )
+    build_release.copy_electron(target)
     assert (target / "WittyCode.ico").read_bytes() == ico.read_bytes()
-    assert calls == [([
-        str(root / ".venv-build/Scripts/python.exe"), str(root / "scripts/set_exe_icon.py"),
-        str(target / "python/pythonw.exe"), str(target / "WittyCode.ico"),
-    ], {"check": True})]
+    assert (target / "WittyCode.exe").read_bytes() == b"Synthetic executable"
+    assert (target / "resources/app/entry.js").is_file()
+    assert not (target / "resources/default_app.asar").exists()
+    assert calls == [
+        (
+            [
+                str(build_python),
+                str(root / "scripts/set_exe_icon.py"),
+                str(target / "WittyCode.exe"),
+                str(target / "WittyCode.ico"),
+            ],
+            {"check": True},
+        )
+    ]

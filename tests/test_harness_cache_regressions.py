@@ -1,4 +1,13 @@
+# --------------------------------------------------------------------------
+# Info      :   Cache fixes exercised through the real controller and loopback HTTP, not a cache…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-13
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Cache fixes exercised through the real controller and loopback HTTP, not a cache simulator."""
+
 from __future__ import annotations
 
 import asyncio
@@ -8,9 +17,9 @@ import json
 
 import pytest
 
-from desktop.core.chatgpt.responses import Usage, history_item
-from desktop.core.harness import prompt
-from desktop.core.usage import UsageLedger
+from core.provider.inference import Usage, history_item
+from core.prompt import instructions as prompt
+from core.session.token_count import UsageLedger
 from tests.chatgpt_support import finish_turn, make_engine
 from tests.fake_responses import FakeResponses, call, say, usage
 
@@ -41,20 +50,25 @@ def test_changed_context_is_appended_without_rewriting_the_prefix(tmp_path, monk
                 elif change == "skills":
                     folder = project / ".wittycode" / "skills" / "demo"
                     folder.mkdir(parents=True)
-                    (folder / "SKILL.md").write_text("---\nname: demo\ndescription: A demo skill.\n---\nRead the code.", encoding="utf-8")
+                    (folder / "SKILL.md").write_text(
+                        "---\nname: demo\ndescription: A demo skill.\n---\nRead the code.",
+                        encoding="utf-8",
+                    )
                 else:
+
                     class Tomorrow(datetime.date):
                         @classmethod
                         def today(cls):
                             return cls(2030, 1, 2)
+
                     monkeypatch.setattr(prompt.datetime, "date", Tomorrow)
                 ctl.send_prompt("two")
                 await finish_turn(ctl)
                 first, second = fake.requests[:2]
                 assert first["instructions"] == second["instructions"]
                 assert first["tools"] == second["tools"]
-                assert second["input"][:len(prefix)] == prefix
-                updates = second["input"][len(prefix):-1]
+                assert second["input"][: len(prefix)] == prefix
+                updates = second["input"][len(prefix) : -1]
                 assert len(updates) == 1 and updates[0]["role"] == "developer"
                 text = updates[0]["content"][0]["text"]
                 assert "replace" in text.lower()
@@ -68,6 +82,7 @@ def test_changed_context_is_appended_without_rewriting_the_prefix(tmp_path, monk
                 assert sum(i.get("role") == "developer" for i in fake.requests[-1]["input"]) == 1
             finally:
                 await engine.close_all()
+
     asyncio.run(go())
 
 
@@ -107,9 +122,14 @@ def test_prompt_and_phase_survive_reopening_and_usage_is_not_recounted(tmp_path)
             await finish_turn(reopened)
             assert fake.requests[-1]["instructions"] == original
             prior = next(i for i in fake.requests[-1]["input"] if i.get("role") == "assistant")
-            assert prior["phase"] == "final_answer" and prior["id"] == "msg_1" and prior["status"] == "completed"
+            assert (
+                prior["phase"] == "final_answer"
+                and prior["id"] == "msg_1"
+                and prior["status"] == "completed"
+            )
             assert reopened.transcript.turns[-1].user_block.text == "two"
             await engine.close_all()
+
     asyncio.run(go())
 
 
@@ -118,17 +138,50 @@ def test_usage_reads_cache_write_without_inventing_a_missing_counter():
     assert Usage.of(raw).tokens().cache_creation_tokens is None
     raw["input_tokens_details"]["cache_write_tokens"] = 7000
     tokens = Usage.of(raw).tokens()
-    assert (tokens.input_tokens, tokens.cache_creation_tokens, tokens.cache_read_tokens) == (1000, 7000, 4000)
+    assert (tokens.input_tokens, tokens.cache_creation_tokens, tokens.cache_read_tokens) == (
+        1000,
+        7000,
+        4000,
+    )
     assert tokens.total == 12010
 
 
-@pytest.mark.parametrize("item", [
-    {"type": "message", "role": "assistant", "id": "msg_demo", "phase": "commentary", "status": "completed", "content": [{"type": "output_text", "text": "read", "annotations": []}]},
-    {"type": "function_call", "id": "fc_demo", "call_id": "call_demo", "name": "read_file", "arguments": "{}", "status": "completed"},
-    {"type": "reasoning", "id": "rs_demo", "summary": [], "encrypted_content": "opaque", "status": "completed"},
-    {"type": "compaction", "id": "cmp_demo", "encrypted_content": "opaque"},
-    {"type": "reasoning", "summary": [], "wc_reasoning": "", "wc_signature": "signature", "wc_origin": "demo"},
-])
+@pytest.mark.parametrize(
+    "item",
+    [
+        {
+            "type": "message",
+            "role": "assistant",
+            "id": "msg_demo",
+            "phase": "commentary",
+            "status": "completed",
+            "content": [{"type": "output_text", "text": "read", "annotations": []}],
+        },
+        {
+            "type": "function_call",
+            "id": "fc_demo",
+            "call_id": "call_demo",
+            "name": "read_file",
+            "arguments": "{}",
+            "status": "completed",
+        },
+        {
+            "type": "reasoning",
+            "id": "rs_demo",
+            "summary": [],
+            "encrypted_content": "opaque",
+            "status": "completed",
+        },
+        {"type": "compaction", "id": "cmp_demo", "encrypted_content": "opaque"},
+        {
+            "type": "reasoning",
+            "summary": [],
+            "wc_reasoning": "",
+            "wc_signature": "signature",
+            "wc_origin": "demo",
+        },
+    ],
+)
 def test_replay_preserves_every_protocol_field_and_owns_its_copy(item):
     kept = history_item(item)
     assert kept == item
@@ -142,11 +195,25 @@ def test_response_diagnostics_are_kept_without_logging_the_payload(tmp_path, cap
         project = tmp_path / "project"
         project.mkdir()
         answer = say("private answer")
-        answer[-1]["response"].update({
-            "reasoning": {"context": "all_turns", "effort": "low"},
-            "input_transformations": [{"type": "reasoning_removed", "reason": "prefix_mismatch", "item_id": "private-id"}],
-            "prompt_cache_diagnostics": {"type": "cache_miss", "reason": "input_changed", "comparison_reusable_tokens": 5629, "cache_missed_tokens": 5629, "private": "private answer"},
-        })
+        answer[-1]["response"].update(
+            {
+                "reasoning": {"context": "all_turns", "effort": "low"},
+                "input_transformations": [
+                    {
+                        "type": "reasoning_removed",
+                        "reason": "prefix_mismatch",
+                        "item_id": "private-id",
+                    }
+                ],
+                "prompt_cache_diagnostics": {
+                    "type": "cache_miss",
+                    "reason": "input_changed",
+                    "comparison_reusable_tokens": 5629,
+                    "cache_missed_tokens": 5629,
+                    "private": "private answer",
+                },
+            }
+        )
         with FakeResponses() as fake:
             fake.script(answer)
             engine = make_engine(tmp_path, fake)
@@ -161,8 +228,12 @@ def test_response_diagnostics_are_kept_without_logging_the_payload(tmp_path, cap
             assert record["cache_reasons"] == ["input_changed"]
             assert record["cache_missed_tokens"] == record["comparison_reusable_tokens"] == 5629
             serialised = json.dumps(records)
-            assert all(secret not in serialised for secret in ("private answer", "private prompt", "private-id", str(project)))
+            assert all(
+                secret not in serialised
+                for secret in ("private answer", "private prompt", "private-id", str(project))
+            )
             assert "instructions_hash" in record and "input_hash" in record
             assert engine.sessions.load(ctl.session_id).requests == records
             await engine.close_all()
+
     asyncio.run(go())

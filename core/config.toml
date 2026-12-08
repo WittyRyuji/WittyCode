@@ -1,0 +1,13 @@
+# Execution bounds ship with the core, not with any user's writable profile.
+[steps]
+default = 80
+# The largest integer preserved exactly by the JSON / JavaScript command boundary.
+maximum = 9007199254740991
+
+[reconnect]
+default_interval_seconds = 30
+maximum_interval_seconds = 3600
+maximum_attempts = 5
+
+[recall]
+maximum_tokens_per_turn = 8192

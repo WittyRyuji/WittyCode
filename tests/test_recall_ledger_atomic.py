@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The turn ledger on disk: one book shared across processes, strictly validated.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The turn ledger on disk: one book shared across processes, strictly validated.
 
 Synthetic only — subprocesses charge a tmp_path file and corruption is written bytes; nothing touches
@@ -11,7 +19,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from desktop.core.harness.recall_budget import FILENAME, LIMIT, RecallLedger
+from core.session.recall_budget import FILENAME, LIMIT, RecallLedger
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -19,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 _WORKER = (
     "import json, sys\n"
     "sys.path.insert(0, sys.argv[3])\n"
-    "from desktop.core.harness.recall_budget import RecallLedger\n"
+    "from core.session.recall_budget import RecallLedger\n"
     "print(json.dumps(RecallLedger(sys.argv[1], 't7').spend(sys.argv[2], 'x' * 5000)))\n"
 )
 
@@ -27,8 +35,12 @@ _WORKER = (
 def test_two_processes_charging_one_turn_never_exceed_the_limit(tmp_path):
     path = tmp_path / FILENAME
     workers = [
-        subprocess.Popen([sys.executable, "-c", _WORKER, str(path), tag, str(ROOT)],
-                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        subprocess.Popen(
+            [sys.executable, "-c", _WORKER, str(path), tag, str(ROOT)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
         for tag in ("p1", "p2")
     ]
     charged = []
@@ -48,11 +60,11 @@ def test_two_processes_charging_one_turn_never_exceed_the_limit(tmp_path):
 def test_a_corrupt_page_fails_closed_and_is_never_rewritten(tmp_path):
     path = tmp_path / FILENAME
     for raw in (
-        json.dumps({"turn": "t7", "total": 10, "spent": {"e1": 4}}),   # total ≠ the spent map's sum
-        json.dumps({"turn": "t7", "total": 0, "spent": "abc"}),       # spent is not a map at all
+        json.dumps({"turn": "t7", "total": 10, "spent": {"e1": 4}}),  # total ≠ the spent map's sum
+        json.dumps({"turn": "t7", "total": 0, "spent": "abc"}),  # spent is not a map at all
         "{not json",
     ):
         path.write_text(raw, encoding="utf-8")
         ledger = RecallLedger(path, "t7")
         assert ledger.corrupt and ledger.remaining() == 0 and ledger.spend("e2", "x") is None
-        assert path.read_text("utf-8") == raw    # the file is evidence: nothing rewrites it at zero
+        assert path.read_text("utf-8") == raw  # the file is evidence: nothing rewrites it at zero

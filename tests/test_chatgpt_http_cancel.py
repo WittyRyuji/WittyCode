@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Cancelling a streamed request (``core.chatgpt.http.stream_lines``) in every phase…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Cancelling a streamed request (``core.chatgpt.http.stream_lines``) in every phase: before the connection is made, while it
 is being made, while the headers are coming, in the middle of the body (of an answer and of an error), after the end.
 
@@ -16,9 +24,9 @@ from collections.abc import Callable
 
 import pytest
 
-from desktop.core.chatgpt import http as http_module
-from desktop.core.chatgpt.errors import ChatGPTError
-from desktop.core.chatgpt.http import HttpClient
+from core.provider.openai import http as http_module
+from core.provider.openai.errors import ChatGPTError
+from core.provider.openai.http import HttpClient
 from tests.test_chatgpt_http import _Handler, client, server  # noqa: F401  (fixtures)
 
 URL = "http://stream.invalid/responses"
@@ -28,7 +36,13 @@ LINE_CAP = 5000  # (a fake that is never told to stop must still end)
 class FakeResponse:
     """What urllib hands back, without a socket: iterate it for lines; closing it makes the next read fail like a closed file."""
 
-    def __init__(self, lines: list[bytes] | None = None, *, endless: bool = False, hold: threading.Event | None = None) -> None:
+    def __init__(
+        self,
+        lines: list[bytes] | None = None,
+        *,
+        endless: bool = False,
+        hold: threading.Event | None = None,
+    ) -> None:
         self.lines = lines or []
         self.endless = endless
         self.hold = hold  # (a silent server: after the lines, the read waits for this)
@@ -45,7 +59,9 @@ class FakeResponse:
         while self.produced < total:
             if self.closed.is_set():
                 raise ValueError("I/O operation on closed file.")
-            line = f"data: {self.produced}\n".encode() if self.endless else self.lines[self.produced]
+            line = (
+                f"data: {self.produced}\n".encode() if self.endless else self.lines[self.produced]
+            )
             self.produced += 1
             yield line
         if self.hold is not None:
@@ -58,7 +74,13 @@ class FakeResponse:
 class FakeOpener:
     """An opener that can be held in ``open`` (the connection is being made) and then answers or fails."""
 
-    def __init__(self, response: FakeResponse | None = None, *, gate: threading.Event | None = None, error: BaseException | None = None) -> None:
+    def __init__(
+        self,
+        response: FakeResponse | None = None,
+        *,
+        gate: threading.Event | None = None,
+        error: BaseException | None = None,
+    ) -> None:
         self.response = response
         self.gate = gate
         self.error = error
@@ -101,14 +123,24 @@ def wait_until(predicate: Callable[[], bool], seconds: float = 30.0) -> None:
 
 
 def streams_since(baseline: set[threading.Thread]) -> list[threading.Thread]:
-    return [t for t in threading.enumerate() if t not in baseline and t.name == "chatgpt-stream" and t.is_alive()]
+    return [
+        t
+        for t in threading.enumerate()
+        if t not in baseline and t.name == "chatgpt-stream" and t.is_alive()
+    ]
 
 
-def others_since(baseline: set[threading.Thread], worker: threading.Thread | None) -> list[threading.Thread]:
+def others_since(
+    baseline: set[threading.Thread], worker: threading.Thread | None
+) -> list[threading.Thread]:
     """Threads that started after ``baseline`` besides the worker (a helper that cleans up after a cancel would show here)."""
     return [
-        t for t in threading.enumerate()
-        if t not in baseline and t is not worker and t.is_alive() and not t.name.startswith(("asyncio_", "ThreadPoolExecutor"))
+        t
+        for t in threading.enumerate()
+        if t not in baseline
+        and t is not worker
+        and t.is_alive()
+        and not t.name.startswith(("asyncio_", "ThreadPoolExecutor"))
     ]
 
 
@@ -216,7 +248,9 @@ def test_closing_a_stream_in_the_middle_of_the_body_hangs_up_on_the_server(serve
     assert run(go()) < 5
 
 
-def test_a_worker_blocked_in_a_read_returns_even_if_the_server_never_answers_the_hang_up(server, client):
+def test_a_worker_blocked_in_a_read_returns_even_if_the_server_never_answers_the_hang_up(
+    server, client
+):
     # ("/hang" holds the connection for 10 s and does not notice the client leaving: only closing the handle here can wake the read)
     async def go() -> None:
         baseline = set(threading.enumerate())
@@ -249,7 +283,9 @@ def test_an_error_body_that_is_cut_short_ends_the_stream_with_an_error(server, c
 
     with pytest.raises(ChatGPTError) as caught:
         asyncio.run(asyncio.wait_for(read(), 10))
-    assert caught.value.code == "stream" and not caught.value.transient, "a sent request with a truncated error body must not be blindly replayed"
+    assert caught.value.code == "stream" and not caught.value.transient, (
+        "a sent request with a truncated error body must not be blindly replayed"
+    )
 
 
 # ------------------------------------------------------------------------------------------------ after the end

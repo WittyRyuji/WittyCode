@@ -1,11 +1,20 @@
+# --------------------------------------------------------------------------
+# Info      :   Building transcripts in tests with the builder API every engine's controller…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-12
+# Guide     :   Imported by tests only; product code never imports it.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Building transcripts in tests with the builder API every engine's controller writes them with."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from desktop.core.prompts import APPROVAL_OPTIONS, ActionView, QuestionView
-from desktop.core.transcript import PermissionPrompt, QuestionPrompt, ToolItem, Transcript, Turn, TurnStatus
+from core.prompt.interaction import APPROVAL_OPTIONS, ActionView, QuestionView
+from core.session.turn import PermissionPrompt, QuestionPrompt, ToolItem, Turn, TurnStatus
+from core.session.transcript import Transcript
 
 
 def _turn(transcript: Transcript) -> Turn:
@@ -36,20 +45,38 @@ def result(transcript: Transcript, tool_id: str, text: str, *, error: bool = Fal
     transcript.record_result(turn, turn.tools[tool_id], text, error)
 
 
-def finish(transcript: Transcript, *, seconds: float = 1.0, status: TurnStatus = TurnStatus.DONE, usage: Any = None) -> None:
+def finish(
+    transcript: Transcript,
+    *,
+    seconds: float = 1.0,
+    status: TurnStatus = TurnStatus.DONE,
+    usage: Any = None,
+) -> None:
     transcript.finish_turn(_turn(transcript), status, duration=seconds, usage=usage)
 
 
-def ask_permission(transcript: Transcript, tool_id: str, command: str = "del x") -> PermissionPrompt:
+def ask_permission(
+    transcript: Transcript, tool_id: str, command: str = "del x"
+) -> PermissionPrompt:
     """An approval for a command the active turn has called (``tool`` it first)."""
-    action = ActionView(kind="execute", tool_use_id=tool_id, tool_name="Execute", title="执行命令", command=command)
+    action = ActionView(
+        kind="execute", tool_use_id=tool_id, tool_name="Execute", title="执行命令", command=command
+    )
     prompt = transcript.add_permission_prompt([tool_id], [action], APPROVAL_OPTIONS)
     assert prompt is not None
     return prompt
 
 
 def ask_question(transcript: Transcript, tool_id: str = "q1") -> QuestionPrompt:
-    questions = (QuestionView(index=0, topic="Colour", question="Which colour?", options=("red", "blue"), multi_select=False),)
+    questions = (
+        QuestionView(
+            index=0,
+            topic="Colour",
+            question="Which colour?",
+            options=("red", "blue"),
+            multi_select=False,
+        ),
+    )
     prompt = transcript.add_question_prompt(tool_id, questions)
     assert prompt is not None
     return prompt

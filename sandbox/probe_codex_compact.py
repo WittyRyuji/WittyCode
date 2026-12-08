@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT))
 
 from desktop.core.codex.engine import CodexEngine  # noqa: E402
 from desktop.core.session_manager import SessionState  # noqa: E402
-from desktop.core.settings import AppSettings  # noqa: E402
+from desktop.setting.profile import AppSettings  # noqa: E402
 
 WORK = ROOT / "sandbox" / "codex-live-cwd"
 

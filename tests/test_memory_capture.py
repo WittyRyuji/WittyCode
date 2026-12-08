@@ -1,13 +1,21 @@
+# --------------------------------------------------------------------------
+# Info      :   A message that says plainly "remember this" is written down by the application…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """A message that says plainly "remember this" is written down by the application itself (``core/memory/capture``)."""
 
 from __future__ import annotations
 
 import pytest
 
-from desktop.core.hooks import PromptEvent
-from desktop.core.memory.capture import MAX_NOTE, detect
-from desktop.core.memory.launch import MemoryLaunch
-from desktop.core.memory.store import MemoryStore
+from core.extension.hooks import PromptEvent
+from core.memory.capture import MAX_NOTE, detect
+from core.memory.launch import MemoryLaunch
+from core.memory.store import MemoryStore
 
 ASKS = [
     ("请记住：提交信息用中文", "提交信息用中文"),
@@ -59,9 +67,13 @@ def test_the_kind_follows_the_words_and_the_scope_follows_who_it_is_about():
     assert detect("我喜欢简短的回答，记住").kind == "preference"
     assert detect("记住不要提交 .env").kind == "convention"
     assert detect("记住部署命令是 make ship-it").kind == "fact"
-    assert detect("请记住：回答都用中文").scope == "global", "about how the user likes to be answered: everywhere"
+    assert detect("请记住：回答都用中文").scope == "global", (
+        "about how the user likes to be answered: everywhere"
+    )
     assert detect("记住这个项目的端口是 8080").scope == "project"
-    assert detect("记住这个项目的端口是 8080", has_project=False).scope == "global", "without a project there is only the global memory"
+    assert detect("记住这个项目的端口是 8080", has_project=False).scope == "global", (
+        "without a project there is only the global memory"
+    )
 
 
 def test_a_long_message_gives_a_short_note_and_a_title_that_is_not_the_whole_note():
@@ -94,10 +106,21 @@ def test_the_hook_writes_the_note_and_says_so(tmp_path):
     project.mkdir()
     context = launch.prompt_hook(event("记住：部署命令是 make ship-it", project))
     assert context is not None and context.text == "" and context.ids == frozenset()
-    assert context.notice.startswith("已记下「部署命令是 make ship-it」") and "共享记忆" in context.notice
+    assert (
+        context.notice.startswith("已记下「部署命令是 make ship-it」")
+        and "共享记忆" in context.notice
+    )
     (entry,) = MemoryStore(launch.root).entries()
-    assert (entry.title, entry.text, entry.scope, entry.kind, entry.tags) == ("部署命令是 make ship-it", "部署命令是 make ship-it", "project", "fact", ("自动记下",))
-    assert entry.source == "user" and entry.project == str(project.resolve()), "the user said it: it is theirs, in their project"
+    assert (entry.title, entry.text, entry.scope, entry.kind, entry.tags) == (
+        "部署命令是 make ship-it",
+        "部署命令是 make ship-it",
+        "project",
+        "fact",
+        ("自动记下",),
+    )
+    assert entry.source == "user" and entry.project == str(project.resolve()), (
+        "the user said it: it is theirs, in their project"
+    )
 
 
 def test_the_note_just_written_is_not_also_offered_back_as_a_related_note(tmp_path):
@@ -105,13 +128,19 @@ def test_the_note_just_written_is_not_also_offered_back_as_a_related_note(tmp_pa
     context = launch.prompt_hook(event("记住：部署命令是 make ship-it", tmp_path))
     assert "带上了" not in context.notice
     later = launch.prompt_hook(event("部署命令是什么，怎么 make ship-it", tmp_path, first=True))
-    assert later is not None and "带上了 1 条相关记忆" in later.notice and "已记下" not in later.notice
-    assert launch.prompt_hook(event("部署命令是什么，怎么 make ship-it", tmp_path)) is None, "only a conversation's first message brings notes"
+    assert (
+        later is not None and "带上了 1 条相关记忆" in later.notice and "已记下" not in later.notice
+    )
+    assert launch.prompt_hook(event("部署命令是什么，怎么 make ship-it", tmp_path)) is None, (
+        "only a conversation's first message brings notes"
+    )
 
 
 def test_the_same_request_twice_makes_one_note(tmp_path):
     launch = MemoryLaunch(tmp_path / "memory", python="py.exe")
-    assert launch.prompt_hook(event("记住：部署命令是 make ship-it", tmp_path)).notice.startswith("已记下")
+    assert launch.prompt_hook(event("记住：部署命令是 make ship-it", tmp_path)).notice.startswith(
+        "已记下"
+    )
     again = launch.prompt_hook(event("记住：部署命令是 make ship-it", tmp_path, seen=frozenset()))
     assert again is None or "已记下" not in again.notice
     assert len(MemoryStore(launch.root).entries()) == 1
@@ -130,15 +159,19 @@ def test_the_switches_decide(tmp_path):
     assert off.prompt_hook(event("记住：部署命令是 make ship-it", tmp_path)) is None
     assert MemoryStore(off.root).entries() == []
     other = MemoryLaunch(tmp_path / "b", python="py.exe", enabled=lambda engine: engine != "codex")
-    assert other.prompt_hook(event("记住：部署命令是 make ship-it", tmp_path)) is None, "the memory is off for this engine"
+    assert other.prompt_hook(event("记住：部署命令是 make ship-it", tmp_path)) is None, (
+        "the memory is off for this engine"
+    )
     no_recall = MemoryLaunch(tmp_path / "c", python="py.exe", recall=lambda: False)
     context = no_recall.prompt_hook(event("记住：部署命令是 make ship-it", tmp_path))
     assert context is not None and context.notice.startswith("已记下")
-    assert no_recall.prompt_hook(event("部署命令是什么", tmp_path, first=True)) is None, "capture does not need recall, and recall stays off"
+    assert no_recall.prompt_hook(event("部署命令是什么", tmp_path, first=True)) is None, (
+        "capture does not need recall, and recall stays off"
+    )
 
 
 def test_a_full_memory_says_so(tmp_path, monkeypatch):
-    from desktop.core.memory import store as store_module
+    from core.memory import store as store_module
 
     monkeypatch.setattr(store_module, "MAX_ACTIVE", 1)
     launch = MemoryLaunch(tmp_path / "memory", python="py.exe")

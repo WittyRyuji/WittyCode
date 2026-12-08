@@ -25,7 +25,7 @@ What a pull request needs:
 
   ```powershell
   .\.venv\Scripts\python.exe -m pytest tests -q -p no:cacheprovider
-  cd frontend; npm run typecheck; npm run unit; npm run build:app; node scripts/check.mjs; node scripts/check-live.mjs
+  cd desktop/frontend; npm run check; npm run build:app; node check/check.mjs; node check/check-live.mjs
   ```
 
   A change to the interface needs the page rebuilt (`npm run build:app`) and a look at it (a screenshot in the pull request

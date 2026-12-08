@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The conversation's token total: ``Tokens`` and the ledger that sums sessions…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The conversation's token total: ``Tokens`` and the ledger that sums sessions, resumes and engines."""
 
 from __future__ import annotations
@@ -6,27 +14,78 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.core.usage import Tokens, UsageLedger
+from core.session.token_count import UsageLedger
+from core.session.token_count import Tokens
 
 
 def tokens(i=0, o=0, w=0, r=0) -> Tokens:
     return Tokens(i, o, w, r)
 
 
+def test_observe_books_without_rendering_and_estimates_never_change_the_ledger():
+    ledger = UsageLedger()
+    source = SimpleNamespace(
+        usage_series=lambda: {"self": tokens(10, 2)},
+        usage_model_series=lambda: {"one": ("demo", tokens(10, 2))},
+        usage_pending=lambda: tokens(3, 1),
+        usage_pending_models=lambda: {"demo": tokens(3, 1)},
+    )
+    model_id = "native:".__add__
+    ledger.observe(source, model_id)
+    booked = ledger.to_json()
+    assert ledger.total == tokens(10, 2) and ledger.by_model == {"native:demo": 12}
+    assert ledger.estimate(source, model_id) == (tokens(13, 3), {"native:demo": 16})
+    source.usage_pending = lambda: None
+    source.usage_pending_models = lambda: {}
+    assert ledger.estimate(source, model_id) == (tokens(10, 2), {"native:demo": 12})
+    ledger.observe(source, model_id)
+    assert ledger.to_json() == booked
+
+
 def test_tokens_read_what_each_engine_reports():
-    attributes = SimpleNamespace(input_tokens=5, output_tokens=6, cache_creation_tokens=7, cache_read_tokens=8, thinking_tokens=1)
+    attributes = SimpleNamespace(
+        input_tokens=5,
+        output_tokens=6,
+        cache_creation_tokens=7,
+        cache_read_tokens=8,
+        thinking_tokens=1,
+    )
     assert Tokens.of(attributes) == Tokens(5, 6, 7, 8)
-    no_writes = SimpleNamespace(input_tokens=1, output_tokens=2, cache_creation_tokens=None, cache_read_tokens=3)
-    assert Tokens.of(no_writes) == Tokens(1, 2, None, 3), "an engine without cache writes: None, not 0"
-    assert Tokens.of({"inputTokens": 1, "outputTokens": 2, "cacheCreationTokens": 3, "cacheReadTokens": 4}) == Tokens(1, 2, 3, 4), "a notification"
-    assert Tokens.of({"input": 1, "output": 2, "cacheWrite": None, "cacheRead": 4}) == Tokens(1, 2, None, 4), "the page / cache JSON"
-    assert Tokens.of(SimpleNamespace(input_tokens=9, output_tokens=1, cache_creation_tokens=0, cache_read_tokens=2)) == Tokens(9, 1, 0, 2)
-    for nothing in (None, {}, {"inputTokens": "many"}, {"inputTokens": -3}, SimpleNamespace(), True):
+    no_writes = SimpleNamespace(
+        input_tokens=1, output_tokens=2, cache_creation_tokens=None, cache_read_tokens=3
+    )
+    assert Tokens.of(no_writes) == Tokens(1, 2, None, 3), (
+        "an engine without cache writes: None, not 0"
+    )
+    assert Tokens.of(
+        {"inputTokens": 1, "outputTokens": 2, "cacheCreationTokens": 3, "cacheReadTokens": 4}
+    ) == Tokens(1, 2, 3, 4), "a notification"
+    assert Tokens.of({"input": 1, "output": 2, "cacheWrite": None, "cacheRead": 4}) == Tokens(
+        1, 2, None, 4
+    ), "the page / cache JSON"
+    assert Tokens.of(
+        SimpleNamespace(
+            input_tokens=9, output_tokens=1, cache_creation_tokens=0, cache_read_tokens=2
+        )
+    ) == Tokens(9, 1, 0, 2)
+    for nothing in (
+        None,
+        {},
+        {"inputTokens": "many"},
+        {"inputTokens": -3},
+        SimpleNamespace(),
+        True,
+    ):
         assert Tokens.of(nothing) is None, nothing
 
 
 def test_the_page_json_is_what_usage_json_sends():
-    assert Tokens(1, 2, None, 4).to_json() == {"input": 1, "output": 2, "cacheWrite": None, "cacheRead": 4}
+    assert Tokens(1, 2, None, 4).to_json() == {
+        "input": 1,
+        "output": 2,
+        "cacheWrite": None,
+        "cacheRead": 4,
+    }
     assert Tokens.of(Tokens(1, 2, 3, 4).to_json()) == Tokens(1, 2, 3, 4)
 
 
@@ -100,7 +159,9 @@ def test_sub_agents_are_series_of_their_own():
     ledger.feed({"self": tokens(100), "agent:a1": tokens(40)})
     ledger.feed({"self": tokens(110), "agent:a1": tokens(70), "agent:a2": tokens(5)})
     assert ledger.total == tokens(185)
-    ledger.feed({"self": tokens(110)})  # (after a restart the sub-agents are not shown again: nothing is taken away)
+    ledger.feed(
+        {"self": tokens(110)}
+    )  # (after a restart the sub-agents are not shown again: nothing is taken away)
     assert ledger.total == tokens(185)
 
 
@@ -116,7 +177,12 @@ def test_the_ledger_survives_the_cache():
 def test_model_breakdown_has_its_own_stable_series_and_does_not_change_the_total():
     ledger = UsageLedger()
     ledger.feed({"self": tokens(100, 10, 0, 90)})
-    ledger.feed_models({"model:a": ("chatgpt:a", tokens(40, 5, 0, 55)), "model:b": ("chatgpt:b", tokens(60, 5, 0, 35))})
+    ledger.feed_models(
+        {
+            "model:a": ("chatgpt:a", tokens(40, 5, 0, 55)),
+            "model:b": ("chatgpt:b", tokens(60, 5, 0, 35)),
+        }
+    )
     assert ledger.by_model == {"chatgpt:a": 100, "chatgpt:b": 100}
     ledger.feed_models({"model:a": ("chatgpt:a", tokens(40, 5, 0, 55))})
     assert ledger.by_model["chatgpt:a"] == 100 and ledger.total.total == 200
@@ -127,12 +193,20 @@ def test_model_breakdown_has_its_own_stable_series_and_does_not_change_the_total
 
 
 def test_malformed_model_counters_are_ignored_without_breaking_the_legacy_total():
-    ledger = UsageLedger.from_json({"total": tokens(100).to_json(), "byModel": {"a": float("inf"), "b": float("nan"), "c": -1, "d": True}, "modelSeen": "bad"})
+    ledger = UsageLedger.from_json(
+        {
+            "total": tokens(100).to_json(),
+            "byModel": {"a": float("inf"), "b": float("nan"), "c": -1, "d": True},
+            "modelSeen": "bad",
+        }
+    )
     assert ledger.by_model == {} and ledger.model_seen == {} and ledger.total.total == 100
 
 
 def test_legacy_totals_are_not_guessed_to_belong_to_the_current_model():
-    ledger = UsageLedger.from_json({"total": tokens(100).to_json(), "seen": {"self": tokens(100).to_json()}})
+    ledger = UsageLedger.from_json(
+        {"total": tokens(100).to_json(), "seen": {"self": tokens(100).to_json()}}
+    )
     assert ledger.by_model == {}
     ledger.feed({"self": tokens(120)})
     ledger.feed_models({"model:a": ("chatgpt:a", tokens(20))})

@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Helpers for the tests of the API adapters (``core/llm``): canned server-sent…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Imported by tests only; product code never imports it.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Helpers for the tests of the API adapters (``core/llm``): canned server-sent events and a way to read an event stream whole."""
 
 from __future__ import annotations
@@ -16,12 +24,29 @@ from tests.fake_responses import http_error, say, usage
 __all__ = ["FakeApi", "collect", "event_frame", "event_stream", "http_error", "kinds", "lines_of"]
 
 
-def event_frame(name: str, payload: Mapping[str, Any] | bytes | str = b"", *, kind: str = "event") -> bytes:
+def event_frame(
+    name: str, payload: Mapping[str, Any] | bytes | str = b"", *, kind: str = "event"
+) -> bytes:
     """One frame of an AWS event stream (what Bedrock answers a streaming request with): prelude, headers, payload and the two CRCs.
     ``kind``: ``event`` | ``exception`` | ``error``."""
-    body = payload if isinstance(payload, bytes) else (payload.encode() if isinstance(payload, str) else json.dumps(payload).encode())
-    headers = {":message-type": kind, (":event-type" if kind == "event" else ":exception-type"): name, ":content-type": "application/json"}
-    raw = b"".join(bytes([len(key.encode())]) + key.encode() + b"\x07" + struct.pack(">H", len(value.encode())) + value.encode() for key, value in headers.items())
+    body = (
+        payload
+        if isinstance(payload, bytes)
+        else (payload.encode() if isinstance(payload, str) else json.dumps(payload).encode())
+    )
+    headers = {
+        ":message-type": kind,
+        (":event-type" if kind == "event" else ":exception-type"): name,
+        ":content-type": "application/json",
+    }
+    raw = b"".join(
+        bytes([len(key.encode())])
+        + key.encode()
+        + b"\x07"
+        + struct.pack(">H", len(value.encode()))
+        + value.encode()
+        for key, value in headers.items()
+    )
     prelude = struct.pack(">II", 16 + len(raw) + len(body), len(raw))
     message = prelude + struct.pack(">I", zlib.crc32(prelude)) + raw + body
     return message + struct.pack(">I", zlib.crc32(message))
@@ -82,13 +107,29 @@ class FakeApi:
             def do_POST(self) -> None:
                 length = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(length) or b"{}")
-                from desktop.core.session_title import FIRST_SYSTEM, SYSTEM
+                from core.session.title import FIRST_SYSTEM, SYSTEM
 
-                system = body.get("instructions") or body.get("system") or next((m.get("content") for m in body.get("messages", []) if m.get("role") == "system"), "")
+                system = (
+                    body.get("instructions")
+                    or body.get("system")
+                    or next(
+                        (
+                            m.get("content")
+                            for m in body.get("messages", [])
+                            if m.get("role") == "system"
+                        ),
+                        "",
+                    )
+                )
                 if isinstance(system, list):
-                    system = "\n".join(part.get("text", "") for part in system)
+                    # Bedrock can append a cachePoint; it isn't part of the system text.
+                    system = "\n".join(part["text"] for part in system if "text" in part)
                 with fake._lock:
-                    post = (self.path, {key.lower(): value for key, value in self.headers.items()}, body)
+                    post = (
+                        self.path,
+                        {key.lower(): value for key, value in self.headers.items()},
+                        body,
+                    )
                     if system in (FIRST_SYSTEM, SYSTEM):
                         fake.title_posts.append(post)
                         if fake.title_turn is not None:
@@ -96,11 +137,31 @@ class FakeApi:
                         elif self.path.endswith("/responses"):
                             turn = say("Demo title", used=usage(0, 0))
                         else:
-                            turn = [{"id": "title", "choices": [{"index": 0, "delta": {"content": "Demo title"}, "finish_reason": "stop"}]},
-                                    {"id": "title", "choices": [], "usage": {"prompt_tokens": 0, "completion_tokens": 0}}, "[DONE]"]
+                            turn = [
+                                {
+                                    "id": "title",
+                                    "choices": [
+                                        {
+                                            "index": 0,
+                                            "delta": {"content": "Demo title"},
+                                            "finish_reason": "stop",
+                                        }
+                                    ],
+                                },
+                                {
+                                    "id": "title",
+                                    "choices": [],
+                                    "usage": {"prompt_tokens": 0, "completion_tokens": 0},
+                                },
+                                "[DONE]",
+                            ]
                     else:
                         fake.posts.append(post)
                         turn = fake._turns.pop(0) if fake._turns else []
+                        if callable(
+                            turn
+                        ):  # A turn computed from the request, e.g. from an earlier tool output.
+                            turn = turn(post[2])
                 if isinstance(turn, http_error):
                     payload = json.dumps(turn.body).encode()
                     self.send_response(turn.status)

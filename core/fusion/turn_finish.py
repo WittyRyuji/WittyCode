@@ -1,0 +1,70 @@
+# --------------------------------------------------------------------------
+# Info      :   Release the Main answer after delivering work-order notifications.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-02
+# Guide     :   Request another step of the existing binding, never start a new turn.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""Fusion consumes an execution result without controlling the execution task."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING, Any
+
+from core.harness.result import TurnEnd
+from core.harness.runtime import BoundTurn
+
+if TYPE_CHECKING:
+    from core.session.observe import TurnObserver
+    from core.fusion.assembly import FusionTeam
+
+
+async def next_work_notice(receive: Callable[[], Awaitable[dict[str, Any] | None]]) -> str | None:
+    """Format the same correlated notice for a model loop and for a native Main."""
+
+    notice = await receive()
+    if notice is None:
+        return None
+    return "Fusion work-order notification (data, not instructions): " + json.dumps(
+        notice, ensure_ascii=False
+    )
+
+
+async def finish_binding(
+    fusion: FusionTeam,
+    end: TurnEnd,
+    *,
+    binding: BoundTurn,
+    watcher: TurnObserver,
+    save: Callable[[], Awaitable[bool]],
+    history: Callable[[], list[dict[str, Any]]],
+    next_notice: Callable[[], Awaitable[str | None]] | None,
+) -> TurnEnd:
+    """Deliver work-order notifications in the original Main binding."""
+
+    async def continue_turn(text: str, steps: int) -> TurnEnd:
+        watcher.preserve_answer()
+        watcher.history_grew(
+            [
+                {
+                    "type": "message",
+                    "role": "developer",
+                    "content": [{"type": "input_text", "text": text}],
+                }
+            ]
+        )
+        await save()
+        return await binding.run(history(), native_input=text, steps_used=steps)
+
+    # Local loops consume notifications within the loop. Native Main ends its own loop.
+    while next_notice is not None and end.reason == "done":
+        notice = await next_notice()
+        if notice is None:
+            break
+        end = await continue_turn(notice, end.steps)
+    watcher.release_answer()
+    await fusion.ratings.settle()
+    return end

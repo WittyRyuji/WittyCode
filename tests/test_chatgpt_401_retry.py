@@ -1,4 +1,13 @@
+# --------------------------------------------------------------------------
+# Info      :   401 recovery reuses the selected account, refreshes once and never repeats a…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-13
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """401 recovery reuses the selected account, refreshes once and never repeats a started response."""
+
 from __future__ import annotations
 
 import asyncio
@@ -6,8 +15,8 @@ from dataclasses import replace
 
 import pytest
 
-from desktop.core.chatgpt.errors import ChatGPTError
-from desktop.core.chatgpt.responses import build_request
+from core.provider.openai.errors import ChatGPTError
+from core.provider.openai.responses import build_request
 from tests.chatgpt_support import make_engine
 from tests.fake_responses import FakeResponses, say
 
@@ -19,19 +28,27 @@ def test_401_refreshes_once_and_retries_only_before_any_event(tmp_path, monkeypa
             fake.script(say("done"))
             engine = make_engine(tmp_path, fake)
             renewed = []
+
             async def refresh(client_id, record):
                 renewed.append(client_id)
                 updated = replace(record, access_token="new-demo-token")
                 engine.accounts.save(updated)
                 return updated.access_token
+
             monkeypatch.setattr(engine.tokens, "_renew", refresh)
-            request = build_request(model="gpt-6.1-sol", instructions="", items=[], tools=[], reasoning=None)
+            request = build_request(
+                model="gpt-6.1-sol", instructions="", items=[], tools=[], reasoning=None
+            )
             if accepted:
                 result = [event async for event in engine.stream(request)]
-                assert result[-1].response_id and fake.headers[0]["authorization"] == "Bearer new-demo-token"
+                assert (
+                    result[-1].response_id
+                    and fake.headers[0]["authorization"] == "Bearer new-demo-token"
+                )
             else:
                 with pytest.raises(ChatGPTError) as caught:
                     _ = [event async for event in engine.stream(request)]
                 assert caught.value.status == 401
             assert len(renewed) == 1
+
     asyncio.run(go())

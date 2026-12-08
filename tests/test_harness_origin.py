@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``harness.store.SavedSession.origin``: where an imported conversation came from…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``harness.store.SavedSession.origin``: where an imported conversation came from, kept in its file only when set."""
 
 from __future__ import annotations
@@ -5,13 +13,22 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 
-from desktop.core.harness.store import SavedSession, SavedTurn, SessionStore
+from core.session.record import SavedSession, SavedTurn
+from core.session.store import SessionStore
 
 
 def conversation(**fields) -> SavedSession:
     return SavedSession(
-        id="s1", project="D:\\work\\app", title="t", created_at=1.0, modified_at=2.0,
-        items=[{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hi"}]}], turns=[SavedTurn(0, 1.0, 2.0)], **fields,
+        id="s1",
+        project="D:\\work\\app",
+        title="t",
+        created_at=1.0,
+        modified_at=2.0,
+        items=[
+            {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hi"}]}
+        ],
+        turns=[SavedTurn(0, 1.0, 2.0)],
+        **fields,
     )
 
 

@@ -24,5 +24,5 @@ WittyCode is in alpha. Only the latest release and the `main` branch get securit
 
 ## Dependencies
 
-Dependencies are pinned (`constraints.txt`, `frontend/package-lock.json`); Dependabot proposes updates after a waiting period,
+Dependencies are pinned (`constraints.txt`, `desktop/frontend/package-lock.json`); Dependabot proposes updates after a waiting period,
 and CodeQL scans the code. A new dependency or an update is reviewed before it is merged.

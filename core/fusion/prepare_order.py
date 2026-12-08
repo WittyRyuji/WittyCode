@@ -1,0 +1,250 @@
+# --------------------------------------------------------------------------
+# Info      :   Prepare a private worker and format its settled V1.2 work-order result.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-04
+# Guide     :   Only Session allocates and publishes the worker controller.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""Prepare one private session and publish only its settled work-order evidence."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Mapping
+from functools import partial
+from typing import TYPE_CHECKING, Any
+
+from core.fusion import check_verdict, gates, order_checkpoint
+from core.fusion.order_evidence import evidence
+from core.fusion.review import review_order
+from core.fusion.task_assemble import task_packet
+from core.fusion.worker_order import PreparedOrder
+
+if TYPE_CHECKING:
+    from core.fusion.expert import Expert
+    from core.fusion.assembly import FusionTeam
+    from core.harness.attempt import Status
+    from core.harness.result import ExecutionFacts
+
+
+def _failure(child: Any) -> str:
+    """The error that ended the expert's last turn, e.g. a refused first request."""
+    from core.session.turn import ErrorBlock
+
+    turns = child.transcript.turns
+    blocks = turns[-1].blocks if turns else ()
+    return next((b.message for b in reversed(blocks) if isinstance(b, ErrorBlock)), "")
+
+
+def _formal(
+    runtime: FusionTeam,
+    expert: Expert,
+    child: Any,
+    spent: int,
+    writes: bool,
+    facts: ExecutionFacts,
+    status: Status,
+    *,
+    check: Mapping[str, str] | None = None,
+) -> Mapping[str, Any]:
+    """Settle one attempt into the protocol's formal result; nothing is inferred beyond the facts.
+
+    The result carries the expert's own answer, the writes that went through and any refused action,
+    so Main judges the delivery from evidence; the expert's row in the team bar follows the outcome."""
+
+    code, reason = (
+        (status[0], status[1])
+        if isinstance(status, (list, tuple)) and len(status) > 1
+        else (status, "")
+    )
+    if code == 1:
+        reason = _failure(child) or reason  # What the expert's own conversation shows the user.
+    done = code == 0 and facts.committed
+    used = getattr(child, "usage", None)
+    steps = facts.end.steps if facts.end is not None else 0
+    answer, wrote, remaining, refused = evidence(
+        child.saved, child.execution_log_start, child._tools.registry
+    )
+    review = (
+        review_order(answer, wrote, remaining, refused, writes=writes)
+        if done and gates.enabled(runtime.parent.manager.settings, "order_review")
+        else None
+    )
+    if review:
+        done, answer, reason = False, "", review
+    judged = None
+    if check is not None and done:
+        found = check_verdict.verdict(answer)
+        if found is None:
+            done, answer, reason = False, "", "The check ended without a passed or failed verdict"
+        else:
+            judged = check_verdict.review(
+                check["kind"],
+                found,
+                model=check["model"],
+                author=check["author"],
+                root=runtime.parent.manager.profile_root,
+            )
+    checkpoint = None
+    if (
+        code == 0
+        and not remaining
+        and facts.end is not None
+        and facts.end.reason == "step_limit"
+        and gates.enabled(runtime.parent.manager.settings, "order_adaptive")
+    ):
+        checkpoint = order_checkpoint.capture(runtime.parent, expert, child)
+    outcome = "completed" if done else "cancelled" if code == 2 else "failed"
+    if checkpoint is not None:
+        outcome, answer, reason = "paused", "", "The attempt reached its step allowance"
+        remaining.append("Finish the acceptance work that is not confirmed in this checkpoint")
+    elif not done:
+        remaining.append("Inspect the attempt before retrying")
+    expert.status = {
+        "completed": "done",
+        "cancelled": "interrupted",
+        "paused": "interrupted",
+        "failed": "failed",
+    }[outcome]
+    expert.finished_at = time.time()
+    runtime.checkpoint()
+    runtime.parent._changed()
+    return {
+        "outcome": outcome,
+        "reason": (
+            answer[:1000]
+            or str(reason)
+            or ("The expert attempt finished" if done else "The expert attempt did not finish")
+        ),
+        "usage": {
+            "tokens": max(int(getattr(used, "total", 0) or 0) - spent, 0),
+            "steps": int(steps or 0),
+        },
+        "completed": wrote,
+        "remaining": remaining,
+        # (a refused step is that step's failure: a completed result does not report it, a failed or paused one does)
+        **({"refused": refused} if refused and outcome != "completed" else {}),
+        **({"checkpoint": checkpoint} if checkpoint is not None else {}),
+        **({"review": judged} if judged is not None else {}),
+    }
+
+
+WRITING_LEVELS = ("code", "full")
+"""Main permission levels that edit without asking; an expert cannot ask the user, so "ask" grants it nothing."""
+
+
+async def prepare_order(
+    runtime: FusionTeam, task: Mapping[str, Any], previous: Mapping[str, Any] | None
+) -> PreparedOrder:
+    """Open one private worker session for the task.
+
+    The plan's paths are not a grant by themselves: the expert may write them only when Main itself
+    may edit without asking; otherwise it reads."""
+
+    from core.fusion.router import SEAT_ROLE
+    from core.fusion.backends import native_model
+    from core.fusion.policy import FusionError
+    from core.fusion.task_push import StartRefused
+    from core.provider.openai.models import split_speed_model
+    from core.fusion.expert_view import ExpertView
+
+    parent = runtime.parent
+    level = (await parent._ensure_tools()).level
+    writes = tuple(task.get("paths") or ()) if level in WRITING_LEVELS else ()
+    placement = task.get("placement")
+    if not placement:
+        raise StartRefused(409, "This work order has no frozen seat; create a new plan")
+    seat, model, effort = placement["seat"], placement["model"], placement["effort"]
+    role = SEAT_ROLE.get(seat, "")
+    if (
+        not runtime.registry.policy.allows_order(model, role, seat)
+        or parent.manager.model_info(native_model(model)) is None
+        or runtime.experts.reasoning_for(model, role) != effort
+    ):
+        raise StartRefused(
+            409, "The frozen work-order model or reasoning level is no longer available"
+        )
+    try:
+        expert = runtime.registry.assign_workstream(
+            task["task_id"],
+            tuple(task.get("paths") or ()),
+            model,
+            role,
+            seat=seat,
+            stage="work_order",
+            reuse=True,
+        )
+    except FusionError as error:
+        raise StartRefused(409, str(error)) from error
+    resume_check = None
+    if previous is not None:
+        if not order_checkpoint.valid(runtime, previous):
+            raise StartRefused(409, "The original work-order checkpoint is unavailable")
+        checkpoint = previous["checkpoint"]
+        resume_check = lambda saved: order_checkpoint.matches(parent, expert, saved, checkpoint)
+    goal = " ".join(str(task.get("goal", "")).split())
+    before = (expert.status, expert.started_at, expert.finished_at)
+
+    async def release() -> None:
+        """Refused before its prompt went out: put the expert back as it was, and close a new
+        worker session so that the task can be enqueued again (a resumed one stays open)."""
+        if expert.status == "running":
+            expert.status, expert.started_at, expert.finished_at = before
+        if resume_check is None:
+            view.controller = shown
+            await child.close()
+        runtime.checkpoint()
+        parent._changed()
+
+    expert.display_name = goal if len(goal) <= 80 else goal[:79] + "…"
+    expert.task, expert.status, expert.started_at = (
+        str(task.get("goal", "")),
+        "running",
+        time.time(),
+    )
+    runtime.checkpoint()
+    view = runtime.agents.setdefault(expert.id, ExpertView(expert))
+    shown = view.controller
+    try:
+        child = await parent.manager.owned.worker(
+            parent,
+            session_id=expert.session_id,
+            expert=expert.id,
+            resume_check=resume_check,
+            requested_model=native_model(model),
+            reasoning=effort or "",
+            speed=model if split_speed_model(model) else None,
+            autonomy=parent.autonomy,
+            expert_usage=runtime.budget.record_expert_usage,
+        )
+    except BaseException:
+        expert.status, expert.finished_at = "failed", time.time()
+        runtime.checkpoint()
+        parent._changed()
+        raise
+    view.controller = child
+    parent._changed()
+    spent = child.usage.total if child.usage is not None else 0
+    return PreparedOrder(
+        expert.id,
+        child,
+        task_packet(task, previous),
+        partial(
+            _formal,
+            runtime,
+            expert,
+            child,
+            spent,
+            bool(task.get("paths")),
+            check={
+                "kind": str(task["check"]),
+                "model": model,
+                "author": str((task.get("subject") or {}).get("author", "")),
+            }
+            if task.get("check")
+            else None,
+        ),
+        write_paths=writes,
+        release=release,
+    )

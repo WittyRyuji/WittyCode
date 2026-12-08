@@ -1,25 +1,35 @@
+# --------------------------------------------------------------------------
+# Info      :   Tests of toolinfo.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 from __future__ import annotations
 
 import math
 
 import pytest
 
-from desktop.core.toolinfo import (
+from core.tool.description import (
     Category,
-    count_categories,
-    counts_text,
     describe_input,
     display_path,
     exit_code,
     first_line,
+    head_preview,
+    parse_todos,
+    tail_preview,
+    tool_category,
+)
+from desktop.ui.toolinfo import (
+    count_categories,
+    counts_text,
     format_count,
     format_credits,
     format_duration,
-    head_preview,
-    parse_todos,
     steps_text,
-    tail_preview,
-    tool_category,
     turn_summary_text,
     working_label,
 )
@@ -52,7 +62,16 @@ def test_tool_category(name, category):
 
 def test_counts_text_uses_fixed_category_order_and_skips_zero():
     counts = count_categories(
-        [Category.COMMAND, Category.READ, Category.EDIT, Category.READ, Category.PLAN, Category.PLAN, Category.PLAN, Category.PLAN]
+        [
+            Category.COMMAND,
+            Category.READ,
+            Category.EDIT,
+            Category.READ,
+            Category.PLAN,
+            Category.PLAN,
+            Category.PLAN,
+            Category.PLAN,
+        ]
     )
     assert counts_text(counts) == "读取 2 · 编辑 1 · 命令 1 · 计划 4"
     assert steps_text(8, counts) == "8 步 · 读取 2 · 编辑 1 · 命令 1 · 计划 4"
@@ -170,35 +189,54 @@ def test_exit_code_reads_the_line_wittycodes_own_shell_tool_ends_with():
 
 
 def test_parse_todos_from_text_and_lists():
-    todos = parse_todos("1. [completed] Read files\n2. [in_progress] Edit the\n   continuation line\n3) [pending] Run tests")
+    todos = parse_todos(
+        "1. [completed] Read files\n2. [in_progress] Edit the\n   continuation line\n3) [pending] Run tests"
+    )
     assert [(entry.status, entry.text) for entry in todos] == [
         ("completed", "Read files"),
         ("in_progress", "Edit the continuation line"),
         ("pending", "Run tests"),
     ]
     listed = parse_todos([{"content": "A", "status": "Completed"}, {"title": "B"}, "junk"])
-    assert [(entry.status, entry.text) for entry in listed] == [("completed", "A"), ("pending", "B")]
+    assert [(entry.status, entry.text) for entry in listed] == [
+        ("completed", "A"),
+        ("pending", "B"),
+    ]
     assert parse_todos(None) == []
 
 
 @pytest.mark.parametrize(
     ("name", "data", "expected"),
     [
-        ("Read", {"file_path": "D:\\p\\a.py", "offset": 10, "limit": 20}, "D:\\p\\a.py（第 10–30 行）"),
+        (
+            "Read",
+            {"file_path": "D:\\p\\a.py", "offset": 10, "limit": 20},
+            "D:\\p\\a.py（第 10–30 行）",
+        ),
         ("Read", {"file_path": "a.py", "offset": 5}, "a.py（从第 5 行）"),
         ("LS", {"directory_path": "D:\\p"}, "D:\\p"),
         ("Glob", {"patterns": ["*.py", "*.md"], "folder": "D:\\p"}, "*.py, *.md · D:\\p"),
         ("Grep", {"pattern": "foo", "path": "src"}, "“foo” · src"),
         ("Execute", {"command": "ls -la\necho hi"}, "ls -la"),
         ("Execute", {"command": "", "summary": "list files"}, "list files"),
-        ("TodoWrite", {"todos": "1. [completed] a\n2. [in_progress] b\n3. [pending] c"}, "1/3 完成 · b"),
-        ("AskUser", {"questionnaire": "1. [question] Which?\n2. [question] And?"}, "Which?（共 2 题）"),
+        (
+            "TodoWrite",
+            {"todos": "1. [completed] a\n2. [in_progress] b\n3. [pending] c"},
+            "1/3 完成 · b",
+        ),
+        (
+            "AskUser",
+            {"questionnaire": "1. [question] Which?\n2. [question] And?"},
+            "Which?（共 2 题）",
+        ),
         ("AskUser", {"questionnaire": "1. [question] Which?"}, "Which?"),
         ("Edit", {"file_path": "D:\\a\\b.txt", "old_str": "x"}, "D:\\a\\b.txt"),
         ("Create", {"file_path": "D:\\a\\new.txt", "content": "x"}, "D:\\a\\new.txt"),
         (
             "ApplyPatch",
-            {"input": "*** Begin Patch\n*** Update File: a.py\n@@\n-x\n+y\n*** Add File: b.py\n+z\n*** End Patch"},
+            {
+                "input": "*** Begin Patch\n*** Update File: a.py\n@@\n-x\n+y\n*** Add File: b.py\n+z\n*** End Patch"
+            },
             "a.py 等 2 个文件",
         ),
         ("Task", {"description": "investigate"}, "investigate"),

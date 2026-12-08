@@ -1,11 +1,19 @@
+# --------------------------------------------------------------------------
+# Info      :   ``core.files``: a path the way the model wrote it, found and read for the side…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``core.files``: a path the way the model wrote it, found and read for the side panel."""
 
 from __future__ import annotations
 
 import pytest
 
-from desktop.core import files
-from desktop.core.files import FileProblem, Ref, is_runnable, parse_ref, read_for_panel, resolve
+from desktop.ui import files
+from desktop.ui.files import FileProblem, Ref, is_runnable, parse_ref, read_for_panel, resolve
 
 
 def test_a_reference_may_end_in_a_line_or_a_range_and_a_drive_letter_is_not_one():
@@ -48,14 +56,22 @@ def test_a_file_on_another_computer_is_never_looked_for(tmp_path, monkeypatch):
     looked = []
     real = files.Path.exists
     monkeypatch.setattr(files.Path, "exists", lambda self: looked.append(str(self)) or real(self))
-    for raw in ("\\\\server\\share\\a.txt", "//server/share/a.txt", "file://server/share/a.txt", "\\\\?\\UNC\\server\\share\\a.txt", "\\\\.\\C:\\a.txt"):
+    for raw in (
+        "\\\\server\\share\\a.txt",
+        "//server/share/a.txt",
+        "file://server/share/a.txt",
+        "\\\\?\\UNC\\server\\share\\a.txt",
+        "\\\\.\\C:\\a.txt",
+    ):
         with pytest.raises(FileProblem) as caught:
             resolve(raw, tmp_path)
         assert "网络" in str(caught.value), raw
     assert looked == [], "nothing was even asked of the system"
     here = tmp_path / "x.txt"
     here.write_text("x", encoding="utf-8")
-    assert resolve("file://localhost/" + here.as_posix().lstrip("/"), tmp_path)[0] == here, "localhost is this computer"
+    assert resolve("file://localhost/" + here.as_posix().lstrip("/"), tmp_path)[0] == here, (
+        "localhost is this computer"
+    )
 
 
 def test_the_home_folder_is_understood(tmp_path, monkeypatch):
@@ -76,7 +92,10 @@ def test_text_files_come_back_in_the_encoding_they_were_written_in(tmp_path):
         path = tmp_path / name
         path.write_bytes(data)
         panel = read_for_panel(path)
-        assert panel.text.strip().endswith(("中文 and text", "中文", "中文内容")) and panel.encoding == label, name
+        assert (
+            panel.text.strip().endswith(("中文 and text", "中文", "中文内容"))
+            and panel.encoding == label
+        ), name
         assert "\ufffd" not in panel.text and "\ufeff" not in panel.text and not panel.truncated
 
 

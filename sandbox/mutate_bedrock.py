@@ -18,8 +18,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mutate_harness_g678 as base  # noqa: E402
 
 CORE = Path("desktop") / "core"
-AWS, BED, BACKEND = (CORE / "llm" / name for name in ("aws.py", "bedrock.py", "backend.py"))
-PROV, ERR, LOOP, CTL, HTTP = CORE / "providers.py", CORE / "chatgpt" / "errors.py", CORE / "harness" / "loop.py", CORE / "chatgpt" / "controller.py", CORE / "chatgpt" / "http.py"
+API = Path("core/provider/api")
+AWS, BED, BACKEND = API / "aws.py", CORE / "llm/bedrock.py", CORE / "llm/backend.py"
+PROV, ERR, LOOP, CTL, HTTP = API / "store.py", CORE / "chatgpt" / "errors.py", CORE / "harness" / "loop.py", CORE / "chatgpt" / "controller.py", CORE / "chatgpt" / "http.py"
 
 NEW = ["tests/test_llm_aws.py", "tests/test_llm_bedrock.py", "tests/test_llm_bedrock_backend.py", "tests/test_harness_loop.py"]
 OLDER = ["tests/test_llm_backend.py", "tests/test_chatgpt_errors.py", "tests/test_chatgpt_controller.py", "tests/test_providers.py"]
@@ -116,12 +117,12 @@ M = [
     # ---- the entries and the plan
     ("providers: thinking is turned on by any kind", PROV, 'if entry.get("enableThinking") is True and entry["provider"] in ("anthropic", BEDROCK)', 'if entry.get("enableThinking") is True'),
     ("providers: thinking has no budget of its own", PROV, '(_positive_int(entry.get("thinkingMaxTokens")) or DEFAULT_THINKING)', "DEFAULT_THINKING"),
-    ("providers: any method name is a method", PROV, 'method=method if method in BEDROCK_METHODS else "",', 'method=method or "",'),
+    ("providers: any method name is a method", API / "entries.py", 'method=method if method in BEDROCK_METHODS else "",', 'method=method or "",'),
     ("plan: every wire sends the tags", PROV, 'sends_tags = spec.kind in (BEDROCK, "anthropic")', "sends_tags = True"),
     ("plan: the tags are not checked", PROV, "        _check_metadata(metadata)\n", ""),
     ("plan: the region keeps its ${VAR}", PROV, "region=expand(raw.region),", "region=raw.region,"),
     ("plan: the endpoint keeps its ${VAR}", PROV, "base_url=expand(raw.base_url),", "base_url=raw.base_url,"),
-    ("plan: any number of tags", PROV, "    if len(pairs) > MAX_METADATA:\n", "    if False:\n"),
+    ("plan: any number of tags", API / "entries.py", "    if len(pairs) > MAX_METADATA:\n", "    if False:\n"),
     # ---- failures that may pass, and the retry
     ("errors: a quota is a hiccup", ERR, 'if code in PERMANENT_CODES or code.startswith(("subscription_sharing_", "chatpass_")):', "if False:"),
     ("errors: what the source says is ignored", ERR, "    if error.transient is not None:\n        return error.transient\n", ""),

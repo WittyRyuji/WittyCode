@@ -1,4 +1,12 @@
-"""Fakes for driving ``AppCore`` without a window: a platform, an event collector, and the application's own loop signed in
+# --------------------------------------------------------------------------
+# Info      :   Fakes for driving ``Desktop`` without a window: a platform, an event collector…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Imported by tests only; product code never imports it.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""Fakes for driving ``Desktop`` without a window: a platform, an event collector, and the application's own loop signed in
 to a ChatGPT Plan service on this machine (``tests/fake_responses``)."""
 
 from __future__ import annotations
@@ -10,12 +18,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from desktop.core.app_core import AppCore
-from desktop.core.context_envelope import wrap
-from desktop.core.harness import official_skill
-from desktop.core.attachments import Attachment, Rejection, Thumbnail, image_attachment, pdf_attachment, sniff_image, text_attachment
-from desktop.core.files import FileProblem
-from desktop.core.settings import AppSettings
+from desktop.assembly import Desktop
+from desktop.assembly import assemble_desktop
+from core.prompt.context_envelope import wrap
+from desktop.setting import official_skill
+from core.prompt.attachment import Attachment, Thumbnail
+from desktop.ui.files import FileProblem
+from desktop.setting.profile import AppSettings
+from workspace.project import Workspace, normalize_folder
 from tests.chatgpt_support import make_engine
 from tests.fake_responses import FakeResponses
 from tests.fakes import until
@@ -46,7 +56,6 @@ class FakePlatform:
         self.video_controls: list[tuple[str, dict[str, Any]]] = []
         self.video_publish = None
         self.video_closes = 0
-        self.maximized = False
         self.sound: str | None = None
         self.played_sounds: list[str] = []
         self.sound_stops = 0
@@ -84,22 +93,6 @@ class FakePlatform:
     def thumbnail(self, attachment: Attachment) -> Thumbnail | None:
         return Thumbnail("data:image/png;base64,AAAA", 4, 3) if attachment.kind == "image" else None
 
-    def load_bytes(self, name: str, data: bytes) -> Attachment | Rejection:
-        if not data:
-            return Rejection(name, "文件是空的。")
-        media = sniff_image(data)
-        if media:
-            return image_attachment(name, data, media)
-        if data.startswith(b"%PDF"):  # the words of a fake PDF follow "TEXT:"; none: a scan
-            return pdf_attachment(name, data, parsed_text=data.split(b"TEXT:", 1)[1].decode() if b"TEXT:" in data else "")
-        try:
-            return text_attachment(name, data.decode("utf-8"))
-        except UnicodeDecodeError:
-            return Rejection(name, "这是二进制文件。")
-
-    def load_path(self, path: str) -> Attachment | Rejection:
-        return self.load_bytes(Path(path).name, Path(path).read_bytes())
-
     def full_picture(self, attachment: Attachment) -> str | None:
         return "data:image/png;base64,FULL" if attachment.kind == "image" else None
 
@@ -120,7 +113,16 @@ class FakePlatform:
         if Path(path).name.startswith("broken"):
             raise FileProblem("这个视频无法解码：用默认程序打开。")
         self.video_publish = publish
-        return {"duration": 21000, "width": 640, "height": 480, "videoCodec": "H264", "audioCodec": "AAC", "hasAudio": True, "seekable": True, "frame": "data:image/jpeg;base64,FRAME"}
+        return {
+            "duration": 21000,
+            "width": 640,
+            "height": 480,
+            "videoCodec": "H264",
+            "audioCodec": "AAC",
+            "hasAudio": True,
+            "seekable": True,
+            "frame": "data:image/jpeg;base64,FRAME",
+        }
 
     def video_control(self, action: str, params: dict[str, Any]) -> None:
         self.video_controls.append((action, params))
@@ -133,26 +135,6 @@ class FakePlatform:
         self.calls.append(f"picture:{Path(path).name}")
         return "data:image/png;base64,CONVERTED"
 
-    def window_minimize(self) -> None:
-        self.calls.append("minimize")
-
-    def window_toggle_maximize(self) -> bool:
-        self.maximized = not self.maximized
-        self.calls.append("maximize")
-        return self.maximized
-
-    def window_close(self) -> None:
-        self.calls.append("close")
-
-    def window_start_move(self) -> None:
-        self.calls.append("move")
-
-    def window_start_resize(self, edge: str) -> None:
-        self.calls.append(f"resize:{edge}")
-
-    def window_is_maximized(self) -> bool:
-        return self.maximized
-
 
 class Events:
     def __init__(self) -> None:
@@ -163,6 +145,53 @@ class Events:
 
     def of(self, name: str) -> list[dict[str, Any]]:
         return [payload for event, payload in self.items if event == name]
+
+    def visible_turns(self, cid: str) -> list[dict]:
+        """Reconstruct only from recorded wire messages; missing delta bases fail the test."""
+
+        def fields(old, patch, text_key):
+            data = {**old, **patch.get("fields", {})}
+            for key in patch.get("remove", ()):
+                data.pop(key)
+            if "suffix" in patch:
+                data[text_key] = old[text_key] + patch["suffix"]
+            return data
+
+        def block(raw, old):
+            kind = raw["kind"]
+            if kind == "unchanged":
+                return old[raw["id"]]
+            if kind == "textPatch":
+                return fields(old[raw["id"]], raw, "markdown")
+            if kind == "activityPatch":
+                base = old[raw["id"]]
+                entries = {e["id"]: e for e in base["entries"]}
+                for entry in raw["entries"]:
+                    key = entry["id"]
+                    if entry["kind"] == "entryPatch":
+                        entry = fields(
+                            entries[key],
+                            entry,
+                            "text" if entries[key]["kind"] == "thinking" else "output",
+                        )
+                    entries[key] = entry
+                return {**base, "entries": [entries[k] for k in raw.get("order", entries)]}
+            return raw
+
+        rows = {}
+        for event in self.of("turns"):
+            if event["id"] != cid:
+                continue
+            if event["all"]:
+                rows.clear()
+            for key in list(rows)[: event.get("trim", 0)]:
+                del rows[key]
+            changed = {}
+            for turn in event["turns"]:
+                old = {b["id"]: b for b in rows.get(turn["id"], {}).get("blocks", ())}
+                changed[turn["id"]] = {**turn, "blocks": [block(b, old) for b in turn["blocks"]]}
+            rows = {**changed, **rows} if event.get("prepend") else {**rows, **changed}
+        return list(rows.values())
 
     def last(self, name: str) -> dict[str, Any]:
         return self.of(name)[-1]
@@ -213,16 +242,22 @@ def make_core(
     models: list[dict[str, Any]] | None = None,
     memory: Any = None,
     settings: AppSettings | None = None,
-) -> tuple[AppCore, Plan, Events, FakePlatform, Any]:
+    platform: Any = None,
+) -> tuple[Desktop, Plan, Events, Any, Any]:
     """``plan``: the own loop, signed in to a ChatGPT Plan service of its own (unless ``chatgpt_engine`` is given). Returns
     (core, plan, events, platform, the own loop's engine)."""
     # (``think_chinese`` off: its sentence would ride along with every message these tests compare word for word; the tests
     # of the language turn it on themselves)
     if settings is None:
-        settings = AppSettings(max_open_sessions=max_open, default_model=MODEL if plan else "", reasoning_effort="medium", think_chinese=False)
+        settings = AppSettings(
+            max_open_sessions=max_open,
+            default_model=MODEL if plan else "",
+            reasoning_effort="medium",
+            think_chinese=False,
+        )
     if projects:
         (tmp_path / "proj").mkdir(exist_ok=True)
-        settings.add_project(tmp_path / "proj")
+        Workspace(settings).register(tmp_path / "proj")
     fake = None
     engine = chatgpt_engine
     if engine is None and plan:
@@ -231,13 +266,22 @@ def make_core(
     elif engine is not None:
         engine.settings = settings
     service = Plan(fake, engine)
-    platform = FakePlatform()
+    platform = FakePlatform() if platform is None else platform
     events = Events()
     if factory_engine is not None:
         settings.factory_enabled = True
         factory_engine.settings = settings
-    core = AppCore(
-        settings, platform, factory=factory_engine, devin=devin_engine, chatgpt=engine, providers=providers, persist=False, emit=events, cache=cache, memory=memory
+    core = assemble_desktop(
+        settings,
+        platform,
+        factory=factory_engine,
+        devin=devin_engine,
+        chatgpt=engine,
+        providers=providers,
+        persist=False,
+        emit=events,
+        cache=cache,
+        memory=memory,
     )
     shutdown = core.shutdown
 
@@ -251,27 +295,52 @@ def make_core(
     return core, service, events, platform, engine
 
 
-def save_conversation(engine: Any, project: Path, session_id: str, title: str, *, minutes_ago: float = 5, model: str = "gpt-6.1-sol") -> str:
+def save_conversation(
+    engine: Any,
+    project: Path,
+    session_id: str,
+    title: str,
+    *,
+    minutes_ago: float = 5,
+    model: str = "gpt-6.1-sol",
+) -> str:
     """A conversation of the own loop saved ``minutes_ago`` (one question, one answer), as the engine lists it; returns its
     sidebar row id."""
     import time
 
-    from desktop.core.harness.store import SavedSession, SavedTurn
-    from desktop.core.settings import normalize_folder
+    from core.session.record import SavedSession, SavedTurn
 
     stamp = time.time() - minutes_ago * 60
     items = [
-        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": f"about {title}"}]},
-        {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": f"{title}: done."}]},
+        {
+            "type": "message",
+            "role": "user",
+            "content": [{"type": "input_text", "text": f"about {title}"}],
+        },
+        {
+            "type": "message",
+            "role": "assistant",
+            "content": [{"type": "output_text", "text": f"{title}: done."}],
+        },
     ]
     engine.sessions.save(
-        SavedSession(id=session_id, project=normalize_folder(project), title=title, model=model, created_at=stamp, modified_at=stamp,
-                     items=items, turns=[SavedTurn(start=0, at=stamp, finished=stamp)])
+        SavedSession(
+            id=session_id,
+            project=normalize_folder(project),
+            title=title,
+            model=model,
+            created_at=stamp,
+            modified_at=stamp,
+            items=items,
+            turns=[SavedTurn(start=0, at=stamp, finished=stamp)],
+        )
     )
     return "cg:" + session_id
 
 
-async def ready_core(tmp_path: Path, **options: Any) -> tuple[AppCore, Plan, Events, FakePlatform, Any]:
+async def ready_core(
+    tmp_path: Path, **options: Any
+) -> tuple[Desktop, Plan, Events, FakePlatform, Any]:
     """A core after ``app.init`` with the model list loaded."""
     core, service, events, platform, engine = make_core(tmp_path, **options)
     await core.call("app.init")
