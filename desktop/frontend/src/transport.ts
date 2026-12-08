@@ -11,6 +11,7 @@ export class CallError extends Error {
 
 /** A plain design preview has no desktop host. */
 export interface DesktopBridge {
+  readonly buildId?: string;
   commands: Readonly<Record<string, (params: object) => Promise<unknown>>>;
   onEvent(listener: (name: string, payload: unknown) => void): () => void;
 }

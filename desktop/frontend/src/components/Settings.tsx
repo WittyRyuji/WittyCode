@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
 import { version } from "../../package.json";
-import { CODENAME } from "../lib/about";
 import { Brain, Brush, Cpu, ExternalLink, FolderOpen, HardDrive, Info, KeyRound, Layers, Minus, Plus, SlidersHorizontal, Sparkles, Trash2, X } from "lucide-react";
 import { useStore } from "../store";
-import { aboutContact, PROJECT_GITHUB_URL } from "../lib/about";
+import { aboutContact, CODENAME, PROJECT_GITHUB_URL } from "../lib/about";
 import { MODES, effortLabel, permissionsFor, reasoningChoices } from "../lib/vocab";
 import { baseModelForChoice, engineOfSource, planSpeedChoice, unavailablePlanSpeed } from "../lib/models";
 import { LIVE } from "../mode";
@@ -380,6 +379,7 @@ function AboutLink({ text, href, action }: { text: string; href: string; action:
 function AboutPage() {
   const say = useStore((s) => s.say);
   const contact = aboutContact(import.meta.env.VITE_WITTYCODE_CONTACT_EMAIL);
+  const buildId = window.wittycode?.buildId;
   return (
     <>
     <div className="about">
@@ -392,6 +392,12 @@ function AboutPage() {
             <span>版本</span>
             <b>{`${version} ${CODENAME}`}</b>
           </div>
+          {buildId && (
+            <div>
+              <span>构建</span>
+              <b className="selectable">{buildId}</b>
+            </div>
+          )}
           <div>
             <span>联系方式</span>
             <AboutLink {...contact} action="打开联系方式" />

@@ -98,12 +98,20 @@ def test_about_page(tmp_path, email):
             assert await rig.text(".settings-body h2") == "关于"
             assert await rig.texts(".about .kvs > div > span") == [
                 "版本",
+                "构建",
                 "联系方式",
                 "项目 GitHub",
                 "日志",
             ]
             version = json.loads((FRONTEND / "package.json").read_text(encoding="utf-8"))["version"]
-            assert await rig.text(".about .kvs b") == version
+            assert await rig.text(".about .kvs b") == f"{version} Backbone"
+            branch, sha = (
+                subprocess.check_output(
+                    ["git", "rev-parse", flag, "HEAD"], cwd=FRONTEND, text=True
+                ).strip()
+                for flag in ("--abbrev-ref", "--short")
+            )
+            assert await rig.text(".about .kvs > div:nth-child(2) b") == f"{branch} · {sha}"
             links = [
                 (email, f"mailto:{email}")
                 if email

@@ -1,7 +1,7 @@
 // Window boundary for the Electron host. The composition root supplies the child and the installed page,
 // not values received from the renderer. A preview must never inherit this window's preload or IPC handlers.
 import { app, BrowserWindow, session } from "electron";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { commands } from "./commands";
@@ -28,7 +28,7 @@ function createWindow(preload?: string): BrowserWindow {
     ...(preload && { minWidth: MIN_WIDTH, minHeight: MIN_HEIGHT }),
     webPreferences: { preload, session: profile, sandbox: true, contextIsolation: true,
       nodeIntegration: false, webviewTag: false, webSecurity: true,
-      additionalArguments: preload ? [`--wittycode-commands=${Object.keys(commands).join(",")}`] : [],
+      additionalArguments: preload ? [`--wittycode-commands=${Object.keys(commands).join(",")}`, `--wittycode-build-id=${getBuildId()}`] : [],
       autoplayPolicy: preload ? "no-user-gesture-required" : "user-gesture-required" },
   });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -120,4 +120,17 @@ export function desktopWindow(pageFile: string, preload: string, child: ServiceP
     throw error;
   });
   return { win, loaded, finished };
+}
+
+function getBuildId(): string {
+  if (app.isPackaged) return "";
+  // Resolve Git metadata from the host checkout, never from the user's open project.
+  const rev = (flag: string) => execFileSync("git", ["rev-parse", flag, "HEAD"], {
+    cwd: __dirname, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 1000, windowsHide: true,
+  }).trim();
+  try {
+    return `${rev("--abbrev-ref")} · ${rev("--short")}`;
+  } catch {
+    return ""; // Source archives and installations without Git still open normally.
+  }
 }

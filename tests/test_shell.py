@@ -60,7 +60,8 @@ def test_the_preload_is_there_before_the_page_runs_and_is_not_a_generic_channel(
         assert not await rig.js(
             "Object.keys(wittycode.commands).some(name => name.startsWith('media.'))"
         )
-        assert await rig.js("Object.keys(wittycode).sort().join() === 'commands,onEvent'")
+        assert await rig.js("Object.keys(wittycode).sort().join() === 'buildId,commands,onEvent'")
+        assert await rig.js("typeof wittycode.buildId === 'string'")
 
     run(scenario())
 
