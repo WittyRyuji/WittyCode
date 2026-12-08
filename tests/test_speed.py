@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   How fast the model wrote: a turn's output tokens over the time the model had…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """How fast the model wrote: a turn's output tokens over the time the model had (``core/speed.py``, and the timing the
 transcript keeps for it)."""
 
@@ -5,11 +13,12 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from desktop.core.prompts import OptionView
-from desktop.core.speed import MIN_SECONDS, MIN_TOKENS, speed_of, speed_of_turn
-from desktop.core.toolinfo import Category
-from desktop.core.transcript import PromptStatus, ToolStatus, Transcript, TurnStatus
-from desktop.core.usage import Tokens, own_output
+from core.prompt.interaction import OptionView
+from core.session.speed import MIN_SECONDS, MIN_TOKENS, speed_of, speed_of_turn
+from core.tool.description import Category
+from core.session.turn import PromptStatus, ToolStatus, TurnStatus
+from core.session.transcript import Transcript
+from core.session.token_count import Tokens, own_output
 
 ALLOW = OptionView("proceed_once", "允许", "accept", "primary")
 
@@ -45,7 +54,12 @@ def test_a_turn_without_tools_is_all_the_models_time_and_the_first_output_is_not
     clock.advance(10)
     transcript.append_text(turn, "m1", 0, "it is.")
     transcript.finish_turn(turn, TurnStatus.DONE, usage=usage(300))
-    assert (turn.duration, turn.blocked_seconds, turn.model_seconds, turn.output_tokens) == (12.0, 0.0, 12.0, 300)
+    assert (turn.duration, turn.blocked_seconds, turn.model_seconds, turn.output_tokens) == (
+        12.0,
+        0.0,
+        12.0,
+        300,
+    )
     assert turn.first_output_at - turn.started_at == 2.0
     speed = speed_of_turn(turn)
     assert (speed.tps, speed.tokens, speed.seconds, speed.first) == (25.0, 300, 12.0, 2.0)
@@ -115,7 +129,10 @@ def test_tools_at_work_together_count_once():
     transcript, clock = make()
     turn = transcript.start_turn("two at once")
     clock.advance(2)
-    a, b = transcript.ensure_tool(turn, "a", "Execute"), transcript.ensure_tool(turn, "b", "Execute")
+    a, b = (
+        transcript.ensure_tool(turn, "a", "Execute"),
+        transcript.ensure_tool(turn, "b", "Execute"),
+    )
     transcript.tool_running(turn, a)
     clock.advance(2)
     transcript.tool_running(turn, b)
@@ -214,7 +231,9 @@ def finished(transcript, clock, seconds, tokens, status=TurnStatus.DONE):
 
 def test_only_a_finished_turn_that_wrote_enough_for_long_enough_tells_the_speed():
     transcript, clock = make()
-    assert speed_of_turn(finished(transcript, clock, 10, MIN_TOKENS - 1)) is None, "too little written"
+    assert speed_of_turn(finished(transcript, clock, 10, MIN_TOKENS - 1)) is None, (
+        "too little written"
+    )
     assert speed_of_turn(finished(transcript, clock, MIN_SECONDS - 0.1, 500)) is None, "too quick"
     assert speed_of_turn(finished(transcript, clock, 10, 200, TurnStatus.INTERRUPTED)) is None
     assert speed_of_turn(finished(transcript, clock, 10, 200, TurnStatus.FAILED)) is None
@@ -237,7 +256,11 @@ def test_history_has_no_speed():
     transcript, clock = make()
     turn = transcript.new_history_turn("an old question")
     transcript.finish_turn(turn, TurnStatus.DONE, duration=20.0, usage=usage(500))
-    assert turn.model_seconds is None and turn.output_tokens is None and speed_of(transcript.turns) is None
+    assert (
+        turn.model_seconds is None
+        and turn.output_tokens is None
+        and speed_of(transcript.turns) is None
+    )
 
 
 def test_without_a_first_output_there_is_no_speed_without_the_wait():
@@ -267,7 +290,13 @@ def test_the_json_for_the_page_is_rounded():
     transcript.append_text(turn, "m", 0, "x")
     clock.advance(7.777)
     transcript.finish_turn(turn, TurnStatus.DONE, usage=usage(333))
-    assert speed_of_turn(turn).to_json() == {"tps": 37.0, "tokens": 333, "seconds": 9.0, "first": 1.23, "genTps": 42.8}
+    assert speed_of_turn(turn).to_json() == {
+        "tps": 37.0,
+        "tokens": 333,
+        "seconds": 9.0,
+        "first": 1.23,
+        "genTps": 42.8,
+    }
 
 
 # ------------------------------------------------------------------------------------------------------ the session's own count
@@ -275,6 +304,8 @@ def test_the_json_for_the_page_is_rounded():
 
 def test_a_sessions_own_output_leaves_out_its_sub_agents():
     assert own_output({}) is None
-    assert own_output({"self": Tokens(1, 300, None, 0), "agent:t1": Tokens(1, 5000, None, 0)}) == 300
+    assert (
+        own_output({"self": Tokens(1, 300, None, 0), "agent:t1": Tokens(1, 5000, None, 0)}) == 300
+    )
     assert own_output({"turn:a": Tokens(0, 100, None, 0), "turn:b": Tokens(0, 40, None, 0)}) == 140
     assert own_output({"agent:t1": Tokens(0, 9, None, 0)}) is None

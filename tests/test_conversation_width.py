@@ -1,10 +1,19 @@
+# --------------------------------------------------------------------------
+# Info      :   The resizable conversation rail persists a bounded preference, not a…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-18
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The resizable conversation rail persists a bounded preference, not a viewport-specific width."""
+
 import asyncio
 
 import pytest
 
-from desktop.core.app_core import AppError
-from desktop.core.settings import settings_from_dict, settings_to_dict
+from desktop.ui.platform import AppError
+from desktop.setting.profile import settings_from_dict, settings_to_dict
 from tests.app_support import ready_core
 
 
@@ -27,11 +36,12 @@ def test_width_bridge_validates_and_is_in_initial_settings(tmp_path):
             for value in (240, 380, 600):
                 await core.call("settings.set", {"key": "conversationWidth", "value": value})
                 assert core.settings.conversation_width == value
-                assert core.settings_view()["conversationWidth"] == value
+                assert core.preferences.view()["conversationWidth"] == value
             for value in (True, "400", 239, 601):
                 with pytest.raises(AppError):
                     await core.call("settings.set", {"key": "conversationWidth", "value": value})
                 assert core.settings.conversation_width == 600
         finally:
             await core.shutdown()
+
     asyncio.run(go())

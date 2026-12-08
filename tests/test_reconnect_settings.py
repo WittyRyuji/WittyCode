@@ -1,11 +1,19 @@
+# --------------------------------------------------------------------------
+# Info      :   Tests of reconnect settings.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-24
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 from __future__ import annotations
 
 import asyncio
 
 import pytest
 
-from desktop.core.app_core import AppError
-from desktop.core.settings import load_settings, save_settings, settings_from_dict
+from desktop.ui.platform import AppError
+from desktop.setting.profile import load_settings, save_settings, settings_from_dict
 from tests.app_support import make_core
 
 
@@ -22,7 +30,10 @@ def test_reconnect_settings_rpc_validation_and_json_round_trip(tmp_path):
     async def scenario():
         core, _, _, _, _ = make_core(tmp_path, plan=False)
         try:
-            for key, invalids in (("reconnectInterval", (0, 3601, True)), ("reconnectLimit", (-1, 6, False))):
+            for key, invalids in (
+                ("reconnectInterval", (0, 3601, True)),
+                ("reconnectLimit", (-1, 6, False)),
+            ):
                 for value in invalids:
                     with pytest.raises(AppError):
                         await core.call("settings.set", {"key": key, "value": value})

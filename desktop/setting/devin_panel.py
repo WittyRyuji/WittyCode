@@ -1,0 +1,80 @@
+# --------------------------------------------------------------------------
+# Info      :   Present native Devin account actions and desktop enablement preferences.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-04
+# Guide     :   Status probes and CLI sign-in belong to Provider, not the desktop settings page.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+
+from core.provider.acp.account import DevinAccount
+from core.provider.acp.errors import friendly_failure
+from desktop.setting.profile import AppSettings
+from desktop.ui.platform import AppError
+
+
+class DevinPanel:
+    def __init__(
+        self,
+        account: DevinAccount | None,
+        settings: AppSettings,
+        *,
+        emit: Callable[[dict], None],
+        save: Callable[[], None],
+        catalog: Callable[[], None],
+        reload_projects: Callable[[], None],
+    ):
+        self.provider, self.settings = account, settings
+        self._emit, self._save, self._catalog, self._reload = emit, save, catalog, reload_projects
+        self.commands = {
+            "devin.account": self.account,
+            "devin.login": lambda _: self._change("login"),
+            "devin.cancelLogin": lambda _: self._change("cancel_login"),
+            "devin.logout": lambda _: self._change("logout"),
+            "devin.setEnabled": self.enable,
+        }
+        if account is not None:
+            account.subscribe(self._changed)
+
+    def close(self) -> None:
+        if self.provider is not None:
+            self.provider.unsubscribe(self._changed)
+
+    def _view(self, data: dict) -> dict:
+        return {**data, "enabled": self.settings.devin_enabled}
+
+    def _changed(self, data: dict) -> None:
+        self._emit(self._view(data))
+
+    async def account(self, params: dict) -> dict:
+        if self.provider is None:
+            return self._view({"cli": "missing", "auth": "signed-out"})
+        try:
+            data = await self.provider.account()
+        except Exception:
+            logging.getLogger(__name__).warning("could not refresh the native CLI account")
+            data = {**self.provider.snapshot(), "error": "暂时无法读取 Devin 账号。"}
+        return self._view(data)
+
+    async def _change(self, name: str) -> dict:
+        if self.provider is None:
+            raise AppError("没有找到 Devin 命令行：先安装 Devin 桌面版或 Devin CLI。")
+        try:
+            data = await getattr(self.provider, name)()
+        except Exception as error:
+            raise AppError(friendly_failure(error)) from error
+        self._catalog()
+        return self._view(data)
+
+    async def enable(self, params: dict) -> dict:
+        self.settings.devin_enabled = bool(params["on"])
+        self._save()
+        view = await self.account({})
+        self._emit(view)
+        self._catalog()
+        self._reload()
+        return view

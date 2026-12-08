@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   G1 and G2: what a repository makes Git run, and never touching a network path to…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 r"""G1 and G2: what a repository makes Git run, and never touching a network path to find out.
 
 G1, reproduced end to end with Git 2.50.1.windows.1: ``git status`` and ``git diff`` refresh the index, and refreshing
@@ -32,10 +40,17 @@ from typing import Any, Callable
 
 import pytest
 
-from desktop.core.harness import permissions, shell
-from desktop.core.harness.permissions import _STATUS_HOOK, decide, git_runs_own_programs, is_readonly_command
-from desktop.core.harness.shell import SHELL
-from desktop.core.harness.tools import ToolContext, ToolRegistry
+from core.tool.builtin_tools import builtin_registry
+from core.tool import git_metadata
+from core.tool.git_metadata import _STATUS_HOOK, git_runs_own_programs
+from core.harness import permissions
+from core.tool import shell
+from core.harness.permissions import (
+    decide,
+    is_readonly_command,
+)
+from core.tool.shell import SHELL
+from core.tool.registry import ToolContext
 
 windows_only = pytest.mark.skipif(sys.platform != "win32", reason="runs Windows PowerShell")
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="no Git on PATH")
@@ -55,7 +70,10 @@ def git(cwd: Path, *args: str, stdin: str | None = None) -> str:
     Bytes in and out, so that Windows does not turn the ``\\n`` of ``--index-info`` into ``\\r\\n``."""
     done = subprocess.run(
         ["git", "-c", "user.name=t", "-c", "user.email=t@e.invalid", *args],
-        cwd=cwd, capture_output=True, timeout=120, input=None if stdin is None else stdin.encode("utf-8"),
+        cwd=cwd,
+        capture_output=True,
+        timeout=120,
+        input=None if stdin is None else stdin.encode("utf-8"),
     )
     assert done.returncode == 0, f"git {' '.join(args)}: {done.stderr.decode('utf-8', 'replace')}"
     return done.stdout.decode("utf-8", "replace")
@@ -96,7 +114,16 @@ def add_submodule(repo: Path, tmp_path: Path) -> Path:
     """A ``git submodule add`` of a local repository: its Git folder lies in ``.git/modules/sub``."""
     source = new_repo(tmp_path / "source", "s.txt")
     # Using the file transport avoids local clone hardlinks, whose read-only Git objects block Windows test cleanup.
-    git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", source.resolve().as_uri(), "sub")
+    git(
+        repo,
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        "-q",
+        source.resolve().as_uri(),
+        "sub",
+    )
     git(repo, "commit", "-qm", "with a submodule")
     return repo / "sub"
 
@@ -104,7 +131,13 @@ def add_submodule(repo: Path, tmp_path: Path) -> Path:
 def add_gitlinks(repo: Path, paths: list[str]) -> None:
     """Index entries for submodules that are not checked out (``--index-info`` takes any path)."""
     head = git(repo, "rev-parse", "HEAD").strip()
-    git(repo, "update-index", "--add", "--index-info", stdin="".join(f"160000 {head}\t{path}\n" for path in paths))
+    git(
+        repo,
+        "update-index",
+        "--add",
+        "--index-info",
+        stdin="".join(f"160000 {head}\t{path}\n" for path in paths),
+    )
 
 
 def index_file(*names: bytes) -> bytes:
@@ -144,18 +177,24 @@ def test_a_default_hook_is_asked_about_although_no_setting_names_it(repo):
     ctx = ToolContext(project=repo)
     found = git_runs_own_programs(repo)
     assert found is not None and _STATUS_HOOK in found
-    assert is_readonly_command("git status --short", repo, repo), "the command text is still a read-only one"
+    assert is_readonly_command("git status --short", repo, repo), (
+        "the command text is still a read-only one"
+    )
     for command in ("git status --short", "git diff", "cat a.txt | git status"):
         decision = decide("code", SHELL, {"command": command}, ctx, remembered=set())
         assert decision.verdict == "ask", command
         assert _STATUS_HOOK in decision.reason, command
     assert not marker.exists(), "taking the decision must not run anything of the repository's"
-    assert verdict("code", {"command": "cat a.txt"}, ctx) == "allow", "only Git runs what lies in .git"
-    assert verdict("full", {"command": "git status --short"}, ctx) == "allow", "full access still allows it"
-    approved = {permissions.remember_key(SHELL, {"command": "git status --short"}, ctx)}
-    assert verdict("code", {"command": "git status --short"}, ctx, remembered=approved) == "allow", (
-        "the approval of this session still covers it"
+    assert verdict("code", {"command": "cat a.txt"}, ctx) == "allow", (
+        "only Git runs what lies in .git"
     )
+    assert verdict("full", {"command": "git status --short"}, ctx) == "allow", (
+        "full access still allows it"
+    )
+    approved = {permissions.remember_key(SHELL, {"command": "git status --short"}, ctx)}
+    assert (
+        verdict("code", {"command": "git status --short"}, ctx, remembered=approved) == "allow"
+    ), "the approval of this session still covers it"
 
 
 @needs_git
@@ -167,7 +206,9 @@ def test_the_default_hook_really_runs_once_the_command_is_run(repo):
     stale_index(repo / "a.txt")
     ctx = ToolContext(project=repo)
     assert verdict("code", {"command": "git status --short"}, ctx) == "ask"
-    result = asyncio.run(ToolRegistry.default().run("shell", {"command": "git status --short", "timeout": 60}, ctx))
+    result = asyncio.run(
+        builtin_registry().run("shell", {"command": "git status --short", "timeout": 60}, ctx)
+    )
     assert not result.is_error, result.output
     assert marker.exists(), "Git did not run the default hook, so this scenario proves nothing"
 
@@ -278,7 +319,9 @@ def test_a_hook_of_a_repository_added_inside_the_superproject_is_asked_about(rep
     assert verdict("code", {"command": "git diff"}, ctx) == "ask"
     assert not marker.exists()
     git(repo, "status", "--short")
-    assert marker.exists(), "the superproject's status did not refresh the embedded repository's index"
+    assert marker.exists(), (
+        "the superproject's status did not refresh the embedded repository's index"
+    )
 
 
 @needs_git
@@ -290,7 +333,7 @@ def test_submodules_that_are_not_checked_out_keep_a_read_only_command_allowed(re
 
 @needs_git
 def test_an_index_with_more_submodules_than_are_looked_for_is_asked_about(repo):
-    add_gitlinks(repo, [f"vendor/lib{index}" for index in range(permissions._GIT_LINKS + 1)])
+    add_gitlinks(repo, [f"vendor/lib{index}" for index in range(git_metadata._GIT_LINKS + 1)])
     found = git_runs_own_programs(repo)
     assert found is not None and "Git folders" in found
     assert verdict("code", {"command": "git status --short"}, ToolContext(project=repo)) == "ask"
@@ -330,7 +373,12 @@ def test_an_ordinary_repository_is_still_allowed(made):
     configure(made / ".git", "[core]\n\thooksPath = .husky\n\tignorecase = true\n")
     ctx = ToolContext(project=made)
     assert git_runs_own_programs(made) is None
-    for command in ("git status --short", "git diff", "git log --oneline -5", "cat a.txt | git status"):
+    for command in (
+        "git status --short",
+        "git diff",
+        "git log --oneline -5",
+        "cat a.txt | git status",
+    ):
         assert verdict("code", {"command": command}, ctx) == "allow", command
 
 
@@ -345,7 +393,7 @@ def test_a_real_repository_without_hooks_or_programs_is_still_allowed(repo, tmp_
 
 def test_a_repository_with_more_git_folders_than_are_examined_is_asked_about(made):
     modules = made / ".git" / "modules"
-    for index in range(permissions._GIT_FOLDERS + 1):
+    for index in range(git_metadata._GIT_FOLDERS + 1):
         (modules / f"sub{index}").mkdir(parents=True)
     found = git_runs_own_programs(made)
     assert found is not None and "Git folders" in found
@@ -396,13 +444,15 @@ def program_kinds(settings) -> set[tuple[str, str]]:
     return {
         (key.split(".", 1)[0], key.rpartition(".")[2])
         for key, value in settings
-        if permissions._names_a_program(key.lower(), value)
+        if git_metadata._names_a_program(key.lower(), value)
     }
 
 
 def git_settings_of(path: Path) -> list[tuple[str, str]] | None:
     """Every setting Git itself reads from one file, or None when Git rejects the file (then it runs nothing)."""
-    done = subprocess.run(["git", "config", "-f", str(path), "-l", "-z"], capture_output=True, timeout=60)
+    done = subprocess.run(
+        ["git", "config", "-f", str(path), "-l", "-z"], capture_output=True, timeout=60
+    )
     if done.returncode:
         return None
     out = []
@@ -424,7 +474,9 @@ def test_the_check_finds_the_programs_git_reads_and_no_others(tmp_path, spelling
     listed = git_settings_of(path)
     if listed is None:
         pytest.skip("Git rejects this file, so it reads nothing out of it")
-    assert program_kinds(permissions._git_settings(permissions._git_text(path))) == program_kinds(listed), spelling
+    assert program_kinds(git_metadata._git_settings(git_metadata._git_text(path))) == program_kinds(
+        listed
+    ), spelling
 
 
 @pytest.mark.parametrize(
@@ -447,7 +499,9 @@ def test_a_textconv_in_an_unusual_spelling_is_asked_about(made, spelling):
     assert found is not None and found.endswith(".textconv"), spelling
     decision = decide("code", SHELL, {"command": "git diff"}, ctx, remembered=set())
     assert decision.verdict == "ask" and found in decision.reason
-    assert verdict("code", {"command": "git status --short"}, ctx) == "ask", "the same configuration, any Git command"
+    assert verdict("code", {"command": "git status --short"}, ctx) == "ask", (
+        "the same configuration, any Git command"
+    )
 
 
 @pytest.mark.parametrize(
@@ -463,7 +517,9 @@ def test_a_textconv_in_an_unusual_spelling_is_asked_about(made, spelling):
 def test_a_configuration_git_runs_nothing_from_keeps_a_read_only_command_allowed(made, spelling):
     configure(made / ".git", CONFIGS[spelling])
     assert git_runs_own_programs(made) is None, spelling
-    assert verdict("code", {"command": "git status --short"}, ToolContext(project=made)) == "allow", spelling
+    assert (
+        verdict("code", {"command": "git status --short"}, ToolContext(project=made)) == "allow"
+    ), spelling
 
 
 def textconv_repo(repo: Path, marker: Path) -> None:
@@ -481,7 +537,9 @@ def test_a_tab_separated_textconv_is_one_git_reads_and_runs(repo):
     """The whole way round with the real Git: the setting is read, the script runs, and the check asks about it."""
     marker = repo.parent / "textconv-ran.txt"
     textconv_repo(repo, marker)
-    assert git(repo, "config", "--get", "diff.review.textconv").strip() == "sh helper.sh", "Git reads the tab"
+    assert git(repo, "config", "--get", "diff.review.textconv").strip() == "sh helper.sh", (
+        "Git reads the tab"
+    )
     ctx = ToolContext(project=repo)
     assert git_runs_own_programs(repo) == "diff.review.textconv"
     assert verdict("code", {"command": "git diff"}, ctx) == "ask"
@@ -497,9 +555,13 @@ def test_a_tab_separated_textconv_runs_through_the_shell_tool_too(repo):
     textconv_repo(repo, marker)
     ctx = ToolContext(project=repo)
     assert verdict("code", {"command": "git diff"}, ctx) == "ask"
-    result = asyncio.run(ToolRegistry.default().run("shell", {"command": "git diff", "timeout": 60}, ctx))
+    result = asyncio.run(
+        builtin_registry().run("shell", {"command": "git diff", "timeout": 60}, ctx)
+    )
     assert not result.is_error, result.output
-    assert marker.exists(), "the neutralised environment does not stop a textconv; the approval does"
+    assert marker.exists(), (
+        "the neutralised environment does not stop a textconv; the approval does"
+    )
 
 
 def test_the_settings_the_shell_neutralises_are_still_neutralised():
@@ -524,10 +586,14 @@ def test_a_configured_fsmonitor_is_still_asked_about(made):
 
 def links_git_lists(repo: Path) -> list[str]:
     out = git(repo, "-c", "core.quotepath=off", "ls-files", "--stage", "-z")
-    return sorted(record.split("\t", 1)[1] for record in out.split("\0") if record.startswith("160000 "))
+    return sorted(
+        record.split("\t", 1)[1] for record in out.split("\0") if record.startswith("160000 ")
+    )
 
 
-LONG_NAME = "/".join(["d" * 200] * 25) + "/end"  # past 0xFFF bytes, where the flags stop holding the length
+LONG_NAME = (
+    "/".join(["d" * 200] * 25) + "/end"
+)  # past 0xFFF bytes, where the flags stop holding the length
 
 
 def index_version_2(base: Path) -> tuple[Path, list]:
@@ -570,9 +636,24 @@ def index_in_blocks(base: Path) -> tuple[Path, list]:
     repo = new_repo(base / "r")
     blob = git(repo, "hash-object", "-w", "a.txt").strip()
     paths = [f"p/{index:05}/file" for index in range(12000)]
-    git(repo, "update-index", "--add", "--index-info", stdin="".join(f"100644 {blob}\t{path}\n" for path in paths))
+    git(
+        repo,
+        "update-index",
+        "--add",
+        "--index-info",
+        stdin="".join(f"100644 {blob}\t{path}\n" for path in paths),
+    )
     add_gitlinks(repo, ["p/03000/sub", "p/09999/sub", "zz/sub"])
-    git(repo, "-c", "index.threads=4", "-c", "index.recordOffsetTable=true", "update-index", "--index-version", "4")
+    git(
+        repo,
+        "-c",
+        "index.threads=4",
+        "-c",
+        "index.recordOffsetTable=true",
+        "update-index",
+        "--index-version",
+        "4",
+    )
     return repo, []
 
 
@@ -592,24 +673,28 @@ def test_the_submodules_the_index_records_are_the_ones_git_lists(tmp_path, layou
     repo, settings = INDEXES[layout](tmp_path)
     wanted = links_git_lists(repo)
     assert wanted, "the layout records no submodule, so it proves nothing"
-    assert sorted(permissions._gitlinks(repo / ".git", settings)) == wanted
+    assert sorted(git_metadata._gitlinks(repo / ".git", settings)) == wanted
     if layout == "a split index":
-        main = permissions._index_gitlinks((repo / ".git" / "index").read_bytes(), 20)
-        assert b"vendor/in-shared" not in main, "the main file of a split index holds only what changed since"
+        main = git_metadata._index_gitlinks((repo / ".git" / "index").read_bytes(), 20)
+        assert b"vendor/in-shared" not in main, (
+            "the main file of a split index holds only what changed since"
+        )
     if layout == "version 4 in blocks":
         assert b"IEOT" in (repo / ".git" / "index").read_bytes(), "Git wrote the index in one block"
 
 
 def test_an_index_that_cannot_be_read_is_asked_about(made):
     whole = index_file(b"vendor/a", b"vendor/b")
-    (made / ".git" / "index").write_bytes(whole[: len(whole) // 2])  # the gitlink's mode is there, its name is not
-    assert git_runs_own_programs(made) == permissions._GIT_UNREADABLE
+    (made / ".git" / "index").write_bytes(
+        whole[: len(whole) // 2]
+    )  # the gitlink's mode is there, its name is not
+    assert git_runs_own_programs(made) == git_metadata._GIT_UNREADABLE
     assert verdict("code", {"command": "git status"}, ToolContext(project=made)) == "ask"
 
 
 def test_a_submodule_path_that_is_not_utf8_is_asked_about(made):
     (made / ".git" / "index").write_bytes(index_file(b"vendor/\xe9"))
-    assert git_runs_own_programs(made) == permissions._GIT_UNREADABLE
+    assert git_runs_own_programs(made) == git_metadata._GIT_UNREADABLE
 
 
 def test_a_checked_out_submodule_found_through_a_hand_made_index_is_examined(made):
@@ -617,7 +702,7 @@ def test_a_checked_out_submodule_found_through_a_hand_made_index_is_examined(mad
     inner = made / "vendor" / "x"
     (inner / ".git").mkdir(parents=True)
     assert git_runs_own_programs(made) is None
-    configure(inner / ".git", "[diff \"x\"]\n\ttextconv = sh helper.sh\n")
+    configure(inner / ".git", '[diff "x"]\n\ttextconv = sh helper.sh\n')
     assert git_runs_own_programs(made) == "diff.x.textconv"
 
 
@@ -655,7 +740,9 @@ class Watcher:
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
         for owner, name in self.ENTRIES:
-            monkeypatch.setattr(owner, name, self._guard(getattr(owner, name), f"{owner.__name__}.{name}"))
+            monkeypatch.setattr(
+                owner, name, self._guard(getattr(owner, name), f"{owner.__name__}.{name}")
+            )
 
     def _guard(self, original: Callable[..., Any], label: str) -> Callable[..., Any]:
         def guarded(path: Any = None, *args: Any, **kwargs: Any) -> Any:
@@ -688,7 +775,9 @@ def index_naming(name: bytes, checkout_gitdir: str | None = None) -> Callable[[P
 
 REMOTE: dict[str, Callable[[Path], None]] = {
     "a gitdir on a share": lambda project: git_file(project, "\\\\review.invalid\\share\\repo"),
-    "a gitdir on a share with forward slashes": lambda project: git_file(project, "//review.invalid/share/repo"),
+    "a gitdir on a share with forward slashes": lambda project: git_file(
+        project, "//review.invalid/share/repo"
+    ),
     "a gitdir with the extended-length prefix": lambda project: git_file(
         project, "\\\\?\\UNC\\review.invalid\\share\\repo"
     ),
@@ -705,7 +794,9 @@ REMOTE: dict[str, Callable[[Path], None]] = {
 
 
 @pytest.mark.parametrize("named", sorted(REMOTE))
-def test_a_network_path_in_the_git_metadata_is_never_entered_and_is_asked_about(tmp_path, monkeypatch, named):
+def test_a_network_path_in_the_git_metadata_is_never_entered_and_is_asked_about(
+    tmp_path, monkeypatch, named
+):
     project = tmp_path / "proj"
     project.mkdir()
     (project / "a.txt").write_text("alpha\n", encoding="utf-8")
@@ -713,9 +804,15 @@ def test_a_network_path_in_the_git_metadata_is_never_entered_and_is_asked_about(
     watcher = Watcher()
     watcher.install(monkeypatch)
     found = git_runs_own_programs(project)
-    decision = decide("code", SHELL, {"command": "git status --short"}, ToolContext(project=project), remembered=set())
+    decision = decide(
+        "code",
+        SHELL,
+        {"command": "git status --short"},
+        ToolContext(project=project),
+        remembered=set(),
+    )
     assert watcher.reached == [], named
-    assert found == permissions._GIT_REMOTE, named
+    assert found == git_metadata._GIT_REMOTE, named
     assert decision.verdict == "ask" and "network" in decision.reason, named
 
 
@@ -723,8 +820,12 @@ def test_a_working_tree_on_a_share_is_asked_about_without_being_entered(monkeypa
     """Not even the ``.git`` of a working tree on a share is looked at before the user has approved anything."""
     watcher = Watcher()
     watcher.install(monkeypatch)
-    assert git_runs_own_programs(Path("\\\\review.invalid\\share\\proj")) == permissions._GIT_REMOTE
-    assert git_runs_own_programs(Path("//review.invalid/share/proj/sub")) == permissions._GIT_REMOTE
+    assert (
+        git_runs_own_programs(Path("\\\\review.invalid\\share\\proj")) == git_metadata._GIT_REMOTE
+    )
+    assert (
+        git_runs_own_programs(Path("//review.invalid/share/proj/sub")) == git_metadata._GIT_REMOTE
+    )
     assert watcher.reached == []
 
 
@@ -737,7 +838,9 @@ def test_an_ordinary_repository_is_untouched_by_the_same_watch(tmp_path, monkeyp
     watcher = Watcher()
     watcher.install(monkeypatch)
     assert git_runs_own_programs(project) is None
-    assert verdict("code", {"command": "git status --short"}, ToolContext(project=project)) == "allow"
+    assert (
+        verdict("code", {"command": "git status --short"}, ToolContext(project=project)) == "allow"
+    )
     assert watcher.reached == []
 
 
@@ -746,13 +849,13 @@ def test_a_configuration_that_cannot_be_read_is_asked_about_not_passed(made):
     config = made / ".git" / "config"
     config.unlink()
     config.mkdir()  # reading a folder fails with something other than "no such file"
-    assert git_runs_own_programs(made) == permissions._GIT_UNREADABLE
+    assert git_runs_own_programs(made) == git_metadata._GIT_UNREADABLE
     assert verdict("code", {"command": "git status --short"}, ToolContext(project=made)) == "ask"
 
 
 def test_a_commondir_that_cannot_be_read_is_asked_about(made):
     (made / ".git" / "commondir").mkdir()
-    assert git_runs_own_programs(made) == permissions._GIT_UNREADABLE
+    assert git_runs_own_programs(made) == git_metadata._GIT_UNREADABLE
 
 
 def test_a_hook_that_cannot_be_looked_at_is_asked_about(made, monkeypatch):
@@ -764,5 +867,5 @@ def test_a_hook_that_cannot_be_looked_at_is_asked_about(made, monkeypatch):
         return original(path, *args, **kwargs)
 
     monkeypatch.setattr(os, "stat", refusing)
-    assert git_runs_own_programs(made) == permissions._GIT_UNREADABLE
+    assert git_runs_own_programs(made) == git_metadata._GIT_UNREADABLE
     assert verdict("code", {"command": "git status --short"}, ToolContext(project=made)) == "ask"

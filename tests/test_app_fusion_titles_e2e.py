@@ -1,4 +1,13 @@
+# --------------------------------------------------------------------------
+# Info      :   The page waits for a title before dispatching the first turn.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-20
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The page waits for a title before dispatching the first turn."""
+
 from __future__ import annotations
 
 import os
@@ -6,25 +15,27 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core.session_state import SessionState
-from tests.e2e_support import open_rig
+from core.session.state import SessionState
+from tests.electron_support import open_rig, run, wait_for
 from tests.fake_responses import say
 from tests.fakes import until
 from tests.test_app_fusion_e2e import select_fusion
-from tests.ui_support import run
 
 pytestmark = pytest.mark.ui
 
 
 @pytest.mark.parametrize("entry", ["project-new", "empty-tab"])
 @pytest.mark.parametrize("mode", ["plan", "fusion"])
-def test_new_session_titles_before_the_first_turn(qapp, loop, tmp_path, entry, mode):
+def test_new_session_titles_before_the_first_turn(tmp_path, entry, mode):
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
             if mode == "fusion":
-                for key, value in {"fusionMain": "chatgpt:gpt-6-luna", "fusionWorkers": ["chatgpt:gpt-6.1-sol"],
-                                   "fusionLight": "chatgpt:gpt-6.1-sol"}.items():
+                for key, value in {
+                    "fusionMain": "chatgpt:gpt-6-luna",
+                    "fusionWorkers": ["chatgpt:gpt-6.1-sol"],
+                    "fusionLight": "chatgpt:gpt-6.1-sol",
+                }.items():
                     await rig.core.call("settings.set", {"key": key, "value": value})
             if entry == "project-new":
                 await rig.wait_for('button[aria-label="新会话"]')
@@ -51,15 +62,19 @@ def test_new_session_titles_before_the_first_turn(qapp, loop, tmp_path, entry, m
             assert not await rig.exists(".srow")  # a draft still being named is not a sidebar row
             await rig.wait_text(".tab.current .tab-title", "新会话")
             rig.plan.release("title")
-            await until(lambda: bool(rig.plan.requests))  # the turn started; the model has not said a word yet
+            await until(
+                lambda: bool(rig.plan.requests)
+            )  # the turn started; the model has not said a word yet
             assert ctl.state is SessionState.RUNNING and not conv.in_history
             try:
                 await rig.wait_text(".srow .stitle", "库存导入去重", timeout=4)
                 await rig.wait_text(".tab.current .tab-title", "库存导入去重", timeout=4)
             except AssertionError as error:
-                raise AssertionError(f"tab={await rig.text('.tab.current .tab-title')!r}; "
-                                     f"sidebar={await rig.text('.srow .stitle')!r}; "
-                                     f"title requests={len(rig.plan.fake.title_requests)}") from error
+                raise AssertionError(
+                    f"tab={await rig.text('.tab.current .tab-title')!r}; "
+                    f"sidebar={await rig.text('.srow .stitle')!r}; "
+                    f"title requests={len(rig.plan.fake.title_requests)}"
+                ) from error
             assert await rig.count(".srow") == 1 and ctl.state is SessionState.RUNNING
             if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
                 await rig.shot(".srow.open", Path(evidence) / "titled-before-reply.png")
@@ -73,7 +88,9 @@ def test_new_session_titles_before_the_first_turn(qapp, loop, tmp_path, entry, m
             if mode == "fusion":
                 assert rig.engine.sessions.load(ctl.session_id).title == "库存导入去重"
             await until(lambda: ctl.state is SessionState.READY)
-            await rig.wait_for(".srow.open.m-ready")  # closeTab uses the rendered running state for its confirmation.
+            await rig.wait_for(
+                ".srow.open.m-ready"
+            )  # closeTab uses the rendered running state for its confirmation.
             await rig.click(".tab.current .tab-x")
             await rig.wait_for(".tab", 0)
             await until(lambda: ctl.state is SessionState.CLOSED)
@@ -86,10 +103,10 @@ def test_new_session_titles_before_the_first_turn(qapp, loop, tmp_path, entry, m
             rig.plan.release("main")
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())
 
 
-def test_invalid_first_title_restores_draft_after_three_attempts(qapp, loop, tmp_path):
+def test_invalid_first_title_restores_draft_after_three_attempts(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
@@ -100,9 +117,14 @@ def test_invalid_first_title_restores_draft_after_three_attempts(qapp, loop, tmp
             await rig.send(question)
             await until(lambda: len(rig.plan.fake.title_requests) == 3)
             await rig.wait_for(".preparing-turn", 0)
-            await until(lambda: not rig.core.order[-1].naming)
-            assert await rig.js("document.querySelector('.input').value") == question
-            assert not rig.plan.requests and not await rig.exists(".srow")  # a failed title buys no sidebar row
+
+            async def draft_restored():
+                return await rig.js("document.querySelector('.input').value") == question
+
+            await wait_for(draft_restored, 30, "the original question in the composer")
+            assert not rig.plan.requests and not await rig.exists(
+                ".srow"
+            )  # a failed title buys no sidebar row
             await rig.wait_text(".tab.current .tab-title", "新会话")
             rig.plan.fake.title_answer = "库存接口检查"
             rig.plan.script(say("已检查库存接口。"))
@@ -114,4 +136,4 @@ def test_invalid_first_title_restores_draft_after_three_attempts(qapp, loop, tmp
         finally:
             await rig.finish()
 
-    run(loop, scenario())
+    run(scenario())

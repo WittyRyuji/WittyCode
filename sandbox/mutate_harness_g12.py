@@ -25,95 +25,96 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PY = str(ROOT / ".venv" / "Scripts" / "python.exe")
 HARNESS = Path("desktop") / "core" / "harness"
+GIT_METADATA = Path("core/tool/git_metadata.py")
 PERM, SHELL = HARNESS / "permissions.py", HARNESS / "shell.py"
 TESTS = ["tests/test_harness_g1_g2_git.py", "tests/test_harness_rereview_git.py"]
-WATCHED = [PERM, SHELL, HARNESS / "fs_tools.py", Path(TESTS[0]), Path(TESTS[1])]
+WATCHED = [GIT_METADATA, PERM, SHELL, Path("core/tool/file_inventory.py"), Path(TESTS[0]), Path(TESTS[1])]
 
 REMOTE_CHECKS = [
-    ("    if fs_tools.is_remote_path(told):\n        raise _GitUnknown(_GIT_REMOTE)\n", "", 1),
-    ("    if fs_tools.is_remote_path(str(joined)):\n        raise _GitUnknown(_GIT_REMOTE)\n", "", 1),
+    ("    if is_remote_path(told):\n        raise GitMetadataUnknown(_GIT_REMOTE)\n", "", 1),
+    ("    if is_remote_path(str(joined)):\n        raise GitMetadataUnknown(_GIT_REMOTE)\n", "", 1),
 ]
 ENTRY_CHECKS = [
-    ("    if fs_tools.is_remote_path(str(path)):\n        raise _GitUnknown(_GIT_REMOTE)\n", "", 2),  # _git_stat, _git_bytes
-    ("    if fs_tools.is_remote_path(str(folder)):\n        raise _GitUnknown(_GIT_REMOTE)\n", "", 1),  # _submodule_folders
-    ("    if fs_tools.is_remote_path(str(git_dir)):\n        raise _GitUnknown(_GIT_REMOTE)\n", "", 1),  # _shared_indexes
+    ("    if is_remote_path(str(path)):\n        raise GitMetadataUnknown(_GIT_REMOTE)\n", "", 2),  # _git_stat, _git_bytes
+    ("    if is_remote_path(str(folder)):\n        raise GitMetadataUnknown(_GIT_REMOTE)\n", "", 1),  # _submodule_folders
+    ("    if is_remote_path(str(git_dir)):\n        raise GitMetadataUnknown(_GIT_REMOTE)\n", "", 1),  # _shared_indexes
 ]
 
 # (name, file, [(old, new, how many times old is there)])
 M = [
     # ---- G1: hooks no setting names
-    ("G1 the default folder's hook is not asked about (only a configured folder counts)", PERM, [("    return hooks_key or str(hook)\n", "    return hooks_key\n", 1)]),
-    ("G1 the status hook is never looked for", PERM, [("        if _git_stat(hook) is not None:\n            return hook\n", "        if False:\n            return hook\n", 1)]),
-    ("G1 <hook>.exe is not looked for", PERM, [('_HOOK_SUFFIXES = ("", ".exe")', '_HOOK_SUFFIXES = ("",)', 1)]),
-    ("G1 core.hooksPath does not replace the default folder", PERM, [("            hooks, hooks_key = _metadata_path(value, where.root), key\n", "            hooks_key = key\n", 1)]),
-    ("G1 a relative core.hooksPath is read against the process folder", PERM, [("            hooks, hooks_key = _metadata_path(value, where.root), key\n", "            hooks, hooks_key = Path(value), key\n", 1)]),
-    ("G1 a core.hooksPath that looks like a boolean is no folder", PERM, [('        if key == "core.hookspath" and value:\n', '        if key == "core.hookspath" and value.lower() not in _GIT_NO_PROGRAM:\n', 1)]),
-    ("G1 a folder Git expands itself (~, %(prefix)) is guessed at", PERM, [('            if value.startswith(("~", "%(")):\n                return key  # Git expands these itself; the folder is asked about rather than guessed\n', "", 1)]),
-    ("G1 a linked tree's hooks are taken from its own folder", PERM, [('    hooks, hooks_key = where.shared / "hooks", None\n', '    hooks, hooks_key = where.own / "hooks", None\n', 1)]),
-    ("G1 the commondir is not followed", PERM, [("    return _metadata_path(told, git_dir) if told else git_dir\n", "    return git_dir\n", 1)]),
-    ("G1 the .git file of a linked tree is not followed", PERM, [('    if not told.lower().startswith("gitdir:"):\n        return None\n', "    if True:\n        return None\n", 1)]),
-    ("G1 a relative gitdir is read against the process folder", PERM, [('    return _metadata_path(told[len("gitdir:") :].strip(), folder)\n', '    return Path(told[len("gitdir:") :].strip())\n', 1)]),
-    ("G1 the shared configuration of a linked tree is not read", PERM, [("    folders = [own] if own == shared else [own, shared]\n", "    folders = [own]\n", 1)]),
-    ("G1 a Git folder's own core.worktree is ignored", PERM, [("    root = _metadata_path(told, git_dir) if told else tree\n", "    root = tree\n", 1)]),
-    ("G1 the folders in modules are not looked at", PERM, [("            return [Path(entry.path) for _, entry in zip(range(_GIT_FOLDERS + 1), entries) if entry.is_dir()]\n", "            return []\n", 1)]),
-    ("G1 the checked-out submodules are not looked at", PERM, [("            pending += _checked_out_submodules(where, settings)\n", "", 1)]),
-    ("G1 a checked-out submodule's paths belong to the superproject's tree", PERM, [("            found.append((tree, git_dir))\n", "            found.append((where.root, git_dir))\n", 1)]),
-    ("G1 the folders in modules are looked at first, with the superproject's tree", PERM, [(
+    ("G1 the default folder's hook is not asked about (only a configured folder counts)", GIT_METADATA, [("    return hooks_key or str(hook)\n", "    return hooks_key\n", 1)]),
+    ("G1 the status hook is never looked for", GIT_METADATA, [("        if _git_stat(hook) is not None:\n            return hook\n", "        if False:\n            return hook\n", 1)]),
+    ("G1 <hook>.exe is not looked for", GIT_METADATA, [('_HOOK_SUFFIXES = ("", ".exe")', '_HOOK_SUFFIXES = ("",)', 1)]),
+    ("G1 core.hooksPath does not replace the default folder", GIT_METADATA, [("            hooks, hooks_key = _metadata_path(value, where.root), key\n", "            hooks_key = key\n", 1)]),
+    ("G1 a relative core.hooksPath is read against the process folder", GIT_METADATA, [("            hooks, hooks_key = _metadata_path(value, where.root), key\n", "            hooks, hooks_key = Path(value), key\n", 1)]),
+    ("G1 a core.hooksPath that looks like a boolean is no folder", GIT_METADATA, [('        if key == "core.hookspath" and value:\n', '        if key == "core.hookspath" and value.lower() not in _GIT_NO_PROGRAM:\n', 1)]),
+    ("G1 a folder Git expands itself (~, %(prefix)) is guessed at", GIT_METADATA, [('            if value.startswith(("~", "%(")):\n                return (\n                    key  # Git expands these itself; the folder is asked about rather than guessed\n                )\n', "", 1)]),
+    ("G1 a linked tree's hooks are taken from its own folder", GIT_METADATA, [('    hooks, hooks_key = where.shared / "hooks", None\n', '    hooks, hooks_key = where.own / "hooks", None\n', 1)]),
+    ("G1 the commondir is not followed", GIT_METADATA, [("    return _metadata_path(told, git_dir) if told else git_dir\n", "    return git_dir\n", 1)]),
+    ("G1 the .git file of a linked tree is not followed", GIT_METADATA, [('    if not told.lower().startswith("gitdir:"):\n        return None\n', "    if True:\n        return None\n", 1)]),
+    ("G1 a relative gitdir is read against the process folder", GIT_METADATA, [('    return _metadata_path(told[len("gitdir:") :].strip(), folder)\n', '    return Path(told[len("gitdir:") :].strip())\n', 1)]),
+    ("G1 the shared configuration of a linked tree is not read", GIT_METADATA, [("    folders = [own] if own == shared else [own, shared]\n", "    folders = [own]\n", 1)]),
+    ("G1 a Git folder's own core.worktree is ignored", GIT_METADATA, [("    root = _metadata_path(told, git_dir) if told else tree\n", "    root = tree\n", 1)]),
+    ("G1 the folders in modules are not looked at", GIT_METADATA, [("            return [\n                Path(entry.path)\n                for _, entry in zip(range(_GIT_FOLDERS + 1), entries)\n                if entry.is_dir()\n            ]\n", "            return []\n", 1)]),
+    ("G1 the checked-out submodules are not looked at", GIT_METADATA, [("            pending += _checked_out_submodules(where, settings)\n", "", 1)]),
+    ("G1 a checked-out submodule's paths belong to the superproject's tree", GIT_METADATA, [("            found.append((tree, git_dir))\n", "            found.append((where.root, git_dir))\n", 1)]),
+    ("G1 the folders in modules are looked at first, with the superproject's tree", GIT_METADATA, [(
         "            pending += [(where.root, module) for module in _submodule_folders(where.shared)]\n            pending += _checked_out_submodules(where, settings)\n",
         "            pending += _checked_out_submodules(where, settings)\n            pending += [(where.root, module) for module in _submodule_folders(where.shared)]\n",
         1,
     )]),
-    ("G1 the Git folder budget is not kept", PERM, [("            if len(seen) > _GIT_FOLDERS:\n                raise _GitUnknown(_GIT_TOO_MANY)\n", "            if False:\n                raise _GitUnknown(_GIT_TOO_MANY)\n", 1)]),
-    ("G1 the submodule budget of an index is not kept", PERM, [("        if len(links) > _GIT_LINKS:\n            raise _GitUnknown(_GIT_TOO_MANY)\n", "        if False:\n            raise _GitUnknown(_GIT_TOO_MANY)\n", 1)]),
-    ("G1 what the check finds is not asked about", PERM, [('                if setting is not None:\n                    return Decision("ask"', '                if False:\n                    return Decision("ask"', 1)]),
+    ("G1 the Git folder budget is not kept", GIT_METADATA, [("            if len(seen) > _GIT_FOLDERS:\n                raise GitMetadataUnknown(_GIT_TOO_MANY)\n", "            if False:\n                raise GitMetadataUnknown(_GIT_TOO_MANY)\n", 1)]),
+    ("G1 the submodule budget of an index is not kept", GIT_METADATA, [("        if len(links) > _GIT_LINKS:\n            raise GitMetadataUnknown(_GIT_TOO_MANY)\n", "        if False:\n            raise GitMetadataUnknown(_GIT_TOO_MANY)\n", 1)]),
+    ("G1 what the check finds is not asked about", PERM, [('                if setting is not None:\n                    return Decision(\n                        "ask"', '                if False:\n                    return Decision(\n                        "ask"', 1)]),
     # ---- G1: the configuration as Git reads it
-    ("G1 only a space separates a section from its subsection", PERM, [("    parts = inside.strip().split(None, 1)\n", '    parts = inside.strip().split(" ", 1)\n', 1)]),
-    ("G1 a backslash at the end of a line continues nothing", PERM, [("        if _continues(line):\n", "        if False:\n", 1)]),
-    ("G1 lines end where str.splitlines ends them", PERM, [('    for raw in text.replace("\\r\\n", "\\n").split("\\n"):\n', "    for raw in text.splitlines():\n", 1)]),
-    ("G1 the configuration is read in text mode (a lone CR ends a line)", PERM, [(
+    ("G1 only a space separates a section from its subsection", GIT_METADATA, [("    parts = inside.strip().split(None, 1)\n", '    parts = inside.strip().split(" ", 1)\n', 1)]),
+    ("G1 a backslash at the end of a line continues nothing", GIT_METADATA, [("        if _continues(line):\n", "        if False:\n", 1)]),
+    ("G1 lines end where str.splitlines ends them", GIT_METADATA, [('    for raw in text.replace("\\r\\n", "\\n").split("\\n"):\n', "    for raw in text.splitlines():\n", 1)]),
+    ("G1 the configuration is read in text mode (a lone CR ends a line)", GIT_METADATA, [(
         '    return None if data is None else data.decode("utf-8", errors="replace")\n',
         '    return None if data is None else data.decode("utf-8", errors="replace").replace("\\r\\n", "\\n").replace("\\r", "\\n")\n',
         1,
     )]),
-    ("G1 a backslash continues a comment", PERM, [('        elif char in "#;" and not quoted:\n            return False\n', "", 1)]),
-    ("G1 a quoted # starts a comment for the continuation", PERM, [(
+    ("G1 a backslash continues a comment", GIT_METADATA, [('        elif char in "#;" and not quoted:\n            return False\n', "", 1)]),
+    ("G1 a quoted # starts a comment for the continuation", GIT_METADATA, [(
         '        if char == \'"\':\n            quoted = not quoted\n        elif char in "#;" and not quoted:\n            return False\n',
         '        if char in "#;":\n            return False\n',
         1,
     )]),
-    ("G1 an escaped backslash continues the value", PERM, [("            index += 2\n            continue\n", "            index += 1\n            continue\n", 1)]),
+    ("G1 an escaped backslash continues the value", GIT_METADATA, [("            index += 2\n            continue\n", "            index += 1\n            continue\n", 1)]),
     # ---- the submodules an index records
-    ("index: the shared index of a split index is not read", PERM, [('    for path in [git_dir / "index", *_shared_indexes(git_dir)]:\n', '    for path in [git_dir / "index"]:\n', 1)]),
-    ("index: version 4 drops the start it keeps of the previous name", PERM, [("            kept = previous[: len(previous) - strip]\n", '            kept = b""\n', 1)]),
-    ("index: the extended flags are not skipped", PERM, [("(4 if flags & 0x4000 else 2)", "2", 1)]),
-    ("index: a SHA-256 object name is taken for a SHA-1 one", PERM, [("_index_gitlinks(data, 32 if sha256 else 20)", "_index_gitlinks(data, 20)", 1)]),
-    ("index: names are not padded to eight bytes", PERM, [("offset + ((end - offset + 8) & ~7)", "end + 1", 1)]),
-    ("index: a long name is cut at the length field", PERM, [('            end = data.index(b"\\0", start) if length == 0xFFF else start + length\n', "            end = start + length\n", 1)]),
-    ("index: a damaged index records no submodule", PERM, [(
-        "        except (ValueError, IndexError, struct.error):  # a UnicodeDecodeError is a ValueError\n            raise _GitUnknown(_GIT_UNREADABLE) from None\n",
+    ("index: the shared index of a split index is not read", GIT_METADATA, [('    for path in [git_dir / "index", *_shared_indexes(git_dir)]:\n', '    for path in [git_dir / "index"]:\n', 1)]),
+    ("index: version 4 drops the start it keeps of the previous name", GIT_METADATA, [("            kept = previous[: len(previous) - strip]\n", '            kept = b""\n', 1)]),
+    ("index: the extended flags are not skipped", GIT_METADATA, [("(4 if flags & 0x4000 else 2)", "2", 1)]),
+    ("index: a SHA-256 object name is taken for a SHA-1 one", GIT_METADATA, [("_index_gitlinks(data, 32 if sha256 else 20)", "_index_gitlinks(data, 20)", 1)]),
+    ("index: names are not padded to eight bytes", GIT_METADATA, [("offset + ((end - offset + 8) & ~7)", "end + 1", 1)]),
+    ("index: a long name is cut at the length field", GIT_METADATA, [('            end = data.index(b"\\0", start) if length == 0xFFF else start + length\n', "            end = start + length\n", 1)]),
+    ("index: a damaged index records no submodule", GIT_METADATA, [(
+        "        except (ValueError, IndexError, struct.error):  # a UnicodeDecodeError is a ValueError\n            raise GitMetadataUnknown(_GIT_UNREADABLE) from None\n",
         "        except (ValueError, IndexError, struct.error):  # a UnicodeDecodeError is a ValueError\n            continue\n",
         1,
     )]),
-    ("index: a name that is not UTF-8 is guessed at", PERM, [('name.decode("utf-8") for name in', 'name.decode("utf-8", "replace") for name in', 1)]),
+    ("index: a name that is not UTF-8 is guessed at", GIT_METADATA, [('name.decode("utf-8") for name in', 'name.decode("utf-8", "replace") for name in', 1)]),
     # ---- G2: no entry to a network or device path
-    ("G2 nothing in the Git metadata is checked for a network path", PERM, [*REMOTE_CHECKS, *ENTRY_CHECKS]),
-    ("G2 only the paths the metadata names are checked, not the files opened", PERM, ENTRY_CHECKS),
-    ("G2 a check that failed reads as nothing runs", PERM, [("    except _GitUnknown as unknown:\n        return unknown.reason\n", "    except _GitUnknown:\n        return None\n", 1)]),
-    ("G2 a file that cannot be looked at counts as absent", PERM, [(
-        "        return os.stat(path)\n    except (FileNotFoundError, NotADirectoryError):\n        return None\n    except (OSError, ValueError):\n        raise _GitUnknown(_GIT_UNREADABLE) from None\n",
+    ("G2 nothing in the Git metadata is checked for a network path", GIT_METADATA, [*REMOTE_CHECKS, *ENTRY_CHECKS]),
+    ("G2 only the paths the metadata names are checked, not the files opened", GIT_METADATA, ENTRY_CHECKS),
+    ("G2 a check that failed reads as nothing runs", GIT_METADATA, [("    except GitMetadataUnknown as unknown:\n        return unknown.reason\n", "    except GitMetadataUnknown:\n        return None\n", 1)]),
+    ("G2 a file that cannot be looked at counts as absent", GIT_METADATA, [(
+        "        return os.stat(path)\n    except (FileNotFoundError, NotADirectoryError):\n        return None\n    except (OSError, ValueError):\n        raise GitMetadataUnknown(_GIT_UNREADABLE) from None\n",
         "        return os.stat(path)\n    except (OSError, ValueError):\n        return None\n",
         1,
     )]),
-    ("G2 a file that cannot be read counts as absent", PERM, [(
-        "        return path.read_bytes()\n    except (FileNotFoundError, NotADirectoryError):\n        return None\n    except (OSError, ValueError):\n        raise _GitUnknown(_GIT_UNREADABLE) from None\n",
+    ("G2 a file that cannot be read counts as absent", GIT_METADATA, [(
+        "        return path.read_bytes()\n    except (FileNotFoundError, NotADirectoryError):\n        return None\n    except (OSError, ValueError):\n        raise GitMetadataUnknown(_GIT_UNREADABLE) from None\n",
         "        return path.read_bytes()\n    except (OSError, ValueError):\n        return None\n",
         1,
     )]),
     # ---- what the shell neutralises, unchanged
     ("F4 fsmonitor is not neutralised", SHELL, [('    ("core.fsmonitor", "false"),\n', "", 1)]),
     # ---- mutants of mutate_harness_rereview.py whose code this change rewrote, against the new code
-    ("F4 quotes stay in the value", PERM, [('            quoted = not quoted\n        elif char in "#;" and not quoted:\n            break\n', '            out.append(char)\n        elif char in "#;" and not quoted:\n            break\n', 1)]),
-    ("F4 a hooks folder always asks", PERM, [("        if _git_stat(hook) is not None:\n            return hook\n", "        return hook\n", 1)]),
+    ("F4 quotes stay in the value", GIT_METADATA, [('            quoted = not quoted\n        elif char in "#;" and not quoted:\n            break\n', '            out.append(char)\n        elif char in "#;" and not quoted:\n            break\n', 1)]),
+    ("F4 a hooks folder always asks", GIT_METADATA, [("        if _git_stat(hook) is not None:\n            return hook\n", "        return hook\n", 1)]),
 ]
 
 
@@ -133,8 +134,10 @@ def problems(text: str, edits) -> list[str]:
 
 
 def copy_tree() -> Path:
-    work = Path(tempfile.mkdtemp(prefix="wittycode-mutate-g12-"))
-    shutil.copytree(ROOT / "desktop", work / "desktop", ignore=shutil.ignore_patterns("__pycache__", "ui_dist"))
+    work = Path(tempfile.mkdtemp(prefix="wittycode-mutate-g12-", dir=os.environ.get("WITTYCODE_TEST_WORK")))
+    for package in ("core", "workspace"):
+        shutil.copytree(ROOT / package, work / package, ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(ROOT / "desktop", work / "desktop", ignore=shutil.ignore_patterns("__pycache__", "ui_dist", "node_modules"))
     shutil.copytree(ROOT / "tests", work / "tests", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copy2(ROOT / "pyproject.toml", work / "pyproject.toml")
     return work

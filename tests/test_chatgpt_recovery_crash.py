@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Opening a ChatGPT Plan conversation that the application left in the middle of a…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Opening a ChatGPT Plan conversation that the application left in the middle of a turn.
 
 A crash (or the process being killed, or the power going) does not run the clean-up a stop runs, so the file on disk is
@@ -17,11 +25,11 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from desktop.core.chatgpt import controller as controller_module
-from desktop.core.harness import toolset
-from desktop.core.harness.loop import DECLINED
-from desktop.core.harness.store import LOST
-from desktop.core.transcript import ToolStatus, TurnStatus
+from core.session import checkpoint_writer as controller_module
+from core.harness import toolset
+from core.harness.command_call import DECLINED
+from core.session.checkpoint_repair import LOST
+from core.session.turn import ToolStatus, TurnStatus
 from tests.chatgpt_support import ACCESS_TOKEN, finish_turn, make_engine, until
 from tests.fake_responses import FakeResponses, call, cut, say
 
@@ -36,7 +44,9 @@ async def opened(tmp_path: Path, fake: FakeResponses, *, autonomy: str = "code")
     engine = make_engine(tmp_path, fake)
     folder = tmp_path / "project"
     folder.mkdir(exist_ok=True)
-    controller = await engine.open_new(folder, model="gpt-6.1-sol", reasoning="medium", autonomy=autonomy)
+    controller = await engine.open_new(
+        folder, model="gpt-6.1-sol", reasoning="medium", autonomy=autonomy
+    )
     return engine, controller
 
 
@@ -64,7 +74,11 @@ def unpaired(items: list[dict[str, Any]]) -> list[str]:
 
 
 def outputs(items: list[dict[str, Any]]) -> dict[str, str]:
-    return {item["call_id"]: item["output"] for item in items if item.get("type") == "function_call_output"}
+    return {
+        item["call_id"]: item["output"]
+        for item in items
+        if item.get("type") == "function_call_output"
+    }
 
 
 def has_call(data: dict[str, Any]) -> bool:
@@ -75,7 +89,9 @@ def notices(turn: Any) -> list[str]:
     return [block.text for block in turn.blocks if block.kind == "notice"]
 
 
-async def crash_after_save(tmp_path: Path, engine: Any, controller: Any, ready: Callable[[dict[str, Any]], bool]) -> str:
+async def crash_after_save(
+    tmp_path: Path, engine: Any, controller: Any, ready: Callable[[dict[str, Any]], bool]
+) -> str:
     """Wait for the conversation's own delayed save to write a file for which ``ready`` holds, keep that file (what a crash
     at this moment leaves on disk), close everything the clean way, and put the kept file back. Returns the session id."""
     path = session_file(tmp_path, controller.session_id)
@@ -89,28 +105,47 @@ async def crash_after_save(tmp_path: Path, engine: Any, controller: Any, ready: 
     await until(written, message="the delayed save")
     kept = path.read_bytes()
     await engine.close_all()
-    assert path.read_bytes() != kept, "the clean close wrote the end of the turn, which a crash does not"
+    assert path.read_bytes() != kept, (
+        "the clean close wrote the end of the turn, which a crash does not"
+    )
     path.write_bytes(kept)
     return controller.session_id
 
 
 def check_unknown_result(text: str) -> None:
-    for words in ("unknown", "closed or crashed", "may or may not have run", "check the current state"):
+    for words in (
+        "unknown",
+        "closed or crashed",
+        "may or may not have run",
+        "check the current state",
+    ):
         assert words in text, f"the model is told: {words!r}"
 
 
 # ----------------------------------------------------------------------------------------------- crash states
 
 
-def test_a_call_that_waited_for_approval_when_the_app_died_gets_an_unknown_result_and_its_turn_shows_as_cut_off(tmp_path, monkeypatch):
+def test_a_call_that_waited_for_approval_when_the_app_died_gets_an_unknown_result_and_its_turn_shows_as_cut_off(
+    tmp_path, monkeypatch
+):
     monkeypatch.setattr(controller_module, "SAVE_DELAY_SECONDS", FAST_SAVE)
 
     async def go() -> None:
         with FakeResponses(token=ACCESS_TOKEN) as fake:
-            fake.script(call("shell", {"command": "New-Item marker.txt"}, call_id="c1", text="I will create it."))
+            fake.script(
+                call(
+                    "shell",
+                    {"command": "New-Item marker.txt"},
+                    call_id="c1",
+                    text="I will create it.",
+                )
+            )
             engine, controller = await opened(tmp_path, fake, autonomy="ask")
             controller.send_prompt("create marker.txt")
-            await until(lambda: controller.transcript.pending_prompts(), message="the question about the command")
+            await until(
+                lambda: controller.transcript.pending_prompts(),
+                message="the question about the command",
+            )
             session_id = await crash_after_save(tmp_path, engine, controller, has_call)
 
             again = make_engine(tmp_path, fake)
@@ -126,7 +161,9 @@ def test_a_call_that_waited_for_approval_when_the_app_died_gets_an_unknown_resul
             (tool,) = turn.tools.values()
             assert tool.status is ToolStatus.CANCELLED and tool.result == lost
             data = on_disk(tmp_path, session_id)
-            assert unpaired(data["items"]) == [] and data["turns"][0]["status"] == "interrupted", "the repair is saved"
+            assert unpaired(data["items"]) == [] and data["turns"][0]["status"] == "interrupted", (
+                "the repair is saved"
+            )
 
             fake.script(say("Nothing was created yet; shall I try again?"))
             reopened.send_prompt("did it work?")
@@ -139,7 +176,9 @@ def test_a_call_that_waited_for_approval_when_the_app_died_gets_an_unknown_resul
     run(go())
 
 
-def test_a_command_that_had_already_changed_something_is_not_run_again_and_the_model_is_told_to_look_first(tmp_path, monkeypatch):
+def test_a_command_that_had_already_changed_something_is_not_run_again_and_the_model_is_told_to_look_first(
+    tmp_path, monkeypatch
+):
     monkeypatch.setattr(controller_module, "SAVE_DELAY_SECONDS", FAST_SAVE)
     real_run = toolset.HarnessTools.run
     ran: list[str] = []
@@ -155,7 +194,9 @@ def test_a_command_that_had_already_changed_something_is_not_run_again_and_the_m
 
     async def go() -> None:
         with FakeResponses(token=ACCESS_TOKEN) as fake:
-            fake.script(call("shell", {"command": "New-Item started.txt; Start-Sleep 600"}, call_id="c1"))
+            fake.script(
+                call("shell", {"command": "New-Item started.txt; Start-Sleep 600"}, call_id="c1")
+            )
             engine, controller = await opened(tmp_path, fake, autonomy="full")
             controller.send_prompt("start the job")
             await until(lambda: ran, message="the command to start")
@@ -168,7 +209,9 @@ def test_a_command_that_had_already_changed_something_is_not_run_again_and_the_m
             reopened = await again.open_saved(tmp_path / "project", session_id)
             (turn,) = reopened.transcript.turns
             assert turn.status is TurnStatus.INTERRUPTED
-            assert next(iter(turn.tools.values())).status is ToolStatus.CANCELLED, "not shown as a success"
+            assert next(iter(turn.tools.values())).status is ToolStatus.CANCELLED, (
+                "not shown as a success"
+            )
             fake.script(say("started.txt is not there, so I cannot tell; shall I run it again?"))
             reopened.send_prompt("did the job start?")
             await finish_turn(reopened)
@@ -182,18 +225,28 @@ def test_a_command_that_had_already_changed_something_is_not_run_again_and_the_m
     run(go())
 
 
-def test_a_turn_cut_off_between_two_requests_shows_as_cut_off_and_its_valid_history_is_left_as_it_was(tmp_path, monkeypatch):
+def test_a_turn_cut_off_between_two_requests_shows_as_cut_off_and_its_valid_history_is_left_as_it_was(
+    tmp_path, monkeypatch
+):
     monkeypatch.setattr(controller_module, "SAVE_DELAY_SECONDS", FAST_SAVE)
 
     async def go() -> None:
         (tmp_path / "project").mkdir()
         (tmp_path / "project" / "notes.txt").write_text("alpha\n", encoding="utf-8")
         with FakeResponses(token=ACCESS_TOKEN) as fake:
-            fake.script(call("read_file", {"file_path": "notes.txt"}, call_id="c1"), [("hold", "stuck"), *say("never")])
+            fake.script(
+                call("read_file", {"file_path": "notes.txt"}, call_id="c1"),
+                [("hold", "stuck"), *say("never")],
+            )
             engine, controller = await opened(tmp_path, fake)
             controller.send_prompt("what is in notes.txt?")
             await until(lambda: len(fake.requests) == 2, message="the second request")
-            session_id = await crash_after_save(tmp_path, engine, controller, lambda data: "alpha" in outputs(data["items"]).get("c1", ""))
+            session_id = await crash_after_save(
+                tmp_path,
+                engine,
+                controller,
+                lambda data: "alpha" in outputs(data["items"]).get("c1", ""),
+            )
             fake.release("stuck")
             kept = on_disk(tmp_path, session_id)["items"]
 
@@ -205,7 +258,9 @@ def test_a_turn_cut_off_between_two_requests_shows_as_cut_off_and_its_valid_hist
             assert turn.status is TurnStatus.INTERRUPTED, "no answer came: the turn did not finish"
             (notice,) = notices(turn)
             assert "没有做完" in notice and "工具" not in notice, "no tool lost its result"
-            assert next(iter(turn.tools.values())).status is ToolStatus.DONE, "the call that had finished keeps its result"
+            assert next(iter(turn.tools.values())).status is ToolStatus.DONE, (
+                "the call that had finished keeps its result"
+            )
             assert on_disk(tmp_path, session_id)["turns"][0]["status"] == "interrupted"
             await again.close_all()
 
@@ -215,35 +270,55 @@ def test_a_turn_cut_off_between_two_requests_shows_as_cut_off_and_its_valid_hist
 # ----------------------------------------------------------------------------------------------- what the saves write
 
 
-def test_while_a_call_waits_the_file_is_a_valid_history_and_the_turn_is_marked_running(tmp_path, monkeypatch):
+def test_while_a_call_waits_the_file_is_a_valid_history_and_the_turn_is_marked_running(
+    tmp_path, monkeypatch
+):
     monkeypatch.setattr(controller_module, "SAVE_DELAY_SECONDS", FAST_SAVE)
 
     async def go() -> None:
         with FakeResponses(token=ACCESS_TOKEN) as fake:
-            fake.script(call("shell", {"command": "New-Item marker.txt"}, call_id="c1"), say("understood"))
+            fake.script(
+                call("shell", {"command": "New-Item marker.txt"}, call_id="c1"), say("understood")
+            )
             engine, controller = await opened(tmp_path, fake, autonomy="ask")
             controller.send_prompt("create marker.txt")
-            await until(lambda: controller.transcript.pending_prompts(), message="the question about the command")
+            await until(
+                lambda: controller.transcript.pending_prompts(),
+                message="the question about the command",
+            )
             path = session_file(tmp_path, controller.session_id)
-            await until(lambda: path.exists() and has_call(json.loads(path.read_text(encoding="utf-8"))), message="the delayed save")
+            await until(
+                lambda: path.exists() and has_call(json.loads(path.read_text(encoding="utf-8"))),
+                message="the delayed save",
+            )
             data = on_disk(tmp_path, controller.session_id)
             assert unpaired(data["items"]) == [] and outputs(data["items"]) == {"c1": LOST}
             assert (data["turns"][0]["status"], data["turns"][0]["finished"]) == ("running", None)
-            assert outputs(controller.saved.items) == {}, "the history the loop works on is not touched"
+            assert outputs(controller.saved.items) == {}, (
+                "the history the loop works on is not touched"
+            )
 
             controller.answer_permission(controller.transcript.pending_prompts()[0].id, "cancel")
             await finish_turn(controller)
             data = on_disk(tmp_path, controller.session_id)
-            assert unpaired(data["items"]) == [] and outputs(data["items"]) == {"c1": DECLINED}, "the real output replaces it"
+            assert unpaired(data["items"]) == [] and outputs(data["items"]) == {"c1": DECLINED}, (
+                "the real output replaces it"
+            )
             assert data["turns"][0]["status"] == "done"
-            assert unpaired(fake.requests[1]["input"]) == [] and outputs(fake.requests[1]["input"]) == {"c1": DECLINED}
+            assert unpaired(fake.requests[1]["input"]) == [] and outputs(
+                fake.requests[1]["input"]
+            ) == {"c1": DECLINED}
             await engine.close_all()
 
     run(go())
 
 
-def test_a_call_that_may_change_something_is_on_disk_before_it_runs_but_a_read_costs_no_save(tmp_path, monkeypatch):
-    monkeypatch.setattr(controller_module, "SAVE_DELAY_SECONDS", 3600.0)  # (the delayed save does not come in this test)
+def test_a_call_that_may_change_something_is_on_disk_before_it_runs_but_a_read_costs_no_save(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(
+        controller_module, "SAVE_DELAY_SECONDS", 3600.0
+    )  # (the delayed save does not come in this test)
     real_run = toolset.HarnessTools.run
     seen: dict[str, Any] = {}
 
@@ -260,16 +335,27 @@ def test_a_call_that_may_change_something_is_on_disk_before_it_runs_but_a_read_c
         (tmp_path / "project").mkdir()
         (tmp_path / "project" / "notes.txt").write_text("alpha\n", encoding="utf-8")
         with FakeResponses(token=ACCESS_TOKEN) as fake:
-            fake.script(call("read_file", {"file_path": "notes.txt"}, call_id="c0"), call("shell", {"command": "Remove-Item notes.txt"}, call_id="c1"))
+            fake.script(
+                call("read_file", {"file_path": "notes.txt"}, call_id="c0"),
+                call("shell", {"command": "Remove-Item notes.txt"}, call_id="c1"),
+            )
             engine, controller = await opened(tmp_path, fake, autonomy="full")
             seen["session"] = controller.session_id
             controller.send_prompt("read it, then remove it")
             await until(lambda: "shell" in seen, message="the command to start")
-            assert seen["read_file"] is not None, "the initial user input is checkpointed before requesting a response"
-            assert not any(item.get("type") == "function_call" for item in seen["read_file"]["items"]), "a read adds no execution checkpoint"
+            assert seen["read_file"] is not None, (
+                "the initial user input is checkpointed before requesting a response"
+            )
+            assert not any(
+                item.get("type") == "function_call" for item in seen["read_file"]["items"]
+            ), "a read adds no execution checkpoint"
             data = seen["shell"]
             assert data is not None, "saved before the command ran"
-            assert unpaired(data["items"]) == [] and "alpha" in outputs(data["items"])["c0"] and outputs(data["items"])["c1"] == LOST
+            assert (
+                unpaired(data["items"]) == []
+                and "alpha" in outputs(data["items"])["c0"]
+                and outputs(data["items"])["c1"] == LOST
+            )
             assert data["turns"][0]["status"] == "running"
             await engine.close_all()
 
@@ -279,7 +365,14 @@ def test_a_call_that_may_change_something_is_on_disk_before_it_runs_but_a_read_c
 # ----------------------------------------------------------------------------------------------- files of the earlier version
 
 
-def write_session(tmp_path: Path, session_id: str, *, items: list[dict[str, Any]], turns: list[dict[str, Any]], tools: dict[str, Any] | None = None) -> Path:
+def write_session(
+    tmp_path: Path,
+    session_id: str,
+    *,
+    items: list[dict[str, Any]],
+    turns: list[dict[str, Any]],
+    tools: dict[str, Any] | None = None,
+) -> Path:
     """A session file in the shape the earlier version wrote (no ``note``, a running turn saved as ``done`` with no end)."""
     (tmp_path / "project").mkdir(exist_ok=True)
     data = {
@@ -305,14 +398,36 @@ def write_session(tmp_path: Path, session_id: str, *, items: list[dict[str, Any]
     return path
 
 
-USER = {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "list the folder"}]}
-ANSWER = {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Listing it."}]}
+USER = {
+    "type": "message",
+    "role": "user",
+    "content": [{"type": "input_text", "text": "list the folder"}],
+}
+ANSWER = {
+    "type": "message",
+    "role": "assistant",
+    "content": [{"type": "output_text", "text": "Listing it."}],
+}
 CALL = {"type": "function_call", "call_id": "c1", "name": "list_dir", "arguments": "{}"}
 
 
 def test_a_file_the_earlier_version_left_after_a_crash_is_repaired_when_it_is_opened(tmp_path):
     async def go() -> None:
-        path = write_session(tmp_path, "older1", items=[USER, ANSWER, CALL], turns=[{"start": 0, "at": 100.0, "finished": None, "status": "done", "error": "", "model": "gpt-6.1-sol"}])
+        path = write_session(
+            tmp_path,
+            "older1",
+            items=[USER, ANSWER, CALL],
+            turns=[
+                {
+                    "start": 0,
+                    "at": 100.0,
+                    "finished": None,
+                    "status": "done",
+                    "error": "",
+                    "model": "gpt-6.1-sol",
+                }
+            ],
+        )
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             engine = make_engine(tmp_path, fake)
             reopened = await engine.open_saved(tmp_path / "project", "older1")
@@ -335,8 +450,28 @@ def test_a_file_the_earlier_version_left_after_a_crash_is_repaired_when_it_is_op
 
 def test_a_finished_file_of_the_earlier_version_opens_as_before_and_is_not_rewritten(tmp_path):
     async def go() -> None:
-        items = [USER, CALL, {"type": "function_call_output", "call_id": "c1", "output": "a.txt"}, ANSWER]
-        path = write_session(tmp_path, "older2", items=items, turns=[{"start": 0, "at": 100.0, "finished": 130.0, "status": "done", "error": "", "model": "gpt-6.1-sol"}], tools={"c1": {"status": "done", "diffs": []}})
+        items = [
+            USER,
+            CALL,
+            {"type": "function_call_output", "call_id": "c1", "output": "a.txt"},
+            ANSWER,
+        ]
+        path = write_session(
+            tmp_path,
+            "older2",
+            items=items,
+            turns=[
+                {
+                    "start": 0,
+                    "at": 100.0,
+                    "finished": 130.0,
+                    "status": "done",
+                    "error": "",
+                    "model": "gpt-6.1-sol",
+                }
+            ],
+            tools={"c1": {"status": "done", "diffs": []}},
+        )
         before = path.read_bytes()
         engine = make_engine(tmp_path, None)
         reopened = await engine.open_saved(tmp_path / "project", "older2")
@@ -357,7 +492,9 @@ def test_a_turn_that_ran_out_of_steps_is_saved_as_such_and_says_so_again_when_re
     async def go() -> None:
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             where = str(tmp_path / "project")
-            fake.script(*[call("list_dir", {"directory_path": where}, call_id=f"c{i}") for i in range(3)])
+            fake.script(
+                *[call("list_dir", {"directory_path": where}, call_id=f"c{i}") for i in range(3)]
+            )
             engine, controller = await opened(tmp_path, fake)
             engine.settings.max_steps = 2
             controller.send_prompt("keep going")
@@ -378,7 +515,9 @@ def test_a_turn_that_ran_out_of_steps_is_saved_as_such_and_says_so_again_when_re
     run(go())
 
 
-def test_an_answer_that_was_cut_short_is_saved_as_incomplete_and_says_so_again_when_reopened(tmp_path):
+def test_an_answer_that_was_cut_short_is_saved_as_incomplete_and_says_so_again_when_reopened(
+    tmp_path,
+):
     async def go() -> None:
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             fake.script(cut("The first half of the answer"))

@@ -60,7 +60,7 @@
 托管 runner（仓库根）：
 
 ```powershell
-python desktop/core/test_runs.py -- python -m desktop.sandbox.test_posix -v
+python core/test_runs.py -- python -m desktop.sandbox.test_posix -v
 ```
 
 - `LinuxCompileTests` / `SeatbeltCompileTests`：确定性编译、cwd、deny>写、无整机/家目录/宽系统树挂接、无网络 allow、无 `--clearenv`、掩蔽物宿主侧不可写、路径转义等——**任何主机可跑（含 Windows）**。

@@ -25,7 +25,7 @@ M = [
     ("history: every message is a steer after the first", D / "history.py", "if self._turn is None or self._answered:", "if self._turn is None:"),
     ("history: every message is a new turn", D / "history.py", "if self._turn is None or self._answered:", "if True:"),
     ("history: the replay's figures are lost", D / "history.py", "            self.usage[message_id] = tokens", "            pass"),
-    ("history: a tool that never ended is done", D / "history.py", "            self.transcript.finish_tool(turn, tool, result, status=status, at=self._last)", "            self.transcript.finish_tool(turn, tool, result, status=ToolStatusDone, at=self._last)"),
+    ("history: a tool that never ended is done", D / "history.py", "            self.transcript.finish_tool(turn, tool, result, status=status, at=self._last)", "            self.transcript.finish_tool(turn, tool, result, status=ToolStatus.DONE, at=self._last)"),
     ("policy: a refusal is answered as chosen", D / "policy.py", '    if value == "cancel":\n        rejected = reject_option(options)\n        return selected(rejected) if rejected else CANCELLED\n    return selected(value)', "    return selected(value)"),
     ("policy: the first refusal keeps Devin's id", D / "policy.py", 'views.append(OptionView("cancel", OPTION_LABELS["reject_once"], name, "danger"))', 'views.append(OptionView(value, OPTION_LABELS["reject_once"], name, "danger"))'),
     ("policy: no scope in the label", D / "policy.py", 'return f"{label}：{detail}"', "return label"),
@@ -68,8 +68,6 @@ for number, (name, path, old, new) in enumerate(M, 1):
         survivors.append(name)
         continue
     mutated = text.replace(old, new)
-    if "ToolStatusDone" in new:
-        mutated = mutated.replace("from desktop.core.transcript import Transcript, Turn, TurnStatus", "from desktop.core.transcript import ToolStatus, Transcript, Turn, TurnStatus\nToolStatusDone = ToolStatus.DONE")
     path.write_text(mutated, encoding="utf-8")
     started = time.time()
     try:

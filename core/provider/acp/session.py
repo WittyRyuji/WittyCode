@@ -1,0 +1,353 @@
+# --------------------------------------------------------------------------
+# Info      :   One Devin session as an open session, with the public surface of…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""One Devin session as an open session, with the public surface of ``SessionController`` (``core/session_manager``).
+
+The engine (``engine.DevinEngine``) owns the one ``devin acp`` process that all sessions share and hands each controller
+the notifications and requests of its session (every one carries ``sessionId``). The controller turns them into the
+transcript, through the ``Transcript`` builder API only (``items`` says which tool call becomes what).
+
+Lifecycle (``SessionState``, the same enum as Droid's sessions, so the backend treats all engines alike):
+
+- ``open_new``: ``session/new`` (cwd), then the settings asked for (``session/set_config_option`` model and thought level,
+  ``session/set_mode``) -> READY. ``open_saved``: ``session/load``, which *replays* the saved session as notifications
+  (``history.Replay`` builds the turns) -> READY; the model, thought level and mode the answer reports become the settings.
+- ``send_prompt``: RUNNING -> ``session/prompt`` (answered when the turn is over) with ``session/update`` notifications
+  meanwhile. ``update_settings`` applies at once (``set_config_option`` / ``set_mode``).
+- A prompt sent *while* a turn runs is merged into that turn (Devin's ``midTurnPrompts``; verified: both prompts' answers
+  arrive together, with the same stop reason). That is ``steer``; the turn is over when every prompt sent for it has been
+  answered.
+- ``interrupt``: the ``session/cancel`` notification; the prompt is then answered ``cancelled``. A turn that has not ended
+  ``INTERRUPT_GRACE_SECONDS`` after the stop is ended here (shown as stopped).
+- The process dying: DEAD plus a recoverable error block, for every Devin session at once (they share the process);
+  ``reconnect``: a new process, ``session/load`` (its replay is not shown again).
+
+Usage: what a prompt cost comes from ``_cognition.ai/turn_stats`` (``items.stats_tokens``), one per prompt, keyed by the
+id of the user message: the replay of a saved session carries the same figures under the same ids, so counting them by id
+is the same whether the session ran here or was loaded. ``context`` comes from ``usage_update`` (``used`` / ``size``).
+
+Handoff: ``open_new(..., transcript=, handoff=)`` continues a conversation another engine had; the first ``send_prompt``
+sends ``handoff.prefix + text``, as the other controllers do.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, ClassVar
+
+from core.harness import rating
+from core.harness.attempt import RunHandle
+from core.memory.launch import new_run
+from core.prompt.attachment import Attachment
+from core.prompt.handoff import Handoff
+from core.provider.acp import items
+from core.provider.acp.events import DevinEvents
+from core.provider.acp.history import Replay
+from core.provider.acp.interaction import AcpInteraction
+from core.provider.acp.turn import NativeTurns, PromptDelivery
+from core.session.handle import SessionHandle
+from core.provider.acp.session_options import SessionOptions
+from core.provider.acp.rpc import NativeLifecycle
+from core.session.context import ContextState
+from core.session.input_receipt import InputReceipt
+from core.session.state import LiveSettings, SessionState, SteerOutcome
+from core.session.token_count import Tokens, own_output
+from core.session.transcript import Transcript
+from core.session.turn import Turn, UserBlock
+
+if TYPE_CHECKING:
+    from core.provider.acp.engine import WarmConnection
+    from core.provider.acp.engine import DevinEngine
+
+log = logging.getLogger("desktop.devin")
+
+
+@dataclass(eq=False)
+class DevinController(DevinEvents, SessionHandle):
+    """Owns one Devin session: its transcript, the running turn and the pending approvals."""
+
+    manager: DevinEngine
+    project: Path
+    transcript: Transcript = field(default_factory=Transcript)
+    state: SessionState = SessionState.OPENING
+    session_id: str | None = None
+    """The Devin session id (two words, ``cliff-parrotfish``)."""
+    saved_title: str | None = None
+    opened_at: float = field(default_factory=time.time)
+    used_at: float = field(default_factory=time.time)
+    active_at: float = field(default_factory=time.time)
+    """When the conversation last had a message sent or answered (the sidebar's order and time); opening or resuming
+    does not change it. Same meaning as the other controllers'."""
+    last_error: str = ""
+    eviction_notice: str = ""
+    context: ContextState = field(default_factory=ContextState)
+    handoff: Handoff | None = None
+    selection: SessionOptions = field(default_factory=SessionOptions)
+    engine: ClassVar[str] = "devin"
+    run: str = field(default_factory=new_run)
+    """Tells the shared memory which conversation a note comes from (it is in the command of the memory server)."""
+    preface: str = ""
+    """The note about the shared memory put after the first message of a new session; dropped once that turn is done."""
+    input_receipt: InputReceipt = field(default_factory=InputReceipt)
+    recalled: set[str] = field(default_factory=set)
+    """What the application's hooks gave this conversation with its messages (ids of notes): not given again."""
+    _turn_usage: dict[str, Tokens] = field(default_factory=dict)
+    _turn_models: dict[str, str] = field(default_factory=dict)
+    _usage_model: str = ""
+    """The selected model of a live turn; unknown if it was changed mid-turn or is historical."""
+    transport: WarmConnection = field(init=False)
+    _wake_task: asyncio.Task[Any] | None = None
+    _unsent_prompt: str = ""
+    _turn: Turn | None = None
+    _turn_done: asyncio.Event | None = None
+    execution: RunHandle[None] | None = None
+    delivery: PromptDelivery = field(init=False)
+    _approved_design: str = ""
+    _outstanding: int = 0
+    _stop: Mapping[str, Any] | None = None
+    _calls: list[Tokens] = field(default_factory=list)
+    _outputs: dict[str, str] = field(default_factory=dict)
+    _exits: dict[str, int] = field(default_factory=dict)
+    _block: str = ""
+    _blocks: int = 0
+    _started: dict[str, float] = field(default_factory=dict)
+    _unadopted: list[tuple[str, tuple[Attachment, ...]]] = field(default_factory=list)
+    _history_loaded: bool = True
+    _replay: Replay | None = None
+    interaction: AcpInteraction = field(init=False)
+    _listeners: list[Callable[[DevinController, str], None]] = field(default_factory=list)
+    _background: set[asyncio.Task[Any]] = field(default_factory=set)
+    _close_requested: bool = False
+    _close_task: asyncio.Task[None] | None = None
+    _opening: asyncio.Future[None] | None = None
+    _archive: Any = None
+    """The session archive this native session entered when an engine switch handed a logical-session sid over
+    (``session_archive``): ``None`` until then — a Devin session never invents a sid of its own, and a failed bind
+    leaves it unset so nothing unarchived is claimed."""
+    _archive_sid: str | None = None
+    """The logical-session sid this native session was bound under, kept even when the archive itself failed to
+    open — the next switch still carries the same identity."""
+
+    def __post_init__(self) -> None:
+        self.interaction = AcpInteraction(
+            lambda: self.transcript,
+            live=self._live,
+            quiet=lambda: getattr(self, "_switch_summary", False),
+            open_url=self.manager.open_url,
+            changed=self._changed,
+        )
+        self.turns = NativeTurns(self)
+        self.lifecycle = NativeLifecycle(self)
+        self.delivery = PromptDelivery(self.manager._set_new_draft, lambda: self._notify("history"))
+        from core.provider.acp.engine import WarmConnection  # The engine parks and wakes.
+
+        self.transport = WarmConnection(
+            quiet=self._idle_ready,
+            session_id=lambda: self.session_id,
+            schedule=self.manager._spawn,
+            detach=lambda: self.manager.endpoints.detach(self),
+            release=self.manager.release_idle,
+        )
+
+    # ------------------------------------------------------------------ plumbing
+
+    def _notify(self, kind: str) -> None:
+        if kind == "state" and self.execution is not None:
+            self.execution.emit("state", self.state.value)
+        if kind == "state":
+            if self.state is SessionState.READY:
+                self.transport.arm_idle()
+            else:
+                self.transport.cancel_idle()
+        self._tell_listeners(kind)
+        self.manager._notify(self, kind)
+
+    def _background_done(self, task: asyncio.Task[Any]) -> None:
+        self._background.discard(task)
+        self.transport.arm_idle()
+
+    async def _on_server_request(self, method, params, request_id):
+        return await self.interaction.request(method, params, request_id)
+
+    def answer_question(self, prompt_id, answers):
+        return self.interaction.answer_question(prompt_id, answers)
+
+    def answer_permission(self, prompt_id, value):
+        return self.interaction.answer_permission(prompt_id, value)
+
+    def _idle_ready(self) -> bool:
+        # A UI stop timeout can say READY while its original RPC still waits in _background.
+        return (
+            self.state is SessionState.READY
+            and not self._close_requested
+            and not self.manager._closing
+            and not self._background
+            and not self.interaction.waiting
+            and self.history_ready
+            and self.manager.can_park
+        )
+
+    async def _restore_native(self, *, show_history: bool = False) -> None:
+        await self.lifecycle.restore(show_history=show_history)
+
+    @property
+    def rpc_client(self) -> Any:
+        return self.transport.client
+
+    @property
+    def history_ready(self) -> bool:
+        return self.delivery.history_ready
+
+    @property
+    def model(self) -> str:
+        return self.selection.model or self.selection.requested or (self.transcript.model or "")
+
+    @property
+    def reasoning(self) -> str:
+        return self.selection.reasoning
+
+    @property
+    def autonomy(self) -> str:
+        return self.selection.autonomy
+
+    @property
+    def usage(self) -> Tokens | None:
+        """What the session's prompts cost altogether (``None`` before any was reported)."""
+        total: Tokens | None = None
+        for tokens in self._turn_usage.values():
+            total = tokens if total is None else total.plus(tokens)
+        return total
+
+    def usage_series(self) -> dict[str, Tokens]:
+        """One series per prompt, named by its user message: a figure never changes once it is reported, and the replay of
+        the saved session reports the same ones, so reopening the session adds nothing twice."""
+        return {f"turn:{message_id}": tokens for message_id, tokens in self._turn_usage.items()}
+
+    def usage_pending(self) -> Tokens | None:
+        """What the model calls of the running turn have cost so far (each ``usage_update``), before Devin gives the prompt's
+        own figure (``turn_stats``, when the turn ends). Shown in the total meanwhile, never booked: the final figure is."""
+        if self._turn is None or not self._calls:
+            return None
+        total = self._calls[0]
+        for more in self._calls[1:]:
+            total = total.plus(more)
+        return total
+
+    def usage_model_series(self) -> dict[str, tuple[str, Tokens]]:
+        return {
+            f"turn:{key}": (self._turn_models[key], tokens)
+            for key, tokens in self._turn_usage.items()
+            if self._turn_models.get(key)
+        }
+
+    def usage_pending_models(self) -> dict[str, Tokens]:
+        pending = self.usage_pending()
+        return {self._usage_model: pending} if self._usage_model and pending is not None else {}
+
+    def _output_so_far(self) -> int | None:
+        return own_output(self.usage_series())
+
+    def live_settings(self) -> LiveSettings | None:
+        """The settings the next turn runs with."""
+        if not self.session_id:
+            return None
+        return LiveSettings(
+            model=self.model, reasoning=self.reasoning, autonomy=self.autonomy, mode="auto"
+        )
+
+    # ------------------------------------------------------------------ opening
+
+    def _learn(self, options: Any, *, adopt: bool = False) -> None:
+        if model := self.selection.observe(options, adopt=adopt):
+            self._model_seen(model)
+
+    def _model_seen(self, model: str) -> None:
+        if self._turn is not None and model != self._usage_model:
+            self._usage_model = ""  # Mixed-model aggregate: don't attribute it to either model.
+
+    def _connection_lost(self, error: BaseException) -> None:
+        """The ``devin acp`` process is gone: DEAD, with a way back (``reconnect``)."""
+        self.lifecycle.lost(error)
+
+    # ------------------------------------------------------------------ settings
+
+    async def update_settings(
+        self,
+        *,
+        model: str | None = None,
+        reasoning: Any = None,
+        autonomy: Any = None,
+        mode: Any = None,
+    ) -> bool:
+        """Apply new settings now (``mode`` is ignored: Devin's own modes are the permission levels)."""
+        return await self.lifecycle.update_settings(
+            model=model, reasoning=reasoning, autonomy=autonomy
+        )
+
+    def _selected_model(self, model: str) -> None:
+        self.transcript.model = model
+        self._model_seen(model)
+
+    # ------------------------------------------------------------------ turns
+
+    async def summarize_binding(self, window: int, *, current) -> str:
+        from core.harness.native_summary import summarize
+
+        return await summarize(self, window, restricted="ask", current=current)
+
+    def attachment_problem(self, attachments: Sequence[Attachment]) -> str | None:
+        return items.attachment_problem(attachments, self.manager.model_info(self.model))
+
+    def send_prompt(self, text: str, attachments: Sequence[Attachment] = ()) -> bool:
+        return self.turns.send(text, attachments)
+
+    async def _drive_turn(
+        self,
+        turn: Turn,
+        sent: str,
+        attachments: Sequence[Attachment],
+        done: asyncio.Event,
+    ) -> None:
+        return await self.turns.drive(turn, sent, attachments, done)
+
+    def _request_turn_stop(self, turn: Turn) -> None:
+        return self.turns.request_stop(turn)
+
+    async def _discard_unstarted(self, turn: Turn) -> None:
+        return await self.turns.discard_unstarted(turn)
+
+    async def _run_prompt(
+        self, turn: Turn, sent: str, attachments: Sequence[Attachment], steer: UserBlock | None
+    ) -> None:
+        return await self.turns.run_prompt(turn, sent, attachments, steer)
+
+    def _prompt_failed(self, turn: Turn, error: BaseException, steer: UserBlock | None) -> None:
+        return self.turns.prompt_failed(turn, error, steer)
+
+    def _complete(self, turn: Turn) -> None:
+        return self.turns.complete(turn)
+
+    async def _rate_answer(self, turn: Turn, model: str, delivery: rating.Deliverable) -> None:
+        return await self.turns.rate_answer(turn, model, delivery)
+
+    def _end_turn(self, turn: Turn, *, quiet: bool = False, consumed: bool = False) -> None:
+        return self.turns.end_turn(turn, quiet=quiet, consumed=consumed)
+
+    async def steer(self, text: str, attachments: Sequence[Attachment] = ()) -> SteerOutcome:
+        return await self.turns.steer(text, attachments)
+
+    def take_unadopted(self) -> list[tuple[str, tuple[Attachment, ...]]]:
+        return self.turns.take_unadopted()
+
+    async def interrupt(self) -> None:
+        await self.turns.interrupt()

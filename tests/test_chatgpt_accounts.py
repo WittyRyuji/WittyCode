@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   ``core.chatgpt.accounts``: the credential record, the store on disk (atomic…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """``core.chatgpt.accounts``: the credential record, the store on disk (atomic writes, hostile names, unreadable files,
 the host id, the active account), and the token provider against the fake OpenAI sign-in server (renewal before expiry,
 one renewal for many callers and for two processes, dead refresh tokens, failures that keep the tokens, signing out)."""
@@ -15,10 +23,15 @@ from datetime import datetime, timezone
 
 import pytest
 
-from desktop.core.chatgpt import accounts as accounts_module
-from desktop.core.chatgpt.accounts import AccountRecord, AccountStore, TokenProvider, sign_out
-from desktop.core.chatgpt.errors import AuthError, ChatGPTError, PlanNotEnabled
-from desktop.core.chatgpt.oauth import SCOPES
+from core.provider.openai import accounts as accounts_module
+from core.provider.openai.accounts import (
+    AccountRecord,
+    AccountStore,
+    TokenProvider,
+    sign_out,
+)
+from core.provider.openai.errors import AuthError, ChatGPTError, PlanNotEnabled
+from core.provider.openai.oauth import SCOPES
 from tests.fake_openai_auth import HOST_ID, FakeOpenAIAuth, no_proxy_client, signed_in
 
 
@@ -54,7 +67,9 @@ class Clock:
         return self.now
 
 
-def provider(store: AccountStore, auth: FakeOpenAIAuth, clock=time.time, **options) -> TokenProvider:
+def provider(
+    store: AccountStore, auth: FakeOpenAIAuth, clock=time.time, **options
+) -> TokenProvider:
     return TokenProvider(store, no_proxy_client(), auth.endpoints, clock=clock, **options)
 
 
@@ -81,13 +96,32 @@ def test_a_record_survives_json_and_is_read_tolerantly():
     }
     assert data["scopes"] == list(SCOPES) and data["expires_in"] == 3600
     sparse = AccountRecord.from_json(
-        {"client_id": "oaiapp_B", "scopes": "openid email", "saved_at": "2026-11-04T10:00:00Z", "expires_in": "3600", "email": 5, "extra": [1]}
+        {
+            "client_id": "oaiapp_B",
+            "scopes": "openid email",
+            "saved_at": "2026-11-04T10:00:00Z",
+            "expires_in": "3600",
+            "email": 5,
+            "extra": [1],
+        }
     )
-    assert (sparse.client_id, sparse.email, sparse.token_type, sparse.refresh_token) == ("oaiapp_B", "", "Bearer", "")
+    assert (sparse.client_id, sparse.email, sparse.token_type, sparse.refresh_token) == (
+        "oaiapp_B",
+        "",
+        "Bearer",
+        "",
+    )
     assert sparse.scopes == ("openid", "email") and sparse.expires_in == 3600
     assert sparse.saved_at == datetime(2026, 11, 4, 10, tzinfo=timezone.utc).timestamp()
-    empty = AccountRecord.from_json({"scopes": [1, "openid", "openid"], "expires_in": True, "saved_at": "never"})
-    assert (empty.client_id, empty.scopes, empty.expires_in, empty.saved_at) == ("", ("openid",), 0.0, 0.0)
+    empty = AccountRecord.from_json(
+        {"scopes": [1, "openid", "openid"], "expires_in": True, "saved_at": "never"}
+    )
+    assert (empty.client_id, empty.scopes, empty.expires_in, empty.saved_at) == (
+        "",
+        ("openid",),
+        0.0,
+        0.0,
+    )
 
 
 def test_what_a_record_says_about_itself():
@@ -97,9 +131,15 @@ def test_what_a_record_says_about_itself():
     assert not replace(one, refresh_token="").signed_in
     # two registrations of one email have different labels
     twin = record("oaiapp_Beta22")
-    assert one.label != twin.label and one.label.startswith("dev@example.com") and twin.label.endswith("Beta22")
+    assert (
+        one.label != twin.label
+        and one.label.startswith("dev@example.com")
+        and twin.label.endswith("Beta22")
+    )
     shown = repr(one)
-    assert "oaiapp_Alpha1" in shown and not any(token in shown for token in ("access-token-1", "refresh-token-1", "id-token-1"))
+    assert "oaiapp_Alpha1" in shown and not any(
+        token in shown for token in ("access-token-1", "refresh-token-1", "id-token-1")
+    )
 
 
 # ---------------------------------------------------------------------------------------------- the store
@@ -107,13 +147,18 @@ def test_what_a_record_says_about_itself():
 
 def test_the_store_saves_and_lists_the_newest_first(tmp_path):
     store = AccountStore(tmp_path)
-    assert store.accounts() == [] and store.get("oaiapp_Alpha1") is None and store.active_id() is None
+    assert (
+        store.accounts() == [] and store.get("oaiapp_Alpha1") is None and store.active_id() is None
+    )
     old, new = record("oaiapp_Old", saved_at=100.0), record("oaiapp_New", saved_at=200.0)
     store.save(old)
     store.save(new)
     assert store.accounts() == [new, old] and store.get("oaiapp_Old") == old
     assert store.path_of("oaiapp_Old") == tmp_path / "accounts" / "oaiapp_Old.json"
-    assert json.loads(store.path_of("oaiapp_Old").read_text("utf-8"))["refresh_token"] == "refresh-token-1"
+    assert (
+        json.loads(store.path_of("oaiapp_Old").read_text("utf-8"))["refresh_token"]
+        == "refresh-token-1"
+    )
     assert AccountStore(tmp_path).accounts() == [new, old]
     assert store.remove("oaiapp_Old") and not store.remove("oaiapp_Old")
     assert store.accounts() == [new]
@@ -123,7 +168,9 @@ def test_writes_are_atomic(tmp_path, monkeypatch):
     store = AccountStore(tmp_path)
     store.save(record())
     folder = tmp_path / "accounts"
-    assert [path.name for path in folder.iterdir()] == ["oaiapp_Alpha1.json"]  # (no temporary file left behind)
+    assert [path.name for path in folder.iterdir()] == [
+        "oaiapp_Alpha1.json"
+    ]  # (no temporary file left behind)
 
     def refuse(*args, **kwargs):
         raise OSError("disk full")
@@ -147,7 +194,9 @@ def test_unusable_files_are_skipped_and_reported_once(tmp_path, caplog):
     (folder / "list.json").write_text("[1, 2]", "utf-8")
     (folder / "nameless.json").write_text(json.dumps({"email": "x@y.z"}), "utf-8")
     (folder / "binary.json").write_bytes(b"\xff\xfe\x00")
-    (folder / "oaiapp_Mislabeled.json").write_text(json.dumps(record("oaiapp_Other", refresh_token="secret-rt").to_json()), "utf-8")
+    (folder / "oaiapp_Mislabeled.json").write_text(
+        json.dumps(record("oaiapp_Other", refresh_token="secret-rt").to_json()), "utf-8"
+    )
     (tmp_path / "state.json").write_text("garbage", "utf-8")
     caplog.set_level(logging.WARNING)
     assert store.accounts() == [good] and store.active_id() == good.client_id
@@ -198,7 +247,23 @@ def test_an_unreadable_host_id_is_replaced_once(tmp_path):
 
 @pytest.mark.parametrize(
     "client_id",
-    ["..\\evil", "../evil", "..", ".", "CON", "nul", "com1", "a:b", "x/y", "C:\\temp\\x", "名字", "oaiapp_ok.json", " lead", "a" * 300, "x\x00y"],
+    [
+        "..\\evil",
+        "../evil",
+        "..",
+        ".",
+        "CON",
+        "nul",
+        "com1",
+        "a:b",
+        "x/y",
+        "C:\\temp\\x",
+        "名字",
+        "oaiapp_ok.json",
+        " lead",
+        "a" * 300,
+        "x\x00y",
+    ],
 )
 def test_client_ids_from_the_server_cannot_escape_the_folder(tmp_path, client_id):
     store = AccountStore(tmp_path / "chatgpt")
@@ -224,7 +289,9 @@ def test_the_active_account_falls_back_when_it_is_gone(tmp_path):
     store.save(record("oaiapp_Older", saved_at=100.0))
     store.save(record("oaiapp_Chosen", saved_at=200.0))
     store.save(record("oaiapp_Newest", saved_at=300.0, refresh_token="", access_token=""))
-    assert store.active_id() == "oaiapp_Chosen"  # (nothing chosen yet: the newest that is signed in)
+    assert (
+        store.active_id() == "oaiapp_Chosen"
+    )  # (nothing chosen yet: the newest that is signed in)
     store.set_active("oaiapp_Older")
     assert store.active_id() == "oaiapp_Older" == AccountStore(tmp_path).active_id()
     store.set_active("oaiapp_Newest")
@@ -242,7 +309,12 @@ def test_clearing_tokens_keeps_the_registration(tmp_path):
     cleared = store.clear_tokens("oaiapp_Alpha1")
     assert cleared == store.get("oaiapp_Alpha1") and not cleared.signed_in
     assert (cleared.access_token, cleared.refresh_token, cleared.expires_in) == ("", "", 0)
-    assert (cleared.client_id, cleared.email, cleared.subject, cleared.ext_agent_host_id) == ("oaiapp_Alpha1", "dev@example.com", "user-1", HOST_ID)
+    assert (cleared.client_id, cleared.email, cleared.subject, cleared.ext_agent_host_id) == (
+        "oaiapp_Alpha1",
+        "dev@example.com",
+        "user-1",
+        HOST_ID,
+    )
     assert cleared.id_token == "id-token-1" and cleared.scopes == SCOPES
     assert store.clear_tokens("oaiapp_Alpha1", keep_id_token=False).id_token == ""
     assert store.clear_tokens("oaiapp_Nobody") is None
@@ -255,7 +327,9 @@ def test_a_fresh_token_is_handed_out_as_it_is(auth, tmp_path):
     store = AccountStore(tmp_path)
     account = signed_in(auth, store)
     assert asyncio.run(provider(store, auth).access_token()) == account.access_token
-    assert asyncio.run(provider(store, auth).access_token(account.client_id)) == account.access_token
+    assert (
+        asyncio.run(provider(store, auth).access_token(account.client_id)) == account.access_token
+    )
     assert auth.forms("token", "refresh_token") == []
 
 
@@ -307,7 +381,10 @@ def test_two_processes_sharing_the_store_renew_once(auth, tmp_path):
     auth.refresh_delay = 0.3
     clock = Clock(account.expires_at - 10)
     # (two providers with their own stores and locks, as two WittyCode windows have: only the files are shared)
-    first, second = provider(AccountStore(tmp_path), auth, clock), provider(AccountStore(tmp_path), auth, clock)
+    first, second = (
+        provider(AccountStore(tmp_path), auth, clock),
+        provider(AccountStore(tmp_path), auth, clock),
+    )
 
     async def both() -> list[str]:
         return await asyncio.gather(first.access_token(), second.access_token())
@@ -342,16 +419,28 @@ def test_a_dead_refresh_token_clears_the_tokens(auth, tmp_path, how):
     store = AccountStore(tmp_path)
     account = signed_in(auth, store)
     if how == "reused":
-        auth.fail_next("token", 400, {"error": "refresh_token_reused", "error_description": "used already"})
+        auth.fail_next(
+            "token", 400, {"error": "refresh_token_reused", "error_description": "used already"}
+        )
     else:
         auth.live.clear()  # (OpenAI no longer knows it: invalid_grant)
     tokens = provider(store, auth, Clock(account.expires_at))
     with pytest.raises(AuthError) as caught:
         asyncio.run(tokens.access_token())
-    assert caught.value.terminal and caught.value.code == ("refresh_token_reused" if how == "reused" else "invalid_grant")
+    assert caught.value.terminal and caught.value.code == (
+        "refresh_token_reused" if how == "reused" else "invalid_grant"
+    )
     cleared = store.get(account.client_id)
-    assert not cleared.signed_in and cleared.access_token == "" and cleared.id_token == account.id_token
-    assert (cleared.client_id, cleared.email, cleared.subject) == (account.client_id, account.email, account.subject)
+    assert (
+        not cleared.signed_in
+        and cleared.access_token == ""
+        and cleared.id_token == account.id_token
+    )
+    assert (cleared.client_id, cleared.email, cleared.subject) == (
+        account.client_id,
+        account.email,
+        account.subject,
+    )
     with pytest.raises(AuthError) as caught:  # (signed out from now on, without asking OpenAI)
         asyncio.run(tokens.access_token())
     assert caught.value.terminal and caught.value.code == "signed_out"
@@ -367,13 +456,19 @@ def test_a_renewal_that_fails_for_now_keeps_the_tokens(auth, tmp_path):
         asyncio.run(tokens.access_token())
     assert caught.value.code == "network" and not isinstance(caught.value, AuthError)
     assert store.get(account.client_id) == account
-    for status, body in ((503, b"busy"), (401, {"error": "invalid_client"}), (400, {"error": "invalid_request"})):
+    for status, body in (
+        (503, b"busy"),
+        (401, {"error": "invalid_client"}),
+        (400, {"error": "invalid_request"}),
+    ):
         auth.fail_next("token", status, body)
         with pytest.raises(ChatGPTError) as caught:
             asyncio.run(tokens.access_token())
         assert not getattr(caught.value, "terminal", False)
         assert store.get(account.client_id) == account
-    assert asyncio.run(tokens.access_token()) != account.access_token  # (the same refresh token, once OpenAI answers)
+    assert (
+        asyncio.run(tokens.access_token()) != account.access_token
+    )  # (the same refresh token, once OpenAI answers)
 
 
 def test_without_a_usable_account_there_is_no_token(auth, tmp_path):
@@ -397,24 +492,54 @@ def test_a_sign_in_saved_while_a_renewal_runs_is_not_overwritten(auth, tmp_path)
     store = AccountStore(tmp_path)
     account = signed_in(auth, store)
     clock = Clock(account.expires_at - 10)
-    newer = replace(account, access_token="from-a-new-sign-in", refresh_token="rt-new-sign-in", saved_at=clock.now)
+    newer = replace(
+        account,
+        access_token="from-a-new-sign-in",
+        refresh_token="rt-new-sign-in",
+        saved_at=clock.now,
+    )
     auth.on_refresh = lambda: store.save(newer)
     assert asyncio.run(provider(store, auth, clock).access_token()) == "from-a-new-sign-in"
     assert store.get(account.client_id) == newer
+
+
+def test_cannot_rotate_a_registration_without_the_cross_process_lock(auth, tmp_path):
+    store = AccountStore(tmp_path)
+    account = signed_in(auth, store)
+    store.lock_path(account.client_id).mkdir()  # Cannot open a directory as a byte-range lock file.
+    before = list(auth.requests)
+    with pytest.raises(ChatGPTError) as caught:
+        asyncio.run(provider(store, auth, Clock(account.expires_at - 1)).access_token())
+    assert caught.value.code == "lock_unavailable" and auth.requests == before
+    assert store.get(account.client_id) == account
+
+
+def test_an_old_renewal_cannot_satisfy_a_request_from_a_replacement_registration(auth, tmp_path):
+    store = AccountStore(tmp_path)
+    old = signed_in(auth, store)
+    newer = replace(old, refresh_token="replacement", expires_in=0)
+    auth.on_refresh = lambda: store.save(newer)
+    with pytest.raises(AuthError) as caught:
+        asyncio.run(provider(store, auth, Clock(old.expires_at - 1)).access_token())
+    assert caught.value.code == "account_changed" and store.get(old.client_id) == newer
 
 
 def test_signing_out_revokes_and_clears_but_keeps_the_registration(auth, tmp_path):
     store = AccountStore(tmp_path)
     host = store.host_id()
     account = signed_in(auth, store)
-    assert asyncio.run(sign_out(no_proxy_client(), auth.endpoints, store, account.client_id)) is True
+    assert (
+        asyncio.run(sign_out(no_proxy_client(), auth.endpoints, store, account.client_id)) is True
+    )
     assert auth.revoked == [account.refresh_token]
     after = store.get(account.client_id)
     assert not after.signed_in and (after.access_token, after.id_token) == ("", "")
     kept = ("client_id", "email", "subject", "ext_agent_host_id")
     assert [getattr(after, name) for name in kept] == [getattr(account, name) for name in kept]
     assert store.host_id() == host == AccountStore(tmp_path).host_id()
-    assert asyncio.run(sign_out(no_proxy_client(), auth.endpoints, store, account.client_id)) is False  # (nothing to revoke)
+    assert (
+        asyncio.run(sign_out(no_proxy_client(), auth.endpoints, store, account.client_id)) is False
+    )  # (nothing to revoke)
     assert asyncio.run(sign_out(no_proxy_client(), auth.endpoints, store, "oaiapp_Nobody")) is False
 
 
@@ -427,7 +552,12 @@ def test_signing_out_clears_the_tokens_even_when_revoking_fails(auth, tmp_path):
         pauses.append(seconds)
 
     auth.drop_next("revoke", times=3)
-    assert asyncio.run(sign_out(no_proxy_client(), auth.endpoints, store, account.client_id, sleep=sleep)) is False
+    assert (
+        asyncio.run(
+            sign_out(no_proxy_client(), auth.endpoints, store, account.client_id, sleep=sleep)
+        )
+        is False
+    )
     assert pauses == [0.5, 1.0] and not store.get(account.client_id).signed_in
 
 

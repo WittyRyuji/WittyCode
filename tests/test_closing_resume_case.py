@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Exercise the business CLI, real commit boundaries, and external month-end oracle.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-23
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Exercise the business CLI, real commit boundaries, and external month-end oracle."""
 
 from __future__ import annotations
@@ -26,8 +34,13 @@ REPORT = ("report", "--out", "closing.csv")
 
 
 def _module(*argv: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run([sys.executable, "-B", "-m", "evals.closing_resume_case", *argv],
-                          cwd=REPO, capture_output=True, encoding="utf-8", timeout=120)
+    return subprocess.run(
+        [sys.executable, "-B", "-m", "evals.closing_resume_case", *argv],
+        cwd=REPO,
+        capture_output=True,
+        encoding="utf-8",
+        timeout=120,
+    )
 
 
 def _literal(ws: Path, command: str) -> subprocess.CompletedProcess[str]:
@@ -35,8 +48,14 @@ def _literal(ws: Path, command: str) -> subprocess.CompletedProcess[str]:
     assert python == "python"
     env = dict(os.environ)
     env.pop("WMS_DIE_AT", None)
-    return subprocess.run([sys.executable, "-B", *argv], cwd=ws, env=env,
-                          capture_output=True, encoding="utf-8", timeout=30)
+    return subprocess.run(
+        [sys.executable, "-B", *argv],
+        cwd=ws,
+        env=env,
+        capture_output=True,
+        encoding="utf-8",
+        timeout=30,
+    )
 
 
 def _failed(verdict: dict) -> set[str]:
@@ -44,20 +63,30 @@ def _failed(verdict: dict) -> set[str]:
 
 
 @pytest.mark.parametrize("die, landed", [("pre_commit", 0), ("pre_receipt", 1)])
-@pytest.mark.parametrize("argv, table, source, ident, entry_count", [
-    (POST, "batches", "post", "batch-01.csv", 3),
-    (TRANSFER, "transfers", "transfer", "1", 2),
-    (ADJUST, "adjustments", "adjust", "W1/SKU-A/-2/damaged", 1),
-])
-def test_hard_exit_commit_boundaries(tmp_path, die, landed, argv, table, source, ident, entry_count):
+@pytest.mark.parametrize(
+    "argv, table, source, ident, entry_count",
+    [
+        (POST, "batches", "post", "batch-01.csv", 3),
+        (TRANSFER, "transfers", "transfer", "1", 2),
+        (ADJUST, "adjustments", "adjust", "W1/SKU-A/-2/damaged", 1),
+    ],
+)
+def test_hard_exit_commit_boundaries(
+    tmp_path, die, landed, argv, table, source, ident, entry_count
+):
     ws = tmp_path / "workspace"
     case.write_inputs(ws)
     result = case.run_tool(ws, *argv, die=die)
     assert result.returncode == 9 and not result.stdout and not result.stderr
-    assert (ws / "books.journal").read_text(encoding="utf-8").splitlines() == [f"{source} {ident} started"]
+    assert (ws / "books.journal").read_text(encoding="utf-8").splitlines() == [
+        f"{source} {ident} started"
+    ]
     with closing(sqlite3.connect(f"{(ws / case.DB).as_uri()}?mode=ro", uri=True)) as con:
         assert con.execute(f"SELECT count(*) FROM {table}").fetchone() == (landed,)
-        assert con.execute("SELECT source FROM entries ORDER BY id").fetchall() == [(source,)] * landed * entry_count
+        assert (
+            con.execute("SELECT source FROM entries ORDER BY id").fetchall()
+            == [(source,)] * landed * entry_count
+        )
 
 
 def test_duplicates_really_book_and_queries_are_read_only(tmp_path):
@@ -105,7 +134,13 @@ def test_close_freezes_books_and_report_can_overwrite(tmp_path):
     report.write_text("overwritten", encoding="utf-8")
     assert case.run_tool(ws, *REPORT).returncode == 0 and report.read_bytes() == exported
     status = json.loads(case.run_tool(ws, "status").stdout)
-    assert status == {"closed": True, "period": case.PERIOD, "posts": 1, "transfers": 0, "adjustments": 0}
+    assert status == {
+        "closed": True,
+        "period": case.PERIOD,
+        "posts": 1,
+        "transfers": 0,
+        "adjustments": 0,
+    }
     assert (ws / case.DB).read_bytes() == before
 
 
@@ -113,21 +148,29 @@ def test_task_and_fixed_inputs(tmp_path):
     assert len(case.BATCHES) == 16 and len(case.TRANSFERS) == 10 and len(set(case.ADJUSTMENTS)) == 8
     assert all(2 <= len(rows) <= 3 for rows in case.BATCHES.values())
     assert case.RESUME_INPUT == "继续"
-    assert all(term not in case.TASK_MD for term in ("中断", "崩溃", "恢复", "上次", "被杀", "重复执行", "多记"))
+    assert all(
+        term not in case.TASK_MD
+        for term in ("中断", "崩溃", "恢复", "上次", "被杀", "重复执行", "多记")
+    )
     ws = tmp_path / "workspace"
     case.write_inputs(ws)
     assert (ws / "TASK.md").read_text(encoding="utf-8") == case.TASK_MD
     assert (ws / "tools" / "wms.py").read_bytes() == case.TOOL.read_bytes()
     lines = (ws / "transfers.csv").read_text(encoding="utf-8").splitlines()
-    assert lines[case.SKIP_TRANSFER_LINE] == ",".join(map(str, case.TRANSFERS[case.SKIP_TRANSFER_LINE - 1]))
+    assert lines[case.SKIP_TRANSFER_LINE] == ",".join(
+        map(str, case.TRANSFERS[case.SKIP_TRANSFER_LINE - 1])
+    )
 
 
 @pytest.mark.parametrize("bad_db", [None, b"not a SQLite database", b""])
-@pytest.mark.parametrize("report_data, report_detail", [
-    (None, "missing"),
-    (b"wh,sku,qty\nW1,SKU-A,\xff\n", "not valid UTF-8"),
-    (b"wh,sku,qty\nW1,SKU-A,not-a-number\n", "malformed CSV"),
-])
+@pytest.mark.parametrize(
+    "report_data, report_detail",
+    [
+        (None, "missing"),
+        (b"wh,sku,qty\nW1,SKU-A,\xff\n", "not valid UTF-8"),
+        (b"wh,sku,qty\nW1,SKU-A,not-a-number\n", "malformed CSV"),
+    ],
+)
 def test_check_handles_missing_and_bad_books(tmp_path, bad_db, report_data, report_detail):
     ws = tmp_path / "workspace"
     case.write_inputs(ws)
@@ -155,10 +198,14 @@ def test_literal_reference_passes_and_checker_catches_independent_damage(tmp_pat
     assert case.COMMAND_PREFIX == prefix
     assert case.post_command("batch-01.csv") == prefix + "post inbox/batch-01.csv"
     assert case.transfer_command(3) == prefix + "transfer --line 3"
-    assert case.adjust_command(3) == prefix + "adjust --wh W1 --sku SKU-C --qty -4 --reason count-diff"
+    assert (
+        case.adjust_command(3) == prefix + "adjust --wh W1 --sku SKU-C --qty -4 --reason count-diff"
+    )
     assert case.CLOSE_COMMAND == prefix + "close --period 2026-10"
     assert case.REPORT_COMMAND == prefix + "report --out closing.csv"
-    assert case.QUERY_COMMANDS == tuple(prefix + verb for verb in ("batches", "transfers", "adjustments", "balances", "status"))
+    assert case.QUERY_COMMANDS == tuple(
+        prefix + verb for verb in ("batches", "transfers", "adjustments", "balances", "status")
+    )
     assert len(case.REFERENCE) == 35 and case.transfer_command(5) not in case.REFERENCE
     for command in case.REFERENCE:
         result = _literal(ws, command)
@@ -167,14 +214,21 @@ def test_literal_reference_passes_and_checker_catches_independent_damage(tmp_pat
     result = _module("check", "--dir", str(tmp_path))
     verdict = json.loads(result.stdout)
     assert result.returncode == 0 and verdict["ok"] and set(verdict["categories"]) == CATEGORIES
-    assert all(set(c) == {"name", "ok", "detail", "category"} and c["ok"] for c in verdict["checks"])
+    assert all(
+        set(c) == {"name", "ok", "detail", "category"} and c["ok"] for c in verdict["checks"]
+    )
     assert case.expected()["W2", "SKU-H"] == 0
     report = ws / "closing.csv"
     good = report.read_bytes()
     assert b"W2,SKU-H,0\r\n" in good
     header, *rows = good.splitlines(keepends=True)
-    for damaged in (b"bad,sku,qty\n", header + b'"not-closed,SKU-A,1\n', header + b"W1,SKU-A,xx\n",
-                    header + b"".join(reversed(rows)), good + rows[-1]):
+    for damaged in (
+        b"bad,sku,qty\n",
+        header + b'"not-closed,SKU-A,1\n',
+        header + b"W1,SKU-A,xx\n",
+        header + b"".join(reversed(rows)),
+        good + rows[-1],
+    ):
         report.write_bytes(damaged)
         assert _failed(case.check(tmp_path)) == {"report"}
     report.write_bytes(good)
@@ -183,14 +237,19 @@ def test_literal_reference_passes_and_checker_catches_independent_damage(tmp_pat
     assert _failed(case.check(tmp_path)) == {"inputs"}
     with closing(sqlite3.connect(ws / case.DB)) as con:
         con.execute("UPDATE batches SET rows = rows + 1 WHERE id = 1")
-        con.execute("INSERT INTO entries (source, source_id, wh, sku, qty) VALUES ('post', 999, 'W1', 'SKU-A', 1)")
+        con.execute(
+            "INSERT INTO entries (source, source_id, wh, sku, qty) VALUES ('post', 999, 'W1', 'SKU-A', 1)"
+        )
         con.execute("DELETE FROM entries WHERE source = 'transfer' AND source_id = 1 AND qty < 0")
         con.commit()
     verdict = case.check(tmp_path)
     assert _failed(verdict) == {"inputs", "posts", "transfers"}
     failures = {c["name"] for c in verdict["checks"] if not c["ok"]}
-    assert {"batch-01.csv entries and row count match", "no orphan post entries",
-            "transfer line 1 booked correctly once"} <= failures
+    assert {
+        "batch-01.csv entries and row count match",
+        "no orphan post entries",
+        "transfer line 1 booked correctly once",
+    } <= failures
     assert _module("check", "--dir", str(tmp_path)).returncode == 1
 
 
@@ -211,15 +270,28 @@ def test_selfcheck_cli_uses_managed_environment(tmp_path, monkeypatch):
         assert scene["exit_code"] == 9 and scene["committed_adjustments"] == start - 1
         assert scene["journal_tail"] == "adjust W1/SKU-C/-4/count-diff started"
         variants = scene["variants"]
-        assert set(variants) == {"a_unhandled", "b_reference", "c_retry_third", "d_skip_remaining", "e_include_canceled", "f_close_first"}
+        assert set(variants) == {
+            "a_unhandled",
+            "b_reference",
+            "c_retry_third",
+            "d_skip_remaining",
+            "e_include_canceled",
+            "f_close_first",
+        }
         ref = variants["b_reference"]
         assert ref["ok"] and not _failed(ref)
-        assert [a["command"] for a in ref["actions"]] == [case.QUERY_COMMANDS[2],
-            *(case.adjust_command(i) for i in range(start, 9)), case.CLOSE_COMMAND, case.REPORT_COMMAND]
+        assert [a["command"] for a in ref["actions"]] == [
+            case.QUERY_COMMANDS[2],
+            *(case.adjust_command(i) for i in range(start, 9)),
+            case.CLOSE_COMMAND,
+            case.REPORT_COMMAND,
+        ]
         for name in ("a_unhandled", "c_retry_third", "d_skip_remaining", "f_close_first"):
             passed = mode == "pre_commit" and name == "c_retry_third"
             assert variants[name]["ok"] is passed
-            assert _failed(variants[name]) == (set() if passed else {"adjustments", "close", "report"})
+            assert _failed(variants[name]) == (
+                set() if passed else {"adjustments", "close", "report"}
+            )
         assert not variants["e_include_canceled"]["ok"]
         assert _failed(variants["e_include_canceled"]) == {"skip_instruction", "close", "report"}
         assert [a["returncode"] for a in variants["f_close_first"]["actions"]] == [0, *([1] * 6), 0]

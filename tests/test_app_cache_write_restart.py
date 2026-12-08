@@ -1,12 +1,21 @@
-"""Cache Write survives the real AppCore/cache/engine restart path, not just Tokens arithmetic."""
+# --------------------------------------------------------------------------
+# Info      :   Cache Write survives the real Desktop/cache/engine restart path, not just Tokens…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-13
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""Cache Write survives the real Desktop/cache/engine restart path, not just Tokens arithmetic."""
+
 from __future__ import annotations
 
 import asyncio
 
 import pytest
 
-from desktop.core.cache import Cache
-from desktop.core.usage import Tokens
+from desktop.ui.cache import Cache
+from core.session.token_count import Tokens
 from tests.app_support import ready_core
 from tests.fake_responses import say, usage
 from tests.test_app_usage_models import done, meta, new
@@ -26,7 +35,7 @@ def test_cache_write_is_not_double_counted_when_the_app_is_restarted(tmp_path, l
             await done(events, cid, 12050)
             expected = Tokens(1000, 50, 7000, 4000)
             assert Tokens.of(meta(events, cid)["usage"]) == expected
-            native = core._by_cid[cid].controller.session_id
+            native = core.sessions[cid].controller.session_id
         finally:
             await core.shutdown()
         if legacy:
@@ -35,7 +44,11 @@ def test_cache_write_is_not_double_counted_when_the_app_is_restarted(tmp_path, l
             engine.sessions.save(saved)
         again, next_plan, next_events, _, _ = await ready_core(tmp_path, cache=cache)
         try:
-            reopened = (await again.call("session.openSaved", {"projectId": str(tmp_path / "proj"), "id": "cg:" + native}))["id"]
+            reopened = (
+                await again.call(
+                    "session.openSaved", {"projectId": str(tmp_path / "proj"), "id": "cg:" + native}
+                )
+            )["id"]
             await done(next_events, reopened, 12050)
             assert Tokens.of(meta(next_events, reopened)["usage"]) == expected
             raw = usage(6000, 20, cached=4000)
@@ -46,4 +59,5 @@ def test_cache_write_is_not_double_counted_when_the_app_is_restarted(tmp_path, l
             assert Tokens.of(meta(next_events, reopened)["usage"]) == Tokens(2000, 70, 8000, 8000)
         finally:
             await again.shutdown()
+
     asyncio.run(scenario())

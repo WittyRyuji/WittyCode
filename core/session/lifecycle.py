@@ -1,0 +1,130 @@
+# --------------------------------------------------------------------------
+# Info      :   Session states every engine shares: close once, give up, lose and regain the connection.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-06
+# Guide     :   Neutral: no model loop, provider, Fusion or desktop import, so native adapters reuse it.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""Session states every engine shares: close once, give up, lose and regain the connection.
+
+``HandleLifecycle`` moves one execution handle between ``OPENING``, ``READY``, ``DEAD`` and
+``CLOSED`` and tells its listeners. What an engine has to release (a process, a native session,
+an archive lock) stays with the engine and is passed in as steps; this owner only orders them,
+records the error the user sees and never resends a message. The own loop's session service and
+the native ACP adapter both use it, so neither depends on the other.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from core.session.state import SessionState
+
+Step = Callable[[], None]
+
+
+def _nothing() -> None:
+    return None
+
+
+class HandleLifecycle:
+    def __init__(self, host: Any) -> None:
+        self.host = host
+
+    async def close(self, run: Callable[[], Awaitable[None]], *, first: Step = _nothing) -> None:
+        """Close once: later callers wait for the same close; ``first`` runs before it is scheduled."""
+        host = self.host
+        if host._close_task is None:
+            host._close_requested = True
+            first()
+            host._close_task = asyncio.ensure_future(run())
+        await asyncio.shield(host._close_task)
+
+    def closed(
+        self, *, before: Step = _nothing, release: Step = _nothing, after: Step = _nothing
+    ) -> None:
+        """The handle is gone. ``before`` runs while it is still open, ``release`` once it is
+        ``CLOSED`` but before listeners hear of it, ``after`` once they have."""
+        host = self.host
+        before()
+        host.state = SessionState.CLOSED
+        release()
+        host._notify("state")
+        after()
+
+    def abandoned(
+        self,
+        message: str,
+        *,
+        before: Step = _nothing,
+        release: Step = _nothing,
+        after: Step = _nothing,
+    ) -> None:
+        """Opening failed before there was anything to close."""
+        if message:
+            self.host.last_error = message
+        self.closed(before=before, release=release, after=after)
+
+    def give_up(self, message: str) -> None:
+        """A reconnect that failed or was cancelled: still ``DEAD``, with a way back."""
+        host = self.host
+        host.state = SessionState.DEAD
+        host.last_error = message
+        host.transcript.add_error(message, recoverable=True)
+        host._notify("state")
+        host._changed()
+
+    def lost(self, error_text: str, turn: Any, *, end_turn: Callable[[Any], None]) -> None:
+        """The connection is gone: fail the turn it was running (or note it) and offer reconnecting."""
+        host = self.host
+        host.state = SessionState.DEAD
+        host.last_error = error_text
+        message = f"{error_text} 可以点击「重新连接」恢复会话。"
+        if turn is not None and host.transcript.active_turn is turn:
+            host.transcript.fail_turn(message, recoverable=True)
+        else:
+            host.transcript.add_error(message, recoverable=True)
+        if turn is not None:
+            end_turn(turn)
+        host._notify("state")
+        host._changed()
+
+    async def reconnect(
+        self,
+        restore: Callable[[], Awaitable[None]] | None = None,
+        *,
+        describe: Callable[[BaseException], str] = str,
+    ) -> None:
+        """``DEAD`` back to ``READY``. Without ``restore`` there is no process to start again."""
+        host = self.host
+        if host.state is not SessionState.DEAD or host._close_requested:
+            return
+        if restore is None:
+            host.state = SessionState.READY
+            host._notify("state")
+            host._changed()
+            return
+        host.transcript.resolve_recoverable_errors()
+        host.transcript.add_notice("正在重新连接…")
+        host.state = SessionState.OPENING
+        host._notify("state")
+        host._changed()
+        try:
+            await restore()
+        except asyncio.CancelledError:
+            if not host._close_requested:
+                self.give_up("已取消重新连接。")
+            raise
+        except Exception as error:
+            if not host._close_requested:
+                self.give_up(f"重新连接失败：{describe(error)}")
+            return
+        if host._close_requested:
+            return
+        host.state = SessionState.READY
+        host.transcript.add_notice("已重新连接，可以继续对话。")
+        host._notify("state")
+        host._changed()

@@ -1,4 +1,13 @@
+# --------------------------------------------------------------------------
+# Info      :   The Factory title must not outlive the credentials that opened its seat.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-28
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The Factory title must not outlive the credentials that opened its seat."""
+
 from __future__ import annotations
 
 import asyncio
@@ -7,8 +16,19 @@ from types import SimpleNamespace
 
 import pytest
 
-from desktop.core.chatgpt.responses import Finished, Shape, Started, TextDone
-from desktop.core.fusion import title
+from core.provider.inference import Finished, Shape, Started, TextDone
+from core.fusion import title
+
+
+def test_legacy_title_offer_is_bound_to_its_original_retained_row(monkeypatch):
+    controller = SimpleNamespace(active_team=object())
+    tab = SimpleNamespace(controller=controller, row="demo", in_history=True)
+    checks = []
+    monkeypatch.setattr(title, "prepare", lambda owner, question, current: checks.append(current))
+    title.offer_unnamed(tab, "name this", eligible=lambda session, row: session is tab)
+    assert len(checks) == 1 and checks[0]()
+    tab.row = "replacement"
+    assert not checks[0]()
 
 
 @pytest.mark.parametrize("change", ["same", "rotated", "removed"])
@@ -17,12 +37,21 @@ def test_factory_title_discards_result_if_credential_changes(monkeypatch, change
         model = "factory:demo"
         factory = SimpleNamespace(settings=SimpleNamespace(factory_path="demo-factory.exe"))
         saved = SimpleNamespace(origin={}, title="Before request", requests=[], fusion={})
-        fusion = SimpleNamespace(registry=SimpleNamespace(policy=SimpleNamespace(max_tokens=0)), check_budget=lambda _: None)
+        fusion = SimpleNamespace(
+            registry=SimpleNamespace(policy=SimpleNamespace(max_tokens=0)),
+            budget=SimpleNamespace(check=lambda _: None),
+        )
         writes, notices = [], []
         controller = SimpleNamespace(
-            manager=SimpleNamespace(factory=factory, shape=Shape()), model=model, saved=saved,
-            _close_requested=False, _fusion=fusion, _paused_fusion=None, history_ready=True,
-            _summary_effort=lambda: None, _save_now=lambda **_: writes.append(saved.title) or True,
+            manager=SimpleNamespace(factory=factory, shape=Shape()),
+            model=model,
+            saved=saved,
+            _close_requested=False,
+            active_team=fusion,
+            paused_team=None,
+            history_ready=True,
+            _summary_effort=lambda: None,
+            checkpoints=SimpleNamespace(now=lambda **_: writes.append(saved.title) or True),
             _notify=notices.append,
         )
         initial = "fixture-" + "first"
@@ -51,7 +80,10 @@ def test_factory_title_discards_result_if_credential_changes(monkeypatch, change
 
         monkeypatch.setattr(title, "seat_stream", channel)
         expected = "库存核对" if change == "same" else None
-        assert await title.generate(controller, "Check inventory.", model, accepted, lambda: True) == expected
+        assert (
+            await title.generate(controller, "Check inventory.", model, accepted, lambda: True)
+            == expected
+        )
         assert writes == ["Before request", expected or "Before request"]
         assert notices == (["fusion_title"] if expected else [])
         assert saved.origin == {title.ATTEMPT: "attempted"}

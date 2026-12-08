@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Entry point: ``python -m desktop.sandbox``.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-21
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Entry point: ``python -m desktop.sandbox``.
 
 Runs a single command inside the OS sandbox. The workspace is read-only

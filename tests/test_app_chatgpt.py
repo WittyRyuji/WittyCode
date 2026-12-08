@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The ChatGPT Plan engine inside the application: the account, the models, the…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The ChatGPT Plan engine inside the application: the account, the models, the sessions, the sidebar, settings, an engine
 change. The engine is the real one (real agent loop, real tools) talking to the loopback fake of OpenAI's Responses API."""
 
@@ -9,11 +17,11 @@ from dataclasses import replace
 
 import pytest
 
-from desktop.core.app_core import AppError
-from desktop.core.cache import Cache
-from desktop.core.catalog import Catalog
-from desktop.core.chatgpt.engine import MODELS_FRESH_SECONDS
-from desktop.core.session_state import SessionState
+from desktop.ui.platform import AppError
+from desktop.ui.cache import Cache
+from desktop.setting.catalog import Catalog
+from core.provider.openai.directory import MODELS_FRESH_SECONDS
+from core.session.state import SessionState
 from tests.app_support import make_core, ready_core
 from tests.chatgpt_support import ACCESS_TOKEN, make_engine, record
 from tests.fake_responses import DEFAULT_MODELS, FakeResponses, call, say, usage
@@ -27,7 +35,9 @@ def run(coro):
 async def chatgpt_core(tmp_path, fake, **options):
     engine_options = options.pop("engine", {})
     engine = make_engine(tmp_path, fake, **engine_options)
-    core, factory, events, platform, _ = await ready_core(tmp_path, chatgpt_engine=engine, **options)
+    core, factory, events, platform, _ = await ready_core(
+        tmp_path, chatgpt_engine=engine, **options
+    )
     engine.settings = core.settings  # (one settings object in the application)
     return core, factory, events, engine
 
@@ -44,20 +54,24 @@ def meta(events, cid):
 
 
 async def new_chatgpt(core, events, tmp_path, model="chatgpt:gpt-6.1-sol", **more):
-    cid = (await core.call("session.new", {"projectId": str(tmp_path / "proj"), "modelId": model, **more}))["id"]
+    cid = (
+        await core.call(
+            "session.new", {"projectId": str(tmp_path / "proj"), "modelId": model, **more}
+        )
+    )["id"]
     await until(lambda: meta(events, cid).get("mark") == "ready")
     return cid
 
 
 def last_turn_blocks(events, cid):
-    for payload in reversed(events.of("turns")):
-        if payload["id"] == cid and payload["turns"]:
-            return payload["turns"][-1]["blocks"]
-    return []
+    turns = events.visible_turns(cid)
+    return turns[-1]["blocks"] if turns else []
 
 
 def answer_of(events, cid):
-    return "".join(b.get("markdown", "") for b in last_turn_blocks(events, cid) if b["kind"] == "text")
+    return "".join(
+        b.get("markdown", "") for b in last_turn_blocks(events, cid) if b["kind"] == "text"
+    )
 
 
 def chatgpt_models(events):
@@ -74,26 +88,44 @@ def test_the_chatgpt_plan_models_are_in_the_catalog_under_their_own_prefix(tmp_p
             models = {m["id"]: m for m in chatgpt_models(events)}
             assert list(models) == ["chatgpt:gpt-6.1-sol", "chatgpt:gpt-6-luna"]
             sol = models["chatgpt:gpt-6.1-sol"]
-            assert (sol["label"], sol["efforts"], sol["defaultEffort"], sol["window"]) == ("GPT-6.1-Sol", ["low", "medium", "high"], "medium", 400000)
+            assert (sol["label"], sol["efforts"], sol["defaultEffort"], sol["window"]) == (
+                "GPT-6.1-Sol",
+                ["low", "medium", "high"],
+                "medium",
+                400000,
+            )
             target = core.catalog.target("chatgpt:gpt-6-luna")
             assert (target.engine, target.model) == ("chatgpt", "gpt-6-luna")
-            assert core.catalog.engine_of("chatgpt:gpt-6-luna") == "chatgpt" and core.catalog.source_of("chatgpt:gpt-6-luna") == "chatgpt"
+            assert (
+                core.catalog.engine_of("chatgpt:gpt-6-luna") == "chatgpt"
+                and core.catalog.source_of("chatgpt:gpt-6-luna") == "chatgpt"
+            )
             await core.shutdown()
 
     run(scenario())
 
 
 def speed_options(events):
-    return {choice["label"]: choice["id"] for choice in chatgpt_models(events)[0].get("speedChoices", ())}
+    return {
+        choice["label"]: choice["id"]
+        for choice in chatgpt_models(events)[0].get("speedChoices", ())
+    }
 
 
 def test_plan_speed_changes_apply_only_to_the_next_turn_and_not_the_title(tmp_path):
     async def scenario():
         sol, luna, _ = DEFAULT_MODELS
-        models = [{**sol, "service_tiers": [{"id": "priority"}, {"id": "ultrafast"}, {"id": "other"}]}, luna]
+        models = [
+            {**sol, "service_tiers": [{"id": "priority"}, {"id": "ultrafast"}, {"id": "other"}]},
+            luna,
+        ]
         with FakeResponses(models=models, token=ACCESS_TOKEN) as fake:
-            fake.script([("hold", "tool"), *call("read_file", {"file_path": "sample.txt"})],
-                        say("Read the file."), say("Faster."), say("Ordinary."))
+            fake.script(
+                [("hold", "tool"), *call("read_file", {"file_path": "sample.txt"})],
+                say("Read the file."),
+                say("Faster."),
+                say("Ordinary."),
+            )
             core, _, events, engine = await chatgpt_core(tmp_path, fake)
             try:
                 fast, ultra = (speed_options(events)[label] for label in ("Fast", "UltraFast"))
@@ -107,30 +139,58 @@ def test_plan_speed_changes_apply_only_to_the_next_turn_and_not_the_title(tmp_pa
                     await core.call("session.choose", {"field": "model", "value": fast})
 
                 (tmp_path / "proj" / "sample.txt").write_text("Sample contents.", encoding="utf-8")
-                cid = await new_chatgpt(core, events, tmp_path, fast, settings={"reasoning": "high"})
-                conv = core._by_cid[cid]
+                cid = await new_chatgpt(
+                    core, events, tmp_path, fast, settings={"reasoning": "high"}
+                )
+                conv = core.sessions[cid]
                 controller = conv.controller
                 native = controller.session_id
                 assert meta(events, cid)["settings"]["model"] == fast
-                assert (await core.call("session.send", {"id": cid, "text": "Read the sample."}))["ok"]
+                assert (await core.call("session.send", {"id": cid, "text": "Read the sample."}))[
+                    "ok"
+                ]
                 await until(lambda: bool(fake.requests))
-                assert (await core.call("session.choose", {"id": cid, "field": "model", "value": ultra}))["ok"]
+                assert (
+                    await core.call("session.choose", {"id": cid, "field": "model", "value": ultra})
+                )["ok"]
                 await until(lambda: meta(events, cid)["settings"]["model"] == ultra)
-                assert conv.pending_model is None and controller.state is SessionState.RUNNING
+                assert conv.selection.target is None and controller.state is SessionState.RUNNING
                 fake.release("tool")
-                await until(lambda: len(fake.requests) == 2 and controller.state is SessionState.READY)
+                await until(
+                    lambda: len(fake.requests) == 2 and controller.state is SessionState.READY
+                )
                 assert "Sample contents." in fake.requests[1]["input"][-1]["output"]
                 assert (await core.call("session.send", {"id": cid, "text": "Run faster."}))["ok"]
-                await until(lambda: len(fake.requests) == 3 and controller.state is SessionState.READY)
-                assert (await core.call("session.choose", {"id": cid, "field": "model", "value": "chatgpt:" + sol["slug"]}))["ok"]
-                assert (await core.call("session.send", {"id": cid, "text": "Use ordinary speed."}))["ok"]
-                await until(lambda: len(fake.requests) == 4 and controller.state is SessionState.READY)
-                assert [r.get("service_tier") for r in fake.requests] == ["priority", "priority", "ultrafast", None]
+                await until(
+                    lambda: len(fake.requests) == 3 and controller.state is SessionState.READY
+                )
+                assert (
+                    await core.call(
+                        "session.choose",
+                        {"id": cid, "field": "model", "value": "chatgpt:" + sol["slug"]},
+                    )
+                )["ok"]
+                assert (
+                    await core.call("session.send", {"id": cid, "text": "Use ordinary speed."})
+                )["ok"]
+                await until(
+                    lambda: len(fake.requests) == 4 and controller.state is SessionState.READY
+                )
+                assert [r.get("service_tier") for r in fake.requests] == [
+                    "priority",
+                    "priority",
+                    "ultrafast",
+                    None,
+                ]
                 assert "service_tier" not in fake.requests[-1]
                 assert {r["model"] for r in fake.requests} == {sol["slug"]}
                 assert {r["reasoning"]["effort"] for r in fake.requests} == {"high"}
                 assert {h["session_id"] for h in fake.headers} == {native}
-                assert len(controller.saved.turns) == 3 and not controller.saved.compaction and controller.handoff is None
+                assert (
+                    len(controller.saved.turns) == 3
+                    and not controller.saved.compaction
+                    and controller.handoff is None
+                )
                 assert controller.saved.model == sol["slug"]
                 await until(lambda: bool(fake.title_requests))
                 assert all("service_tier" not in r for r in fake.title_requests)
@@ -145,30 +205,52 @@ def test_plan_speed_scope_cannot_move_to_another_account_even_during_a_turn(tmp_
     async def scenario():
         sol = DEFAULT_MODELS[0]
         with FakeResponses(models=[{**sol, "service_tiers": ["priority", "ultrafast"]}]) as fake:
-            fake.script([("hold", "tool"), *call("read_file", {"file_path": "sample.txt"})], say("Done."), say("Ordinary."))
+            fake.script(
+                [("hold", "tool"), *call("read_file", {"file_path": "sample.txt"})],
+                say("Done."),
+                say("Ordinary."),
+            )
             core, _, events, engine = await chatgpt_core(tmp_path, fake)
             try:
                 old = speed_options(events)
                 cid = await new_chatgpt(core, events, tmp_path, old["UltraFast"])
-                controller = core._by_cid[cid].controller
+                controller = core.sessions[cid].controller
                 second = replace(record(client_id="oaiapp_demo2"), access_token="access-token-2")
                 engine.accounts.save(second)
-                assert (await core.call("session.send", {"id": cid, "text": "Read the sample."}))["ok"]
+                assert (await core.call("session.send", {"id": cid, "text": "Read the sample."}))[
+                    "ok"
+                ]
                 await until(lambda: bool(fake.requests))
                 fake.models = [{**sol, "service_tiers": ["priority"]}]
                 await core.call("chatgpt.use", {"clientId": second.client_id})
                 await until(lambda: set(speed_options(events)) == {"Fast"})
                 assert speed_options(events)["Fast"] != old["Fast"]
                 with pytest.raises(AppError, match="速度档已不可用"):
-                    await core.call("session.choose", {"id": cid, "field": "model", "value": old["Fast"]})
+                    await core.call(
+                        "session.choose", {"id": cid, "field": "model", "value": old["Fast"]}
+                    )
                 with pytest.raises(AppError, match="速度档已不可用"):
                     await new_chatgpt(core, events, tmp_path, old["UltraFast"])
                 fake.release("tool")
-                await until(lambda: len(fake.requests) == 2 and controller.state is SessionState.READY)
-                assert (await core.call("session.send", {"id": cid, "text": "Continue on the new account."}))["ok"]
-                await until(lambda: len(fake.requests) == 3 and controller.state is SessionState.READY)
-                assert [r.get("service_tier") for r in fake.requests] == ["ultrafast", "ultrafast", None]
-                assert [h["authorization"] for h in fake.headers] == [f"Bearer {ACCESS_TOKEN}"] * 2 + [f"Bearer {second.access_token}"]
+                await until(
+                    lambda: len(fake.requests) == 2 and controller.state is SessionState.READY
+                )
+                assert (
+                    await core.call(
+                        "session.send", {"id": cid, "text": "Continue on the new account."}
+                    )
+                )["ok"]
+                await until(
+                    lambda: len(fake.requests) == 3 and controller.state is SessionState.READY
+                )
+                assert [r.get("service_tier") for r in fake.requests] == [
+                    "ultrafast",
+                    "ultrafast",
+                    None,
+                ]
+                assert [h["authorization"] for h in fake.headers] == [
+                    f"Bearer {ACCESS_TOKEN}"
+                ] * 2 + [f"Bearer {second.access_token}"]
             finally:
                 fake.release("tool")
                 await core.shutdown()
@@ -181,8 +263,12 @@ def test_expired_plan_directory_cannot_authorize_a_new_speed_choice(tmp_path):
         now = time.time()
         elapsed = 0
         sol = DEFAULT_MODELS[0]
-        with FakeResponses(models=[{**sol, "service_tiers": ["priority"]}], token=ACCESS_TOKEN) as fake:
-            core, _, events, _ = await chatgpt_core(tmp_path, fake, engine={"clock": lambda: now + elapsed})
+        with FakeResponses(
+            models=[{**sol, "service_tiers": ["priority"]}], token=ACCESS_TOKEN
+        ) as fake:
+            core, _, events, _ = await chatgpt_core(
+                tmp_path, fake, engine={"clock": lambda: now + elapsed}
+            )
             try:
                 fast = speed_options(events)["Fast"]
                 cid = await new_chatgpt(core, events, tmp_path)
@@ -191,7 +277,11 @@ def test_expired_plan_directory_cannot_authorize_a_new_speed_choice(tmp_path):
                 with pytest.raises(AppError, match="速度档已不可用"):
                     await core.call("session.choose", {"id": cid, "field": "model", "value": fast})
                 assert fake.model_requests == 2 and not speed_options(events)
-                assert (await core.call("session.send", {"id": cid, "text": "Still use ordinary speed."}))["ok"]
+                assert (
+                    await core.call(
+                        "session.send", {"id": cid, "text": "Still use ordinary speed."}
+                    )
+                )["ok"]
                 await until(lambda: bool(fake.requests))
                 assert "service_tier" not in fake.requests[0]
             finally:
@@ -207,8 +297,14 @@ def test_the_account_is_told_at_init_with_no_waiting_and_what_it_may_do(tmp_path
             core, _, events, _, _ = make_core(tmp_path, chatgpt_engine=engine)
             init = await core.call("app.init")
             account = init["chatgpt"]
-            assert (account["auth"], account["email"], account["planEnabled"], account["available"], account["enabled"], account["welcomed"]) == (
-                "signed-in", "me@example.com", True, True, True, False)
+            assert (
+                account["auth"],
+                account["email"],
+                account["planEnabled"],
+                account["available"],
+                account["enabled"],
+                account["welcomed"],
+            ) == ("signed-in", "me@example.com", True, True, True, False)
             assert account["accounts"][0]["active"] is True
             await core.shutdown()
 
@@ -257,7 +353,9 @@ def test_signing_out_takes_the_models_away_and_hiding_them_with_the_switch_too(t
             await until(lambda: chatgpt_models(events))
             account = await core.call("chatgpt.logout", {})
             assert account["auth"] == "signed-out"
-            assert any(p.get("chatgpt", {}).get("auth") == "signed-out" for p in events.of("accounts"))
+            assert any(
+                p.get("chatgpt", {}).get("auth") == "signed-out" for p in events.of("accounts")
+            )
             await until(lambda: not chatgpt_models(events))
             await core.shutdown()
 
@@ -285,14 +383,14 @@ def test_a_slow_account_refresh_does_not_bring_back_what_the_user_just_did(tmp_p
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             core, _, events, _ = await chatgpt_core(tmp_path, fake)
             gate = asyncio.Event()
-            real = core._devin_account
+            real = core.devin_panel.account
 
-            async def slow():
+            async def slow(params):
                 await gate.wait()
-                return await real()
+                return await real(params)
 
-            core._devin_account = slow
-            refresh = asyncio.ensure_future(core._refresh_accounts())
+            core.devin_panel.account = slow
+            refresh = asyncio.ensure_future(core.menu.refresh(startup=True))
             await asyncio.sleep(0.1)
             await core.call("chatgpt.welcomed", {})
             await core.call("chatgpt.setEnabled", {"on": False})
@@ -311,11 +409,11 @@ def test_a_sign_in_that_fails_is_a_sentence_for_the_user_not_a_crash(tmp_path):
             core, _, events, engine = await chatgpt_core(tmp_path, fake)
 
             async def refused(**kwargs):
-                from desktop.core.chatgpt.errors import AuthError
+                from core.provider.openai.errors import AuthError
 
                 raise AuthError("the user said no", code="access_denied")
 
-            engine.login = refused
+            engine.subscription.login = refused
             try:
                 await core.call("chatgpt.login", {})
             except Exception as error:
@@ -336,33 +434,58 @@ def test_a_chatgpt_plan_session_opens_runs_and_reports_its_settings_and_total(tm
             fake.script(say("Hi from the plan.", used=usage(900, 12, cached=300)))
             core, _, events, engine = await chatgpt_core(tmp_path, fake)
             cid = await new_chatgpt(core, events, tmp_path)
-            conv = core._by_cid[cid]
+            conv = core.sessions[cid]
             assert conv.engine == "chatgpt" and meta(events, cid)["engine"] == "chatgpt"
             patch = meta(events, cid)
-            assert patch["settings"]["model"] == "chatgpt:gpt-6.1-sol" and patch["settings"]["autonomy"] == "code"
+            assert (
+                patch["settings"]["model"] == "chatgpt:gpt-6.1-sol"
+                and patch["settings"]["autonomy"] == "code"
+            )
             assert (await core.call("session.send", {"id": cid, "text": "hello"}))["ok"]
-            await until(lambda: meta(events, cid).get("mark") == "ready" and answer_of(events, cid) == "Hi from the plan.")
+            await until(
+                lambda: meta(events, cid).get("mark") == "ready"
+                and answer_of(events, cid) == "Hi from the plan."
+            )
             await until(lambda: (meta(events, cid).get("usage") or {}).get("input") == 600)
-            assert meta(events, cid)["usage"] == {"input": 600, "output": 12, "cacheWrite": None, "cacheRead": 300}
-            assert meta(events, cid)["context"]["used"] == 912 and meta(events, cid)["context"]["window"] == 400000
+            assert meta(events, cid)["usage"] == {
+                "input": 600,
+                "output": 12,
+                "cacheWrite": None,
+                "cacheRead": 300,
+            }
+            assert (
+                meta(events, cid)["context"]["used"] == 912
+                and meta(events, cid)["context"]["window"] == 400000
+            )
             await until(lambda: meta(events, cid)["title"] == fake.title_answer)
             await core.shutdown()
 
     run(scenario())
 
 
-def test_a_new_session_starts_with_the_default_permission_of_this_engine_and_remembers_the_one_chosen(tmp_path):
+def test_a_new_session_starts_with_the_default_permission_of_this_engine_and_remembers_the_one_chosen(
+    tmp_path,
+):
     async def scenario():
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             core, _, events, engine = await chatgpt_core(tmp_path, fake)
             cid = await new_chatgpt(core, events, tmp_path)
-            assert await core.call("session.choose", {"id": cid, "field": "autonomy", "value": "full"}) == {"ok": True}
+            assert await core.call(
+                "session.choose", {"id": cid, "field": "autonomy", "value": "full"}
+            ) == {"ok": True}
             await until(lambda: meta(events, cid)["settings"]["autonomy"] == "full")
-            assert core.settings.chatgpt_autonomy == "code" and core.settings.devin_autonomy == "code", "session choices do not overwrite saved permissions"
+            assert (
+                core.settings.chatgpt_autonomy == "code" and core.settings.devin_autonomy == "code"
+            ), "session choices do not overwrite saved permissions"
             cid2 = await new_chatgpt(core, events, tmp_path)
             assert meta(events, cid2)["settings"]["autonomy"] == "code"
             # a level of another engine's scale is not a level of this one
-            assert core._open_settings("chatgpt:gpt-6.1-sol", {"autonomy": "readonly", "reasoning": "high"})["autonomy"] == "code"
+            assert (
+                core.menu.open_settings(
+                    "chatgpt:gpt-6.1-sol", {"autonomy": "readonly", "reasoning": "high"}
+                )["autonomy"]
+                == "code"
+            )
             await core.shutdown()
 
     run(scenario())
@@ -373,11 +496,15 @@ def test_the_model_and_the_reasoning_level_are_changed_in_the_open_session(tmp_p
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             core, _, events, engine = await chatgpt_core(tmp_path, fake)
             cid = await new_chatgpt(core, events, tmp_path)
-            result = await core.call("session.choose", {"id": cid, "field": "model", "value": "chatgpt:gpt-6-luna"})
+            result = await core.call(
+                "session.choose", {"id": cid, "field": "model", "value": "chatgpt:gpt-6-luna"}
+            )
             assert result["ok"] is True and not result.get("switched")
             await until(lambda: meta(events, cid)["settings"]["model"] == "chatgpt:gpt-6-luna")
-            assert meta(events, cid)["settings"]["reasoning"] == "low", "the new model has no 'medium': it falls back to its own"
-            controller = core._by_cid[cid].controller
+            assert meta(events, cid)["settings"]["reasoning"] == "low", (
+                "the new model has no 'medium': it falls back to its own"
+            )
+            controller = core.sessions[cid].controller
             assert controller.model == "gpt-6-luna"
             await core.shutdown()
 
@@ -392,21 +519,41 @@ def test_saved_chatgpt_sessions_are_in_the_sidebar_and_open_from_there(tmp_path)
             cid = await new_chatgpt(core, events, tmp_path)
             await core.call("session.send", {"id": cid, "text": "first question"})
             await until(lambda: meta(events, cid).get("mark") == "ready" and answer_of(events, cid))
-            session_id = core._by_cid[cid].controller.session_id
+            session_id = core.sessions[cid].controller.session_id
             await core.call("session.close", {"id": cid})
             await core.call("project.refresh", {"id": str(tmp_path / "proj")})
             await until(lambda: ("cg:" + session_id) in events.last("sidebar")["sessions"])
-            await until(lambda: events.last("sidebar")["sessions"]["cg:" + session_id]["title"] == fake.title_answer)
+            await until(
+                lambda: events.last("sidebar")["sessions"]["cg:" + session_id]["title"]
+                == fake.title_answer
+            )
             row = events.last("sidebar")["sessions"]["cg:" + session_id]
             assert row["title"] == fake.title_answer and row["engine"] == "chatgpt"
-            again = (await core.call("session.openSaved", {"id": "cg:" + session_id, "projectId": str(tmp_path / "proj"), "title": "first question"}))["id"]
+            again = (
+                await core.call(
+                    "session.openSaved",
+                    {
+                        "id": "cg:" + session_id,
+                        "projectId": str(tmp_path / "proj"),
+                        "title": "first question",
+                    },
+                )
+            )["id"]
             await until(lambda: meta(events, again).get("mark") == "ready")
-            assert meta(events, again)["engine"] == "chatgpt" and meta(events, again)["nativeId"] == session_id
-            assert [t.user_block.text for t in core._by_cid[again].controller.transcript.turns] == ["first question"]
+            assert (
+                meta(events, again)["engine"] == "chatgpt"
+                and meta(events, again)["nativeId"] == session_id
+            )
+            page = next(p for p in reversed(events.of("turns")) if p["id"] == again)
+            assert [
+                b["text"] for t in page["turns"] for b in t["blocks"] if b["kind"] == "user"
+            ] == ["first question"]
             await core.call("project.refresh", {"id": str(tmp_path / "proj")})
             await asyncio.sleep(0.5)
             (project,) = events.last("sidebar")["projects"]
-            assert project["sessionIds"] == [again], "the open session is the conversation's row, not a saved one as well"
+            assert project["sessionIds"] == [again], (
+                "the open session is the conversation's row, not a saved one as well"
+            )
             await core.shutdown()
 
     run(scenario())
@@ -420,7 +567,7 @@ def test_the_saved_sessions_of_the_plan_are_not_listed_while_its_switch_is_off(t
             cid = await new_chatgpt(core, events, tmp_path)
             await core.call("session.send", {"id": cid, "text": "first question"})
             await until(lambda: meta(events, cid).get("mark") == "ready" and answer_of(events, cid))
-            row = "cg:" + core._by_cid[cid].controller.session_id
+            row = "cg:" + core.sessions[cid].controller.session_id
             await core.call("session.close", {"id": cid})
             await core.call("project.refresh", {"id": str(tmp_path / "proj")})
             await until(lambda: row in events.last("sidebar")["sessions"])
@@ -440,7 +587,7 @@ def test_closing_the_application_closes_the_plan_conversations(tmp_path):
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             core, _, events, engine = await chatgpt_core(tmp_path, fake)
             cid = await new_chatgpt(core, events, tmp_path)
-            controller = core._by_cid[cid].controller
+            controller = core.sessions[cid].controller
             assert engine.controllers == [controller]
             await core.shutdown()
             assert controller.state is SessionState.CLOSED and engine.controllers == []
@@ -452,28 +599,49 @@ def test_the_speed_of_the_last_turn_is_in_the_session_and_comes_back_from_the_ca
     async def scenario():
         cache = Cache(tmp_path / "cache")
         with FakeResponses(token=ACCESS_TOKEN) as fake:
-            fake.script([("sleep", 0.8), *say("An answer that is long enough to measure.", used=usage(500, 120))])
+            fake.script(
+                [
+                    ("sleep", 0.8),
+                    *say("An answer that is long enough to measure.", used=usage(500, 120)),
+                ]
+            )
             core, _, events, engine = await chatgpt_core(tmp_path, fake, cache=cache)
             cid = await new_chatgpt(core, events, tmp_path)
             assert meta(events, cid).get("speed") is None, "nothing measured yet"
-            controller = core._by_cid[cid].controller
+            controller = core.sessions[cid].controller
             await core.call("session.send", {"id": cid, "text": "write"})
             await until(lambda: controller.state is SessionState.READY and controller._turn is None)
             await until(lambda: (meta(events, cid).get("speed") or {}).get("tokens") == 120)
             speed = meta(events, cid)["speed"]
             assert speed["tps"] > 0 and 0.8 <= speed["first"] < 5 and speed["seconds"] >= 0.8
-            assert speed["genTps"] is None, "the answer came at once after the wait: nothing left to divide by"
+            assert speed["genTps"] is None, (
+                "the answer came at once after the wait: nothing left to divide by"
+            )
             session_id = controller.session_id
             await core.call("session.close", {"id": cid})
-            await until(lambda: ((cache.load_session("cg:" + session_id) or {}).get("meta") or {}).get("speed") == speed, timeout=10)
+            await until(
+                lambda: ((cache.load_session("cg:" + session_id) or {}).get("meta") or {}).get(
+                    "speed"
+                )
+                == speed,
+                timeout=10,
+            )
             await core.shutdown()
 
             again, _, events2, engine2 = await chatgpt_core(tmp_path, fake, cache=cache)
-            cid2 = (await again.call("session.openSaved", {"id": "cg:" + session_id, "projectId": str(tmp_path / "proj"), "title": "x"}))["id"]
+            cid2 = (
+                await again.call(
+                    "session.openSaved",
+                    {"id": "cg:" + session_id, "projectId": str(tmp_path / "proj"), "title": "x"},
+                )
+            )["id"]
             await until(lambda: meta(events2, cid2).get("mark") == "ready")
-            reopened = again._by_cid[cid2]
-            await until(lambda: not reopened.preview and not reopened.dirty)  # (the real history has replaced the cached one)
-            assert meta(events2, cid2)["speed"] == speed, "the last measurement stays until the next turn makes one"
+            assert (
+                again.sessions[cid2].controller.disk is not None and not again.chatgpt.controllers
+            )
+            assert meta(events2, cid2)["speed"] == speed, (
+                "the last measurement stays until the next turn makes one"
+            )
             await again.shutdown()
 
     run(scenario())
@@ -483,13 +651,18 @@ def test_the_total_goes_on_across_a_restart_and_nothing_is_counted_twice(tmp_pat
     async def scenario():
         cache = Cache(tmp_path / "cache")
         with FakeResponses(token=ACCESS_TOKEN) as fake:
-            fake.script(say("one", used=usage(1000, 10, cached=400)), say("two", used=usage(1200, 20, cached=600)))
+            fake.script(
+                say("one", used=usage(1000, 10, cached=400)),
+                say("two", used=usage(1200, 20, cached=600)),
+            )
             core, _, events, engine = await chatgpt_core(tmp_path, fake, cache=cache)
             cid = await new_chatgpt(core, events, tmp_path)
-            controller = core._by_cid[cid].controller
+            controller = core.sessions[cid].controller
             for text in ("a", "b"):
                 await core.call("session.send", {"id": cid, "text": text})
-                await until(lambda: controller.state is SessionState.READY and controller._turn is None)
+                await until(
+                    lambda: controller.state is SessionState.READY and controller._turn is None
+                )
             await until(lambda: (meta(events, cid).get("usage") or {}).get("input") == 1200)
             total = meta(events, cid)["usage"]
             assert total == {"input": 1200, "output": 30, "cacheWrite": None, "cacheRead": 1000}
@@ -500,12 +673,22 @@ def test_the_total_goes_on_across_a_restart_and_nothing_is_counted_twice(tmp_pat
 
             fake.script(say("three", used=usage(500, 5, cached=100)))
             again, _, events2, engine2 = await chatgpt_core(tmp_path, fake, cache=cache)
-            cid2 = (await again.call("session.openSaved", {"id": "cg:" + session_id, "projectId": str(tmp_path / "proj"), "title": "x"}))["id"]
+            cid2 = (
+                await again.call(
+                    "session.openSaved",
+                    {"id": "cg:" + session_id, "projectId": str(tmp_path / "proj"), "title": "x"},
+                )
+            )["id"]
             await until(lambda: meta(events2, cid2).get("mark") == "ready")
             assert meta(events2, cid2)["usage"] == total, "the same total, not twice it"
             await again.call("session.send", {"id": cid2, "text": "c"})
             await until(lambda: (meta(events2, cid2).get("usage") or {}).get("input") == 1600)
-            assert meta(events2, cid2)["usage"] == {"input": 1600, "output": 35, "cacheWrite": None, "cacheRead": 1100}
+            assert meta(events2, cid2)["usage"] == {
+                "input": 1600,
+                "output": 35,
+                "cacheWrite": None,
+                "cacheRead": 1100,
+            }
             await again.shutdown()
 
     run(scenario())
@@ -517,7 +700,10 @@ def test_a_session_without_a_signed_in_account_says_so_instead_of_opening(tmp_pa
             core, _, events, engine = await chatgpt_core(tmp_path, fake)
             await core.call("chatgpt.logout", {})
             try:
-                await core.call("session.new", {"projectId": str(tmp_path / "proj"), "modelId": "chatgpt:gpt-6.1-sol"})
+                await core.call(
+                    "session.new",
+                    {"projectId": str(tmp_path / "proj"), "modelId": "chatgpt:gpt-6.1-sol"},
+                )
             except Exception as error:
                 assert "重新登录" in str(error) or "登录" in str(error)
             else:
@@ -538,9 +724,14 @@ def test_a_chatgpt_plan_session_cannot_change_engine_while_it_runs(tmp_path):
             core, _, events, engine = await chatgpt_core(tmp_path, fake)
             cid = await new_chatgpt(core, events, tmp_path)
             await core.call("session.send", {"id": cid, "text": "wait"})
-            await until(lambda: core._by_cid[cid].controller.state is SessionState.RUNNING and fake.requests)
+            await until(
+                lambda: core.sessions[cid].controller.state is SessionState.RUNNING
+                and fake.requests
+            )
             try:
-                await core.call("session.choose", {"id": cid, "field": "model", "value": "devin:swe-1-5"})
+                await core.call(
+                    "session.choose", {"id": cid, "field": "model", "value": "devin:swe-1-5"}
+                )
             except Exception as error:
                 assert "本轮还在运行" in str(error)
             else:
@@ -552,20 +743,28 @@ def test_a_chatgpt_plan_session_cannot_change_engine_while_it_runs(tmp_path):
     run(scenario())
 
 
-def test_the_shared_memory_reaches_a_chatgpt_plan_conversation_when_the_engine_is_switched_on(tmp_path):
+def test_the_shared_memory_reaches_a_chatgpt_plan_conversation_when_the_engine_is_switched_on(
+    tmp_path,
+):
     async def scenario():
-        from desktop.core.memory.launch import MemoryLaunch
+        from core.memory.launch import MemoryLaunch
 
         memory = MemoryLaunch(tmp_path / "memory", enabled=lambda engine: engine in ("chatgpt",))
         with FakeResponses(token=ACCESS_TOKEN) as fake:
             args = {"title": "Release steps", "text": "Tag, then push.", "tags": ["release"]}
-            fake.script(call("mcp__wittycode-memory__memory_write", args, call_id="c1"), say("noted"))
+            fake.script(
+                call("mcp__wittycode-memory__memory_write", args, call_id="c1"), say("noted")
+            )
             core, _, events, engine = await chatgpt_core(tmp_path, fake, memory=memory)
             assert engine.memory is memory
             cid = await new_chatgpt(core, events, tmp_path)
             await core.call("session.send", {"id": cid, "text": "remember the release steps"})
-            controller = core._by_cid[cid].controller
-            await until(lambda: controller.state is SessionState.READY and controller._turn is None and answer_of(events, cid) == "noted")
+            controller = core.sessions[cid].controller
+            await until(
+                lambda: controller.state is SessionState.READY
+                and controller._turn is None
+                and answer_of(events, cid) == "noted"
+            )
             (note,) = memory.store.entries(project=None)
             assert note.title == "Release steps" and note.source["engine"] == "chatgpt"
             # the page learns whose note it is: this conversation
@@ -580,26 +779,60 @@ def test_the_shared_memory_reaches_a_chatgpt_plan_conversation_when_the_engine_i
 def pending_card(events, cid):
     for payload in reversed(events.of("turns")):
         if payload["id"] == cid and payload["turns"]:
-            return next((p for p in payload["turns"][-1].get("prompts", []) if p["kind"] == "question" and p["status"] == "pending"), None)
+            return next(
+                (
+                    p
+                    for p in payload["turns"][-1].get("prompts", [])
+                    if p["kind"] == "question" and p["status"] == "pending"
+                ),
+                None,
+            )
     return None
 
 
 def test_a_question_of_the_model_reaches_the_page_as_a_card_and_the_answer_goes_back(tmp_path):
     async def scenario():
         with FakeResponses(token=ACCESS_TOKEN) as fake:
-            ask = {"questions": [{"question": "Which database?", "header": "Storage", "options": ["SQLite", "Postgres"]}]}
-            fake.script(call("ask_user", ask, call_id="c1", text="One decision first."), say("SQLite then."))
+            ask = {
+                "questions": [
+                    {
+                        "question": "Which database?",
+                        "header": "Storage",
+                        "options": ["SQLite", "Postgres"],
+                    }
+                ]
+            }
+            fake.script(
+                call("ask_user", ask, call_id="c1", text="One decision first."), say("SQLite then.")
+            )
             core, _, events, engine = await chatgpt_core(tmp_path, fake)
             cid = await new_chatgpt(core, events, tmp_path)
             assert (await core.call("session.send", {"id": cid, "text": "set up storage"}))["ok"]
             await until(lambda: pending_card(events, cid) is not None)
             card = pending_card(events, cid)
             assert card["who"] == "ChatGPT Plan"
-            assert card["questions"] == [{"topic": "Storage", "question": "Which database?", "options": ["SQLite", "Postgres"], "multiSelect": False}]
-            assert meta(events, cid)["mark"] == "attention", "the tab says the session is waiting for the user"
-            assert await core.call("session.answerQuestion", {"id": cid, "promptId": card["id"], "answers": ["Postgres"]}) == {"ok": True}
-            assert await core.call("session.answerQuestion", {"id": cid, "promptId": card["id"], "answers": ["SQLite"]}) == {"ok": False}, "a card is answered once"
-            await until(lambda: meta(events, cid).get("mark") == "ready" and answer_of(events, cid).endswith("SQLite then."))
+            assert card["questions"] == [
+                {
+                    "topic": "Storage",
+                    "question": "Which database?",
+                    "options": ["SQLite", "Postgres"],
+                    "multiSelect": False,
+                }
+            ]
+            assert meta(events, cid)["mark"] == "attention", (
+                "the tab says the session is waiting for the user"
+            )
+            assert await core.call(
+                "session.answerQuestion",
+                {"id": cid, "promptId": card["id"], "answers": ["Postgres"]},
+            ) == {"ok": True}
+            assert await core.call(
+                "session.answerQuestion", {"id": cid, "promptId": card["id"], "answers": ["SQLite"]}
+            ) == {"ok": False}, "a card is answered once"
+            await until(
+                lambda: meta(events, cid).get("mark") == "ready"
+                and answer_of(events, cid).endswith("SQLite then.")
+            )
             assert "Answer: Postgres" in fake.requests[1]["input"][-1]["output"]
             await core.shutdown()
 

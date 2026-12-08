@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Test support for the ChatGPT Plan engine: a signed-in account on disk, an engine…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   Imported by tests only; product code never imports it.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Test support for the ChatGPT Plan engine: a signed-in account on disk, an engine that talks to the loopback fake service."""
 
 from __future__ import annotations
@@ -8,20 +16,28 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from desktop.core.chatgpt.accounts import AccountRecord, AccountStore
-from desktop.core.chatgpt.engine import ChatGPTEngine
-from desktop.core.chatgpt.http import HttpClient
-from desktop.core.chatgpt.oauth import PLAN_SCOPE, Endpoints
-from desktop.core.session_state import SessionState
-from desktop.core.settings import AppSettings
+from core.provider.openai.accounts import AccountRecord, AccountStore
+from core.session.model_engine import ModelSessionEngine
+from core.provider.openai.http import HttpClient
+from core.provider.openai.oauth import PLAN_SCOPE, Endpoints
+from core.session.state import SessionState
+from desktop.setting.profile import AppSettings, default_settings_path
 from tests.fake_responses import FakeResponses
 
 ACCESS_TOKEN = "access-token-1"
 CLIENT_ID = "oaiapp_test0001"
 
 
-def record(*, plan: bool = True, signed_in: bool = True, email: str = "me@example.com", client_id: str = CLIENT_ID) -> AccountRecord:
-    scopes = ("openid", "profile", "email", "offline_access", "resource.invoke") + ((PLAN_SCOPE,) if plan else ())
+def record(
+    *,
+    plan: bool = True,
+    signed_in: bool = True,
+    email: str = "me@example.com",
+    client_id: str = CLIENT_ID,
+) -> AccountRecord:
+    scopes = ("openid", "profile", "email", "offline_access", "resource.invoke") + (
+        (PLAN_SCOPE,) if plan else ()
+    )
     return AccountRecord(
         email=email,
         issuer="https://auth.openai.com",
@@ -47,16 +63,32 @@ def sign_in(root: Path, **kwargs: Any) -> AccountStore:
     return store
 
 
-def make_engine(root: Path, fake: FakeResponses | None, *, signed_in: bool = True, plan: bool = True, settings: AppSettings | None = None, **kwargs: Any) -> ChatGPTEngine:
+def make_engine(
+    root: Path,
+    fake: FakeResponses | None,
+    *,
+    signed_in: bool = True,
+    plan: bool = True,
+    settings: AppSettings | None = None,
+    **kwargs: Any,
+) -> ModelSessionEngine:
     folder = root / "chatgpt"
     if signed_in:
         sign_in(folder, plan=plan)
     http = HttpClient(urllib.request.build_opener(urllib.request.ProxyHandler({})))
     base_url = fake.base_url if fake is not None else "http://127.0.0.1:9/v1"
+
     # The sign-in endpoints too stay on this machine (the fake answers 404 to them): a test never reaches auth.openai.com,
     # where signing out would send a made-up refresh token.
+    def no_browser(url: str) -> None:
+        raise AssertionError("A synthetic sign-in must supply a synthetic browser")
+
+    kwargs.setdefault("open_browser", no_browser)
     kwargs.setdefault("endpoints", Endpoints.for_issuer(base_url.removesuffix("/v1")))
-    engine = ChatGPTEngine(settings or AppSettings(), folder, http=http, base_url=base_url, **kwargs)
+    kwargs.setdefault("profile_root", default_settings_path().parent)
+    engine = ModelSessionEngine(
+        settings or AppSettings(), folder, http=http, base_url=base_url, **kwargs
+    )
     return engine
 
 
@@ -70,4 +102,8 @@ async def until(predicate: Any, *, timeout: float = 30.0, message: str = "the co
 
 async def finish_turn(controller: Any, *, timeout: float = 30.0) -> None:
     """Wait until the running turn is over (the controller is READY again)."""
-    await until(lambda: controller.state is SessionState.READY and controller._turn is None, timeout=timeout, message="the turn to end")
+    await until(
+        lambda: controller.state is SessionState.READY and controller._turn is None,
+        timeout=timeout,
+        message="the turn to end",
+    )

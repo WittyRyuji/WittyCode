@@ -1,149 +1,233 @@
-"""All three Fusion positions accept every registered backend, through real transports to local test doubles."""
+# --------------------------------------------------------------------------
+# Info      :   Every registered backend can be the Fusion Main or the expert of a V1.2 work…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-18
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""Every registered backend can be the Fusion Main or the expert of a V1.2 work order, through real transports to local test doubles."""
+
 from __future__ import annotations
 
 import asyncio
-from collections import Counter
 import json
+import sqlite3
 
 import pytest
 
 from tests.chatgpt_support import finish_turn
 from tests.fake_responses import call, say
-from tests.fusion_backend_support import PROFILES, RUNNERS, api_call, configure, factory_turns, peers
+from tests.fusion_backend_support import RUNNERS, api_call, configure, peers
 from tests.test_app_api import says
 
+EVIDENCE = "Matrix evidence from the worktree."
+GOAL = "Confirm the worktree evidence."
+PROPOSAL = {
+    "tasks": [
+        {"id": "matrix", "goal": GOAL, "paths": [], "acceptance": "Report the evidence exactly."}
+    ]
+}
+LOCAL = (
+    "plan",
+    "api",
+)  # Backends this session requests directly; Devin and Factory run their own loop.
+pytestmark = pytest.mark.fusion_gates(
+    "drive",
+    "brief",
+    "report",
+    "route",
+    "acceptance",
+    "inject",
+    "map",
+    "observer",
+    "v3",
+    "unit_plan",
+)
 
-MATRIX_GOAL = "Matrix resolver goal: confirm the worktree evidence."
-pytestmark = pytest.mark.fusion_gates
 
-
-def _unit_facts():
-    return {"units": [{"id": "matrix", "task": "Confirm the worktree evidence without changing files.",
-                       "basis": "The project fixture contains evidence.txt with known contents.",
-                       "acceptance": "The evidence text is reported exactly.", "paths": [],
-                       "J": 4, "I": 4, "C": 4, "review_required": True}]}
-
-
-def _activity(tmp_path, plan, api):
-    devin_lines = sum(len(path.read_text(encoding="utf-8").splitlines())
-                      for path in (tmp_path / "guarded").rglob("received.jsonl"))
-    return len(plan.requests), len(api.posts), len(factory_turns(tmp_path)), devin_lines
-
-
-def _assert_unit_binding(key, frozen, models, worker_runner, light_runner, review_runner):
-    assert len(key) == 64 and not frozen["activated"]
-    unit = frozen["spec"]["units"]["matrix"]
-    assert frozen["spec"]["goal"] == "", "a preview outside a turn must not inherit the session goal"
-    assert unit["facts"] == {"N": 50, "J": 4, "I": 4, "C": 4,
-                             "review_required": True, "risk": False, "force_lead": False}
-    assert unit["derived"]["worker_seat"] == "L2"
-    worker, runner, review = (unit["roster"][stage] for stage in ("worker", "runner", "review"))
-    assert (worker["seat"], worker["identity"], worker["expert"], worker["role"]) == ("L2", "Coder", "Coder", "worker")
-    assert (runner["seat"], runner["identity"], runner["expert"], runner["role"]) == ("L3", "Runner", "Runner", "light")
-    assert (review["identity"], review["expert"], review["role"]) == ("QualitySampler", "QualitySampler", "worker")
-    assert review["seat"] == ("L3" if review_runner == light_runner else "L1")
-    assert worker["model"] == models[worker_runner] and worker["actual_model"] == PROFILES[worker_runner][0]
-    assert runner["model"] == models[light_runner] and runner["actual_model"] == PROFILES[light_runner][0]
-    assert review["model"] == models[review_runner] and review["actual_model"] == PROFILES[review_runner][0]
-    assert review["actual_model"].casefold() != worker["actual_model"].casefold()
-    assert unit["author"]["actual_model"] == worker["actual_model"]
+def _task(body):
+    """The task id from Main's plan_init receipt, in either wire format."""
+    for item in body.get("input") or []:
+        if item.get("type") == "function_call_output" and item.get("call_id") == "plan":
+            return json.loads(item["output"])[1]["tasks"][0]["task_id"]
+    for message in body.get("messages") or []:
+        if message.get("role") == "tool" and message.get("tool_call_id") == "plan":
+            return json.loads(message["content"])[1]["tasks"][0]["task_id"]
+    raise AssertionError("Main has no plan receipt")
 
 
 @pytest.mark.parametrize("main_runner", RUNNERS)
 @pytest.mark.parametrize("worker_runner", RUNNERS)
-@pytest.mark.parametrize("light_runner", RUNNERS)
-def test_fusion_provider_matrix(tmp_path, monkeypatch, main_runner, worker_runner, light_runner):
+def test_v12_work_order_across_backends(tmp_path, monkeypatch, main_runner, worker_runner):
     async def scenario():
         async with peers(tmp_path, monkeypatch) as (core, models, plan, api):
-            main_id, worker_id, light_id = (models[runner] for runner in (main_runner, worker_runner, light_runner))
             project = tmp_path / "proj"
-            (project / "evidence.txt").write_text("Matrix evidence from the worktree.", encoding="utf-8")
-            source = "api" if main_runner == "plan" else "plan"
-            source_reply = (lambda text: api.script(says(text))) if source == "api" else (lambda text: plan.script(say(text)))
-            cid = (await core.call("session.new", {"projectId": str(project), "modelId": models[source],
-                                                   "settings": {"reasoning": PROFILES[source][1]}}))["id"]
-            main = core._by_cid[cid].controller
-            source_reply("Original result from the source.")
-            assert (await core.call("session.send", {"id": cid, "text": "Record a source turn"}))["ok"]
-            await finish_turn(main)
-            await configure(core, models, main_runner, worker_runner, light_runner)
-            assert (await core.call("session.choose", {"id": cid, "field": "model", "value": "fusion"}))["ok"]
+            (project / "evidence.txt").write_text(EVIDENCE, encoding="utf-8")
+            backends = {"plan": plan, "api": api}
 
-            arguments = {"task": "[fusion-matrix-evidence] Confirm the worktree evidence.", "paths": [],
-                         "acceptance": "Report the file's evidence exactly."}
-            source_reply("Source summary for the Fusion handoff.")
-            run_count = Counter((worker_runner, light_runner))
+            def text(runner, value):
+                backends[runner].script(say(value) if runner == "plan" else says(value))
 
-            def script_tool(runner, name, args, call_id):
-                if runner == "plan":
-                    plan.script(call(name, args, call_id=call_id, item_id=f"fc-{call_id}"))
-                elif runner == "api":
-                    api.script(api_call(args, name, call_id))
+            def tool(runner, name, args, call_id):
+                return (
+                    call(name, args, call_id=call_id, item_id=f"fc-{call_id}")
+                    if runner == "plan"
+                    else api_call(args, name, call_id)
+                )
 
-            script_tool(main_runner, "declare_topic", {"kind": "simple", "intent": "execute", "topic": "Check matrix evidence."}, "declare")
-            script_tool(main_runner, "delegate_task", arguments, "unit")
-            evidence = "Matrix evidence from the worktree."
-            for stage, backend in (("worker", worker_runner), ("runner", light_runner)):
-                script_tool(backend, "read_file", {"file_path": "evidence.txt"}, f"read-{stage}")
-                script_tool(backend, "submit_report", {"status": "done", "summary": "Matrix evidence checked.",
-                                                       "evidence": [evidence]}, f"report-{stage}")
-            if main_runner == "plan":
-                plan.script(say("Reviewed both expert reports."))
-            if main_runner == "api":
-                api.script(says("Reviewed both expert reports."))
+            cid = (
+                await core.call(
+                    "session.new", {"projectId": str(project), "modelId": models["plan"]}
+                )
+            )["id"]
+            main = core.sessions[cid].controller
+            await configure(core, models, main_runner, worker_runner, worker_runner)
+            assert (
+                await core.call("session.choose", {"id": cid, "field": "model", "value": "fusion"})
+            )["ok"]
 
-            prompt = "Review both expert reports"
-            if main_runner in ("devin", "factory"):
-                prompt = "[fusion-frozen-matrix] " + json.dumps(arguments)
+            planner = (
+                main_runner
+                if main_runner in LOCAL
+                else worker_runner
+                if worker_runner in LOCAL
+                else ""
+            )
+            if main_runner in LOCAL:
+                backends[main_runner].script(
+                    tool(
+                        main_runner,
+                        "declare_topic",
+                        {"kind": "simple", "intent": "execute", "topic": GOAL},
+                        "declare",
+                    ),
+                    tool(main_runner, "plan_init", {"goal": GOAL}, "plan"),
+                )
+            if planner:
+                text(planner, json.dumps(PROPOSAL))
+            if main_runner in LOCAL:
+                backends[main_runner].script(
+                    lambda body: tool(main_runner, "task_join", {"task_id": _task(body)}, "join"),
+                    lambda body: tool(
+                        main_runner,
+                        "task_budget",
+                        {"task_id": _task(body), "is_newrun": 1},
+                        "budget",
+                    ),
+                    lambda body: tool(main_runner, "task_push", {"task_id": _task(body)}, "push"),
+                )
+            if planner and worker_runner in LOCAL:
+                text(worker_runner, EVIDENCE)
+            if main_runner in LOCAL:
+                text(main_runner, "Pushed.")
+                backends[main_runner].script(
+                    lambda body: tool(
+                        main_runner,
+                        "task_get_result",
+                        {"task_id": _task(body), "run_turn": 0},
+                        "result",
+                    )
+                )
+                text(main_runner, "Reviewed the expert result.")
+
+            prompt = GOAL if main_runner in LOCAL else "[fusion-v12-matrix] " + GOAL
             assert (await core.call("session.send", {"id": cid, "text": prompt}))["ok"]
             await finish_turn(main, timeout=35)
-            assert len(main.transcript.turns) == 2 and [t.status for t in main.saved.turns] == ["done", "done"], [t.error for t in main.saved.turns]
-            rt = main._fusion
-            assert rt.registry.policy.main == main_id and main.saved.compaction["summary"].startswith("Source summary")
-            assert len(rt.registry.plans) == 1, [item.get("output") for item in main.saved.items if item.get("type") == "function_call_output"]
-            key, = rt.registry.plans
-            assert rt.registry.plans[key]["spec"]["goal"] == prompt
-            case = rt.registry.plans[key]["cases"]["task"]
-            assert case["next"] == "done", main.saved.items[-5:]
-            assert {view.record.role: view.record.model for view in main.agents.values()} == {"worker": worker_id, "light": light_id}
-            assert set(case["receipts"]) == {"worker", "runner"}
-            for expert in main.agents.values():
-                controller = expert.controller
-                assert expert.record.status == "done" and [t.status for t in controller.saved.turns] == ["done"]
-                assert evidence in str(controller.saved.items)
-                receipt = case["receipts"][expert.record.stage]
-                assert receipt["expert"] == expert.record.id and receipt["evidence"] == [evidence]
-                assert evidence in main._outputs.read(receipt["detail"])
-            assert [r["model"] for r in plan.requests] == [PROFILES["plan"][0]] * (2 * (source == "plan") + 2 * run_count["plan"] + 3 * (main_runner == "plan"))
-            assert [body["model"] for _, _, body in api.posts] == [PROFILES["api"][0]] * (2 * (source == "api") + 2 * run_count["api"] + 3 * (main_runner == "api"))
-            assert all(r["reasoning"]["effort"] == PROFILES["plan"][1] for r in plan.requests)
-            assert all(body["reasoning_effort"] == PROFILES["api"][1] for _, _, body in api.posts)
-            turns = factory_turns(tmp_path)
-            assert Counter(t["action"] for t in turns) == Counter({"delegate": int(main_runner == "factory"), "expert": run_count["factory"]})
-            for t in turns:
-                assert (t["model"], t["effort"]) == PROFILES["factory"]
-                if t["action"] == "delegate":
-                    assert "Source summary" in t["prompt"]
-            logs = [tuple(json.loads(line) for line in path.read_text(encoding="utf-8").splitlines())
-                    for path in (tmp_path / "guarded").rglob("received.jsonl")]
-            assert len(logs) == run_count["devin"] + (main_runner == "devin")
-            for requests in logs:
-                assert [r["params"]["value"] for r in requests if r.get("method") == "session/set_config_option"
-                        and r["params"].get("configId") == "model"] == [PROFILES["devin"][0]]
-                assert [r["params"]["value"] for r in requests if r.get("method") == "session/set_config_option"
-                        and r["params"].get("configId") == "thought_level"] == [PROFILES["devin"][1]]
-                assert sum(r.get("method") == "session/prompt" for r in requests) == 1
+            assert [t.status for t in main.saved.turns] == ["done"], [
+                t.error for t in main.saved.turns
+            ]
+            experts = [c for c in main.manager.controllers if c.saved.origin.get("app") == "fusion"]
+            ledger = (
+                main.manager.sessions.outputs(main.session_id).root.parent / "work_orders.sqlite"
+            )
+            if not planner:
+                assert not experts and "409" in str(main.saved.items[-3:])
+                return
+            with sqlite3.connect(ledger) as db:
+                assert [row[0] for row in db.execute("SELECT state FROM tasks")] == ["completed"]
+            (expert,) = experts
+            assert expert.model in (
+                models[worker_runner],
+                models[worker_runner].removeprefix("chatgpt:"),
+            )
+            assert EVIDENCE in str(expert.saved.items)
+            drafts = [
+                r
+                for r in (plan.requests if planner == "plan" else [b for _, _, b in api.posts])
+                if "Answer with one JSON object" in json.dumps(r)
+            ]
+            assert len(drafts) == 1
 
-            before = _activity(tmp_path, plan, api)
-            main.saved.goal = {"text": MATRIX_GOAL}
-            reviewable = worker_runner != main_runner or worker_runner != light_runner
-            if reviewable:
-                preview_key, frozen = rt._resolve_units(_unit_facts())
-                expected_review = light_runner if light_runner != worker_runner else main_runner
-                _assert_unit_binding(preview_key, frozen, models, worker_runner, light_runner, expected_review)
-            else:
-                with pytest.raises(ValueError, match="no independent L1, L2 or L3 model"):
-                    rt._resolve_units(_unit_facts())
-            assert set(rt.registry.plans) == {key}, 'a dry resolver preview must not activate another plan'
-            assert _activity(tmp_path, plan, api) == before
+    asyncio.run(scenario())
+
+
+def test_one_v12_plan_runs_both_members_of_both_expert_pools(tmp_path, monkeypatch):
+    from core.fusion.registry import FusionRegistry
+    from evals.live.evidence import ExpertStarts
+
+    async def scenario():
+        async with peers(tmp_path, monkeypatch) as (core, models, plan, api):
+            project = tmp_path / "proj"
+            (project / "evidence.txt").write_text(EVIDENCE, encoding="utf-8")
+            await configure(core, models, "devin", "api", "plan")
+            for key, value in {
+                "fusionWorkers": [models["api"], models["factory"]],
+                "fusionLights": [models["plan"], models["api"]],
+                "fusionReasoning": {
+                    f"main:{models['devin']}": "medium",
+                    f"worker:{models['api']}": "low",
+                    f"worker:{models['factory']}": "low",
+                    f"light:{models['plan']}": "low",
+                    f"light:{models['api']}": "medium",
+                },
+            }.items():
+                await core.call("settings.set", {"key": key, "value": value})
+            cid = (await core.call("session.new", {"projectId": str(project), "fusion": True}))[
+                "id"
+            ]
+            main = core.sessions[cid].controller
+            starts = ExpertStarts()
+            main.manager.add_listener(starts.observe)
+            # Duplicate human labels are not an execution identity. The planner cannot pick a seat.
+            proposal = {"tasks": [{"id": name, "goal": GOAL} for name in "abcd"]}
+            api.script(says(json.dumps(proposal)), says("API first."), says("API last."))
+            plan.script(say("Plan expert."))
+            assert (
+                await core.call("session.send", {"id": cid, "text": "[fusion-v12-batch] " + GOAL})
+            )["ok"]
+            await finish_turn(main, timeout=50)
+            assert [turn.status for turn in main.saved.turns] == ["done"]
+            registry = main.active_team.registry
+            assert registry.policy.main == models["devin"]
+            restored = FusionRegistry.from_json(project, registry.to_json())
+            expected = [("L2", "api"), ("L3", "plan"), ("L2", "factory"), ("L3", "api")]
+            path = main.manager.sessions.outputs(main.session_id).root.parent / "work_orders.sqlite"
+            with sqlite3.connect(path) as db:
+                rows = db.execute(
+                    "SELECT t.id,s.seat,s.model,t.professor,t.session,d.run_turn,d.phase,r.facts "
+                    "FROM tasks t JOIN order_seats s ON s.task=t.id JOIN dispatch d ON d.task=t.id "
+                    "JOIN results r ON r.task=t.id AND r.run_turn=d.run_turn ORDER BY t.name"
+                ).fetchall()
+                assert db.execute("SELECT count(*) FROM dispatch").fetchone() == (4,)
+            assert [(row[1], row[2]) for row in rows] == [
+                (seat, models[key]) for seat, key in expected
+            ]
+            assert sorted(starts.submitted.values()) == sorted(row[4] for row in rows)
+            for task, seat, model, professor, sid, run, phase, raw in rows:
+                expert = restored.agents[professor]
+                assert (expert.workstream, expert.seat, expert.model, expert.label) == (
+                    task,
+                    seat,
+                    model,
+                    GOAL,
+                )
+                child = main.manager.owned.find(sid)
+                assert (
+                    child.model == model.removeprefix("chatgpt:")
+                    and child.saved.origin["expert"] == professor
+                )
+                assert [turn.status for turn in child.saved.turns] == ["done"]
+                assert (run, phase, json.loads(raw)["outcome"]) == (0, "ended", "completed")
+
     asyncio.run(scenario())

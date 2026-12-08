@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   README badges must not depend on the wiki server accepting an image request.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-13
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """README badges must not depend on the wiki server accepting an image request."""
 
 from pathlib import Path
@@ -21,5 +29,8 @@ def test_deepwiki_badge_is_bundled_but_links_to_the_wiki(readme):
     assert root.attrib["role"] == "img"
     assert root.find(SVG + "title").text == "Ask DeepWiki"
     assert int(root.attrib["width"]) > 0 and int(root.attrib["height"]) > 0
-    assert all(node.tag not in {SVG + "script", SVG + "image", SVG + "foreignObject"} for node in root.iter())
+    assert all(
+        node.tag not in {SVG + "script", SVG + "image", SVG + "foreignObject"}
+        for node in root.iter()
+    )
     assert all("href" not in key for node in root.iter() for key in node.attrib)

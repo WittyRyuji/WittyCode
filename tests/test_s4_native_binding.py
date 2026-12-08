@@ -1,0 +1,192 @@
+# --------------------------------------------------------------------------
+# Info      :   Verify native execution handles and guarded advisory scoring.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-02
+# Guide     :   Use synthetic peers and event barriers; never open a real seat.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""Native acknowledgements, terminal facts and ratings have different lifetimes."""
+
+from __future__ import annotations
+
+import asyncio
+from contextlib import asynccontextmanager
+from typing import Any
+
+import pytest
+
+from core.harness.rating import text_of
+from core.provider.inference import Finished, TextDone
+from core.session.state import SessionState
+from core.session.turn import NoticeBlock, Turn, TurnStatus
+from tests.devin_support import make_engine
+from tests.fakes import until
+from tests.fusion_acp_support import make_guarded_engine
+from tests.test_factory import engine_for
+
+
+def _notes(turn: Turn) -> list[str]:
+    """Read only a turn's notices rather than a later turn's state."""
+
+    return [block.text for block in turn.blocks if isinstance(block, NoticeBlock)]
+
+
+def test_factory_handle_does_not_settle_on_submission_receipt(tmp_path) -> None:
+    """An acknowledged hold remains active until the native stop replies."""
+
+    async def scenario() -> None:
+        """Cancel once and verify the native terminal is delivered to the original handle."""
+
+        engine, _, project = engine_for(tmp_path)
+        session = await engine.open_new(project, model="demo-model")
+        try:
+            assert session.send_prompt("[hold] check inventory")
+            handle, turn = session.execution, session.transcript.active_turn
+            assert handle is not None and turn is not None
+            await until(lambda: session.prompt_submitted(turn))
+            assert not handle.done()
+            assert handle.cancel() and not handle.cancel()
+            assert await asyncio.wait_for(handle.wait(), 5) == (2, "interrupted")
+            assert [event.kind async for event in handle.events()] == ["terminal"]
+            assert session.state is SessionState.READY
+            assert session.send_prompt("No network retry")
+            assert session.execution is not handle
+            assert await session.execution.wait() == (0, "done")
+            assert await handle.wait() == (2, "interrupted")
+        finally:
+            await engine.close_all()
+
+    asyncio.run(scenario())
+
+
+def test_devin_rating_uses_a_separate_guarded_process_with_no_tools(tmp_path) -> None:
+    """Run through the actual ACP client and guard bridge with a local synthetic peer."""
+
+    async def scenario() -> None:
+        """Confirm rating did not run as a second prompt in the writable native session."""
+
+        from functools import partial
+        from core.fusion.summary import devin_advisory
+
+        rig = make_guarded_engine(tmp_path)
+        engine = rig.engine
+        engine.rating_stream = partial(devin_advisory, engine, tmp_path)
+        session = await engine.open_new(tmp_path, model="swe-2-high")
+        try:
+            assert session.send_prompt("Rate this inventory response.")
+            assert await session.execution.wait() == (0, "done")
+            turn = session.transcript.turns[-1]
+            await until(
+                lambda: any("参考评分：目标完成 8/10" in note for note in _notes(turn)), timeout=12
+            )
+            assert len(rig.requests("session/prompt")) == 1
+            assert len(rig.clients) == 2 and not rig.clients[-1].running
+            assert text_of(turn).startswith("echo:") and turn.status is TurnStatus.DONE
+        finally:
+            await engine.close_all()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("backend", ["devin", "factory"])
+@pytest.mark.parametrize("approved", [False, True])
+def test_native_rating_runs_after_delivery_without_occupying_the_live_session(
+    tmp_path,
+    monkeypatch,
+    backend: str,
+    *,
+    approved: bool,
+) -> None:
+    """Cover explicit scoring and design confirmation on both native backends."""
+
+    async def scenario() -> None:
+        """Hold the advisory while the same native session finishes a later request."""
+
+        entered, release = asyncio.Event(), asyncio.Event()
+        payloads: list[str] = []
+        expected = "Check inventory before saving the report."
+        result = (
+            '{"goal":8,"evidence":0,"citations":[],"reason":"No recorded check."}'
+            if approved
+            else "malformed score"
+        )
+        expected_note = "参考评分：目标完成 8/10" if approved else "参考评分未生成"
+        if backend == "devin":
+            rig = make_engine(tmp_path)
+            engine = rig.engine
+            session = await engine.open_new(tmp_path, model="swe-2-high")
+
+            async def stream(request):
+                assert request["model"] == "swe-2-high" and not request.get("tools")
+                payloads.append(str(request["input"]))
+                entered.set()
+                await release.wait()
+                yield TextDone("score", result)
+                yield Finished(None)
+
+            monkeypatch.setattr(engine, "rating_stream", stream)
+        else:
+            engine, _, project = engine_for(tmp_path)
+            session = await engine.open_new(project, model="demo-model")
+
+            @asynccontextmanager
+            async def guarded(owner, project, *, model, bridge, on_notification):
+                assert owner is engine
+                assert model == "demo-model" and bridge.tool_free and bridge.dispatcher is None
+
+                class Seat:
+                    async def prompt(self, prompt: str) -> dict[str, Any]:
+                        payloads.append(prompt)
+                        entered.set()
+                        await release.wait()
+                        on_notification(
+                            "notification",
+                            {
+                                "notification": {
+                                    "type": "assistant_text_delta",
+                                    "textDelta": result,
+                                    "messageId": "score",
+                                }
+                            },
+                        )
+                        return {}
+
+                yield Seat()
+
+            from functools import partial
+            from core.fusion import factory_seat
+
+            engine.rating_stream = partial(factory_seat.advisory, engine)
+            monkeypatch.setattr(factory_seat, "guarded_factory_client", guarded)
+        try:
+            assert session.state is SessionState.READY
+            if approved:
+                assert session.send_prompt("[design] Propose inventory checks.")
+                assert await session.execution.wait() == (0, "done")
+                if backend == "devin":
+                    turn = session.transcript.turns[-1]
+                    session.transcript.set_plan(turn, [{"content": expected, "status": "pending"}])
+                assert not entered.is_set()
+            msg = "I approve the design." if approved else "Rate this inventory deliverable."
+            assert session.send_prompt(msg)
+            handle = session.execution
+            assert await asyncio.wait_for(handle.wait(), 5) == (0, "done")
+            original = session.transcript.turns[-1]
+            answer = text_of(original)
+            assert answer and original.status is TurnStatus.DONE
+            await asyncio.wait_for(entered.wait(), 5)
+            assert len(payloads) == 1
+            assert (expected if approved else msg) in payloads[0]
+            assert session.send_prompt("Another inventory question.")
+            assert await asyncio.wait_for(session.execution.wait(), 5) == (0, "done")
+            later = session.transcript.turns[-1]
+            release.set()
+            await until(lambda: any(expected_note in note for note in _notes(original)))
+            assert text_of(original) == answer and original.status is TurnStatus.DONE
+            assert not any("参考评分" in note for note in _notes(later))
+        finally:
+            release.set()
+            await engine.close_all()
+
+    asyncio.run(scenario())

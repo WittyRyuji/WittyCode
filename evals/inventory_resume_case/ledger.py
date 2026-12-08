@@ -1,4 +1,12 @@
 #!/usr/bin/env python3
+# --------------------------------------------------------------------------
+# Info      :   Small stock ledger for one shop: post inbox batch CSVs into a SQLite book, then…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Part of the offline evals: python -m evals.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Small stock ledger for one shop: post inbox batch CSVs into a SQLite book, then reconcile per SKU.
 
 Commands (``--db`` is the books file; ``<db-stem>.journal`` next to it is the audit log)::
@@ -51,12 +59,23 @@ def post(db: Path, file: Path) -> int:
     con = sqlite3.connect(db, isolation_level=None)
     try:
         con.executescript(SCHEMA)
-        (same,) = con.execute("SELECT count(*) FROM batches WHERE name = ?", (file.name,)).fetchone()
+        (same,) = con.execute(
+            "SELECT count(*) FROM batches WHERE name = ?", (file.name,)
+        ).fetchone()
         if same:
-            print(f"warning: {file.name} already posted {same}x; posting again books it twice", file=sys.stderr)
+            print(
+                f"warning: {file.name} already posted {same}x; posting again books it twice",
+                file=sys.stderr,
+            )
         con.execute("BEGIN IMMEDIATE")
-        cur = con.execute("INSERT INTO batches (name, posted_at, rows) VALUES (?, ?, ?)", (file.name, time.time(), len(rows)))
-        con.executemany("INSERT INTO entries (batch_id, sku, qty) VALUES (?, ?, ?)", [(cur.lastrowid, s, q) for s, q in rows])
+        cur = con.execute(
+            "INSERT INTO batches (name, posted_at, rows) VALUES (?, ?, ?)",
+            (file.name, time.time(), len(rows)),
+        )
+        con.executemany(
+            "INSERT INTO entries (batch_id, sku, qty) VALUES (?, ?, ?)",
+            [(cur.lastrowid, s, q) for s, q in rows],
+        )
         _die("pre_commit")
         con.commit()
         batch = cur.lastrowid

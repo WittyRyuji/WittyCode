@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Shared policy layer for the standalone OS sandbox.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-21
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Shared policy layer for the standalone OS sandbox.
 
 This module selects the platform backend, validates every policy argument and

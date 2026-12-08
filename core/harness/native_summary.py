@@ -1,0 +1,85 @@
+# --------------------------------------------------------------------------
+# Info      :   Ask a native source session for a restricted handoff summary.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-05
+# Guide     :   Only the bound source can issue a summary; it is not a user turn or a destination prompt.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+
+from core.harness import compact
+from core.harness.switcher import SwitchError
+from core.session.state import SessionState
+from core.session.turn import ActivityBlock, TextBlockView, TurnStatus
+
+NATIVE_SUMMARY = (
+    "WittyCode model-switch compaction request. Summarise this conversation for the next model; "
+    "do not continue the task, call tools, ask questions or change files.\n\n"
+    + compact.INSTRUCTIONS
+)
+
+
+async def summarize(
+    controller, window: int, *, restricted: str, current: Callable[[], bool]
+) -> str:
+    def require_source():
+        if not current() or controller.state is not SessionState.READY:
+            raise SwitchError("原会话已关闭、更换或尚未就绪，未切换模型。")
+
+    require_source()
+    if not controller.transcript.turns:
+        return ""
+    if (
+        controller.handoff is not None
+        and controller.handoff.summary
+        and not any(
+            turn.user_block and turn.user_block.handoff for turn in controller.transcript.turns
+        )
+        and not any(tokens.total for tokens in controller.usage_series().values())
+    ):
+        return controller.handoff.summary
+
+    autonomy = controller.autonomy
+    before, accepted = None, False
+    try:
+        if not await controller.update_settings(autonomy=restricted):
+            raise SwitchError("无法限制摘要请求的执行权限，未发送压缩请求。")
+        require_source()
+        before = controller.transcript.snapshot()
+        controller._switch_summary = True
+        accepted = controller.send_prompt(NATIVE_SUMMARY)
+        if not accepted:
+            raise SwitchError("原模型未接受压缩请求。")
+        turn = controller.transcript.active_turn
+        async with asyncio.timeout(180):
+            while controller.state is SessionState.RUNNING and current():
+                await asyncio.sleep(0.05)
+        require_source()
+        if turn is None or turn.status is not TurnStatus.DONE:
+            raise SwitchError("原模型的压缩请求失败或已停止。")
+        if any(isinstance(block, ActivityBlock) and block.tools for block in turn.blocks):
+            raise SwitchError("压缩请求尝试调用工具，未接受摘要或切换模型。")
+        result = "\n\n".join(
+            block.text for block in turn.blocks if isinstance(block, TextBlockView)
+        ).strip()
+        if not result or (window and compact.estimate_text(result) > compact.budget(window) // 2):
+            raise SwitchError("摘要为空或超过目标模型窗口，未切换模型。")
+        return result
+    except BaseException:
+        if accepted and current() and controller.state is SessionState.RUNNING:
+            await controller.interrupt()
+        raise
+    finally:
+        if before is not None:
+            controller._switch_summary = False
+        if current():
+            if accepted:
+                controller.transcript.restore(before)
+            if controller.state is SessionState.READY and not await controller.update_settings(
+                autonomy=autonomy
+            ):
+                raise SwitchError("压缩后未能恢复原权限；会话保留在受限权限下，未切换模型。")

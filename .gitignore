@@ -10,15 +10,18 @@ __pycache__/
 .env.*
 
 # generated: `npm run build:app` writes the page the application loads
-frontend/node_modules/
-frontend/shots/
-frontend/dist/
+desktop/frontend/node_modules/
+desktop/ui/node_modules/
+desktop/frontend/shots/
+desktop/frontend/dist/
 desktop/ui_dist/
 
 # what the release script builds (scripts/build_release.py) and the folder it works in
 dist/
 build/
 .venv-build/
+# the page's build tools (not output) live in desktop/frontend/build
+!desktop/frontend/build/
 
 # files handed to the user in the chat (reports, exports): not part of the project
 outputs/
@@ -29,7 +32,6 @@ sandbox/*
 !sandbox/README.txt
 !sandbox/mutate_*.py
 !sandbox/e2e_loop.ps1
-!sandbox/real_window_smoke.py
 !sandbox/chatgpt_real_probe.py
 !sandbox/chatgpt_probe_dryrun.py
 !sandbox/followup_real_probe.py

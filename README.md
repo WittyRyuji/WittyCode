@@ -35,10 +35,14 @@ git clone https://github.com/WittyRyuji/WittyCode.git
 cd WittyCode
 py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt -c constraints.txt
-cd frontend
+cd desktop/frontend
 npm ci
 npm run build:app
-cd ..
+cd ../desktop/ui
+npm ci
+node node_modules/electron/install.js
+npm run build
+cd ../..
 .\.venv\Scripts\python.exe -m desktop
 ```
 
@@ -61,15 +65,15 @@ Press `Ctrl+N` to start a conversation. `Ctrl+O` adds a project, `Ctrl+L` focuse
 
 [GitHub Releases](https://github.com/WittyRyuji/WittyCode/releases) is where versioned downloads and release notes appear. Pushing a `v*` tag that matches `pyproject.toml` triggers the [Release workflow](.github/workflows/release.yml). If validation and packaging succeed, it publishes the Windows ZIP and checksum, with build provenance. It uses `docs/releases/<tag>.md` when present or asks GitHub to generate the notes. Ordinary pushes update the branch, not the Releases page.
 
-The app uses Python and a React/TypeScript frontend connected over Qt WebChannel. See the [project overview](docs/project.md) for the layout, the [development guide](docs/development.md) for builds and tests, the [roadmap](ROADMAP.md) for planned work, and [CONTRIBUTING.md](CONTRIBUTING.md) or [SECURITY.md](SECURITY.md) to get involved or report a vulnerability.
+The app uses a React/TypeScript frontend in Electron and a Python service on private pipes. See the [project overview](docs/project.md) for the layout, the [development guide](docs/development.md) for builds and tests, the [roadmap](ROADMAP.md) for planned work, and [CONTRIBUTING.md](CONTRIBUTING.md) or [SECURITY.md](SECURITY.md) to get involved or report a vulnerability.
 
 ```powershell
 .\.venv\Scripts\python.exe scripts/check_ci.py --clean
 .\.venv\Scripts\python.exe scripts/check_ci.py --clean --part windows
 ```
 
-The first command runs the CI checks in an isolated copy. The second runs the whole-window Qt suites, which are not part of CI. Neither calls a model.
+The first command runs the CI checks in an isolated copy. The second runs the Electron whole-window suites, which are not part of CI. Neither calls a model.
 
 ## License
 
-[Apache License 2.0](LICENSE), © 2026 NiuXiao@WittyLoong Studio (see [NOTICE](NOTICE)). Third-party software keeps its own license; the ZIP includes `THIRD_PARTY_NOTICES.txt` and `licenses/`. PySide6 / Qt is distributed as separate, replaceable DLLs under LGPL-3.0.
+[Apache License 2.0](LICENSE), © 2026 NiuXiao@WittyLoong Studio (see [NOTICE](NOTICE)). Third-party software keeps its own license; the ZIP includes `THIRD_PARTY_NOTICES.txt` and `licenses/`.

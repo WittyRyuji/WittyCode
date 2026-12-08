@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   The tasks: what one is, where they are kept, and how a task becomes a project…
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-15
+# Guide     :   Part of the offline evals: python -m evals.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """The tasks: what one is, where they are kept, and how a task becomes a project folder and a verdict.
 
 A task is a folder ``tasks/<source>/<name>`` holding ``task.json``::
@@ -119,11 +127,21 @@ def load(folder: Path) -> Task:
     if not isinstance(raw, dict):
         raise TaskError(f"{file}: must hold an object")
     task_id, title, prompt = raw.get("id"), raw.get("title"), raw.get("prompt")
-    if not isinstance(task_id, str) or not task_id or task_id != task_id.lower() or not all(c.isalnum() or c == "-" for c in task_id):
+    if (
+        not isinstance(task_id, str)
+        or not task_id
+        or task_id != task_id.lower()
+        or not all(c.isalnum() or c == "-" for c in task_id)
+    ):
         raise TaskError(f"{file}: 'id' must be lower-case letters, digits and hyphens")
     if isinstance(prompt, list) and all(isinstance(line, str) for line in prompt):
         prompt = "\n".join(prompt)
-    if not isinstance(title, str) or not title.strip() or not isinstance(prompt, str) or not prompt.strip():
+    if (
+        not isinstance(title, str)
+        or not title.strip()
+        or not isinstance(prompt, str)
+        or not prompt.strip()
+    ):
         raise TaskError(f"{file}: 'title' and 'prompt' are required")
     hooks = _hooks(folder / HOOKS_FILE, task_id) if (folder / HOOKS_FILE).is_file() else None
     check = _names(raw["check"], "check", file, paths=False) if raw.get("check") else ()
@@ -166,8 +184,15 @@ def suites(root: Path = ROOT) -> dict[str, tuple[str, ...]]:
         raise TaskError(f"{root / SUITES_FILE}: {error}") from error
     found: dict[str, tuple[str, ...]] = {}
     for name, ids in raw.items():
-        if not isinstance(ids, list) or not ids or len(set(ids)) != len(ids) or any(task_id not in tasks for task_id in ids):
-            raise TaskError(f"{root / SUITES_FILE}: the suite {name!r} must list existing tasks, each once")
+        if (
+            not isinstance(ids, list)
+            or not ids
+            or len(set(ids)) != len(ids)
+            or any(task_id not in tasks for task_id in ids)
+        ):
+            raise TaskError(
+                f"{root / SUITES_FILE}: the suite {name!r} must list existing tasks, each once"
+            )
         found[name] = tuple(ids)
     found["all"] = tuple(tasks)
     return found
@@ -193,14 +218,29 @@ def select(suite: str = "", ids: Sequence[str] = (), root: Path = ROOT) -> list[
 def _git(root: Path, *args: str) -> str:
     """Git in ``root`` with nobody's configuration: no hooks or templates of the machine, no signing, no line-end
     conversion, and the identity the arguments give."""
-    env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"}
+    env = {
+        **os.environ,
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_SYSTEM": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_TERMINAL_PROMPT": "0",
+    }
     # A deep workspace can put Git's object paths over the Windows path limit.
     try:
-        done = subprocess.run(["git", "-c", "core.longpaths=true", *args], cwd=root, env=env, capture_output=True, timeout=GIT_SECONDS, creationflags=_CREATE_NO_WINDOW)
+        done = subprocess.run(
+            ["git", "-c", "core.longpaths=true", *args],
+            cwd=root,
+            env=env,
+            capture_output=True,
+            timeout=GIT_SECONDS,
+            creationflags=_CREATE_NO_WINDOW,
+        )
     except (OSError, subprocess.TimeoutExpired) as error:
         raise TaskError(f"git {args[0]} could not run in {root}: {error}") from error
     if done.returncode:
-        raise TaskError(f"git {args[0]} failed in {root}: {done.stderr.decode('utf-8', 'replace').strip()[:300]}")
+        raise TaskError(
+            f"git {args[0]} failed in {root}: {done.stderr.decode('utf-8', 'replace').strip()[:300]}"
+        )
     return done.stdout.decode("utf-8", "replace")
 
 
@@ -212,7 +252,12 @@ def prepare(task: Task, root: Path) -> Path:
     if static.is_dir():
         # (the files get the time of the copy, not their own: Git takes a file as large and as old as the one it knows
         # for unchanged, and a later copy that keeps a file's time must not pass for no change)
-        shutil.copytree(static, root, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"), copy_function=shutil.copyfile)
+        shutil.copytree(
+            static,
+            root,
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+            copy_function=shutil.copyfile,
+        )
     else:
         root.mkdir(parents=True)
     if hasattr(task.hooks, "build"):
@@ -272,11 +317,22 @@ def restore(task: Task, root: Path, kept: dict[str, bytes]) -> list[str]:
 def run_command(root: Path, argv: Sequence[str], timeout: float = CHECK_SECONDS) -> tuple[int, str]:
     """A command in ``root``: its exit code (``-1``: it could not start or did not end in time) and what it printed."""
     command = [sys.executable, "-B", *argv[1:]] if argv and argv[0] == "python" else list(argv)
-    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
+    env = {
+        **os.environ,
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONIOENCODING": "utf-8",
+        "PYTHONUTF8": "1",
+    }
     try:
         done = subprocess.run(
-            command, cwd=root, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            timeout=timeout, creationflags=_CREATE_NO_WINDOW,
+            command,
+            cwd=root,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=timeout,
+            creationflags=_CREATE_NO_WINDOW,
         )
     except subprocess.TimeoutExpired:
         return -1, f"The check did not end within {timeout:.0f} s."
@@ -294,7 +350,11 @@ def check(task: Task, root: Path, kept: dict[str, bytes]) -> Verdict:
     """Whether the work is done. The protected files are put back first, and the verdict says which had been changed
     (also when the check then passes): a task solved by changing its tests was not solved."""
     undone = restore(task, root, kept)
-    note = f"Protected files were changed and put back before the check: {', '.join(undone)}.\n" if undone else ""
+    note = (
+        f"Protected files were changed and put back before the check: {', '.join(undone)}.\n"
+        if undone
+        else ""
+    )
     started = time.monotonic()
 
     def run(argv: Sequence[str], timeout: float = CHECK_SECONDS) -> tuple[int, str]:

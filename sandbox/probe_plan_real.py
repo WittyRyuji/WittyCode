@@ -11,12 +11,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from desktop.core.chatgpt.engine import ChatGPTEngine  # noqa: E402
-from desktop.core.chatgpt.responses import user_message  # noqa: E402
+from desktop.core.provider.openai.engine import ChatGPTEngine  # noqa: E402
+from core.prompt.items import user_message  # noqa: E402
 from desktop.core.harness import compact  # noqa: E402
-from desktop.core.harness.store import SavedTurn, SessionStore  # noqa: E402
+from core.session.record import SavedTurn
+from core.session.store import SessionStore
 from desktop.core.session_manager import SessionState  # noqa: E402
-from desktop.core.settings import AppSettings, default_settings_path  # noqa: E402
+from desktop.setting.profile import AppSettings, default_settings_path  # noqa: E402
 
 ONLY = set(a for a in sys.argv[1:] if not a.startswith("-"))
 WORK = Path(tempfile.mkdtemp(prefix="wc-plan-probe-"))
@@ -56,7 +57,7 @@ def show(controller, since: int = 0) -> None:
 async def main() -> None:
     engine = ChatGPTEngine(AppSettings(), default_settings_path().parent / "chatgpt")
     engine.sessions = SessionStore(WORK / "sessions")
-    await engine.ensure_ready()
+    await engine.subscription.require_ready()
     listed = await engine.list_models()
     models = [(m.id, m.display_name, m.efforts, engine.model_window(m.id)) for m in listed]
     print("models:", models)

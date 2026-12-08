@@ -1,4 +1,13 @@
+# --------------------------------------------------------------------------
+# Info      :   Fusion Drive storage, isolation, retention and concurrent writes.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-19
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Fusion Drive storage, isolation, retention and concurrent writes."""
+
 import hashlib
 import os
 import sqlite3
@@ -9,11 +18,11 @@ from contextlib import closing
 
 import pytest
 
-from desktop.core.fusion.drive import store
-from desktop.core.fusion.drive.filter import scrub
-from desktop.core.fusion.drive.retention import Retention, temperature
-from desktop.core.fusion.drive.store import L0_TOKENS, L1_TOKENS, Drive, DriveError
-from desktop.core.harness.compact import estimate_text
+from core.fusion.drive import store
+from core.fusion.drive.filter import scrub
+from core.fusion.drive.retention import Retention, temperature
+from core.fusion.drive.store import L0_TOKENS, L1_TOKENS, Drive, DriveError
+from core.prompt.estimate import estimate_text
 
 _DAY = 86400
 
@@ -49,11 +58,28 @@ def test_clean_rechecks_open_records_before_dropping_any_pages_of_a_session(tmp_
 def test_traces_are_kept_for_replay_but_not_candidates_or_shared_reads(tmp_path):
     project = tmp_path / "project"
     drive, other = Drive(tmp_path, project, "owner"), Drive(tmp_path, project, "other")
-    first = drive.put("trace", "trace:expert:1", "One tool call", body='{"name":"read_file"}', fingerprint="matching")
-    second = drive.put("trace", "trace:expert:2", "One tool call", body='{"name":"create_file"}', fingerprint="matching")
-    assert drive.traces() == [first, second] and drive.read(first.pointers[0]) == '{"name":"read_file"}'
+    first = drive.put(
+        "trace",
+        "trace:expert:1",
+        "One tool call",
+        body='{"name":"read_file"}',
+        fingerprint="matching",
+    )
+    second = drive.put(
+        "trace",
+        "trace:expert:2",
+        "One tool call",
+        body='{"name":"create_file"}',
+        fingerprint="matching",
+    )
+    assert (
+        drive.traces() == [first, second]
+        and drive.read(first.pointers[0]) == '{"name":"read_file"}'
+    )
     assert not drive.candidates(shared=False, retention=Retention())
-    assert not other.candidates(shared=True, retention=Retention(), fingerprint=lambda _: "matching")
+    assert not other.candidates(
+        shared=True, retention=Retention(), fingerprint=lambda _: "matching"
+    )
     with pytest.raises(DriveError, match="another conversation"):
         other.read_for_session(first.pointers[0], shared=True)
 
@@ -71,11 +97,17 @@ def test_clips_summary_pages_body_and_masks_before_storage(tmp_path):
     pages = [drive.read(pointer) for pointer in record.pointers]
     assert all(estimate_text(page) <= L1_TOKENS for page in pages)
     assert "".join(pages) == scrub(body).text
-    assert record.pointers == tuple("d-" + hashlib.sha256(page.encode()).hexdigest() for page in pages)
+    assert record.pointers == tuple(
+        "d-" + hashlib.sha256(page.encode()).hexdigest() for page in pages
+    )
     assert drive.get(record.id) == record
     database = _db_path(root, project)
     assert database.exists() and len(list(database.parent.rglob("d-*.txt"))) >= 3
-    assert all(secret.encode() not in file.read_bytes() for file in database.parent.rglob("*") if file.is_file())
+    assert all(
+        secret.encode() not in file.read_bytes()
+        for file in database.parent.rglob("*")
+        if file.is_file()
+    )
     with closing(sqlite3.connect(database)) as db:
         assert db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
 
@@ -84,7 +116,7 @@ def test_pointer_is_project_local_and_detects_damage(tmp_path):
     project = tmp_path / "project"
     drive = Drive(tmp_path, project, "one")
     record = drive.put("run", "build", "Built", body="Line 1\r\nLine 2\n")
-    pointer, = record.pointers
+    (pointer,) = record.pointers
     assert Drive(tmp_path, project, "two").read(pointer) == "Line 1\r\nLine 2\n"
     with pytest.raises(DriveError, match="Unknown"):
         Drive(tmp_path, tmp_path / "another", "one").read(pointer)
@@ -102,11 +134,13 @@ def test_pointer_is_project_local_and_detects_damage(tmp_path):
 
 def test_pointer_owner_is_project_local_and_prefers_the_local_revision(tmp_path):
     project = tmp_path / "project"
-    one, two, three = (Drive(tmp_path, project, session, clock=lambda: 1.0) for session in ("one", "two", "three"))
+    one, two, three = (
+        Drive(tmp_path, project, session, clock=lambda: 1.0) for session in ("one", "two", "three")
+    )
     old = one.put("run", "result", "First revision", body="Same page")
     current = one.put("run", "result", "Latest revision", body="Same page")
     peer = two.put("map", "index", "Peer map", body="Same page")
-    pointer, = old.pointers
+    (pointer,) = old.pointers
     assert one.owner_of(pointer) == current.id and two.owner_of(pointer) == peer.id
     assert three.owner_of(pointer) == peer.id
     assert one.read_for_session(pointer, shared=False) == ("Same page", current.id)
@@ -128,7 +162,12 @@ def test_supersedes_only_matching_scope_and_session(tmp_path):
     current_map = two.put("map", "same", "new map")
     current = one.put("artifact", "same", "new result")
     assert one.get(first.id).status == two.get(first_map.id).status == "superseded"
-    assert one.get(peer.id).status == one.get(current.id).status == one.get(current_map.id).status == "active"
+    assert (
+        one.get(peer.id).status
+        == one.get(current.id).status
+        == one.get(current_map.id).status
+        == "active"
+    )
     assert one.read(first.pointers[0]) == "past result"
     assert current_map.scope == "project" and current.scope == "session"
 
@@ -156,7 +195,9 @@ def test_candidate_visibility_retention_staleness_and_order(tmp_path):
     settings = Retention()
 
     def put(drive, kind, key, *, mismatch=False):
-        return drive.put(kind, key, "Example", paths=(key,), fingerprint="old" if mismatch else "fp:" + key)
+        return drive.put(
+            kind, key, "Example", paths=(key,), fingerprint="old" if mismatch else "fp:" + key
+        )
 
     def fingerprint(paths):
         return "fp:" + paths[0]
@@ -187,7 +228,10 @@ def test_candidate_visibility_retention_staleness_and_order(tmp_path):
         one.rate(protected.id, 1, "Useful")
     now = 90
     closed_ids = [newest.id, map_current.id, own_old.id, stale_map.id]
-    assert [c.record.id for c in one.candidates(shared=False, retention=settings, fingerprint=fingerprint)] == closed_ids
+    assert [
+        c.record.id
+        for c in one.candidates(shared=False, retention=settings, fingerprint=fingerprint)
+    ] == closed_ids
     no_fp = one.candidates(shared=True, retention=settings)
     assert [c.record.id for c in no_fp] == closed_ids
     assert not any(c.foreign or c.stale for c in no_fp)
@@ -197,7 +241,9 @@ def test_candidate_visibility_retention_staleness_and_order(tmp_path):
     assert [c.record.id for c in actual] == [r.id for r in expected]
     assert [c.foreign for c in actual] == [True, False, True, False, False, False, True]
     assert [c.stale for c in actual] == [False, False, False, False, False, True, False]
-    assert [c.temperature for c in actual] == [1.0] * 6 + [pytest.approx(temperature(20, 90, 0, settings))]
+    assert [c.temperature for c in actual] == [1.0] * 6 + [
+        pytest.approx(temperature(20, 90, 0, settings))
+    ]
     assert one.get(oldest.id).status == "superseded"
 
 
@@ -220,8 +266,12 @@ def test_rates_from_current_session_without_updating_record(tmp_path):
     assert updated.q == pytest.approx(-0.2)
     assert not updated.open and updated.created == updated.updated == record.updated == 100
     with closing(sqlite3.connect(_db_path(tmp_path, project))) as db:
-        assert db.execute("SELECT session, score, reason, rated FROM ratings ORDER BY id").fetchall() == [
-            ("two", 0, "", 200), ("two", 1, "Useful", 200), ("two", -1, "Wrong", 200),
+        assert db.execute(
+            "SELECT session, score, reason, rated FROM ratings ORDER BY id"
+        ).fetchall() == [
+            ("two", 0, "", 200),
+            ("two", 1, "Useful", 200),
+            ("two", -1, "Wrong", 200),
         ]
 
 
@@ -256,7 +306,20 @@ def test_invalid_session_id(tmp_path, session):
         Drive(tmp_path, None, "test").delete_session(session)
 
 
-@pytest.mark.parametrize("path", ["/root/file", "C:/abs", "D:relative", "../x", "src/../x", "src\\..\\x", "\\root", "\\\\share\\dir", "x\0y"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/root/file",
+        "C:/abs",
+        "D:relative",
+        "../x",
+        "src/../x",
+        "src\\..\\x",
+        "\\root",
+        "\\\\share\\dir",
+        "x\0y",
+    ],
+)
 def test_rejects_invalid_paths(tmp_path, path):
     with pytest.raises(ValueError):
         Drive(tmp_path, None, "test").put("run", "key", "Summary", paths=(path,))
@@ -277,7 +340,8 @@ def test_unknown_kind_and_normalized_relative_paths(tmp_path):
     with pytest.raises(ValueError):
         drive.put("unknown", "key", "Summary")
     assert drive.put("run", "key", "Summary", paths=("src\\test.py", "./docs/a.md")).paths == (
-        "src/test.py", "docs/a.md",
+        "src/test.py",
+        "docs/a.md",
     )
 
 
@@ -292,18 +356,27 @@ def test_initialization_retries_schema_lock_on_a_fresh_connection(tmp_path, monk
             attempts.append(self)
             if len(attempts) == 1:
                 # Fail after starting the schema transaction to verify it is rolled back before retrying.
-                super().executescript("BEGIN IMMEDIATE; CREATE TABLE unfinished_schema (id INTEGER);")
+                super().executescript(
+                    "BEGIN IMMEDIATE; CREATE TABLE unfinished_schema (id INTEGER);"
+                )
                 error = sqlite3.OperationalError("database is locked")
                 error.sqlite_errorcode = code
                 raise error
             return super().executescript(script)
 
     with monkeypatch.context() as patch:
-        patch.setattr(sqlite3, "connect", lambda *args, **kwargs: connect(*args, factory=ContendedConnection, **kwargs))
+        patch.setattr(
+            sqlite3,
+            "connect",
+            lambda *args, **kwargs: connect(*args, factory=ContendedConnection, **kwargs),
+        )
         drive = Drive(tmp_path, project, "owner")
     assert len(attempts) == 2 and attempts[0] is not attempts[1]
     with closing(connect(_db_path(tmp_path, project))) as db:
-        assert db.execute("SELECT name FROM sqlite_master WHERE name = 'unfinished_schema'").fetchone() is None
+        assert (
+            db.execute("SELECT name FROM sqlite_master WHERE name = 'unfinished_schema'").fetchone()
+            is None
+        )
     drive.set_meta("key", "value")
     assert drive.meta("key") == "value"
 
@@ -334,7 +407,7 @@ def test_four_processes_concurrently_initialize_and_write_400_records(tmp_path):
     script = """
 import sys
 from pathlib import Path
-from desktop.core.fusion.drive.store import Drive
+from core.fusion.drive.store import Drive
 
 root, project, session = sys.argv[1:]
 sys.stdin.readline()
@@ -346,10 +419,15 @@ for i in range(100):
     processes = []
     try:
         for worker in range(4):
-            processes.append(subprocess.Popen(
-                [sys.executable, "-c", script, str(root), str(project), f"worker-{worker}"],
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-            ))
+            processes.append(
+                subprocess.Popen(
+                    [sys.executable, "-c", script, str(root), str(project), f"worker-{worker}"],
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+            )
         for process in processes:
             process.stdin.write("\n")
             process.stdin.flush()
@@ -364,14 +442,21 @@ for i in range(100):
     observer = Drive(root, project, "observer")
     found = observer.candidates(shared=True, retention=Retention(), fingerprint=lambda _: "stable")
     assert len(found) == 400
-    assert {(c.record.session, c.record.key) for c in found} == {(f"worker-{n}", str(i)) for n in range(4) for i in range(100)}
-    assert all(observer.read(c.record.pointers[0]) == f"Page {c.record.session} {c.record.key}" for c in found)
+    assert {(c.record.session, c.record.key) for c in found} == {
+        (f"worker-{n}", str(i)) for n in range(4) for i in range(100)
+    }
+    assert all(
+        observer.read(c.record.pointers[0]) == f"Page {c.record.session} {c.record.key}"
+        for c in found
+    )
 
 
 def test_clean_keeps_summaries_and_reclaims_database_space(tmp_path):
     now = 50
     project = tmp_path / "project"
-    old, recent, bloat = (Drive(tmp_path, project, s, clock=lambda: now) for s in ("old", "recent", "bloat"))
+    old, recent, bloat = (
+        Drive(tmp_path, project, s, clock=lambda: now) for s in ("old", "recent", "bloat")
+    )
     # Leave free pages behind to verify VACUUM separately from the deleted file bytes.
     for i in range(160):
         bloat.put("report", str(i), "context " * 200)
@@ -382,7 +467,8 @@ def test_clean_keeps_summaries_and_reclaims_database_space(tmp_path):
     now = 60
     peer = recent.put("run", "test", "Built", body=evidence, open=True)
     assert [(s.session, s.bytes, s.updated, s.open) for s in old.sessions()] == [
-        ("old", len(evidence + "module details"), 50, False), ("recent", len(evidence), 60, True),
+        ("old", len(evidence + "module details"), 50, False),
+        ("recent", len(evidence), 60, True),
     ]
     index = _db_path(tmp_path, project)
     before_db, before_usage = index.stat().st_size, old.usage()
@@ -390,7 +476,11 @@ def test_clean_keeps_summaries_and_reclaims_database_space(tmp_path):
     assert old.clean(["old", "old"]) == before_usage - old.usage() > len(evidence)
     assert index.stat().st_size < before_db
     cleaned = old.get(task.id)
-    assert (cleaned.status, cleaned.summary, cleaned.pointers) == ("cleaned", task.summary, task.pointers)
+    assert (cleaned.status, cleaned.summary, cleaned.pointers) == (
+        "cleaned",
+        task.summary,
+        task.pointers,
+    )
     assert old.get(map_entry.id) == map_entry
     assert old.get(peer.id) == peer and old.read(peer.pointers[0]) == evidence
     assert old.sessions()[0].bytes == 0
@@ -400,7 +490,10 @@ def test_clean_keeps_summaries_and_reclaims_database_space(tmp_path):
     old.clean(["recent"])
     with pytest.raises(DriveError, match="cleaned"):
         old.read(task.pointers[0])
-    assert [c.record.id for c in old.candidates(shared=True, retention=Retention(), fingerprint=lambda _: "")] == [
+    assert [
+        c.record.id
+        for c in old.candidates(shared=True, retention=Retention(), fingerprint=lambda _: "")
+    ] == [
         map_entry.id,
     ]
 
@@ -421,7 +514,11 @@ def test_auto_delete_skips_open_and_map_and_preserves_shared_pages(tmp_path):
     recent = drive.put("report", "recent", "Recent")
     now = 90
     settings = Retention()
-    assert {record.id for record in drive.expired(settings)} == {removed.id, duplicates.id, opened.id}
+    assert {record.id for record in drive.expired(settings)} == {
+        removed.id,
+        duplicates.id,
+        opened.id,
+    }
     assert drive.expired(Retention(warm=0)) == []
     assert drive.auto_delete(settings) == 2
     assert drive.get(removed.id) is None and drive.get(duplicates.id) is None
@@ -465,7 +562,11 @@ def test_stats_counts_status_ratings_and_project_metrics_without_touching_record
         drive.note_unrated(-1)
     assert drive.stats(settings) == {
         "records": {"active": 2, "superseded": 1, "suspect": 1, "cleaned": 1},
-        "expired": 1, "above_qk": 1, "ratings": {-1: 1, 0: 1, 1: 1}, "unrated": 3, "shared_hits": 2,
+        "expired": 1,
+        "above_qk": 1,
+        "ratings": {-1: 1, 0: 1, 1: 1},
+        "unrated": 3,
+        "shared_hits": 2,
     }
     assert drive.get(current.id) == current_after_rating
 
@@ -475,6 +576,6 @@ def test_concurrent_ratings_on_a_shared_instance_are_not_lost(tmp_path):
     record = drive.put("run", "test", "Result")
     with ThreadPoolExecutor(max_workers=4) as pool:
         scores = list(pool.map(lambda _: drive.rate(record.id, 1, "Useful"), range(20)))
-    assert drive.get(record.id).q == pytest.approx(1 - 0.9 ** 20)
+    assert drive.get(record.id).q == pytest.approx(1 - 0.9**20)
     assert len(set(scores)) == 20
     assert drive.stats(Retention())["ratings"] == {-1: 0, 0: 0, 1: 20}

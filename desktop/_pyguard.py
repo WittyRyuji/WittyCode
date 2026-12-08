@@ -1,3 +1,11 @@
+# --------------------------------------------------------------------------
+# Info      :   Runtime guard: WittyCode is locked to Python 3.11.x.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-11
+# Guide     :   See the module docstring for its contract and its callers.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
 """Runtime guard: WittyCode is locked to Python 3.11.x.
 
 ``desktop/__init__.py`` imports this module first, so it runs before any

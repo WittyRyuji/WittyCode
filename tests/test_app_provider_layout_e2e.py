@@ -1,4 +1,13 @@
-"""Provider editor model-grid layout in the real Qt page."""
+# --------------------------------------------------------------------------
+# Info      :   Provider editor model-grid layout in the real Electron page.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-26
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""Provider editor model-grid layout in the real Electron page."""
+
 from __future__ import annotations
 
 import json
@@ -7,36 +16,41 @@ import sys
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import Qt
 
-from tests import e2e_support
+from tests.electron_support import open_rig, run
 from tests.test_provider_keys import direct
 from tests.test_providers import make_store, model
-from tests.ui_support import run
 
-pytestmark = [pytest.mark.ui, pytest.mark.skipif(sys.platform != "win32", reason="Windows current-user DPAPI")]
-
-
-@pytest.fixture(autouse=True)
-def use_managed_page(monkeypatch):
-    if work := os.environ.get("WITTYCODE_TEST_WORK"):
-        built = Path(work) / "dist" / "index.html"
-        if built.is_file():
-            monkeypatch.setattr(e2e_support, "PAGE_FILE", built)
+pytestmark = [
+    pytest.mark.ui,
+    pytest.mark.skipif(sys.platform != "win32", reason="Windows current-user DPAPI"),
+]
 
 
 def layout_models():
     return [
-        model("demo-l2-long-model-name-for-layout", displayName="L2 长模型名称", contextWindow=64000, maxOutput=8192, reasoning="minimal"),
-        model("demo-l3-even-longer-model-name-for-layout", displayName="L3 更长模型名称", contextWindow=128000, maxOutput=16384, reasoning="high"),
+        model(
+            "demo-l2-long-model-name-for-layout",
+            displayName="L2 长模型名称",
+            contextWindow=64000,
+            maxOutput=8192,
+            reasoning="minimal",
+        ),
+        model(
+            "demo-l3-even-longer-model-name-for-layout",
+            displayName="L3 更长模型名称",
+            contextWindow=128000,
+            maxOutput=16384,
+            reasoning="high",
+        ),
     ]
 
 
 async def open_editor(tmp_path, size):
     store = make_store(tmp_path)
     store.save(direct(models=layout_models()))
-    rig = await e2e_support.open_rig(tmp_path, providers=store, size=size)
-    await rig.press(",", Qt.KeyboardModifier.ControlModifier)
+    rig = await open_rig(tmp_path, providers=store, size=size)
+    await rig.press(",", modifiers=2)
     await rig.wait_for(".settings")
     await rig.click_text(".snav", "账号与模型")
     await rig.click_text(".prov .btn", "编辑")
@@ -45,7 +59,9 @@ async def open_editor(tmp_path, size):
 
 
 async def add_empty_key_row_if_supported(rig):
-    supported = await rig.js('[...document.querySelectorAll(".pe button")].some(e => e.textContent.includes("添加 Key"))')
+    supported = await rig.js(
+        '[...document.querySelectorAll(".pe button")].some(e => e.textContent.includes("添加 Key"))'
+    )
     if not supported:
         return False
     await rig.click_text(".pe button", "添加 Key")
@@ -94,16 +110,24 @@ JSON.stringify((() => {
 
 def assert_common_layout(stats, keyed):
     assert stats["rows"] == 3
-    assert stats["mismatch"] <= 1.5, "header and model-row cells keep the same x positions and widths"
+    assert stats["mismatch"] <= 1.5, (
+        "header and model-row cells keep the same x positions and widths"
+    )
     assert len(stats["reasoning"]) == 2
-    assert all(item["text"] and not item["clipped"] for item in stats["reasoning"]), "reasoning labels are not truncated"
+    assert all(item["text"] and not item["clipped"] for item in stats["reasoning"]), (
+        "reasoning labels are not truncated"
+    )
     assert all(item["gap"] <= 6.5 for item in stats["reasoning"])
-    assert stats["pageScroll"] <= stats["pageClient"] + 1, "the settings page itself does not scroll sideways"
+    assert stats["pageScroll"] <= stats["pageClient"] + 1, (
+        "the settings page itself does not scroll sideways"
+    )
     assert stats["columns"] == (8 if keyed else 7)
     if keyed:
         assert stats["withKeys"]
         assert len(stats["keyRows"]) == 2
-        assert all(row["password"] > row["name"] for row in stats["keyRows"]), "the password field gets the remaining width"
+        assert all(row["password"] > row["name"] for row in stats["keyRows"]), (
+            "the password field gets the remaining width"
+        )
 
 
 async def check_layout(tmp_path, size, expect_table_scroll, evidence_name):
@@ -118,15 +142,17 @@ async def check_layout(tmp_path, size, expect_table_scroll, evidence_name):
         else:
             assert overflow <= 1, "wide table fits without a horizontal scrollbar"
         if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
-            await rig.js('document.querySelector(".pe .mtable").scrollIntoView({block: "center", inline: "nearest"})')
+            await rig.js(
+                'document.querySelector(".pe .mtable").scrollIntoView({block: "center", inline: "nearest"})'
+            )
             await rig.shot(".settings", Path(evidence) / evidence_name)
     finally:
         await rig.finish()
 
 
-def test_provider_editor_model_grid_fits_wide(qapp, loop, tmp_path):
-    run(loop, check_layout(tmp_path, (1500, 980), False, "provider-layout-wide.png"))
+def test_provider_editor_model_grid_fits_wide(tmp_path):
+    run(check_layout(tmp_path, (1500, 980), False, "provider-layout-wide.png"))
 
 
-def test_provider_editor_model_grid_scrolls_inside_narrow(qapp, loop, tmp_path):
-    run(loop, check_layout(tmp_path, (860, 980), True, "provider-layout-narrow.png"))
+def test_provider_editor_model_grid_scrolls_inside_narrow(tmp_path):
+    run(check_layout(tmp_path, (860, 980), True, "provider-layout-narrow.png"))

@@ -1,0 +1,119 @@
+# --------------------------------------------------------------------------
+# Info      :   Bind Main's work-order tools and receipts to one user turn.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-05
+# Guide     :   Keep execution ownership on the driver, not on the tool manifest.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""A Fusion runtime owns its driver; each Main turn gets a separate notification inbox."""
+
+from __future__ import annotations
+
+from functools import partial
+from typing import TYPE_CHECKING
+
+from core.fusion import gates, order_checkpoint, profiles
+from core.fusion.backends import native_model
+from core.fusion.checks import Checks
+from core.fusion.job_store import DomainError, JobStore
+from core.fusion.main_turn import MainTurnProtocol
+from core.fusion.policy import FusionError
+from core.fusion.prepare_order import prepare_order
+from core.fusion.session_driver import SessionDriver
+from core.fusion.step_budget import Side
+from core.fusion.work_policy import RuntimeWorkPolicy
+
+if TYPE_CHECKING:
+    from core.harness.turn_operations import TurnOperations
+    from core.fusion.assembly import FusionTeam
+
+
+class MainOrders:
+    def __init__(self, runtime: FusionTeam) -> None:
+        parent = runtime.parent
+
+        def eligible(model: str, role: str) -> bool:
+            if parent.manager.model_info(native_model(model)) is None:
+                return False
+            try:
+                runtime.experts.reasoning_for(model, role)
+            except FusionError:
+                return False
+            return True
+
+        def offer(model: str, role: str) -> dict | None:
+            if not eligible(model, role):
+                return None
+            manager = parent.manager
+            candidate = {"id": model, **(profiles.load(manager.profile_root, model) or {})}
+            if model.startswith("api:"):
+                spec = manager.api.spec(model) if manager.api is not None else None
+                if spec is None:
+                    return None
+                candidate["actual_model"] = spec.native
+            return candidate
+
+        def admit(estimate: int) -> None:
+            try:
+                runtime.budget.check(estimate)
+            except FusionError as error:
+                raise DomainError(409, str(error)) from error
+
+        def record_request(request, finished, seconds, failed) -> None:
+            runtime.budget.record_request(finished, failed)
+            if finished is not None and finished.usage is not None:
+                parent._add_usage(
+                    finished.usage,
+                    measures_context=False,
+                    counts_speed=False,
+                    model=request["model"],
+                )
+            parent.checkpoints.schedule()
+
+        def step_settings() -> tuple[Side, Side, int]:
+            settings = parent.manager.settings
+            return (
+                Side(settings.fusion_steps_min_adaptive, settings.fusion_steps_min),
+                Side(settings.fusion_steps_max_adaptive, settings.fusion_steps_max),
+                settings.max_steps,
+            )
+
+        policy = RuntimeWorkPolicy(
+            lambda: runtime.registry.policy,
+            lambda request: parent.manager.stream(request),
+            offers=offer,
+            eligible=eligible,
+            enabled=lambda feature: gates.enabled(parent.manager.settings, feature),
+            step_settings=step_settings,
+            checkpoint=partial(order_checkpoint.valid, runtime),
+            admit=admit,
+            record_request=record_request,
+        )
+        self.driver = SessionDriver(
+            policy,
+            prepare=partial(prepare_order, runtime),
+            place=policy.place,
+            checks=Checks(lambda: runtime.registry.policy, offer),
+        )
+        self._main = runtime.parent
+        self._bound: MainTurnProtocol | None = None
+        self._operations: TurnOperations | None = None
+
+    def tools_for(self, turn: str) -> TurnOperations:
+        from core.fusion.turn_tools import bind_main
+
+        protocol = self.for_turn(turn)
+        if self._operations is None or turn == "idle":
+            self._operations = bind_main(self._main, protocol)
+        return self._operations
+
+    def for_turn(self, turn: str) -> MainTurnProtocol:
+        if self._bound is None or self._bound.user_turn != turn:
+            self._operations = None
+            root = self._main.manager.sessions.outputs(self._main.session_id).root.parent
+            root.mkdir(parents=True, exist_ok=True)
+            self._bound = MainTurnProtocol(
+                JobStore(root / "work_orders.sqlite"), self.driver, self._main.session_id, turn
+            )
+        return self._bound

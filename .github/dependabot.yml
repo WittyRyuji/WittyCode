@@ -11,7 +11,7 @@ updates:
       default-days: 7
     open-pull-requests-limit: 5
   - package-ecosystem: npm
-    directory: /frontend
+    directory: /desktop/frontend
     target-branch: dev
     schedule:
       interval: weekly

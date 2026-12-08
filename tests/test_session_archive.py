@@ -1,4 +1,12 @@
-"""The new session archive (``desktop.core.session_archive``, final spec §1–§4): synthetic sessions only.
+# --------------------------------------------------------------------------
+# Info      :   Tests of session archive.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-11-22
+# Guide     :   Run with the managed test runner; the test creates and owns its data.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""The new session archive (``core.session.archive``, final spec §1–§4): synthetic sessions only.
 
 Covered: identity bind/recover and the instance timeline, the case-insensitive atomic claim of ids, per-session
 event ownership, committed generation chains with verified snapshots, publish rollback on failure, the thin
@@ -17,9 +25,11 @@ from pathlib import Path
 
 import pytest
 
-from desktop.core import session_archive as archive_mod
-from desktop.core.session_archive import ArchiveError, GapError, SessionArchive
-from desktop.core import session_archive_io as io
+from core.session import archive_manifest
+from core.session import archive_index
+from core.session.archive_manifest import ArchiveError, GapError
+from core.session.archive import SessionArchive
+from core.session import archive_io as io
 
 
 @pytest.fixture
@@ -32,6 +42,36 @@ def archive(root: Path) -> SessionArchive:
     return SessionArchive.create(root)
 
 
+def test_archive_creation_and_reopen_need_no_desktop_or_provider(root):
+    program = """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+class NoHost:
+    def find_spec(self, fullname, path, target=None):
+        if fullname.split('.')[0] in {'desktop', 'workspace'}:
+            raise AssertionError(fullname)
+sys.meta_path.insert(0, NoHost())
+from core.session.archive import SessionArchive
+from core.session.archive_binding import ArchiveBinding
+from core.session.storage_meter import ArchiveMeter
+root = Path(sys.argv[2])
+meter = ArchiveMeter(root)
+archive = SessionArchive.create(root, meter=meter)
+instance = archive.enter('test', 'local', 'native')
+event = archive.append_event(instance, {'text': 'synthetic'})
+output = archive.outputs.put('retained')
+restored = SessionArchive.open(root, archive.sid, meter=meter)
+assert ArchiveBinding(restored, 'native').instance == instance
+assert restored.events(instance) == [event] and restored.outputs.read(output) == 'retained'
+assert meter.usage()['history'] > 0
+"""
+    subprocess.run(
+        [sys.executable, "-IB", "-c", program, str(Path(__file__).resolve().parents[1]), str(root)],
+        check=True,
+    )
+
+
 def make_link(link: Path, target: Path) -> None:
     """A symlink if the account may create one, else a junction (no privilege needed); skip when neither works."""
     try:
@@ -40,7 +80,9 @@ def make_link(link: Path, target: Path) -> None:
     except OSError:
         pass
     if sys.platform == "win32":
-        done = subprocess.run(["cmd", "/d", "/c", "mklink", "/J", str(link), str(target)], capture_output=True)
+        done = subprocess.run(
+            ["cmd", "/d", "/c", "mklink", "/J", str(link), str(target)], capture_output=True
+        )
         if done.returncode == 0:
             return
     pytest.skip("cannot create a symlink or junction here")
@@ -52,10 +94,15 @@ def bind(archive: SessionArchive, backend="gpt", connection="acp-main", native="
 
 def test_identity_recovery_round_trip(archive: SessionArchive, root: Path):
     instance = bind(archive, backend="gpt", connection="conn-a", native="native-abc")
-    assert archive_mod.resolve_local(root, "conn-a", "native-abc") == {
-        "sid": archive.sid, "backend": "gpt", "iid": instance.iid}
-    assert archive_mod.resolve_native(root, archive.sid, "gpt", instance.iid) == {
-        "connection": "conn-a", "native_id": "native-abc"}
+    assert archive_index.resolve_local(root, "conn-a", "native-abc") == {
+        "sid": archive.sid,
+        "backend": "gpt",
+        "iid": instance.iid,
+    }
+    assert archive_index.resolve_native(root, archive.sid, "gpt", instance.iid) == {
+        "connection": "conn-a",
+        "native_id": "native-abc",
+    }
 
     # A temporary disconnect re-enters with the same native id: it is a resume, not a new instance.
     again = bind(archive, backend="gpt", connection="conn-a", native="native-abc")
@@ -83,7 +130,7 @@ def test_a_confirmed_new_native_session_claims_a_new_iid(archive: SessionArchive
     second = bind(archive, backend="gpt", connection="conn-a", native="gpt-2")
     assert second.iid != first.iid
     assert archive.timeline()[-1]["result"] == "new"
-    entry = archive_mod.resolve_local(archive.root, "conn-a", "gpt-2")
+    entry = archive_index.resolve_local(archive.root, "conn-a", "gpt-2")
     assert entry["iid"] == second.iid
 
 
@@ -111,10 +158,10 @@ def test_events_belong_to_their_own_session_and_instance(archive: SessionArchive
     peer = other.enter("gpt", "conn-b", "n-2")
     twin = other.append_event(peer, {"type": "user", "text": "other-session"})
 
-    path = archive.dir / "gpt" / instance.iid / "events.jsonl"
+    path = archive.dir / "gpt" / instance.iid / "events.0001.jsonl"
     assert json.loads(path.read_text(encoding="utf-8").strip())["text"] == "synthetic-question"
-    assert archive.locate(event["id"])["file"].endswith("events.jsonl")
-    assert other.locate(twin["id"])["file"].endswith("events.jsonl")
+    assert archive.locate(event["id"])["file"].endswith("events.0001.jsonl")
+    assert other.locate(twin["id"])["file"].endswith("events.0001.jsonl")
     # The other session's record is never locatable under this sid, even if ids looked alike.
     assert archive.locate(twin["id"]) is None
     # Resuming the instance appends to the same file with continuing sequence numbers.
@@ -154,10 +201,10 @@ def test_generation_chain_and_local_generation_reads(archive: SessionArchive, ro
     entry2 = _committed(archive, devin, [e1, e2, e3], [e2["id"], e3["id"]])
 
     assert entry2["gen"] == 2 and entry2["parent"] == 1
-    assert archive_mod.latest_generation(root, archive.sid) == (2, 1)
-    assert [item["gen"] for item in archive_mod.generation_chain(root, archive.sid)] == [1, 2]
+    assert archive_manifest.latest_generation(root, archive.sid) == (2, 1)
+    assert [item["gen"] for item in archive_manifest.generation_chain(root, archive.sid)] == [1, 2]
 
-    dump = archive_mod.read_generation(root, archive.sid, 1)
+    dump = archive_manifest.read_generation(root, archive.sid, 1)
     assert dump["header"]["generation"] == 1 and dump["header"]["sid"] == archive.sid
     assert dump["evicted"] == [e1["id"]]
     assert [r["text"] for r in dump["records"] if r.get("type") == "user"] == ["first"]
@@ -180,7 +227,7 @@ def test_publish_evicted_narrows_the_prepared_boundary(archive: SessionArchive):
     assert entry["evicted"] == [e2["id"]]
     assert archive.locate(e1["id"])["generation"] is None
     assert archive.locate(e2["id"])["generation"] == 1
-    assert archive_mod.read_generation(archive.root, archive.sid, 1)["evicted"] == [e2["id"]]
+    assert archive_manifest.read_generation(archive.root, archive.sid, 1)["evicted"] == [e2["id"]]
     with pytest.raises(ArchiveError):
         wider = archive.prepare_dump(instance, [e1], evicted=[e1["id"]])
         archive.publish(wider, {"text": "widen"}, evicted=[e1["id"], e2["id"]])
@@ -215,7 +262,9 @@ def test_a_failed_publish_rolls_back_file_manifest_and_index(archive: SessionArc
     instance = bind(archive)
     e1 = archive.append_event(instance, {"type": "user", "text": "x"})
     prepared = archive.prepare_dump(instance, [e1], evicted=[e1["id"]])
-    monkeypatch.setattr(io, "atomic_write_text", lambda *a, **k: (_ for _ in ()).throw(OSError("disk full")))
+    monkeypatch.setattr(
+        io, "atomic_write_text", lambda *a, **k: (_ for _ in ()).throw(OSError("disk full"))
+    )
     with pytest.raises(OSError):
         archive.publish(prepared, {"text": "summary"})
     assert archive.latest() == (None, None)
@@ -249,7 +298,7 @@ def test_validation_rejects_a_corrupt_manifest_and_dump(archive: SessionArchive,
     dump_path = archive.dir / "gpt" / instance.iid / "dumps" / "g000001.jsonl.gz"
     dump_path.write_bytes(b"tampered")
     with pytest.raises(GapError):
-        archive_mod.read_generation(root, archive.sid, 1)
+        archive_manifest.read_generation(root, archive.sid, 1)
 
 
 def test_the_index_is_rebuildable_and_holds_no_bodies(archive: SessionArchive, root: Path):
@@ -258,14 +307,50 @@ def test_the_index_is_rebuildable_and_holds_no_bodies(archive: SessionArchive, r
     e1 = archive.append_event(instance, {"type": "user", "text": marker})
     _committed(archive, instance, [e1], [e1["id"]])
     db = root / "index.sqlite"
+    originals = {path: path.read_bytes() for path in archive.dir.rglob("*") if path.is_file()}
     db.unlink()
-    assert archive_mod.rebuild_index(root) == 1
-    assert archive.locate(e1["id"])["generation"] == 1
-    assert archive_mod.resolve_local(root, "conn-a", "n-1")["sid"] == archive.sid
+    contender = SessionArchive.create(root)
+    with pytest.raises(ArchiveError, match="another session"):
+        contender.enter("gpt", "conn-a", "n-1")
+    assert contender.timeline() == []
+    reopened = SessionArchive.open(root, archive.sid)
+    assert archive_index.resolve_local(root, "conn-a", "n-1")["sid"] == archive.sid
+    assert reopened.locate(e1["id"])["generation"] == 1
+    assert reopened.read_generation(1)["records"] == [e1]
+    assert all(path.read_bytes() == data for path, data in originals.items())
     # The index answers "where", never "what": no message text is stored in it.
     with sqlite3.connect(db) as conn:
         whole = "\n".join(conn.iterdump())
     assert marker not in whole
+
+
+def test_unfinished_rebuild_is_retried_without_publishing_partial_rows(
+    archive: SessionArchive, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An initialized but uncommitted index does not prove that an identity is absent."""
+
+    instance = bind(archive)
+    event = archive.append_event(instance, {"type": "user", "text": "keep the original"})
+    index = root / "index.sqlite"
+    index.unlink()
+    with monkeypatch.context() as patch:
+
+        def fail(*args: object) -> None:
+            """Interrupt recovery after the identity rows have been staged."""
+
+            raise OSError("interrupted index rebuild")
+
+        patch.setattr(archive_index, "_index_events", fail)
+        with pytest.raises(OSError, match="interrupted index rebuild"):
+            archive_index.resolve_local(root, instance.connection, instance.native_id)
+        with sqlite3.connect(index) as connection:
+            assert connection.execute("SELECT COUNT(*) FROM identities").fetchone() == (0,)
+    assert (
+        archive_index.resolve_local(root, instance.connection, instance.native_id)["sid"]
+        == archive.sid
+    )
+    assert archive.locate(event["id"])["pos"] == 1
+    assert archive.events(instance) == [event]
 
 
 def test_links_inside_the_archive_are_refused(archive: SessionArchive, tmp_path: Path, root: Path):
@@ -322,10 +407,16 @@ def test_concurrent_claims_and_appends_stay_unique(root: Path):
 
 def test_turn_budget_survives_switches_and_reopen(archive: SessionArchive, root: Path):
     bind(archive, backend="gpt", connection="conn-a", native="n-1")
-    archive.save_budget({"turn": "turn-1", "ranges": [{"record": "e-x", "generation": 1}], "tokens": 120})
+    archive.save_budget(
+        {"turn": "turn-1", "ranges": [{"record": "e-x", "generation": 1}], "tokens": 120}
+    )
     bind(archive, backend="devin", connection="conn-b", native="n-2")
     reopened = SessionArchive.open(root, archive.sid)
-    assert reopened.budget() == {"turn": "turn-1", "ranges": [{"record": "e-x", "generation": 1}], "tokens": 120}
+    assert reopened.budget() == {
+        "turn": "turn-1",
+        "ranges": [{"record": "e-x", "generation": 1}],
+        "tokens": 120,
+    }
     with pytest.raises(ArchiveError):
         archive.save_budget({"turn": "", "ranges": [], "tokens": 0})
 
@@ -350,7 +441,9 @@ def test_another_sessions_handle_cannot_publish_or_abort_here(archive: SessionAr
     assert not handle.staging.exists()
 
 
-def test_a_handle_issued_by_another_archive_object_of_the_same_sid_is_not_ours(archive: SessionArchive, root: Path):
+def test_a_handle_issued_by_another_archive_object_of_the_same_sid_is_not_ours(
+    archive: SessionArchive, root: Path
+):
     instance = bind(archive)
     e1 = archive.append_event(instance, {"type": "user", "text": "x"})
     handle = archive.prepare_dump(instance, [e1], evicted=[e1["id"]])
@@ -364,7 +457,9 @@ def test_a_handle_issued_by_another_archive_object_of_the_same_sid_is_not_ours(a
     assert archive.latest() == (1, None)
 
 
-def test_only_one_of_two_parallel_stages_publishes_and_the_loser_harms_nothing(archive: SessionArchive):
+def test_only_one_of_two_parallel_stages_publishes_and_the_loser_harms_nothing(
+    archive: SessionArchive,
+):
     instance = bind(archive)
     e1 = archive.append_event(instance, {"type": "user", "text": "x"})
     first = archive.prepare_dump(instance, [e1], evicted=[e1["id"]])
@@ -379,7 +474,9 @@ def test_only_one_of_two_parallel_stages_publishes_and_the_loser_harms_nothing(a
     assert not second.staging.exists()
     committed = archive.dir / "gpt" / instance.iid / "dumps" / "g000001.jsonl.gz"
     assert committed.is_file()
-    assert archive_mod.read_generation(archive.root, archive.sid, 1)["summary"] == {"text": "winner"}
+    assert archive_manifest.read_generation(archive.root, archive.sid, 1)["summary"] == {
+        "text": "winner"
+    }
 
 
 def test_an_ended_handle_cannot_be_used_again(archive: SessionArchive):
@@ -403,7 +500,7 @@ def test_a_forged_handle_never_reaches_any_path(archive: SessionArchive, tmp_pat
     instance = bind(archive)
     victim = tmp_path / "victim.txt"
     victim.write_text("precious", encoding="utf-8")
-    forged = archive_mod.PreparedDump(1, None, instance, victim, "0" * 64, (), 0)
+    forged = archive_manifest.PreparedDump(1, None, instance, victim, "0" * 64, (), 0)
     with pytest.raises(ArchiveError):
         archive.abort(forged)
     assert victim.is_file()
@@ -413,7 +510,7 @@ def test_a_forged_handle_never_reaches_any_path(archive: SessionArchive, tmp_pat
 
 
 def test_handle_ownership_holds_under_the_meter(root: Path):
-    from desktop.core.storage_meter import ArchiveMeter
+    from core.session.storage_meter import ArchiveMeter
 
     metered = SessionArchive.create(root, meter=ArchiveMeter(root))
     instance = metered.enter("gpt", "conn-m", "n-m")

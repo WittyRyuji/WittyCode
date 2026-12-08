@@ -95,6 +95,6 @@ env_http_headers = { "X-Service-Value" = "DEMO_SERVICE_VALUE" }
 
 ## 官方内置技能
 
-「设置 → 插件 → Skills」列表第一行是随客户端分发的官方技能 `numbered-reply`（`desktop/assets/skills/numbered-reply/SKILL.md`），默认启用、标为 WittyCode 官方内置：它要求每个引擎对面向用户的答复先给一段结论、再按 1–N 分述每个事项，向用户提问也逐个按 1–N 列出，便于按编号引用。它不改变明确的格式要求，也不把答复包装成 JSON、代码或内部结构化报告。
+「设置 → 插件 → Skills」列表第一行是随客户端分发的官方技能 `numbered-reply`（`desktop/asset/skills/numbered-reply/SKILL.md`），默认启用、标为 WittyCode 官方内置：它要求每个引擎对面向用户的答复先给一段结论、再按 1–N 分述每个事项，向用户提问也逐个按 1–N 列出，便于按编号引用。它不改变明确的格式要求，也不把答复包装成 JSON、代码或内部结构化报告。
 
 开关存入全局设置，立即影响下一条消息，重启后保持。自动注入只读安装包内的这份文件：同名项目或个人技能不会被当成它加载，其 `/numbered-reply` 显式调用仍按普通技能的既有规则；委派给 Fusion 专家的内部消息不注入。
