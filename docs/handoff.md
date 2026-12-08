@@ -6,7 +6,7 @@ Fusion 固定路由的分支交接见 [handoff-fusion-dev.md](handoff-fusion-dev
 
 ## 当前状态
 
-- 2026-12-08（`newgate`，遮蔽、回执、程序派审核，**部分完成**）：已提交 43fd495（按轮遮蔽旧工具输出 + 设置项，留存门槛 1000 Token）、878abe9（通知带 status，completed 不带 refused）、f5ca77b（Runner/QS 由程序派到另一模型：plan_init 的 risk/checks、review.plan_review、review_seat 按厂商与 AA 指数选人、check_dispatch、固定 review 回执；Adaptive 步数加风险难度系数）、4b00905（删掉旧路由残留约 1,900 行）、dbb6e41（遮蔽真实 A/B）。**还差**：1) 审核派工没有真实模型验证（需要新建一个 live 组：Main 计划带 risk/checks 的写任务，L2/L3 配不同厂商，检查 review 的 model/iindex 与 status）；2) 主模型临时追加审核的客户端工具未做（目前只能在 plan_init 里声明）；3) Adaptive 步数的历史校准未做（需要先从真实运行拉起始额度与实际步数对比）；4) 重开会话时最近几轮的工具结果仍是 1200 字符预览，未从副本还原。**下一步**：先做 1)，再按数据决定 3)。
+- 2026-12-08（`newgate`，遮蔽、回执、程序派审核，**部分完成**）：已提交 43fd495、878abe9、f5ca77b、4b00905、dbb6e41、4cba52f（检查合并为 `core/fusion/checks.Checks`，加 `task_check` 工具；遮蔽默认 50%）。QS 检查已真实通过（`fusion --group checks`）。**还差**：Adaptive 步数的历史校准（先从真实运行拉起始额度与实际步数对比再定）；真实运行的模型画像为空时 iindex 为空，画像刷新何时写入配置目录未查。**下一步**：拉数据做校准。
 
 - 2026-12-07（`newgate`，第 6 轮，离线）：第 105 笔仍挂起。本地没有它的请求 ID 和实测用量；时间窗为 UTC 2026-12-06 13:13:09–13:13:45，最可能是经 OpenOX 中转的 `claude-sonnet-5-5` 流式请求（推断），后台定位所需信息见[架构核对](newgate-architecture-check.md)第 6 轮一节。评测回执门槛已收紧为按后端只认完整的终止回执，挂起时会记下定位信息，并补了合成回归。**下一步：** 由人在供应商后台取得该笔的用量和请求 ID，用 `--reconcile 105` 结清，再跑三组补测。
 

@@ -83,3 +83,16 @@ single（plan、devin、api、grok）真实通过；adaptive-deepseek、matrix-a
 所以只有四轮时合计没有省下（按缓存价算反而略贵）。收益在遮蔽之后还有多轮对话时才体现。用量 1,098,582；
 账本 12,765,197 / 1 亿，无挂起。另有一次失败运行（模型想用命令统计行数、等待批准而超时，119,343）和一次
 无效运行（文件工具只读了首行、没触发遮蔽，68,602），已改提示词。
+
+## 2026-12-08 程序派 QS 检查（`fusion --group checks`，4cba52f）
+
+Main 与 L2 都是 Plan 的 `gpt-6.1-terra`，L3 是 DeepSeek Flash。Main 计划一个写入任务并声明 `"checks": ["qs"]`，
+不自己派检查。
+
+| 项 | 结果 |
+|----|------|
+| 写入任务 | L2 Terra 完成，`notes/status.txt` 内容正确 |
+| QS 检查 | 程序在任务完成后自动启动，座位 L3 DeepSeek（不是作者的 Terra），正式结果 completed |
+| review | status passed，model DeepSeek-Flash-0，author_model gpt-6.1-terra；两边 iindex 为空（这个配置目录里没有模型画像） |
+| Main | 收到两条通知并读了两份结果，自己没有 join/push 检查 |
+| 用量 | 17 笔请求 96,768；账本 12,861,965 / 1 亿，无挂起 |

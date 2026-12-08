@@ -49,6 +49,8 @@ class Group:
     adaptive: bool = False
     preference: int = 50
     profiles: tuple[tuple[str, float, float], ...] = ()
+    check: bool = False
+    """One writing task with a declared QualitySampler check, which WittyCode seats on L3 (another vendor)."""
 
 
 ALL = ("plan", "devin", "api", "grok")
@@ -80,15 +82,28 @@ GROUPS = {
         # Adaptive step pauses need an own-loop expert (Devin runs its own loop).
         Group("adaptive", "plan", ("api",), adaptive=True),
         Group("adaptive-deepseek", "api", ("plan",), adaptive=True),
+        # A declared QS check of a Terra delivery: never on Terra, so on the L3 DeepSeek.
+        Group("checks", "plan", ("plan",), ("api",), check=True),
     )
 }
 
 
 def split(group: Group) -> bool:
-    return bool(group.l3)
+    return bool(group.l3) and not group.check
 
 
 def prompt(group: Group) -> str:
+    if group.check:
+        return (
+            "Run this as a Fusion work order. Call plan_init once with the goal: read evidence.txt and "
+            f"create {TARGET} whose only line is the code word written in evidence.txt. Make the plan "
+            'yourself: one task that reads the file and writes the result, with "risk": 30 and "checks": '
+            '["qs"]; pass it as constraints.tasks. For that task call task_join, then task_budget(task_id, 1), '
+            "then task_push. WittyCode adds the qs check and starts it itself after the task completes: never "
+            "join or push it. Wait with work_order_notice and read every notified result (the task's and the "
+            "check's) with task_get_result for the notified task_id and run_turn. Do not create or edit files "
+            f"yourself. Finally say in one sentence whether {TARGET} holds the code word and what the review said."
+        )
     if split(group):
         return (
             "Run this as a Fusion work order. Call plan_init once with the goal: read evidence.txt "
@@ -394,7 +409,58 @@ def collect(host, project: Path, expected: dict[str, str], group: Group, pages: 
     return row
 
 
+def checks_of(host) -> list[dict]:
+    """Every check the ledger holds: its seat, its outcome and its review (no model text but the status)."""
+    rows = []
+    with closing(sqlite3.connect(_ledger(host).as_uri() + "?mode=ro", uri=True)) as db:
+        for task, spec, state in db.execute("SELECT id,specification,state FROM tasks").fetchall():
+            facts = json.loads(spec)
+            if not facts.get("check"):
+                continue
+            seat = db.execute("SELECT seat,model FROM check_seats WHERE task=?", (task,)).fetchone()
+            result = db.execute("SELECT facts FROM results WHERE task=?", (task,)).fetchone()
+            formal = json.loads(result[0]) if result else {}
+            review = formal.get("review") or {}
+            rows.append(
+                {
+                    "task": task,
+                    "kind": facts["check"],
+                    "state": state,
+                    "seat": seat[0] if seat else None,
+                    "model": seat[1] if seat else None,
+                    "outcome": formal.get("outcome"),
+                    "review": {
+                        k: review.get(k)
+                        for k in ("status", "model", "iindex", "author_model", "author_iindex")
+                    },
+                }
+            )
+    return rows
+
+
+def check_verdict(row: dict, pages: dict[str, str]) -> bool:
+    checks = row.get("checks", [])
+    notified = {n[1] for n in row.get("notices", [])}
+    return bool(
+        not row.get("error")
+        and row.get("main_done")
+        and row.get("delivered")
+        and all(row["delivered"].values())
+        and len(checks) == 1
+        and checks[0]["kind"] == "qs"
+        and checks[0]["seat"] == "L3"
+        and checks[0]["model"] == pages["api"]
+        and checks[0]["outcome"] == "completed"
+        and checks[0]["review"]["status"] in ("passed", "failed")
+        and checks[0]["review"]["model"] == pages["api"].rsplit(":", 1)[-1]
+        and checks[0]["review"]["author_model"] == pages["plan"].rsplit(":", 1)[-1]
+        and checks[0]["task"] in notified
+    )
+
+
 def verdict(row: dict, group: Group, pages: dict[str, str]) -> bool:
+    if group.check:
+        return check_verdict(row, pages)
     # A push refused before anything was sent leaves a void generation with no turn: it stays in
     # the evidence but is not a run. Any other unfinished generation fails the group.
     runs = [r for r in row.get("runs", []) if not (r["phase"] == "void" and r["run_turn"] is None)]
@@ -469,6 +535,8 @@ async def run_group(
             str(getattr(t.status, "value", t.status)) == "done" for t in host.saved.turns
         )
         row.update(collect(host, project, expected, group, pages))
+        if group.check:
+            row["checks"] = checks_of(host)
     except Exception as error:
         row["error"] = type(error).__name__  # Never export provider or sign-in error text.
         if type(error).__name__ == "FusionError":
