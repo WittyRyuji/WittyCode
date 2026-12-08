@@ -15,6 +15,7 @@ import sqlite3
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from core.fusion.checks import KINDS
 from core.fusion.router import check_deps
 from core.fusion.job_store import DomainError, encode, identifier, key, plan_of, task_view
 from core.harness.planning import parse_plan
@@ -50,7 +51,7 @@ def _proposal(raw: object) -> list[dict[str, Any]]:
         if type(risk) is not int or not 0 <= risk <= 100:
             raise ValueError("Task risk must be an integer from 0 to 100")
         checks = task.get("checks", [])
-        if not isinstance(checks, list) or not set(checks) <= set(CHECK_KINDS):
+        if not isinstance(checks, list) or not set(checks) <= set(KINDS):
             raise ValueError('Task checks must be a list of "runner" and "qs"')
         if "~" in task["id"]:
             raise ValueError("A task id cannot contain ~ (it names the checks WittyCode adds)")
@@ -62,35 +63,6 @@ def _proposal(raw: object) -> list[dict[str, Any]]:
     if problem := check_deps(clean):
         raise ValueError(problem)
     return clean
-
-
-CHECK_KINDS = ("runner", "qs")
-"""The checks of a writing task that WittyCode dispatches once it completes: a Runner that runs its acceptance checks
-and a QualitySampler that reviews the delivery, on another model (``review_seat``)."""
-
-
-def with_checks(tasks: list[dict[str, Any]], kinds: Any) -> list[dict[str, Any]]:
-    """The tasks, each writing one followed by the checks ``kinds(task)`` gives it, as tasks of their own."""
-
-    if kinds is None:
-        return tasks
-    out = []
-    for task in tasks:
-        out.append(task)
-        for kind in kinds(task):
-            verb = "Run the acceptance checks of" if kind == "runner" else "Review the delivery of"
-            out.append(
-                {
-                    "id": f"{task['id']}~{kind}",
-                    "goal": f"{verb} task {task['id']}: {task['goal']}",
-                    "acceptance": str(task.get("acceptance", "")),
-                    "paths": [],
-                    "deps": [task["id"]],
-                    "check": kind,
-                    "target": task["id"],
-                }
-            )
-    return out
 
 
 def plan_view(db: sqlite3.Connection, owner: str, plan_id: str) -> dict[str, Any]:
@@ -134,10 +106,10 @@ async def plan_init(
         proposal = (
             {"tasks": own} if isinstance(own, list) else await api.driver.draft(goal, constraints)
         )
-        tasks = with_checks(
-            parse_plan(proposal, validate=_proposal, structured=True),
-            getattr(api.driver, "checks", None),
-        )
+        tasks = parse_plan(proposal, validate=_proposal, structured=True)
+        desk = getattr(api.driver, "checks", None)
+        if desk is not None:
+            tasks = desk.expand(tasks)
     except ValueError as error:
         raise DomainError(400, str(error)) from error
     with api.store.transaction(write=True) as db:
@@ -160,7 +132,6 @@ async def plan_init(
         }
         next_slot = len(old)
         place = getattr(api.driver, "place", None)
-        review_place = getattr(api.driver, "review_place", None)
         for spec in tasks:
             name = spec["id"]
             data = {k: v for k, v in spec.items() if k not in ("id", "deps")} | {
@@ -191,25 +162,8 @@ async def plan_init(
                     )
             else:
                 if spec.get("check"):
-                    author = db.execute(
-                        "SELECT seat,model FROM order_seats WHERE task=?", (data["target"],)
-                    ).fetchone()
-                    chosen = (
-                        review_place(author["model"], author["seat"])
-                        if author is not None and review_place is not None
-                        else None
-                    )
-                    if chosen is None:
-                        continue  # (no model other than the author's: there is no independent check)
-                    db.execute(
-                        "INSERT INTO tasks(id,plan,name,specification,state) VALUES(?,?,?,?,'planned')",
-                        (ids[name], plan_id, name, facts),
-                    )
-                    # (a check may sit on Main's own L1 model, so it has a seat table of its own)
-                    db.execute(
-                        "INSERT INTO check_seats(task,seat,model,effort,reason) VALUES(?,?,?,?,?)",
-                        (ids[name], *chosen),
-                    )
+                    # (no model other than the author's: there is no independent check, and no task for it)
+                    desk.insert(db, plan_id, ids[name], name, facts, data["target"])
                     continue
                 db.execute(
                     "INSERT INTO tasks(id,plan,name,specification,state) VALUES(?,?,?,?,'planned')",

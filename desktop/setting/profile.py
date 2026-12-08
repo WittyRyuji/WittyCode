@@ -80,8 +80,8 @@ DEFAULT_COMPACT_AT = 85
 MASK_KEEP_RANGE = (0, 5)
 DEFAULT_MASK_KEEP = 1
 """Turns before the one that just ended whose tool results stay word for word (``harness/mask``)."""
-MASK_AT_RANGE = (5, 50)
-DEFAULT_MASK_AT = 10
+MASK_AT_RANGE = (5, 90)
+DEFAULT_MASK_AT = 50
 """Percent of the window the old tool results must reach before they are masked at once (``harness/mask``)."""
 MEMORY_ENGINES = ("devin", "chatgpt", "factory")
 

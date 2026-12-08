@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from core.fusion import gates, order_checkpoint, profiles
 from core.fusion.backends import native_model
+from core.fusion.checks import Checks
 from core.fusion.job_store import DomainError, JobStore
 from core.fusion.main_turn import MainTurnProtocol
 from core.fusion.policy import FusionError
@@ -90,7 +91,10 @@ class MainOrders:
             record_request=record_request,
         )
         self.driver = SessionDriver(
-            policy, prepare=partial(prepare_order, runtime), place=policy.place
+            policy,
+            prepare=partial(prepare_order, runtime),
+            place=policy.place,
+            checks=Checks(lambda: runtime.registry.policy, offer),
         )
         self._main = runtime.parent
         self._bound: MainTurnProtocol | None = None

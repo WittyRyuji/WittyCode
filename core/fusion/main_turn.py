@@ -15,7 +15,6 @@ import logging
 from collections import deque
 from typing import Any
 
-from core.fusion.check_dispatch import dispatch_checks
 from core.fusion.job_store import JobStore
 from core.fusion.protocol import FusionProtocol
 from core.fusion.session_driver import SessionDriver
@@ -38,7 +37,7 @@ class MainTurnProtocol(FusionProtocol):
         elif value["event"] == "turn_ended":
             self._waiting.discard((value["task_id"], value["run_turn"]))
             self._receipts.append(value)
-            if value.get("status") == "completed":
+            if value.get("status") == "completed" and getattr(self.driver, "checks", None):
                 work = asyncio.ensure_future(self._checks(value["plan_id"], value["task_id"]))
                 self._dispatching.add(work)
                 work.add_done_callback(self._dispatching.discard)
@@ -46,7 +45,7 @@ class MainTurnProtocol(FusionProtocol):
     async def _checks(self, plan_id: str, task_id: str) -> None:
         """Start the checks of a completed task; one that cannot start is told to Main as a notice."""
         try:
-            started = await dispatch_checks(self, task_id)
+            started = await self.driver.checks.start(self, task_id)
         except Exception:  # (a stop is a CancelledError and passes)
             log.warning("the checks of work order %s could not start", task_id, exc_info=True)
             return

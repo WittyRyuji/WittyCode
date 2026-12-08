@@ -107,11 +107,11 @@ export interface SettingsView {
   compactAuto: boolean;
   /** ... when the conversation is this percent of the window (50 to 95) */
   compactAt: number;
-  /** ChatGPT Plan: old tool results are sent as their id and result (absent from an older sender: on, 1 turn, 10%) */
+  /** ChatGPT Plan: old tool results are sent as their id and result (absent from an older sender: on, 1 turn, 50%) */
   maskAuto?: boolean;
   /** earlier turns kept word for word besides the one that just ended (0 to 5) */
   maskKeep?: number;
-  /** ... once what would be masked reaches this percent of the window (5 to 50) */
+  /** ... once what would be masked reaches this percent of the window (5 to 90) */
   maskAt?: number;
   /** every model is asked to write its thinking in Chinese */
   thinkChinese?: boolean;

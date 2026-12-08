@@ -16,7 +16,7 @@ import asyncio
 import json
 
 from core.fusion import check_verdict, review_seat
-from core.fusion.plan_init import with_checks
+from core.fusion.checks import Checks
 from core.fusion.review_seat import Candidate
 from tests.fake_responses import call, say, usage
 from tests.test_fusion_identity_runtime import LIGHT, WORKER, _fusion
@@ -82,7 +82,9 @@ def test_writing_tasks_get_the_checks_they_need_as_tasks_of_their_own():
         {"id": "a", "goal": "Write a", "paths": ["a.txt"], "deps": [], "acceptance": "ok"},
         {"id": "b", "goal": "Read b", "paths": [], "deps": []},
     ]
-    out = with_checks(tasks, lambda task: ["runner", "qs"] if task["paths"] else [])
+    desk = Checks(lambda: None, None)
+    desk.kinds = lambda task: ["runner", "qs"] if task["paths"] else []
+    out = desk.expand(tasks)
     assert [t["id"] for t in out] == ["a", "a~runner", "a~qs", "b"]
     assert out[2]["deps"] == ["a"] and out[2]["paths"] == [] and out[2]["check"] == "qs"
 
@@ -235,5 +237,39 @@ def test_mains_risk_of_a_task_raises_its_adaptive_step_allowance(tmp_path):
             risky = policy.estimate({**task, "risk": 80}, None, {})
             assert risky["steps"] > plain["steps"], (plain, risky)
             assert risky["steps"] <= plain["steps"] * 3 // 2 + 1, "at most half again"
+
+    asyncio.run(scenario())
+
+
+def test_main_asks_for_one_more_check_of_a_completed_task_and_wittycode_starts_it(tmp_path):
+    async def scenario():
+        async with _fusion(tmp_path) as (main, fake):
+            api = main.active_team.orders.for_turn("first")
+            desk = api.driver.checks
+            code, plan = await api.plan_init(
+                "Write",
+                {"tasks": [{"id": "one", "goal": "Write one", "paths": ["one.txt"]}]},
+            )
+            assert code == 0 and len(plan["tasks"]) == 1, "nothing declared, nothing required"
+            writer = plan["tasks"][0]["task_id"]
+            assert (await desk.request(api, writer, "qs"))[0] == 409, "not completed yet"
+            assert (await desk.request(api, writer, "audit"))[0] == 400
+            assert api.task_join(writer) == 0 and api.task_budget(writer, 1)[0] == 0
+            fake.script(
+                call("create_file", {"file_path": "one.txt", "content": "1\n"}),
+                say("Wrote one.txt.", used=usage(10, 4)),
+                say('{"status": "failed", "result": "one.txt is not what was asked"}'),
+            )
+            assert await api.task_push(writer) == 0
+            await asyncio.wait_for(api.next_notice(), 8)
+            code, asked = await desk.request(api, writer, "qs")
+            assert code == 0, asked
+            ended = await asyncio.wait_for(api.next_notice(), 8)
+            assert (ended["task_id"], ended["status"]) == (asked["task_id"], "completed")
+            code, result = api.task_get_result(asked["task_id"], 0)
+            assert result["review"]["status"] == "failed" and result["review"]["kind"] == "qs"
+            assert (await desk.request(api, asked["task_id"], "qs"))[0] == 400, (
+                "a check is not checked"
+            )
 
     asyncio.run(scenario())

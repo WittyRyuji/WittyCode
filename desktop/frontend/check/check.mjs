@@ -301,7 +301,7 @@ ok("theme can be changed in the settings", await page.eval("document.documentEle
 await page.click(".segc button", 5); // font size: large (the theme has buttons 0-2, the size 3-5)
 ok("font size can be changed", await page.eval("document.documentElement.dataset.fs === 'lg'"));
 await page.click(".snav", 2);
-ok("the sessions page: the compaction switch is on and says 85% (the default), the session limit says 4", await page.eval("(() => { const sw = document.querySelector('.settings-body .field .switch'); const n = [...document.querySelectorAll('.stepper span')].map(e => e.textContent); return sw.getAttribute('aria-checked') === 'true' && n.join() === '85%,1,10%,4'; })()"));
+ok("the sessions page: the compaction switch is on and says 85% (the default), the session limit says 4", await page.eval("(() => { const sw = document.querySelector('.settings-body .field .switch'); const n = [...document.querySelectorAll('.stepper span')].map(e => e.textContent); return sw.getAttribute('aria-checked') === 'true' && n.join() === '85%,1,50%,4'; })()"));
 await page.click(".stepper button", 1);
 ok("the compaction stepper moves by 5 points", await page.eval("document.querySelector('.stepper span').textContent === '90%'"));
 await page.click(".stepper button", 1);
@@ -310,12 +310,12 @@ ok("and stops at 95% (the button is disabled)", await page.eval("document.queryS
 for (let i = 0; i < 9; i++) await page.click(".stepper button", 0);
 ok("and at 50% on the other side", await page.eval("document.querySelector('.stepper span').textContent === '50%' && document.querySelectorAll('.stepper button')[0].disabled"));
 await page.click(".stepper button", 7); // after the compaction percent and the two masking steppers
-ok("the session limit stepper works", await page.eval("[...document.querySelectorAll('.stepper span')].map(e => e.textContent).join() === '50%,1,10%,5'"));
+ok("the session limit stepper works", await page.eval("[...document.querySelectorAll('.stepper span')].map(e => e.textContent).join() === '50%,1,50%,5'"));
 await page.click(".settings-body .field .switch", 0);
-ok("with the compaction switched off the percent is not offered, only the session limit", await page.eval("document.querySelector('.settings-body .field .switch').getAttribute('aria-checked') === 'false' && [...document.querySelectorAll('.stepper span')].map(e => e.textContent).join() === '1,10%,5'"));
+ok("with the compaction switched off the percent is not offered, only the session limit", await page.eval("document.querySelector('.settings-body .field .switch').getAttribute('aria-checked') === 'false' && [...document.querySelectorAll('.stepper span')].map(e => e.textContent).join() === '1,50%,5'"));
 await page.click(".settings-body .field .switch", 0);
 await page.click(".stepper button", 3);
-ok("the masking stepper keeps one more earlier turn", await page.eval("[...document.querySelectorAll('.stepper span')].map(e => e.textContent).join() === '50%,2,10%,5'"));
+ok("the masking stepper keeps one more earlier turn", await page.eval("[...document.querySelectorAll('.stepper span')].map(e => e.textContent).join() === '50%,2,50%,5'"));
 await page.click(".settings-body .field .switch", 1);
 ok("with masking off its two steppers are not offered", await page.eval("document.querySelectorAll('.settings-body .field .switch')[1].getAttribute('aria-checked') === 'false' && [...document.querySelectorAll('.stepper span')].map(e => e.textContent).join() === '50%,5'"));
 await page.click(".settings-body .field .switch", 1);

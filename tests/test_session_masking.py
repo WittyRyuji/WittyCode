@@ -49,6 +49,7 @@ async def three_turns(tmp_path, fake, *, window: int = 30_000):
     )
     engine, controller = await opened(tmp_path, fake)
     engine.plan_directory.windows[SOL] = window
+    engine.settings.chatgpt_mask_at = 10
     for prompt in ("read one", "read two", "and now"):
         controller.send_prompt(prompt)
         await finish_turn(controller)

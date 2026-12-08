@@ -76,6 +76,7 @@ def sent(session) -> list[dict]:
 
 async def one(engine, project: Path, *, mask: bool, code: str, request: str) -> dict:
     engine.settings.chatgpt_mask = mask
+    engine.settings.chatgpt_mask_at = 10  # (the default 50% would not mask within four turns)
     # (reads and read-only commands go through without a prompt nobody would answer)
     session = await engine.open_new(project, model=MODEL, reasoning=EFFORT, autonomy="code")
     row: dict = {"mask": mask, "turns": []}

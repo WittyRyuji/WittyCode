@@ -62,14 +62,15 @@ class SessionDriver:
         *,
         prepare: Callable[[Mapping[str, Any], Mapping[str, Any] | None], Awaitable[Order]],
         place: Callable[[int], tuple[str, str, str | None, str]] | None = None,
+        checks: Any = None,
     ) -> None:
         """Share the existing workspace, tool permissions and Session supervisor."""
 
         self._policy = policy
         self._prepare = prepare
         self.place = place
-        self.checks = getattr(policy, "checks", None)
-        self.review_place = getattr(policy, "review_place", None)
+        self.checks = checks
+        """The Runner and QualitySampler checks of this driver's work orders (``checks.Checks``)."""
         self._live: dict[Ticket, _LiveOrder] = {}
         self._starting: set[asyncio.Task[Binding]] = set()
         self._retired = False

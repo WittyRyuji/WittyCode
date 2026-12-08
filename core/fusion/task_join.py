@@ -41,7 +41,7 @@ def enqueue(db: sqlite3.Connection, task: sqlite3.Row) -> bool:
 
 def task_join(api: FusionProtocol, task_id: str, *, internal: bool = False) -> int:
     """Enqueue a task without running an estimate, checking authority or allocating a turn. A check WittyCode added
-    (``plan_init.CHECK_KINDS``) is joined only by ``check_dispatch``, once the task it checks completed."""
+    (``checks.Checks``) is joined only by it, once the task it checks completed."""
 
     key(task_id, "task_id")
     with api.store.transaction(write=True) as db:

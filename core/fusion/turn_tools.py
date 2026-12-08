@@ -20,6 +20,7 @@ from core.harness.turn_operations import TurnOperations
 from core.fusion import debate_bridge, router
 from core.fusion import tools
 from core.fusion.turn_finish import next_work_notice
+from core.fusion.checks import CHECK_DECLARATION
 
 
 def intent_guard(state, call, plan_only: bool, changes_workspace: bool) -> str:
@@ -94,6 +95,19 @@ def bind_main(main, protocol) -> TurnOperations:
         return Outcome(notice or "No work order is running; nothing to wait for.", False)
 
     operations.add(NOTICE_DECLARATION, wait_notice)
+
+    async def check_task(call):
+        # One more check of a completed task: WittyCode picks the other model and starts it (``checks``).
+        desk = protocol.driver.checks
+        receipt = (
+            await desk.request(protocol, call.args.get("task_id"), call.args.get("kind"))
+            if desk is not None
+            else [409, "Checks are not available in this session"]
+        )
+        ok = isinstance(receipt, list) and bool(receipt) and receipt[0] == 0
+        return Outcome(json.dumps(receipt, ensure_ascii=False), not ok)
+
+    operations.add(CHECK_DECLARATION, check_task, allow_plan=False)
     operations.guard = partial(intent_guard, lambda: runtime.declarations.state(main._turn))
 
     if runtime.drive_io.enabled:

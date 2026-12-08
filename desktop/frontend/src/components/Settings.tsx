@@ -183,7 +183,7 @@ function SessionsPage() {
               </button>
             </div>
           </Field>
-          <Field label="遮蔽时机" hint="可遮内容达到上下文窗口的 5–50% 时一次遮完，默认 10%。">
+          <Field label="遮蔽时机" hint="可遮内容达到上下文窗口的 5–90% 时一次遮完，默认 50%。">
             <div className="stepper">
               <button type="button" aria-label="提早遮蔽" onClick={() => s.setMaskAt(s.maskAt - 5)} disabled={s.maskAt <= MASK_AT_MIN}>
                 <Minus size={14} />

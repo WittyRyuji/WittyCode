@@ -832,15 +832,15 @@ test("ChatGPT Plan compaction: the switch and the percent come with the settings
   assert.deepEqual([COMPACT_AT_MIN, COMPACT_AT_MAX], [50, 95]);
 });
 
-test("Masking old tool results: on, one earlier turn and 10% by default; the settings carry them; whole numbers in range", () => {
+test("Masking old tool results: on, one earlier turn and 50% by default; the settings carry them; whole numbers in range", () => {
   const empty = emptyLiveData();
-  assert.deepEqual([empty.maskAuto, empty.maskKeep, empty.maskAt, MASK_KEEP_DEFAULT, MASK_AT_DEFAULT], [true, 1, 10, 1, 10]);
+  assert.deepEqual([empty.maskAuto, empty.maskKeep, empty.maskAt, MASK_KEEP_DEFAULT, MASK_AT_DEFAULT], [true, 1, 50, 1, 50]);
   const { state } = play(started(), ["settings", { settings: { ...SETTINGS, maskAuto: false, maskKeep: 3, maskAt: 25 } }]);
   assert.deepEqual([state.maskAuto, state.maskKeep, state.maskAt], [false, 3, 25]);
   const defaults = play(state, ["settings", { settings: SETTINGS }]).state;
-  assert.deepEqual([defaults.maskAuto, defaults.maskKeep, defaults.maskAt], [true, 1, 10], "an older sender without the keys");
+  assert.deepEqual([defaults.maskAuto, defaults.maskKeep, defaults.maskAt], [true, 1, 50], "an older sender without the keys");
   assert.deepEqual([-1, 0, 2.4, 5, 9].map(clampMaskKeep), [0, 0, 2, 5, 5]);
-  assert.deepEqual([0, 5, 12.6, 50, 80].map(clampMaskAt), [5, 5, 13, 50, 50]);
+  assert.deepEqual([0, 5, 12.6, 50, 95].map(clampMaskAt), [5, 5, 13, 50, 90]);
 });
 
 test("shared memory: switches come with the settings, the badge with app.init and the memory event", () => {

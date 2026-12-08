@@ -1095,7 +1095,7 @@ def test_masking_old_tool_results_is_set_validated_and_announced(tmp_path):
     async def scenario():
         core, _, events, _, _ = await ready_core(tmp_path)
         init = (await core.call("app.init"))["settings"]
-        assert (init["maskAuto"], init["maskKeep"], init["maskAt"]) == (True, 1, 10)
+        assert (init["maskAuto"], init["maskKeep"], init["maskAt"]) == (True, 1, 50)
         for key, value, field in (
             ("maskKeep", 3, "chatgpt_mask_keep"),
             ("maskAt", 25, "chatgpt_mask_at"),
@@ -1108,7 +1108,7 @@ def test_masking_old_tool_results_is_set_validated_and_announced(tmp_path):
             ("maskKeep", -1),
             ("maskKeep", 6),
             ("maskAt", 4),
-            ("maskAt", 51),
+            ("maskAt", 91),
             ("maskAt", 10.5),
             ("maskAuto", 1),
         ):

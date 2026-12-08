@@ -121,7 +121,7 @@ function fakeBackend(config) {
     models: [...GW_MODELS],
     providers: [clone(GATEWAY)],
     defaults: { model: "", reasoning: "", autonomy: "code", mode: "auto" },
-    settings: { maxOpen: 4, maxSteps: 80, devinPath: "", hiddenModels: [], theme: "dark", fontScale: "md", sidebarWidth: 300, memoryEnabled: true, memoryRecall: true, memoryCapture: true, memoryCurate: true, memoryEngines: ["devin", "chatgpt", "factory"], compactAuto: true, compactAt: 85, maskAuto: true, maskKeep: 1, maskAt: 10, answerLanguage: "auto", thinkingLanguage: "zh-CN", thinkChinese: true, numberedReply: true, lastProject: "" },
+    settings: { maxOpen: 4, maxSteps: 80, devinPath: "", hiddenModels: [], theme: "dark", fontScale: "md", sidebarWidth: 300, memoryEnabled: true, memoryRecall: true, memoryCapture: true, memoryCurate: true, memoryEngines: ["devin", "chatgpt", "factory"], compactAuto: true, compactAt: 85, maskAuto: true, maskKeep: 1, maskAt: 50, answerLanguage: "auto", thinkingLanguage: "zh-CN", thinkChinese: true, numberedReply: true, lastProject: "" },
     devin: { cli: "found", auth: "checking", enabled: true },
     chatgpt: clone(CHATGPT_OUT),
     rules: {},
@@ -855,7 +855,7 @@ function fakeBackend(config) {
       else if (p.key === "compactAt" && Number.isInteger(v) && v >= 50 && v <= 95) s.compactAt = v;
       else if (p.key === "maskAuto" && typeof v === "boolean") s.maskAuto = v;
       else if (p.key === "maskKeep" && Number.isInteger(v) && v >= 0 && v <= 5) s.maskKeep = v;
-      else if (p.key === "maskAt" && Number.isInteger(v) && v >= 5 && v <= 50) s.maskAt = v;
+      else if (p.key === "maskAt" && Number.isInteger(v) && v >= 5 && v <= 90) s.maskAt = v;
       else if (["answerLanguage", "thinkingLanguage"].includes(p.key) && ["auto", "zh-CN", "en"].includes(v)) { s[p.key] = v; if (p.key === "thinkingLanguage") s.thinkChinese = v === "zh-CN"; }
       else if (p.key === "thinkChinese" && typeof v === "boolean") { s.thinkChinese = v; s.thinkingLanguage = v ? "zh-CN" : "auto"; }
       else if (p.key === "numberedReply" && typeof v === "boolean") s.numberedReply = v;
