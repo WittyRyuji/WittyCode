@@ -8,3 +8,6 @@ export function aboutContact(value: string | undefined): { text: string; href: s
   }
   return { text: "通过 GitHub Issues 联系", href: `${PROJECT_GITHUB_URL}/issues` };
 }
+
+/** The release name shown with the version in Settings > 关于 (``core.version.CODENAME``). */
+export const CODENAME = "Backbone";

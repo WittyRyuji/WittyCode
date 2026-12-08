@@ -10,4 +10,6 @@
 
 from __future__ import annotations
 
-__version__ = "0.3.0b1"
+__version__ = "0.4.0"
+CODENAME = "Backbone"
+"""The release name shown with the version (Settings > 关于)."""

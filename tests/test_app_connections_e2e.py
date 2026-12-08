@@ -310,7 +310,7 @@ def test_qt_skill_switches_keep_sorted_rows_scroll_and_runtime_state_and_setting
             assert not await rig.exists(".preview, .preview-k")
             assert "session_manager.py" not in await rig.text(".settings-scroll")
             await rig.click_text(".snav", "关于")
-            assert await rig.text(".about .kvs b") == "0.3.0b1"
+            assert await rig.text(".about .kvs b") == "0.4.0 Backbone"
             assert rig.plan.requests == []
             assert not await rig.console_errors()
         finally:

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { version } from "../../package.json";
+import { CODENAME } from "../lib/about";
 import { Brain, Brush, Cpu, ExternalLink, FolderOpen, HardDrive, Info, KeyRound, Layers, Minus, Plus, SlidersHorizontal, Sparkles, Trash2, X } from "lucide-react";
 import { useStore } from "../store";
 import { aboutContact, PROJECT_GITHUB_URL } from "../lib/about";
@@ -389,7 +390,7 @@ function AboutPage() {
         <div className="kvs">
           <div>
             <span>版本</span>
-            <b>{version}</b>
+            <b>{`${version} ${CODENAME}`}</b>
           </div>
           <div>
             <span>联系方式</span>

@@ -17,7 +17,10 @@ const WINDOW_ICON = app.isPackaged ? resolve(process.resourcesPath, "../WittyCod
 function createWindow(preload?: string): BrowserWindow {
   const profile = session.fromPartition(preload ? "wittycode-desktop" : "wittycode-preview");
   profile.setPermissionRequestHandler((_wc, _permission, done) => done(false));
-  profile.setPermissionCheckHandler(() => false);
+  profile.setPermissionCheckHandler((webContents, permission, _details) => {
+    // Allow clipboard-sanitized-write for copy-paste features; deny everything else.
+    return permission === "clipboard-sanitized-write";
+  });
   const win = new BrowserWindow({
     title: preload ? "WittyCode" : "WittyCode · 设计预览", width: 1320, height: 860, show: false,
     icon: WINDOW_ICON,
