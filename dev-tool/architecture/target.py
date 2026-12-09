@@ -568,7 +568,7 @@ new(
 )
 new(
     f"{F}/task/handoff.py",
-    "预算收尾的固定格式（F11）：额度到阈值时专家调用 budget_handoff，提交已完成、未完成、下一步、证据引用和还需要的步数；主机校验后写进 Drive 与正式结果（paused，budget.steps / seconds / tokens），Main 据此重算并自动派回同一 task id 的同一专家。默认没有硬上限，只认用户显式指定的上限。",
+    "预算收尾的固定格式（F11）：额度用完后主机给一次固定兜底（一次请求、固定 120 秒、只允许这个工具，不计入预算），专家调用 budget_handoff，提交已完成、未完成、下一步、证据引用和还需要的步数；主机校验后写进 Drive 与正式结果（paused，budget.steps / seconds / tokens），Main 据此重算并自动派回同一 task id 的同一专家。默认没有硬上限，只认用户在对话里显式指定的上限。",
 )
 for name in ["debate", "debate_bridge", "detail_dispatch", "detail_seat", "detail_evidence"]:
     move(f"{F}/{name}.py", f"{F}/discussion/{name}.py")
@@ -795,7 +795,7 @@ new(
 )
 new(
     "tests/fusion/test_budget_handoff.py",
-    "预算续派：步数、时间、Token 三种暂停；固定格式返回的校验与回退；Main 重算后自动派回同一 task id 的同一专家和会话；默认续到完成，用户上限（核对原话来源）到了就停；刹车时不续派；原生席位经 ACP 续派。",
+    "预算续派：步数、时间、Token 三种暂停；兜底收尾不计入预算；固定格式返回的校验与回退；旧上限字段的兼容读取；Main 重算后自动派回同一 task id 的同一专家和会话；默认续到完成，用户上限（核对原话来源）到了就停；刹车时不续派；原生席位经 ACP 续派。",
 )
 new(
     "tests/fusion/test_observer_wiring.py",

@@ -209,7 +209,7 @@ core/provider/
      - 冻结计划（`registry` 里的 `plans.cases`）：恢复团队后，对每个停在 “interrupted; inspect before resuming” 的阶段调用 `checkpoint_evidence.reconcile`。它只读：已开始、没有结果的工具调用，读取现在的文件事实，记成“事后观察”（不算完成证明）；阶段里已有完整的 `submit_report` 且交付物核对通过的，记下回执，推进到下一阶段，不重跑专家。
      - V1.2 工单（SQLite 的 `tasks`、`dispatch`、`results`）：现在没有对账。重启后 `session_driver.observe` 找不到原来的句柄，只能答 `unknown`，`resume.py` 的 `_resume_plan` 因此报 409，整个计划再也派不出新工单。改为：句柄丢失时，读绑定专家的私有会话存档，并核对会话、专家、模型和项目（与 `order_checkpoint.matches` 相同）。存档里回合已结束的，按存档重建正式结果并结算；回合中途断的，按同样的规则记事后观察，正式结果记 `failed`（原因码 `fusion.order.lost_run`），附证据引用，不推断已交付。新文件 `core/fusion/recovery/lost_order.py`。
      - 两条账本共用同一套观察规则和原因码。
-   - **F11 预算不够的续派链路（已定：自动续派；默认没有硬上限，只认用户显式指定的上限）**：额度快用完时，专家先给出固定格式的交接，Main 按交接重算预算，再派回同一 task id 绑定的专家。现有骨架和 5 处缺口的逐项修复见 §5.11。
+   - **F11 预算不够的续派链路（已定：自动续派；默认没有硬上限，只认用户在对话里显式指定的上限；收尾是不计入预算的固定兜底）**：额度用完时，专家在固定兜底里给出固定格式的交接，Main 按交接重算预算，再派回同一 task id 绑定的专家。现有骨架和 5 处缺口的逐项修复见 §5.11。
 
 ### 5.10 F8 Observer 接入
 
@@ -227,28 +227,31 @@ core/provider/
 
 **规则（用户 2026-12-10 定）。**
 
-1. 每次派单的步数和时间是一轮的长度，不是上限。一轮快用完时专家交接，Main 重算后自动续派，直到完成。
-2. 默认没有硬上限。上限只来自用户的显式指定，每个上限都记录来源（对话或界面）和时间：
-   - 对话里说过：Main 把上限写进 `plan_init` 的 `constraints.user_limits`（Token、步数、时间、续派次数，任选），并附上用户的原话；主机核对这句原话确实出现在本会话的用户消息里，对不上就拒绝这个字段。
-   - 界面上主动设过：Fusion 面板的调用次数和 Token 总额，以及设置页取消 Adaptive 后手填的步数和时间。
-   - 到了上限就停下，告诉用户已经用了多少、还剩什么、要继续得放宽哪一项。
-3. 去掉内置的硬停：冻结计划每个阶段最多尝试 3 次、最多返工 2 次（`case_budget.py:14-15`），改由规则 4 的刹车判断；时间用完不再记取消（缺口 2）。单次尝试 24 小时的安全上限（`step_budget.MAX_SECONDS`）保留：它只截断一轮，截断后照常交接、续派。
-4. 不属于预算的刹车照常有效，触发时不自动续派，交 Main 决定：用户按停止；Observer 报告重复调用或卡住（F8）；连续两轮交接都没有进展（没有新的已完成项，没有文件变化，未完成项没有减少）。
-5. 旧会话里没有来源记录的上限（例如老版本默认的 8 次调用、50 万 Token）不再当作用户指定：恢复时不执行，并在会话里提示一次。新会话本来就没有团队上限（`fusion_preferences.py` 建策略时两项都是 0）。
-6. 用量照常记账和显示：工单卡片显示续派次数、累计用量和最近一份交接。有用户上限时，用量未知仍按现有规则阻断。
+1. 每次派单的步数和时间是一轮的长度，不是上限。一轮的额度用完时触发收尾，专家交接，Main 重算后自动续派，直到完成。设置页手填的步数和时间只决定每一轮的长度，不再限制整个任务（现在手填的最大步数会限制整个任务，`work_policy.py:162-163`，要改）。
+2. 默认没有硬上限。上限只来自用户在对话里的显式指定：Main 把它写进 `plan_init` 的 `constraints.user_limits`（Token、步数、时间、续派次数，任选），并附上用户的原话；主机核对这句原话确实出现在本会话的用户消息里，对不上就拒绝这个字段。到了上限，照常收尾，然后停下，告诉用户已经用了多少、还剩什么、要继续得放宽哪一项。
+3. 收尾是额度之外的固定兜底，不设提前阈值。任一额度（这一轮的步数或时间，或用户的上限）用完时，主机先中止当前步骤，再给专家一次固定的收尾机会：一次模型请求，固定 120 秒，只允许调用 `budget_handoff`（自有循环只提供这一个工具；原生席位由 ACP 许可回调拒绝其他工具）。收尾的用量单独记为“收尾”，不计入这一轮的预算，也不计入用户上限，但照常记账、显示。兜底内没有交回有效的交接，就回退到主机截断加检查点。
+4. 去掉内置的硬停：冻结计划每个阶段最多尝试 3 次、最多返工 2 次（`case_budget.py:14-15`），改由规则 5 的刹车判断；时间用完不再记取消（缺口 2）。单次尝试 24 小时的安全上限（`step_budget.MAX_SECONDS`）保留：它只截断一轮，截断后照常收尾、续派。
+5. 不属于预算的刹车照常有效，触发时不自动续派，交 Main 决定：用户按停止；Observer 报告重复调用或卡住（F8）；连续两轮交接都没有进展（没有新的已完成项，没有文件变化，未完成项没有减少）。
+6. 删除从未生效的调用次数和 Token 上限（用户 2026-12-10 定）。`fusion_max_tokens`（默认 50 万）和 `fusion_max_calls`（默认 8）在 `155553f`（2026-11-17，Fusion 首次合入）加入，但从那时起构建策略一直传 0（`155553f` 的 `app_core.py`，`0a81d6e` 之后的 `fusion_preferences.py:33-34`），设置页也从来没有入口；输入框上方的预算条只在策略本来就有上限时出现，新会话永远不会出现。删除范围是 28 个生产文件、约 130 行：
+   - 设置字段及其读写（`profile.py`、`fusion_preferences.py`）；
+   - `Policy.max_calls`、`max_tokens` 及其校验；`registry` 和 `task_budget` 的上限检查，以及“用量未知”标志 `unmetered`、`had_unknown`；
+   - 各处按上限分支的代码：`title.py`、`debate_bridge.py`、`detail_seat.py`、`factory_seat.py`、`fusion/acp.py`、`work_policy.py`、`task_assemble.py`、`recovery.py`、`agent_team.py`，以及 `session/conversation.py`、`observe.py`、`turn_execution.py`；
+   - `team_edits.update_budget`、`fusion.updateBudget` 命令、`session_presentation.py` 的预算字段、`live.ts` 的 `updateFusionBudget`、`Composer.tsx` 的预算条，以及前端类型、归约和模拟数据。
+   - 旧存档里的 `maxCalls`、`maxTokens` 读取时忽略，不再写入，由读写对称测试覆盖。Token 用量照常记账。用户在对话里给的 Token 上限由 `user_limits` 实现，“用量未知就阻断”的规则只在那里保留。
+7. 用量照常记账和显示：工单卡片显示续派次数、累计用量（收尾单列）和最近一份交接。
 
 **逐项修复（文件路径按目标结构）。**
 
 | 缺口 | 修复 | 主要文件 | 用例 |
 |---|---|---|---|
-| 1 没有专家写的交接：专家最后一条消息被丢掉（`prepare_order.py:108`），`remaining` 是一句固定文字，重算预算按这句话估 | 到收尾阈值（初值：剩 2 步；剩余时间不足 10% 且至少留 60 秒；有 Token 上限时，剩余不够两次请求）时，主机给专家一次收尾指令，专家调用 `budget_handoff`，字段为 `completed`、`remaining`、`next`、`evidence`（Drive 指针）、`need_steps`、`reason`。主机校验字段齐全、证据指针可读、`completed` 与已确认的写入一致，通过后写进 Drive 和正式结果（`paused`，原因码 `budget.steps`、`budget.seconds` 或 `budget.tokens`）。专家没有调用或格式不对时，回退到主机截断加检查点，标明“未由专家确认”，续派首包要求先核对状态。`work_policy.estimate` 改用专家写的 `remaining` 估算剩余工作量；`need_steps` 只作参考，结果仍受估算曲线约束，专家不能给自己批预算。 | `task/handoff.py`（新）、`tool/declarations.py`、`task/prepare_order.py`、`task/work_policy.py`、`budget/step.py` | 校验通过与各种不合格；回退路径；重算确实用到 `remaining` |
-| 2 只有步数用完能续：时间用完记 `cancelled` 并删掉检查点（`session_driver.py:229-237`），Token 不足直接报错 | 时间：到阈值就收尾，不等超时。专家对收尾没有响应、真的超时时才截断，但保留检查点并记 `paused`（`budget.seconds`），有未确认写入时先按缺口 5 处理。Token：只有用户设了 Token 上限才有这一项；到阈值收尾，到上限按规则 2 停下。 | `task/session_driver.py`、`task/task_budget.py`、`task/prepare_order.py` | 步数、时间、Token 各走一遍完整链路 |
-| 3 原生席位续不上：没有检查点（`order_checkpoint.py:50`），到步数上限直接失败（`fusion/acp.py:261`） | Devin、Factory、Antigravity 到阈值时，用引导（P8）发出收尾指令，专家经 WittyCode MCP 调用同一个 `budget_handoff`。检查点改为 ACP 会话 id 加上“能用 `session/load` 恢复”的确认；续派用 `session/load` 回到同一会话，首包与自有循环相同。删掉到步数直接失败的分支。 | `task/order_checkpoint.py`、`provider/acp/guarded.py`、`native/guard.py`、`native/tool_bridge.py` | 假 Devin、假 Factory ACP、假 agy 各一例 |
-| 4 Main 不会自己续派：指引只写了“明确续作时”才 `resume`（`work_order_tools.py:105`） | 指引改为：收到原因码是 `budget.*` 的暂停后，读结果，调用 `task_budget(task_id, 0, last_run_result)` 重算，再调用 `resume(1, task_id)`；“明确续作时才 resume”只约束其他原因的暂停。`resume` 对预算暂停直接放行，只检查规则 2 的用户上限和规则 4 的刹车，不放行时返回原因码。Main 结束回合前如果还有没续派的预算暂停，主机提醒 Main 一次。 | `tool/work_order.py`、`recovery/resume.py`、`turn/finish.py` | 自动续派到同一 task id、同一专家、同一会话；到用户上限停下；刹车时不续派 |
+| 1 没有专家写的交接：专家最后一条消息被丢掉（`prepare_order.py:108`），`remaining` 是一句固定文字，重算预算按这句话估 | 额度用完时按规则 3 进入固定兜底收尾，专家调用 `budget_handoff`，字段为 `completed`、`remaining`、`next`、`evidence`（Drive 指针）、`need_steps`、`reason`。主机校验字段齐全、证据指针可读、`completed` 与已确认的写入一致，通过后写进 Drive 和正式结果（`paused`，原因码 `budget.steps`、`budget.seconds` 或 `budget.tokens`）。专家没有调用或格式不对时，回退到主机截断加检查点，标明“未由专家确认”，续派首包要求先核对状态。`work_policy.estimate` 改用专家写的 `remaining` 估算剩余工作量；`need_steps` 只作参考，结果仍受估算曲线约束，专家不能给自己批预算。 | `task/handoff.py`（新）、`tool/declarations.py`、`task/prepare_order.py`、`task/work_policy.py`、`budget/step.py`（兜底常量） | 校验通过与各种不合格；回退路径；收尾用量不计入预算；重算确实用到 `remaining` |
+| 2 只有步数用完能续：时间用完记 `cancelled` 并删掉检查点（`session_driver.py:229-237`），Token 不足直接报错 | 时间：这一轮的时间用完时中止当前步骤，进入兜底收尾；兜底内没有交回才截断，但仍保留检查点并记 `paused`（`budget.seconds`），不再记取消；有未确认写入时先按缺口 5 处理。Token：只有用户在对话里给了 Token 上限才有这一项；用完时兜底收尾，然后按规则 2 停下。 | `task/session_driver.py`、`task/task_budget.py`、`task/prepare_order.py` | 步数、时间、Token 各走一遍完整链路 |
+| 3 原生席位续不上：没有检查点（`order_checkpoint.py:50`），到步数上限直接失败（`fusion/acp.py:261`） | Devin、Factory、Antigravity 的额度用完时，先发 `session/cancel` 中止当前回合，再发一个只要求收尾的 prompt，专家经 WittyCode MCP 调用同一个 `budget_handoff`；收尾期间 ACP 许可回调拒绝其他工具。检查点改为 ACP 会话 id 加上“能用 `session/load` 恢复”的确认；续派用 `session/load` 回到同一会话，首包与自有循环相同。删掉到步数直接失败的分支。 | `task/order_checkpoint.py`、`provider/acp/guarded.py`、`native/guard.py`、`native/tool_bridge.py` | 假 Devin、假 Factory ACP、假 agy 各一例 |
+| 4 Main 不会自己续派：指引只写了“明确续作时”才 `resume`（`work_order_tools.py:105`） | 指引改为：收到原因码是 `budget.*` 的暂停后，读结果，调用 `task_budget(task_id, 0, last_run_result)` 重算，再调用 `resume(1, task_id)`；“明确续作时才 resume”只约束其他原因的暂停。`resume` 对预算暂停直接放行，只检查规则 2 的用户上限和规则 5 的刹车，不放行时返回原因码。Main 结束回合前如果还有没续派的预算暂停，主机提醒 Main 一次。 | `tool/work_order.py`、`recovery/resume.py`、`turn/finish.py` | 自动续派到同一 task id、同一专家、同一会话；到用户上限停下；刹车时不续派 |
 | 5 有未确认的写入就直接失败（`prepare_order.py:100`） | 先按 F10 的规则对未确认的写入做事后观察，把现在的文件事实写进账本；观察完照常保存检查点并记 `paused`。交接和续派首包列出这些写入“已观察、未确认”，专家续作时先核对。 | `task/prepare_order.py`、`task/order_evidence.py`、`recovery/checkpoint_evidence.py` | 未确认写入的暂停与续作 |
-| 冻结计划 | `budgetReview`（U04）不再等批准：读同一份交接，按规则 2、4 自动续派；`MAX_ATTEMPTS`、`MAX_REPAIRS` 改由规则 4 判断。 | `budget/case.py`、`plan/verification_case.py` | 冻结计划的预算暂停与返工 |
+| 冻结计划 | `budgetReview`（U04）不再等批准：读同一份交接，按规则 2、5 自动续派；`MAX_ATTEMPTS`、`MAX_REPAIRS` 改由规则 5 判断。 | `budget/case.py`、`plan/verification_case.py` | 冻结计划的预算暂停与返工 |
 
-测试集中在 `tests/fusion/test_budget_handoff.py`（含用户上限的来源核对）和 `tests/fusion/test_observer_wiring.py`，进程级用例并入 V4。
+测试集中在 `tests/fusion/test_budget_handoff.py`（含兜底收尾不计入预算、用户上限的来源核对、旧上限字段的兼容读取）和 `tests/fusion/test_observer_wiring.py`，进程级用例并入 V4。
 
 ## 6. 测试接入与用例库
 
@@ -332,7 +335,9 @@ core/provider/
 | 异常退出后 V1.2 工单的计划卡在 409 | F10、V4 |
 | 预算用完：没有专家交接、重算按固定句子估、时间和 Token 用完不能续、原生席位不能续、Main 不会自己续派 | F11、§5.11、V4 |
 | Observer 的开关和 U08 没有生产者，文档写成已上线 | F8、§5.10 |
-| 内置硬停（每阶段最多尝试 3 次、返工 2 次，旧会话的默认上限），时间用完记取消 | F11 规则 2–5、§5.11 |
+| 内置硬停（每阶段最多尝试 3 次、返工 2 次），时间用完记取消 | F11 规则 4、§5.11 |
+| 从未生效的调用次数与 Token 上限（设置默认 50 万、预算条） | F11 规则 6（删除） |
+| 收尾用量挤占预算 | F11 规则 3（兜底不计入预算） |
 | 设计 HTML 缺陷、说明文档过期 | §2、D |
 | 没有本地错误日志、没有错误码定义文件 | §4、E |
 | 界面没有走本地化 | LZ |
@@ -343,4 +348,4 @@ core/provider/
 
 ## 11. 工作量（估算，不是承诺）
 
-第 0 阶段 2–3 工程日，第 1 阶段 2–3，第 2 阶段 1–2，第 3 阶段 3–4，第 4 阶段 5–7，第 5 阶段 11–15，第 6 阶段 3–5，第 7 阶段 5–8，第 8 阶段 2–4，第 9 阶段 1–2，第 10 阶段 2–4（不含真实模型的等待时间），合计约 37–57 工程日。
+第 0 阶段 2–3 工程日，第 1 阶段 2–3，第 2 阶段 1–2，第 3 阶段 3–4，第 4 阶段 5–7，第 5 阶段 12–16，第 6 阶段 3–5，第 7 阶段 5–8，第 8 阶段 2–4，第 9 阶段 1–2，第 10 阶段 2–4（不含真实模型的等待时间），合计约 38–58 工程日。
