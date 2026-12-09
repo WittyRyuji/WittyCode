@@ -2,6 +2,8 @@
 
 基线：`dev · 9783331`（代码与 `5a5c5dc` 相同），2026-12-10。本文是实施计划，不是实施记录。第三版新增：Antigravity 后端（§1 第 10 条、§3.6、P7）、Factory 引导（§1 第 11 条、P8）、后端注册表（§3.7、P9）、Observer 接入、异常退出的证据对账与预算续派（§5.9–§5.11 的 F8、F10、F11）。它取代前两版，并整合下面三份材料：`docs/wittyharness-fusion-impact-assessment.md`（身份与错误契约）、`docs/provider-fusion-layout-assessment.md`（分层与逐文件分析），以及一份不进库的独立审查。三份材料里的事实仍然有效；凡与本文冲突，以本文为准。
 
+本版补充：Grok 订阅迁移到 Grok Build SDK 的官方授权路线（P10、§3.8），以及对话正文默认识别本地文件路径、不覆盖原有链接（U1、§5.12）。
+
 **目标结构的唯一来源**是 `dev-tool/architecture/target.py`（迁移清单）。`dev-tool/architecture/build.py` 把它和当前代码一起渲染成审阅页 `outputs/architecture/target-architecture/WittyCode_Target_Architecture.html`，页面有目录、文件、每个文件的调用、功能分类、需改写的调用和平铺对比几个视图。重建命令：`.\.venv\Scripts\python.exe dev-tool\architecture\build.py`。后面的残留检查、分层检查和设计 HTML 都从同一份清单读取。
 
 **交付方式：** 一次完整交付。内部按 §7 的依赖顺序分批提交，每批都保持全量测试为绿；最后在同一个安装版 exe 候选上完成 §9 的全部验证才算结项。
@@ -64,7 +66,7 @@ core/provider/
   chatgpt/   account.py  auth.py  jwt.py  models.py  transport.py  errors.py   GPT Plan（自有循环）
   api/       account.py  models.py  transport.py  errors.py  keys.py  environment.py  discovery.py  draft.py
                                                                              API Key（含 OpenAI Key 的 Responses 路线）
-  grok/      account.py  auth.py  models.py  transport.py  errors.py         Grok 订阅（自有循环）
+  grok/      account.py  auth.py  models.py  transport.py  errors.py         Grok 订阅（§3.8，WittyHarness 自有循环）
   devin/     locate.py  account.py  models.py  engine.py  session.py  policy.py  guarded.py
                                                                              Devin 专用薄兼容（经 acp/）
   factory/   locate.py  account.py  models.py  engine.py  session.py  policy.py  guarded.py  index.py
@@ -139,6 +141,13 @@ core/provider/
 
 改法：`core/provider/sources.py` 作为唯一的注册表，登记后端 id、模型来源前缀、存档行前缀、显示名的本地化键，以及能力（引导、撤回排队、会话列表）。Python 侧的清单都从它派生，前端经页面启动数据拿到同一份。`tests/architecture/test_backend_registry.py` 检查注册表以外不再出现后端 id 的字面量清单。已有的行前缀 `dv:`、`cg:`、`fy:` 保持不变，Antigravity 新用 `ag:`。
 
+### 3.8 Grok 订阅：迁移到 Grok Build SDK 的官方授权（P10）
+
+- **现状与目标。** 现有 `core/provider/grok.py` 通过兼容的设备码登录和订阅代理接入，并混在 `core/provider/api/backend.py`。按用户确认的方向，改走 Grok Build SDK 的官方 OAuth／浏览器授权路线，登录体验对齐 GPT Plan，订阅后端独立放在 `core/provider/grok/`。Grok 仍是 WittyHarness 的模型来源：会话、上下文、工具执行与权限、Fusion 主代理与专家循环都归 WittyCode；不把 Grok Build Agent 或 ACP 当作自有循环的替代。
+- **迁移门禁。** [Grok Build TypeScript SDK 文档](https://docs.grok.com/build/agents-window/sdk/typescript.md)写明浏览器登录为 SDK 签发用户凭据，也明确 SDK 面向 Agent，不是独立推理 API；[Python SDK 文档](https://docs.grok.com/build/agents-window/sdk/python.md)列明所需 API Key。先核实官方是否允许第三方桌面客户端用这套授权在用户的订阅内做**由宿主控制的单次模型调用**。要求有官方接口或授权依据，并验证模型目录、流式输出、工具调用及回传、取消和用量能对接现有契约。能登录或跑通 SDK Agent 不能替代这项验证；若只有 SDK 自带 Agent 循环，或无法确认用量归属，订阅切换记为阻塞，不宣称已迁移成功。
+- **落地与兼容。** 门禁通过后，`auth.py` / `account.py` 管官方登录、取消、过期／续期和登出；`models.py` / `transport.py` 走中立模型与推理契约；登录和套餐错误用 `GrokPlanError`。不复用旧共享客户端或非公开代理，不读取其他应用的凭据。新授权不沿用旧凭据，提示重新授权，保留旧会话和模型来源映射。用户单独配置的 Grok Console API Key 仍走 `api/`，与订阅授权、用量分开；订阅失败或门禁不通过，不自动转成按 API Key 计费的请求。
+- **验收。** 假 SDK／传输覆盖授权取消、过期和重登、未订阅、取消推理、工具调用回传、用量与错误归类，以及无 SDK Agent 执行工具、不串到 API Key 的回归。门禁通过后，V9 在已有 Grok 矩阵内以用户授权的账号实测普通会话与 Fusion 工单，核对工具确由 WittyHarness 执行、工单确由 Fusion 流程收尾、订阅用量归属正确。
+
 ## 4. 错误体系、错误码与本地日志
 
 ### 4.1 命名
@@ -193,6 +202,7 @@ core/provider/
    - P7 Antigravity 接入：按 §3.6 实现 `antigravity/` 薄兼容、设置面板 `desktop/setting/antigravity_panel.py` 和对应的前端设置页；在注册表里加一条（§3.7）。`tests/fake_agy.py` 假进程覆盖握手、会话、回合、引导、许可请求和 `-32000` 未登录分支；契约、命名、引导用例都跑 antigravity。真实 `agy` 的验收见 V9。
    - P8 Factory 引导：删除 `factory_session.py` 里写死的拒绝。随 P4 改走 ACP 后，用 `acp/turn.py` 的通用引导：回合中途发 `session/prompt`，并入当前回合。`FactorySessionProfile` 按 `_meta.factory.promptWhileRunning` 打开引导，按 `messageRetraction` 支持撤回（线格式第 4 阶段确认）；Devin 按 `cognition.ai/midTurnPrompts` 打开。会话状态对外带 `can_steer`。`tests/fake_factory.py` 改写成 ACP 假进程，并声明这两项能力。用例对照 Devin 现有的“Enter 引导进入同一回合”（`tests/test_app_devin.py`），另加三种情况：引导被拒时文字放回输入框；回合恰好结束时按普通消息发出；不支持引导的后端不提供引导。
    - P9 后端注册表（§3.7）：各处的后端清单改为从 `core/provider/sources.py` 派生，前端经启动数据拿到；`fusion/backends.py` 的移动在这一批完成；加 `tests/architecture/test_backend_registry.py`。
+   - P10 Grok 订阅接入迁移（§3.8）：先验证官方授权、宿主控制的单次推理和订阅计费；满足后把 Grok 订阅切到官方路线，保留 WittyHarness 和 Fusion 循环，不影响 Grok API Key。
 3. **E：错误与日志**：§4 全部内容，包括 `codes.json`、文档生成、多语种文案、`error.YYYYMMDD.N.log`，以及 `evals/runner.py`、受版本控制的 `sandbox/mutate_*.py` 里的匹配串。
 4. **LZ：本地化**
    - 所有用户可见文案移进词表：前端约 1480 行、Python 约 1400 行写死的中文。`core` 输出稳定的消息键和参数；发给模型的提示词不算界面文案，保持原样。
@@ -201,6 +211,7 @@ core/provider/
    - 引导结果 `SteerOutcome` 只带原因码和参数（如 `steer.unsupported`、`steer.stopping`、`steer.empty`、`steer.attachment`），提示由词表拼出，不再把后端给的整句塞进模板。
 5. **I：引擎身份**：运行时规范化为 `wittyharness`，读旧值兼容；保留 `cg:` 行键、`chatgpt:` 模型前缀和存档目录。补上漏掉的消费者：`desktop/frontend/page/reducer.ts`、`ImportWizard.tsx`、`side_request.py`、`indexed_store.py`、`session_tabs.py`、`desktop/sidebar.py`。
 6. **U：显示**：Plan 徽标、提问卡、交接分割线、PDF 提示、导入向导、日志器名称等 11 处显示错误全部改正；只有确认来源是 GPT Plan 才显示 Plan，来源未知就显示未知。另有引导相关的两处：引导失败的提示里出现「。。」（后端给的理由自带句号，`desktop/ui/composer.py:305` 和 `core/session/messages.py:208` 的模板又加一个）；后端不支持引导时，输入框仍提示「Ctrl+Enter 引导」，也仍显示「引导」按钮。改为按会话的 `can_steer` 显示：不支持时不提供引导，Ctrl+Enter 也做排队，并说明原因。
+   - U1 对话正文默认识别本地文件路径（§5.12），保留已有链接、代码块和媒体行为。
 7. **R：目录重排**：§3.4、§3.5 的 Fusion、Session、desktop/ui 分组；更正 `factory_guard.py` 里写死的旧模块路径。
 8. **D：文档**：重建设计 HTML；更新 `README*`、`CONTRIBUTING.md`、`ROADMAP*`、`docs/project.md`、`docs/development.md`、`docs/knowledge.md`（过期路径全部更正）、`docs/fusion.md`、`docs/newgate-*.md`；在旧评估文档里标明已被本文取代的部分。
 9. **未接入的 Observer 与中断续作**
@@ -259,12 +270,18 @@ core/provider/
 
 测试集中在 `tests/fusion/test_budget_handoff.py`（含跨轮、跨专家的单轮额度；先打断、后强制工具的一次收尾；用假时钟验证 600 秒到期即回退；无效交接不重试；兜底单独记账；用户上限来源核对；旧上限字段兼容读取）和 `tests/fusion/test_observer_wiring.py`，进程级用例并入 V4。
 
+### 5.12 U1 对话正文中的本地路径自动链接
+
+- **默认开启，只改显示。** 用户发出的消息和助手正文里的 Windows／POSIX 绝对路径、项目相对路径、带 `:行号` 或行号区间的引用，在边界明确时显示为文件链接。相对路径按该会话的项目根解析，点击沿用已有的 `PathRef` 和右侧文件预览；渲染时不查文件、不访问网址，点击后才按现有规则读取或提示。旧对话重新显示即可生效，不改消息原文、存档、复制内容或模型上下文。
+- **已有链接优先。** 助手在 Markdown 解析后的普通文本节点识别路径，不先对原始 Markdown 作替换；跳过显式链接、引用式链接、自动网址链接、图片／视频、行内代码和围栏代码，原有反引号路径照旧由 `PathRef` 处理。用户气泡保持原有的纯文本显示语义，仅在非链接文本中识别路径。`https://…`、`localhost:端口` 等地址先识别，不把 URL 里的 `docs/a.md` 误当文件；不改已有链接的显示文字和目标，不渲染嵌套链接。中文标点、括号不并入目标，流式文本没有确定右边界时暂不链接，消息结尾也作为有效边界。
+- **入口与验收。** `Transcript.tsx`、`blocks/Markdown.tsx` 和 `lib/pathref.ts` 复用同一个路径识别规则；只在对话正文启用新识别，不改变 Markdown 文件预览等其他位置。前端用例覆盖绝对／相对路径、行号、中文标点、分片输出，以及同段已有链接、URL、代码、媒体不被抢占或重复链接；V6 用 Electron 点击实际文件和旧链接，核对右栏打开目标与定位行号，重开旧对话时显示相同。
+
 ## 6. 测试接入与用例库
 
 - **本地编译测试必须包含新检查：**
-  - `scripts/check_ci.py --part python` 增跑 `tests/architecture/`（分层、残留、命名合规、后端注册表）、`tests/provider/`（契约、引导）、`tests/persistence/`、`tests/error/`；
-  - `--part frontend` 增跑词表完整性和前端写死文案检查；
-  - `--part windows` 增跑进程级重开与错误日志的整机用例；
+  - `scripts/check_ci.py --part python` 增跑 `tests/architecture/`（分层、残留、命名合规、后端注册表）、`tests/provider/`（契约、引导、Grok 官方授权与传输）、`tests/persistence/`、`tests/error/`；
+  - `--part frontend` 增跑词表完整性、前端写死文案检查和本地路径链接的渲染回归；
+  - `--part windows` 增跑进程级重开、错误日志和对话文件链接的整机用例；
   - `scripts/smoke_release.py` 在安装包目录上跑残留检查。
 - **用例库：** 新增 `tests/catalog.json`，把需求编号（本文 §5 的 F、P、E、LZ、I、U、R、D，以及现有功能按模块的编号）对应到具体用例。由 `check_ci.py` 校验：每个需求至少有一个用例，列出的用例都存在。第 0 阶段先把现有约 470 个测试文件按模块录入，列出没有覆盖的功能，并在相应阶段补齐。
 
@@ -276,11 +293,11 @@ core/provider/
 | 1 错误、日志、错误码 | `core/error/`、`codes.json` 与生成文档、返回结构、日志轮转、Electron 日志写入、`error.*` 词表；先只新增，不迁移调用方 | 后续每批修改直接按新契约报错，迁移过程中也能查日志 | 单元测试通过；日志文件名、换块、保留期都已验证 |
 | 2 Fusion 持久化正确性 | F1–F7 | 在目录移动前，用测试把正确行为钉住 | L1 检查记录夹具转绿；读写对称测试全绿 |
 | 3 Provider 重排 | P1–P3、P9：纯移动和改名，不改行为；后端清单收进注册表；所有引用方在同一批改完 | 收敛和错误迁移要在最终位置上做 | 残留为 0；全量测试通过 |
-| 4 ACP 收敛 | P4–P8：Factory 改走 ACP，三个外部循环后端共用 `acp/` 与 `acp/guarded.py`，去掉私有属性访问，取到 Factory 窗口，接入 Antigravity，Factory 支持引导 | 依赖第 3 阶段的结构和注册表 | L3、L4、L6 清零；Devin、Factory 真实短回合通过（含 Factory 引导）；Antigravity 假进程用例全绿（真实 agy 未安装则记未验证） |
+| 4 ACP 收敛与 Grok 迁移 | P4–P8：Factory 改走 ACP，三个外部循环后端共用 `acp/` 与 `acp/guarded.py`，去掉私有属性访问，取到 Factory 窗口，接入 Antigravity，Factory 支持引导；P10：先核对 Grok 官方能力，满足门禁后切换订阅接入 | 依赖第 3 阶段的结构和注册表；P10 的能力核对可与 ACP 改造并行 | L3、L4、L6 清零；Devin、Factory 真实短回合通过（含 Factory 引导）；Antigravity 假进程用例全绿（真实 agy 未安装则记未验证）；Grok 满足 §3.8 门禁并通过假 SDK 契约，否则迁移标记为阻塞 |
 | 5 目录重排 | R：Fusion、Session、desktop/ui 分组；Fusion 门面；`title`、`summary` 移出；F8–F11 | 依赖第 4 阶段：`native/` 的边界和原生席位的收尾、续派都要在 ACP 收敛后才能定 | L1、L2、L5 达标；异常退出与预算续派的进程级用例通过；全量测试通过 |
 | 6 错误迁移完成 | E：旧错误类全部删除，抛出端与捕获端同批切换 | 文件都已在最终位置，每处只改一次 | 仓库里没有旧错误类 |
 | 7 本地化 | LZ：界面文案全部进词表，补齐两份词表，加写死文案检查 | 错误文案在第 1 阶段已进词表，这一步完成其余文案 | 两份词表完整；检查为 0 违例；中英界面实看 |
-| 8 身份与显示 | I、U | 依赖第 6、7 阶段：显示要按新的错误、来源字段和词表来 | 界面实看；旧存档兼容 |
+| 8 身份与显示 | I、U（含 U1 对话文件路径自动链接） | 依赖第 6、7 阶段：显示要按新的错误、来源字段和词表来 | 界面实看；旧存档兼容；普通路径能点开，已有链接与媒体行为不变 |
 | 9 文档与设计 | D | 代码定型后再写 | 文档里没有过期路径；设计 HTML 重建并核对 |
 | 10 总验收 | §9 全部 | 在同一个候选版本上一次核对 | §9 每项都有证据 |
 
@@ -300,14 +317,14 @@ core/provider/
 | 编号 | 内容 | 判定 |
 |---|---|---|
 | V1 | ruff；分层 L1–L7；残留；命名合规；前端类型检查；写死文案检查 | 0 违例 |
-| V2 | 契约测试（含引导）跑遍 chatgpt、api、grok、devin、factory、antigravity | 同一套用例全部通过 |
+| V2 | 契约测试（含引导）跑遍 chatgpt、api、grok、devin、factory、antigravity；Grok 另按 §3.8 跑假 SDK 授权与传输用例 | 契约全部通过；Grok 无外部 Agent 接管工具、无 API Key 计费回退 |
 | V3 | §8 的持久化对称全集 | 全部通过 |
 | V4 | 进程级重开续发；异常退出后按证据对账（冻结计划和 V1.2 工单各一例）；单轮步数／时间用尽后的收尾与续派；显式累计上限（含 Token 上限）用尽后的收尾与停止 | 重开续发只发一次、不重派；异常退出不重发，计划不卡在 409；先打断，再发一次强制 `budget_handoff` 的收尾请求，最多 600 秒，失败留检查点；未触发刹车时续派回到同一 task id 的同一专家和会话，按新一轮应用单轮额度；用户累计上限、用户停止、Observer 报告或连续两轮没有进展时不自动续派 |
 | V5 | 原个案只读恢复和安装版打开副本 | 恢复通过，原存档不变 |
-| V6 | 隔离窗口实看并截图：中英两种界面语言；Factory 窗口数字；Plan 徽标只在 Plan 来源出现；错误显示码和文案；恢复失败后 Fusion 标记仍在；引导按钮按后端能力显示，引导失败的提示没有「。。」；Antigravity 设置页；工单卡片的续派次数、累计用量和最近一份交接 | 截图核对 |
+| V6 | 隔离窗口实看并截图：中英两种界面语言；Factory 窗口数字；Plan 徽标只在 Plan 来源出现；错误显示码和文案；恢复失败后 Fusion 标记仍在；引导按钮按后端能力显示，引导失败的提示没有「。。」；Antigravity 设置页；工单卡片的续派次数、累计用量和最近一份交接；U1 普通路径、原有链接和 URL 在同段显示 | 截图核对；实点 U1 的新旧链接，文件目标与行号正确，原有链接与媒体无回归 |
 | V7 | 打包、安装、启动 exe；人为制造错误，检查 `logs\error.YYYYMMDD.N.log` 的换块和保留；在安装包上跑残留检查 | 日志可按原因码查到且已脱敏；没有残留 |
 | V8 | 已安装的 0.4.0 与新版互读存档 | 双向可读，不改字节。0.4.0 本来就读不出 L1 记录，如实记录 |
-| V9 | 已约定的五组真实模型矩阵；Factory 和 Devin 经 ACP 的短回合（含窗口、受控席和回合中途引导一次）；Antigravity 真实短回合（本机装有 agy 才跑，否则记未验证） | 逐格有回执；沿用 1 亿 Token 累计总账，有未结请求就停 |
+| V9 | 已约定的五组真实模型矩阵（Grok 按 §3.8 验官方订阅授权、单会话与 Fusion 工单）；Factory 和 Devin 经 ACP 的短回合（含窗口、受控席和回合中途引导一次）；Antigravity 真实短回合（本机装有 agy 才跑，否则记未验证） | 逐格有回执；沿用 1 亿 Token 累计总账，有未结请求就停；Grok 门禁未通过记阻塞，不拿 API Key 或 SDK Agent 的结果充作订阅自有循环验收 |
 | V10 | `scripts/check_ci.py --clean` 全部分组；`tests/catalog.json` 没有缺用例的需求 | 全绿 |
 
 没跑的写“未验证”，不能用其他组的结果抵扣。
@@ -322,6 +339,7 @@ core/provider/
 | DEAD 状态丢 Fusion 标记；`_include_linked` 置 `fusion=False` | F4、F5 |
 | 取证席三处缺陷（漏捕异常、代码围栏、点开头路径） | F6 |
 | Plan 徽标、提问卡、交接分割线、PDF 提示、导入向导等显示错误 | U、LZ |
+| 对话正文的纯文本文件路径不能点击；自动识别不能与已有链接冲突 | U1、§5.12、V6 |
 | 日志器名 `desktop.chatgpt`、回执里出现 `ChatGPTError` 类名 | U、E |
 | API 流内错误码撞上登录文案 | §4.3、E |
 | `ChatGPTError` 被当成万能错误；本地存储、原生席错误混用 | §4.1、E |
@@ -333,6 +351,7 @@ core/provider/
 | Antigravity 接入（本轮新增需求）与合规约束 | P7、§1 第 10 条、§3.6、V2、V9 |
 | Factory 不支持引导；提示出现「。。」；不支持引导时仍显示引导 | P8、U、LZ、V2、V6、V9 |
 | 后端清单分散多处、彼此不一致 | P9、§3.7、V1 |
+| Grok 订阅迁移到 Grok Build SDK 官方授权，保留 WittyHarness 和 Fusion 循环 | P10、§3.8、V2、V9 |
 | Fusion 绕过 provider、私有属性访问、两套会话实现 | P4、L1、L6 |
 | Fusion、Session、desktop/ui 平铺 | R |
 | `title`、`summary`、`backends` 放错位置 | §3.4、R |
@@ -355,4 +374,4 @@ core/provider/
 
 ## 11. 工作量（估算，不是承诺）
 
-第 0 阶段 2–3 工程日，第 1 阶段 2–3，第 2 阶段 1–2，第 3 阶段 3–4，第 4 阶段 5–7，第 5 阶段 12–16，第 6 阶段 3–5，第 7 阶段 5–8，第 8 阶段 2–4，第 9 阶段 1–2，第 10 阶段 2–4（不含真实模型的等待时间），合计约 38–58 工程日。
+第 0 阶段 2–3 工程日，第 1 阶段 2–3，第 2 阶段 1–2，第 3 阶段 3–4，第 4 阶段 5–7，第 5 阶段 12–16，第 6 阶段 3–5，第 7 阶段 5–8，第 8 阶段 2–4，第 9 阶段 1–2，第 10 阶段 2–4（不含真实模型的等待时间），补充 P10、U1 前合计约 38–58 工程日。新增项尚未估算；P10 先核对官方能力门禁（§3.8）。
