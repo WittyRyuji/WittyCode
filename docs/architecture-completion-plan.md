@@ -12,19 +12,19 @@
 
 1. **原会话的根因（只读核对）。** 存档的 Fusion 账本里有 31 条专家记录，其中 6 条是 L1 检查工单（`role="main"`、`seat="L1"`、`stage="work_order"`；4 条 done、2 条 failed），模型就是 Main 的 Plan 模型。当前代码的 `FusionRegistry.from_json` 拒绝这 6 条记录；只在内存里去掉它们，`from_json` 和 `restore_registry` 都能通过。所以和“主模型不一致”无关，`_retain_task` 丢 `enabled=False` 也不是这次的原因（那个缺陷照样要修）。核对前后，存档的 SHA-256 和修改时间都没变。
 2. **Factory 的接入方式。** 现在 WittyCode 用 `droid exec --input-format stream-jsonrpc --output-format stream-jsonrpc` 和 Droid CLI 自己的 JSON-RPC 协议通信，协议版本钉在 `1.221.0`，官方参考已到 `1.406.0`；没有用 SDK。Droid CLI 官方也支持 ACP（`droid exec --output-format acp`，JetBrains、Zed 都用这种方式）。**已决定：Factory 改走 ACP。**
-3. **本地没有错误日志。** Python 只把 WARNING 以上写到 stderr，Electron 用 `child.stderr.resume()` 丢弃；仓库里没有任何写文件的日志处理器。
+3. **没有应用级本地错误日志。** Python 服务默认把 WARNING 及以上写到 stderr（调试启动改用 DEBUG），Electron 默认不保留该输出；没有写到文件的应用级错误日志处理器。
 4. **界面没有走本地化。** 本地化机制已经有：`desktop/localization/<语种>.md` 词表，Python 和前端（`desktop/frontend/src/lib/locale.ts`）读同一份。但 `zh-CN.md` 只有 21 行；前端 91 个文件里约 1480 行写死了中文，Python 184 个文件里约 1400 行非注释中文，其中大量是用户可见的文案。这是功能缺陷。
 5. **本地测试入口**是 `scripts/check_ci.py`（与 CI 对齐：前端构建与检查、ruff、Python 全量、`--part windows` 整机），发布预检是 `scripts/smoke_release.py`。目前没有任何检查覆盖分层、残留、命名合规和持久化读写对称，也没有“需求到用例”的用例库。
 6. **打包。** `scripts/build_release.py` 把 `core`、`desktop`、`workspace`、`config` 整棵树复制进安装包，新版本装进新的 `app-<版本>` 目录。持久化数据里不存 Python 模块路径，移动文件不影响旧存档。已发现一处现成的残留：`core/fusion/factory_guard.py` 写死了旧模块路径 `desktop.core.fusion.acp_server`。
 7. **平铺不只发生在 Fusion。** 按目录直接包含的源文件数：`core/fusion` 85、`core/session` 71、`desktop/ui` 58（其中 Electron 宿主的 TS 文件和 Python 服务文件混在一起）。
 8. **两个只有测试在引用的模块**（详见 §5.9）：`checkpoint_evidence.py` 在生产路径里没有替代实现；`observer.py` 报告的 5 类事实里，3 类已由执行层拦截，另 2 类没有替代。两者都是写好了、但没有接进生产的功能。
 9. **说明文档已过期。** `docs/project.md` 有 10 处路径已不存在，`docs/knowledge.md` 30 处，`docs/newgate-architecture-check.md` 11 处。
-10. **Antigravity 的接入方式。** Google 的 Antigravity 提供官方 ACP 服务：`agy acp`，stdio JSON-RPC、ACP v1，会话支持新建、加载、恢复、列出、关闭；未登录返回 `-32000 Authentication required`，引导命令是 `agy acp --login`，也接受 `GEMINI_API_KEY`。ACP 客户端下只有 Gemini 系列模型（第三方模型官方不开放给自研 ACP 客户端）。官方条款允许把 Antigravity 作为工具或子代理经 ACP 包装进另一个 harness、无头调用，但禁止把凭据拿到官方运行时之外使用、修改或绕过运行时、把它当裸模型代理、共享或汇集额度。**已决定：Antigravity 经 ACP 接入，作为第 6 个后端，目录 `core/provider/antigravity/`，协议复用 `acp/`。** 合规约束写进实现要求：不提取、不转发凭据，不绕过官方运行时，额度属于最终用户本人。
-11. **Factory 不支持引导，是适配层的缺陷，不是 CLI 的限制。** `core/provider/factory_session.py:560` 的 `steer()` 无论什么情况都返回拒绝（“Factory CLI 的当前适配暂不确认引导回显，请使用排队。”）。这段代码随 newgate 合入（`0a81d6e`），没有对应的测试。Factory 两种协议其实都支持引导：
-    - stream-jsonrpc 1.406.0 的 `droid.add_user_message` 有 `queuePlacement: "end_of_loop"`，还有 `queued_messages_changed`、`queued_message_handed_back`、`queued_messages_discarded` 三个通知可以对账。仓库钉的 1.221.0 没用到这些。
-    - ACP 模式下，Droid CLI 1.21.1 的 `initialize` 声明了 `_meta.factory.promptWhileRunning`、`messageRetraction`、`modelsList`，以及 `sessionCapabilities` 的 list、resume、close、fork。这次只做了握手，没有建会话，也没有调用模型。
-    - Devin 声明的是 `cognition.ai/midTurnPrompts`；Antigravity 的官方文档写明，回合中途发送的 prompt 会引导当前回合。
-    - 结论：三个外部循环后端都能经 ACP 引导。另有两处显示问题：引导失败的提示里出现「。。」；后端不支持引导时，输入框仍提示「Ctrl+Enter 引导」。
+10. **Antigravity 的接入方式。** [Google 官方 ACP 指南](https://antigravity.google/docs/ide/extensions/acp/)记载：`agy acp` 通过 stdio JSON-RPC 提供服务，支持新建、加载、恢复、列出和关闭会话；未登录返回 `-32000 Authentication required`，可用 `agy acp --login`，也支持 `GEMINI_API_KEY`。Gemini 对所有 ACP 客户端可用，第三方模型只向指南列出的客户端开放，WittyCode 不在该名单内。[官方条款](https://antigravity.google/terms/)允许未修改的 Antigravity 运行时通过受支持的接口对接第三方客户端、工具或子代理，也允许 CLI 无头运行；不允许把凭据拿到运行时之外使用、绕过运行时、用它代理裸推理或汇集个人额度。**已决定：Antigravity 经 ACP 接入，作为第 6 个后端，目录 `core/provider/antigravity/`，协议复用 `acp/`。** 这条接入方案尚未用 WittyCode 实机验证。
+11. **Factory 的现有适配会拒绝引导。** `core/provider/factory_session.py:560` 的 `steer()` 无论什么情况都返回拒绝（“Factory CLI 的当前适配暂不确认引导回显，请使用排队。”）。这段代码随 newgate 合入（`0a81d6e`），没有对应的测试。这不是 CLI 不具备引导能力的证据；协议参考与握手记录如下：
+    - [Factory 的 stream-jsonrpc 1.406.0 协议参考](https://docs.factory.com/droid-exec/stream-jsonrpc-reference.md)列出 `droid.add_user_message` 的 `queuePlacement: "end_of_loop"`，以及 `queued_messages_changed`、`queued_message_handed_back`、`queued_messages_discarded` 三个对账通知。仓库钉的 1.221.0 没用到这些。
+    - 上一次 ACP 握手记录中，Droid CLI 1.21.1 的 `initialize` 声明了 `_meta.factory.promptWhileRunning`、`messageRetraction`、`modelsList`，以及 `sessionCapabilities` 的 list、resume、close、fork。该记录只覆盖握手，没有建会话或调用模型。
+    - Devin 声明的是 `cognition.ai/midTurnPrompts`，现有假端测试覆盖同一回合的引导；上面的 Antigravity 官方指南明确写明回合中途发送 prompt 会引导当前回合。
+    - 结论：三者都有 ACP 引导的文档或能力声明依据；Factory 和 Antigravity 在 WittyCode 中的端到端行为待相应验收。另有两处显示问题：引导失败的提示里出现「。。」；后端不支持引导时，输入框仍提示「Ctrl+Enter 引导」。
 
 ## 2. 设计 HTML 的缺陷
 
@@ -86,7 +86,7 @@ core/provider/
 
 ### 3.3 同职责同名的接口规范
 
-`contracts.py` 定义 Protocol，所有后端跑同一套契约测试（§8）。
+`contracts.py` 定义 Protocol，所有后端跑同一套契约测试（§9 的 V2）。
 
 | 职责 | 文件 | 类名 | 必须提供 | 适用 |
 |---|---|---|---|---|
@@ -128,12 +128,12 @@ core/provider/
 | 工作目录 | `cwd` 用真实项目根，需要多个目录时加 `--add-dir`。不走 Devin 的空目录桥。 |
 | 参数 | 挂 HTTP MCP 时加 `--process-per-session`；是否加 `--sandbox` 由 `policy.py` 按权限档决定；不用 `--dangerously-skip-permissions`。不传 `--log-file`：agy 的日志留在它自己的默认位置，WittyCode 只在自己的错误日志里记 ACP 错误（§4.4）。 |
 | 登录 | 未登录时 ACP 返回 `-32000 Authentication required`，转成 `ACPError`（原因码 `acp.auth.required`，401，`backend=antigravity`）。设置面板引导用户自己在终端运行 `agy acp --login`。WittyCode 不读取、不保存、不转发 Antigravity 的凭据；`GEMINI_API_KEY` 只由用户自己的环境提供。 |
-| 模型 | 模型和 thinking 档位（Low / Medium / High / Extra / Max）从 ACP 的会话配置项读取，代码里不写死模型名。ACP 客户端下只有 Gemini 系列。上下文窗口从 ACP 的用量通知或配置项取，第 4 阶段实测。 |
+| 模型 | 模型和 thinking 档位从 ACP 实际返回的会话配置项读取，不写死名单。WittyCode 不假定提供第三方模型，官方可用范围见 §1 第 10 条。上下文窗口从 ACP 的用量通知或配置项取，第 4 阶段实测。 |
 | 引导 | 官方文档写明“回合进行中发送的 prompt 会引导这一回合，不另开新回合”，所以走 `acp/turn.py` 的通用引导。是否打开，以 `initialize` 的实际声明为准（P8）。 |
-| 权限 | 保留原生工具。写文件、执行命令走 ACP 许可回调（`acp/interaction.py`），按 `policy.py` 的档位和 Fusion 席位的写入范围给出 Allow 或 Deny。只读席位一律 Deny 写操作，拒绝理由里写明应改用哪个 WittyCode 工具。 |
+| 权限 | 保留原生工具。收到 ACP 许可请求时，按 `policy.py` 的档位和 Fusion 席位的写入范围给出 Allow 或 Deny。官方指南说明，Antigravity 自己已允许或拒绝的操作不会再询问；不能把许可回调当作覆盖所有工具调用的保证。受控席验收须覆盖不弹权限请求的情形，证明只读和写入范围仍生效。 |
 | MCP 与角色 | 会话挂 WittyCode 的 Fusion MCP 和共享记忆 MCP。席位职责和“优先用 WittyCode 工具”的规则随会话首包下发，不往用户的 Antigravity 配置目录写角色文件。`--agent` 只在能指向 WittyCode 自己目录里的文件时才用，第 4 阶段确认。 |
 | Fusion 席位 | Antigravity 的模型进入 L1、L2、L3 和检查席的候选池，由现有选席逻辑按参考数据挑选，不给某个席位写死某个模型。检查席强制只读。 |
-| 合规 | §1 第 10 条的禁止项各有一项检查：启动参数和子进程环境里不放凭据；代码里没有读取 Antigravity 凭据目录的路径；没有绕过 `agy acp` 直接调用模型的路径；不修改 agy 的安装和配置。 |
+| 合规 | 不在启动参数里传凭据，不由 WittyCode 主动注入凭据；`agy` 可按官方方式使用用户已设置的 `GEMINI_API_KEY`。验证没有读取 Antigravity 的 OAuth 凭据、没有绕过 `agy acp` 直接调用模型、不修改 agy 安装和配置。 |
 
 ### 3.7 后端注册表：新增后端只改一处
 
@@ -144,7 +144,7 @@ core/provider/
 ### 3.8 Grok 订阅：迁移到 Grok Build SDK 的官方授权（P10）
 
 - **已确认的方案。** 用户已向 Grok 确认：通过 Grok Build SDK 的官方 OAuth 登录后，模型调用走 **Grok 订阅额度**，可以继续用 **WittyHarness 和 Fusion 自有循环**。登录体验对齐 GPT Plan；会话、上下文、工具执行与权限、Fusion 主代理与专家循环仍由 WittyCode 管理，不交给 Grok Build Agent 或 ACP。
-- **落地与兼容。** 将现有 `core/provider/grok.py` 和 `core/provider/api/backend.py` 中的 Grok 订阅接入迁到 `core/provider/grok/`。`auth.py` / `account.py` 管官方登录、取消、过期／续期和登出；`models.py` / `transport.py` 按中立契约接入模型目录、流式输出、工具调用与回传、取消和用量；登录和套餐错误用 `GrokPlanError`。不复用旧共享客户端或非公开代理，不读取其他应用的凭据。提示按新路线重新授权，保留旧会话和模型来源映射。单独配置的 Grok Console API Key 仍走 `api/`，与订阅授权、用量分开；订阅失败不自动转成按 API Key 计费的请求。
+- **落地与兼容。** 将现有 `core/provider/grok.py` 和 `core/provider/api/backend.py` 中的 Grok 订阅接入迁到 `core/provider/grok/`。`auth.py` / `account.py` 管官方登录、取消、过期／续期和登出；`models.py` / `transport.py` 按中立契约接入模型目录、流式输出、工具调用与回传、取消和用量；登录和套餐错误用 `GrokPlanError`。不复用旧共享客户端或非公开代理，不读取其他应用的凭据。根据 SDK 的授权状态提示登录，保留旧会话和模型来源映射。单独配置的 Grok Console API Key 仍走 `api/`，与订阅授权、用量分开；订阅失败不自动转成按 API Key 计费的请求。
 - **实现验收。** 假 SDK／传输覆盖授权取消、过期和重登、未订阅、取消推理、工具调用回传、用量与错误归类，以及无 SDK Agent 执行工具、不串到 API Key 的回归。V9 在已有 Grok 矩阵内以用户授权的账号实测迁移后的普通会话与 Fusion 工单，核对用量计入订阅、工具由 WittyHarness 执行、工单由 Fusion 循环收尾。
 
 ## 4. 错误体系、错误码与本地日志
@@ -161,7 +161,7 @@ core/provider/
 | `WittyFusionError` / `WittyFusionRestoreError` | Fusion 团队、派工、恢复 |
 | 其他领域错误 | `ToolError`、`McpError`、`PluginError`、`MemoryRejected`、`ArchiveError`、`AppError` 等保留类名，但都继承 `WittyError` |
 
-`ChatGPTError`、`RequestNotSent`、`AuthError`、`PlanNotEnabled`、`GrokError`、`InferenceError`、`FusionError`、`DevinError`、`EngineError` 等旧类在第 6 阶段全部删除，抛出端和捕获端同批切换。“请求是否已发出”改用 `sent` 字段（`no` / `yes` / `unknown`）表达，语义不变：没有证据证明未发出，就不按未发出处理；用量未知就阻断。
+`ChatGPTError`、`RequestNotSent`、`AuthError`、`PlanNotEnabled`、`GrokError`、`InferenceError`、`FusionError`、`DevinError`、`EngineError` 等旧类在第 6 阶段全部删除，抛出端和捕获端同批切换。“请求是否已发出”改用 `sent` 字段（`no` / `yes` / `unknown`）表达：没有证据证明未发出，就不按未发出处理。投递状态未知和用量未知是两件事；Fusion 只有在核对用户显式指定的 Token 上限时，才因用量未知阻断该预算内的新请求（§5.11 规则 6）。
 
 ### 4.2 错误码定义文件
 
@@ -233,16 +233,16 @@ core/provider/
 
 ### 5.11 F11 预算续派：规则与逐项修复
 
-**现有骨架（读代码确认，未运行）。** 自有循环专家到步数上限时，主机保存检查点（会话 id 和边界指纹，`order_checkpoint.py`），正式结果记 `paused`。Main 用 `task_budget(task_id, 0, last_run_result)` 重算；`resume(1, task_id)` 会重算、授权、入队并派出。派出前核对同一 task id、同一专家、同一会话、同一模型和边界指纹，首包带上次的正式结果。
+**现有骨架（读代码确认，未运行）。** 自有循环专家在 `order_adaptive` 开启、执行结果码为 0、没有未确认写入且回合以 `step_limit` 结束时，才尝试保存检查点（会话 id 和边界指纹，`prepare_order.py`、`order_checkpoint.py`）；捕获到有效检查点才记 `paused`。Main 可用 `task_budget(task_id, 0, last_run_result)` 重算；`resume(1, task_id)` 会重算、授权、入队并派出。派出前核对同一 task id、同一专家、同一会话、同一模型和边界指纹，首包带上次的正式结果。
 
-**规则（用户 2026-12-10 定）。**
+**规则（用户已确认的要求与相应实施方案，尚未实现）。**
 
-1. 设置页手填的最大步数只限制**每个专家的一轮**，不是整个任务的总步数。每次续派按新一轮重新应用上限，不从手填值扣掉本专家之前轮次或其他专家已用的步数。时间额度也沿用按轮计算。单轮额度用完时触发收尾；未触发规则 2 或规则 5 时，Main 据交接重算后自动续派。现有累计扣减见缺口 6。
+1. 设置页手填的最大步数只限制**每个专家的一轮**，不是整个任务的总步数。每次续派按新一轮重新应用上限，不从手填值扣掉本专家之前轮次或其他专家已用的步数。时间额度也按计划改为按轮计算。单轮额度用完时触发收尾；未触发规则 2 或规则 5 时，Main 据交接重算后自动续派。现有累计扣减见缺口 6。
 2. 默认没有任务累计硬上限。上限只来自用户在对话里的显式指定：Main 把它写进 `plan_init` 的 `constraints.user_limits`（Token、步数、时间、续派次数，任选），并附上用户的原话；主机核对这句原话确实出现在本会话的用户消息里，对不上就拒绝这个字段。到了上限，照常收尾，然后停下，告诉用户已经用了多少、还剩什么、要继续得放宽哪一项。
 3. 收尾是额度之外的固定兜底，不设提前阈值。任一额度（这一轮的步数或时间，或用户的上限）用完时：
    - **先打断子代理，确认原回合停止**，再在同一专家会话发一次专用收尾请求。不让原回合和收尾并行；被打断且没有结果的调用按 F10 记事后观察。
    - 收尾请求包含专用提示词，并在工具选择层**强制指定 `budget_handoff`**；不允许执行其他工具，普通文本不算有效交接。仅提示模型调用，或仅限制可用工具但不强制选择，都不能算满足约束（缺口 7）。
-   - 从进入收尾起**最多 600 秒**，不是必须等满。到期即停止；无法确认原回合已停、无法强制指定工具，或这次请求没有产出有效交接时，回退到主机截断并保存检查点，不额外发请求。
+   - 兜底收尾的上限是 **600 秒**，不是必须等满。到期即停止；无法确认原回合已停、无法强制指定工具，或这次请求没有产出有效交接时，回退到主机截断并保存检查点，不额外发请求。
    - 收尾的用量单独记为“收尾”，不计入这一轮的预算，也不计入用户上限，但照常记账、显示。
 4. 去掉内置的硬停：冻结计划每个阶段最多尝试 3 次、最多返工 2 次（`case_budget.py:14-15`），改由规则 5 的刹车判断；时间用完不再记取消（缺口 2）。单次尝试 24 小时的安全上限（`step_budget.MAX_SECONDS`）保留：它只截断一轮，截断后照常收尾、续派。
 5. 不属于预算的刹车照常有效，触发时不自动续派，交 Main 决定：用户按停止；Observer 报告重复调用或卡住（F8）；连续两轮交接都没有进展（没有新的已完成项，没有文件变化，未完成项没有减少）。
@@ -272,7 +272,7 @@ core/provider/
 ### 5.12 U1 对话正文中的本地路径自动链接
 
 - **默认开启，只改显示。** 用户发出的消息和助手正文里的 Windows／POSIX 绝对路径、项目相对路径、带 `:行号` 或行号区间的引用，在边界明确时显示为文件链接。相对路径按该会话的项目根解析，点击沿用已有的 `PathRef` 和右侧文件预览；渲染时不查文件、不访问网址，点击后才按现有规则读取或提示。旧对话重新显示即可生效，不改消息原文、存档、复制内容或模型上下文。
-- **已有链接优先。** 助手在 Markdown 解析后的普通文本节点识别路径，不先对原始 Markdown 作替换；跳过显式链接、引用式链接、自动网址链接、图片／视频、行内代码和围栏代码，原有反引号路径照旧由 `PathRef` 处理。用户气泡保持原有的纯文本显示语义，仅在非链接文本中识别路径。`https://…`、`localhost:端口` 等地址先识别，不把 URL 里的 `docs/a.md` 误当文件；不改已有链接的显示文字和目标，不渲染嵌套链接。中文标点、括号不并入目标，流式文本没有确定右边界时暂不链接，消息结尾也作为有效边界。
+- **已有链接优先。** 助手在 Markdown 解析后的普通文本节点识别路径，不先对原始 Markdown 作替换；跳过显式链接、引用式链接、自动网址链接、图片／视频、行内代码和围栏代码，原有反引号路径照旧由 `PathRef` 处理。用户气泡保持原有的纯文本显示语义，仅在非链接文本中识别路径。`https://…`、`localhost:端口` 等地址先识别，不把 URL 里的 `docs/a.md` 误当文件；不改已有链接的显示文字和目标，不渲染嵌套链接。路径外的中文标点、括号不并入目标，文件名中的合法括号等字符保留；边界有歧义时保留原文。流式文本没有确定右边界时暂不链接，消息结尾也作为有效边界。
 - **入口与验收。** `Transcript.tsx`、`blocks/Markdown.tsx` 和 `lib/pathref.ts` 复用同一个路径识别规则；只在对话正文启用新识别，不改变 Markdown 文件预览等其他位置。前端用例覆盖绝对／相对路径、行号、中文标点、分片输出，以及同段已有链接、URL、代码、媒体不被抢占或重复链接；V6 用 Electron 点击实际文件和旧链接，核对右栏打开目标与定位行号，重开旧对话时显示相同。
 
 ## 6. 测试接入与用例库
