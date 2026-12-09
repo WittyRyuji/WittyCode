@@ -208,6 +208,57 @@ def test_main_runs_one_work_order_through_the_v12_operations(tmp_path: Path, aut
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("acknowledged", [True, False])
+def test_stop_while_waiting_cancels_the_expert_and_accepts_the_next_message(tmp_path, acknowledged):
+    async def scenario():
+        core, model, _, _, _ = await ready_core(tmp_path)
+        try:
+            core.settings.fusion_main = MODEL
+            core.settings.fusion_workers = [OTHER_MODEL]
+            core.settings.fusion_light = OTHER_MODEL
+            cid = (
+                await core.call(
+                    "session.new", {"projectId": str(tmp_path / "proj"), "fusion": True}
+                )
+            )["id"]
+            main = core.sessions[cid].controller
+            await until(lambda: main.state.value == "ready")
+            proposal = {"tasks": [{"id": "a", "goal": "Count parts", "paths": []}]}
+            first, *rest = say("Two parts")
+            model.script(
+                call("plan_init", {"goal": "Count", "constraints": proposal}, call_id="plan"),
+                lambda body: call("task_join", {"task_id": _task(body)}, call_id="join"),
+                lambda body: call(
+                    "task_budget", {"task_id": _task(body), "is_newrun": 1}, call_id="budget"
+                ),
+                lambda body: call("task_push", {"task_id": _task(body)}, call_id="push"),
+                [first, ("hold", "expert"), *rest]
+                if acknowledged
+                else [("hold", "expert"), first, *rest],
+            )
+            if acknowledged:
+                model.script(call("work_order_notice", {}, call_id="waiting"))
+            await core.call("session.send", {"id": cid, "text": "Count the parts"})
+            requests = 6 if acknowledged else 5
+            await until(lambda: len(model.requests) == requests)
+            api = main.active_team.orders.for_turn(main.slot.turn.id)
+            task = _task(model.requests[3])
+            await core.call("session.stop", {"id": cid})
+            await until(lambda: main.state.value == "ready" and not api.driver.busy, timeout=5)
+            assert api.task_get_result(task, 0)[1]["outcome"] == "cancelled"
+            assert [view.status for view in main.active_team.agents.values()] == ["stopped"]
+            assert await asyncio.wait_for(api.next_notice(), 1) is None
+            model.script(say("Fresh answer."))
+            await core.call("session.send", {"id": cid, "text": "New question"})
+            await finish_turn(main)
+            assert len(model.requests) == requests + 1 and main.saved.turns[-1].status == "done"
+        finally:
+            model.release("expert")
+            await core.shutdown()
+
+    asyncio.run(scenario())
+
+
 def test_plans_are_drafted_by_the_first_directly_callable_seat() -> None:
     """Devin and Factory run their own loop, so a guarded L1 hands drafting to L2; two guarded seats refuse."""
 

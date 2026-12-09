@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import Mapping
 from functools import partial
@@ -218,8 +219,9 @@ async def prepare_order(
             autonomy=parent.autonomy,
             expert_usage=runtime.budget.record_expert_usage,
         )
-    except BaseException:
-        expert.status, expert.finished_at = "failed", time.time()
+    except BaseException as error:
+        expert.status = "interrupted" if isinstance(error, asyncio.CancelledError) else "failed"
+        expert.finished_at = time.time()
         runtime.checkpoint()
         parent._changed()
         raise

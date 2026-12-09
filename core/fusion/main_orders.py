@@ -100,6 +100,10 @@ class MainOrders:
         self._bound: MainTurnProtocol | None = None
         self._operations: TurnOperations | None = None
 
+    def stop_turn(self, turn: str) -> None:
+        if self._bound is not None and self._bound.user_turn == turn:
+            self._bound.stop()
+
     def tools_for(self, turn: str) -> TurnOperations:
         from core.fusion.turn_tools import bind_main
 

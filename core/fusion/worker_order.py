@@ -65,7 +65,15 @@ class PreparedOrder:
         proposed = resolve_write_paths(project, requested)
         writes = resolve_write_paths(project, self.write_paths)
         paths = tuple(path.relative_to(project).as_posix() for path in proposed)
-        packet = self.packet
+        packet = (
+            self.packet
+            + "\nShell is restricted to approved read-only commands. "
+            + (
+                "Use read_file, create_file and edit_file for scoped changes; report remaining tests to Main if their commands are refused."
+                if writes
+                else "This order has no write grant."
+            )
+        )
         if runtime is not None:
             packet = await runtime.packet.annotate(task, paths, packet, child._outputs)
         else:

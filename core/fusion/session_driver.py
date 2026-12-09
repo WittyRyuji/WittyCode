@@ -72,7 +72,7 @@ class SessionDriver:
         self.checks = checks
         """The Runner and QualitySampler checks of this driver's work orders (``checks.Checks``)."""
         self._live: dict[Ticket, _LiveOrder] = {}
-        self._starting: set[asyncio.Task[Binding]] = set()
+        self._starting: dict[asyncio.Task[Binding], str] = {}
         self._retired = False
 
     @property
@@ -86,13 +86,23 @@ class SessionDriver:
             if (ticket.task, order.delivery.accepted_run) in runs and not order.result_ready.done()
         }
 
+    def stop_turn(self, turn: str) -> None:
+        """Cancel this Main turn's setup and attempts, not their formal result writers."""
+        for setup, owner_turn in self._starting.items():
+            if owner_turn == turn and not setup.cancelling():
+                setup.cancel()
+        for order in self._live.values():
+            if order.delivery.user_turn == turn:
+                order.handle.cancel()
+
     async def close(self) -> None:
         """Fence stale manifests, cancel only our attempts and drain their formal result writers."""
         self._retired = True
         starting = tuple(self._starting)
         live = tuple(self._live.values())
         for task in starting:
-            task.cancel()
+            if not task.cancelling():
+                task.cancel()
         for order in live:
             order.handle.cancel()
         await asyncio.gather(
@@ -124,11 +134,11 @@ class SessionDriver:
         if self._retired:
             raise StartRefused(409, "The work-order driver has been closed")
         setup = asyncio.create_task(self._start(delivery, task))
-        self._starting.add(setup)
+        self._starting[setup] = delivery.user_turn
         try:
             return await setup
         finally:
-            self._starting.discard(setup)
+            self._starting.pop(setup, None)
 
     async def _start(self, delivery: Delivery, task: Mapping[str, Any]) -> Binding:
         requested = tuple(task["paths"])

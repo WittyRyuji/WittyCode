@@ -83,6 +83,8 @@ async def interrupt(session) -> None:
         session._context.abort.set()  # (a running command is killed at once)
     if task is not None and not task.done():
         task.cancel()
+    if session.active_team is not None:
+        session.active_team.orders.stop_turn(turn.id)
     if isinstance(task, RunHandle) and not task.started:
         await task.wait()
         return

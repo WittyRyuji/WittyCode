@@ -120,6 +120,10 @@ class Delivery:
 
         return self._api.owner
 
+    @property
+    def user_turn(self) -> str:
+        return self._api.user_turn
+
     def previous(self) -> dict[str, Any] | None:
         """Read the authenticated last result for the attempt's frozen resume packet."""
 

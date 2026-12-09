@@ -45,6 +45,7 @@ class FusionProtocol:
         self.store, self.driver = store, driver
         self.owner, self.user_turn = owner, user_turn
         self._notify = notify
+        self.stopped = False
 
     async def plan_init(
         self, goal: str, constraints: Any = None, plan_id: str | None = None

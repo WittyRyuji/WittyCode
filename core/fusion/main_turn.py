@@ -29,9 +29,24 @@ class MainTurnProtocol(FusionProtocol):
         self._waiting: set[tuple[str, int]] = set()
         self._dispatching: set[asyncio.Task[None]] = set()
         self._results = driver.pending_results
+        self._stop_signal: asyncio.Future[None] | None = None
         super().__init__(store, driver, owner=owner, user_turn=turn, notify=self._receive)
 
+    def stop(self) -> None:
+        if self.stopped:
+            return
+        self.stopped = True
+        self._receipts.clear()
+        for work in self._dispatching:
+            if not work.cancelling():
+                work.cancel()
+        self.driver.stop_turn(self.user_turn)
+        if self._stop_signal is not None:
+            self._stop_signal.set_result(None)
+
     def _receive(self, value: dict[str, Any]) -> None:
+        if self.stopped:
+            return  # The ledger still owns settlement; no follow-up checks or stale notices.
         if value["event"] == "turn_started":
             self._waiting.add((value["task_id"], value["run_turn"]))
         elif value["event"] == "turn_ended":
@@ -63,13 +78,11 @@ class MainTurnProtocol(FusionProtocol):
 
     async def next_notice(self) -> dict[str, Any] | None:
         """Wait for a committed result, not for a Drive copy or a lost native handle."""
-        while not self._receipts:
-            if self._dispatching:
-                # (a completed task's checks are starting: they are what the turn waits for next)
-                await asyncio.wait(set(self._dispatching))
-                continue
-            results = self._results(self._waiting)
-            if not results:
+        while not self.stopped and not self._receipts:
+            pending = self._dispatching or self._results(self._waiting)
+            if not pending:
                 return None
-            await asyncio.wait(results, return_when=asyncio.FIRST_COMPLETED)
-        return self._receipts.popleft()
+            if self._stop_signal is None:
+                self._stop_signal = asyncio.get_running_loop().create_future()
+            await asyncio.wait({*pending, self._stop_signal}, return_when=asyncio.FIRST_COMPLETED)
+        return self._receipts.popleft() if not self.stopped else None

@@ -250,6 +250,12 @@ class HarnessTools:
                 verdict = self._planned(spec, call)
                 if verdict.verdict != ALLOW:
                     reason = READ_ONLY_REFUSAL
+                    if self.read_only_commands and not self.read_only_brief:
+                        reason = "This work order only allows read-only shell commands. " + (
+                            "Use create_file/edit_file within the granted paths; leave commands that need wider access to Main."
+                            if self.frozen_paths
+                            else "No file writes are granted to this work order."
+                        )
                     if verdict.reason != PLAN_REFUSAL:
                         reason += f" {verdict.reason}"
                     return Verdict(DENY, reason)

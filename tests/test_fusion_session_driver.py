@@ -76,6 +76,35 @@ def test_runtime_fences_rebinding_and_drains_its_accepted_attempt(tmp_path: Path
     asyncio.run(scenario())
 
 
+def test_stopped_inbox_refuses_delayed_dispatch_without_retiring_the_team(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        async with _fusion(tmp_path) as (main, fake):
+            orders = main.active_team.orders
+            first = orders.for_turn("first")
+            proposal = {"tasks": [{"id": "count", "goal": "Count", "paths": []}]}
+            _, plan = await first.plan_init("Count", proposal)
+            task = plan["tasks"][0]["task_id"]
+            _queue(first, task)
+            pending = first.task_push(task)
+            orders.stop_turn("unrelated")
+            assert not first.stopped
+            orders.stop_turn("first")
+            orders.stop_turn("first")
+            _error(await pending, 409)
+            first._notice("turn_ended", plan["plan_id"], task, 0, "completed")
+            assert await first.next_notice() is None
+            assert not fake.requests and not orders.driver.busy
+            later = orders.for_turn("later")
+            _, plan = await later.plan_init("Count again", proposal)
+            task = plan["tasks"][0]["task_id"]
+            _queue(later, task)
+            fake.script(say("Two parts"))
+            assert await later.task_push(task) == 0
+            assert (await later.next_notice())["status"] == "completed"
+
+    asyncio.run(scenario())
+
+
 def test_work_order_accepts_and_commits_a_real_harness_attempt_through_the_ledger(
     tmp_path: Path,
 ) -> None:
@@ -267,7 +296,8 @@ def test_work_order_uses_only_trusted_write_paths(tmp_path: Path, grant: tuple[s
                 if item.get("type") == "function_call_output"
             }
             assert "outside frozen" in outputs["outside"].lower()
-            assert "read-only" in outputs["shell"].lower()
+            assert "read-only shell" in outputs["shell"].lower()
+            assert ("create_file/edit_file" if grant else "No file writes") in outputs["shell"]
             assert len(fake.requests) == 4
 
     asyncio.run(scenario())

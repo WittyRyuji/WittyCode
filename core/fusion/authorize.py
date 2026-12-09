@@ -58,6 +58,8 @@ def verify(
 ) -> None:
     """Refuse any new dispatch that lacks plan membership, scope, budget or evidence."""
 
+    if api.stopped:
+        raise DomainError(409, "The Main turn that requested this dispatch was stopped")
     if (
         task["held"]
         or task["user_turn"] != api.user_turn
