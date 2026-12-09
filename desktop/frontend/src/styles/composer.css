@@ -36,9 +36,6 @@
 .chip-mode { order: 2; }
 .chip-model { order: 4; }
 .chip-reasoning { order: 5; }
-/* A new conversation's first message as a goal: pressed, it reads as chosen like an open chip. */
-.goal-toggle { order: 2; padding: 0 7px; } /* an icon only: the row keeps its width */
-.goal-toggle.on { border-color: var(--ink); background: var(--hover); }
 .bar-actions { order: 6; display: flex; align-items: center; gap: 8px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px 0 10px; border: 1px solid var(--line-strong); background: transparent; font-size: 12.5px; flex: 0 1 auto; min-width: 0; white-space: nowrap; }
 .chip-k, .chip-c, .src-tag { flex: none; }

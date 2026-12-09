@@ -1,12 +1,12 @@
 # --------------------------------------------------------------------------
-# Info      :   A new conversation started with the goal button: its first round, then a stop by hand.
+# Info      :   A new conversation started with /goal: its first round, then a stop by hand.
 # Author    :   Ryuji  ryuji@wittyloong.com
 # Date      :   2026-12-06
 # Guide     :   Real page and Python service with a local fake model; the goal flow is the /goal one.
 # Version   :   0.1 dev
 # Changelog :   0.1 first
 # --------------------------------------------------------------------------
-"""A new conversation started with the goal button: its first round, then a stop by hand."""
+"""A new conversation started with /goal: its first round, then a stop by hand."""
 
 from __future__ import annotations
 
@@ -26,21 +26,18 @@ from tests.fakes import until
 pytestmark = pytest.mark.ui
 
 
-def test_the_goal_button_starts_a_new_conversation_as_a_goal_and_a_stop_ends_it(tmp_path):
+def test_slash_goal_starts_a_new_conversation_and_a_stop_ends_it(tmp_path):
     async def scenario():
         rig = await open_rig(tmp_path)
         try:
             await rig.wait_for('button[aria-label="新会话"]')
             await rig.click('button[aria-label="新会话"]')
             await rig.wait_for(".tab.current", 0)  # The blank conversation has no tab yet.
+            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
+                await rig.shot(".composer", Path(evidence) / "new-conversation-composer.png")
             first, *rest = say("Started on the build.")
             rig.plan.script([first, ("hold", "round"), *rest], say("never sent"))
-            await rig.click(".goal-toggle")
-            assert (
-                await rig.js("document.querySelector('.goal-toggle').getAttribute('aria-pressed')")
-                == "true"
-            )
-            await rig.send("make the build green")
+            await rig.send("/goal make the build green")
             await until(lambda: bool(rig.plan.requests), timeout=15)
             sent = json.dumps(rig.plan.requests[0], ensure_ascii=False)
             opening = json.dumps(goals.opening("make the build green"), ensure_ascii=False)[1:-1]
@@ -48,8 +45,6 @@ def test_the_goal_button_starts_a_new_conversation_as_a_goal_and_a_stop_ends_it(
             conv = rig.core.order[-1]
             assert conv.goals.active is not None
             await rig.wait_for(".send.stop")
-            if evidence := os.environ.get("WITTYCODE_TEST_EVIDENCE"):
-                await rig.shot(".composer", Path(evidence) / "goal-button-first-round.png")
             await rig.click(".send.stop")
             rig.plan.release("round")
             await until(

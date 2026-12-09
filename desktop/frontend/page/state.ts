@@ -28,8 +28,6 @@ export interface Landing {
   settings?: SessionSettings;
   /** An explicit choice for this new conversation only. */
   fusion?: boolean;
-  /** The first message starts a goal (as `/goal` would) instead of an ordinary message. */
-  goal?: boolean;
 }
 
 /** Every desktop command has a design counterpart. Neither mode installs the other as a fallback. */
@@ -199,9 +197,8 @@ export interface Store<AttachmentFile> extends LiveData, PageCommands<Attachment
   setLandingFusion: (enabled: boolean) => void;
   /** send the first message box: the conversation is opened for it, then the message goes */
   startSession: () => Promise<void>;
-  /** A blank conversation whose first message is a goal: the new session starts it like `/goal` would. */
+  /** Open the new conversation and run `/goal` there. */
   startLandingGoal: (text: string) => Promise<void>;
-  setLandingGoal: (goal: boolean) => void;
   /** the first message box needs a conversation to put files in: open it now, with what is typed so far */
   adoptLanding: () => Promise<string | null>;
   /** ask for a new name (a line of text), then `setSessionTitle` */
