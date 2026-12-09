@@ -72,7 +72,7 @@ class FilePanel:
         """Text or preview metadata; this read does not own the video player."""
         path, ref = await self._file_named(params)
         kind = await asyncio.to_thread(filetools.preview_kind, path)
-        if kind is not None:
+        if kind is not None and not (kind == "html" and ref.line is not None):
             try:
                 size = await asyncio.to_thread(filetools.preview_size, path, kind)
                 pages = (
@@ -125,7 +125,7 @@ class FilePanel:
         path, _ = await self._file_named(params)
         kind = await asyncio.to_thread(filetools.preview_kind, path)
         page, width = params.get("page", 0), params.get("width", 900)
-        if kind is None or kind == "video":
+        if kind is None or kind in ("video", "html"):
             raise AppError("这个文件不能在侧栏里画出来。")
         if (
             not (

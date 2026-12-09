@@ -1,6 +1,6 @@
 // Window boundary for the Electron host. The composition root supplies the child and the installed page,
 // not values received from the renderer. A preview must never inherit this window's preload or IPC handlers.
-import { app, BrowserWindow, session } from "electron";
+import { app, BrowserWindow, protocol, session } from "electron";
 import { execFileSync, spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -8,7 +8,13 @@ import { commands } from "./commands";
 import { nativeActions } from "./nativeActions";
 import { ServiceClient, type ServicePipe } from "./serviceClient";
 import { installVideoProtocol } from "./videoProtocol";
+import { installWebPreview, pageScheme } from "./webPreview";
 import { installWindowBounds, MIN_HEIGHT, MIN_WIDTH } from "./windowBounds";
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: "witty-media", privileges: { standard: true, secure: true, corsEnabled: true, stream: true } },
+  { scheme: pageScheme, privileges: { standard: true, secure: true, corsEnabled: true, supportFetchAPI: true } },
+]);
 
 // Resolve the checked-in desktop icon from the compiled host, not from the page or working directory.
 const WINDOW_ICON = app.isPackaged ? resolve(process.resourcesPath, "../WittyCode.ico")
@@ -22,7 +28,7 @@ function createWindow(preload?: string, trustedPage?: string): BrowserWindow {
     frame: !preload,
     ...(preload && { minWidth: MIN_WIDTH, minHeight: MIN_HEIGHT }),
     webPreferences: { preload, session: profile, sandbox: true, contextIsolation: true,
-      nodeIntegration: false, webviewTag: false, webSecurity: true,
+      nodeIntegration: false, webviewTag: !!trustedPage, webSecurity: true,
       additionalArguments: preload ? [`--wittycode-commands=${Object.keys(commands).join(",")}`, `--wittycode-build-id=${getBuildId()}`] : [],
       autoplayPolicy: preload ? "no-user-gesture-required" : "user-gesture-required" },
   });
@@ -35,7 +41,7 @@ function createWindow(preload?: string, trustedPage?: string): BrowserWindow {
   profile.setPermissionRequestHandler((wc, permission, done, details) => done(allowWrite(wc, permission, details)));
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", event => event.preventDefault());
-  win.webContents.on("will-attach-webview", event => event.preventDefault());
+  if (!trustedPage) win.webContents.on("will-attach-webview", event => event.preventDefault());
   win.once("ready-to-show", () => win.show());
   return win;
 }
@@ -59,6 +65,7 @@ export function desktopWindow(pageFile: string, preload: string, child: ServiceP
   };
   const service = new ServiceClient(child, publish, text => publish("host.disconnected", { text }), nativeActions(win, publish));
   const removeVideo = installVideoProtocol(contents.session, service);
+  const grantHtml = installWebPreview(contents, page);
   let closed = false;
   let closeRequested = false;
   let rendererConnected = false;
@@ -85,6 +92,9 @@ export function desktopWindow(pageFile: string, preload: string, child: ServiceP
         // app.init is sent after the live page has subscribed to its closeRequested event.
         if (name === "app.init") rendererConnected = true;
         const value = name.startsWith("window.") ? windowCommand(name) : await service.call(name, params);
+        if (name === "files.read" && value && typeof value === "object" && "kind" in value && value.kind === "html" && "path" in value && typeof value.path === "string") {
+          return { ok: true, value: { ...value, previewUrl: await grantHtml(value.path) } };
+        }
         if (name === "app.init" && value && typeof value === "object") {
           return { ok: true, value: { ...value, maximized: win.isMaximized() } };
         }

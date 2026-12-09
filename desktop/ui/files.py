@@ -409,6 +409,8 @@ def preview_kind(path: Path) -> str | None:
     suffix = path.suffix.lower()
     if path.is_dir():
         return None
+    if suffix in (".html", ".htm"):
+        return "html"
     if suffix == ".pdf":
         return "pdf"
     if suffix in PREVIEW_IMAGES or suffix in CONVERTED_IMAGES:
@@ -438,7 +440,7 @@ def preview_size(path: Path, kind: str) -> int:
     except OSError as error:
         raise FileProblem(f"读不了这个文件：{error.strerror or error}。") from error
     limit = {"pdf": PREVIEW_PDF_BYTES, "image": PREVIEW_IMAGE_BYTES}.get(kind, PREVIEW_OFFICE_BYTES)
-    if kind != "video" and size > limit:
+    if kind not in ("video", "html") and size > limit:
         raise _too_large(size)
     return size
 

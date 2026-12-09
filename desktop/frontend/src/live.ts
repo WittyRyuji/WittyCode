@@ -7,6 +7,7 @@ import { connectTransport, liveCall } from "./liveBridge";
 import { applyEvent, applyInit, chatgptView, clampCompactAt, clampMaskAt, clampMaskKeep, selectWhenKnown, settingsFields } from "../page/reducer";
 import { ElectronTransport, type Transport } from "./transport";
 import { messageOf } from "./lib/errors";
+import { webAddress } from "./lib/pathref";
 import { baseModelForChoice, savedPlanSpeed } from "./lib/models";
 import type { ApiProvider, AttachmentView, ProviderDraft } from "../types";
 import type { AttachmentsResult, FileUpload, HandoffChoice, SendOver, SettingKey, SettingValue, VideoUpdate } from "../protocol";
@@ -101,8 +102,7 @@ export function desktopPage(store: StoreApi<Store<File>>) {
     }
   }
 
-  /** The page never navigates: a link goes to the system browser through Python (http, https and mailto only), anything
-   *  else does nothing. */
+  /** Only conversation web links open in the inspector; system/account links keep their external action. */
   function guardLinks(): void {
     const follow = (event: MouseEvent) => {
       const link = event.composedPath().find((node) => node instanceof Element && node.matches("a[href]"));
@@ -110,7 +110,9 @@ export function desktopPage(store: StoreApi<Store<File>>) {
       event.preventDefault();
       if (event.type === "auxclick" && event.button !== 1) return;
       const url = link.getAttribute("href") ?? "";
-      if (EXTERNAL.test(url)) void attempt(liveCall("shell.openExternal", { url }));
+      if (link.hasAttribute("data-web-preview") && webAddress(url) && get().currentId && !event.ctrlKey && !event.metaKey && event.button === 0) {
+        void get().openFile(url);
+      } else if (EXTERNAL.test(url)) void attempt(liveCall("shell.openExternal", { url }));
     };
     document.addEventListener("click", follow, true);
     document.addEventListener("auxclick", follow, true);
@@ -285,7 +287,12 @@ export function desktopPage(store: StoreApi<Store<File>>) {
       openFile: async (ref, how = "panel") => {
         const id = get().currentId;
         if (!id || !get().sessions[id]?.mark) return;
+        const webUrl = webAddress(ref);
         if (how !== "panel") {
+          if (webUrl) {
+            if (how === "default") await attempt(liveCall("shell.openExternal", { url: webUrl }));
+            return;
+          }
           const r = await attempt(liveCall("files.open", { id, path: ref, how }));
           if (r !== FAILED && r.message) say(r.message);
           return;
@@ -295,6 +302,10 @@ export function desktopPage(store: StoreApi<Store<File>>) {
         const request = { sessionId: id, ref, status: "loading" } as const;
         set({ agentPanel: null, agentTurns: [], agentHistory: undefined, filePanel: request });
         if (watched) void attempt(liveCall("agents.unwatch", { id: watched.sessionId }));
+        if (webUrl) {
+          set({ filePanel: { sessionId: id, ref, status: "ready", webUrl } });
+          return;
+        }
         try {
           const file = await liveCall("files.read", { id, path: ref });
           if (get().filePanel === request) set({ filePanel: { sessionId: id, ref, status: "ready", file } });

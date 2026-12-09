@@ -7,6 +7,7 @@ import { highlight } from "../lib/highlight";
 import { Markdown } from "./blocks/Markdown";
 import { OfficePreview } from "./OfficePreview";
 import { MediaPreview } from "./MediaPreview";
+import { WebPreview } from "./WebPreview";
 import { Menu, type MenuItem } from "./ui";
 
 /** Height of one line of the code view: the highlight of the named lines is placed by it. */
@@ -159,11 +160,15 @@ export function FilePanel() {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [shown, close]);
+  const [navigation, setNavigation] = useState<{ start?: string; url: string }>();
+  const start = panel?.webUrl;
+  const onNavigate = useCallback((url: string) => setNavigation({ start, url }), [start]);
   if (!panel || !shown) return null;
+  const webUrl = start && (navigation?.start === start ? navigation.url : start);
   const file = panel.file;
   const kind = file?.kind;
   const office = kind === "word" || kind === "sheet" || kind === "slides" ? kind : null;
-  const title = file?.name ?? panel.ref.replace(/:\d+(-\d+)?$/, "").split(/[\\/]/).pop() ?? panel.ref;
+  const title = webUrl ? new URL(webUrl).host : file?.name ?? panel.ref.replace(/:\d+(-\d+)?$/, "").split(/[\\/]/).pop() ?? panel.ref;
   const renderError = (message: string) => (
     <div className="fp-state fp-error" role="alert">
       <div>{message}</div>
@@ -179,24 +184,26 @@ export function FilePanel() {
         <FileText size={16} className="fp-icon" />
         <div className="fp-title">
           <div className="fp-name selectable">{title}</div>
-          {file && (
-            <div className="fp-dir" title={file.path}>
-              {file.dir}
+          {(file || webUrl) && (
+            <div className="fp-dir selectable" title={webUrl ?? file?.path}>
+              {webUrl ?? file?.dir}
             </div>
           )}
         </div>
-        <button type="button" className="icon-btn sm" title="用默认程序打开" aria-label="用默认程序打开" onClick={() => openFile(panel.ref, "default")}>
+        <button type="button" className="icon-btn sm" title="用默认程序打开" aria-label="用默认程序打开" onClick={() => openFile(webUrl ?? panel.ref, "default")}>
           <ExternalLink size={15} />
         </button>
-        <button type="button" className="icon-btn sm" title="选择打开方式…" aria-label="选择打开方式" onClick={() => openFile(panel.ref, "choose")}>
-          <AppWindow size={15} />
-        </button>
-        <button type="button" className="icon-btn sm" title="在文件夹中显示" aria-label="在文件夹中显示" onClick={() => openFile(panel.ref, "reveal")}>
-          <FolderOpen size={15} />
-        </button>
-        <button type="button" className="icon-btn sm" title="复制路径" aria-label="复制路径" onClick={() => copyPath(panel.ref)}>
-          <ClipboardCopy size={15} />
-        </button>
+        {!webUrl && <>
+          <button type="button" className="icon-btn sm" title="选择打开方式…" aria-label="选择打开方式" onClick={() => openFile(panel.ref, "choose")}>
+            <AppWindow size={15} />
+          </button>
+          <button type="button" className="icon-btn sm" title="在文件夹中显示" aria-label="在文件夹中显示" onClick={() => openFile(panel.ref, "reveal")}>
+            <FolderOpen size={15} />
+          </button>
+          <button type="button" className="icon-btn sm" title="复制路径" aria-label="复制路径" onClick={() => copyPath(panel.ref)}>
+            <ClipboardCopy size={15} />
+          </button>
+        </>}
         <button type="button" className="icon-btn sm" title="关闭（Esc）" aria-label="关闭文件面板" onClick={close}>
           <X size={15} />
         </button>
@@ -204,7 +211,7 @@ export function FilePanel() {
       {file && !office && kind !== "video" && (
         <div className="fp-facts">
           <span>
-            {file.kind === "pdf" ? `${file.pages.length.toLocaleString()} 页 · ${size(file.size)}` : file.kind === "image" ? size(file.size) : `${file.lines.toLocaleString()} 行 · ${size(file.size)} · ${file.encoding}`}
+            {file.kind === "pdf" ? `${file.pages.length.toLocaleString()} 页 · ${size(file.size)}` : file.kind === "html" ? `HTML 网页 · ${size(file.size)}` : file.kind === "image" ? size(file.size) : `${file.lines.toLocaleString()} 行 · ${size(file.size)} · ${file.encoding}`}
           </span>
           {file.line && (
             <span>
@@ -227,6 +234,8 @@ export function FilePanel() {
           </div>
         )}
         {panel.status === "error" && renderError(panel.error ?? "读不了这个文件。")}
+        {(start || file?.previewUrl) && <WebPreview key={`${panel.sessionId}:${panel.ref}`} src={(start ?? file?.previewUrl)!} local={!start} onNavigate={onNavigate} />}
+        {file?.kind === "html" && !file.previewUrl && renderError("无法在此窗口预览网页。")}
         {office && file && <OfficePreview key={`${panel.sessionId}:${panel.ref}:${file.path}`} kind={office} fileRef={panel.ref} size={size(file.size)} renderError={renderError} />}
         {file?.kind === "video" && <MediaPreview key={`${panel.sessionId}:${panel.ref}:${file.path}`} sessionId={panel.sessionId} fileRef={panel.ref} size={size(file.size)} renderError={renderError} />}
         {file?.kind === "pdf" && <Pdf key={file.path} file={file} fileRef={panel.ref} />}

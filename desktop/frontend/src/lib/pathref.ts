@@ -47,6 +47,14 @@ export function parsePathRef(text: string): Ref | null {
 
 export const looksLikePath = (text: string): boolean => parsePathRef(text) !== null;
 
+/** Only HTTP(S) addresses (including an unprefixed loopback host and port) belong in the web inspector. */
+export function webAddress(text?: string): string | null {
+  if (!text || /[\s\\]/.test(text)) return null;
+  const address = /^(localhost|127\.0\.0\.1|\[::1\]):\d+(?:[/?#]|$)/i.test(text) ? `http://${text}` : text;
+  if (!/^https?:\/\//i.test(address)) return null;
+  try { return new URL(address).href; } catch { return null; }
+}
+
 /** A link target of the model's text that is a local file rather than an address: a relative path or a `file:` address. */
 export function localTarget(href: string | undefined): string | null {
   if (!href) return null;
@@ -54,7 +62,9 @@ export function localTarget(href: string | undefined): string | null {
   let text = href;
   if (/^file:/i.test(text)) {
     try {
-      text = decodeURIComponent(new URL(text).pathname).replace(/^\/([A-Za-z]:)/, "$1");
+      const url = new URL(text);
+      if (url.host && url.host !== "localhost") return null;
+      text = decodeURIComponent(url.pathname).replace(/^\/([A-Za-z]:)/, "$1");
     } catch {
       return null;
     }

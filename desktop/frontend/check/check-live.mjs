@@ -219,8 +219,12 @@ await shot("conversation");
 
 // ------------------------------------------------------------------------------------- 7. links
 await page.click(".text a[href^='https']");
+await page.waitFor("!!document.querySelector('.fp-web')");
+ok("a conversation website opens in the inspector without navigating the app", !(await calls("shell.openExternal")).length && (await js("location.href")) === pageUrl);
+await page.click(".fp-head button[aria-label='用默认程序打开']");
 await waitCalls("shell.openExternal");
-ok("an https link goes to the system browser (shell.openExternal)", isDeepStrictEqual(await lastCall("shell.openExternal"), { url: "https://example.com/docs" }));
+ok("the inspector keeps an explicit external browser action", isDeepStrictEqual(await lastCall("shell.openExternal"), { url: "https://example.com/docs" }));
+await page.click(".fp-head button[aria-label='关闭文件面板']");
 await clickText(".text a", "notepad");
 await page.wait(300);
 ok("a file: link opens nothing and the page stays where it is", (await calls("shell.openExternal")).length === 1 && (await js("location.href")) === pageUrl);

@@ -351,7 +351,9 @@ export interface Session {
  *  asked for one at a time, `files.page`); pictures and Office files get their bytes from `files.page`. */
 export type OfficeKind = "word" | "sheet" | "slides";
 export interface FileView {
-  kind: "text" | "pdf" | "image" | "video" | OfficeKind;
+  kind: "text" | "pdf" | "image" | "video" | "html" | OfficeKind;
+  /** Isolated preview origin issued by the desktop host for an explicitly opened HTML file. */
+  previewUrl?: string;
   pages: { w: number; h: number }[];
   path: string;
   name: string;
@@ -373,6 +375,7 @@ export interface FilePanelState {
   ref: string;
   status: "loading" | "ready" | "error";
   file?: FileView;
+  webUrl?: string;
   error?: string;
 }
 

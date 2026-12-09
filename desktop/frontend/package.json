@@ -21,6 +21,7 @@
     "jszip": "3.10.1",
     "katex": "^0.16.23",
     "lucide-react": "^1.69.0",
+    "mdast-util-find-and-replace": "^3.0.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",

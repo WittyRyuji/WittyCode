@@ -1,14 +1,10 @@
 // Serve only opaque, live media leases from Python, never paths or generic file reads.
-import { protocol, type Session } from "electron";
+import type { Session } from "electron";
 import type { ServiceClient } from "./serviceClient";
 
 const scheme = "witty-media";
 const url = /^witty-media:\/\/video\/([a-f0-9]{48})$/;
 const chunkBytes = 256 * 1024; // Match desktop.ui.video_files.
-
-protocol.registerSchemesAsPrivileged([{ scheme, privileges: {
-  standard: true, secure: true, corsEnabled: true, stream: true,
-} }]);
 
 function bounds(value: string | null, size: number): [number, number] | null {
   if (value === null) return [0, size - 1];
