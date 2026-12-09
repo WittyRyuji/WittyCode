@@ -1,0 +1,744 @@
+# --------------------------------------------------------------------------
+# Info      :   Target layout of the architecture completion: every changed file and its destination.
+# Author    :   Ryuji  ryuji@wittyloong.com
+# Date      :   2026-12-10
+# Guide     :   docs/architecture-completion-plan.md; build.py renders this into the review HTML.
+# Version   :   0.1 dev
+# Changelog :   0.1 first
+# --------------------------------------------------------------------------
+"""Where each current file goes. Files not listed keep their path.
+
+The residue check of the migration reads the same table, so a source path listed here must not exist
+after its phase, and no import may name it.
+"""
+
+from __future__ import annotations
+
+GROUPS: dict[str, tuple[str, str]] = {
+    # target directory: (category, what belongs there)
+    "core": (
+        "核心 · 共享工具",
+        "与具体子系统无关的共享工具：文件锁、敏感文本、DPAPI、进程启动等。",
+    ),
+    "core/error": (
+        "错误与日志",
+        "所有错误的公共基类、错误码定义（codes.json）、返回结构和本地错误日志。",
+    ),
+    "core/provider": (
+        "Provider · 中立契约",
+        "各后端共同遵守的接口（contracts）、中立模型描述、推理事件、来源注册表。Fusion 和 Harness 只经这里使用 provider。",
+    ),
+    "core/provider/common": (
+        "Provider · 共享协议件",
+        "与后端无关、被多个后端共用的线路协议：HTTP、SSE、Responses、Anthropic Messages、Chat Completions、Bedrock、请求路由。",
+    ),
+    "core/provider/acp": (
+        "Provider · ACP 协议",
+        "Agent Client Protocol 客户端：stdio JSON-RPC、连接、会话、回合、事件、历史回放。面向协议，不属于特定后端。",
+    ),
+    "core/provider/chatgpt": (
+        "后端 · ChatGPT Plan",
+        "GPT Plan（自有循环）：账号、登录、模型目录与速度档、传输、专属错误 GPTPlanError。",
+    ),
+    "core/provider/api": (
+        "后端 · API Key",
+        "API Key 供应商（自有循环），包括 OpenAI Key 的 Responses 路线：配置与密钥、模型目录、传输、错误。",
+    ),
+    "core/provider/grok": (
+        "后端 · Grok 订阅",
+        "Grok 订阅（自有循环）：设备码登录、账号、模型目录、传输、专属错误 GrokPlanError。",
+    ),
+    "core/provider/devin": (
+        "后端 · Devin",
+        "Devin（外部循环，经 ACP）的专用薄兼容：CLI 发现、账号、模型、引擎、会话配置、权限映射、受控执行。",
+    ),
+    "core/provider/factory": (
+        "后端 · Factory",
+        "Factory（外部循环，经 ACP）的专用薄兼容：CLI 发现、账号、模型、引擎、会话配置、权限映射、受控执行。",
+    ),
+    "core/harness": (
+        "Harness · 自有循环",
+        "自有模型循环、工具授权、压缩、标题与侧请求；自有循环的错误 WittyHarnessError。",
+    ),
+    "core/fusion": (
+        "Fusion · 门面与错误",
+        "对 session / desktop 的唯一入口，以及 WittyFusionError。",
+    ),
+    "core/fusion/team": (
+        "Fusion · 团队",
+        "团队开关、策略、专家注册表、专家记录与展示、阶段开关、命名预留。",
+    ),
+    "core/fusion/catalog": ("Fusion · 专家目录", "版本化专家目录、存储和身份。"),
+    "core/fusion/context": ("Fusion · 上下文", "专家初始上下文、首包、项目地图。"),
+    "core/fusion/routing": ("Fusion · 选席与路由", "席位和模型选择、检查席选择、路由。"),
+    "core/fusion/reference": ("Fusion · 参考数据", "外部基准与价格参考，供选席使用。"),
+    "core/fusion/plan": (
+        "Fusion · 计划",
+        "规划事实契约、计划初始化与挂接、依赖图、复杂度、冻结单元快照。",
+    ),
+    "core/fusion/task": ("Fusion · 工单", "V1.2 六个接口和工单的准备、授权、执行、结算。"),
+    "core/fusion/check": (
+        "Fusion · 检查与验收",
+        "Runner / QualitySampler 检查、结论、验证计划、交付核对。",
+    ),
+    "core/fusion/turn": (
+        "Fusion · Main 回合",
+        "把工单、证据、工具绑定到一个 Main 回合，候选答复与收尾。",
+    ),
+    "core/fusion/tool": ("Fusion · 工具契约", "Fusion 工具的名称、声明和工单签名。"),
+    "core/fusion/budget": ("Fusion · 预算与观测", "步数、用量、指标和专家观测。"),
+    "core/fusion/recovery": (
+        "Fusion · 恢复",
+        "团队恢复校验、恢复决定、授权与游标账本、续接、中断阶段证据对账。",
+    ),
+    "core/fusion/discussion": ("Fusion · 讨论与取证", "讨论席和只读取证。"),
+    "core/fusion/native": (
+        "Fusion · 原生席位守卫",
+        "Fusion 自己的原生席位部分：工具桥、工具白名单与报告守卫、席位绑定。会话传输在 provider。",
+    ),
+    "core/fusion/drive": ("Fusion · Drive", "主模型和专家共享的本地存储。"),
+    "core/session": (
+        "Session · 服务核心",
+        "逻辑会话服务、会话状态、自有引擎、计划模式、侧请求、标题。",
+    ),
+    "core/session/archive": (
+        "Session · 归档",
+        "追加式事件归档：卷、清单、索引、绑定、镜像、读写原语。",
+    ),
+    "core/session/checkpoint": ("Session · 检查点", "存档编码、索引、修复和写入。"),
+    "core/session/storage": ("Session · 存储额度", "托管数据额度、计量和回收。"),
+    "core/session/summary": ("Session · 摘要与交接", "手动压缩、交接摘要的协调与发布。"),
+    "core/session/turn": (
+        "Session · 回合执行",
+        "单个回合的记录、执行、准入、生命周期、取消与屏蔽。",
+    ),
+    "core/session/input": ("Session · 输入", "消息准入、排队、引导和回执。"),
+    "core/session/binding": ("Session · 绑定", "逻辑会话与执行绑定、切换、替换、原生交接、身份。"),
+    "core/session/record": (
+        "Session · 存档记录",
+        "已存会话、行、回放、导入目标、分页投影、工具输出、历史绑定。",
+    ),
+    "core/session/meter": ("Session · 计量", "上下文用量、Token 统计、输出速度。"),
+    "core/session/view": ("Session · 转写视图", "转写视图模型、事件折叠、回合投影。"),
+    "core/session/goal": ("Session · 目标", "/goal 目标及其执行。"),
+    "core/session/recall": ("Session · 召回", "按需召回归档原文及其预算。"),
+    "core/tool": ("工具", "内置工具。"),
+    "core/extension": ("扩展", "技能、插件、Hooks、MCP、连接器。"),
+    "core/prompt": ("提示词", "指令、语言规则、输入输出编码。"),
+    "core/memory": ("记忆", "共享记忆。"),
+    "core/importer": ("导入", "外部历史导入。"),
+    "desktop": ("桌面 · 装配", "桌面 Python 服务的装配入口与侧栏组合。"),
+    "desktop/setting": ("桌面 · 设置", "桌面设置与各设置面板。"),
+    "desktop/localization": ("桌面 · 本地化", "多语种词表（含 error.* 错误文案）。"),
+    "desktop/sandbox": ("桌面 · 沙箱", "可选执行沙箱的平台实现。"),
+    "desktop/ui": ("桌面 · 包", "Electron 宿主和私有 Python 桌面服务。"),
+    "desktop/ui/host": (
+        "桌面 · Electron 宿主",
+        "主进程、preload、命令表、服务客户端、原生动作、媒体协议、网页预览、窗口几何、错误日志。",
+    ),
+    "desktop/ui/service": ("桌面 · 服务", "私有管道服务、命令桥、装配接线、平台适配、错误转换。"),
+    "desktop/ui/session": ("桌面 · 会话展示", "会话标签、控制、事件、展示、行、草稿。"),
+    "desktop/ui/history": ("桌面 · 历史", "历史分页、面板、投影，专家历史与名册。"),
+    "desktop/ui/page": (
+        "桌面 · 页面投影",
+        "首屏、增量、回合窗口、视图模型、缓存、工具与时间文案。",
+    ),
+    "desktop/ui/sidebar": ("桌面 · 侧栏", "侧栏列表与排序。"),
+    "desktop/ui/media": ("桌面 · 文件与媒体", "文件定位与预览、图片、PDF、SVG、视频、提示音。"),
+    "desktop/ui/panel": ("桌面 · 面板", "导入、记忆、项目面板。"),
+    "workspace": ("工作区", "项目登记与路径范围。"),
+}
+
+CHANGES: list[dict] = []
+
+
+def _add(action, src, dst, why="", parts=None):
+    CHANGES.append({"action": action, "src": src, "dst": dst, "why": why, "parts": parts or {}})
+
+
+def move(src, dst, why=""):
+    _add("移动", src, dst, why)
+
+
+def merge(src, dst, why=""):
+    _add("合并", src, dst, why)
+
+
+def rewrite(src, dst, why=""):
+    _add("重写", src, dst, why)
+
+
+def split(src, default, parts, why=""):
+    """``parts``: destination -> top-level symbols that go there; the rest goes to ``default``."""
+    _add("拆分", src, default, why, parts)
+
+
+def drop(src, replaced_by, why=""):
+    _add("删除", src, replaced_by, why)
+
+
+def new(dst, why):
+    _add("新增", None, dst, why)
+
+
+P, F, S, U = "core/provider", "core/fusion", "core/session", "desktop/ui"
+
+# ---------------------------------------------------------------- errors and logs
+new("core/error/__init__.py", "错误包入口。")
+new(
+    "core/error/base.py",
+    "WittyError 公共基类：code、msg、detail、reason、domain、sent；to_payload() 输出 {ErrorCode, ErrorMsg, ErrorDetail}。",
+)
+new(
+    "core/error/codes.json",
+    "错误码与原因码的唯一定义：HTTP 风格的码、原因键、默认英文文案、对应的本地化键。",
+)
+new("core/error/codes.py", "读取并校验 codes.json；供 Python 抛错、文档生成和测试使用。")
+new(
+    "core/error/log.py",
+    "本地错误日志：logs/error.YYYYMMDD.N.log，单文件 5 MB 换块，保留 7 天，按行追加并加锁，写入前脱敏。",
+)
+new(
+    "core/harness/errors.py",
+    "WittyHarnessError：自有循环的错误（推理、流、HTTP、检查点、归档、循环控制）。",
+)
+new(f"{F}/errors.py", "WittyFusionError、WittyFusionRestoreError（带 reason 和检查阶段）。")
+new(
+    f"{U}/host/errorLog.ts",
+    "Electron 主进程写同一个错误日志：Python 崩溃、断连等 Python 记不到的错误。",
+)
+new("docs/error-codes.md", "由 core/error/codes.json 生成的错误码对照表；测试保证与 JSON 一致。")
+
+# ---------------------------------------------------------------- provider: neutral layer
+new(
+    f"{P}/contracts.py",
+    "各职责的 Protocol：Account、SignIn、Models、Transport、Engine、Session、GuardedRunner 等。",
+)
+new(f"{P}/model.py", "中立的 ModelInfo，取代用 ChatGPTModel 描述所有模型。")
+rewrite(
+    f"{P}/errors.py",
+    f"{P}/errors.py",
+    "只保留与后端无关的事实：发送阶段 sent、瞬时性判断；异常类移到各错误族。",
+)
+move(f"{P}/model_discovery.py", f"{P}/discovery.py", "改名：目录已表达 provider。")
+move(f"{P}/protection.py", "core/protection.py", "DPAPI 也被插件连接器使用，不属于 provider。")
+move(
+    f"{F}/backends.py",
+    f"{P}/sources.py",
+    "模型来源前缀表是全局能力，被 session、setting、evals 共用。",
+)
+
+# ---------------------------------------------------------------- provider: common protocol pieces
+new(f"{P}/common/__init__.py", "共享协议件包。")
+move(f"{P}/sse.py", f"{P}/common/sse.py")
+move(f"{P}/openai/http.py", f"{P}/common/http.py", "chatgpt、api、grok 共用的 HTTP 客户端。")
+move(
+    f"{P}/openai/responses.py",
+    f"{P}/common/responses.py",
+    "Responses 线路：Plan、API Key、Grok 共用；统一为 build_body / read_stream / failure。",
+)
+merge(f"{P}/openai/input.py", f"{P}/common/responses.py", "Responses 的输入项编码。")
+move(
+    f"{P}/api/anthropic_messages.py",
+    f"{P}/common/anthropic_messages.py",
+    "统一为 build_body / read_stream / failure。",
+)
+move(
+    f"{P}/api/chat_completions.py",
+    f"{P}/common/chat_completions.py",
+    "统一为 build_body / read_stream / failure。",
+)
+move(
+    f"{P}/api/bedrock_converse.py",
+    f"{P}/common/bedrock_converse.py",
+    "统一为 build_body / read_stream / failure。",
+)
+move(f"{P}/api/aws.py", f"{P}/common/aws_sigv4.py", "AWS 签名。")
+move(f"{P}/api/wire.py", f"{P}/common/route.py", "请求路由与各线路共用的小工具。")
+
+# ---------------------------------------------------------------- provider: ACP protocol
+move(
+    f"{P}/jsonrpc.py",
+    f"{P}/acp/jsonrpc.py",
+    "stdio JSON-RPC 底座；Factory 改走 ACP 后只有 ACP 使用，不再单列 rpc/。",
+)
+move(f"{P}/ordered_rpc.py", f"{P}/acp/ordered.py", "按序投递应答和通知。")
+merge(f"{P}/process_errors.py", f"{P}/acp/errors.py", "原生进程 RPC 错误并入 ACPError。")
+rewrite(
+    f"{P}/acp/errors.py",
+    f"{P}/acp/errors.py",
+    "ACPError：外部循环（Devin、Factory）经 ACP 的错误，带 backend 字段。",
+)
+move(f"{P}/acp/rpc.py", f"{P}/acp/connection.py", "ACP 连接：按会话路由、保活、关闭。")
+move(f"{P}/acp/session_options.py", f"{P}/acp/options.py")
+move(f"{P}/acp/wire_values.py", f"{P}/acp/values.py")
+rewrite(
+    f"{P}/acp/session.py",
+    f"{P}/acp/session.py",
+    "DevinController 改为通用 AcpSession，后端差异由 devin/、factory/ 的会话配置注入。",
+)
+move(f"{P}/acp/side_policy.py", f"{S}/side_policy.py", "所有引擎共用的侧问题工具。")
+move(f"{P}/acp/account.py", f"{P}/devin/account.py", "Devin 账号（devin auth status）。")
+merge(f"{P}/acp/cli.py", f"{P}/devin/locate.py", "Devin CLI 进程管理并入 CLI 发现。")
+move(f"{P}/acp/locate.py", f"{P}/devin/locate.py")
+move(f"{P}/acp/engine.py", f"{P}/devin/engine.py", "DevinEngine。")
+split(
+    f"{P}/acp/models.py",
+    f"{P}/devin/models.py",
+    {
+        f"{P}/acp/options.py": [
+            "option_of",
+            "option_values",
+            "current_value",
+            "thought_levels",
+            "model_entries",
+        ]
+    },
+    "ACP 配置项解析留在协议包；Devin 模型目录和窗口解析进 devin/。",
+)
+split(
+    f"{P}/acp/policy.py",
+    f"{P}/devin/policy.py",
+    {
+        f"{P}/acp/values.py": [
+            "CANCELLED",
+            "SCOPED",
+            "selected",
+            "reject_option",
+            "outcome_for",
+            "option_views",
+        ]
+    },
+    "ACP 许可结果留在协议包；Devin 权限档映射进 devin/。",
+)
+
+# ---------------------------------------------------------------- provider: ChatGPT Plan
+move(f"{P}/openai/__init__.py", f"{P}/chatgpt/__init__.py")
+move(f"{P}/openai/accounts.py", f"{P}/chatgpt/account.py", "ChatGPTAccount：登录记录、令牌。")
+merge(f"{P}/openai/subscription.py", f"{P}/chatgpt/account.py", "账号切换并入账号。")
+move(f"{P}/openai/oauth.py", f"{P}/chatgpt/auth.py", "ChatGPTSignIn：OAuth 登录流程。")
+move(f"{P}/openai/jwt.py", f"{P}/chatgpt/jwt.py", "登录凭证校验的辅助模块。")
+split(
+    f"{P}/openai/models.py",
+    f"{P}/chatgpt/models.py",
+    {f"{P}/model.py": ["ChatGPTModel"]},
+    "ChatGPTModel 改为中立 ModelInfo；Plan 模型目录、速度档留在 chatgpt/。",
+)
+merge(f"{P}/openai/directory.py", f"{P}/chatgpt/models.py", "PlanDirectory 并入 ChatGPTModels。")
+move(f"{P}/openai/plan_transport.py", f"{P}/chatgpt/transport.py", "ChatGPTTransport。")
+split(
+    f"{P}/openai/errors.py",
+    f"{P}/chatgpt/errors.py",
+    {
+        "core/harness/errors.py": ["ChatGPTError", "RequestNotSent"],
+        f"{P}/common/http.py": ["error_from_body", "REFRESH_TERMINAL_CODES", "USAGE_LIMIT_CODES"],
+        f"{P}/errors.py": ["request_refused"],
+    },
+    "登录与套餐错误改为 GPTPlanError（专属）；通用的 ChatGPTError / RequestNotSent 由 WittyHarnessError 取代。",
+)
+merge(f"{P}/openai/api_route.py", f"{P}/api/transport.py", "API Key 的 Responses 路线属于 api/。")
+
+# ---------------------------------------------------------------- provider: API Key
+move(
+    f"{P}/api/backend.py",
+    f"{P}/api/transport.py",
+    "ApiBackend 改名 ApiTransport；失败映射统一到 api/errors.py。",
+)
+new(f"{P}/api/errors.py", "API Key 供应商的错误分类，产出 WittyHarnessError。")
+move(f"{P}/api/store.py", f"{P}/api/account.py", "ApiAccount：供应商配置与密钥引用。")
+move(f"{P}/api/entries.py", f"{P}/api/models.py", "ApiModels：模型能力记录与目录视图。")
+merge(f"{P}/api/model_specs.py", f"{P}/api/models.py", "已核对的窗口规格。")
+
+# ---------------------------------------------------------------- provider: Grok
+split(
+    f"{P}/grok.py",
+    f"{P}/grok/account.py",
+    {
+        f"{P}/grok/auth.py": ["_verification_url", "_Tokens", "_tokens"],
+        f"{P}/grok/models.py": ["_positive", "_effort", "_reasoning", "_Model", "_models"],
+        f"{P}/grok/transport.py": ["inference_headers", "prepare_responses"],
+        f"{P}/grok/errors.py": ["GrokError", "inference_failure"],
+    },
+    "一个文件六种职责，按统一文件名拆开；GrokError 改为专属的 GrokPlanError。",
+)
+
+# ---------------------------------------------------------------- provider: Devin (thin, over ACP)
+rewrite(
+    f"{F}/acp.py",
+    f"{P}/acp/guarded.py",
+    "通用的 ACP 受控执行（Devin、Factory 共用）改用 acp/ 客户端，不再访问 engine._client_factory；Fusion 侧守卫移到 fusion/native/guard.py。",
+)
+new(f"{P}/devin/__init__.py", "Devin 后端包。")
+new(f"{P}/devin/session.py", "Devin 的 ACP 会话配置：模式、权限、模型选项。")
+new(f"{P}/devin/guarded.py", "Devin 受控执行的配置：守卫配置文件、模式、模型确认。")
+
+# ---------------------------------------------------------------- provider: Factory (thin, over ACP)
+new(f"{P}/factory/__init__.py", "Factory 后端包。")
+split(
+    f"{P}/factory.py",
+    f"{P}/factory/models.py",
+    {
+        f"{P}/factory/locate.py": ["_registered_path_dirs", "_find_factory_cli"],
+        f"{P}/acp/jsonrpc.py": ["FactoryLink", "FactoryClient", "EXEC_ARGS"],
+    },
+    "Factory 改走 ACP（droid exec --output-format acp）：自有 JSON-RPC 客户端删除，CLI 发现和模型目录留在 factory/。",
+)
+rewrite(f"{P}/factory_engine.py", f"{P}/factory/engine.py", "FactoryEngine 建在 acp/ 之上。")
+rewrite(
+    f"{P}/factory_session.py",
+    f"{P}/factory/session.py",
+    "只留 Factory 的 ACP 会话配置；会话逻辑由 acp/session.py 提供。上下文窗口在这里取。",
+)
+drop(f"{P}/factory_history.py", f"{P}/acp/history.py", "历史回放改由 ACP 的 session/load 提供。")
+move(
+    f"{P}/factory_index.py",
+    f"{P}/factory/index.py",
+    "本地会话索引；若 ACP 能列会话则删除（第 4 阶段探测）。",
+)
+new(f"{P}/factory/account.py", "FactoryAccount：CLI 是否可用、是否启用、登录状态。")
+new(f"{P}/factory/policy.py", "Factory 权限档到 ACP 模式的映射。")
+rewrite(
+    f"{F}/factory_guard.py",
+    f"{P}/factory/guarded.py",
+    "Factory 受控执行的配置，建在 acp/guarded.py 之上；Windows 启动环境检查留在这里，工具守卫的 Fusion 部分移到 fusion/native/guard.py。其中写死的旧模块路径 desktop.core.fusion.acp_server 是已有的残留。",
+)
+
+# ---------------------------------------------------------------- harness: general capabilities out of Fusion
+move(f"{F}/title.py", "core/harness/title.py", "所有会话的首条标题请求；Fusion 只留预算钩子。")
+split(
+    f"{F}/summary.py",
+    "core/harness/native_summary.py",
+    {"core/harness/side_stream.py": ["seat_stream"]},
+    "受控原生摘要并入 native_summary；按来源分派的无工具侧请求流独立为 side_stream。",
+)
+new(
+    "core/harness/side_stream.py",
+    "一次无工具的侧请求流：标题、讨论、取证、摘要共用，按模型来源经 provider 分派。",
+)
+
+# ---------------------------------------------------------------- fusion: subpackages
+TEAM = [
+    "assembly",
+    "agent_team",
+    "agent_model_selection",
+    "team_edits",
+    "continuity",
+    "registry",
+    "policy",
+    "expert",
+    "expert_view",
+    "preferences",
+    "reasoning",
+    "gates",
+    "title_job",
+]
+for name in TEAM:
+    move(f"{F}/{name}.py", f"{F}/team/{name}.py")
+for src, dst in [
+    ("expert_catalog", "expert_catalog"),
+    ("catalog_storage", "storage"),
+    ("identity", "identity"),
+]:
+    move(f"{F}/{src}.py", f"{F}/catalog/{dst}.py")
+for name in ["inject", "first_pack", "map"]:
+    move(f"{F}/{name}.py", f"{F}/context/{name}.py")
+for name in ["router", "model_selection", "review_seat"]:
+    move(f"{F}/{name}.py", f"{F}/routing/{name}.py")
+for src, dst in [
+    ("profiles", "profiles"),
+    ("profile_refresh", "refresh"),
+    ("aa_catalog", "aa_catalog"),
+    ("cognition_benchmark", "cognition_benchmark"),
+]:
+    move(f"{F}/{src}.py", f"{F}/reference/{dst}.py")
+for src, dst in [
+    ("planning", "planning"),
+    ("plan_init", "plan_init"),
+    ("plan_join", "plan_join"),
+    ("plan_graph", "graph"),
+    ("plan_complexity", "complexity"),
+    ("verification_case", "verification_case"),
+]:
+    move(f"{F}/{src}.py", f"{F}/plan/{dst}.py")
+for name in [
+    "protocol",
+    "job_store",
+    "task_join",
+    "task_push",
+    "task_get_result",
+    "task_assemble",
+    "task_budget",
+    "authorize",
+    "prepare_order",
+    "worker_order",
+    "session_driver",
+    "work_policy",
+    "write_scope",
+    "order_checkpoint",
+    "order_evidence",
+    "contract_receipts",
+]:
+    move(f"{F}/{name}.py", f"{F}/task/{name}.py")
+new(f"{F}/task/types.py", "protocol 与 task_* 共用的回执和类型，拆掉 6 组互相 import。")
+for src, dst in [
+    ("checks", "checks"),
+    ("check_verdict", "verdict"),
+    ("review", "review"),
+    ("artifacts", "artifacts"),
+]:
+    move(f"{F}/{src}.py", f"{F}/check/{dst}.py")
+for src, dst in [
+    ("main_orders", "main_orders"),
+    ("main_turn", "main_turn"),
+    ("turn_flow", "flow"),
+    ("turn_finish", "finish"),
+    ("turn_tools", "tools"),
+    ("candidate", "candidate"),
+]:
+    move(f"{F}/{src}.py", f"{F}/turn/{dst}.py")
+for src, dst in [
+    ("tools", "declarations"),
+    ("tool_contract", "contract"),
+    ("work_order_tools", "work_order"),
+]:
+    move(f"{F}/{src}.py", f"{F}/tool/{dst}.py")
+for src, dst in [("step_budget", "step"), ("case_budget", "case"), ("metrics", "metrics")]:
+    move(f"{F}/{src}.py", f"{F}/budget/{dst}.py")
+move(
+    f"{F}/observer.py",
+    f"{F}/budget/observer.py",
+    "专家观测：超时、超步数、越界写、重复调用、停滞判定。当前没有接进生产；第 5 阶段接入或删除。",
+)
+for src, dst in [
+    ("recovery", "restore"),
+    ("recovery_decisions", "decisions"),
+    ("recovery_ledger", "ledger"),
+    ("resume", "resume"),
+    ("manual_resume", "manual"),
+]:
+    move(f"{F}/{src}.py", f"{F}/recovery/{dst}.py")
+move(
+    f"{F}/checkpoint_evidence.py",
+    f"{F}/recovery/checkpoint_evidence.py",
+    "中断冻结阶段的证据对账。当前没有接进生产；第 5 阶段接入或删除。",
+)
+for name in ["debate", "debate_bridge", "detail_dispatch", "detail_seat", "detail_evidence"]:
+    move(f"{F}/{name}.py", f"{F}/discussion/{name}.py")
+move(
+    f"{F}/acp_server.py",
+    f"{F}/native/tool_bridge.py",
+    "给原生进程用的私有 MCP 工具桥（Devin、Factory 共用）。",
+)
+new(
+    f"{F}/native/guard.py",
+    "原生席位的工具白名单、报告与路由提交守卫（来自 acp.py、factory_guard.py 的 Fusion 部分）。",
+)
+merge(f"{F}/native_seat.py", f"{F}/native/seat.py", "席位绑定到 provider 的 GuardedRunner。")
+merge(f"{F}/factory_seat.py", f"{F}/native/seat.py", "Factory 席位与通用席位合并。")
+for d in [
+    "team",
+    "catalog",
+    "context",
+    "routing",
+    "reference",
+    "plan",
+    "task",
+    "check",
+    "turn",
+    "tool",
+    "budget",
+    "recovery",
+    "discussion",
+    "native",
+]:
+    new(f"{F}/{d}/__init__.py", f"Fusion {d} 子包。")
+
+# ---------------------------------------------------------------- session: subpackages
+SESSION = {
+    "archive": [
+        ("archive", "store"),
+        ("archive_binding", "binding"),
+        ("archive_index", "index"),
+        ("archive_io", "io"),
+        ("archive_manifest", "manifest"),
+        ("archive_mirror", "mirror"),
+        ("archive_volumes", "volumes"),
+        ("event_journal", "journal"),
+        ("page_ranges", "page_ranges"),
+    ],
+    "checkpoint": [
+        ("checkpoint_codec", "codec"),
+        ("checkpoint_index", "index"),
+        ("checkpoint_repair", "repair"),
+        ("checkpoint_writer", "writer"),
+    ],
+    "storage": [
+        ("storage_meter", "meter"),
+        ("storage_policy", "policy"),
+        ("storage_reclaim", "reclaim"),
+    ],
+    "summary": [
+        ("summary_commands", "commands"),
+        ("summary_commit", "commit"),
+        ("summary_source", "source"),
+    ],
+    "turn": [
+        ("turn", "record"),
+        ("turn_execution", "execution"),
+        ("turn_flow", "flow"),
+        ("turn_lifetime", "lifetime"),
+        ("attempt_record", "attempt"),
+        ("execution_slot", "slot"),
+        ("run_control", "control"),
+        ("preparation", "preparation"),
+        ("masking", "masking"),
+    ],
+    "input": [
+        ("delivery", "delivery"),
+        ("submission", "submission"),
+        ("outbox", "outbox"),
+        ("steering", "steering"),
+        ("messages", "messages"),
+        ("input_receipt", "receipt"),
+    ],
+    "binding": [
+        ("registry", "registry"),
+        ("live", "live"),
+        ("replacement", "replacement"),
+        ("saved_execution", "saved"),
+        ("lifetime", "lifetime"),
+        ("owned_sessions", "owned"),
+        ("switch_intent", "switch_intent"),
+        ("native_handoff", "native_handoff"),
+        ("identity", "identity"),
+        ("engines", "engines"),
+    ],
+    "record": [
+        ("store", "store"),
+        ("record", "saved"),
+        ("replay", "replay"),
+        ("import_target", "import_target"),
+        ("indexed_store", "indexed"),
+        ("output_store", "output"),
+        ("conversation_history", "history"),
+    ],
+    "meter": [("context", "context"), ("token_count", "token_count"), ("speed", "speed")],
+    "view": [("transcript", "transcript"), ("events", "events"), ("observe", "observe")],
+    "goal": [("goal", "goal"), ("goal_execution", "execution")],
+    "recall": [("recall", "recall"), ("recall_budget", "budget")],
+}
+for sub, pairs in SESSION.items():
+    new(f"{S}/{sub}/__init__.py", f"Session {sub} 子包。")
+    for src, dst in pairs:
+        move(f"{S}/{src}.py", f"{S}/{sub}/{dst}.py")
+move(
+    f"{S}/model_engine.py",
+    f"{S}/harness_engine.py",
+    "这是 WittyHarness 自有引擎，不是“ChatGPT Plan 引擎”。",
+)
+
+# ---------------------------------------------------------------- desktop/ui: host and service split
+for name in [
+    "main",
+    "preload",
+    "entry",
+    "commands",
+    "serviceClient",
+    "nativeActions",
+    "videoProtocol",
+    "webPreview",
+    "windowBounds",
+    "buildinfo",
+]:
+    move(f"{U}/{name}.ts", f"{U}/host/{name}.ts")
+UI = {
+    "service": [
+        ("service", "service"),
+        ("service_entry", "entry"),
+        ("service_lifetime", "lifetime"),
+        ("command_bridge", "command_bridge"),
+        ("page_wiring", "page_wiring"),
+        ("session_owners", "session_owners"),
+        ("memory_wiring", "memory_wiring"),
+        ("platform", "platform"),
+        ("electron_platform", "electron_platform"),
+        ("errors", "errors"),
+    ],
+    "session": [
+        ("browse_session", "browse"),
+        ("composer", "composer"),
+        ("session_controls", "controls"),
+        ("session_events", "events"),
+        ("session_presentation", "presentation"),
+        ("session_rows", "rows"),
+        ("session_tabs", "tabs"),
+        ("tab_release", "tab_release"),
+    ],
+    "history": [
+        ("history_pages", "pages"),
+        ("history_panel", "panel"),
+        ("history_projection", "projection"),
+        ("expert_history", "expert_history"),
+        ("expert_roster", "expert_roster"),
+    ],
+    "page": [
+        ("page_bootstrap", "bootstrap"),
+        ("page_updates", "updates"),
+        ("turn_delta", "turn_delta"),
+        ("turn_projection", "turn_projection"),
+        ("turn_window", "turn_window"),
+        ("viewmodel", "viewmodel"),
+        ("cache", "cache"),
+        ("display_cache", "display_cache"),
+        ("toolinfo", "toolinfo"),
+        ("timefmt", "timefmt"),
+    ],
+    "sidebar": [("sidebar_listings", "listings"), ("sidebar_order", "order")],
+    "media": [
+        ("audio", "audio"),
+        ("sounds", "sounds"),
+        ("pictures", "pictures"),
+        ("documents", "documents"),
+        ("inline_svg", "inline_svg"),
+        ("video_files", "video_files"),
+        ("file_panel", "file_panel"),
+        ("files", "files"),
+    ],
+    "panel": [
+        ("import_panel", "import_panel"),
+        ("memory_panel", "memory_panel"),
+        ("memory_view", "memory_view"),
+        ("project_panel", "project_panel"),
+    ],
+}
+for sub, pairs in UI.items():
+    new(f"{U}/{sub}/__init__.py", f"desktop/ui {sub} 子包。")
+    for src, dst in pairs:
+        move(f"{U}/{src}.py", f"{U}/{sub}/{dst}.py")
+
+# ---------------------------------------------------------------- tests and checks
+new(
+    "tests/architecture/test_layers.py",
+    "分层规则 L1–L6：禁止的 import 方向、包内循环、跨包私有属性访问。",
+)
+new(
+    "tests/architecture/test_residue.py",
+    "残留检查：本清单的旧路径不存在，仓库和安装包里搜不到旧模块路径与旧类名。",
+)
+new(
+    "tests/architecture/test_naming.py",
+    "命名合规：每个后端包有规定的文件和类，并实现 contracts 的 Protocol。",
+)
+new(
+    "tests/provider/test_contracts.py",
+    "同一套契约用例参数化跑遍 chatgpt、api、grok、devin、factory。",
+)
+new(
+    "tests/persistence/test_symmetry.py",
+    "持久化读写对称：经真实写入接口生成所有可写状态，必须能读回并往返一致；读写共用同一取值定义。",
+)
+new("tests/error/test_codes.py", "错误码定义、文档同步、返回结构、每个原因码在所有语种都有文案。")
+new("tests/error/test_log.py", "错误日志：文件名与换块、5 MB 上限、保留 7 天、并发追加、脱敏。")
+new(
+    "tests/catalog.json", "完整测试用例库：每个需求编号对应的用例；check_ci.py 校验没有需求缺用例。"
+)
