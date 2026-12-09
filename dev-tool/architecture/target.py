@@ -56,6 +56,10 @@ GROUPS: dict[str, tuple[str, str]] = {
         "后端 · Factory",
         "Factory（外部循环，经 ACP）的专用薄兼容：CLI 发现、账号、模型、引擎、会话配置、权限映射、受控执行。",
     ),
+    "core/provider/antigravity": (
+        "后端 · Antigravity",
+        "Antigravity（外部循环，经 ACP，agy acp）的专用薄兼容：CLI 发现、账号与登录引导、模型、引擎、会话配置、权限映射、受控执行。",
+    ),
     "core/harness": (
         "Harness · 自有循环",
         "自有模型循环、工具授权、压缩、标题与侧请求；自有循环的错误 WittyHarnessError。",
@@ -225,7 +229,7 @@ move(f"{P}/protection.py", "core/protection.py", "DPAPI 也被插件连接器使
 move(
     f"{F}/backends.py",
     f"{P}/sources.py",
-    "模型来源前缀表是全局能力，被 session、setting、evals 共用。",
+    "后端注册表的唯一来源：后端 id、模型来源前缀、存档行前缀、显示名、能力（引导、撤回排队）。ROW_PREFIXES、MEMORY_ENGINES、各处 ENGINE_NAMES 和前端的 Engine 类型都从这里派生。",
 )
 
 # ---------------------------------------------------------------- provider: common protocol pieces
@@ -267,7 +271,7 @@ merge(f"{P}/process_errors.py", f"{P}/acp/errors.py", "原生进程 RPC 错误�
 rewrite(
     f"{P}/acp/errors.py",
     f"{P}/acp/errors.py",
-    "ACPError：外部循环（Devin、Factory）经 ACP 的错误，带 backend 字段。",
+    "ACPError：外部循环（Devin、Factory、Antigravity）经 ACP 的错误，带 backend 字段。",
 )
 move(f"{P}/acp/rpc.py", f"{P}/acp/connection.py", "ACP 连接：按会话路由、保活、关闭。")
 move(f"{P}/acp/session_options.py", f"{P}/acp/options.py")
@@ -275,7 +279,7 @@ move(f"{P}/acp/wire_values.py", f"{P}/acp/values.py")
 rewrite(
     f"{P}/acp/session.py",
     f"{P}/acp/session.py",
-    "DevinController 改为通用 AcpSession，后端差异由 devin/、factory/ 的会话配置注入。",
+    "DevinController 改为通用 AcpSession，后端差异由 devin/、factory/、antigravity/ 的会话配置注入。",
 )
 move(f"{P}/acp/side_policy.py", f"{S}/side_policy.py", "所有引擎共用的侧问题工具。")
 move(f"{P}/acp/account.py", f"{P}/devin/account.py", "Devin 账号（devin auth status）。")
@@ -366,7 +370,7 @@ split(
 rewrite(
     f"{F}/acp.py",
     f"{P}/acp/guarded.py",
-    "通用的 ACP 受控执行（Devin、Factory 共用）改用 acp/ 客户端，不再访问 engine._client_factory；Fusion 侧守卫移到 fusion/native/guard.py。",
+    "通用的 ACP 受控执行（Devin、Factory、Antigravity 共用）改用 acp/ 客户端，不再访问 engine._client_factory；Fusion 侧守卫移到 fusion/native/guard.py。",
 )
 new(f"{P}/devin/__init__.py", "Devin 后端包。")
 new(f"{P}/devin/session.py", "Devin 的 ACP 会话配置：模式、权限、模型选项。")
@@ -387,13 +391,13 @@ rewrite(f"{P}/factory_engine.py", f"{P}/factory/engine.py", "FactoryEngine 建�
 rewrite(
     f"{P}/factory_session.py",
     f"{P}/factory/session.py",
-    "只留 Factory 的 ACP 会话配置；会话逻辑由 acp/session.py 提供。上下文窗口在这里取。",
+    "只留 Factory 的 ACP 会话配置；会话逻辑由 acp/session.py 提供。上下文窗口在这里取；引导按 initialize 声明的 _meta.factory.promptWhileRunning 打开，删除现在写死的拒绝。",
 )
 drop(f"{P}/factory_history.py", f"{P}/acp/history.py", "历史回放改由 ACP 的 session/load 提供。")
 move(
     f"{P}/factory_index.py",
     f"{P}/factory/index.py",
-    "本地会话索引；若 ACP 能列会话则删除（第 4 阶段探测）。",
+    "不启动 CLI 就能列出会话的本地索引。ACP 已声明 sessionCapabilities.list；第 4 阶段比较两者列出的内容和启动开销后决定是否删除。",
 )
 new(f"{P}/factory/account.py", "FactoryAccount：CLI 是否可用、是否启用、登录状态。")
 new(f"{P}/factory/policy.py", "Factory 权限档到 ACP 模式的映射。")
@@ -401,6 +405,42 @@ rewrite(
     f"{F}/factory_guard.py",
     f"{P}/factory/guarded.py",
     "Factory 受控执行的配置，建在 acp/guarded.py 之上；Windows 启动环境检查留在这里，工具守卫的 Fusion 部分移到 fusion/native/guard.py。其中写死的旧模块路径 desktop.core.fusion.acp_server 是已有的残留。",
+)
+
+# ---------------------------------------------------------------- provider: Antigravity (thin, over ACP)
+new(f"{P}/antigravity/__init__.py", "Antigravity 后端包。")
+new(
+    f"{P}/antigravity/locate.py",
+    "agy CLI 发现：安装目录与 PATH；版本与 acp 子命令可用性探测。",
+)
+new(
+    f"{P}/antigravity/account.py",
+    "AntigravityAccount：登录状态与引导；ACP 报 -32000 Authentication required 时引导用户自己运行 agy acp --login。不读取、不保存、不转发凭据；GEMINI_API_KEY 只由用户自己的环境提供。",
+)
+new(
+    f"{P}/antigravity/models.py",
+    "模型目录：从 ACP 会话配置项读取，不写死模型名；ACP 客户端下只有 Gemini 系列；thinking 档位（Low / Medium / High / Extra / Max）映射。",
+)
+new(
+    f"{P}/antigravity/engine.py",
+    "AntigravityEngine 建在 acp/ 之上，只注入 agy 的启动参数与选项差异。",
+)
+new(
+    f"{P}/antigravity/session.py",
+    "agy 的 ACP 会话配置：cwd 用真实项目根、--add-dir、挂 HTTP MCP 时加 --process-per-session、按权限档加 --sandbox；不用 --dangerously-skip-permissions；引导能力按 initialize 声明。",
+)
+new(f"{P}/antigravity/policy.py", "Antigravity 权限档到 ACP 模式的映射；只读席位的许可回调策略。")
+new(
+    f"{P}/antigravity/guarded.py",
+    "Antigravity 受控执行的配置，建在 acp/guarded.py 之上：cwd 用真实项目根、保留原生工具，只读与写入范围由 ACP 许可回调守住（条款不允许剥空原生工具当裸模型用）。",
+)
+new(
+    "desktop/setting/antigravity_panel.py",
+    "Antigravity 设置面板：CLI 路径与版本、登录状态与 agy acp --login 引导、启用开关、模型可见性。",
+)
+new(
+    "tests/fake_agy.py",
+    "假的 agy ACP 进程（协议握手、会话、回合、-32000 未登录分支），供 Antigravity 与 acp 契约测试复用。",
 )
 
 # ---------------------------------------------------------------- harness: general capabilities out of Fusion
@@ -731,11 +771,19 @@ new(
 )
 new(
     "tests/provider/test_contracts.py",
-    "同一套契约用例参数化跑遍 chatgpt、api、grok、devin、factory。",
+    "同一套契约用例参数化跑遍 chatgpt、api、grok、devin、factory、antigravity。",
 )
 new(
     "tests/persistence/test_symmetry.py",
     "持久化读写对称：经真实写入接口生成所有可写状态，必须能读回并往返一致；读写共用同一取值定义。",
+)
+new(
+    "tests/provider/test_steering.py",
+    "引导契约：外部循环后端按 initialize 声明打开引导；回合中途的 prompt 并入同一回合；被拒时文字放回输入框；回合刚结束时按普通消息发出；不支持时界面不提供引导。",
+)
+new(
+    "tests/architecture/test_backend_registry.py",
+    "后端注册表单一来源：注册表以外不再出现后端 id 的字面量清单（行前缀、显示名、引擎列表）。",
 )
 new("tests/error/test_codes.py", "错误码定义、文档同步、返回结构、每个原因码在所有语种都有文案。")
 new("tests/error/test_log.py", "错误日志：文件名与换块、5 MB 上限、保留 7 天、并发追加、脱敏。")

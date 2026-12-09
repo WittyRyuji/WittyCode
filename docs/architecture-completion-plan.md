@@ -1,6 +1,6 @@
-# 架构迁移收尾：完整修复计划与验证方案（第二版）
+# 架构迁移收尾：完整修复计划与验证方案（第三版）
 
-基线：`dev · 9783331`（代码与 `5a5c5dc` 相同），2026-12-10。本文是实施计划，不是实施记录。它取代第一版，并整合下面三份材料：`docs/wittyharness-fusion-impact-assessment.md`（身份与错误契约）、`docs/provider-fusion-layout-assessment.md`（分层与逐文件分析），以及一份不进库的独立审查。三份材料里的事实仍然有效；凡与本文冲突，以本文为准。
+基线：`dev · 9783331`（代码与 `5a5c5dc` 相同），2026-12-10。本文是实施计划，不是实施记录。第三版新增：Antigravity 后端（§1 第 10 条、§3.6、P7）、Factory 引导（§1 第 11 条、P8）、后端注册表（§3.7、P9）。它取代前两版，并整合下面三份材料：`docs/wittyharness-fusion-impact-assessment.md`（身份与错误契约）、`docs/provider-fusion-layout-assessment.md`（分层与逐文件分析），以及一份不进库的独立审查。三份材料里的事实仍然有效；凡与本文冲突，以本文为准。
 
 **目标结构的唯一来源**是 `dev-tool/architecture/target.py`（迁移清单）。`dev-tool/architecture/build.py` 把它和当前代码一起渲染成审阅页 `outputs/architecture/target-architecture/WittyCode_Target_Architecture.html`，页面有目录、文件、每个文件的调用、功能分类、需改写的调用和平铺对比几个视图。重建命令：`.\.venv\Scripts\python.exe dev-tool\architecture\build.py`。后面的残留检查、分层检查和设计 HTML 都从同一份清单读取。
 
@@ -17,6 +17,12 @@
 7. **平铺不只发生在 Fusion。** 按目录直接包含的源文件数：`core/fusion` 85、`core/session` 71、`desktop/ui` 58（其中 Electron 宿主的 TS 文件和 Python 服务文件混在一起）。
 8. **两个只有测试在引用的模块**（详见 §5.9）：生产路径里都没有替代实现，是已经写好但没有接进生产的功能。
 9. **说明文档已过期。** `docs/project.md` 有 10 处路径已不存在，`docs/knowledge.md` 30 处，`docs/newgate-architecture-check.md` 11 处。
+10. **Antigravity 的接入方式。** Google 的 Antigravity 提供官方 ACP 服务：`agy acp`，stdio JSON-RPC、ACP v1，会话支持新建、加载、恢复、列出、关闭；未登录返回 `-32000 Authentication required`，引导命令是 `agy acp --login`，也接受 `GEMINI_API_KEY`。ACP 客户端下只有 Gemini 系列模型（第三方模型官方不开放给自研 ACP 客户端）。官方条款允许把 Antigravity 作为工具或子代理经 ACP 包装进另一个 harness、无头调用，但禁止把凭据拿到官方运行时之外使用、修改或绕过运行时、把它当裸模型代理、共享或汇集额度。**已决定：Antigravity 经 ACP 接入，作为第 6 个后端，目录 `core/provider/antigravity/`，协议复用 `acp/`。** 合规约束写进实现要求：不提取、不转发凭据，不绕过官方运行时，额度属于最终用户本人。
+11. **Factory 不支持引导，是适配层的缺陷，不是 CLI 的限制。** `core/provider/factory_session.py:560` 的 `steer()` 无论什么情况都返回拒绝（“Factory CLI 的当前适配暂不确认引导回显，请使用排队。”）。这段代码随 newgate 合入（`0a81d6e`），没有对应的测试。Factory 两种协议其实都支持引导：
+    - stream-jsonrpc 1.406.0 的 `droid.add_user_message` 有 `queuePlacement: "end_of_loop"`，还有 `queued_messages_changed`、`queued_message_handed_back`、`queued_messages_discarded` 三个通知可以对账。仓库钉的 1.221.0 没用到这些。
+    - ACP 模式下，Droid CLI 1.21.1 的 `initialize` 声明了 `_meta.factory.promptWhileRunning`、`messageRetraction`、`modelsList`，以及 `sessionCapabilities` 的 list、resume、close、fork。这次只做了握手，没有建会话，也没有调用模型。
+    - Devin 声明的是 `cognition.ai/midTurnPrompts`；Antigravity 的官方文档写明，回合中途发送的 prompt 会引导当前回合。
+    - 结论：三个外部循环后端都能经 ACP 引导。另有两处显示问题：引导失败的提示里出现「。。」；后端不支持引导时，输入框仍提示「Ctrl+Enter 引导」。
 
 ## 2. 设计 HTML 的缺陷
 
@@ -37,7 +43,7 @@
 
 - **L1**：`core/fusion` 只经 `core/provider` 的中立契约（`contracts`、`model`、`inference`、`errors`、`sources`、`discovery`）使用 provider。
 - **L2**：`core/session` 和 `desktop` 只经 `core/fusion/__init__.py` 和 `core/fusion/errors.py` 使用 Fusion。
-- **L3**：后端包（`chatgpt`、`api`、`grok`、`devin`、`factory`）之间互不 import。
+- **L3**：后端包（`chatgpt`、`api`、`grok`、`devin`、`factory`、`antigravity`）之间互不 import。
 - **L4**：协议包（`common`、`acp`）不 import 后端包；后端差异通过配置注入。
 - **L5**：文件级没有循环 import；Fusion 与 Session 之间、Fusion 与 Provider 之间没有包级双向依赖。同一系统内子包之间的双向依赖由审阅页列出，迁移时尽量减少，但不作为硬性门槛。
 - **L6**：不跨包访问私有属性。
@@ -54,7 +60,7 @@ core/provider/
              chat_completions.py  bedrock_converse.py  aws_sigv4.py         多个后端共用的协议件
   acp/       jsonrpc.py  ordered.py  connection.py  session.py  turn.py  events.py  items.py
              interaction.py  history.py  options.py  values.py  side.py  guarded.py  errors.py
-                                                                             ACP 协议（Devin、Factory 共用）
+                                                                             ACP 协议（Devin、Factory、Antigravity 共用）
   chatgpt/   account.py  auth.py  jwt.py  models.py  transport.py  errors.py   GPT Plan（自有循环）
   api/       account.py  models.py  transport.py  errors.py  keys.py  environment.py  discovery.py  draft.py
                                                                              API Key（含 OpenAI Key 的 Responses 路线）
@@ -63,12 +69,16 @@ core/provider/
                                                                              Devin 专用薄兼容（经 acp/）
   factory/   locate.py  account.py  models.py  engine.py  session.py  policy.py  guarded.py  index.py
                                                                              Factory 专用薄兼容（经 acp/）
+  antigravity/  locate.py  account.py  models.py  engine.py  session.py  policy.py  guarded.py
+                                                                             Antigravity 专用薄兼容（经 acp/）
 ```
 
 - 不单独设 `rpc/`：Factory 改走 ACP 后，stdio JSON-RPC 底座只有 ACP 在用，所以 `jsonrpc.py`、`ordered_rpc.py` 并入 `acp/`；`process_errors.py` 并入 `acp/errors.py`（`ACPError`）。
-- `acp/` 只放协议本身。现在的 `acp/` 其实就是 Devin 后端，账号、发现、模型、引擎、权限档这些 Devin 特有部分都移到 `devin/`。现在协议代码反向依赖 Devin 的 6 处（L4）改成由 `devin/`、`factory/` 注入配置。
-- Fusion 的受控原生执行（原 `fusion/acp.py`）改成通用的 `acp/guarded.py`，Devin 和 Factory 各用自己的 `guarded.py` 提供配置；不再访问 `engine._client_factory`。
-- Factory 现有的 `FactoryClient`、`factory_history.py` 删除，`factory_session.py`、`factory_engine.py` 改写成建在 `acp/` 之上的薄配置。`factory/index.py` 是否保留，取决于 ACP 能否列出会话。
+- `acp/` 只放协议本身。现在的 `acp/` 其实就是 Devin 后端，账号、发现、模型、引擎、权限档这些 Devin 特有部分都移到 `devin/`。现在协议代码反向依赖 Devin 的 6 处（L4）改成由 `devin/`、`factory/`、`antigravity/` 注入配置。
+- Fusion 的受控原生执行（原 `fusion/acp.py`）改成通用的 `acp/guarded.py`，Devin、Factory、Antigravity 各用自己的 `guarded.py` 提供配置；不再访问 `engine._client_factory`。
+- Antigravity 的薄兼容只放它和其他 ACP 后端的差异，见 §3.6。合规约束（§1 第 10 条）是这个后端的实现要求，写进代码评审和检查。
+- 引导（回合中途发消息）由 `acp/turn.py` 统一实现：回合进行中再发一个 `session/prompt`，并入当前回合。是否打开由各后端的 `<Backend>SessionProfile` 按 `initialize` 的声明判断，不再按后端写死（P8）。
+- Factory 现有的 `FactoryClient`、`factory_history.py` 删除，`factory_session.py`、`factory_engine.py` 改写成建在 `acp/` 之上的薄配置。`factory/index.py` 是不启动 CLI 就能列出会话的本地索引；ACP 已声明 `sessionCapabilities.list`，第 4 阶段比较两者列出的内容和启动开销后，决定是否删除。
 - `protection.py` 移到 `core/protection.py`（插件连接器也在用）；`acp/side_policy.py` 移到 `core/session/side_policy.py`（所有引擎共用）。
 - `api/transport.py` 现在依赖 `grok/account.py`，`grok/account.py` 依赖 `api/models.py` 的 `ApiModelSpec`（L3）。改为经中立的 `ModelInfo` 和 `route` 交换数据。
 
@@ -83,11 +93,11 @@ core/provider/
 | 模型目录 | `models.py` | `<Backend>Models` | `list_models() -> list[ModelInfo]`、`model_info(id)`、`model_window(id)`、`invalidate()` | 全部后端 |
 | 推理传输 | `transport.py` | `<Backend>Transport` | `stream(request) -> AsyncIterator[Event]` | chatgpt、api、grok |
 | 协议件 | `common/<协议>.py` | 模块函数 | `build_body(request, route)`、`read_stream(source, origin)`、`failure(payload)` | 共享协议件 |
-| CLI 发现 | `locate.py` | 模块函数 | `locate(configured) -> Path \| None` | devin、factory |
-| 原生引擎 | `engine.py` | `<Backend>Engine` | `list_models`、`model_info`、`model_window`、`list_sessions`、`open_new`、`open_saved`、`close_all`、`path_changed` | devin、factory（建在 acp/ 上） |
-| 会话配置 | `session.py` | `<Backend>SessionProfile` | 模式、权限、模型选项、上下文窗口来源 | devin、factory |
-| 受控执行 | `guarded.py` | `<Backend>GuardedProfile` | 守卫配置、模型确认；执行由 `acp/guarded.py` 的 `AcpGuardedRunner` 完成 | devin、factory |
-| 权限映射 | `policy.py` | 模块函数 | `levels()`、`to_native(level)` | devin、factory |
+| CLI 发现 | `locate.py` | 模块函数 | `locate(configured) -> Path \| None` | devin、factory、antigravity |
+| 原生引擎 | `engine.py` | `<Backend>Engine` | `list_models`、`model_info`、`model_window`、`list_sessions`、`open_new`、`open_saved`、`close_all`、`path_changed` | devin、factory、antigravity（建在 acp/ 上） |
+| 会话配置 | `session.py` | `<Backend>SessionProfile` | 模式、权限、模型选项、上下文窗口来源、引导与撤回能力（按 `initialize` 声明） | devin、factory、antigravity |
+| 受控执行 | `guarded.py` | `<Backend>GuardedProfile` | 守卫配置、模型确认；执行由 `acp/guarded.py` 的 `AcpGuardedRunner` 完成 | devin、factory、antigravity |
+| 权限映射 | `policy.py` | 模块函数 | `levels()`、`to_native(level)` | devin、factory、antigravity |
 | 错误 | `errors.py` | 见 §4 | `classify(...) -> WittyError` | 全部后端和协议包 |
 
 现在同一种职责各后端名字都不同（请求组包有 6 种函数名，流解码 4 种，失败映射 5 种，账号和模型目录的类名也各不相同），这次全部统一。
@@ -108,6 +118,27 @@ core/provider/
 
 具体到每个文件的去向，以审阅页和 `target.py` 为准。
 
+### 3.6 Antigravity 接入要点
+
+| 项 | 做法 |
+|---|---|
+| 启动 | `locate.py` 在 PATH 和官方安装目录里找 `agy`，不递归扫盘；用绝对路径启动 `agy acp`，Windows 下加 `CREATE_NO_WINDOW`；退出时先停消费者，再回收子进程。 |
+| 工作目录 | `cwd` 用真实项目根，需要多个目录时加 `--add-dir`。不走 Devin 的空目录桥。 |
+| 参数 | 挂 HTTP MCP 时加 `--process-per-session`；是否加 `--sandbox` 由 `policy.py` 按权限档决定；不用 `--dangerously-skip-permissions`。不传 `--log-file`：agy 的日志留在它自己的默认位置，WittyCode 只在自己的错误日志里记 ACP 错误（§4.4）。 |
+| 登录 | 未登录时 ACP 返回 `-32000 Authentication required`，转成 `ACPError`（原因码 `acp.auth.required`，401，`backend=antigravity`）。设置面板引导用户自己在终端运行 `agy acp --login`。WittyCode 不读取、不保存、不转发 Antigravity 的凭据；`GEMINI_API_KEY` 只由用户自己的环境提供。 |
+| 模型 | 模型和 thinking 档位（Low / Medium / High / Extra / Max）从 ACP 的会话配置项读取，代码里不写死模型名。ACP 客户端下只有 Gemini 系列。上下文窗口从 ACP 的用量通知或配置项取，第 4 阶段实测。 |
+| 引导 | 官方文档写明“回合进行中发送的 prompt 会引导这一回合，不另开新回合”，所以走 `acp/turn.py` 的通用引导。是否打开，以 `initialize` 的实际声明为准（P8）。 |
+| 权限 | 保留原生工具。写文件、执行命令走 ACP 许可回调（`acp/interaction.py`），按 `policy.py` 的档位和 Fusion 席位的写入范围给出 Allow 或 Deny。只读席位一律 Deny 写操作，拒绝理由里写明应改用哪个 WittyCode 工具。 |
+| MCP 与角色 | 会话挂 WittyCode 的 Fusion MCP 和共享记忆 MCP。席位职责和“优先用 WittyCode 工具”的规则随会话首包下发，不往用户的 Antigravity 配置目录写角色文件。`--agent` 只在能指向 WittyCode 自己目录里的文件时才用，第 4 阶段确认。 |
+| Fusion 席位 | Antigravity 的模型进入 L1、L2、L3 和检查席的候选池，由现有选席逻辑按参考数据挑选，不给某个席位写死某个模型。检查席强制只读。 |
+| 合规 | §1 第 10 条的禁止项各有一项检查：启动参数和子进程环境里不放凭据；代码里没有读取 Antigravity 凭据目录的路径；没有绕过 `agy acp` 直接调用模型的路径；不修改 agy 的安装和配置。 |
+
+### 3.7 后端注册表：新增后端只改一处
+
+现在后端清单分散在多处，各写一份：`core/session/identity.py` 的 `ROW_PREFIXES`、`desktop/setting/profile.py` 的 `MEMORY_ENGINES`、`core/memory/learn.py`、`desktop/frontend/src/lib/memory.ts` 和 `lib/models.ts` 里的 `ENGINE_NAMES`、`desktop/frontend/types.ts` 的 `Engine`。这几份已经不一致了，例如 `learn.py` 的清单里没有 Factory。生产代码（含前端模拟数据）里有 45 个文件直接写着 `"devin"`。每加一个后端都要改遍这些地方，漏掉一处就是显示错误或存档错误。
+
+改法：`core/provider/sources.py` 作为唯一的注册表，登记后端 id、模型来源前缀、存档行前缀、显示名的本地化键，以及能力（引导、撤回排队、会话列表）。Python 侧的清单都从它派生，前端经页面启动数据拿到同一份。`tests/architecture/test_backend_registry.py` 检查注册表以外不再出现后端 id 的字面量清单。已有的行前缀 `dv:`、`cg:`、`fy:` 保持不变，Antigravity 新用 `ag:`。
+
 ## 4. 错误体系、错误码与本地日志
 
 ### 4.1 命名
@@ -118,7 +149,7 @@ core/provider/
 | `WittyHarnessError` | 自有循环：Plan / API / Grok 的推理、流、HTTP，自有会话的检查点、锁、归档，循环控制 |
 | `GPTPlanError` | ChatGPT Plan 后端专属的登录与套餐错误（`WittyHarnessError` 的子类） |
 | `GrokPlanError` | Grok 订阅后端专属的登录与订阅错误（`WittyHarnessError` 的子类） |
-| `ACPError` | 外部循环经 ACP 的错误（Devin、Factory），带 `backend` 字段 |
+| `ACPError` | 外部循环经 ACP 的错误（Devin、Factory、Antigravity），带 `backend` 字段 |
 | `WittyFusionError` / `WittyFusionRestoreError` | Fusion 团队、派工、恢复 |
 | 其他领域错误 | `ToolError`、`McpError`、`PluginError`、`MemoryRejected`、`ArchiveError`、`AppError` 等保留类名，但都继承 `WittyError` |
 
@@ -156,16 +187,20 @@ core/provider/
    - F8 两个只有测试引用的模块（§5.9）；F9 文件级循环 import 清零。
 2. **P：Provider**
    - P1 按 §3.2 和 §3.3 移动、拆分、改名；P2 中立的 `ModelInfo` 取代 `ChatGPTModel`；P3 API Key 路线进 `api/`。
-   - P4 Factory 改走 ACP；Devin 和 Factory 共用 `acp/guarded.py`；改写 L3、L4 的 8 处调用。
+   - P4 Factory 改走 ACP；Devin、Factory、Antigravity 共用 `acp/` 和 `acp/guarded.py`；改写 L3、L4 的 8 处调用。
    - P5 Factory 上下文窗口：在 ACP 会话里取（`usage_update` 或会话配置；第 4 阶段探测）。
-   - P6 用当前的 Droid CLI 验证 ACP 下能否实现受控席依赖的工具限制、会话列表与恢复、用量上报，结论写进测试。
+   - P6 Droid CLI 的 ACP `initialize` 已声明会话列表、恢复、关闭、分叉、回合中途发消息、撤回和模型列表（§1 第 11 条）。第 4 阶段还要实测：受控席依赖的工具限制，用量和上下文窗口的上报，列出的会话内容，引导和撤回的线格式，登录状态能否改用 ACP 的 `auth/status`。结论写进测试。
+   - P7 Antigravity 接入：按 §3.6 实现 `antigravity/` 薄兼容、设置面板 `desktop/setting/antigravity_panel.py` 和对应的前端设置页；在注册表里加一条（§3.7）。`tests/fake_agy.py` 假进程覆盖握手、会话、回合、引导、许可请求和 `-32000` 未登录分支；契约、命名、引导用例都跑 antigravity。真实 `agy` 的验收见 V9。
+   - P8 Factory 引导：删除 `factory_session.py` 里写死的拒绝。随 P4 改走 ACP 后，用 `acp/turn.py` 的通用引导：回合中途发 `session/prompt`，并入当前回合。`FactorySessionProfile` 按 `_meta.factory.promptWhileRunning` 打开引导，按 `messageRetraction` 支持撤回（线格式第 4 阶段确认）；Devin 按 `cognition.ai/midTurnPrompts` 打开。会话状态对外带 `can_steer`。`tests/fake_factory.py` 改写成 ACP 假进程，并声明这两项能力。用例对照 Devin 现有的“Enter 引导进入同一回合”（`tests/test_app_devin.py`），另加三种情况：引导被拒时文字放回输入框；回合恰好结束时按普通消息发出；不支持引导的后端不提供引导。
+   - P9 后端注册表（§3.7）：各处的后端清单改为从 `core/provider/sources.py` 派生，前端经启动数据拿到；`fusion/backends.py` 的移动在这一批完成；加 `tests/architecture/test_backend_registry.py`。
 3. **E：错误与日志**：§4 全部内容，包括 `codes.json`、文档生成、多语种文案、`error.YYYYMMDD.N.log`，以及 `evals/runner.py`、受版本控制的 `sandbox/mutate_*.py` 里的匹配串。
 4. **LZ：本地化**
    - 所有用户可见文案移进词表：前端约 1480 行、Python 约 1400 行写死的中文。`core` 输出稳定的消息键和参数；发给模型的提示词不算界面文案，保持原样。
    - `en-US` 和 `zh-CN` 两份词表都要完整。
    - 加一项检查：生产代码里不再出现写死的用户可见文案，确需保留的列入白名单。
+   - 引导结果 `SteerOutcome` 只带原因码和参数（如 `steer.unsupported`、`steer.stopping`、`steer.empty`、`steer.attachment`），提示由词表拼出，不再把后端给的整句塞进模板。
 5. **I：引擎身份**：运行时规范化为 `wittyharness`，读旧值兼容；保留 `cg:` 行键、`chatgpt:` 模型前缀和存档目录。补上漏掉的消费者：`desktop/frontend/page/reducer.ts`、`ImportWizard.tsx`、`side_request.py`、`indexed_store.py`、`session_tabs.py`、`desktop/sidebar.py`。
-6. **U：显示**：Plan 徽标、提问卡、交接分割线、PDF 提示、导入向导、日志器名称等 11 处显示错误全部改正；只有确认来源是 GPT Plan 才显示 Plan，来源未知就显示未知。
+6. **U：显示**：Plan 徽标、提问卡、交接分割线、PDF 提示、导入向导、日志器名称等 11 处显示错误全部改正；只有确认来源是 GPT Plan 才显示 Plan，来源未知就显示未知。另有引导相关的两处：引导失败的提示里出现「。。」（后端给的理由自带句号，`desktop/ui/composer.py:305` 和 `core/session/messages.py:208` 的模板又加一个）；后端不支持引导时，输入框仍提示「Ctrl+Enter 引导」，也仍显示「引导」按钮。改为按会话的 `can_steer` 显示：不支持时不提供引导，Ctrl+Enter 也做排队，并说明原因。
 7. **R：目录重排**：§3.4、§3.5 的 Fusion、Session、desktop/ui 分组；更正 `factory_guard.py` 里写死的旧模块路径。
 8. **D：文档**：重建设计 HTML；更新 `README*`、`CONTRIBUTING.md`、`ROADMAP*`、`docs/project.md`、`docs/development.md`、`docs/knowledge.md`（过期路径全部更正）、`docs/fusion.md`、`docs/newgate-*.md`；在旧评估文档里标明已被本文取代的部分。
 9. **两个未接入的模块（需要你决定）**
@@ -176,7 +211,7 @@ core/provider/
 ## 6. 测试接入与用例库
 
 - **本地编译测试必须包含新检查：**
-  - `scripts/check_ci.py --part python` 增跑 `tests/architecture/`（分层、残留、命名合规）、`tests/provider/test_contracts.py`、`tests/persistence/`、`tests/error/`；
+  - `scripts/check_ci.py --part python` 增跑 `tests/architecture/`（分层、残留、命名合规、后端注册表）、`tests/provider/`（契约、引导）、`tests/persistence/`、`tests/error/`；
   - `--part frontend` 增跑词表完整性和前端写死文案检查；
   - `--part windows` 增跑进程级重开与错误日志的整机用例；
   - `scripts/smoke_release.py` 在安装包目录上跑残留检查。
@@ -189,9 +224,9 @@ core/provider/
 | 0 安全网 | 迁移清单接入检查；残留检查、分层检查、命名检查（先登记现有违例，之后只许减少）；持久化读写对称测试框架；按原会话结构造的合成夹具（不含真实内容）；进程级重开测试；打包冒烟；用例库初版；全部接入 `check_ci.py` | 后面每一步都靠这些检查判断有没有改坏 | 检查能跑；L1 检查记录夹具按预期失败 |
 | 1 错误、日志、错误码 | `core/error/`、`codes.json` 与生成文档、返回结构、日志轮转、Electron 日志写入、`error.*` 词表；先只新增，不迁移调用方 | 后续每批修改直接按新契约报错，迁移过程中也能查日志 | 单元测试通过；日志文件名、换块、保留期都已验证 |
 | 2 Fusion 持久化正确性 | F1–F7 | 在目录移动前，用测试把正确行为钉住 | L1 检查记录夹具转绿；读写对称测试全绿 |
-| 3 Provider 重排 | P1–P3：纯移动和改名，不改行为；所有引用方在同一批改完 | 收敛和错误迁移要在最终位置上做 | 残留为 0；全量测试通过 |
-| 4 ACP 收敛 | P4–P6：Factory 改走 ACP，Devin 和 Factory 共用 `acp/` 与 `acp/guarded.py`，去掉私有属性访问，取到 Factory 窗口 | 依赖第 3 阶段的结构 | L3、L4、L6 清零；Devin、Factory 真实短回合通过 |
-| 5 目录重排 | R：Fusion、Session、desktop/ui 分组；Fusion 门面；`title`、`summary`、`backends` 移出；F8、F9 | 依赖第 4 阶段，`native/` 的边界要在收敛后才能定 | L1、L2、L5 达标；全量测试通过 |
+| 3 Provider 重排 | P1–P3、P9：纯移动和改名，不改行为；后端清单收进注册表；所有引用方在同一批改完 | 收敛和错误迁移要在最终位置上做 | 残留为 0；全量测试通过 |
+| 4 ACP 收敛 | P4–P8：Factory 改走 ACP，三个外部循环后端共用 `acp/` 与 `acp/guarded.py`，去掉私有属性访问，取到 Factory 窗口，接入 Antigravity，Factory 支持引导 | 依赖第 3 阶段的结构和注册表 | L3、L4、L6 清零；Devin、Factory 真实短回合通过（含 Factory 引导）；Antigravity 假进程用例全绿（真实 agy 未安装则记未验证） |
+| 5 目录重排 | R：Fusion、Session、desktop/ui 分组；Fusion 门面；`title`、`summary` 移出；F8、F9 | 依赖第 4 阶段，`native/` 的边界要在收敛后才能定 | L1、L2、L5 达标；全量测试通过 |
 | 6 错误迁移完成 | E：旧错误类全部删除，抛出端与捕获端同批切换 | 文件都已在最终位置，每处只改一次 | 仓库里没有旧错误类 |
 | 7 本地化 | LZ：界面文案全部进词表，补齐两份词表，加写死文案检查 | 错误文案在第 1 阶段已进词表，这一步完成其余文案 | 两份词表完整；检查为 0 违例；中英界面实看 |
 | 8 身份与显示 | I、U | 依赖第 6、7 阶段：显示要按新的错误、来源字段和词表来 | 界面实看；旧存档兼容 |
@@ -214,14 +249,14 @@ core/provider/
 | 编号 | 内容 | 判定 |
 |---|---|---|
 | V1 | ruff；分层 L1–L7；残留；命名合规；前端类型检查；写死文案检查 | 0 违例 |
-| V2 | 契约测试跑遍 chatgpt、api、grok、devin、factory | 同一套用例全部通过 |
+| V2 | 契约测试（含引导）跑遍 chatgpt、api、grok、devin、factory、antigravity | 同一套用例全部通过 |
 | V3 | §8 的持久化对称全集 | 全部通过 |
 | V4 | 进程级重开续发 | 只发一次，不重派 |
 | V5 | 原个案只读恢复和安装版打开副本 | 恢复通过，原存档不变 |
-| V6 | 隔离窗口实看并截图：中英两种界面语言；Factory 窗口数字；Plan 徽标只在 Plan 来源出现；错误显示码和文案；恢复失败后 Fusion 标记仍在 | 截图核对 |
+| V6 | 隔离窗口实看并截图：中英两种界面语言；Factory 窗口数字；Plan 徽标只在 Plan 来源出现；错误显示码和文案；恢复失败后 Fusion 标记仍在；引导按钮按后端能力显示，引导失败的提示没有「。。」；Antigravity 设置页 | 截图核对 |
 | V7 | 打包、安装、启动 exe；人为制造错误，检查 `logs\error.YYYYMMDD.N.log` 的换块和保留；在安装包上跑残留检查 | 日志可按原因码查到且已脱敏；没有残留 |
 | V8 | 已安装的 0.4.0 与新版互读存档 | 双向可读，不改字节。0.4.0 本来就读不出 L1 记录，如实记录 |
-| V9 | 已约定的五组真实模型矩阵；Factory 和 Devin 经 ACP 的短回合（含窗口与受控席） | 逐格有回执；沿用 1 亿 Token 累计总账，有未结请求就停 |
+| V9 | 已约定的五组真实模型矩阵；Factory 和 Devin 经 ACP 的短回合（含窗口、受控席和回合中途引导一次）；Antigravity 真实短回合（本机装有 agy 才跑，否则记未验证） | 逐格有回执；沿用 1 亿 Token 累计总账，有未结请求就停 |
 | V10 | `scripts/check_ci.py --clean` 全部分组；`tests/catalog.json` 没有缺用例的需求 | 全绿 |
 
 没跑的写“未验证”，不能用其他组的结果抵扣。
@@ -244,6 +279,9 @@ core/provider/
 | Factory 协议版本落后、接入方式 | P4、P6 |
 | provider 下 Factory、Grok 平铺，`openai/` 混放 API Key 路线 | P1、P3 |
 | 各后端同职责命名不一 | §3.3、V2 |
+| Antigravity 接入（本轮新增需求）与合规约束 | P7、§1 第 10 条、§3.6、V2、V9 |
+| Factory 不支持引导；提示出现「。。」；不支持引导时仍显示引导 | P8、U、LZ、V2、V6、V9 |
+| 后端清单分散多处、彼此不一致 | P9、§3.7、V1 |
 | Fusion 绕过 provider、私有属性访问、两套会话实现 | P4、L1、L6 |
 | Fusion、Session、desktop/ui 平铺 | R |
 | `title`、`summary`、`backends` 放错位置 | §3.4、R |
@@ -259,4 +297,4 @@ core/provider/
 
 ## 11. 工作量（估算，不是承诺）
 
-第 0 阶段 2–3 工程日，第 1 阶段 2–3，第 2 阶段 1–2，第 3 阶段 2–3，第 4 阶段 3–5，第 5 阶段 4–6，第 6 阶段 3–5，第 7 阶段 5–8，第 8 阶段 2–4，第 9 阶段 1–2，第 10 阶段 2–4（不含真实模型的等待时间），合计约 27–45 工程日。
+第 0 阶段 2–3 工程日，第 1 阶段 2–3，第 2 阶段 1–2，第 3 阶段 3–4，第 4 阶段 5–7，第 5 阶段 4–6，第 6 阶段 3–5，第 7 阶段 5–8，第 8 阶段 2–4，第 9 阶段 1–2，第 10 阶段 2–4（不含真实模型的等待时间），合计约 30–48 工程日。

@@ -160,7 +160,7 @@ function rulesView() {
   const explain = {
     'L1 Fusion 直连 provider 后端或协议件': 'Fusion 只能经 core/provider 的中立契约（contracts、model、inference、errors、sources、discovery）使用 provider。',
     'L2 绕过 Fusion 门面': 'session 和 desktop 只能经 core/fusion/__init__.py 与 errors.py 使用 Fusion。',
-    'L3 后端之间互相依赖': '后端包（chatgpt、api、grok、devin、factory）之间不能互相 import。',
+    'L3 后端之间互相依赖': '后端包（chatgpt、api、grok、devin、factory、antigravity）之间不能互相 import。',
     'L4 协议件依赖后端': '协议包（common、acp）不能 import 后端包。',
     'core 依赖 desktop': 'core 不能 import desktop。',
     '依赖的文件被删除，调用要改写': '被依赖的文件在迁移中删除，调用方要改用取代它的实现。',

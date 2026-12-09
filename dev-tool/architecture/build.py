@@ -33,7 +33,7 @@ NEUTRAL = {
     f"core/provider/{n}.py"
     for n in ("__init__", "contracts", "model", "inference", "errors", "sources", "discovery")
 }
-BACKENDS = ("chatgpt", "api", "grok", "devin", "factory")
+BACKENDS = ("chatgpt", "api", "grok", "devin", "factory", "antigravity")
 PROTOCOLS = ("common", "acp")
 FACADE = ("core/fusion/__init__.py", "core/fusion/errors.py")
 
